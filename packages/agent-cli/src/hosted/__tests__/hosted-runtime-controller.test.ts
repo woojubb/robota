@@ -2,20 +2,38 @@ import { spawn } from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { HostedRuntimeController } from '../hosted-runtime-controller.js';
-import { hostedFixture } from './hosted-fixture.js';
+import { drivenClock, hostedFixture } from './hosted-fixture.js';
 import type { IHostedRuntimeExecutor } from '../hosted-runtime-types.js';
+
+/** The runtime's first admission refresh, with the fixture's proof lifetime. */
+const REFRESH_MS = 5000;
 
 const fixtures: Awaited<ReturnType<typeof hostedFixture>>[] = [];
 async function fixture() {
-  const value = await hostedFixture();
+  const clock = drivenClock();
+  const value = await hostedFixture({ now: clock.now });
   fixtures.push(value);
-  return value;
+  /** What every controller of this fixture is built from; no deadline passes unless advanced. */
+  const options = { environment: value.environment, resume: false, clock };
+  return { ...value, clock, options };
 }
 afterEach(async () => {
-  vi.useRealTimers();
   for (const value of fixtures.splice(0)) await value.close();
   vi.restoreAllMocks();
 });
+
+/** A mock that says when it was first called. */
+function called<T>(result: () => Promise<T>) {
+  let mark!: () => void;
+  const first = new Promise<void>((resolve) => {
+    mark = resolve;
+  });
+  const mock = vi.fn(async () => {
+    mark();
+    return result();
+  });
+  return { mock, first };
+}
 
 function immediateExecutor(): IHostedRuntimeExecutor {
   return {
@@ -34,8 +52,7 @@ describe('hosted runtime ownership and lifecycle', () => {
       control.observe({ sessions: 1, modelCalls: 2, modelTokens: 30, costMicros: 400 });
     });
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor: async () => executor,
     });
     await controller.run();
@@ -54,7 +71,7 @@ describe('hosted runtime ownership and lifecycle', () => {
     const usage = { sessions: 1, modelCalls: 2, modelTokens: 30, costMicros: 400 };
     value.setProofTransform((proof) => ({ ...proof, usage: proof.role === 'broker' ? usage : null }));
     const controller = new HostedRuntimeController({
-      environment: value.environment, resume: false, createExecutor: async () => immediateExecutor(),
+      ...value.options, createExecutor: async () => immediateExecutor(),
     });
     await controller.run();
     expect(controller.status()).toEqual({ state: 'stopped', usage });
@@ -66,7 +83,7 @@ describe('hosted runtime ownership and lifecycle', () => {
     value.setProofTransform((proof) => ({ ...proof, usage: proof.role === 'broker'
       ? { sessions: 1, modelCalls: 2, modelTokens: 30, costMicros: 400 } : null }));
     const createExecutor = vi.fn(async () => immediateExecutor());
-    const controller = new HostedRuntimeController({ environment: value.environment, resume: false, createExecutor });
+    const controller = new HostedRuntimeController({ ...value.options, createExecutor });
     await expect(controller.run()).rejects.toThrow(/usage limit/u);
     expect(createExecutor).not.toHaveBeenCalled();
   });
@@ -76,8 +93,7 @@ describe('hosted runtime ownership and lifecycle', () => {
     value.setUnavailable('broker');
     const createExecutor = vi.fn(async () => immediateExecutor());
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor,
     });
     await expect(controller.run()).rejects.toThrow(/broker backend/);
@@ -88,8 +104,7 @@ describe('hosted runtime ownership and lifecycle', () => {
   it('preserves a factory refusal when no executor was allocated', async () => {
     const value = await fixture();
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor: async () => {
         throw new Error('task worker execution adapter is unavailable');
       },
@@ -105,23 +120,23 @@ describe('hosted runtime ownership and lifecycle', () => {
     const held = new Promise<IHostedRuntimeExecutor>((resolve) => {
       provision = resolve;
     });
-    const createExecutor = vi.fn(async () => held);
+    const released = called(async () => undefined);
+    executor.release = released.mock;
+    const create = called(async () => held);
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
-      createExecutor,
+      ...value.options,
+      createExecutor: create.mock,
     });
     const running = controller.run().catch((error: Error) => error);
-    await vi.waitFor(() => expect(createExecutor).toHaveBeenCalledOnce());
-    vi.useFakeTimers();
+    await create.first;
     const stopping = controller.stop('during hung provisioning').catch((error: Error) => error);
-    await vi.advanceTimersByTimeAsync(5001);
+    value.clock.advance(5000);
     expect(((await stopping) as Error).message).toContain('resource cleanup failed');
     expect(((await running) as Error).message).toContain('resource cleanup failed');
     expect(controller.status().state).toBe('failed');
     expect(executor.release).not.toHaveBeenCalled();
     provision(executor);
-    await vi.advanceTimersByTimeAsync(0);
+    await released.first;
     expect(executor.run).not.toHaveBeenCalled();
     expect(executor.stop).toHaveBeenCalledOnce();
     expect(executor.release).toHaveBeenCalledOnce();
@@ -136,8 +151,7 @@ describe('hosted runtime ownership and lifecycle', () => {
       control.observe({ sessions: 1, modelCalls: 1, modelTokens: 9, costMicros: 20 });
     });
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor: async () => executor,
     });
     await expect(controller.run()).rejects.toThrow(/moved backward/);
@@ -151,14 +165,13 @@ describe('hosted runtime ownership and lifecycle', () => {
     const held = new Promise<IHostedRuntimeExecutor>((resolve) => {
       provision = resolve;
     });
-    const createExecutor = vi.fn(async () => held);
+    const create = called(async () => held);
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
-      createExecutor,
+      ...value.options,
+      createExecutor: create.mock,
     });
     const running = controller.run().catch((error: Error) => error);
-    await vi.waitFor(() => expect(createExecutor).toHaveBeenCalledOnce());
+    await create.first;
     let finished = false;
     const stopping = controller.stop('during provisioning').then(() => {
       finished = true;
@@ -190,13 +203,18 @@ describe('hosted runtime ownership and lifecycle', () => {
       await exited;
     });
     const release = vi.fn(async () => undefined);
+    const run = called(() => exited);
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
-      createExecutor: async () => ({ run: async () => exited, stop, release }),
+      ...value.options,
+      createExecutor: async () => ({ run: run.mock, stop, release }),
     });
     try {
-      await expect(controller.run()).rejects.toThrow(/lifetime exhausted/);
+      const running = controller.run().catch((error: Error) => error);
+      await run.first;
+      value.clock.advance(149);
+      expect(controller.status().state).toBe('running');
+      value.clock.advance(1);
+      expect(((await running) as Error).message).toContain('lifetime exhausted');
       expect(stop).toHaveBeenCalledOnce();
       expect(release).toHaveBeenCalledOnce();
       expect(() => process.kill(child.pid!, 0)).toThrow();
@@ -208,17 +226,17 @@ describe('hosted runtime ownership and lifecycle', () => {
 
   it('stops active execution when a current broker epoch cannot be verified', async () => {
     const value = await fixture();
-    value.setProofTransform((proof) => ({ ...proof, expiresAt: Date.now() + 1000 }));
     const executor = immediateExecutor();
-    executor.run = vi.fn(async () => new Promise<void>(() => undefined));
+    const run = called(() => new Promise<void>(() => undefined));
+    executor.run = run.mock;
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor: async () => executor,
     });
     const running = controller.run().catch((error: Error) => error);
-    await vi.waitFor(() => expect(executor.run).toHaveBeenCalledOnce());
-    value.setProofTransform((proof) => ({ ...proof, epoch: 2, expiresAt: Date.now() + 1000 }));
+    await run.first;
+    value.setProofTransform((proof) => ({ ...proof, epoch: 2 }));
+    value.clock.advance(REFRESH_MS);
     expect(((await running) as Error).message).toContain('admission was lost');
     expect(executor.stop).toHaveBeenCalledOnce();
     expect(executor.release).toHaveBeenCalledOnce();
@@ -227,7 +245,6 @@ describe('hosted runtime ownership and lifecycle', () => {
   it.each(['sessions', 'modelCalls', 'modelTokens', 'costMicros'] as const)(
     'stops a real owned process when refreshed %s exceeds the owner limit', async (key) => {
       const value = await fixture();
-      value.setProofLifetime(1000);
       value.writeConfig({ ...value.config, limits: { ...value.config.limits, [key]: 1 } });
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
         cwd: value.directory, env: {}, stdio: 'ignore',
@@ -235,16 +252,17 @@ describe('hosted runtime ownership and lifecycle', () => {
       const exited = new Promise<void>((resolve, reject) => {
         child.once('error', reject); child.once('exit', () => resolve());
       });
-      const run = vi.fn(async () => exited);
+      const run = called(() => exited);
       const stop = vi.fn(async () => { child.kill('SIGTERM'); await exited; });
       const release = vi.fn(async () => undefined);
-      const controller = new HostedRuntimeController({ environment: value.environment, resume: false,
-        createExecutor: async () => ({ run, stop, release }),
+      const controller = new HostedRuntimeController({ ...value.options,
+        createExecutor: async () => ({ run: run.mock, stop, release }),
       });
       try {
         const running = controller.run().catch((error: Error) => error);
-        await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+        await run.first;
         value.setUsage({ ...value.usage(), [key]: 2 });
+        value.clock.advance(REFRESH_MS);
         expect(((await running) as Error).message).toContain('usage limit exhausted');
         expect(controller.status().usage[key]).toBe(2);
         expect(stop).toHaveBeenCalledOnce(); expect(release).toHaveBeenCalledOnce();
@@ -260,7 +278,7 @@ describe('hosted runtime ownership and lifecycle', () => {
     const value = await fixture();
     const executor = immediateExecutor();
     executor.run = vi.fn(async () => value.setUsage({ sessions: 1, modelCalls: 3, modelTokens: 6, costMicros: 9 }));
-    const controller = new HostedRuntimeController({ environment: value.environment, resume: false,
+    const controller = new HostedRuntimeController({ ...value.options,
       createExecutor: async () => executor });
     await controller.run();
     expect(controller.status().usage).toEqual(value.usage());
@@ -272,7 +290,7 @@ describe('hosted runtime ownership and lifecycle', () => {
     const value = await fixture();
     const executor = immediateExecutor();
     executor.run = vi.fn(async () => value.setUnavailable('broker'));
-    const controller = new HostedRuntimeController({ environment: value.environment, resume: false,
+    const controller = new HostedRuntimeController({ ...value.options,
       createExecutor: async () => executor });
     await expect(controller.run()).rejects.toThrow(/broker backend/u);
     expect(executor.stop).toHaveBeenCalledOnce(); expect(executor.release).toHaveBeenCalledOnce();
@@ -280,15 +298,16 @@ describe('hosted runtime ownership and lifecycle', () => {
 
   it('refuses a current signed accounting regression on refresh', async () => {
     const value = await fixture();
-    value.setProofLifetime(1000);
     value.setUsage({ sessions: 1, modelCalls: 2, modelTokens: 4, costMicros: 6 });
     const executor = immediateExecutor();
-    executor.run = vi.fn(async () => new Promise<void>(() => undefined));
-    const controller = new HostedRuntimeController({ environment: value.environment, resume: false,
+    const run = called(() => new Promise<void>(() => undefined));
+    executor.run = run.mock;
+    const controller = new HostedRuntimeController({ ...value.options,
       createExecutor: async () => executor });
     const running = controller.run().catch((error: Error) => error);
-    await vi.waitFor(() => expect(executor.run).toHaveBeenCalledOnce());
+    await run.first;
     value.setUsage({ sessions: 1, modelCalls: 1, modelTokens: 4, costMicros: 6 });
+    value.clock.advance(REFRESH_MS);
     expect(((await running) as Error).message).toContain('accounting moved backward');
     expect(executor.release).toHaveBeenCalledOnce();
   });
@@ -300,8 +319,7 @@ describe('hosted runtime ownership and lifecycle', () => {
       throw new Error('synthetic stop failure');
     });
     const controller = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor: async () => executor,
     });
     await expect(controller.run()).rejects.toThrow(/resource cleanup failed/);
@@ -313,16 +331,14 @@ describe('hosted runtime ownership and lifecycle', () => {
     const value = await fixture();
     const firstExecutor = immediateExecutor();
     const first = new HostedRuntimeController({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor: async () => firstExecutor,
     });
     await first.run();
     value.setProofTransform((proof) => ({ ...proof, epoch: 2 }));
     const createExecutor = vi.fn(async () => immediateExecutor());
     const next = await first.restart({
-      environment: value.environment,
-      resume: false,
+      ...value.options,
       createExecutor,
     });
     await expect(next.run()).rejects.toThrow(/epoch/);

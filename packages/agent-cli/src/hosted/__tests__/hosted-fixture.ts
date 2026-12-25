@@ -14,7 +14,39 @@ import type {
   IHostedRuntimeConfig,
   IHostedRuntimeUsage,
   THostedBackendRole,
+  THostedRuntimeTimer,
 } from '../hosted-runtime-types.js';
+
+/** A clock that stands until the test advances it, and only then runs what fell due. */
+export function drivenClock() {
+  let now = Date.now();
+  let last = 0;
+  const timers = new Map<number, { readonly at: number; readonly callback: () => void }>();
+  return {
+    now: (): number => now,
+    setTimeout: (callback: () => void, ms: number): number => {
+      timers.set(++last, { at: now + ms, callback });
+      return last;
+    },
+    clearTimeout: (timer: THostedRuntimeTimer): void => {
+      timers.delete(Number(timer));
+    },
+    advance: (ms: number): void => {
+      const end = now + ms;
+      for (;;) {
+        const [next] = [...timers]
+          .filter(([, timer]) => timer.at <= end)
+          .sort(([, left], [, right]) => left.at - right.at);
+        if (next === undefined) break;
+        const [id, timer] = next;
+        timers.delete(id);
+        now = timer.at;
+        timer.callback();
+      }
+      now = end;
+    },
+  };
+}
 
 export async function hostedFixture(options: { readonly now?: () => number } = {}) {
   // Workers report symlink-resolved working directories (macOS tmpdir is under /private/var).
@@ -23,8 +55,7 @@ export async function hostedFixture(options: { readonly now?: () => number } = {
   let transform = (proof: Omit<IHostedAdmissionProof, 'signature'>): unknown => proof;
   let replay: ((proof: IHostedAdmissionProof) => unknown) | undefined;
   let unavailable: THostedBackendRole | undefined;
-  let brokerDelayMs = 0;
-  let proofLifetimeMs = 10_000;
+  let brokerHold: (() => Promise<void>) | undefined;
   let requests = 0;
   let modelHandler:
     ((request: IncomingMessage, response: ServerResponse) => Promise<void>) | undefined;
@@ -37,7 +68,10 @@ export async function hostedFixture(options: { readonly now?: () => number } = {
       await modelHandler(request, response);
       return;
     }
-    if (admissionHandler !== undefined) { admissionHandler(request, response); return; }
+    if (admissionHandler !== undefined) {
+      admissionHandler(request, response);
+      return;
+    }
     requests++;
     const role = request.url === '/worker' ? 'worker' : 'broker';
     if (unavailable === role) {
@@ -56,7 +90,8 @@ export async function hostedFixture(options: { readonly now?: () => number } = {
       nonce: body.nonce as string,
       epoch: config.epoch,
       issuedAt,
-      expiresAt: issuedAt + proofLifetimeMs,
+      // The longest a proof may live, so that no real run outlasts one.
+      expiresAt: issuedAt + 60_000,
       snapshot: config.snapshot,
       ready: true,
       limits: issuedLimits,
@@ -66,8 +101,7 @@ export async function hostedFixture(options: { readonly now?: () => number } = {
       'base64url',
     );
     const proof = { ...unsigned, signature };
-    if (role === 'broker' && brokerDelayMs > 0)
-      await new Promise((resolve) => setTimeout(resolve, brokerDelayMs));
+    if (role === 'broker') await brokerHold?.();
     response.setHeader('content-type', 'application/json');
     response.end(JSON.stringify(replay?.(proof) ?? proof));
   });
@@ -89,8 +123,9 @@ export async function hostedFixture(options: { readonly now?: () => number } = {
     worker: { endpoint: `${endpoint}/worker`, resource: 'worker-1', publicKey },
     broker: { endpoint: `${endpoint}/broker`, resource: 'broker-1', publicKey },
     snapshot: null,
-    lifetimeMs: 3000,
-    probeTimeoutMs: 1000,
+    // The largest values the configuration accepts: a test about a deadline drives a clock.
+    lifetimeMs: 86_400_000,
+    probeTimeoutMs: 30_000,
     limits: { sessions: 1000, modelCalls: 1000, modelTokens: 1_000_000, costMicros: 1_000_000 },
   };
   let usage: IHostedRuntimeUsage = { sessions: 1, modelCalls: 0, modelTokens: 0, costMicros: 0 };
@@ -106,9 +141,14 @@ export async function hostedFixture(options: { readonly now?: () => number } = {
       ...access,
       signature: sign(null, hostedWorkerAccessBytes(access), keys.privateKey).toString('base64url'),
     }),
-    signAdmissionBytes: (bytes: Uint8Array): string => sign(null, bytes, keys.privateKey).toString('base64url'),
-    setAdmissionHandler: (next: typeof admissionHandler) => { admissionHandler = next; },
-    setUsage: (next: IHostedRuntimeUsage) => { usage = { ...next }; },
+    signAdmissionBytes: (bytes: Uint8Array): string =>
+      sign(null, bytes, keys.privateKey).toString('base64url'),
+    setAdmissionHandler: (next: typeof admissionHandler) => {
+      admissionHandler = next;
+    },
+    setUsage: (next: IHostedRuntimeUsage) => {
+      usage = { ...next };
+    },
     usage: () => ({ ...usage }),
     setModelHandler: (next: typeof modelHandler) => {
       modelHandler = next;
@@ -122,11 +162,9 @@ export async function hostedFixture(options: { readonly now?: () => number } = {
     setUnavailable: (role: typeof unavailable) => {
       unavailable = role;
     },
-    setBrokerDelay: (ms: number) => {
-      brokerDelayMs = ms;
-    },
-    setProofLifetime: (ms: number) => {
-      proofLifetimeMs = ms;
+    /** The broker answers only once the returned promise settles. */
+    setBrokerHold: (next: typeof brokerHold) => {
+      brokerHold = next;
     },
     requests: () => requests,
     writeConfig: (value: unknown) => {

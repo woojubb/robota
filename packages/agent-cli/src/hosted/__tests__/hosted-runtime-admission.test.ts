@@ -4,14 +4,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { admitHostedRuntime } from '../hosted-runtime-admission.js';
 import { decodeHostedRuntimeConfig, readHostedRuntimeConfig } from '../hosted-runtime-config.js';
-import { hostedFixture } from './hosted-fixture.js';
+import { drivenClock, hostedFixture } from './hosted-fixture.js';
 import type { IHostedAdmissionProof } from '../hosted-runtime-types.js';
 
 const fixtures: Awaited<ReturnType<typeof hostedFixture>>[] = [];
 async function fixture() {
-  const value = await hostedFixture();
+  const clock = drivenClock();
+  const value = await hostedFixture({ now: clock.now });
   fixtures.push(value);
-  return value;
+  /** Admission on the clock that signed the proofs, so neither age nor probe limit can end it. */
+  const admit = (resume = false) =>
+    admitHostedRuntime({ environment: value.environment, resume, clock });
+  return { ...value, clock, admit };
 }
 afterEach(async () => {
   for (const value of fixtures.splice(0)) await value.close();
@@ -20,8 +24,8 @@ afterEach(async () => {
 describe('hosted admission against actual signed HTTP responses', () => {
   it('validates both identities with Korean/emoji identifiers and a fresh challenge', async () => {
     const value = await fixture();
-    const first = await admitHostedRuntime({ environment: value.environment, resume: false });
-    const second = await admitHostedRuntime({ environment: value.environment, resume: false });
+    const first = await value.admit();
+    const second = await value.admit();
     expect(first?.worker.identity).toEqual(value.config.identity);
     expect(first?.broker.role).toBe('broker');
     expect(second?.worker.nonce).not.toBe(first?.worker.nonce);
@@ -34,7 +38,7 @@ describe('hosted admission against actual signed HTTP responses', () => {
       const value = await fixture();
       value.setUnavailable(role);
       await expect(
-        admitHostedRuntime({ environment: value.environment, resume: false }),
+        value.admit(),
       ).rejects.toThrow(`${role} backend is unavailable`);
     },
   );
@@ -50,14 +54,18 @@ describe('hosted admission against actual signed HTTP responses', () => {
     ['nonce', (p: IHostedAdmissionProof) => ({ ...p, nonce: 'old-challenge' }), /challenge/],
     [
       'expired',
-      (p: IHostedAdmissionProof) => ({
+      (p: IHostedAdmissionProof, now: number) => ({
         ...p,
-        issuedAt: Date.now() - 2000,
-        expiresAt: Date.now() - 1,
+        issuedAt: now - 2000,
+        expiresAt: now - 1,
       }),
       /expired/,
     ],
-    ['future', (p: IHostedAdmissionProof) => ({ ...p, issuedAt: Date.now() + 1000 }), /lifetime/],
+    [
+      'future',
+      (p: IHostedAdmissionProof, now: number) => ({ ...p, issuedAt: now + 1000 }),
+      /lifetime/,
+    ],
     ['signature', (p: IHostedAdmissionProof) => ({ ...p, signature: 'A'.repeat(86) }), /signature/],
     [
       'snapshot',
@@ -66,9 +74,11 @@ describe('hosted admission against actual signed HTTP responses', () => {
     ],
   ] as const)('denies tampered %s proof', async (_name, tamper, expected) => {
     const value = await fixture();
-    value.setReplay((proof) => (proof.role === 'worker' ? tamper(proof) : proof));
+    value.setReplay((proof) =>
+      proof.role === 'worker' ? tamper(proof, value.clock.now()) : proof,
+    );
     await expect(
-      admitHostedRuntime({ environment: value.environment, resume: false }),
+      value.admit(),
     ).rejects.toThrow(expected);
   });
 
@@ -76,7 +86,7 @@ describe('hosted admission against actual signed HTTP responses', () => {
     const value = await fixture();
     value.setProofTransform((proof) => ({ ...proof, epoch: 2 }));
     await expect(
-      admitHostedRuntime({ environment: value.environment, resume: false }),
+      value.admit(),
     ).rejects.toThrow(/epoch/);
   });
 
@@ -87,10 +97,10 @@ describe('hosted admission against actual signed HTTP responses', () => {
       captured.set(proof.role, proof);
       return proof;
     });
-    await admitHostedRuntime({ environment: value.environment, resume: false });
+    await value.admit();
     value.setReplay((proof) => captured.get(proof.role));
     await expect(
-      admitHostedRuntime({ environment: value.environment, resume: false }),
+      value.admit(),
     ).rejects.toThrow(/challenge/);
   });
 
@@ -102,14 +112,14 @@ describe('hosted admission against actual signed HTTP responses', () => {
       delete copy.usage;
       return copy;
     });
-    await expect(admitHostedRuntime({ environment: value.environment, resume: false })).rejects.toThrow(/proof|usage/u);
+    await expect(value.admit()).rejects.toThrow(/proof|usage/u);
   });
 
   it.each([-1, 0.5, Number.MAX_SAFE_INTEGER + 1])('refuses malformed signed accounting: %s', async (modelCalls) => {
     const value = await fixture();
     value.setProofTransform((proof) => proof.role === 'broker'
       ? { ...proof, usage: { ...value.usage(), modelCalls } } : proof);
-    await expect(admitHostedRuntime({ environment: value.environment, resume: false })).rejects.toThrow(/usage/u);
+    await expect(value.admit()).rejects.toThrow(/usage/u);
   });
 
   it.each(['worker-accounting', 'missing-accounting', 'wrong-limits', 'tampered-accounting', 'legacy'])(
@@ -121,14 +131,14 @@ describe('hosted admission against actual signed HTTP responses', () => {
       if (fault === 'tampered-accounting') value.setReplay((proof) => proof.role === 'broker'
         ? { ...proof, usage: { ...value.usage(), modelCalls: 1 } } : proof);
       if (fault === 'legacy') value.setReplay((proof) => ({ ...proof, version: 2 }));
-      await expect(admitHostedRuntime({ environment: value.environment, resume: false })).rejects.toThrow(/usage|limits|signature|supported/u);
+      await expect(value.admit()).rejects.toThrow(/usage|limits|signature|supported/u);
     },
   );
 
   it('requires a snapshot before any resume request reaches the backends', async () => {
     const value = await fixture();
     await expect(
-      admitHostedRuntime({ environment: value.environment, resume: true }),
+      value.admit(true),
     ).rejects.toThrow(/resume requires/);
     expect(value.requests()).toBe(0);
   });
@@ -139,26 +149,42 @@ describe('hosted admission against actual signed HTTP responses', () => {
     value.writeConfig({ ...value.config, snapshot });
     value.setProofTransform((proof) => ({ ...proof, snapshot }));
     expect(
-      (await admitHostedRuntime({ environment: value.environment, resume: true }))?.worker.snapshot,
+      (await value.admit(true))?.worker.snapshot,
     ).toEqual(snapshot);
     value.setProofTransform((proof) => ({
       ...proof,
       snapshot: { ...snapshot, digest: 'b'.repeat(64) },
     }));
     await expect(
-      admitHostedRuntime({ environment: value.environment, resume: true }),
+      value.admit(true),
     ).rejects.toThrow(/snapshot/);
   });
 
   it('rechecks an early worker proof after a slower broker completes', async () => {
     const value = await fixture();
     value.setProofTransform((proof) =>
-      proof.role === 'worker' ? { ...proof, expiresAt: Date.now() + 100 } : proof,
+      proof.role === 'worker' ? { ...proof, expiresAt: value.clock.now() + 100 } : proof,
     );
-    value.setBrokerDelay(300);
+    // A probe drops its limit once its proof is verified. The broker answers only after the
+    // worker's probe has done so, and by then the worker's proof has run out.
+    let workerAccepted!: () => void;
+    const accepted = new Promise<void>((resolve) => {
+      workerAccepted = resolve;
+    });
+    value.setBrokerHold(() => accepted.then(() => value.clock.advance(100)));
     await expect(
-      admitHostedRuntime({ environment: value.environment, resume: false }),
-    ).rejects.toThrow(/expired/);
+      admitHostedRuntime({
+        environment: value.environment,
+        resume: false,
+        clock: {
+          ...value.clock,
+          clearTimeout: (timer) => {
+            value.clock.clearTimeout(timer);
+            workerAccepted();
+          },
+        },
+      }),
+    ).rejects.toThrow(/worker admission proof is expired/);
   });
 });
 

@@ -12,12 +12,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 import { createTestBinaryEnvironment } from './helpers/product-runtime.js';
 import { hostedFixture } from '../hosted/__tests__/hosted-fixture.js';
 
 const root = fileURLToPath(new URL('../../../..', import.meta.url));
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'hosted-invocation-')));
+// The proofs are signed and checked at this instant, so none ages while a CLI starts from source.
+const now = Date.now();
 const fixtures: Awaited<ReturnType<typeof hostedFixture>>[] = [];
 afterAll(async () => {
   for (const fixture of fixtures) await fixture.close();
@@ -25,14 +27,13 @@ afterAll(async () => {
 });
 
 async function invoke(argv: string[], resume = false, mutate = false) {
-  const fixture = await hostedFixture();
+  const fixture = await hostedFixture({ now: () => now });
   fixtures.push(fixture);
   if (resume) {
     const snapshot = { id: 'checkpoint', digest: 'a'.repeat(64) };
     fixture.writeConfig({ ...fixture.config, snapshot });
     fixture.setProofTransform((proof) => ({ ...proof, snapshot }));
   }
-  if (mutate) fixture.setBrokerDelay(100);
   const directory = mkdtempSync(join(scratch, 'run-'));
   const home = join(directory, 'home');
   const workspace = join(directory, 'workspace');
@@ -50,7 +51,8 @@ let child;
 let closed;
 const cleanup = [];
 const workerScript = 'let input="";process.stdin.setEncoding("utf8");process.stdin.on("data",data=>input+=data);process.stdin.on("end",()=>process.stdout.write(input));';
-const run = startCli({ environment: process.env, hostedRuntimeExecutorFactory: async (admission, signal, invocation) => {
+const hostedRuntimeClock = { now: () => ${now}, setTimeout: () => 0, clearTimeout: () => undefined };
+const run = startCli({ environment: process.env, hostedRuntimeClock, hostedRuntimeExecutorFactory: async (admission, signal, invocation) => {
   writeFileSync(${JSON.stringify(join(directory, 'factory-called'))}, 'called');
   if (invocation === undefined || !Object.isFrozen(invocation) || !Object.isFrozen(invocation.argv)) throw new Error('missing immutable hosted invocation');
   try { invocation.argv.push('mutated'); throw new Error('invocation was mutable'); } catch (error) { if (!(error instanceof TypeError)) throw error; }
@@ -91,18 +93,10 @@ run.catch(error => { process.stderr.write(error.message + '\\n'); process.exitCo
     );
     let stderr = '';
     child.stderr.on('data', (chunk) => (stderr += chunk));
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error('fixture CLI did not finish'));
-    }, 40_000);
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, stderr });
-    });
+    child.once('error', reject);
+    child.once('close', (code) => resolve({ code, stderr }));
+    // A CLI that hangs ends with its test.
+    onTestFinished(() => void child.kill('SIGKILL'));
   });
   return { ...outcome, directory, resultFile, fixture };
 }
@@ -118,25 +112,21 @@ describe('the actual CLI passes its captured request to the hosted execution own
     ['serve', ['--goal=', '--serve', '--safe-mode']],
     ['command', ['--help', '-p', 'unused task']],
     ['command', ['--version', '--serve']],
-  ])(
-    'delivers %s to the separately owned fixture worker',
-    async (mode, argv) => {
-      const result = await invoke(argv);
-      expect(result.stderr).toBe('');
-      expect(result.code).toBe(0);
-      const output = JSON.parse(readFileSync(result.resultFile, 'utf8'));
-      expect(output).toEqual({
-        invocation: { mode, argv, resume: false },
-        identity: result.fixture.config.identity,
-        epoch: result.fixture.config.epoch,
-      });
-      expect(JSON.parse(readFileSync(join(result.directory, 'cleanup.json'), 'utf8'))).toEqual([
-        'stop',
-        'release',
-      ]);
-    },
-    60_000,
-  );
+  ])('delivers %s to the separately owned fixture worker', async (mode, argv) => {
+    const result = await invoke(argv);
+    expect(result.stderr).toBe('');
+    expect(result.code).toBe(0);
+    const output = JSON.parse(readFileSync(result.resultFile, 'utf8'));
+    expect(output).toEqual({
+      invocation: { mode, argv, resume: false },
+      identity: result.fixture.config.identity,
+      epoch: result.fixture.config.epoch,
+    });
+    expect(JSON.parse(readFileSync(join(result.directory, 'cleanup.json'), 'utf8'))).toEqual([
+      'stop',
+      'release',
+    ]);
+  });
 
   it('keeps resume selection and original arguments while admission awaits', async () => {
     const argv = ['-p', 'original task', '--resume=prior-session', '--safe-mode'];
@@ -148,7 +138,7 @@ describe('the actual CLI passes its captured request to the hosted execution own
       argv,
       resume: true,
     });
-  }, 60_000);
+  });
 
   it('refuses direct API-key configuration before admission or execution', async () => {
     const result = await invoke(['-p', 'task', '--api-key=synthetic-fixture-only']);
@@ -156,7 +146,7 @@ describe('the actual CLI passes its captured request to the hosted execution own
     expect(result.stderr).toContain('direct API-key configuration');
     expect(result.fixture.requests()).toBe(0);
     expect(existsSync(join(result.directory, 'factory-called'))).toBe(false);
-  }, 60_000);
+  });
 
   it.each([
     [['mcp', 'bad'], 'Usage:'],
@@ -177,7 +167,6 @@ describe('the actual CLI passes its captured request to the hosted execution own
       expect(result.fixture.requests()).toBe(0);
       expect(existsSync(join(result.directory, 'factory-called'))).toBe(false);
     },
-    60_000,
   );
 
   it('preserves credential-shaped text after the option terminator as task content', async () => {
@@ -186,5 +175,5 @@ describe('the actual CLI passes its captured request to the hosted execution own
     expect(result.stderr).toBe('');
     expect(result.code).toBe(0);
     expect(JSON.parse(readFileSync(result.resultFile, 'utf8')).invocation.argv).toEqual(argv);
-  }, 60_000);
+  });
 });

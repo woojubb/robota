@@ -3,13 +3,17 @@ import { CommandExitError, Sandbox } from 'e2b/dist/index.mjs';
 import { createReadTool } from '@robota-sdk/agent-tools/node';
 import { connectE2BTaskWorker } from '../e2b-task-worker.js';
 import { admitHostedRuntime } from '../hosted-runtime-admission.js';
-import { hostedFixture } from './hosted-fixture.js';
+import { drivenClock, hostedFixture } from './hosted-fixture.js';
 
 afterEach(() => vi.restoreAllMocks());
 
 async function fixture() {
-  const signed = await hostedFixture();
-  const admission = await admitHostedRuntime({ environment: signed.environment, resume: false });
+  // Admission and connection share the clock that signed the proofs, so no real time ends them.
+  const clock = drivenClock();
+  const signed = await hostedFixture({ now: clock.now });
+  const admit = (resume: boolean) =>
+    admitHostedRuntime({ environment: signed.environment, resume, clock });
+  const admission = await admit(false);
   if (!admission) throw new Error('no admission');
   const abort = new AbortController();
   const info = {
@@ -41,6 +45,8 @@ async function fixture() {
   const kill = vi.spyOn(Sandbox, 'kill').mockResolvedValue(true);
   return {
     signed,
+    clock,
+    admit,
     info,
     sandbox,
     getInfo,
@@ -52,6 +58,7 @@ async function fixture() {
       templateId: info.templateId,
       apiKey: 'disposable-fixture-key',
       signal: abort.signal,
+      clock,
     },
   };
 }
@@ -85,7 +92,7 @@ describe('E2B admitted worker SDK composition', () => {
       const snapshot = { id: 'checkpoint-1', digest: 'a'.repeat(64) };
       f.signed.writeConfig({ ...f.signed.config, snapshot });
       f.signed.setProofTransform((proof) => ({ ...proof, snapshot }));
-      const admission = await admitHostedRuntime({ environment: f.signed.environment, resume: true });
+      const admission = await f.admit(true);
       if (!admission) throw new Error('no resumed admission');
       f.info.state = 'running';
       Object.assign(f.info.metadata, {
@@ -112,7 +119,7 @@ describe('E2B admitted worker SDK composition', () => {
         const snapshot = { id: 'checkpoint-1', digest: 'a'.repeat(64) };
         f.signed.writeConfig({ ...f.signed.config, snapshot });
         f.signed.setProofTransform((proof) => ({ ...proof, snapshot }));
-        const admission = await admitHostedRuntime({ environment: f.signed.environment, resume: true });
+        const admission = await f.admit(true);
         if (!admission) throw new Error('no resumed admission');
         const metadata = {
           restoreMode: 'filesystem-v1', checkpointId: snapshot.id, checkpointDigest: snapshot.digest,
@@ -307,8 +314,13 @@ describe('E2B admitted worker SDK composition', () => {
     const f = await fixture();
     try {
       let finish!: () => void;
+      let entered!: () => void;
+      const connecting = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
       const order: string[] = [];
       f.connect.mockImplementation(async () => {
+        entered();
         await new Promise<void>((resolve) => {
           finish = resolve;
         });
@@ -320,9 +332,11 @@ describe('E2B admitted worker SDK composition', () => {
         return true;
       });
       const connection = connectE2BTaskWorker(f.options);
-      await vi.waitFor(() => expect(f.connect).toHaveBeenCalled());
+      // A connection that ends before the provider is asked fails here with its own error.
+      await Promise.race([connecting, connection]);
       f.abort.abort();
-      await vi.waitFor(() => expect(f.kill).toHaveBeenCalled());
+      // Abort asks for the deletion before it returns.
+      expect(f.kill).toHaveBeenCalled();
       finish();
       await expect(connection).rejects.toThrow();
       expect(order.at(-2)).toBe('resumed');
@@ -335,10 +349,8 @@ describe('E2B admitted worker SDK composition', () => {
   it('refuses admission that expired while the SDK connection was pending', async () => {
     const f = await fixture();
     try {
-      const now = Date.now();
-      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
       f.connect.mockImplementation(async () => {
-        clock.mockReturnValue(f.options.admission.expiresAt);
+        f.clock.advance(f.options.admission.expiresAt - f.clock.now());
         return f.sandbox as unknown as Sandbox;
       });
       await expect(connectE2BTaskWorker(f.options)).rejects.toThrow(/expired/);
