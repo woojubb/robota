@@ -9,21 +9,19 @@ describe('doctor redaction', () => {
     );
   });
 
-  it('stays linear on long word runs that never reach a URL scheme', () => {
-    const timeFor = (n: number): number => {
-      const text = `x-${'a-'.repeat(n / 2)}`;
-      let best = Number.POSITIVE_INFINITY;
-      for (let i = 0; i < 3; i += 1) {
-        const started = performance.now();
-        redactDiagnosticText(text);
-        best = Math.min(best, performance.now() - started);
-      }
-      return best;
-    };
-    const small = timeFor(16 * 1024);
-    const large = timeFor(64 * 1024);
-    // Linear growth is about 4x for 4x input; the old unbounded scheme run grew about 16x.
-    if (large >= 50) expect(large / Math.max(small, 1)).toBeLessThan(10);
-    expect(large).toBeLessThan(500);
+  // The bound keeps the redactor linear: a scheme run without one is retried to the end of a long
+  // word from each of its word starts.
+  it('reads a URL scheme of at most 32 characters', () => {
+    const url = (schemeLength: number, userinfo: string) =>
+      `${'a'.repeat(schemeLength)}://${userinfo}@example.com/x`;
+
+    expect(redactDiagnosticText(url(32, 'user:hunter22'))).toBe(url(32, '[redacted]'));
+    expect(redactDiagnosticText(url(33, 'user:hunter22'))).toBe(url(33, 'user:hunter22'));
+  });
+
+  it('returns a long word run that never reaches a URL scheme unchanged', () => {
+    const text = `x-${'a-'.repeat(500_000)}`;
+
+    expect(redactDiagnosticText(text) === text).toBe(true);
   });
 });
