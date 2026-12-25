@@ -33,8 +33,9 @@ export interface IResumeBufferOptions {
 
 const DEFAULT_MAX_FRAMES = 512;
 /**
- * Below a connection's backpressure budget, so replaying a full buffer at once is not taken for a
- * peer that stopped reading.
+ * Below a connection's budget of unwritten bytes, so replaying a full buffer at once does not exceed
+ * it. The time a peer has to drain what it was sent is a separate budget, which a replay does not
+ * extend.
  */
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
 const utf8 = new TextEncoder();

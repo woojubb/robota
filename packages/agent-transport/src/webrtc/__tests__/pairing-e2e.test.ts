@@ -25,6 +25,9 @@ import type { IDataChannelModule, INdcConfig } from '../datachannel-loader.js';
  * side of the same pairing handshake, then speaks the session protocol only after its own accept. Proves
  * the gate's routing switch works over a real channel: matching secrets → session exposed + round-trips;
  * mismatched secrets → both reject, session never exposed (fail closed).
+ *
+ * The peer that stops reading is the exception: that case runs over connections inside this process,
+ * so that it sets the number of unwritten bytes itself.
  */
 
 function createStubSession(): IInteractiveSession {

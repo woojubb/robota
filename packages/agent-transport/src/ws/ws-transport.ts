@@ -23,7 +23,16 @@ import type {
 export interface IWsTransportOptions {
   /** Send a JSON message to the connected WebSocket client. */
   send: (message: TServerMessage) => void;
-  /** Owning socket lifecycle callback for outbound session-event delivery failures. */
+  /**
+   * Bytes the socket has accepted and not yet written: its `bufferedAmount`, read at every send.
+   * Required, because only the caller can see it, and without it a peer that stops reading would
+   * make the socket hold frames without bound.
+   */
+  pendingBytes: () => number;
+  /**
+   * Called once when a send fails or the peer has stopped reading. Nothing more is sent after it;
+   * closing the socket is the caller's part.
+   */
   onDeliveryError?: (error: Error, event: string) => void;
   personalUsageReporter?: ISessionMessageHandlerOptions['personalUsageReporter'];
   usageReporter?: ISessionMessageHandlerOptions['usageReporter'];
@@ -64,13 +73,17 @@ export function createWsTransport(options: IWsTransportOptions): IWsTransport {
       if (!session) throw lifecycleError('not-attached');
       if (cleanup) throw lifecycleError('already-started');
       // This adapter is the carrier here, so it builds the connection's outbound boundary
-      // from its own injected sink and its own failure policy, then passes it down.
-      const deliver = createOutboundDelivery(options.send, (error, event) => {
-        handler.cleanup();
-        cleanup = null;
-        transport.onMessage = null;
-        options.onDeliveryError?.(error, event);
-      });
+      // from its own injected sink, backpressure reading and failure policy, then passes it down.
+      const deliver = createOutboundDelivery(
+        options.send,
+        (error, event) => {
+          handler.cleanup();
+          cleanup = null;
+          transport.onMessage = null;
+          options.onDeliveryError?.(error, event);
+        },
+        options.pendingBytes,
+      );
       const handler = createSessionMessageHandler({
         session,
         deliver,

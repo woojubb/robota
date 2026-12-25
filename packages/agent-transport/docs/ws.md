@@ -98,8 +98,10 @@ that connection is cleaned up once and the session operation that produced the e
 ## Other exports
 
 - `createWsTransport(options)` — the same session bridge without a server, for a WebSocket you already
-  own. Pass a `send` function; after `start()`, feed each inbound text frame to `transport.onMessage`.
-  The caller owns the socket, so it also decides the connection's `role` (`drive` unless set), for
+  own. Pass a `send` function and `pendingBytes`, which returns the socket's `bufferedAmount`; after
+  `start()`, feed each inbound text frame to `transport.onMessage`. When a send fails or the client
+  stops reading, the transport sends nothing more and calls `onDeliveryError` once, where you close the
+  socket. The caller owns the socket, so it also decides the connection's `role` (`drive` unless set), for
   example with `resolveSurfaceRole` from `@robota-sdk/agent-transport`.
 - `registerChannel(descriptor)` on `WsTransport` and the standalone `PayloadChannelRegistry` — carry
   application-defined events and binary frames on the same connection as the agent protocol. Binary

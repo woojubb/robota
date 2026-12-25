@@ -190,6 +190,7 @@ describe('the simple adapter', () => {
       send: (m) => {
         if (m.type === 'surface_role') answer(m);
       },
+      pendingBytes: () => 0,
       role: 'observe',
     });
     adapter.attach(mockSession());
