@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { openMcpSession, type IMCPSession } from '../client/session.js';
 import { admitHttpEndpoint, constructStreamableHttpTransport } from '../client/transport.js';
 import { createStdioAdapter } from '../node/stdio.js';
@@ -123,7 +124,7 @@ async function openModern(
     serverId: 'modern',
     protocolVersion: version,
     transport: constructStreamableHttpTransport(admitted.admitted),
-    timeouts: { startupMs: 1000, perCallMs: 1000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
     clientInfo: { name: 'fixture-client', version: '7' },
     ...(elicitation ? { elicitation: true } : {}),
   };
@@ -132,6 +133,7 @@ async function openModern(
 }
 
 afterEach(async () => {
+  vi.useRealTimers();
   await session?.close();
   session = undefined;
   await new Promise<void>((resolve) => (listener ? listener.close(() => resolve()) : resolve()));
@@ -178,7 +180,7 @@ describe('explicit stateless MCP session', () => {
     if (!address || typeof address === 'string') throw new Error('Missing listener');
     const traceparent = '00-4bf92f3577b34da6a3ce929d0e0e4736-a1a1a1a1a1a1a1a1-01';
 
-    await client.discover({ maxPages: 2, perRequestTimeoutMs: 1000 });
+    await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     await client.callTool(
       'echo',
       { value: 'input' },
@@ -205,7 +207,7 @@ describe('explicit stateless MCP session', () => {
 
   it('uses self-contained server discovery, lists and calls without a legacy handshake/session', async () => {
     const client = await openModern();
-    const discovery = await client.discover({ maxPages: 2, perRequestTimeoutMs: 1000 });
+    const discovery = await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     expect(client.identity).toMatchObject({
       serverId: 'modern',
       serverName: 'stateless-fixture',
@@ -465,9 +467,9 @@ describe('explicit stateless MCP session', () => {
       const { resultType: _resultType, ...rest } = result;
       return rest;
     });
-    await expect(client.discover({ maxPages: 2, perRequestTimeoutMs: 1000 })).rejects.toMatchObject(
-      { failure: { kind: 'protocol', domain: 'tools' } },
-    );
+    await expect(
+      client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS }),
+    ).rejects.toMatchObject({ failure: { kind: 'protocol', domain: 'tools' } });
   });
 
   it('rejects malformed tool results with a permanent, value-free error', async () => {
@@ -509,7 +511,7 @@ describe('explicit stateless MCP session', () => {
           }
         : result,
     );
-    const catalog = await client.discover({ maxPages: 2, perRequestTimeoutMs: 1000 });
+    const catalog = await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     expect(catalog.tools.items[0]).toMatchObject({
       inputSchema: { type: 'object', properties: { value: true } },
       outputSchema: { type: 'string' },
@@ -533,20 +535,28 @@ describe('explicit stateless MCP session', () => {
         method === 'tools/list' ? { ...result, ...hint } : result,
       );
       await expect(
-        client.discover({ maxPages: 2, perRequestTimeoutMs: 1000 }),
+        client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS }),
       ).rejects.toMatchObject({ failure: { kind: 'protocol', domain: 'tools' } });
     },
   );
 
   it('bounds startup even when an admitted transport never finishes starting', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let closed = false;
-    await expect(
+    let starting!: () => void;
+    const start = new Promise<void>((resolve) => {
+      starting = resolve;
+    });
+    const timedOut = expect(
       openMcpSession({
         serverId: 'hung',
         protocolVersion: version,
-        timeouts: { startupMs: 20, perCallMs: 1000 },
+        timeouts: { ...HANG_ONLY_TIMEOUTS, startupMs: 20 },
         transport: {
-          start: () => new Promise<void>(() => undefined),
+          start: () => {
+            starting();
+            return new Promise<void>(() => undefined);
+          },
           send: async () => undefined,
           close: async () => {
             closed = true;
@@ -554,6 +564,9 @@ describe('explicit stateless MCP session', () => {
         },
       }),
     ).rejects.toMatchObject({ kind: 'startup-timeout' });
+    await start;
+    vi.advanceTimersByTime(20);
+    await timedOut;
     expect(closed).toBe(true);
   });
 
@@ -565,18 +578,27 @@ describe('explicit stateless MCP session', () => {
   });
 
   it('closes after a deadline with unknown effects and never replays the call', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     let release: (() => void) | undefined;
+    let arrived!: () => void;
+    const arrival = new Promise<void>((resolve) => {
+      arrived = resolve;
+    });
     const client = await openModern((method, result) =>
       method === 'tools/call'
         ? new Promise((resolve) => {
             release = () => resolve(result);
+            arrived();
           })
         : result,
     );
     try {
-      await expect(
+      const timedOut = expect(
         client.callTool('echo', { value: 'input' }, { timeoutMs: 30 }),
-      ).rejects.toThrow();
+      ).rejects.toThrow('Request timed out');
+      await arrival;
+      vi.advanceTimersByTime(30);
+      await timedOut;
       await expect(client.callTool('echo', { value: 'input' })).rejects.toThrow(/closed/);
       expect(requests.filter((request) => request.method === 'tools/call')).toHaveLength(1);
     } finally {
@@ -616,6 +638,8 @@ describe('explicit stateless MCP session', () => {
       authority: {
         allowedRoot: root,
         generation: '1',
+        startupMs: HANG_ONLY_MS,
+        cleanupMs: HANG_ONLY_MS,
         executables: [{ command: process.execPath, args: [[fixture]] }],
         environment: {
           HOME: root,
@@ -633,9 +657,9 @@ describe('explicit stateless MCP session', () => {
         serverId: definition.name,
         protocolVersion: version,
         transport,
-        timeouts: { startupMs: 3000, perCallMs: 3000 },
+        timeouts: HANG_ONLY_TIMEOUTS,
       });
-      const discovery = await session.discover({ maxPages: 2, perRequestTimeoutMs: 3000 });
+      const discovery = await session.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       expect(discovery.tools.items.map((tool) => tool.name)).toEqual(['echo']);
       const result = await session.callTool('echo', {});
       expect(result.content[0]?.text).toBe('server/discover,tools/list,tools/call');

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { startMockMcpServer } from './mock-mcp-server.js';
 import { appCallableToolNames } from '../catalog/app-view.js';
 import { buildCatalog } from '../catalog/build.js';
@@ -48,7 +49,7 @@ async function open(
   session = await openMcpSession({
     serverId: 'mock-server',
     transport: constructStreamableHttpTransport(admission.admitted),
-    timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
     ...(options.apps === undefined ? {} : { apps: options.apps }),
   });
   return session;
@@ -95,7 +96,7 @@ describe('legacy session — MCP Apps negotiation', () => {
     const mock = await serverWith({ tools: {}, resources: {}, extensions: UI_EXTENSION });
     const opened = await open(mock, { apps: true });
     expect(opened.apps).toBe(true);
-    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 });
+    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     const found = discovery.tools.items.find((item) => item.name === 'dashboard');
     expect(found?.ui).toEqual({ resourceUri: VIEW_URI, visibility: ['model', 'app'] });
     // The raw metadata never rides along, and the deprecated flat key is not read.
@@ -116,7 +117,7 @@ describe('legacy session — MCP Apps negotiation', () => {
     const mock = await serverWith(capabilities);
     const opened = await open(mock, { apps });
     expect(opened.apps).toBeUndefined();
-    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 });
+    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     const found = discovery.tools.items.find((item) => item.name === 'dashboard');
     expect(found).toBeDefined();
     expect(found).not.toHaveProperty('ui');
@@ -150,7 +151,7 @@ describe('legacy session — MCP Apps negotiation', () => {
         ],
       });
       const opened = await open(server, { apps: true });
-      const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 });
+      const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       expect(discovery.tools.items).toMatchObject([
         { name: 'app_only', ui: { visibility: ['app'] }, uiProblem: reason },
         { name: 'model_only', ui: { visibility: ['model'] }, uiProblem: reason },
@@ -192,15 +193,16 @@ describe('legacy session — MCP Apps negotiation', () => {
       tools: [broken],
     });
     const negotiated = await open(server, { apps: true });
-    const negotiatedTool = (await negotiated.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 }))
-      .tools.items[0];
+    const negotiatedTool = (
+      await negotiated.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS })
+    ).tools.items[0];
     expect(negotiatedTool).toMatchObject({ name: 'broken', uiProblem: 'invalid-uri' });
     expect(negotiatedTool?.ui).toEqual({ visibility: ['model', 'app'] });
 
     await negotiated.close();
     const plain = await open(server);
-    const plainTool = (await plain.discover({ maxPages: 2, perRequestTimeoutMs: 2_000 })).tools
-      .items[0];
+    const plainTool = (await plain.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS }))
+      .tools.items[0];
     expect(plainTool).not.toHaveProperty('uiProblem');
     expect(plainTool).not.toHaveProperty('ui');
   });

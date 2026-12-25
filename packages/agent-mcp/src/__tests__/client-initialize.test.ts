@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { startMockMcpServer } from './mock-mcp-server.js';
 import {
   MCPSessionError,
@@ -31,7 +32,7 @@ async function openSessionAgainst(
   return openMcpSession({
     serverId,
     transport,
-    timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   });
 }
 
