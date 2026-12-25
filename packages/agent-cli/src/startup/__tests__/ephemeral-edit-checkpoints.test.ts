@@ -7,17 +7,7 @@
  * a host whose project writes are refused; the ephemeral directory is the store's own state and does
  * not need them. A permissive umask is set so a mode assertion cannot pass on an inherited one.
  */
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { runProcessEndNow } from '@robota-sdk/agent-core/node';
@@ -26,6 +16,7 @@ import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { productProjectStateDirectories } from '../../product/project-state-directories.js';
 import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 
@@ -49,7 +40,7 @@ afterEach(() => {
 });
 
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }

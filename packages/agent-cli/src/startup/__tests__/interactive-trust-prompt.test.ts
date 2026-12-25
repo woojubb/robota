@@ -5,8 +5,7 @@ import { resolveCliRuntimeContext } from '../product-bootstrap.js';
  * project is composed; a run no one is at, or whose access was decided for it, is not asked.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
@@ -18,6 +17,7 @@ import { productProviderDefinitions } from '../../product/provider-definitions.j
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 
 import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
@@ -57,9 +57,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** A Git workspace nobody was asked about yet, spelled as its identity is: with long names on Windows. */
+/** A Git workspace nobody was asked about yet. */
 function untrustedRepository(): string {
-  const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'test-product-trust-prompt-')));
+  const scratch = makeCanonicalTempDir('test-product-trust-prompt-');
   scratches.push(scratch);
   const repo = join(scratch, 'repo');
   execFileSync('git', ['init', '--quiet', repo]);

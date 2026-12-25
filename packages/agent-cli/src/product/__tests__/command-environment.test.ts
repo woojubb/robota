@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -23,6 +22,7 @@ import {
 } from '../command-environment.js';
 import { productProjectSettings } from '../project-settings.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 
@@ -34,7 +34,7 @@ const definitions = [
 
 let root: string;
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-command-env-')));
+  root = makeCanonicalTempDir('test-product-command-env-');
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

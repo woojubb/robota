@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
  * The host side of MCP header helpers: the user-settings allowlist, the bounded runner, and the
  * startup wiring that makes an allowed, approved helper authenticate a server's requests.
@@ -10,16 +11,13 @@ import {
   createReadStream,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   openSync,
   readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -53,7 +51,7 @@ const helperFor = (...args: string[]) => ({ command: process.execPath, args: [FI
 
 const roots: string[] = [];
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }

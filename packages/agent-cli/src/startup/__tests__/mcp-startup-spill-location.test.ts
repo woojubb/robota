@@ -7,17 +7,7 @@
  * Drives the real startup composition against a real stdio MCP server; a permissive umask is set so a
  * mode assertion cannot pass on an inherited restrictive one.
  */
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,6 +16,7 @@ import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { overrideProductSecureMode, useProductKeyHolder } from '../../product/session-sealing.js';
 import { createProductUserSettingsSources } from '../../product/user-settings.js';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
@@ -51,7 +42,7 @@ afterEach(() => {
 });
 
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }

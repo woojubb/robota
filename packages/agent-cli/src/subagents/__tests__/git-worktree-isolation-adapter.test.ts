@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { GitWorktreeIsolationAdapter } from '../git-worktree-isolation-adapter.js';
 
 const TEST_TIMEOUT_MS = 20_000;
@@ -15,8 +15,7 @@ afterEach(() => {
 });
 
 function createGitRepo(): string {
-  // Spelled as git reports it: with long names on Windows.
-  const repo = realpathSync.native(mkdtempSync(join(tmpdir(), 'test-product-worktree-test-')));
+  const repo = makeCanonicalTempDir('test-product-worktree-test-');
   tempRepos.push(repo);
   runGit(repo, ['init']);
   runGit(repo, ['config', 'user.email', 'test@example.com']);
@@ -191,7 +190,7 @@ describe('GitWorktreeIsolationAdapter', () => {
   it(
     'fails with an actionable message outside a git repository',
     () => {
-      const directory = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-nongit-test-')));
+      const directory = makeCanonicalTempDir('test-product-nongit-test-');
       tempRepos.push(directory);
       const adapter = new GitWorktreeIsolationAdapter({ worktreeDir: '.test-product/worktrees', branchPrefix: 'test-product', environment: createGitEnvironment() });
 

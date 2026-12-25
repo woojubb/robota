@@ -6,8 +6,7 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
  * that scope, while a restricted reload must not consume project-controlled plugin content.
  */
 
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -19,6 +18,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 
 import { reloadPluginCommandSource } from '../default-plugin-command-source-loader.js';
 import { createTrustedWorkspaceProjectAccess } from '../../__tests__/helpers/trusted-workspace-project-access.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
 import type { IWorkspaceTrustStoreSnapshot } from '@robota-sdk/agent-framework';
@@ -49,8 +49,8 @@ function writePluginBundle(root: string, plugin: string, description: string): v
 }
 
 beforeEach(() => {
-  home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-2487-home-')));
-  cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-2487-cwd-')));
+  home = makeCanonicalTempDir('test-product-2487-home-');
+  cwd = makeCanonicalTempDir('test-product-2487-cwd-');
   originalHome = process.env.HOME;
   process.env.HOME = home;
 });

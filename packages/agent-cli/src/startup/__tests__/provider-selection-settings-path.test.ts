@@ -1,6 +1,5 @@
 import { expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRestrictedWorkspaceProjectAccess, createWorkspaceProjectSettingsSources, getWorkspaceProjectReader } from '@robota-sdk/agent-framework';
@@ -8,6 +7,7 @@ import { createNodeWorkspaceTrustService } from '@robota-sdk/agent-framework/nod
 
 import { providerSelectionSettingsPath } from '../command-setup.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 
 import type { IHostSettingsSource } from '@robota-sdk/agent-framework';
 
@@ -34,8 +34,7 @@ it('does not guess a file when any source is unreadable, malformed or lacks a fi
 });
 
 it('resolves project sources from their trusted worktree root and requires an authority', async () => {
-  // Spelled as the trusted worktree root is: with long names on Windows.
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'provider-root-')));
+  const root = makeCanonicalTempDir('provider-root-');
   try {
     mkdirSync(join(root, 'nested'));
     execFileSync('git', ['init', '-q', root]);

@@ -1,4 +1,5 @@
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import {
   chmodSync,
@@ -6,7 +7,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   rmSync,
   symlinkSync,
 } from 'node:fs';
@@ -264,7 +264,7 @@ describe('read-only local session inventory', () => {
   });
 
   it('labels a trusted workspace session by the store that actually holds it', async () => {
-    const home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-session-list-trusted-')));
+    const home = makeCanonicalTempDir('test-product-session-list-trusted-');
     const workspace = join(home, 'workspace');
     mkdirSync(workspace);
     const previousHome = process.env['HOME'];
