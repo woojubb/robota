@@ -9,17 +9,17 @@ import { materializeTask, runContainerVerifier } from './outcome-coding-verify.j
 
 /**
  * Opt-in: runs the exact broken and solved controls through the locked-down verifier container.
- * Set ROBOTA_EVAL_DOCKER=1 with a local Docker daemon and an image that has Node already pulled
- * (ROBOTA_EVAL_DOCKER_IMAGE, default node:22). ROBOTA_EVAL_DOCKER_TMP selects a host directory the
+ * Set EVAL_DOCKER=1 with a local Docker daemon and an image that has Node already pulled
+ * (EVAL_DOCKER_IMAGE, default node:22). EVAL_DOCKER_TMP selects a host directory the
  * daemon can mount (default: the home directory).
  */
-const enabled = process.env.ROBOTA_EVAL_DOCKER === '1';
-const image = process.env.ROBOTA_EVAL_DOCKER_IMAGE ?? 'node:22';
-const base = process.env.ROBOTA_EVAL_DOCKER_TMP ?? homedir();
+const enabled = process.env.EVAL_DOCKER === '1';
+const image = process.env.EVAL_DOCKER_IMAGE ?? 'node:22';
+const base = process.env.EVAL_DOCKER_TMP ?? homedir();
 
 test(
   'controls in the verifier container: broken fails, solved passes, for every task',
-  { skip: enabled ? false : 'set ROBOTA_EVAL_DOCKER=1 to run', timeout: 300_000 },
+  { skip: enabled ? false : 'set EVAL_DOCKER=1 to run', timeout: 300_000 },
   async () => {
     for (const definition of ALL_CODING_TASKS) {
       for (const kind of ['broken', 'solved'] as const) {
