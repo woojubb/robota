@@ -335,6 +335,14 @@ describe('withdrawal is bound to the process ending', () => {
 });
 
 describe('the workspace claim', () => {
+  // The periodic re-read runs on a clock no case advances, so a claim is read when a case asks.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   function repository(commit = true): string {
     const dir = guardedDirectory();
     git(dir, 'init', '-q');

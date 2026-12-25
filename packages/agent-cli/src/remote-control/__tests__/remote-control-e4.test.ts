@@ -261,7 +261,9 @@ describe('RemoteControlController reconnect', () => {
 
     overrideProductSecureMode(productRuntime, true);
     created[0].hooks.onDropped?.();
-    await roomsOpened; // a room's start is decided as the room is created
+    await roomsOpened;
+    // Past a start deferred behind any await: microtasks all run before this turn.
+    await new Promise<void>((resolve) => setImmediate(resolve));
 
     for (const room of created.slice(1)) expect(room.transport.start).not.toHaveBeenCalled();
   });
