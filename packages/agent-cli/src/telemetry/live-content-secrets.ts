@@ -66,24 +66,26 @@ export function createLiveContentSecretsGetter(sources: ILiveContentSecretSource
 /**
  * The CLI's redaction context: the secrets getter above, the working directory and the project
  * root the session resolved, and the user's home. Built for every run; used only when a content
- * gate is on.
+ * gate is on. The working directory is the one the process was started in, as it was named there:
+ * a user or a program repeats that name, and the redactor can resolve it to the canonical path but
+ * cannot find it from that path (a Windows 8.3 short name, a junction).
  */
 export function createCliLiveContentRedaction(
   inputs: ILiveContentSecretSources & {
-    readonly cwd: string;
+    readonly startedIn: string;
     readonly projectAccess: TWorkspaceProjectAccess;
   },
 ): ILiveContentRedactionContext {
   let projectRoot: string | undefined;
   try {
-    projectRoot = resolvePromptHistoryProject(inputs.projectAccess, inputs.cwd);
+    projectRoot = resolvePromptHistoryProject(inputs.projectAccess, inputs.startedIn);
   } catch {
     // An unresolvable root still leaves the working directory and home masked.
     projectRoot = undefined;
   }
   return {
     getSecrets: createLiveContentSecretsGetter(inputs),
-    cwd: inputs.cwd,
+    cwd: inputs.startedIn,
     ...(projectRoot !== undefined ? { projectRoot } : {}),
     homedir: homedir(),
   };

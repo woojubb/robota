@@ -112,7 +112,7 @@ describe('live content secrets', () => {
   it('gives the CLI a context that masks the startup-resolved ambient key and the working directory', () => {
     vi.stubEnv('ALPHA_TEST_API_KEY', 'alpha-startup-key-8888');
     const context = createCliLiveContentRedaction({
-      cwd: home,
+      startedIn: home,
       projectAccess: { status: 'untrusted' } as never,
       settingsSources: [createNodeHostSettingsSource('user', settingsPath)],
       providerDefinitions: definitions,

@@ -356,8 +356,9 @@ async function runCliCore(
   reportedCredentialNames?: readonly string[],
 ): Promise<void> {
   const productRuntime = resolveCliRuntimeContext(options);
+  const startedIn = process.cwd();
   // The saved sessions of a workspace are found by its directory, as its trust is: by the one spelling.
-  const cwd = canonicalDirectory(process.cwd());
+  const cwd = canonicalDirectory(startedIn);
   // Read from argv (or the embedder's option) before anything is composed, like the
   // access decision it forces to Restricted.
   const safeMode = optionArgv(process.argv).includes(SAFE_MODE_FLAG) || options.safeMode === true;
@@ -1013,7 +1014,7 @@ async function runCliCore(
     },
     (message) => process.stderr.write(`${message}\n`),
     createCliLiveContentRedaction({
-      cwd,
+      startedIn,
       projectAccess: workspaceComposition.projectAccess,
       // The startup layers and the user layers a mid-session provider switch reads.
       settingsSources: [
@@ -1327,7 +1328,7 @@ async function runCliCore(
           sessionOptions,
           version,
           cwd,
-          startedIn: process.cwd(),
+          startedIn,
           input: process.stdin,
           output: protocolStdout,
           ...(workspaceComposition.createEditCheckpointStore !== undefined
