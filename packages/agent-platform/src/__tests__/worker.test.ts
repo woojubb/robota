@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DomainError } from '../kernel/errors.js';
 import { readJson } from '../kernel/body.js';
@@ -15,8 +15,11 @@ import { Ledger } from '../application/ledger.js';
 import { RunWorker } from '../application/run-worker.js';
 import { createExecutorEndpoint } from '../adapters/transport/executor-endpoint.js';
 import { EXECUTOR_DISPATCH_PATH } from '../contracts/internal.js';
-import { utcDay } from '../kernel/clock.js';
 import { MemoryStorage } from '../adapters/storage/memory.js';
+import { holdTimers } from './timers.js';
+
+const DAY = '2026-12-06';
+const clock = () => new Date(`${DAY}T10:00:00.000Z`);
 
 describe('run worker', () => {
   it('abandons a run whose lease it lost, without settling it', async () => {
@@ -111,7 +114,7 @@ describe('run worker', () => {
 
   it('keeps the reported usage of an outcome too large to store', async () => {
     const storage = new MemoryStorage();
-    const ledger = new Ledger(storage);
+    const ledger = new Ledger(storage, { clock });
     const project = await new Directory(storage).createProject('w');
     const ref = { projectId: project.id, runId: 'run-toolarge' };
     await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
@@ -323,32 +326,34 @@ describe('run worker', () => {
         }),
       );
     expect((await dispatch('run-taken001')).status).toBe(202);
-    let drained = false;
-    const draining = endpoint.drain().then(() => (drained = true));
+    const order: string[] = [];
+    const draining = endpoint.drain().then(() => order.push('drained'));
     // A run dispatched while draining is never claimed here, so it stays queued for another executor.
     expect((await dispatch('run-refused1')).status).toBe(503);
     expect(ran).toEqual(['run-taken001']);
     expect((await endpoint.fetch(new Request('http://executor.internal/healthz'))).status).toBe(
       503,
     );
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(drained).toBe(false);
+    order.push('the run ends');
     release();
     await draining;
-    expect(drained).toBe(true);
+    expect(order).toEqual(['the run ends', 'drained']);
   });
 
   it('stops a segment past its time limit and fails the run saying so, even if the capability ignores the abort', async () => {
+    holdTimers();
     const storage = new MemoryStorage();
     const ledger = new Ledger(storage);
     const project = await new Directory(storage).createProject('w');
     const ref = { projectId: project.id, runId: 'run-deadline' };
     await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
+    let enter!: (signal: AbortSignal) => void;
+    const entered = new Promise<AbortSignal>((resolve) => (enter = resolve));
     const executor: ICapabilityExecutor = {
       capability: 'c@1',
       isAvailable: () => true,
-      // Never settles and never looks at its signal.
-      execute: () => new Promise(() => undefined),
+      // Never settles, whatever its signal says.
+      execute: (_request, signal) => new Promise(() => enter(signal)),
     };
     const worker = new RunWorker(ledger, [executor], {
       owner: 'w',
@@ -356,8 +361,14 @@ describe('run worker', () => {
       heartbeatMs: 1_000,
       segmentTimeoutMs: 20,
     });
-    // The abort grace is a few seconds; the test waits it out.
-    await worker.runOnce(ref);
+    const working = worker.runOnce(ref);
+    const signal = await entered;
+    // Past its limit it is asked to stop, and given a while to do so.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(signal.aborted).toBe(true);
+    expect((await ledger.get(project.id, ref.runId))?.status).toBe('running');
+    await vi.runAllTimersAsync();
+    await working;
     expect(await ledger.get(project.id, ref.runId)).toMatchObject({
       status: 'failed',
       error: {
@@ -365,7 +376,7 @@ describe('run worker', () => {
         message: 'The run took longer than one segment may run, and was stopped',
       },
     });
-  }, 10_000);
+  });
 
   it('keeps the usage a capability reports when it stops at the time limit', async () => {
     const storage = new MemoryStorage();
@@ -420,19 +431,22 @@ describe('run worker', () => {
   it('stops quietly when the rows of its run vanish from the store, recreating nothing', async () => {
     const storage = new MemoryStorage();
     const directory = new Directory(storage);
-    const ledger = new Ledger(storage);
+    const ledger = new Ledger(storage, { clock });
     const project = await directory.createProject('doomed');
     const ref = { projectId: project.id, runId: 'run-doomed-01' };
     await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
     const unhandled: unknown[] = [];
     const onUnhandled = (reason: unknown) => unhandled.push(reason);
     process.on('unhandledRejection', onUnhandled);
-    let release: () => void = () => undefined;
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
     const executor: ICapabilityExecutor = {
       capability: 'c@1',
       isAvailable: () => true,
-      execute: async (_request, _signal, context) => {
-        await new Promise<void>((resolve) => (release = resolve));
+      execute: async (_request, signal, context) => {
+        enter();
+        // A heartbeat finds the run gone and stops the executor.
+        await new Promise((resolve) => signal.addEventListener('abort', resolve));
         // Everything the executor may still call finds no run, and answers as for a run it lost.
         expect(await context.report(['step'])).toBe(false);
         expect(await context.connection('svc')).toBeUndefined();
@@ -446,21 +460,16 @@ describe('run worker', () => {
       heartbeatMs: 10,
     });
     const working = worker.runOnce(ref);
-    while ((await ledger.get(project.id, ref.runId))?.status !== 'running')
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    await entered;
     // Not a deletion the directory allows (it refuses while a run works): the rows are just gone.
     await storage.transaction((tx) => tx.deleteProject(project.id));
-    // A heartbeat finds the run gone before the executor ends.
-    await new Promise((resolve) => setTimeout(resolve, 40));
-    release();
     await expect(working).resolves.toBeUndefined();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Node reports an unhandled rejection before the next turn of its loop.
+    await new Promise((resolve) => setImmediate(resolve));
     process.off('unhandledRejection', onUnhandled);
     expect(unhandled).toEqual([]);
     expect(await ledger.get(project.id, ref.runId)).toBeUndefined();
-    expect(
-      await storage.transaction((tx) => tx.listDay(project.id, utcDay(new Date().toISOString()))),
-    ).toEqual({});
+    expect(await storage.transaction((tx) => tx.listDay(project.id, DAY))).toEqual({});
     expect(await ledger.heartbeat(ref, 'worker-1', 45_000)).toBeUndefined();
     expect(await ledger.settle(ref, 'worker-1', { status: 'succeeded' })).toBeUndefined();
   });
@@ -473,11 +482,15 @@ describe('run worker', () => {
     const { id: projectId } = await directory.createProject('w');
     const ref = { projectId, runId: 'run-sameid-01' };
     const ends: (() => void)[] = [];
+    let begin = (): void => undefined;
     const executor: ICapabilityExecutor<{ say: string }> = {
       capability: 'c@1',
       isAvailable: () => true,
       execute: async ({ say }) => {
-        await new Promise<void>((resolve) => ends.push(resolve));
+        await new Promise<void>((resolve) => {
+          ends.push(resolve);
+          begin();
+        });
         return { result: say, usage: { units: 1, detail: {}, status: 'reported' } };
       },
     };
@@ -489,10 +502,10 @@ describe('run worker', () => {
     });
     /** Submits and dispatches a run; resolves once its segment works, to the end of that. */
     const start = async (say: string) => {
-      const begun = ends.length;
+      const begun = new Promise<void>((resolve) => (begin = resolve));
       await ledger.admit({ ...ref, capability: 'c@1', request: { say }, requestDigest: say });
       const ended = worker.runOnce(ref);
-      while (ends.length === begun) await new Promise((resolve) => setTimeout(resolve, 1));
+      await begun;
       return { ended };
     };
     const first = await start('first');
@@ -514,17 +527,21 @@ describe('run worker', () => {
   it('refuses to delete a project while its run works, and meters the run before deleting', async () => {
     const storage = new MemoryStorage();
     const directory = new Directory(storage);
-    const ledger = new Ledger(storage);
+    const ledger = new Ledger(storage, { clock });
     const owner = 'a_owner0000000000';
     const project = await directory.createProject('busy', undefined, owner);
     const ref = { projectId: project.id, runId: 'run-busy-0001' };
     await ledger.admit({ ...ref, capability: 'c@1', request: {}, requestDigest: 'd' });
-    let release: () => void = () => undefined;
+    let enter!: () => void;
+    const entered = new Promise<void>((resolve) => (enter = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
     const executor: ICapabilityExecutor = {
       capability: 'c@1',
       isAvailable: () => true,
       execute: async () => {
-        await new Promise<void>((resolve) => (release = resolve));
+        enter();
+        await released;
         return { result: 'done', usage: { units: 9, detail: {}, status: 'reported' } };
       },
     };
@@ -534,18 +551,16 @@ describe('run worker', () => {
       heartbeatMs: 10,
     });
     const working = worker.runOnce(ref);
-    while ((await ledger.get(project.id, ref.runId))?.status !== 'running')
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    await entered;
     await expect(directory.removeProject(project.id)).rejects.toMatchObject({
       code: 'run_conflict',
       message: 'A run is still working; try again when it has ended',
     });
     release();
     await working;
-    const day = utcDay(new Date().toISOString());
     expect(await ledger.get(project.id, ref.runId)).toMatchObject({ status: 'succeeded' });
-    expect(await storage.transaction((tx) => tx.sumOwnedDay(day, 'c@1'))).toBe(9);
+    expect(await storage.transaction((tx) => tx.sumOwnedDay(DAY, 'c@1'))).toBe(9);
     await directory.removeProject(project.id);
-    expect(await storage.transaction((tx) => tx.sumOwnedDay(day, 'c@1'))).toBe(9);
+    expect(await storage.transaction((tx) => tx.sumOwnedDay(DAY, 'c@1'))).toBe(9);
   });
 });
