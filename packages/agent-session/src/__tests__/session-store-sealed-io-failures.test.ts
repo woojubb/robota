@@ -7,7 +7,7 @@
  * not that it is missing.
  */
 
-import { chmodSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -53,13 +53,18 @@ vi.mock('fs', async (importOriginal) => {
   };
 });
 
+const roots: string[] = [];
+
 afterEach(() => {
   io.failNextBodyRead = false;
   io.recordDescriptor = undefined;
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'sealed-io-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'sealed-io-')));
+  roots.push(root);
+  return root;
 }
 
 function record(id: string, text = 'conversation'): IInteractiveSessionRecord {
