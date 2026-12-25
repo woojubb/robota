@@ -65,6 +65,8 @@ function recording(): { executors: IHookTypeExecutor[]; stdouts: string[]; httpA
 
 describe('command hook trace environment', () => {
   beforeEach(() => {
+    // `PRINT` is written for `sh`, not for the login shell of whoever runs the tests.
+    if (posix) vi.stubEnv('SHELL', '/bin/sh');
     vi.stubEnv('TRACEPARENT', '00-99999999999999999999999999999999-8888888888888888-01');
     vi.stubEnv('TRACESTATE', 'vendor=ambient');
   });
