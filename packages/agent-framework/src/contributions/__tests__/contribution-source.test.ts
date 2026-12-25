@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createWorkspaceProjectContributionSource } from '../index.js';
 import { createNodeHostContributionSource } from '../node-host-contribution-source.js';
+import { linkDirectory } from '../../testing/directory-link.js';
+import { canLinkFiles } from '../../testing/host-capabilities.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import { getWorkspaceProjectReader } from '../../workspace-trust/index.js';
 
@@ -46,18 +48,28 @@ describe('contribution sources', () => {
     expect(() => project.readText('../source.md', 'test escape')).toThrowError(/Project reads/);
   });
 
-  it('does not follow final or ancestor links outside an explicit host root', () => {
+  it.skipIf(!canLinkFiles())(
+    'does not follow a link to a file outside an explicit host root (where the host lets this account link one)',
+    () => {
+      const hostRoot = scratchDirectory();
+      const outsideRoot = scratchDirectory();
+      writeFileSync(join(outsideRoot, 'secret.md'), 'outside secret');
+      symlinkSync(join(outsideRoot, 'secret.md'), join(hostRoot, 'linked-file.md'));
+      const host = createNodeHostContributionSource(hostRoot);
+
+      expect(host.inspectKind('linked-file.md', 'inspect host link')).toBe('link');
+      expect(() => host.readText('linked-file.md', 'read host link')).toThrow(/unsafe path entry/i);
+    },
+  );
+
+  it('does not follow a link to a directory outside an explicit host root', () => {
     const hostRoot = scratchDirectory();
     const outsideRoot = scratchDirectory();
-    mkdirSync(join(outsideRoot, 'nested'));
     writeFileSync(join(outsideRoot, 'secret.md'), 'outside secret');
-    writeFileSync(join(outsideRoot, 'nested', 'secret.md'), 'nested outside secret');
-    symlinkSync(join(outsideRoot, 'secret.md'), join(hostRoot, 'linked-file.md'));
-    symlinkSync(join(outsideRoot, 'nested'), join(hostRoot, 'linked-directory'));
+    linkDirectory(outsideRoot, join(hostRoot, 'linked-directory'));
     const host = createNodeHostContributionSource(hostRoot);
 
-    expect(host.inspectKind('linked-file.md', 'inspect host link')).toBe('link');
-    expect(() => host.readText('linked-file.md', 'read host link')).toThrow(/unsafe path entry/i);
+    expect(host.inspectKind('linked-directory', 'inspect host link')).toBe('link');
     expect(() => host.readText('linked-directory/secret.md', 'read through host link')).toThrow(
       /unsafe path entry/i,
     );
