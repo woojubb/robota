@@ -15,8 +15,8 @@
  *
  * It catches a mistake, not someone set on getting past it, and three things it does not see:
  *
- * - a direct write to `process.stdout`, which the package uses on purpose for what Ink cannot carry,
- *   such as the title and the turn marks;
+ * - a write past Ink: to `process.stdout` or `process.stderr`, which the package does on purpose for
+ *   what Ink cannot carry, such as the title and the turn marks, or through `console`;
  * - a component that returns a bare string into a `Text`: `SafeText` sees the component, not what it
  *   returns;
  * - a package that shows text through Ink without a dependency on it in its manifest.
@@ -29,11 +29,12 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire, isBuiltin } from 'node:module';
+import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import * as Ink from 'ink';
@@ -50,6 +51,8 @@ import type { ReactElement } from 'react';
 
 const SRC_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const ONLY_ENTRY = 'SafeText.tsx';
+/** The checkout. No package is looked for above it, where another machine has other folders. */
+const WORKSPACE = realpathSync(fileURLToPath(new URL('../../../..', import.meta.url)));
 
 /** An OSC 8 hyperlink, which Ink passes on to the terminal. */
 const OUTSIDE = 'before\u001b]8;;https://evil.example\u0007click\u001b]8;;\u0007after';
@@ -110,7 +113,7 @@ const COMPARING_HOOKS: ReadonlySet<string> = new Set(['useCallback', 'useEffect'
 /** The renderers whose output `RenderedText` may show: both sanitize what they are given. */
 const SANITIZING_RENDERERS: ReadonlySet<string> = new Set(['renderMarkdown', 'renderWithCursor']);
 
-const STREAM = 'does more with the stream Ink renders to than follow its size';
+const STREAM = 'hands on the stream Ink renders to, or takes more from it than its size';
 const RULE =
   "only SafeText.tsx may put a string on the terminal; render it with Text from './SafeText.js'";
 
@@ -143,16 +146,23 @@ function takenFromInk(statement: TModuleStatement): string[] {
   return [...(named ?? []), ...(wholeModule ? ['*'] : [])];
 }
 
-/** The manifest of the package `name` as Node finds it from `from`. */
-function manifestOf(name: string, from: string): string | undefined {
-  const manifest = (createRequire(from).resolve.paths(name) ?? [])
-    .map((directory) => join(directory, name, 'package.json'))
-    .find((path) => existsSync(path));
-  return manifest === undefined ? undefined : realpathSync(manifest);
+/**
+ * The manifest of the package `name` for a file in `directory`, from the `node_modules` folders up to
+ * `workspace`. Node would also look above it and where `NODE_PATH` says, which depends on the machine
+ * and on how the tests were started.
+ */
+function manifestOf(name: string, directory: string, workspace: string): string | undefined {
+  const manifest = join(directory, 'node_modules', name, 'package.json');
+  // What is installed may be a link; its own packages stand beside the place it leads to.
+  if (existsSync(manifest)) return realpathSync(manifest);
+  const above = dirname(directory);
+  return directory === workspace || above === directory
+    ? undefined
+    : manifestOf(name, above, workspace);
 }
 
 /** Whether the package of `manifest`, or one it is installed with, depends on Ink. */
-function bringsInk(manifest: string, seen = new Set<string>()): boolean {
+function bringsInk(manifest: string, workspace: string, seen = new Set<string>()): boolean {
   if (seen.has(manifest)) return false;
   seen.add(manifest);
   const read = JSON.parse(readFileSync(manifest, 'utf8')) as Record<string, object | undefined>;
@@ -161,22 +171,30 @@ function bringsInk(manifest: string, seen = new Set<string>()): boolean {
   );
   if (names.includes('ink')) return true;
   return names.some((name) => {
-    const next = manifestOf(name, manifest);
+    const next = manifestOf(name, dirname(manifest), workspace);
     // An optional package that is not installed cannot be loaded either.
-    return next !== undefined && bringsInk(next, seen);
+    return next !== undefined && bringsInk(next, workspace, seen);
   });
 }
 
-/** Why a file at `from` may not load `specifier`, or undefined when it may. Ink itself is not judged. */
-function refusedPackage(specifier: string, from: string): string | undefined {
+/** Where a file stands, and the workspace whose packages it may load. */
+interface IPlace {
+  readonly directory: string;
+  readonly workspace: string;
+}
+
+/** Why a file may not load `specifier`, or undefined when it may. Ink itself is not judged here. */
+function refusedPackage(specifier: string, place: IPlace): string | undefined {
   if (/^[./]/u.test(specifier) || isBuiltin(specifier) || isInk(specifier)) return undefined;
   const name = specifier
     .split('/')
     .slice(0, specifier.startsWith('@') ? 2 : 1)
     .join('/');
-  const manifest = manifestOf(name, from);
+  const manifest = manifestOf(name, place.directory, place.workspace);
   if (manifest === undefined) return `loads ${name}, which is not installed`;
-  return bringsInk(manifest) ? `loads ${name}, which brings Ink with it` : undefined;
+  return bringsInk(manifest, place.workspace)
+    ? `loads ${name}, which brings Ink with it`
+    : undefined;
 }
 
 /** What stands between the tags of a JSX element, when that is exactly one expression. */
@@ -300,7 +318,11 @@ function streamName(call: ts.CallExpression): string | undefined {
 }
 
 /** Every way `source` goes around `SafeText.tsx`, as `<file>:<line> <what it does>`. */
-function waysAround(file: string, source: string, from = join(SRC_ROOT, file)): string[] {
+function waysAround(
+  file: string,
+  source: string,
+  place: IPlace = { directory: dirname(join(SRC_ROOT, file)), workspace: WORKSPACE },
+): string[] {
   const kind = file.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
   const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, kind);
   const found: string[] = [];
@@ -309,7 +331,7 @@ function waysAround(file: string, source: string, from = join(SRC_ROOT, file)): 
     found.push(`${file}:${line + 1} ${what}: ${RULE}`);
   };
   const reportPackage = (node: ts.Node, specifier: string): void => {
-    const refused = refusedPackage(specifier, from);
+    const refused = refusedPackage(specifier, place);
     if (refused !== undefined) report(node, refused);
   };
   /** The names this file has for what it takes from Ink. */
@@ -394,9 +416,9 @@ function waysAround(file: string, source: string, from = join(SRC_ROOT, file)): 
   visit(root);
   for (const node of identifiers) {
     const { parent } = node;
-    if (!streams.has(node.text) || ts.isBindingElement(parent) || ts.isTypeQueryNode(parent))
-      continue;
-    // `other.stdout` is a name of something else.
+    if (!streams.has(node.text) || ts.isTypeQueryNode(parent)) continue;
+    // A name being given, and the name in `other.stdout`, are not the stream; a default value is.
+    if (ts.isBindingElement(parent) && parent.initializer !== node) continue;
     if (ts.isPropertyAccessExpression(parent) && parent.name === node) continue;
     if (!followsSize(node)) report(node, STREAM);
   }
@@ -422,16 +444,23 @@ function productFiles(directory: string): string[] {
   });
 }
 
-/** A folder with a package installed for each manifest, and the path of a file that may load them. */
-function besidePackages(manifests: Readonly<Record<string, object>>): string {
+/** A folder with a manifest in each of `packages`, and `links` that lead from one path to another. */
+function installed(
+  packages: Readonly<Record<string, object>>,
+  links: Readonly<Record<string, string>>,
+): string {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'safe-text-packages-')));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  for (const [name, manifest] of Object.entries(manifests)) {
-    const directory = join(root, 'node_modules', name);
-    mkdirSync(directory, { recursive: true });
-    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, ...manifest }));
+  for (const [path, manifest] of Object.entries(packages)) {
+    mkdirSync(join(root, path), { recursive: true });
+    writeFileSync(join(root, path, 'package.json'), JSON.stringify(manifest));
   }
-  return join(root, 'Row.tsx');
+  for (const [path, target] of Object.entries(links)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    // Windows lets anyone make a junction; elsewhere the kind is ignored.
+    symlinkSync(join(root, target), join(root, path), 'junction');
+  }
+  return root;
 }
 
 describe('outside text and what Ink exports', () => {
@@ -563,6 +592,8 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
       "print(stdout.on('resize', draw));",
       'usePrinter(name, [stdout]);',
       'function useOut() { return stdout; }',
+      'const { out = stdout } = options;',
+      'const print = ({ out = stdout }) => out.write(name);',
     ].map((use) => [
       `import { useStdout } from 'ink';\nconst { stdout } = useStdout();\n${use}`,
       STREAM,
@@ -619,14 +650,27 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
   });
 
   it('a file that loads a package which brings Ink with it is named with the package', () => {
-    const from = besidePackages({
-      'ink-link': { peerDependencies: { ink: '*' } },
-      '@ui/rows': { dependencies: { 'ink-link': '*' } },
-      plain: { dependencies: { 'also-plain': '*' }, devDependencies: { ink: '*' } },
-      'also-plain': { dependencies: { plain: '*' }, optionalDependencies: { missing: '*' } },
-    });
+    const root = installed(
+      {
+        'here/node_modules/ink-link': { peerDependencies: { ink: '*' } },
+        'here/node_modules/plain': {
+          dependencies: { 'also-plain': '*' },
+          devDependencies: { ink: '*' },
+        },
+        'here/node_modules/also-plain': {
+          dependencies: { plain: '*' },
+          optionalDependencies: { missing: '*' },
+        },
+        // As pnpm lays it out: a package beside what it depends on, and a link to it.
+        'here/store/node_modules/@ui/rows': { dependencies: { 'ink-rows': '*' } },
+        'here/store/node_modules/ink-rows': { dependencies: { ink: '*' } },
+        'node_modules/above': {},
+      },
+      { 'here/node_modules/@ui/rows': 'here/store/node_modules/@ui/rows' },
+    );
+    const place = { directory: join(root, 'here', 'src'), workspace: join(root, 'here') };
     const loads = (source: string): string[] =>
-      waysAround('Row.tsx', source, from).map((line) => line.replace(`: ${RULE}`, ''));
+      waysAround('Row.tsx', source, place).map((line) => line.replace(`: ${RULE}`, ''));
 
     expect(loads("import Link from 'ink-link';")).toEqual([
       'Row.tsx:1 loads ink-link, which brings Ink with it',
@@ -637,6 +681,8 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
     expect(loads("const { Rows } = require('@ui/rows');")).toEqual(rows);
     expect(loads("import type { TRows } from '@ui/rows';")).toEqual([]);
     expect(loads("import { plain } from 'plain';\nimport 'node:fs';")).toEqual([]);
+    // What stands above the workspace is of the machine, not of the checkout.
+    expect(loads("import 'above';")).toEqual(['Row.tsx:1 loads above, which is not installed']);
   });
 
   it.each([
