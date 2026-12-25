@@ -18,6 +18,7 @@ import {
 import { CommandExecutor, HttpExecutor, withChildSession } from '@robota-sdk/agent-core/node';
 import { DEFAULT_KILL_GRACE_MS } from '@robota-sdk/agent-os/process';
 
+import { followChildEnd, type IChildEnd } from './child-process-subagent-end.js';
 import {
   preflightStartPayloadSealing,
   projectProviderConnection,
@@ -46,7 +47,11 @@ import type {
   ISubagentWorkerStartPayload,
   TSubagentWorkerPermissionResult,
 } from './child-process-subagent-ipc.js';
-import type { TParentSandboxSettings, TResumeSessionStore, TResumeStoreReference } from './worker-composition.js';
+import type {
+  TParentSandboxSettings,
+  TResumeSessionStore,
+  TResumeStoreReference,
+} from './worker-composition.js';
 import type {
   IProviderDefinition,
   IProviderDefinitionConfig,
@@ -286,12 +291,13 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
       child,
       killGraceMs: this.killGraceMs,
     };
-    // Followed in the same turn as the spawn: the lease ends only once the follower sees the child
-    // gone, so a start refused from here on — the child is cancelled — still ends it.
+    // Followed in the same turn as the spawn: what is held for the child is let go only once it is
+    // seen gone, so a start refused from here on — the child is cancelled — still ends the lease.
+    const end = followChildEnd(child);
     const store = this.deps.resumeSessionStore;
     const follower =
       lease !== undefined && store !== undefined
-        ? followForkRecordSaves(child, {
+        ? followForkRecordSaves(child, end, {
             sessionId: job.request.resumeSessionId as string,
             lease,
             store,
@@ -311,7 +317,7 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
     if (sealing.fork !== undefined) follower?.vouch(sealing.fork.startedOwner);
     // Watch BEFORE the payload reads the settings: a change made while the child starts is then either
     // in the payload or sent after it, never lost between the two.
-    this.forwardSandboxSettingChanges(child);
+    this.forwardSandboxSettingChanges(child, end);
     let payload: Promise<ISubagentWorkerStartPayload>;
     try {
       payload = this.createStartPayload(job, connection, {
@@ -336,7 +342,7 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
         ? { handshakeBudgetMs: this.handshakeBudgetMs }
         : {}),
       resolveTranscriptPath: (request) => this.resolveTranscriptPath(request),
-      beforeStart: (startPayload) => this.sealStartPayload(child, startPayload),
+      beforeStart: (startPayload) => this.sealStartPayload(child, end, startPayload),
       ...(sealing.fork !== undefined ? { followsRecordSaves: true as const } : {}),
       permissionAbort,
       ...(permissionApprover !== undefined ? { permissionApprover } : {}),
@@ -360,6 +366,10 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
       ...(transcriptPath !== undefined &&
         logSealing !== 'plain' && { transcriptSealed: true as const }),
       result,
+      released: result.then(
+        () => end.released,
+        () => end.released,
+      ),
       cancel: async (reason?: string) => {
         // Dismiss a still-parked permission ask before anything else — the GUI must
         // not keep asking about a task the person just told to stop.
@@ -429,6 +439,7 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
    */
   private sealStartPayload(
     child: ChildProcess,
+    end: IChildEnd,
     payload: ISubagentWorkerStartPayload,
   ): ISubagentWorkerStartPayload {
     if (this.logSealing === 'plain') return payload;
@@ -440,7 +451,7 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
           'the subagent was not started.',
       );
     }
-    this.followSealingKey(child, writeGrant);
+    this.followSealingKey(child, end, writeGrant);
     return { ...payload, writeGrant };
   }
 
@@ -470,12 +481,10 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
   }
 
   /**
-   * Keeps a sealing child among those {@link refreshWriteGrant} reaches until it exits, and watches
-   * the parent's sealing key only while any is running. A child started plain stays plain, and one
-   * whose channel is already gone is never added, since it would never say it exited.
+   * Keeps a sealing child among those {@link refreshWriteGrant} reaches until it is gone, and watches
+   * the parent's sealing key only while any is running. A child started plain stays plain.
    */
-  private followSealingKey(child: ChildProcess, grant: string): void {
-    if (!child.connected) return;
+  private followSealingKey(child: ChildProcess, end: IChildEnd, grant: string): void {
     const sealing: ISealingChild = { child, grant };
     this.sealingChildren.add(sealing);
     if (this.sealingChildren.size === 1 && this.watchSealingKey !== undefined) {
@@ -484,27 +493,20 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
         void this.refreshWriteGrant().catch(() => undefined);
       });
     }
-    // A child that never started emits `error` and no `exit`; either ends it, and twice is harmless.
-    const done = (): void => {
+    end.whenGone(() => {
       this.sealingChildren.delete(sealing);
       if (this.sealingChildren.size > 0) return;
       this.unwatchSealingKey?.();
       this.unwatchSealingKey = undefined;
-    };
-    child.once('exit', done);
-    child.once('error', done);
+    });
   }
 
-  private forwardSandboxSettingChanges(child: ChildProcess): void {
+  private forwardSandboxSettingChanges(child: ChildProcess, end: IChildEnd): void {
     const unwatch = this.watchParentSandboxSettings?.((settings) => {
       if (!child.connected) return;
       void sendWorkerMessage(child, { type: 'sandbox_settings', settings }).catch(() => undefined);
     });
-    if (unwatch === undefined) return;
-    // A child that never started emits `error` and no `exit`; either ends the watch, and ending it twice
-    // is harmless.
-    child.once('exit', unwatch);
-    child.once('error', unwatch);
+    if (unwatch !== undefined) end.whenGone(unwatch);
   }
 
   /** Where the child writes its log, by the rule the child names it with (a fork's: the fork id). */

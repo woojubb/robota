@@ -100,6 +100,13 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
     worktree: IPreparedSubagentWorktree,
     lifecycle: IWorktreeLifecycle,
   ): ISubagentJobHandle {
+    const result = handle.result
+      .then((inner) => finalizeWorktreeResult(inner, this.options, worktree, lifecycle))
+      .catch((error) => {
+        lifecycle.cleanupClean();
+        throw error;
+      });
+    const released = handle.released;
     // The transcript lives where the inner runner put it, whatever directory the job ran in, so the
     // paths, the paged read and the sealedness of the inner handle are this handle's too.
     const wrapped: ISubagentJobHandle = {
@@ -108,12 +115,16 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
       ...(handle.logPath !== undefined ? { logPath: handle.logPath } : {}),
       ...(handle.transcriptPath !== undefined ? { transcriptPath: handle.transcriptPath } : {}),
       ...(handle.transcriptSealed === true ? { transcriptSealed: true as const } : {}),
-      result: handle.result
-        .then((result) => finalizeWorktreeResult(result, this.options, worktree, lifecycle))
-        .catch((error) => {
-          lifecycle.cleanupClean();
-          throw error;
-        }),
+      result,
+      // After this handle's own result, which comes later than the inner one's.
+      ...(released !== undefined
+        ? {
+            released: result.then(
+              () => released,
+              () => released,
+            ),
+          }
+        : {}),
       cancel: (reason?: string) => {
         const cancellation = handle.cancel(reason);
         void cancellation.then(() => lifecycle.cleanupClean()).catch(() => undefined);
