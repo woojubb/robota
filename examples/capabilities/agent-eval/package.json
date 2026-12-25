@@ -9,7 +9,7 @@
     "typecheck": "tsgo --noEmit",
     "baseline:plugin": "tsx --conditions=source src/outcome-plugin.ts",
     "baseline:browser": "tsx --conditions=source src/outcome-browser.ts",
-    "test": "node --import ../../../test-environment.mjs --import tsx --test src/outcome-*.test.ts",
+    "test": "ls src/outcome-*.test.ts > /dev/null && node --import ../../../test-environment.mjs --import tsx --test src/outcome-*.test.ts",
     "coding:offline": "tsx --conditions=source src/outcome-coding-offline.ts",
     "coding:live": "tsx --conditions=source src/outcome-live.ts"
   },
