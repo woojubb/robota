@@ -14,10 +14,18 @@ import {
 } from '@robota-sdk/agent-remote-pairing';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import {
+  loadDataChannel,
+  type IDataChannelModule,
+  type INdcConfig,
+} from '../datachannel-loader.js';
 import { DeviceMeshNode, type IDeviceMeshLink } from '../device-mesh-node.js';
-import { DiscoveringMeshRelay } from '../discovering-mesh-relay.js';
+import {
+  DiscoveringMeshRelay,
+  type IDiscoveringMeshRelayOptions,
+} from '../discovering-mesh-relay.js';
 import { startMainlineDhtStore, type IMainlineDht } from '../mainline-dht-store.js';
-import { MeshDht } from '../mesh-dht.js';
+import { MeshDht, type IFetchedLists, type IMeshDhtOptions } from '../mesh-dht.js';
 import {
   createInMemoryItemNetwork,
   createPkarrRelayStore,
@@ -27,20 +35,21 @@ import {
   type IRendezvousItemStore,
 } from '../mesh-item-store.js';
 import { startMeshLanListener } from '../mesh-lan-listener.js';
-import { MeshPeerLink } from '../mesh-peer-link.js';
+import { MeshLinkEndedError, MeshPeerLink } from '../mesh-peer-link.js';
 import {
   HINTS_PADDED_BYTES,
   bep44SignedBytes,
+  chunkJson,
   ed25519FromSeed,
   itemAddress,
   publishJitter,
   signMutableItem,
+  type IItemAddress,
 } from '../mesh-records.js';
 import { createInMemoryMeshRelayHub, type IMeshRelay } from '../mesh-relay.js';
 import {
   NostrMeshRelay,
   createInMemoryNostrHub,
-  type IInMemoryNostrHub,
   type INostrEvent,
   type INostrRelayPool,
 } from '../nostr-mesh-relay.js';
@@ -53,12 +62,14 @@ import {
 } from './mesh-fixtures.js';
 
 import type { IMeshPeerRoute } from '../mesh-discovery.js';
+import type { IWebSocketLike } from '../ws-signaling-client.js';
 
-const NOW = Date.now();
+/** The time everywhere here, in the middle of an epoch. */
+const NOW = Date.UTC(2026, 0, 15, 12, 30);
 const EPOCH = rendezvousEpoch(NOW);
 const LOCAL = '127.0.0.1';
-/** TEST-NET-1 (RFC 5737): an address on another network that never answers. */
-const UNREACHABLE = '192.0.2.1';
+/** The deadline of a step that must succeed: only the test's own bound ends one that hangs. */
+const NEVER_MS = 2 ** 31 - 1;
 
 let world: IMeshTestWorld;
 let stranger: IMeshTestWorld;
@@ -91,35 +102,140 @@ async function routeOf(
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 const never = (): AbortSignal => new AbortController().signal;
 
+interface IWatchedItemNetwork extends IInMemoryItemNetwork {
+  /** Resolves once every one of `records` is stored. */
+  holds(records: readonly IItemAddress[]): Promise<void>;
+}
+
+function itemNetwork(): IWatchedItemNetwork {
+  const network = createInMemoryItemNetwork();
+  const waiting = new Set<() => void>();
+  const stored = ({ key, salt }: IItemAddress): boolean =>
+    network
+      .items()
+      .some((item) => hex(item.k) === hex(key.publicKey) && hex(item.salt!) === hex(salt));
+  return {
+    ...network,
+    store: () => {
+      const store = network.store();
+      return {
+        ...store,
+        put: async (...args) => {
+          await store.put(...args);
+          for (const check of waiting) check();
+        },
+      };
+    },
+    holds: (records) =>
+      new Promise((resolve) => {
+        const check = (): void => {
+          if (!records.every(stored)) return;
+          waiting.delete(check);
+          resolve();
+        };
+        waiting.add(check);
+        check();
+      }),
+  };
+}
+
+/** What a device publishes for the peer of `route`: its hints, and each chunk of its lists. */
+async function recordsOf(
+  route: IMeshPeerRoute,
+  revocation?: unknown,
+  epoch = EPOCH,
+): Promise<IItemAddress[]> {
+  const chunks = revocation === undefined ? [] : await chunkJson({ r: revocation });
+  return Promise.all([
+    itemAddress(route.rendezvous, 'hints', 'outbound', epoch),
+    ...chunks.map((_, chunk) =>
+      itemAddress(route.rendezvous, 'revocation', 'outbound', epoch, chunk),
+    ),
+  ]);
+}
+
+/** A device's records on `networks`; `advertise` resolves once every one of them is stored. */
+class StoredDht extends MeshDht {
+  public constructor(
+    private readonly networks: readonly IWatchedItemNetwork[],
+    private readonly settings: Partial<IMeshDhtOptions>,
+  ) {
+    super({
+      stores: networks.map((network) => network.store()),
+      addresses: () => [LOCAL],
+      maxPublishJitterMs: 0,
+      lookupTimeoutMs: NEVER_MS,
+      now: () => NOW,
+      ...settings,
+    });
+  }
+
+  public override async advertise(routes: readonly IMeshPeerRoute[], port: number): Promise<void> {
+    await super.advertise(routes, port);
+    const epoch = rendezvousEpoch(this.settings.now?.() ?? NOW);
+    const revocation = this.settings.lists?.()?.revocation;
+    const records = await Promise.all(routes.map((route) => recordsOf(route, revocation, epoch)));
+    await Promise.all(this.networks.map((network) => network.holds(records.flat())));
+  }
+}
+
 function dhtOn(
-  network: IInMemoryItemNetwork,
-  options: Partial<ConstructorParameters<typeof MeshDht>[0]> = {},
+  networks: IWatchedItemNetwork | readonly IWatchedItemNetwork[],
+  options: Partial<IMeshDhtOptions> = {},
 ): MeshDht {
-  const dht = new MeshDht({
-    stores: [network.store()],
-    addresses: () => [LOCAL],
-    maxPublishJitterMs: 0,
-    ...options,
-  });
+  const dht = new StoredDht([networks].flat(), options);
   cleanups.push(() => dht.close());
   return dht;
 }
 
+function nostrOn(pool: INostrRelayPool, now: () => number = () => NOW): NostrMeshRelay {
+  const relay = new NostrMeshRelay({ pool, now });
+  cleanups.push(() => relay.close());
+  return relay;
+}
+
+/** The next signal `relay` delivers, with the topic it came for. */
+function nextSignal(relay: IMeshRelay): Promise<[string, unknown]> {
+  return new Promise((resolve) => {
+    const off = relay.onMessage((topic, data) => {
+      off();
+      resolve([topic, data]);
+    });
+  });
+}
+
 /**
- * Every string that would tell whose a record is, as it would appear in plaintext. Short device
- * names are left out: random ciphertext contains them by chance.
+ * Every string that would tell whose a record is, as it would appear in plaintext. Short names are
+ * left out: random ciphertext contains them by chance.
  */
 function identifying(): string[] {
-  const out = ['agent', 'ConversationAgent'];
+  const out = ['ConversationAgent'];
   for (const device of [world.low, world.high, world.third]) {
     out.push(device.cert.deviceId, device.cert.userId);
   }
   return out;
 }
 
+/** Nothing a Nostr relay saw tells whose it is, as sent or in the bytes its content stands for. */
+function expectUnnamed(events: readonly INostrEvent[], topics: readonly string[]): void {
+  const sent = JSON.stringify(events);
+  const decoded = JSON.stringify(
+    events.map((event) => ({
+      ...event,
+      content: Buffer.from(event.content, 'base64').toString('latin1'),
+    })),
+  );
+  for (const value of [...identifying(), ...topics]) {
+    expect(sent).not.toContain(value);
+    expect(decoded).not.toContain(value);
+  }
+  // A word this short turns up in base64 by chance, not in bytes.
+  expect(decoded).not.toContain('agent');
+}
+
 describe('rendezvous records', () => {
   it('are opaque, fixed-size, and differ per direction and per epoch', async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     let now = NOW;
     const lowDht = dhtOn(network, {
       now: () => now,
@@ -131,10 +247,10 @@ describe('rendezvous records', () => {
 
     await lowDht.advertise([lowToHigh], 4242);
     await highDht.advertise([highToLow], 4343);
-    await vi.waitFor(() => expect(network.items()).toHaveLength(3));
+    expect(network.items()).toHaveLength(3);
     now += RENDEZVOUS_EPOCH_MS;
     await lowDht.advertise([lowToHigh], 4242);
-    await vi.waitFor(() => expect(network.items()).toHaveLength(5));
+    expect(network.items()).toHaveLength(5);
 
     const items = network.items();
     // No key or salt repeats: each direction and each epoch has its own.
@@ -146,7 +262,7 @@ describe('rendezvous records', () => {
       .join('\n');
     // And the key and salt as hex too, where an id or a topic written as hex would show.
     const wire = `${plain}\n${items.map((i) => `${hex(i.k)}\n${hex(i.salt!)}`).join('\n')}`;
-    for (const value of identifying()) expect(wire).not.toContain(value);
+    for (const value of [...identifying(), 'agent']) expect(wire).not.toContain(value);
     for (const route of [lowToHigh, highToLow]) {
       expect(wire).not.toContain(route.inbound);
       expect(wire).not.toContain(route.outbound);
@@ -161,10 +277,9 @@ describe('rendezvous records', () => {
   });
 
   it('are found by the peer at this epoch and the adjacent ones, and not by anyone else', async () => {
-    const network = createInMemoryItemNetwork();
-    const highDht = dhtOn(network, { now: () => NOW });
+    const network = itemNetwork();
+    const highDht = dhtOn(network);
     await highDht.advertise([await routeOf(world.high, world.low)], 4343);
-    await vi.waitFor(() => expect(network.items().length).toBeGreaterThan(0));
     const toHigh = await routeOf(world.low, world.high);
 
     for (const shift of [-1, 0, 1]) {
@@ -176,28 +291,27 @@ describe('rendezvous records', () => {
     const later = dhtOn(network, { now: () => NOW + 2 * RENDEZVOUS_EPOCH_MS });
     await expect(later.candidates(toHigh, never())).resolves.toEqual([]);
     // The other direction, and another pair, find nothing.
-    const highItself = dhtOn(network, { now: () => NOW });
+    const highItself = dhtOn(network);
     await expect(
       highItself.candidates(await routeOf(world.high, world.low), never()),
     ).resolves.toEqual([]);
-    const third = dhtOn(network, { now: () => NOW });
+    const third = dhtOn(network);
     await expect(
       third.candidates(await routeOf(world.third, world.high), never()),
     ).resolves.toEqual([]);
   });
 
   it("carry the device's relay endpoints to each paired device, and to no one else", async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const relayEndpoint = { host: '198.51.100.7', port: 3478 };
-    const highDht = dhtOn(network, { now: () => NOW, relayEndpoints: () => [relayEndpoint] });
+    const highDht = dhtOn(network, { relayEndpoints: () => [relayEndpoint] });
     await highDht.advertise([await routeOf(world.high, world.low)], 4343);
-    await vi.waitFor(() => expect(network.items().length).toBeGreaterThan(0));
     // Hints are one size whether or not they carry a relay.
     expect(new Set(network.items().map((i) => i.v.length))).toEqual(
       new Set([HINTS_PADDED_BYTES + 28]),
     );
 
-    const lowDht = dhtOn(network, { now: () => NOW });
+    const lowDht = dhtOn(network);
     const found = await lowDht.relayAdverts([await routeOf(world.low, world.high)], never());
     expect([...found.entries()]).toEqual([[world.high.cert.deviceId, [relayEndpoint]]]);
     // The relay's address is not an address of its signaling endpoint.
@@ -206,14 +320,14 @@ describe('rendezvous records', () => {
     );
 
     // A device high published nothing for learns of no relay.
-    const thirdDht = dhtOn(network, { now: () => NOW });
+    const thirdDht = dhtOn(network);
     expect(
       (await thirdDht.relayAdverts([await routeOf(world.third, world.high)], never())).size,
     ).toBe(0);
   });
 
   it('a relay lookup is not repeated on every attempt: found or not, the answer is kept a while', async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const inner = network.store();
     let reads = 0;
     const counting: IRendezvousItemStore = {
@@ -240,7 +354,6 @@ describe('rendezvous records', () => {
       relayEndpoints: () => [{ host: '198.51.100.7', port: 3478 }],
     });
     await highDht.advertise([await routeOf(world.high, world.low)], 4343);
-    await vi.waitFor(() => expect(network.items().length).toBeGreaterThan(0));
     now += 3 * 60 * 1000;
     expect((await lowDht.relayAdverts(toHigh, never())).size).toBe(1);
     const afterFound = reads;
@@ -249,14 +362,13 @@ describe('rendezvous records', () => {
   });
 
   it('a tampered record, one signed by another key, or another pair’s record is rejected', async () => {
-    const network = createInMemoryItemNetwork();
-    const highDht = dhtOn(network, { now: () => NOW });
-    const thirdDht = dhtOn(network, { now: () => NOW });
+    const network = itemNetwork();
+    const highDht = dhtOn(network);
+    const thirdDht = dhtOn(network);
     await highDht.advertise([await routeOf(world.high, world.low)], 4343);
     await thirdDht.advertise([await routeOf(world.third, world.low)], 4444);
-    await vi.waitFor(() => expect(network.items()).toHaveLength(2));
     const toHigh = await routeOf(world.low, world.high);
-    const lowDht = dhtOn(network, { now: () => NOW });
+    const lowDht = dhtOn(network);
     const address = await itemAddress(toHigh.rendezvous, 'hints', 'inbound', EPOCH);
     const genuine = network.items().find((i) => hex(i.k) === hex(address.key.publicKey))!;
     const thirds = network.items().find((i) => i !== genuine)!;
@@ -286,53 +398,33 @@ describe('rendezvous records', () => {
   });
 
   it('publish times are jittered per pair, within the bound', async () => {
-    const realSleep = setTimeout;
-    const settle = (): Promise<void> => new Promise((resolve) => realSleep(resolve, 50));
-    vi.useFakeTimers({ now: NOW });
-    const network = createInMemoryItemNetwork();
-    const store = network.store();
-    const at: number[] = [];
-    // A publish seals its record with WebCrypto after its timer fires, which takes longer the busier the
-    // machine is. The clock stays frozen meanwhile, so the time a publish records does not depend on how
-    // long that took: the checks that expect a publish wait for it, and `settle` only backs the ones that
-    // expect none.
-    const published = async (count: number): Promise<void> => {
-      for (let polls = 0; polls < 2_000 && at.length < count; polls += 1) {
-        await new Promise<void>((resolve) => realSleep(resolve, 10));
-      }
-    };
-    const spy: IRendezvousItemStore = {
-      put: (address, value, now) => {
-        at.push(Date.now() - NOW);
-        return store.put(address, value, now);
-      },
-      get: store.get,
-      close: () => undefined,
-    };
+    const toHigh = await routeOf(world.low, world.high);
+    const toThird = await routeOf(world.low, world.third);
+    const network = itemNetwork();
     const draws = [0.25, 0.9];
+    const at: number[] = [];
+    vi.useFakeTimers({ now: NOW });
     const dht = new MeshDht({
-      stores: [spy],
-      addresses: () => [LOCAL],
+      stores: [network.store()],
+      // What a publish asks for first, as its delay ends.
+      addresses: () => {
+        at.push(Date.now() - NOW);
+        return [LOCAL];
+      },
       maxPublishJitterMs: 10_000,
       random: () => draws.shift() ?? 0,
     });
     cleanups.push(() => dht.close());
-    await dht.advertise(
-      [await routeOf(world.low, world.high), await routeOf(world.low, world.third)],
-      4242,
-    );
-    await vi.advanceTimersByTimeAsync(2_499);
-    await settle();
+    await dht.advertise([toHigh, toThird], 4242);
+    vi.advanceTimersByTime(2_499);
     expect(at).toEqual([]);
-    await vi.advanceTimersByTimeAsync(1);
-    await published(1);
+    vi.advanceTimersByTime(1);
     expect(at).toEqual([2_500]);
-    await vi.advanceTimersByTimeAsync(6_499);
-    await settle();
+    vi.advanceTimersByTime(6_499);
     expect(at).toEqual([2_500]);
-    await vi.advanceTimersByTimeAsync(1);
-    await published(2);
+    vi.advanceTimersByTime(1);
     expect(at).toEqual([2_500, 9_000]);
+    await network.holds([...(await recordsOf(toHigh)), ...(await recordsOf(toThird))]);
 
     expect(publishJitter(10_000, () => 0)).toBe(0);
     expect(publishJitter(10_000, () => 0.9999)).toBeLessThanOrEqual(10_000);
@@ -342,15 +434,11 @@ describe('rendezvous records', () => {
   });
 
   it('hand on the newest device lists a peer published, for the freshness lookup', async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const newer = await world.revoking(world.third);
-    const highDht = dhtOn(network, {
-      now: () => NOW,
-      lists: () => ({ revocation: newer }),
-    });
+    const highDht = dhtOn(network, { lists: () => ({ revocation: newer }) });
     await highDht.advertise([await routeOf(world.high, world.low)], 4343);
-    await vi.waitFor(() => expect(network.items()).toHaveLength(2));
-    const lowDht = dhtOn(network, { now: () => NOW });
+    const lowDht = dhtOn(network);
     await lowDht.advertise([await routeOf(world.low, world.high)], 4242);
 
     await expect(lowDht.latestLists(never())).resolves.toEqual({
@@ -359,7 +447,7 @@ describe('rendezvous records', () => {
   });
 
   it('hand on every list candidate newest first, and a list too large for one record in chunks', async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const many = await issueDeviceRevocationList(testIdentity, {
       signingKey: world.signingKey,
       seq: 12,
@@ -369,13 +457,13 @@ describe('rendezvous records', () => {
       ),
     });
     const forged = { ...many, seq: Number.MAX_SAFE_INTEGER, revokedDeviceIds: [] };
-    const highDht = dhtOn(network, { now: () => NOW, lists: () => ({ revocation: many }) });
-    const thirdDht = dhtOn(network, { now: () => NOW, lists: () => ({ revocation: forged }) });
+    const highDht = dhtOn(network, { lists: () => ({ revocation: many }) });
+    const thirdDht = dhtOn(network, { lists: () => ({ revocation: forged }) });
     await highDht.advertise([await routeOf(world.high, world.low)], 4343);
     await thirdDht.advertise([await routeOf(world.third, world.low)], 4444);
     // Hints and one list chunk from third; hints and several list chunks from high.
-    await vi.waitFor(() => expect(network.items().length).toBeGreaterThan(5));
-    const lowDht = dhtOn(network, { now: () => NOW });
+    expect(network.items().length).toBeGreaterThan(5);
+    const lowDht = dhtOn(network);
     await lowDht.advertise(
       [await routeOf(world.low, world.high), await routeOf(world.low, world.third)],
       4242,
@@ -398,43 +486,30 @@ describe('rendezvous records', () => {
   });
 
   it('a paired device that publishes many lists cannot crowd out the one another device published', async () => {
-    const networks = Array.from({ length: 6 }, () => createInMemoryItemNetwork());
+    const networks = Array.from({ length: 6 }, () => itemNetwork());
     const genuine = await world.revoking(world.third);
     const toLowFromHigh = await routeOf(world.high, world.low);
     const toLowFromThird = await routeOf(world.third, world.low);
-    const highDht = new MeshDht({
-      stores: networks.map((n) => n.store()),
-      addresses: () => [LOCAL],
-      maxPublishJitterMs: 0,
-      now: () => NOW,
-      lists: () => ({ revocation: genuine }),
-    });
-    cleanups.push(() => highDht.close());
+    const highDht = dhtOn(networks, { lists: () => ({ revocation: genuine }) });
     await highDht.advertise([toLowFromHigh], 4343);
     // `third` publishes a different list claiming a higher seq to every store, in every epoch read.
     let forged = 0;
-    for (const skew of [-1, 0, 1]) {
-      for (const network of networks) {
-        forged += 1;
-        const claim = { ...genuine, seq: Number.MAX_SAFE_INTEGER - forged };
-        const dht = dhtOn(network, {
-          now: () => NOW + skew * RENDEZVOUS_EPOCH_MS,
-          lists: () => ({ revocation: claim }),
-        });
-        await dht.advertise([toLowFromThird], 4444);
-      }
-    }
-    // Hints and one list chunk per store from high, and per store and epoch from third.
-    await vi.waitFor(() =>
-      expect(networks.reduce((n, net) => n + net.items().length, 0)).toBe(12 + 36),
+    await Promise.all(
+      [-1, 0, 1].flatMap((skew) =>
+        networks.map((network) => {
+          forged += 1;
+          const claim = { ...genuine, seq: Number.MAX_SAFE_INTEGER - forged };
+          const thirdDht = dhtOn(network, {
+            now: () => NOW + skew * RENDEZVOUS_EPOCH_MS,
+            lists: () => ({ revocation: claim }),
+          });
+          return thirdDht.advertise([toLowFromThird], 4444);
+        }),
+      ),
     );
-    const lowDht = new MeshDht({
-      stores: networks.map((n) => n.store()),
-      addresses: () => [LOCAL],
-      maxPublishJitterMs: 0,
-      now: () => NOW,
-    });
-    cleanups.push(() => lowDht.close());
+    // Hints and one list chunk per store from high, and per store and epoch from third.
+    expect(networks.reduce((n, net) => n + net.items().length, 0)).toBe(12 + 36);
+    const lowDht = dhtOn(networks);
     await lowDht.advertise(
       [await routeOf(world.low, world.high), await routeOf(world.low, world.third)],
       4242,
@@ -460,27 +535,19 @@ describe('rendezvous records', () => {
       revokedDeviceIds: ids(101),
     });
     const toLow = await routeOf(world.high, world.low);
-    const before = createInMemoryItemNetwork();
-    const after = createInMemoryItemNetwork();
-    await dhtOn(before, { now: () => NOW, lists: () => ({ revocation: older }) }).advertise(
-      [toLow],
-      4343,
-    );
-    await dhtOn(after, { now: () => NOW, lists: () => ({ revocation: newer }) }).advertise(
-      [toLow],
-      4343,
-    );
-    await vi.waitFor(() => {
-      expect(before.items().length).toBeGreaterThan(2);
-      expect(after.items()).toHaveLength(before.items().length);
-    });
+    const before = itemNetwork();
+    const after = itemNetwork();
+    await dhtOn(before, { lists: () => ({ revocation: older }) }).advertise([toLow], 4343);
+    await dhtOn(after, { lists: () => ({ revocation: newer }) }).advertise([toLow], 4343);
+    expect(before.items().length).toBeGreaterThan(2);
+    expect(after.items()).toHaveLength(before.items().length);
     // The first chunk is already the newer version's; the others are still the older one's.
     const first = await itemAddress(toLow.rendezvous, 'revocation', 'outbound', EPOCH, 0);
     const firstKey = hex(first.key.publicKey);
     before.serve((item) =>
       hex(item.k) === firstKey ? after.items().find((i) => hex(i.k) === firstKey) : item,
     );
-    const lowDht = dhtOn(before, { now: () => NOW });
+    const lowDht = dhtOn(before);
     await lowDht.advertise([await routeOf(world.low, world.high)], 4242);
 
     await expect(lowDht.latestLists(never())).resolves.toBeUndefined();
@@ -571,38 +638,34 @@ describe('the Mainline DHT store', () => {
 });
 
 describe('Nostr signaling', () => {
-  function nostrOn(hub: IInMemoryNostrHub, now: () => number = () => Date.now()): NostrMeshRelay {
-    const relay = new NostrMeshRelay({ pool: hub.pool(), now });
-    cleanups.push(() => relay.close());
-    return relay;
-  }
-
   it('events carry only ciphertext under keys and kinds that rotate per direction and epoch', async () => {
     const hub = createInMemoryNostrHub();
     let now = NOW;
-    const low = nostrOn(hub, () => now);
-    const high = nostrOn(hub, () => now);
+    const low = nostrOn(hub.pool(), () => now);
+    const high = nostrOn(hub.pool(), () => now);
     const toHigh = await routeOf(world.low, world.high);
     const toLow = await routeOf(world.high, world.low);
     low.declarePeers([toHigh]);
     high.declarePeers([toLow]);
     await high.whenIdle();
-    const received: [string, unknown][] = [];
-    high.onMessage((topic, data) => received.push([topic, data]));
     const signal = { v: 1, kind: 'hello', from: 'SECRETINSTANCEIDxxxxxx' };
 
+    const first = nextSignal(high);
     low.send(toHigh.outbound, signal);
-    await vi.waitFor(() => expect(received).toEqual([[toLow.inbound, signal]]));
+    await expect(first).resolves.toEqual([toLow.inbound, signal]);
+    const back = nextSignal(low);
     high.send(toLow.outbound, signal);
-    await vi.waitFor(() => expect(hub.events).toHaveLength(2));
+    await expect(back).resolves.toEqual([toHigh.inbound, signal]);
     now += RENDEZVOUS_EPOCH_MS;
     low.declarePeers([toHigh]);
     high.declarePeers([toLow]);
     await high.whenIdle();
+    const next = nextSignal(high);
     low.send(toHigh.outbound, signal);
-    await vi.waitFor(() => expect(received).toHaveLength(2));
+    await expect(next).resolves.toEqual([toLow.inbound, signal]);
 
     const events = hub.events;
+    expect(events).toHaveLength(3);
     expect(new Set(events.map((e) => e.pubkey)).size).toBe(3);
     for (const event of events) {
       expect(event.kind).toBeGreaterThanOrEqual(20_000);
@@ -612,23 +675,22 @@ describe('Nostr signaling', () => {
       expect(plain).not.toContain('SECRETINSTANCEID');
       expect(plain).not.toContain('hello');
     }
-    const wire = JSON.stringify(events);
-    for (const value of identifying()) expect(wire).not.toContain(value);
-    for (const topic of [toHigh.inbound, toHigh.outbound]) expect(wire).not.toContain(topic);
+    expectUnnamed(events, [toHigh.inbound, toHigh.outbound]);
   });
 
   it('drops forged, tampered, replayed, stale and duplicate events', async () => {
     const hub = createInMemoryNostrHub();
-    const low = nostrOn(hub);
-    const high = nostrOn(hub);
+    const low = nostrOn(hub.pool());
+    const high = nostrOn(hub.pool());
     const toHigh = await routeOf(world.low, world.high);
     low.declarePeers([toHigh]);
     high.declarePeers([await routeOf(world.high, world.low)]);
     await high.whenIdle();
     const received: unknown[] = [];
     high.onMessage((_topic, data) => received.push(data));
+    const first = nextSignal(high);
     low.send(toHigh.outbound, { n: 1 });
-    await vi.waitFor(() => expect(received).toHaveLength(1));
+    await first;
     const genuine = hub.events[0]!;
 
     // The same event again (another relay, or a replay).
@@ -656,8 +718,11 @@ describe('Nostr signaling', () => {
         new Uint8Array(32).fill(1),
       ),
     );
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(received).toEqual([{ n: 1 }]);
+    // Events are taken in order: once a later signal arrives, every one above has been decided.
+    const later = nextSignal(high);
+    low.send(toHigh.outbound, { n: 2 });
+    await later;
+    expect(received).toEqual([{ n: 1 }, { n: 2 }]);
   });
 });
 
@@ -666,61 +731,101 @@ describe('Nostr signaling', () => {
 interface IInternetDevice {
   readonly node: DeviceMeshNode;
   readonly relay: DiscoveringMeshRelay;
-  readonly dht: MeshDht;
-  readonly sent: string[];
 }
 
+interface IInternetDeviceOptions extends Pick<
+  IDiscoveringMeshRelayOptions,
+  'relay' | 'connect' | 'probeTimeoutMs' | 'admissionTimeoutMs'
+> {
+  readonly network: IWatchedItemNetwork;
+  readonly nostr?: INostrRelayPool;
+  /** What this device publishes as its addresses. */
+  readonly addresses: () => readonly string[];
+  readonly lists?: IMeshDhtOptions['lists'];
+  readonly freshness?: boolean;
+  readonly identity?: ReturnType<IMeshTestWorld['identity']>;
+}
+
+/** WebRTC over loopback alone, whatever networks this machine is on. */
+function loopbackDataChannel(): IDataChannelModule {
+  const { PeerConnection } = loadDataChannel();
+  return {
+    PeerConnection: class extends PeerConnection {
+      public constructor(name: string, config: INdcConfig) {
+        const bound = { ...config, bindAddress: LOCAL };
+        super(name, bound);
+      }
+    },
+  };
+}
+
+/**
+ * Devices on networks that do not reach each other: a socket toward the address one publishes
+ * (TEST-NET-1, RFC 5737) never opens, however long the other waits.
+ */
+const APART = {
+  addresses: () => ['192.0.2.1'],
+  connect: (): IWebSocketLike => ({
+    readyState: 0,
+    send: () => undefined,
+    close: () => undefined,
+    on: () => undefined,
+  }),
+  probeTimeoutMs: 1,
+};
+
+/** A device that signals its peers only once its own records are stored. */
 async function internetDevice(
   device: IMeshTestDevice,
-  options: {
-    readonly network: IInMemoryItemNetwork;
-    readonly nostr?: INostrRelayPool;
-    readonly relay?: IMeshRelay;
-    /** What this device publishes as its addresses. */
-    readonly addresses: readonly string[];
-    readonly dht?: Partial<ConstructorParameters<typeof MeshDht>[0]>;
-    readonly freshness?: boolean;
-    readonly identity?: ReturnType<IMeshTestWorld['identity']>;
-    readonly admissionTimeoutMs?: number;
-  },
+  options: IInternetDeviceOptions,
 ): Promise<IInternetDevice> {
-  const listener = await startMeshLanListener({ host: LOCAL });
-  const dht = new MeshDht({
-    stores: [options.network.store()],
-    addresses: () => options.addresses,
-    maxPublishJitterMs: 0,
-    ...options.dht,
-  });
-  const nostr =
-    options.nostr !== undefined ? new NostrMeshRelay({ pool: options.nostr }) : undefined;
-  const sent: string[] = [];
+  const { network, nostr, addresses, lists, freshness, identity, ...discovery } = options;
+  const dht = dhtOn(network, { addresses, ...(lists !== undefined ? { lists } : {}) });
+  let newest: IFetchedLists | undefined;
   const relay = new DiscoveringMeshRelay({
-    ...(options.relay !== undefined ? { relay: options.relay } : {}),
-    ...(nostr !== undefined ? { signaling: [nostr] } : {}),
-    listener,
+    probeTimeoutMs: NEVER_MS,
+    admissionTimeoutMs: NEVER_MS,
+    now: () => NOW,
+    ...discovery,
+    ...(nostr !== undefined ? { signaling: [nostrOn(nostr)] } : {}),
+    listener: await startMeshLanListener({ host: LOCAL }),
     sources: [dht],
-    advertisers: [dht],
-    probeTimeoutMs: 500,
-    ...(options.admissionTimeoutMs !== undefined
-      ? { admissionTimeoutMs: options.admissionTimeoutMs }
-      : {}),
+    advertisers: [
+      {
+        advertise: async (routes, port) => {
+          await dht.advertise(routes, port);
+          // Read ahead: a handshake gives a lookup seconds, which a busy machine can outlast.
+          if (freshness === true) newest = await dht.latestLists(never());
+        },
+        close: () => dht.close(),
+      },
+    ],
   });
-  const node = new DeviceMeshNode({cryptoContext: testIdentity,
-    identity: options.identity ?? world.identity(device),
+  const node = new DeviceMeshNode({
+    cryptoContext: testIdentity,
+    identity: identity ?? world.identity(device),
     sessionDescriptor: device.session,
     localPolicy: ALL_CAPABILITIES,
     relay,
-    connectTimeoutMs: 15_000,
-    ...(options.freshness === true
-      ? { fetchLatestLists: (signal) => dht.latestLists(signal) }
-      : {}),
+    connectTimeoutMs: NEVER_MS,
+    handshakeTimeoutMs: NEVER_MS,
+    loadDataChannel: loopbackDataChannel,
+    now: () => NOW,
+    ...(freshness === true ? { fetchLatestLists: () => Promise.resolve(newest) } : {}),
   });
   cleanups.push(
     () => node.stop(),
     () => relay.close(),
-    () => nostr?.close(),
   );
-  return { node, relay, dht, sent };
+  return { node, relay };
+}
+
+/** Each of two devices asks for its connection to the other. */
+function dial(
+  a: IInternetDevice,
+  b: IInternetDevice,
+): [Promise<IDeviceMeshLink>, Promise<IDeviceMeshLink>] {
+  return [a.node.connect(b.node.deviceId, NEVER_MS), b.node.connect(a.node.deviceId, NEVER_MS)];
 }
 
 function nextMessage(link: IDeviceMeshLink): Promise<string> {
@@ -734,99 +839,83 @@ function nextMessage(link: IDeviceMeshLink): Promise<string> {
 
 describe('two devices beyond the local network', () => {
   it('find each other in DHT records and connect directly', async () => {
-    const network = createInMemoryItemNetwork();
-    const high = await internetDevice(world.high, { network, addresses: [LOCAL] });
+    const network = itemNetwork();
+    const high = await internetDevice(world.high, { network, addresses: () => [LOCAL] });
+    const toLow = await routeOf(world.high, world.low);
+    const lookedInVain = new Promise<void>((resolve) => {
+      high.relay.onAbsent((topic) => {
+        if (topic === toLow.outbound) resolve();
+      });
+    });
     await high.node.start();
-    await vi.waitFor(() => expect(network.items().length).toBeGreaterThan(0));
-    const low = await internetDevice(world.low, { network, addresses: [LOCAL] });
+    // High's records are stored and its first look for low is over, so its next signal looks again.
+    await lookedInVain;
+    const low = await internetDevice(world.low, { network, addresses: () => [LOCAL] });
     await low.node.start();
 
-    const [atLow, atHigh] = await Promise.all([
-      low.node.connect(world.high.cert.deviceId),
-      high.node.connect(world.low.cert.deviceId),
-    ]);
+    const [atLow, atHigh] = await Promise.all(dial(low, high));
     expect(atLow.admission.deviceId).toBe(world.high.cert.deviceId);
     const received = nextMessage(atHigh);
     atLow.send('found through the DHT');
     await expect(received).resolves.toBe('found through the DHT');
-  }, 40_000);
+  });
 
   it('on two networks whose addresses do not reach each other, Nostr carries the signaling', async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const hub = createInMemoryNostrHub();
-    const high = await internetDevice(world.high, {
-      network,
-      nostr: hub.pool(),
-      addresses: [UNREACHABLE],
-    });
-    const low = await internetDevice(world.low, {
-      network,
-      nostr: hub.pool(),
-      addresses: [UNREACHABLE],
-    });
+    const high = await internetDevice(world.high, { network, nostr: hub.pool(), ...APART });
+    const low = await internetDevice(world.low, { network, nostr: hub.pool(), ...APART });
     await Promise.all([low.node.start(), high.node.start()]);
 
-    const [atLow, atHigh] = await Promise.all([
-      low.node.connect(world.high.cert.deviceId, 30_000),
-      high.node.connect(world.low.cert.deviceId, 30_000),
-    ]);
+    const [atLow, atHigh] = await Promise.all(dial(low, high));
     const received = nextMessage(atHigh);
     atLow.send('signaled over Nostr');
     await expect(received).resolves.toBe('signaled over Nostr');
 
     // What the relays saw names no device and none of the pair's relay inbox topics.
-    const wire = JSON.stringify(hub.events);
     expect(hub.events.length).toBeGreaterThan(2);
-    for (const value of identifying()) expect(wire).not.toContain(value);
     const route = await routeOf(world.low, world.high);
-    expect(wire).not.toContain(route.inbound);
-    expect(wire).not.toContain(route.outbound);
-  }, 60_000);
+    expectUnnamed(hub.events, [route.inbound, route.outbound]);
+  });
 
   it('Nostr relays that drop signals are set aside for the self-hosted relay', async () => {
-    const network = createInMemoryItemNetwork();
+    // Time runs, and the test can push it to where a deadline has passed.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const admissionTimeoutMs = 1_500;
+    const network = itemNetwork();
+    const hub = createInMemoryMeshRelayHub();
+    let dropped = 0;
+    let greeted = (): void => undefined;
+    const allGreeted = new Promise<void>((resolve) => (greeted = resolve));
     const silent: INostrRelayPool = {
-      publish: () => Promise.resolve(true),
+      publish: () => {
+        dropped += 1;
+        // Each of the two devices greets both its peers as it starts.
+        if (dropped === 4) greeted();
+        return Promise.resolve(true);
+      },
       subscribe: () => ({ close: () => undefined }),
       close: () => undefined,
     };
-    const hub = createInMemoryMeshRelayHub();
-    const options = {
-      network,
-      nostr: silent,
-      addresses: [UNREACHABLE],
-      admissionTimeoutMs: 1_500,
-    } as const;
+    const options = { network, nostr: silent, ...APART, admissionTimeoutMs };
     const high = await internetDevice(world.high, { ...options, relay: hub.connect() });
     const low = await internetDevice(world.low, { ...options, relay: hub.connect() });
     await Promise.all([low.node.start(), high.node.start()]);
+    await allGreeted;
+    vi.advanceTimersByTime(admissionTimeoutMs);
 
-    await expect
-      .poll(
-        async () => {
-          const [a] = await Promise.allSettled([
-            low.node.connect(world.high.cert.deviceId, 4_000),
-            high.node.connect(world.low.cert.deviceId, 4_000),
-          ]);
-          return a.status;
-        },
-        { timeout: 40_000, interval: 200 },
-      )
-      .toBe('fulfilled');
-  }, 60_000);
+    const [atLow] = await Promise.all(dial(low, high));
+    expect(atLow.admission.deviceId).toBe(world.high.cert.deviceId);
+    expect(dropped).toBe(4);
+  });
 
   it('a discovery result grants nothing: a stranger holding the pair’s public keys is refused', async () => {
     // The strongest discovery attacker: it has the pair's Nostr keys (as if a relay could compute
     // them) and answers as the peer, with a device of another roster.
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const hub = createInMemoryNostrHub();
-    const low = await internetDevice(world.low, {
-      network,
-      nostr: hub.pool(),
-      addresses: [UNREACHABLE],
-    });
-    const attacker = new NostrMeshRelay({ pool: hub.pool() });
-    cleanups.push(() => attacker.close());
+    const low = await internetDevice(world.low, { network, nostr: hub.pool(), ...APART });
+    const attacker = nostrOn(hub.pool());
     const asHigh = await routeOf(world.high, world.low);
     attacker.declarePeers([asHigh]);
     const instance = 'AAAAAAAAAAAAAAAAAAAAAA';
@@ -839,7 +928,7 @@ describe('two devices beyond the local network', () => {
       } else if (signal.kind === 'offer') {
         rogue = new MeshPeerLink({
           role: 'answerer',
-          createPeer: () => new RtcPeer(),
+          createPeer: () => new RtcPeer({ loadDataChannel: loopbackDataChannel }),
           sendSignal: (s) =>
             attacker.send(asHigh.outbound, {
               v: 1,
@@ -858,8 +947,10 @@ describe('two devices beyond the local network', () => {
               locality: 'another-host',
               localPolicy: ALL_CAPABILITIES,
               send: binding.send,
+              now: () => NOW,
+              timeoutMs: NEVER_MS,
             }),
-          connectTimeoutMs: 15_000,
+          connectTimeoutMs: NEVER_MS,
           onAdmitted: () => undefined,
           onEnded: () => undefined,
         });
@@ -870,82 +961,65 @@ describe('two devices beyond the local network', () => {
       }
     });
     const admitted: IDeviceMeshLink[] = [];
-    const refusals: string[] = [];
     low.node.onLink((link) => admitted.push(link));
-    low.node.onRefusal((refusal) => refusals.push(refusal.end));
+    await attacker.whenIdle();
     await low.node.start();
-    const attempt = low.node.connect(world.high.cert.deviceId, 25_000).then(
-      () => 'admitted',
-      () => 'refused',
-    );
 
-    await expect.poll(() => refusals.length, { timeout: 30_000 }).toBeGreaterThan(0);
+    await expect(low.node.connect(world.high.cert.deviceId, NEVER_MS)).rejects.toBeInstanceOf(
+      MeshLinkEndedError,
+    );
     expect(rogue).toBeDefined();
-    await expect(attempt).resolves.toBe('refused');
     expect(admitted).toEqual([]);
-  }, 60_000);
+  });
 
   it('a revocation published by another device is seen before admission, and the revoked device is refused even when it publishes a forged newer list', async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const hub = createInMemoryNostrHub();
     const revokingThird = await world.revoking(world.third);
     // high holds the newer list and hands it on; low has not seen it.
     const high = await internetDevice(world.high, {
       network,
-      addresses: [UNREACHABLE],
+      ...APART,
       identity: world.identity(world.high, { revocation: revokingThird }),
-      dht: { lists: () => ({ revocation: revokingThird }) },
-    });
-    await high.node.start();
-    await vi.waitFor(() =>
-      expect(network.items().some((i) => i.v.length > HINTS_PADDED_BYTES + 28)).toBe(true),
-    );
-    const low = await internetDevice(world.low, {
-      network,
-      nostr: hub.pool(),
-      addresses: [UNREACHABLE],
-      freshness: true,
+      lists: () => ({ revocation: revokingThird }),
     });
     // The device being revoked publishes a forged "newer" list to hide the real one.
     const forged = { ...revokingThird, seq: Number.MAX_SAFE_INTEGER, revokedDeviceIds: [] };
     const third = await internetDevice(world.third, {
       network,
       nostr: hub.pool(),
-      addresses: [UNREACHABLE],
-      dht: { lists: () => ({ revocation: forged }) },
+      ...APART,
+      lists: () => ({ revocation: forged }),
+    });
+    await Promise.all([high.node.start(), third.node.start()]);
+    await network.holds([
+      ...(await recordsOf(await routeOf(world.high, world.low), revokingThird)),
+      ...(await recordsOf(await routeOf(world.third, world.low), forged)),
+    ]);
+    const low = await internetDevice(world.low, {
+      network,
+      nostr: hub.pool(),
+      ...APART,
+      freshness: true,
     });
     const admitted: IDeviceMeshLink[] = [];
     low.node.onLink((link) => admitted.push(link));
-    await Promise.all([low.node.start(), third.node.start()]);
+    await low.node.start();
 
-    const results = await Promise.allSettled([
-      low.node.connect(world.third.cert.deviceId, 25_000),
-      third.node.connect(world.low.cert.deviceId, 25_000),
-    ]);
+    const results = await Promise.allSettled(dial(low, third));
     expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
     expect(admitted).toEqual([]);
     // low adopted the newer list, and dropped the revoked device.
     expect(low.node.roleFor(world.third.cert.deviceId)).toBeUndefined();
-  }, 60_000);
+  });
 
   it('without the freshness lookup the same device would have been admitted', async () => {
-    const network = createInMemoryItemNetwork();
+    const network = itemNetwork();
     const hub = createInMemoryNostrHub();
-    const low = await internetDevice(world.low, {
-      network,
-      nostr: hub.pool(),
-      addresses: [UNREACHABLE],
-    });
-    const third = await internetDevice(world.third, {
-      network,
-      nostr: hub.pool(),
-      addresses: [UNREACHABLE],
-    });
+    const low = await internetDevice(world.low, { network, nostr: hub.pool(), ...APART });
+    const third = await internetDevice(world.third, { network, nostr: hub.pool(), ...APART });
     await Promise.all([low.node.start(), third.node.start()]);
-    const [atLow] = await Promise.all([
-      low.node.connect(world.third.cert.deviceId, 25_000),
-      third.node.connect(world.low.cert.deviceId, 25_000),
-    ]);
+    const [atLow] = await Promise.all(dial(low, third));
     expect(atLow.admission.deviceId).toBe(world.third.cert.deviceId);
-  }, 60_000);
+  });
 });
