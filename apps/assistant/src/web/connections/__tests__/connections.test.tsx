@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { IConnectionView } from '../../../shared/contract';
@@ -116,6 +116,30 @@ describe('personal connections', () => {
     expect(
       screen.getByText(/Each call, including a read, waits for your approval/u),
     ).toBeTruthy();
+  });
+
+  it('keeps a service connected while the first list is on its way', async () => {
+    const earlier = { ...discovered, id: 'c0', name: 'maps' };
+    let answerFirst: (list: { connections: IConnectionView[] }) => void = () => undefined;
+    const first = new Promise<{ connections: IConnectionView[] }>((resolve) => {
+      answerFirst = resolve;
+    });
+    let lists = 0;
+    renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => (++lists === 1 ? first : { connections: [earlier, discovered] }),
+      'POST /connections': () => ({ connection: discovered }),
+    });
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'weather' } });
+    fireEvent.change(screen.getByLabelText('MCP server URL'), {
+      target: { value: discovered.url },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
+    expect(await screen.findByRole('article', { name: 'weather' })).toBeTruthy();
+
+    // The list asked for before the service was connected, answered last.
+    await act(async () => answerFirst({ connections: [earlier] }));
+    expect(screen.queryByRole('article', { name: 'weather' })).toBeTruthy();
+    expect(screen.queryByRole('article', { name: 'maps' })).toBeTruthy();
   });
 
   it('keeps a selection made the moment the card appears', async () => {
