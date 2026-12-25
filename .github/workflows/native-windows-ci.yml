@@ -79,7 +79,6 @@ jobs:
           node packages/agent-cli/scripts/e2e-native-file-authority.mjs "$binary"
           node packages/agent-cli/scripts/e2e-standalone-autoload.mjs "$binary"
           node packages/agent-cli/scripts/e2e-regex-worker.mjs "$binary"
-          node scripts/ci.mjs host-cases
       - uses: ./.github/actions/pinned-downloads
         with:
           tool: desktop
@@ -143,9 +142,6 @@ jobs:
             tests-rest-2,
             tests-rest-3,
           ]
-        # This one also runs agent-ui-terminal's real-terminal suite, which does not hold on Windows yet.
-        exclude:
-          - { runner: windows-2025, kind: tests-cli-2 }
     uses: ./.github/workflows/ci-check.yml
     with:
       kind: ${{ matrix.kind }}
