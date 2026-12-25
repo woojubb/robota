@@ -8,7 +8,7 @@
     "build": "vite build",
     "dev": "vite build && wrangler dev --port 8797 --local-upstream localhost:8797",
     "test": "vitest run",
-    "typecheck": "tsgo --noEmit -p tsconfig.server.json && tsgo --noEmit -p tsconfig.web.json",
+    "typecheck": "tsgo --noEmit -p tsconfig.server.json && tsgo --noEmit -p tsconfig.server-tests.json && tsgo --noEmit -p tsconfig.web.json",
     "lint": "eslint src/ --ext .ts,.tsx",
     "deliver": "node scripts/deliver.mjs"
   },

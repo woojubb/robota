@@ -107,7 +107,8 @@ describe('MCP serve startup lifecycle', () => {
     expect(mock.shutdown).toHaveBeenCalledOnce();
   });
 
-  it('writes an owner-only HTTP bearer file and removes it on signal', async () => {
+  /** Runs HTTP mode until it serves, hands over its bearer file, then ends it with the signal. */
+  async function serveWithBearerFile(serving: (tokenFile: string) => Promise<void>): Promise<void> {
     const root = await mkdtemp(join(tmpdir(), 'test-product-mcp-http-'));
     const tokenFile = join(root, 'token');
     mock.httpStart.mockResolvedValue({ url: 'http://127.0.0.1:12345/mcp', token: 'secret-token' });
@@ -127,8 +128,7 @@ describe('MCP serve startup lifecycle', () => {
         },
       );
       await unlessEnded(announcement, running);
-      expect(await readFile(tokenFile, 'utf8')).toBe('secret-token\n');
-      expect((await stat(tokenFile)).mode & 0o777).toBe(0o600);
+      await serving(tokenFile);
       const listener = process.listeners('SIGTERM').find((entry) => !previous.has(entry));
       listener?.('SIGTERM');
       await running;
@@ -138,6 +138,19 @@ describe('MCP serve startup lifecycle', () => {
       stderr.mockRestore();
       await rm(root, { recursive: true, force: true });
     }
+  }
+
+  it('writes the HTTP bearer file and removes it on signal', async () => {
+    await serveWithBearerFile(async (tokenFile) => {
+      expect(await readFile(tokenFile, 'utf8')).toBe('secret-token\n');
+    });
+  });
+
+  // The bearer file is closed to others by its mode, which Windows does not have.
+  it.skipIf(process.platform === 'win32')('keeps the HTTP bearer file owner-only', async () => {
+    await serveWithBearerFile(async (tokenFile) => {
+      expect((await stat(tokenFile)).mode & 0o777).toBe(0o600);
+    });
   });
 
   it('tears down HTTP mode when a signal arrives before catalog validation completes', async () => {

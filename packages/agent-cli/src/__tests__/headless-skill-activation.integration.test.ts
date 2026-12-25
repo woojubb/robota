@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { InteractiveSession, WorkspaceTrustService } from '@robota-sdk/agent-framework';
@@ -16,6 +15,7 @@ import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/nod
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { scriptedReplies } from './helpers/scripted-replies.js';
+import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -184,7 +184,7 @@ describe('headless transport skill activation integration', () => {
   });
 
   it('executes model-invocable skills through the skills built-in command in a headless session', async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-headless-skill-')));
+    cwd = makeCanonicalTempDir('test-product-headless-skill-');
     createTempSkill(
       cwd,
       'repo-writing',
@@ -263,7 +263,7 @@ describe('headless transport skill activation integration', () => {
   });
 
   it('executes explicit slash skills through SDK skill loading in a headless session', async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-headless-slash-skill-')));
+    cwd = makeCanonicalTempDir('test-product-headless-slash-skill-');
     createTempSkill(
       cwd,
       'audit',
@@ -331,7 +331,7 @@ describe('headless transport skill activation integration', () => {
   });
 
   it('reports skipped unknown native tool calls through the headless execution path', async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-headless-unknown-tool-')));
+    cwd = makeCanonicalTempDir('test-product-headless-unknown-tool-');
     const observed = createUnknownToolCallingProvider();
     const session = new InteractiveSession({
       host: testHost,

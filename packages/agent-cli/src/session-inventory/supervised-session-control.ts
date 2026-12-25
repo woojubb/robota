@@ -826,16 +826,19 @@ export async function startSupervisedControl(options: ISupervisedControlOptions)
     throw error;
   }
   let closed = false;
+  const idle = (): Promise<void> => new Promise((resolve) => {
+    if (clients.size === 0) resolve();
+    else idleWaits.add(resolve);
+  });
   return {
-    idle: () => new Promise((resolve) => {
-      if (clients.size === 0) resolve();
-      else idleWaits.add(resolve);
-    }),
+    idle,
     close: async () => {
       if (closed) return;
       closed = true;
       for (const socket of clients) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      // The Windows callback waits for the pending accept alone, and an open connection keeps the name.
+      await idle();
       if (process.platform !== 'win32') rmSync(socketPath, { force: true });
       rmSync(directory, { recursive: true, force: true });
     },

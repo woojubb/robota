@@ -1,3 +1,8 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -84,6 +89,51 @@ describe('session/new', () => {
       agent.request('session/new', { cwd: `${WORKSPACE}/./`, mcpServers: [] }),
     ).resolves.toMatchObject({ sessionId: SESSION_ID });
   });
+
+  it('accepts the served directory reached through a link', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'acp-linked-'));
+    try {
+      const served = join(root, 'served');
+      const link = join(root, 'link');
+      mkdirSync(served);
+      // A junction is the directory link a Windows user may make without a privilege.
+      symlinkSync(served, link, 'junction');
+      const { agent } = await start({ cwd: served });
+      await agent.request('initialize', { protocolVersion: 1 });
+      await expect(
+        agent.request('session/new', { cwd: link, mcpServers: [] }),
+      ).resolves.toMatchObject({ sessionId: SESSION_ID });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it.runIf(process.platform === 'win32')(
+    'accepts the served directory spelled with its 8.3 short name',
+    async ({ skip }) => {
+      const root = mkdtempSync(join(tmpdir(), 'acp-short-name-'));
+      try {
+        const short = execFileSync(
+          'powershell.exe',
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            '(New-Object -ComObject Scripting.FileSystemObject).GetFolder($env:SPELLED_PATH).ShortPath',
+          ],
+          { encoding: 'utf8', env: { ...process.env, SPELLED_PATH: root } },
+        ).trim();
+        if (!short.includes('~')) return skip('This volume keeps no 8.3 short names.');
+        const { agent } = await start({ cwd: realpathSync.native(root) });
+        await agent.request('initialize', { protocolVersion: 1 });
+        await expect(
+          agent.request('session/new', { cwd: short, mcpServers: [] }),
+        ).resolves.toMatchObject({ sessionId: SESSION_ID });
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 
   it.each([
     ['another directory', { cwd: '/elsewhere', mcpServers: [] }],

@@ -46,6 +46,16 @@ vi.mock('../../process-hardening.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../process-hardening.js')>()),
   denyDebuggerAttachOnMacos,
 }));
+// The policy is told a platform; the process keeps its own, which its keyring file is read and written by.
+const attachPolicy = vi.hoisted(() => ({ platform: undefined as NodeJS.Platform | undefined }));
+vi.mock('../../secure/debugger-attach.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../secure/debugger-attach.js')>();
+  return {
+    ...actual,
+    denyDebuggerAttachForReadKeys: (options: Parameters<typeof actual.denyDebuggerAttachForReadKeys>[0]) =>
+      actual.denyDebuggerAttachForReadKeys({ ...options, platform: attachPolicy.platform }),
+  };
+});
 
 const homes: string[] = [];
 
@@ -277,12 +287,11 @@ describe('the locked key holder of the surfaces that run as their own process', 
 });
 
 describe('refusing debugger attach in the processes that can hold read keys', () => {
-  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   const onDarwin = (): void => {
-    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+    attachPolicy.platform = 'darwin';
   };
   afterEach(() => {
-    if (platform !== undefined) Object.defineProperty(process, 'platform', platform);
+    attachPolicy.platform = undefined;
   });
   const SUPERVISED = [
     'node',
@@ -342,7 +351,7 @@ describe('refusing debugger attach in the processes that can hold read keys', ()
   });
 
   it('does nothing off macOS', async () => {
-    Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
+    attachPolicy.platform = 'linux';
     const runtime = await secureRuntime();
 
     registerLockedKeyHolder(runtime, ['node', 'cli'], undefined);

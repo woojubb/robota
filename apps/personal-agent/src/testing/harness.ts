@@ -17,7 +17,7 @@ import { startScriptedModel } from './scripted-model.js';
 import type { ILocalMode } from '../base/server/local-mode.js';
 import type { IPersonalCapabilities } from '../compose.js';
 import type { IScriptedModel } from './scripted-model.js';
-import type { TSleep } from '../base/host/host.js';
+import type { TSleep, TWait } from '../base/host/host.js';
 import type { IUnitActivity } from '../base/unit/activity.js';
 import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
@@ -109,8 +109,10 @@ export async function startHarness(
     providerManaged?: boolean;
     /** The window the serving provider states for the model, when it states one. */
     contextWindow?: number;
-    /** The clock delivery reads the local day and time from. */
+    /** The clock delivery goes by. */
     deliveryClock?: () => Date;
+    /** How the time passes that a delivery may take; it never passes unless a test lets it. */
+    deliveryWait?: TWait;
     /** Whether the agent's own browser can run, instead of looking for a Chromium on this machine. */
     browserAvailable?: () => boolean;
     /** The connector tools the host verified, instead of the product's own (empty) table. */
@@ -125,79 +127,109 @@ export async function startHarness(
     lockSleep?: TSleep;
     /** How long turning a sync off waits for its run; asked for once the run has been told to stop. */
     haltWait?: () => Promise<void>;
+    /** How long allowing a tool for case requests waits for its connection; never over unless a test ends it. */
+    confirmWait?: import('../compose.js').IPersonalCapabilityOptions['confirmWait'];
   } = {},
 ): Promise<IHarness> {
   const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), 'personal-agent-'));
-  const model = await startScriptedModel();
-  // The agent's browser looks for Chromium in this environment, which is not the process's. The tests
-  // decide whether to run from the process, so the one variable that points at a Chromium goes along.
-  const chromiumOverride = process.env['PERSONAL_AGENT_CHROMIUM'];
-  const environment = {
-    HOME: stateDir,
-    SCRIPTED_KEY: 'scripted-key',
-    ...(chromiumOverride !== undefined && { PERSONAL_AGENT_CHROMIUM: chromiumOverride }),
-  };
-  const profile = {
-    type: 'openai',
-    model: 'scripted-model',
-    baseURL: model.baseURL,
-    apiKeyEnv: 'SCRIPTED_KEY',
-  };
-  // Saved the way `personal-agent configure` saves it, so settings read what this run uses.
-  saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
-  const capabilities = createPersonalCapabilities({
-    stateDir,
-    environment,
-    providerAuthority: {
-      managed: options.providerManaged ?? false,
-      active: profile,
-      ...(options.contextWindow !== undefined && { contextWindow: options.contextWindow }),
+  const opened: {
+    model?: IScriptedModel;
+    capabilities?: IPersonalCapabilities;
+    local?: ILocalMode;
+  } = {};
+  /** Closes what is open, in this order; a folder the caller passed is the caller's to remove. */
+  const closing: readonly (() => Promise<void>)[] = [
+    async () => opened.capabilities?.dispose(),
+    async () => opened.local?.stop(),
+    async () => opened.model?.close(),
+    async () => {
+      if (options.stateDir === undefined) rmSync(stateDir, { recursive: true, force: true });
     },
-    // Goals run when a test asks, never on a timer.
-    goalTickMs: 0,
-    // So does the digest.
-    deliveryTickMs: options.deliveryTickMs ?? 0,
-    ...(options.activity !== undefined && { activity: options.activity }),
-    ...(options.deliveryClock !== undefined && { deliveryClock: options.deliveryClock }),
-    ...(options.browserAvailable !== undefined && { browserAvailable: options.browserAvailable }),
-    ...(options.connectorBindingSpecs !== undefined && {
-      connectorBindingSpecs: options.connectorBindingSpecs,
-    }),
-    ...(options.taskLaunch !== undefined && { taskLaunch: options.taskLaunch }),
-    ...(options.browserAllowedHosts !== undefined && {
-      browserAllowedHosts: options.browserAllowedHosts,
-    }),
-    lockSleep: options.lockSleep,
-    haltWait: options.haltWait,
-    connectorClock: options.connectorClock,
-    // A case's answer gets the authority it is due however slow the machine is.
-    captureWait: () => new Promise<void>(() => undefined),
-    connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },
-    connectorRegistryUrl: options.connectorRegistryUrl ?? null,
-    ...(options.connectorAllowedHosts !== undefined && {
-      connectorAllowedHosts: options.connectorAllowedHosts,
-    }),
-    ...(options.connectorClientMetadataUrl !== undefined && {
-      connectorClientMetadataUrl: options.connectorClientMetadataUrl,
-    }),
+  ];
+  const open = async () => {
+    const model = await startScriptedModel();
+    opened.model = model;
+    // The agent's browser looks for Chromium in this environment, which is not the process's. The tests
+    // decide whether to run from the process, so the one variable that points at a Chromium goes along.
+    const chromiumOverride = process.env['PERSONAL_AGENT_CHROMIUM'];
+    const environment = {
+      HOME: stateDir,
+      SCRIPTED_KEY: 'scripted-key',
+      ...(chromiumOverride !== undefined && { PERSONAL_AGENT_CHROMIUM: chromiumOverride }),
+    };
+    const profile = {
+      type: 'openai',
+      model: 'scripted-model',
+      baseURL: model.baseURL,
+      apiKeyEnv: 'SCRIPTED_KEY',
+    };
+    // Saved the way `personal-agent configure` saves it, so settings read what this run uses.
+    saveConfig(stateDir, { ...loadConfig(stateDir), provider: profile });
+    const capabilities = createPersonalCapabilities({
+      stateDir,
+      environment,
+      providerAuthority: {
+        managed: options.providerManaged ?? false,
+        active: profile,
+        ...(options.contextWindow !== undefined && { contextWindow: options.contextWindow }),
+      },
+      // Goals run when a test asks, never on a timer.
+      goalTickMs: 0,
+      // So does the digest.
+      deliveryTickMs: options.deliveryTickMs ?? 0,
+      ...(options.activity !== undefined && { activity: options.activity }),
+      ...(options.deliveryClock !== undefined && { deliveryClock: options.deliveryClock }),
+      ...(options.browserAvailable !== undefined && { browserAvailable: options.browserAvailable }),
+      ...(options.connectorBindingSpecs !== undefined && {
+        connectorBindingSpecs: options.connectorBindingSpecs,
+      }),
+      ...(options.taskLaunch !== undefined && { taskLaunch: options.taskLaunch }),
+      ...(options.browserAllowedHosts !== undefined && {
+        browserAllowedHosts: options.browserAllowedHosts,
+      }),
+      lockSleep: options.lockSleep,
+      haltWait: options.haltWait,
+      connectorClock: options.connectorClock,
+      // A case's answer gets the authority it is due however slow the machine is.
+      captureWait: () => new Promise<void>(() => undefined),
+      // Nor is a delivery given up because the machine is slow.
+      deliveryWait: options.deliveryWait ?? (() => new Promise<void>(() => undefined)),
+      confirmWait: options.confirmWait ?? (() => new Promise<void>(() => undefined)),
+      connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },
+      connectorRegistryUrl: options.connectorRegistryUrl ?? null,
+      ...(options.connectorAllowedHosts !== undefined && {
+        connectorAllowedHosts: options.connectorAllowedHosts,
+      }),
+      ...(options.connectorClientMetadataUrl !== undefined && {
+        connectorClientMetadataUrl: options.connectorClientMetadataUrl,
+      }),
+    });
+    opened.capabilities = capabilities;
+    const local = await startLocalMode({
+      contributions: PERSONAL_CONTRIBUTIONS,
+      stateDir,
+      provider: createProviderFromProfile(profile, environment),
+      model: profile.model,
+      tools: capabilities.tools,
+      chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
+      instructions: capabilities.instructions,
+      gui: options.gui ?? false,
+      api: capabilities.api,
+      landing: capabilities.landing,
+      ...(options.activity !== undefined && { activity: options.activity }),
+      ...(options.webRoot !== undefined && { webRoot: options.webRoot }),
+      ...(options.server !== undefined && { server: options.server }),
+      ...(options.guiPort !== undefined && { guiPort: options.guiPort }),
+    });
+    opened.local = local;
+    await capabilities.attach(local.agent, { conversations: local.conversations });
+    return { model, capabilities, local };
+  };
+  const { model, capabilities, local } = await open().catch(async (error: unknown) => {
+    // The test is told why the start failed, not what closing the rest came to.
+    for (const close of closing) await close().catch(() => undefined);
+    throw error;
   });
-  const local = await startLocalMode({
-    contributions: PERSONAL_CONTRIBUTIONS,
-    stateDir,
-    provider: createProviderFromProfile(profile, environment),
-    model: profile.model,
-    tools: capabilities.tools,
-    chatTools: [createConnectedWebSearchTool(capabilities.connectors)],
-    instructions: capabilities.instructions,
-    gui: options.gui ?? false,
-    api: capabilities.api,
-    landing: capabilities.landing,
-    ...(options.activity !== undefined && { activity: options.activity }),
-    ...(options.webRoot !== undefined && { webRoot: options.webRoot }),
-    ...(options.server !== undefined && { server: options.server }),
-    ...(options.guiPort !== undefined && { guiPort: options.guiPort }),
-  });
-  await capabilities.attach(local.agent, { conversations: local.conversations });
   const auth = { authorization: `Bearer ${local.httpToken}` };
   /** One turn. With `onPrompt` the client takes the permission prompts, each as the stream brings it. */
   async function takeTurn(
@@ -266,10 +298,7 @@ export async function startHarness(
       return { status: res.status, body };
     },
     async close() {
-      await capabilities.dispose();
-      await local.stop();
-      await model.close();
-      if (options.stateDir === undefined) rmSync(stateDir, { recursive: true, force: true });
+      for (const close of closing) await close();
     },
   };
 }

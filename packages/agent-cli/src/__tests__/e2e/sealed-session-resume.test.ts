@@ -10,14 +10,11 @@
 
 import {
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
@@ -33,6 +30,7 @@ import { startCli } from '../../cli.js';
 import { startCliCore } from '../../cli-core.js';
 import { createThemeSurface } from '../../startup/theme-surface.js';
 import { createTestProductRuntime } from '../helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
 import { createTrustedWorkspaceProjectAccess } from '../helpers/trusted-workspace-project-access.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
@@ -41,7 +39,8 @@ import type { IProviderDefinition } from '@robota-sdk/agent-core';
 
 const testHost = createTestFrameworkHost();
 
-const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-sealed-resume-')));
+// Messages name paths in here, so the name keeps clear of the words the cases look for.
+const TMP_BASE = makeCanonicalTempDir('test-product-resume-');
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
 const LOCKED_ID = 'session_sealed_locked';

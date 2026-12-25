@@ -1,8 +1,9 @@
 /** Where a test's supervised runtimes register, short enough that no runner's temporary directory decides the test. */
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { canonicalDirectory } from './canonical-directory.js';
 import { controlSocketPath } from './supervised-control-carrier.js';
 
 export interface ISupervisedTestRoot {
@@ -23,7 +24,7 @@ const ANY_ID = '00000000-0000-4000-8000-000000000000';
  */
 export function createSupervisedTestRoot(): ISupervisedTestRoot {
   const base = process.platform === 'win32' ? tmpdir() : '/tmp';
-  const scratch = realpathSync(mkdtempSync(join(base, 'supervised-')));
+  const scratch = canonicalDirectory(mkdtempSync(join(base, 'supervised-')));
   const remove = (): void => rmSync(scratch, { recursive: true, force: true });
   const root = join(scratch, 'supervised');
   try {

@@ -36,6 +36,7 @@ import type { IConnectorRoutesOptions } from '../connectors/routes.js';
 import { createRouter } from '../base/server/router.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 import { reachedBy } from '../testing/held-run.js';
+import { createLockWaits } from '../testing/lock-waits.js';
 import { testUnit } from '../testing/unit-kit.js';
 import { offeredTools, toolResults } from '../testing/scripted-model.js';
 import {
@@ -149,6 +150,7 @@ async function world(
     readonly activity?: import('../base/unit/activity.js').IUnitActivity;
     readonly connectorClock?: () => number;
     readonly haltWait?: () => Promise<void>;
+    readonly confirmWait?: IConnectorRoutesOptions['confirmWait'];
     /** Stands between the agent and the services: what it returns is answered instead of the service. */
     readonly intercept?: (url: URL) => Promise<Response> | undefined;
   } = {},
@@ -189,6 +191,7 @@ async function world(
     ...(app.activity !== undefined && { activity: app.activity }),
     connectorClock: app.connectorClock,
     haltWait: app.haltWait,
+    confirmWait: app.confirmWait,
   });
   closers.push(() => harness.close());
   const origin = new URL(harness.local.gui!.url).origin;
@@ -643,7 +646,7 @@ describe('using a connected service', () => {
     } finally {
       await other.close();
     }
-  }, 20_000);
+  });
 
   it('keeps a live approval waiting when another agent starts on the same state', async () => {
     const w = await connected();
@@ -1394,6 +1397,53 @@ describe('using a connected service', () => {
       expect(block.status).toBe(200);
       release();
       expect((await allow).status).toBe(200);
+    } finally {
+      release();
+      spy.mockRestore();
+    }
+  });
+
+  it('allows nothing when the check of the connection never answers', async () => {
+    let giveUp!: () => void;
+    let begin!: () => void;
+    const waiting = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const w = await connected({
+      confirmWait: () => {
+        begin();
+        return new Promise<void>((resolve) => {
+          giveUp = resolve;
+        });
+      },
+    });
+    const path = ['connectors', w.id, 'case-actions'];
+    const revision = await scopeRevision(w);
+    const registry = w.harness.capabilities.connectors;
+    const original = registry.status.bind(registry);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const spy = vi.spyOn(registry, 'status').mockImplementation(async (id) => {
+      await gate;
+      return original(id);
+    });
+    try {
+      const allow = w.call('POST', path, { tool: 'create_note', allowed: true, revision });
+      await Promise.race([
+        waiting,
+        allow.then((): never => {
+          throw new Error('The change ended before anything decided how long it waits');
+        }),
+      ]);
+      expect((await w.call('GET', path)).body.connector.caseActionChangePending).toBe(true);
+      giveUp();
+      expect((await allow).status).toBe(400);
+      const { connector } = (await w.call('GET', path)).body;
+      expect(connector.caseActionTools).toEqual([]);
+      expect(connector.caseActionChangePending).toBeUndefined();
+      expect(connector.caseActionScopeError).toBeUndefined();
     } finally {
       release();
       spy.mockRestore();
@@ -2414,8 +2464,10 @@ describe('a service that signs in with a token, or not at all', () => {
         expect((await w.call('POST', ['connectors', id, 'connect'], { token: TOKEN })).status).toBe(
           200,
         );
+      const waits = createLockWaits();
       const other = await startHarness({
         stateDir: w.harness.stateDir,
+        lockSleep: waits.sleep,
         connectorNetwork: {
           fetch: virtualHostFetch({
             [AUTH_HOST]: w.auth.port,
@@ -2504,6 +2556,8 @@ describe('a service that signs in with a token, or not at all', () => {
         writeFileSync(transitions, 'unavailable');
         await w.harness.capabilities.runner()!.answer(approval.id, true);
         const segments = ['connectors', id, mode === 'token' ? 'disconnect' : 'remove'];
+        // The settings stay locked until this has been refused.
+        waits.skip();
         stopping = other.capabilities.api({
           method: 'POST',
           path: `/${segments.join('/')}`,
@@ -2535,7 +2589,6 @@ describe('a service that signs in with a token, or not at all', () => {
         spy.mockRestore();
       }
     },
-    20_000,
   );
 
   it('takes a typed token, keeps it only in the owner-only token directory, and lists the tools', async () => {

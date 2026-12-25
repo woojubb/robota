@@ -1,11 +1,13 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { acquireSupervisedDaemonStartLock } from '@robota-sdk/agent-local-host';
+import {
+  acquireSupervisedDaemonStartLock, canonicalDirectory, ensurePrivateDirectory,
+} from '@robota-sdk/agent-local-host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { runDaemonCommand, type IDaemonCommandOptions } from '../daemon-command.js';
@@ -26,7 +28,7 @@ let workspace: string;
 
 beforeEach(() => {
   scratch = mkdtempSync(join(tmpdir(), 'rs-daemon-cmd-'));
-  workspace = realpathSync(scratch);
+  workspace = canonicalDirectory(scratch);
 });
 
 afterEach(() => {
@@ -90,8 +92,9 @@ describe('test-product daemon', () => {
     const h = harness(mode === 'new' ? [] : [daemonRow(LIVE, { restricted: true })]);
     expect(await runDaemonCommand(['start', '--restricted-workspace', '--json'], h.options)).toBe(0);
     expect(h.err()).toContain('Restricted workspace mode');
-    expect(h.err()).toContain('.test-product/settings.json');
-    expect(h.err()).toContain('.claude/settings.local.json');
+    for (const { relativePath } of h.options.productRuntime.layout.projectSettingsPaths) {
+      expect(h.err()).toContain(relativePath);
+    }
     expect(h.err().trim().split('\n')).toHaveLength(1);
   });
 
@@ -112,7 +115,7 @@ describe('test-product daemon', () => {
     expect(h.launch).not.toHaveBeenCalled();
     expect(h.admit).not.toHaveBeenCalled();
     // Several answered: the first by id is taken, bound to the generation it listed.
-    expect(h.connect).toHaveBeenCalledWith(OTHER, h.options.root, GENERATION);
+    expect(h.connect).toHaveBeenCalledWith(OTHER, h.options.root, GENERATION, { deadline: undefined });
     expect(h.out()).toBe(`${JSON.stringify({ id: OTHER, url: URL_WITH_TOKEN })}\n`);
     expect(h.out().split('\n')).toEqual([expect.any(String), '']);
   });
@@ -144,7 +147,7 @@ describe('test-product daemon', () => {
     expect(JSON.stringify(launchOptions.env)).not.toContain(launchOptions.transportToken);
     expect(launchOptions.env).not.toHaveProperty('PRODUCT_WS_PORT');
     expect(launchOptions.env['PATH']).toBe('/bin');
-    expect(h.connect).toHaveBeenCalledWith(STARTED, h.options.root);
+    expect(h.connect).toHaveBeenCalledWith(STARTED, h.options.root, undefined, { deadline: undefined });
     expect(h.out()).toBe(`${JSON.stringify({ id: STARTED, url: URL_WITH_TOKEN })}\n`);
   });
 
@@ -181,7 +184,7 @@ describe('test-product daemon', () => {
   it('stops the live daemon bound to its generation, and succeeds when none runs', async () => {
     const live = harness([daemonRow(LIVE)]);
     expect(await runDaemonCommand(['stop'], live.options)).toBe(0);
-    expect(live.stop).toHaveBeenCalledWith(LIVE, live.options.root, GENERATION);
+    expect(live.stop).toHaveBeenCalledWith(LIVE, live.options.root, GENERATION, { deadline: undefined });
     expect(live.out()).toBe(`Stopped daemon ${LIVE}.\n`);
     const none = harness([]);
     expect(await runDaemonCommand(['stop'], none.options)).toBe(0);
@@ -266,9 +269,20 @@ describe('test-product daemon', () => {
     h.list.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue([daemonRow(STARTED)]);
     expect(await runDaemonCommand(['start', '--json'], h.options)).toBe(1);
     expect(h.launch).toHaveBeenCalledTimes(1);
-    expect(h.stop).toHaveBeenCalledWith(STARTED, h.options.root, GENERATION);
+    expect(h.stop).toHaveBeenCalledWith(STARTED, h.options.root, GENERATION, { deadline: undefined });
     expect(h.out()).toBe('');
     expect(h.err()).toBe('No connection.\n');
+  });
+
+  it('asks and starts under the deadline of its caller, which once passed does not keep a failed start running', async () => {
+    const deadline = new AbortController();
+    const h = harness([], { deadline: deadline.signal, connect: async () => { deadline.abort(); throw new Error('No connection.'); } });
+    h.list.mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValue([daemonRow(STARTED)]);
+    expect(await runDaemonCommand(['start', '--json'], h.options)).toBe(1);
+    const asked = h.list.mock.calls.map((call: readonly unknown[]) => (call[2] as { deadline?: AbortSignal }).deadline);
+    expect(asked).toEqual([deadline.signal, deadline.signal, undefined]);
+    expect(h.launch).toHaveBeenCalledWith(workspace, expect.objectContaining({ deadline: deadline.signal }));
+    expect(h.stop).toHaveBeenCalledWith(STARTED, h.options.root, GENERATION, { deadline: undefined });
   });
 
   describe('concurrent starts in one workspace', () => {
@@ -297,14 +311,14 @@ describe('test-product daemon', () => {
       lookAgain();
       expect(await second).toBe(0);
       expect(h.launch).not.toHaveBeenCalled();
-      expect(h.connect).toHaveBeenCalledWith(LIVE, root, GENERATION);
+      expect(h.connect).toHaveBeenCalledWith(LIVE, root, GENERATION, { deadline: undefined });
       expect(existsSync(lockFile(root))).toBe(false);
     });
 
     it('never removes a lock left by a start that is gone: the start refuses and names clear-start-lock', async () => {
       const h = harness([]);
       const root = h.options.root as string;
-      mkdirSync(root, { mode: 0o700 });
+      ensurePrivateDirectory(root);
       const gone = spawnSync(process.execPath, ['-e', '']).pid;
       writeFileSync(lockFile(root), `${gone} Mon Jan  1 00:00:00 2024`, { mode: 0o600 });
       expect(await runDaemonCommand(['start', '--json'], h.options)).toBe(1);
@@ -316,7 +330,7 @@ describe('test-product daemon', () => {
     it('clear-start-lock removes a lock whose owner is gone, and only at the user\'s request', async () => {
       const h = harness([]);
       const root = h.options.root as string;
-      mkdirSync(root, { mode: 0o700 });
+      ensurePrivateDirectory(root);
       const gone = spawnSync(process.execPath, ['-e', '']).pid;
       writeFileSync(lockFile(root), `${gone} Mon Jan  1 00:00:00 2024`, { mode: 0o600 });
       expect(await runDaemonCommand(['clear-start-lock'], h.options)).toBe(0);
@@ -331,7 +345,7 @@ describe('test-product daemon', () => {
     it('a lock whose pid was reused by another process counts as gone: start refuses, clear-start-lock removes it', async () => {
       const h = harness([]);
       const root = h.options.root as string;
-      mkdirSync(root, { mode: 0o700 });
+      ensurePrivateDirectory(root);
       // This pid is alive, but not the process that took the lock.
       writeFileSync(lockFile(root), `${process.pid} Mon Jan  1 00:00:00 2024`, { mode: 0o600 });
       expect(await runDaemonCommand(['start', '--json'], h.options)).toBe(1);
@@ -350,7 +364,7 @@ describe('test-product daemon', () => {
     it('clear-start-lock keeps a lock whose start is still running', async () => {
       const h = harness([]);
       const root = h.options.root as string;
-      mkdirSync(root, { mode: 0o700 });
+      ensurePrivateDirectory(root);
       writeFileSync(lockFile(root), `${process.pid} ${readProcessStartTime(process.pid)}`, { mode: 0o600 });
       expect(await runDaemonCommand(['clear-start-lock'], h.options)).toBe(1);
       expect(h.err()).toMatch(/still running.*its lock was kept/u);

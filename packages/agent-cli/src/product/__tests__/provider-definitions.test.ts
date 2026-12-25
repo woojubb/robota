@@ -283,35 +283,37 @@ describe('productProviderDefinitions reaches the parent session and the child-pr
     const continuationOf = (definitions: readonly TProviderDefinition[]) => {
       const definition = definitions.find(({ type }) => type === settings.name);
       if (definition === undefined) throw new Error('no native runtime definition');
-      const provider = definition.createProvider(settings);
-      return 'continuation' in provider ? provider.continuation.mode : undefined;
+      // The one step that asks for macOS; the stores are opened by the platform the test runs on.
+      const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
+      try {
+        const provider = definition.createProvider(settings);
+        return 'continuation' in provider ? provider.continuation.mode : undefined;
+      } finally {
+        platform.mockRestore();
+      }
     };
-    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin');
-    try {
-      const persistent = buildCommandSetup(
-        workspace,
-        parseCliArgs(argv),
-        { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
-        'fixture',
-      );
-      expect(continuationOf(persistent.providerDefinitions)).toBe('restartable');
-      const ephemeral = buildCommandSetup(
-        workspace,
-        parseCliArgs([...argv, '--no-session-persistence']),
-        { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
-        'fixture',
-      );
-      expect(continuationOf(ephemeral.providerDefinitions)).toBe('live');
-      expect(
-        continuationOf(
-          startProviderDefinitions({ providerAdditions: nativeRuntimeProviderAdditions }, plain),
-        ),
-      ).toBe('live');
-    } finally {
-      platform.mockRestore();
-    }
+    const persistent = buildCommandSetup(
+      workspace,
+      parseCliArgs(argv),
+      { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
+      'fixture',
+    );
+    expect(continuationOf(persistent.providerDefinitions)).toBe('restartable');
+    const ephemeral = buildCommandSetup(
+      workspace,
+      parseCliArgs([...argv, '--no-session-persistence']),
+      { productRuntime: plain, providerAdditions: nativeRuntimeProviderAdditions },
+      'fixture',
+    );
+    expect(continuationOf(ephemeral.providerDefinitions)).toBe('live');
+    expect(
+      continuationOf(
+        startProviderDefinitions({ providerAdditions: nativeRuntimeProviderAdditions }, plain),
+      ),
+    ).toBe('live');
   });
 
+  // The product refuses secure conversations on Windows, so there is no sealed one to ask about.
   it.skipIf(process.platform === 'win32')('does not opt sealed conversations in to native restart', async () => {
     const workspace = join(cwd, 'native-restart-sealed');
     mkdirSync(workspace);

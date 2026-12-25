@@ -163,8 +163,27 @@ async function run(argv: readonly string[], options: IRunOptions = {}) {
   }
 }
 
+const isWindows = process.platform === 'win32';
+// On Windows a state with secure mode on refuses every command but `secure`, before anything is composed.
+const secureIt = it.skipIf(isWindows);
+
+it.runIf(isWindows).each([
+  ['help', ['--help']],
+  ['a report on saved conversations', ['usage']],
+  ['a project setup command', ['--configure-provider', 'work', '--type', 'openai', '--model', 'gpt-test']],
+])('refuses %s in secure conversations on Windows, naming the way back', async (_name, argv) => {
+  const result = await run(argv);
+
+  expect(result.outcome).toBe(
+    'Secure conversations are unavailable on Windows in this release. Run `secure disable` to use plaintext conversations.',
+  );
+  expect(result.out).toBe('');
+  expect(result.built).toEqual([]);
+  expect(existsSync(result.runtime.layout.userPaths.settings)).toBe(false);
+});
+
 describe('invocations that read no conversation, in secure conversations', () => {
-  it.each([
+  secureIt.each([
     ['--help', ['--help'], 'Usage: test-product [options]'],
     ['-h', ['-h'], 'Usage: test-product [options]'],
     ['--version', ['--version'], 'test-product '],
@@ -179,7 +198,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('reports a parse error as the parser does, not as a refusal to open a store', async () => {
+  secureIt('reports a parse error as the parser does, not as a refusal to open a store', async () => {
     const result = await run(['--no-such-option']);
 
     expect(result.outcome).toBe('exit 1');
@@ -189,7 +208,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it.each([
+  secureIt.each([
     ['usage --help', ['usage', '--help']],
     ['usage -h', ['usage', '-h']],
     ['usage export --help', ['usage', 'export', '--help']],
@@ -203,7 +222,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('lists live and supervised sessions and says the saved ones are sealed', async () => {
+  secureIt('lists live and supervised sessions and says the saved ones are sealed', async () => {
     const result = await run(['session', 'list']);
 
     expect(result.outcome).toBe('returned');
@@ -219,7 +238,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('marks the saved sessions of the JSON listing as sealed, never as none', async () => {
+  secureIt('marks the saved sessions of the JSON listing as sealed, never as none', async () => {
     const result = await run(['session', 'list', '--format', 'json']);
 
     expect(result.exitCode).toBe(0);
@@ -233,7 +252,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('prints the help of the session listing', async () => {
+  secureIt('prints the help of the session listing', async () => {
     const result = await run(['session', 'list', '--help']);
 
     expect(result.out).toBe('Usage: test-product session list [--format text|json]\n');
@@ -241,7 +260,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(result.built).toEqual([]);
   });
 
-  it('answers a release of a session that holds no writer marker', async () => {
+  secureIt('answers a release of a session that holds no writer marker', async () => {
     const result = await run([
       'session',
       'release',
@@ -254,7 +273,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('diagnoses with the doctor and composes no store, so no check fails for want of a key holder', async () => {
+  secureIt('diagnoses with the doctor and composes no store, so no check fails for want of a key holder', async () => {
     const result = await run(['doctor']);
 
     expect(result.out).toContain('test-product doctor');
@@ -265,7 +284,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('names the sealed sessions directory in the storage check, never a plain one', async () => {
+  secureIt('names the sealed sessions directory in the storage check, never a plain one', async () => {
     const result = await run(['doctor']);
     const userRoot = result.runtime.layout.userRoot;
 
@@ -279,7 +298,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(prompts.asked).toEqual([]);
   });
 
-  it('inspects only the directory itself, so an existing sealed sessions directory is clean', async () => {
+  secureIt('inspects only the directory itself, so an existing sealed sessions directory is clean', async () => {
     const result = await run(['doctor'], {
       prepare: (userRoot) => {
         mkdirSync(join(userRoot, 'secure-v1', 'sessions'), { recursive: true });
@@ -294,7 +313,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('repairs a missing sealed sessions directory without creating a plain one', async () => {
+  secureIt('repairs a missing sealed sessions directory without creating a plain one', async () => {
     const result = await run(['doctor', '--repair', 'storage.user', '--yes']);
     const userRoot = result.runtime.layout.userRoot;
 
@@ -307,7 +326,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(prompts.asked).toEqual([]);
   });
 
-  it.skipIf(process.platform === 'win32')(
+  secureIt(
     'tightens a sealed sessions directory that is open to others, and still creates no plain one',
     async () => {
       let sealedDirectory = '';
@@ -349,7 +368,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(existsSync(join(repaired.runtime.layout.userRoot, 'secure-v1'))).toBe(false);
   });
 
-  it.each([
+  secureIt.each([
     ['mcp login', ['mcp', 'login', 'nope'], 'No MCP server named "nope" is configured.'],
     ['mcp logout', ['mcp', 'logout', 'nope'], 'No MCP server named "nope" is configured.'],
     ['mcp add', ['mcp', 'add', 'exa'], 'runs only in an interactive terminal'],
@@ -363,7 +382,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('runs an evaluation to its own failure for a definition that is not there', async () => {
+  secureIt('runs an evaluation to its own failure for a definition that is not there', async () => {
     const result = await run(['eval', 'missing-definition.json']);
 
     expect(result.exitCode).toBe(1);
@@ -373,7 +392,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('runs the direct user-local command to its own usage', async () => {
+  secureIt('runs the direct user-local command to its own usage', async () => {
     const result = await run(['user-local']);
 
     expect(result.outcome).toBe('exit 1');
@@ -383,7 +402,7 @@ describe('invocations that read no conversation, in secure conversations', () =>
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('resets the configuration without a key holder, as it needs none', async () => {
+  secureIt('resets the configuration without a key holder, as it needs none', async () => {
     const result = await run(['--reset', '--yes']);
 
     expect(result.outcome).toBe('returned');
@@ -398,7 +417,7 @@ const sealed = (command: string): string =>
   `\`test-product ${command}\` reads saved conversations, which are sealed in secure mode; open them in the terminal after /unlock.\n`;
 
 describe('commands that read saved conversations, in secure conversations', () => {
-  it.each([
+  secureIt.each([
     ['usage', ['usage'], 'usage'],
     ['usage --format json', ['usage', '--format', 'json'], 'usage'],
     ['usage --period 30d', ['usage', '--period', '30d'], 'usage'],
@@ -433,7 +452,7 @@ describe('commands that read saved conversations, in secure conversations', () =
     },
   );
 
-  it.each([
+  secureIt.each([
     ['usage --help', ['usage', '--help']],
     ['usage export --help', ['usage', 'export', '--help']],
   ])('keeps the help of %s', async (_name, argv) => {
@@ -445,7 +464,7 @@ describe('commands that read saved conversations, in secure conversations', () =
     expect(result.built).toEqual([]);
   });
 
-  it('leaves the store factory its own refusal, for any other path to a store', async () => {
+  secureIt('leaves the store factory its own refusal, for any other path to a store', async () => {
     const result = await run(['--version']);
 
     expect(() => createProductUserSessionStore(result.runtime)).toThrow(REFUSAL);
@@ -479,7 +498,7 @@ describe('project setup commands, in secure conversations', () => {
       existsSync(join(runtime.layout.userRoot, name)),
     );
 
-  it('saves a provider profile, builds no store and is given no key holder', async () => {
+  secureIt('saves a provider profile, builds no store and is given no key holder', async () => {
     const result = await run(PROFILE, { env: ENV });
     const settingsPath = result.runtime.layout.userPaths.settings;
 
@@ -496,7 +515,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(conversationDirectories(result.runtime)).toEqual([]);
   });
 
-  it('makes a saved profile the current one with --set-current, building no store', async () => {
+  secureIt('makes a saved profile the current one with --set-current, building no store', async () => {
     const result = await run([...PROFILE, '--set-current'], { env: ENV });
 
     expect(result.outcome).toBe('returned');
@@ -507,7 +526,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('leaves a switch of the current profile to the terminal start it is, with its locked key holder', async () => {
+  secureIt('leaves a switch of the current profile to the terminal start it is, with its locked key holder', async () => {
     // `--provider <name> --set-current` is no setup command of its own: it starts the terminal.
     const result = await run(['--provider', 'work', '--set-current'], { env: ENV });
 
@@ -515,7 +534,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(productKeyHolder(result.runtime)).toBeDefined();
   });
 
-  it('runs the interactive setup from its own prompts and builds no store', async () => {
+  secureIt('runs the interactive setup from its own prompts and builds no store', async () => {
     prompts.answers.push(
       [/Choose \[1-4\]/u, '1'],
       [/Provider \[1-9\]/u, '2'],
@@ -537,7 +556,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(conversationDirectories(result.runtime)).toEqual([]);
   });
 
-  it('initializes a trusted project and builds no store', async () => {
+  secureIt('initializes a trusted project and builds no store', async () => {
     const result = await run(['init', '--yes'], { trusted: true });
 
     // Reaches the project's own writes, which a host that cannot prove a write stays under the
@@ -563,7 +582,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(conversationDirectories(result.runtime)).toEqual([]);
   });
 
-  it('refuses to initialize a project that is not trusted, with its own message', async () => {
+  secureIt('refuses to initialize a project that is not trusted, with its own message', async () => {
     const result = await run(['init', '--yes']);
 
     expect(result.outcome).toBe('exit 1');
@@ -574,7 +593,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('stops at an unreadable settings file, which it neither repairs nor replaces', async () => {
+  secureIt('stops at an unreadable settings file, which it neither repairs nor replaces', async () => {
     const result = await run(PROFILE, {
       env: ENV,
       prepare: (userRoot) => writeFileSync(join(userRoot, 'settings.json'), '{ not json'),
@@ -587,7 +606,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('presents an unreadable organization policy and saves nothing', async () => {
+  secureIt('presents an unreadable organization policy and saves nothing', async () => {
     const result = await run(PROFILE, {
       env: ENV,
       prepare: (userRoot) => writeFileSync(join(userRoot, 'org-policy.json'), '{ not json'),
@@ -600,7 +619,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(result.built).toEqual([]);
   });
 
-  it('leaves a profile saved together with a print run to the session, which still refuses first', async () => {
+  secureIt('leaves a profile saved together with a print run to the session, which still refuses first', async () => {
     // A print run goes on to run a session, which needs a store; nothing is saved before it refuses.
     const result = await run([...PROFILE, '-p', 'hello'], { env: ENV, trusted: true });
 
@@ -610,7 +629,7 @@ describe('project setup commands, in secure conversations', () => {
     expect(productKeyHolder(result.runtime)).toBeUndefined();
   });
 
-  it('leaves a profile saved together with a prompt to the session, which still refuses first', async () => {
+  secureIt('leaves a profile saved together with a prompt to the session, which still refuses first', async () => {
     const result = await run([...PROFILE, 'hello'], { env: ENV, trusted: true });
 
     expect(result.outcome).toBe(REFUSAL);
@@ -633,7 +652,7 @@ describe('project setup commands, in plain conversations', () => {
   ];
   const ENV = { TEST_PROVIDER_KEY: 'test-credential' };
 
-  it.each([
+  secureIt.each([
     ['a provider profile', PROFILE],
     ['a profile made current', [...PROFILE, '--set-current']],
   ])('saves %s with the same output and settings as in secure conversations', async (_name, argv) => {
@@ -649,7 +668,7 @@ describe('project setup commands, in plain conversations', () => {
     );
   });
 
-  it('runs the interactive setup with the same prompts and result as in secure conversations', async () => {
+  secureIt('runs the interactive setup with the same prompts and result as in secure conversations', async () => {
     const answers = [
       [/Choose \[1-4\]/u, '1'],
       [/Provider \[1-9\]/u, '2'],
@@ -672,7 +691,7 @@ describe('project setup commands, in plain conversations', () => {
     );
   });
 
-  it('initializes a trusted project with the same output and files as in secure conversations', async () => {
+  secureIt('initializes a trusted project with the same output as in secure conversations', async () => {
     const plain = await run(['init', '--yes'], { plain: true, trusted: true });
     const secure = await run(['init', '--yes'], { trusted: true });
 
@@ -680,7 +699,13 @@ describe('project setup commands, in plain conversations', () => {
     expect(plain.exitCode).toBe(secure.exitCode);
     expect(normalize(plain.out, plain.home)).toBe(normalize(secure.out, secure.home));
     expect(normalize(plain.err, plain.home)).toBe(normalize(secure.err, secure.home));
-    if (!supportsWorkspaceProjectMutation()) return;
+  });
+
+  // Only a host that can prove a write stays under the trusted root writes a project's files.
+  it.skipIf(!supportsWorkspaceProjectMutation())('initializes a trusted project with the same files as in secure conversations', async () => {
+    const plain = await run(['init', '--yes'], { plain: true, trusted: true });
+    const secure = await run(['init', '--yes'], { trusted: true });
+
     for (const file of ['AGENTS.md', '.test-product/settings.json', '.test-product/.gitignore']) {
       expect(readFileSync(join(plain.project, file), 'utf8')).toBe(
         readFileSync(join(secure.project, file), 'utf8'),

@@ -145,5 +145,5 @@ describe('a locked secure TUI session, driven by the model', () => {
     expect(composition.openTerminal).not.toHaveBeenCalled();
     expect(composition.holder.isUnlocked).toBe(false);
     expect(credentialAttempts).toEqual([null, null]);
-  }, 60_000);
+  });
 });

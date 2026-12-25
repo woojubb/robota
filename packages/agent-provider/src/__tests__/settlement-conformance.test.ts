@@ -7,7 +7,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createUserMessage, readCallUsage } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AnthropicProvider } from '../anthropic/provider';
 import { DeepSeekProvider } from '../deepseek/index';
@@ -389,15 +389,6 @@ function only(run: IRun): IProviderCallStatement {
   expect(run.states).toHaveLength(1);
   return run.states[0]!;
 }
-
-beforeEach(() => {
-  vi.stubEnv('ANTHROPIC_BASE_URL', undefined);
-  vi.stubEnv('OPENAI_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_VERTEX_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
-});
 
 afterEach(() => {
   vi.unstubAllGlobals();

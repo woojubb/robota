@@ -17,24 +17,20 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vit
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
-import {
-  createKeyringFileStore,
-  workspaceRootBrokerEndpoint,
-  writeProductConversationMode,
-} from '@robota-sdk/agent-local-host';
+import { createKeyringFileStore, writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import { runSecureCommand, type ISecureCommandOptions } from '../secure-command.js';
 import {
   acceptMigratedQuestion,
-  createMigrationSteps,
   migratedUnverifiedMessage,
   type IMigrationStep,
 } from '../secure-migrate.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring, scriptedSecureTerminal } from './helpers.js';
+import { patientMigrationSteps } from './patient-migration-steps.js';
 
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
@@ -43,7 +39,7 @@ const CANARY = 'CANARY-5c2a-migrated-session';
 let home: string;
 let runtime: ICliRuntimeContext;
 let log: Array<readonly ['out' | 'err', string]>;
-let broker: Awaited<ReturnType<typeof startTestBroker>> | undefined;
+let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'secure-migrate-sessions-')));
@@ -56,11 +52,6 @@ beforeEach(() => {
 afterEach(async () => {
   await broker?.close();
   broker = undefined;
-  if (process.platform !== 'win32')
-    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
-      recursive: true,
-      force: true,
-    });
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -95,6 +86,8 @@ async function secure(
   overrides: Partial<ISecureCommandOptions> = {},
 ): Promise<{ code: number }> {
   const terminal = scriptedSecureTerminal({ passphrase: FIXTURE_PASSPHRASE });
+  // It asks the workspace broker of its state: this one, in place of a start of its own that has a limit.
+  broker ??= await startTestRuntimeBroker(runtime);
   const code = await runSecureCommand(args, {
     productRuntime: runtime,
     stdout: (text) => log.push(['out', text]),
@@ -106,8 +99,7 @@ async function secure(
       if (answer === undefined) throw new Error(`nothing to answer to: ${question}`);
       return answer;
     },
-    // The leftovers step looks in a temporary directory of the test's own, never the shared one.
-    migrationSteps: createMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
+    migrationSteps: patientMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
     ...overrides,
   });
   return { code };
@@ -125,21 +117,16 @@ async function trustedProject(): Promise<string> {
     runtime.layout.userPaths.workspaceTrust,
     runtime.layout.projectStateDirectories,
   ).grant(root);
-  const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  const brokerDirectory =
-    process.platform === 'win32' ? join(runtime.layout.userRoot, 'root-broker') : dirname(endpoint);
-  mkdirSync(brokerDirectory, { recursive: true, mode: 0o700 });
-  broker = await startTestBroker(
-    endpoint,
-    brokerDirectory,
-    runtime.layout.userPaths.workspaceTrust,
-  );
+  broker ??= await startTestRuntimeBroker(runtime);
   if ((await approveTestWorkspace(root, runtime)) !== 0)
     throw new Error('live project approval failed');
   return root;
 }
 
-describe('the sessions a migration sealed from plaintext', () => {
+// Secure conversations are unavailable on Windows, so `secure enable` and `secure migrate` refuse there.
+const describeMigration = describe.skipIf(process.platform === 'win32');
+
+describeMigration('the sessions a migration sealed from plaintext', () => {
   /** Two plain records, as a store that keeps them plain writes them. */
   function seedPlainSessions(): void {
     const store = new NodeSessionStore(runtime.layout.userPaths.sessions, { sealing: 'plain' });
@@ -301,6 +288,7 @@ describe('the sessions a migration sealed from plaintext', () => {
     expect(await authorshipOf(['plain_one', 'plain_two'])).toEqual(['unverified', 'unverified']);
   });
 
+  // Only Linux can prove that a project write stays under the trusted root, so only there does a project hold records.
   it.skipIf(process.platform !== 'linux')(
     'include a trusted project’s records, which a yes marks as yours too',
     async () => {
@@ -362,7 +350,7 @@ describe('the sessions a migration sealed from plaintext', () => {
     const { code } = await secure(['migrate'], undefined, {
       interactive: true,
       migrationSteps: [
-        ...createMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
+        ...patientMigrationSteps({ temporaryDirectory: join(home, 'shared-tmp') }),
         keepsHolder,
       ],
       confirm: async (question) => {
@@ -382,7 +370,7 @@ describe('the sessions a migration sealed from plaintext', () => {
   });
 });
 
-describe('marking the migrated sessions when a batch cannot be marked', () => {
+describeMigration('marking the migrated sessions when a batch cannot be marked', () => {
   it('marks the other batches, names the one it could not, and counts the locked apart from the changed', async () => {
     await installFixtureKeyring();
     const sealedBy = (

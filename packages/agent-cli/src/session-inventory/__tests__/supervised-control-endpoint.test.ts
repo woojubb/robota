@@ -5,13 +5,11 @@
  * answers are what that handler must keep giving.
  */
 import { once } from 'node:events';
-import { readFileSync, readdirSync } from 'node:fs';
-import { createConnection, type Socket } from 'node:net';
-import { join } from 'node:path';
 
 import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { askControl, connectToControl, generationOf } from './control-client.js';
 import {
   parseSupervisedPr,
   startSupervisedControl,
@@ -46,36 +44,7 @@ async function start(
     ...options,
   });
   running.push(control);
-  const { generation } = JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as {
-    generation: string;
-  };
-  return { root, generation, control };
-}
-
-async function connectTo(root: string): Promise<Socket> {
-  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-  const client = createConnection(join(root, socketName));
-  await once(client, 'connect');
-  return client;
-}
-
-/** One request line out and the one reply line back, as a same-user program would send it. */
-async function ask(root: string, frame: unknown): Promise<Record<string, unknown>> {
-  const client = await connectTo(root);
-  try {
-    client.setEncoding('utf8');
-    client.write(`${typeof frame === 'string' ? frame : JSON.stringify(frame)}\n`);
-    let received = '';
-    await new Promise<void>((resolve) => {
-      client.on('data', (chunk: string) => {
-        received += chunk;
-        if (received.includes('\n')) resolve();
-      });
-    });
-    return JSON.parse(received.slice(0, received.indexOf('\n'))) as Record<string, unknown>;
-  } finally {
-    client.destroy();
-  }
+  return { root, generation: generationOf(root, ID), control };
 }
 
 /**
@@ -84,7 +53,7 @@ async function ask(root: string, frame: unknown): Promise<Record<string, unknown
  * the whole connection end.
  */
 async function askAndTrail(root: string, frame: unknown, trailing: number): Promise<Record<string, unknown>> {
-  const client = await connectTo(root);
+  const client = await connectToControl(root, ID);
   client.setEncoding('utf8');
   let received = '';
   client.on('data', (chunk: string) => {
@@ -96,7 +65,7 @@ async function askAndTrail(root: string, frame: unknown, trailing: number): Prom
   return JSON.parse(received.slice(0, received.indexOf('\n'))) as Record<string, unknown>;
 }
 
-describe.skipIf(process.platform === 'win32')('the plain control socket', () => {
+describe('the plain control socket', () => {
   it('answers status with everything its runtime observes', async () => {
     const pr = parseSupervisedPr(PR_URL)!;
     const { root, generation } = await start({
@@ -110,7 +79,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
       daemon: { url: () => 'ws://127.0.0.1:9?token=t', restricted: true },
     });
 
-    expect(await ask(root, { command: 'status', id: ID, generation })).toEqual({
+    expect(await askControl(root, ID, { command: 'status', id: ID, generation })).toEqual({
       id: ID,
       generation,
       status: 'running',
@@ -125,14 +94,14 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
 
   it('hands a daemon its connection, and refuses a runtime that is not one', async () => {
     const daemon = await start({ daemon: { url: () => 'ws://127.0.0.1:9?token=t' } });
-    expect(await ask(daemon.root, { command: 'connect', id: ID, generation: daemon.generation })).toEqual({
+    expect(await askControl(daemon.root, ID, { command: 'connect', id: ID, generation: daemon.generation })).toEqual({
       id: ID,
       generation: daemon.generation,
       status: 'connected',
       url: 'ws://127.0.0.1:9?token=t',
     });
     const plain = await start();
-    expect(await ask(plain.root, { command: 'connect', id: ID, generation: plain.generation })).toEqual({
+    expect(await askControl(plain.root, ID, { command: 'connect', id: ID, generation: plain.generation })).toEqual({
       id: ID,
       generation: plain.generation,
       status: 'refused',
@@ -144,7 +113,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
     const stopped = new Promise<void>((resolve) => { onStop.mockImplementation(() => resolve()); });
     const { root, generation } = await start({ onStop });
 
-    expect(await ask(root, { command: 'stop', id: ID, generation })).toEqual({
+    expect(await askControl(root, ID, { command: 'stop', id: ID, generation })).toEqual({
       id: ID,
       generation,
       status: 'stopping',
@@ -157,7 +126,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
     const rename = vi.fn();
     const set = vi.fn();
     const { root, generation } = await start({ rename, pr: { get: () => undefined, set } });
-    const send = (frame: Record<string, unknown>) => ask(root, { id: ID, generation, ...frame });
+    const send = (frame: Record<string, unknown>) => askControl(root, ID, { id: ID, generation, ...frame });
 
     expect(await send({ command: 'rename', name: 'Evening review' })).toMatchObject({ status: 'renamed' });
     expect(rename).toHaveBeenCalledExactlyOnceWith('Evening review');
@@ -179,7 +148,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
       { command: 'link-pr', url: PR_URL },
       { command: 'unlink-pr' },
     ]) {
-      expect(await ask(root, { id: ID, generation, ...frame })).toMatchObject({ status: 'refused' });
+      expect(await askControl(root, ID, { id: ID, generation, ...frame })).toMatchObject({ status: 'refused' });
     }
   });
 
@@ -192,7 +161,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
     } as const;
     const revoke = vi.fn((grantId: string) => (grantId === 'ci' ? ('revoked' as const) : ('unknown-grant' as const)));
     const { root, generation } = await start({ externalEvents: { list: () => [grant], revoke } });
-    const send = (frame: Record<string, unknown>) => ask(root, { id: ID, generation, ...frame });
+    const send = (frame: Record<string, unknown>) => askControl(root, ID, { id: ID, generation, ...frame });
 
     expect(await send({ command: 'events-list' })).toMatchObject({ status: 'events', grants: [grant] });
     expect(await send({ command: 'events-revoke', grantId: 'ci' })).toMatchObject({ status: 'revoked' });
@@ -210,7 +179,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
 
     // `lock`, `link` and the daemon role exist only in secure mode; the rest is not a command at all.
     for (const command of ['lock', 'link', 'take-daemon-role', 'toString', '__proto__', 'nope', 7, null]) {
-      expect(await ask(root, { command, id: ID, generation })).toEqual({
+      expect(await askControl(root, ID, { command, id: ID, generation })).toEqual({
         id: ID,
         generation,
         status: 'refused',
@@ -222,11 +191,12 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
     const { root, generation } = await start();
 
     expect(
-      await ask(root, { command: 'attach', id: ID, generation, mode: 'drive', protocol: 1 }),
+      await askControl(root, ID, { command: 'attach', id: ID, generation, mode: 'drive', protocol: 1 }),
     ).toEqual({ id: ID, generation, status: 'refused', reason: 'attach-unavailable' });
   });
 
-  it('answers a request that carries more bytes than its line, and lets go of the connection', async () => {
+  // A Windows pipe closes as a whole: a client that is still sending as it is answered is cut off.
+  it.skipIf(process.platform === 'win32')('answers a request that carries more bytes than its line, and lets go of the connection', async () => {
     const { root, generation, control } = await start({ rename: () => undefined });
     const requests = [
       { command: 'status', id: ID, generation },
@@ -246,7 +216,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
   it('drops a connection that sent no request line by its deadline', async () => {
     const deadline = new AbortController();
     const { root, control } = await start({ requestDeadline: () => deadline.signal });
-    const client = await connectTo(root);
+    const client = await connectToControl(root, ID);
     client.resume();
     const closed = once(client, 'close');
 
@@ -260,11 +230,11 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const { root, generation } = await start({ requestDeadline: undefined });
-      const client = await connectTo(root);
+      const client = await connectToControl(root, ID);
       client.resume();
       const closed = once(client, 'close');
       // Connections are taken in order, so the endpoint waits on the first once it answered a second.
-      expect(await ask(root, { command: 'status', id: ID, generation })).toHaveProperty('status', 'running');
+      expect(await askControl(root, ID, { command: 'status', id: ID, generation })).toHaveProperty('status', 'running');
 
       vi.advanceTimersByTime(1_999);
       expect(vi.getTimerCount()).toBe(1);
@@ -276,7 +246,8 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
     }
   });
 
-  it('answers a request line that arrived in time although it was too busy to read it', async () => {
+  // A Windows pipe looks at its I/O from a timer, so what arrived since its last look can be missed.
+  it.skipIf(process.platform === 'win32')('answers a request line that arrived in time although it was too busy to read it', async () => {
     const deadline = new AbortController();
     let accepted = (): void => undefined;
     const accepting = new Promise<void>((resolve) => { accepted = resolve; });
@@ -286,7 +257,7 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
         return deadline.signal;
       },
     });
-    const client = await connectTo(root);
+    const client = await connectToControl(root, ID);
     await accepting;
     const replied = once(client.setEncoding('utf8'), 'data');
 
@@ -300,20 +271,20 @@ describe.skipIf(process.platform === 'win32')('the plain control socket', () => 
   it('tells a caller that does not hold the generation nothing but that it was refused', async () => {
     const { root, generation } = await start();
 
-    expect(await ask(root, { command: 'status', id: ID, generation: 'A'.repeat(22) })).toEqual({
+    expect(await askControl(root, ID, { command: 'status', id: ID, generation: 'A'.repeat(22) })).toEqual({
       id: ID,
       status: 'refused',
       reason: 'stale-generation',
     });
-    expect(await ask(root, { command: 'status', id: ID })).toEqual({
+    expect(await askControl(root, ID, { command: 'status', id: ID })).toEqual({
       id: ID,
       status: 'refused',
       reason: 'stale-generation',
     });
-    expect(await ask(root, { command: 'status', id: 'another', generation })).toEqual({
+    expect(await askControl(root, ID, { command: 'status', id: 'another', generation })).toEqual({
       id: ID,
       status: 'refused',
     });
-    expect(await ask(root, 'not json')).toEqual({ id: ID, status: 'refused' });
+    expect(await askControl(root, ID, 'not json')).toEqual({ id: ID, status: 'refused' });
   });
 });

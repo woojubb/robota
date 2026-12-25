@@ -6,6 +6,10 @@ import koffi from 'koffi';
 // Administrators and SYSTEM can override any local ACL, as root can on POSIX.
 const PRIVILEGED_SIDS = new Set(['BA', 'SY', 'S-1-5-32-544', 'S-1-5-18']);
 const FULL_CONTROL = 0x1f01ff;
+/** PROCESS_QUERY_LIMITED_INFORMATION and SYNCHRONIZE. */
+const QUERY_AND_WAIT = 0x101000;
+/** WAIT_TIMEOUT: the process whose handle was looked at has not ended. */
+const STILL_RUNNING = 0x102;
 const FIXED_SID_ALIASES: Record<string, string> = {
   SY: 'S-1-5-18',
   BA: 'S-1-5-32-544',
@@ -60,6 +64,7 @@ function loadApi() {
     close: kernel.func('int __stdcall CloseHandle(void*)'),
     free: kernel.func('void* __stdcall LocalFree(void*)'),
     openProcess: kernel.func('void* __stdcall OpenProcess(uint32_t, int, uint32_t)'),
+    wait: kernel.func('uint32_t __stdcall WaitForSingleObject(void*, uint32_t)'),
     processTimes: kernel.func('int __stdcall GetProcessTimes(void*, void*, void*, void*, void*)'),
     attributes: kernel.func('uint32_t __stdcall GetFileAttributesW(str16)'),
     openToken: security.func('int __stdcall OpenProcessToken(void*, uint32_t, _Out_ void**)'),
@@ -232,38 +237,48 @@ export function createWindowsPrivateDirectory(path: string, exclusive = false): 
   assertWindowsPrivatePath(path, true);
 }
 
-export function readWindowsProcessStartTime(pid: number): string | undefined {
+/**
+ * What `read` finds on a process that runs, or undefined. Windows keeps an ended process, its pid and
+ * its times included, for as long as anything holds a handle on it, as the process that started it
+ * does; so that it can be opened does not say it runs. Its handle is signalled once it has ended.
+ */
+function readRunningProcess<T>(
+  pid: number,
+  read: (handle: unknown) => T | undefined,
+): T | undefined {
   if (!Number.isSafeInteger(pid) || pid <= 0) return undefined;
   const win = api();
-  const handle = win.openProcess(0x1000, 0, pid);
+  const handle = win.openProcess(QUERY_AND_WAIT, 0, pid);
   if (!handle) return undefined;
   try {
-    const creation = Buffer.alloc(8);
-    if (!win.processTimes(handle, creation, Buffer.alloc(8), Buffer.alloc(8), Buffer.alloc(8)))
-      return undefined;
-    return creation.readBigUInt64LE().toString();
+    return win.wait(handle, 0) === STILL_RUNNING ? read(handle) : undefined;
   } finally {
     win.close(handle);
   }
+}
+
+function creationTimeOf(handle: unknown): string | undefined {
+  const creation = Buffer.alloc(8);
+  return api().processTimes(handle, creation, Buffer.alloc(8), Buffer.alloc(8), Buffer.alloc(8))
+    ? creation.readBigUInt64LE().toString()
+    : undefined;
+}
+
+export function readWindowsProcessStartTime(pid: number): string | undefined {
+  return readRunningProcess(pid, creationTimeOf);
 }
 
 /** PID and account are read from the same process handle, never from a recycled PID separately. */
 export function readWindowsProcessIdentity(
   pid: number,
 ): { sid: string; startedAt: string } | undefined {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return undefined;
-  const win = api();
-  const handle = win.openProcess(0x1000, 0, pid);
-  if (!handle) return undefined;
   try {
-    const creation = Buffer.alloc(8);
-    if (!win.processTimes(handle, creation, Buffer.alloc(8), Buffer.alloc(8), Buffer.alloc(8)))
-      return undefined;
-    return { sid: tokenSid(handle), startedAt: creation.readBigUInt64LE().toString() };
+    return readRunningProcess(pid, (handle) => {
+      const startedAt = creationTimeOf(handle);
+      return startedAt === undefined ? undefined : { sid: tokenSid(handle), startedAt };
+    });
   } catch {
     return undefined;
-  } finally {
-    win.close(handle);
   }
 }
 

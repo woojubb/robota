@@ -4,6 +4,9 @@ import { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota
 import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 
+import { createBuiltInBinaryRuntime } from './product-runtime.js';
+import { startTestRuntimeBroker } from './test-workspace-root-broker.js';
+
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 /** Supplies a test-owned approval directly to the brokered service. */
@@ -18,9 +21,10 @@ export async function approveTestWorkspace(cwd: string, runtime: ICliRuntimeCont
 }
 
 /**
- * Stop the broker a product start launched for this fixture's disposable state. It is a detached
- * process, so its end is followed through its answer, which it sends once it has closed and holds
- * nothing any more. A test that can start the broker itself owns one with `startTestRuntimeBroker`.
+ * Stop the broker of this fixture's disposable state, whether a product start launched it or
+ * `approveTestWorkspaceCommand` did. A product's is a detached process, so its end is followed through
+ * its answer, which it sends once it has closed and holds nothing any more. A test that can start the
+ * broker itself owns one with `startTestRuntimeBroker`.
  */
 export async function stopTestWorkspaceBroker(runtime: ICliRuntimeContext | string): Promise<void> {
   const endpoint = workspaceRootBrokerEndpoint(typeof runtime === 'string' ? runtime : runtime.layout.userRoot);
@@ -35,13 +39,19 @@ export async function stopTestWorkspaceBroker(runtime: ICliRuntimeContext | stri
   if (process.platform !== 'win32') rmSync(dirname(endpoint), { recursive: true, force: true });
 }
 
-/** Test-owned terminal enters an affirmative answer through the normal CLI prompt. */
-export function approveTestWorkspaceCommand(
+/**
+ * Test-owned terminal enters an affirmative answer through the normal CLI prompt. The broker of the
+ * built-in product's state in `env.HOME` runs before the command does, so the command attaches to it:
+ * the product gives a broker it launches itself a few seconds, which a loaded machine can exceed from
+ * source. `stopTestWorkspaceBroker` ends it.
+ */
+export async function approveTestWorkspaceCommand(
   command: string,
   cwd: string,
-  env: Record<string, string>,
+  env: Record<string, string> & { readonly HOME: string },
   prefix: readonly string[] = [],
 ): Promise<{ code: number; status: number; stdout: string; stderr: string }> {
+  await startTestRuntimeBroker(createBuiltInBinaryRuntime(env.HOME));
   return new Promise((resolve, reject) => {
     let terminal;
     try {

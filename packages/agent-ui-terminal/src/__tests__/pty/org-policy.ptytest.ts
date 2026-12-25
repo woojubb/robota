@@ -5,13 +5,13 @@
  * command module: the refusal can only come from the shipped `loadOrgPolicy()` startup path.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenIdle } from './pty-driver.js';
+import { PROMPT, removeCliFixture, spawnTui, thenIdle } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -50,7 +50,7 @@ describe('organization policy through the built CLI', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('blocks a provider switch forbidden only by the policy loaded from disk', async () => {

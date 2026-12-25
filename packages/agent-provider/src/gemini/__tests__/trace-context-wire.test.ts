@@ -21,10 +21,6 @@ let seen: Array<{ url: string; traceparent: string | null; apiKey: string | null
 
 beforeEach(() => {
   seen = [];
-  vi.stubEnv('GOOGLE_GEMINI_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_VERTEX_BASE_URL', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', undefined);
-  vi.stubEnv('GOOGLE_GENAI_USE_ENTERPRISE', undefined);
   vi.stubGlobal('fetch', async (url: string | URL, init?: RequestInit): Promise<Response> => {
     const headers = new Headers(init?.headers);
     seen.push({ url: String(url), traceparent: headers.get('traceparent'), apiKey: headers.get('x-goog-api-key') });

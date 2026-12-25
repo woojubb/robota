@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { Text } from 'ink';
-import { cleanup, render } from 'ink-testing-library';
+import { cleanup } from 'ink-testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mount, press } from '../../__tests__/helpers/ink-input.js';
@@ -55,10 +55,13 @@ afterEach(cleanup);
 
 describe('Ctrl-] detach', () => {
   it('leaves an attached terminal the way Ctrl-C does, driving or observing', async () => {
-    for (const attached of [options({ attached: true }), options({ attached: true, readOnly: true })]) {
-      const view = render(<Probe options={attached} />);
-      view.stdin.write(CTRL_RIGHT_BRACKET);
-      await vi.waitFor(() => expect(attached.shutdown).toHaveBeenCalledWith('prompt_input_exit'));
+    for (const attached of [
+      options({ attached: true }),
+      options({ attached: true, readOnly: true }),
+    ]) {
+      const view = await mount(<Probe options={attached} />);
+      await press(view.stdin, CTRL_RIGHT_BRACKET);
+      expect(attached.shutdown).toHaveBeenCalledExactlyOnceWith('prompt_input_exit');
       view.unmount();
     }
   });

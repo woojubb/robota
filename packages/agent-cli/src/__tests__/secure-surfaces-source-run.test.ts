@@ -33,13 +33,12 @@ import {
 } from './helpers/product-runtime.js';
 import { enableSecureConversations } from './helpers/secure-product-state.js';
 import { endSourceRuns, runSource, spawnSourceRun } from './helpers/source-run.js';
+import { NO_REQUEST_TIMEOUT } from './helpers/start-deadline.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const replayLog = fileURLToPath(new URL('./e2e/fixtures/cross-fidelity.jsonl', import.meta.url));
 const ANSWER = 'CROSS_FIDELITY_OK';
-// The SDK's own request limit is shorter than a slow start from source; the test's limit bounds it.
-const NO_REQUEST_DEADLINE = { timeout: 2 ** 31 - 1 };
 const PROMPT = 'PROMPT-CANARY-secure-source-run-4d2a';
 
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-run-')));
@@ -48,7 +47,6 @@ const repo = path.join(scratch, 'repo');
 const state = path.join(home, '.robota');
 const sessions = path.join(state, 'secure-v1', 'sessions');
 
-// `scripts/dev/agent` is a POSIX shell script, so no case here runs on Windows.
 beforeAll(async () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(
@@ -88,6 +86,7 @@ function clearRecords(): void {
 
 const COMMON = ['--session-log', replayLog, '--restricted-workspace', '--disable-update-check'];
 
+// The product refuses secure conversations on Windows, so no surface starts in them there.
 describe.runIf(process.platform !== 'win32')(
   'print mode in secure conversations, from source',
   () => {
@@ -120,6 +119,7 @@ describe.runIf(process.platform !== 'win32')(
   },
 );
 
+// The product refuses secure conversations on Windows, so no surface starts in them there.
 describe.runIf(process.platform !== 'win32')('acp in secure conversations, from source', () => {
   it('completes the handshake and a prompt, seals the session and exits when the editor leaves', async () => {
     clearRecords();
@@ -160,6 +160,7 @@ describe.runIf(process.platform !== 'win32')('acp in secure conversations, from 
   });
 });
 
+// The product refuses secure conversations on Windows, so no surface starts in them there.
 describe.runIf(process.platform !== 'win32')(
   'mcp serve over stdio in secure conversations, from source',
   () => {
@@ -174,8 +175,8 @@ describe.runIf(process.platform !== 'win32')(
       const transport = new StdioServerTransport(run.child.stdout, run.child.stdin);
       const mcp = new Client({ name: 'secure-source-run', version: '1' });
       try {
-        await run.whileRunning(mcp.connect(transport, NO_REQUEST_DEADLINE));
-        const listed = await run.whileRunning(mcp.listTools(undefined, NO_REQUEST_DEADLINE));
+        await run.whileRunning(mcp.connect(transport, NO_REQUEST_TIMEOUT));
+        const listed = await run.whileRunning(mcp.listTools(undefined, NO_REQUEST_TIMEOUT));
         expect(listed.tools.map((tool) => tool.name)).toContain('robota_submit');
       } finally {
         run.child.stdin.end();

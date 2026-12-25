@@ -931,7 +931,8 @@ export class InteractiveSession
       onToolExecution: (event) => this.execCtrl.handleToolExecution(event),
       onProviderCall: (observation) => this.handleProviderCall(observation),
       checkpointHistory: () => this.persistCurrentSession(true),
-      executeModelCommand: (command, args) => this.executeModelCommand(command, args),
+      executeModelCommand: (command, args, signal) =>
+        this.executeModelCommand(command, args, signal),
       isModelCommandInvocable: (command) =>
         this.skillRouter.commandExecutor.isModelInvocable(command),
       commandDescriptors: this.skillRouter.commandExecutor.listModelInvocableCommands(),

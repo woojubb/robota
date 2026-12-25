@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { robotaEnvironment } from '../../products/robota.mjs';
@@ -51,10 +51,10 @@ function installAppSandboxNetworkPolicy(server: Pick<ViteDevServer, 'middlewares
 }
 
 function selectedPublicProductConfig(): IPublicProductConfig {
-  // The product generator writes both files in one fixed workspace location. Resolve from
-  // the imported package, since Vite evaluates bundled configs under node_modules/.vite-temp.
-  const packageFile = fileURLToPath(import.meta.resolve('@robota-sdk/product-config/package.json'));
-  const productDirectory = resolve(dirname(packageFile), '..', '..', '.product');
+  // The product generator writes both files at the root of the workspace this file is in. A dependency
+  // says nothing about that root: an installed one lies in the package store. Vite keeps this file's
+  // own URL when it bundles the config.
+  const productDirectory = fileURLToPath(new URL('../../.product', import.meta.url));
   const publicFile = resolve(productDirectory, 'public-config.json');
   const identityFile = resolve(productDirectory, 'identity.json');
   const hasPublic = existsSync(publicFile);

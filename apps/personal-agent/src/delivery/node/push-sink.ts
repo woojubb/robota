@@ -60,10 +60,12 @@ export interface IPushSinkOptions {
   readonly vapid: IVapid;
   readonly subscriptions: IPushSubscriptions;
   readonly transport: Pick<INotificationTransport, 'postBytes'>;
+  /** Milliseconds, on the clock that says until when a push is signed. */
+  readonly now: () => number;
 }
 
 export function createPushSink(options: IPushSinkOptions): IDeliverySink {
-  const { vapid, subscriptions, transport } = options;
+  const { vapid, subscriptions, transport, now } = options;
   /** Whether this browser's push service took the message. */
   const sendTo = async (
     target: IPushSubscription,
@@ -78,6 +80,7 @@ export function createPushSink(options: IPushSinkOptions): IDeliverySink {
         subject: VAPID_SUBJECT,
         keptSeconds: KEPT_SECONDS,
         urgency,
+        now: now(),
       });
       const answer = await transport.postBytes({ ...request, timeoutMs: PUSH_TIMEOUT_MS });
       if ('refused' in answer) return false;

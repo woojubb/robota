@@ -1,11 +1,10 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
@@ -31,20 +30,24 @@ function received(connection: Parameters<NonNullable<ISessionAttachCommandOption
 const fixture = fileURLToPath(new URL('./fixtures/supervised-serve-fixture.ts', import.meta.url));
 
 describe('attach to a detached supervised runtime from the CLI command', () => {
-  it('submits, detaches without stopping it, and re-attaches to the same conversation', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-cp-'));
-    const root = join(scratch, 'supervised');
+  it('submits, detaches without stopping it, and re-attaches to the same conversation', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    /** What the command came to: the exit code, and why when it is not 0. */
+    const attach = async (...run: Parameters<typeof runSessionAttachCommand>) =>
+      ({ code: await runSessionAttachCommand(...run), said: err.mock.calls.map(([text]) => String(text)).join('') });
     let id: string | undefined;
     let child: ChildProcess | undefined;
     // Not a `finally`: a case whose awaited frame never comes is still waiting when the test limit ends it.
     onTestFinished(async () => {
       out.mockRestore();
+      err.mockRestore();
       if (id) {
         try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
       }
       await endChild(child);
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     });
     ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
       deadline: noStartDeadline(),
@@ -61,10 +64,10 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
       await log.until(() => log.frames.find((frame) => frame.type === 'complete' || frame.type === 'error'));
       return 'user';
     };
-    expect(await runSessionAttachCommand([id], { productRuntime: createTestProductRuntime(),
-      isTTY: true, root, confirm: async () => true, render: first,
-    })).toBe(0);
-    expect(await listSupervisedSessions(root)).toEqual([
+    expect(await attach([id], { productRuntime: createTestProductRuntime(),
+      isTTY: true, root, deadline, confirm: async () => true, render: first,
+    })).toEqual({ code: 0, said: '' });
+    expect(await listSupervisedSessions(root, undefined, { deadline })).toEqual([
       expect.objectContaining({ id, liveness: 'alive', control: 'available' }),
     ]);
 
@@ -77,10 +80,10 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
       expect(JSON.stringify(snapshot)).toContain('hello from the attached terminal');
       return 'user';
     };
-    expect(await runSessionAttachCommand([id, '--observe'], { productRuntime: createTestProductRuntime(),
-      isTTY: true, root, confirm: async () => true, render: again,
-    })).toBe(0);
-    await stopSupervisedSession(id, root);
+    expect(await attach([id, '--observe'], { productRuntime: createTestProductRuntime(),
+      isTTY: true, root, deadline, confirm: async () => true, render: again,
+    })).toEqual({ code: 0, said: '' });
+    await stopSupervisedSession(id, root, undefined, { deadline });
     id = undefined;
-  }, 60_000);
+  });
 });

@@ -59,13 +59,13 @@ describe('remote MCP services of one person', () => {
   });
 
   it('rejects invented tool grants, malformed names and unsafe URLs', async () => {
-    const { connections, add, change, input } = setting();
+    const { connections, add, change } = setting();
     const first = await add();
     await expect(change(first.id, ['delete_everything'])).rejects.toMatchObject({ code: 'invalid' });
     await expect(change(first.id, ['list_events', 'list_events'])).rejects.toMatchObject({ code: 'invalid' });
     await expect(add('Not safe')).rejects.toMatchObject({ code: 'invalid' });
     await expect(add('other', 'http://calendar.example/mcp')).rejects.toMatchObject({ code: 'invalid' });
-    expect((await connections.feature.routes['GET /connections'](input())).connections).toHaveLength(1);
+    expect(connections.feature.routes['GET /connections']().connections).toHaveLength(1);
   });
 
   it('has idempotent creation and deletion and never shares one person\'s record with another', async () => {

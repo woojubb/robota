@@ -13,47 +13,30 @@ import { afterEach, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
+import { followChildren } from '../../__tests__/helpers/followed-children.js';
 import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
 import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 import type { BrokeredWorkspaceTrustService } from '@robota-sdk/agent-local-host';
+import type { IFollowedChildren } from '../../__tests__/helpers/followed-children.js';
 
 const roots: string[] = [];
 let broker: Awaited<ReturnType<typeof startTestBroker>> | undefined;
 let trust: BrokeredWorkspaceTrustService | undefined;
-// The worker's pid until its exit is observed. The runner is a published artifact that Vitest loads
-// outside its module graph, so its `spawn` cannot be intercepted; the job handle names the worker.
-let workerPid: number | undefined;
-
-async function waitForProcessExit(pid: number): Promise<void> {
-  for (;;) {
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ESRCH') return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-}
+let worker: IFollowedChildren | undefined;
 
 afterEach(async () => {
-  if (workerPid !== undefined) {
-    try {
-      process.kill(workerPid, 'SIGKILL');
-    } catch {
-      // The worker exited between the failure and this cleanup.
-    }
-    workerPid = undefined;
-  }
+  await worker?.end();
+  worker = undefined;
   trust?.close();
   trust = undefined;
   await broker?.close();
   broker = undefined;
-  for (const root of roots.splice(0))
-    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+// Only Linux can prove that a project write stays under the trusted root, so only there is a session the project's.
 it.runIf(process.platform === 'linux')(
   'forks a project session into a real child that claims the lease and completes its turn',
   async () => {
@@ -154,6 +137,7 @@ it.runIf(process.platform === 'linux')(
         worktreeRoot: identity.worktreeRoot,
       },
     });
+    worker = followChildren();
     const handle = runner.start({
       taskId: 'agent_1',
       request: {
@@ -168,12 +152,8 @@ it.runIf(process.platform === 'linux')(
         resumeSessionId: id,
       },
     });
-    const pid = handle.pid;
-    if (pid === undefined) throw new Error('Expected the worker process id');
-    workerPid = pid;
     const result = await handle.result;
-    await waitForProcessExit(pid);
-    workerPid = undefined;
+    await worker.ended();
     expect(result.output).toBe('project fork child replied');
     const stored = parent.sessionStore.load(id);
     expect(stored.status).toBe('valid');
@@ -185,5 +165,4 @@ it.runIf(process.platform === 'linux')(
       ),
     ).toBe(true);
   },
-  30_000,
 );

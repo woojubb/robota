@@ -53,6 +53,14 @@ const OUTPUT_TAIL_LENGTH = 2000;
 /** Grace before escalating a lingering PTY child from SIGTERM to SIGKILL. */
 const PTY_KILL_GRACE_MS = 2000;
 
+/**
+ * A console host on Windows asks who its terminal is before it shows anything, and holds the child's
+ * output back for seconds until it knows. It passes over the answer of a plain VT100 as if none had
+ * come, so this one names a conformance level (61) and a feature (22, colour), as current terminals do.
+ */
+const DEVICE_ATTRIBUTES_REQUEST = '\x1b[c';
+const DEVICE_ATTRIBUTES = '\x1b[?61;22c';
+
 export interface IPtyRunOptions {
   command: string;
   args: string[];
@@ -148,13 +156,21 @@ export function spawnPty(options: IPtyRunOptions): IPtyRunSession {
     // The default HOME is a throwaway directory, never the developer's real one — a
     // Configured state and HOME are both isolated so the run cannot depend on the developer profile.
     env: createPtyEnv(options.env ?? {}),
+    // The console host that current terminals bring along, which hands on what the child writes. The one
+    // built into Windows redraws the screen in its own words, so nothing it sends is the child's.
+    ...(process.platform === 'win32' ? { useConptyDll: true } : {}),
   });
+  let identified = process.platform !== 'win32';
 
   const recheckWaits = (): void => {
     for (const recheck of [...waits]) recheck();
   };
   pty.onData((data) => {
     output += data;
+    if (!identified && output.includes(DEVICE_ATTRIBUTES_REQUEST)) {
+      identified = true;
+      pty.write(DEVICE_ATTRIBUTES);
+    }
     const arrived = unfinished + data;
     unfinished = UNFINISHED_ESCAPE_PATTERN.exec(arrived)?.[0] ?? '';
     text += stripAnsi(arrived.slice(0, arrived.length - unfinished.length));

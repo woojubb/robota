@@ -15,13 +15,20 @@
  * boot banner and on `Idle`, both of which the mode suppresses.
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenIdle, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  thenIdle,
+  thenPrompt,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -49,7 +56,7 @@ describe('chat-window scrollback layout (real binary)', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('committed history fills scrollback beyond the viewport while the input stays pinned', async () => {

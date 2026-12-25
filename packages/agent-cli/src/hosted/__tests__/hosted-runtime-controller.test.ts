@@ -43,7 +43,8 @@ function immediateExecutor(): IHostedRuntimeExecutor {
   };
 }
 
-describe('hosted runtime ownership and lifecycle', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('hosted runtime ownership and lifecycle', () => {
   it('owns observed session/model usage, execution completion and exactly one teardown', async () => {
     const value = await fixture();
     value.setUsage({ sessions: 1, modelCalls: 2, modelTokens: 30, costMicros: 400 });

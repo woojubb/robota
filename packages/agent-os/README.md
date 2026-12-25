@@ -220,7 +220,7 @@ await killProcessTree(child, {
 | `DEFAULT_KILL_GRACE_MS` | Shared grace window in ms (2000) between the initial signal and the forced SIGKILL      |
 | `IKillProcessOptions`   | `{ graceMs?, signal?, processGroup?, preKill? }`                                        |
 
-Windows has no graceful signal: the whole tree is ended at once with `taskkill /T /F`, and again if the process outlives the grace window.
+Windows has no graceful signal: the whole tree is ended at once with `taskkill /T /F`, and again if the process outlives the grace window. The promise waits for the whole tree there too.
 
 See [`docs/SPEC.md`](./docs/SPEC.md) for the contracts and security boundaries.
 

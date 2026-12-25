@@ -75,8 +75,8 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           'Garden',
         ]);
 
-        // Move Library up with the keyboard, and Garden to the top by dragging. Each move is saved
-        // before the next, since two saves under way at once may reach the agent in either order.
+        // Move Library up with the keyboard, and Garden to the top by dragging. Each move is followed
+        // until it is saved, since the page sends only the latest of the moves made during a save.
         const moving = (act: () => Promise<void>) => answered(page, 'POST', 'layout', act);
         await tabs.and(page.locator('[aria-busy="false"]')).waitFor();
         await tab('Library').focus();

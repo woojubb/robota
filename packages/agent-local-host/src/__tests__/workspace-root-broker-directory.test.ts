@@ -16,7 +16,7 @@ import {
   BROKER_SOCKET_NAME,
   claimBrokerNamespaceDirectory,
 } from '../workspace-root-broker-directory.js';
-import { startWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { startWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { manualTimers } from './fixtures/manual-broker-timers.js';
 
 const owner = process.getuid?.() ?? -1;
@@ -51,6 +51,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+// A Windows broker keeps its lock inside the user-state root and its pipe has no file: there is no shared directory to clean.
 describe.skipIf(process.platform === 'win32')('a broker leaves no directory behind', () => {
   async function start(parent: string, directory: string) {
     const state = join(parent, 'state');
@@ -99,6 +100,7 @@ describe.skipIf(process.platform === 'win32')('a broker leaves no directory behi
   });
 });
 
+// A Windows broker keeps its lock inside the user-state root and its pipe has no file: there is no shared directory to clean.
 describe.skipIf(process.platform === 'win32')(
   'a start claims the directory it launches a broker in',
   () => {

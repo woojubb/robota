@@ -258,7 +258,7 @@ describe.each(adapters)('the %s launch store', (_name, create) => {
     await store.reserve(intent(MAX_LAUNCHES + 1));
     expect(await store.get(intent(5).id)).toBeUndefined();
     expect(await store.get(intent(1).id)).toBeDefined();
-  }, 60_000);
+  });
 
   it('is bounded: the oldest finished intents go first, and an unfinished one is never dropped', async () => {
     const store = create();
@@ -279,7 +279,7 @@ describe.each(adapters)('the %s launch store', (_name, create) => {
     expect(kept.filter((entry) => entry.status === 'reserved')).toHaveLength(MAX_LAUNCHES - 1);
     // A key whose intent was dropped is free to be used again.
     expect(await store.findByKey(intent(3).idempotencyKey)).toBeUndefined();
-  }, 60_000);
+  });
 });
 
 const waiting = (n: number, change: Partial<ILaunchIntent> = {}): ILaunchIntent =>
@@ -432,7 +432,7 @@ describe.each(adapters)('the %s launch store, for a request that waits', (_name,
     await store.reserve(waiting(MAX_LAUNCHES + 1));
     expect(await store.get(waiting(2).id)).toBeUndefined();
     expect(await store.get(waiting(1).id)).toBeDefined();
-  }, 60_000);
+  });
 });
 
 describe('the file launch store', () => {

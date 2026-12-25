@@ -44,7 +44,6 @@ import type { TResumeSessionStore } from '../index.js';
 
 type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
 
-const TEST_TIMEOUT_MS = 30_000;
 const FORK_ID = 'session_fork_lent';
 const SEALING_WORKER = sourceWorkerEntry('sealing-worker-entry.mjs');
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
@@ -143,67 +142,63 @@ function fork(status: 'running' | 'completed'): Parameters<typeof resolveExecuti
 }
 
 describe('a plain parent’s child-process fork', () => {
-  it(
-    'has one writer while it runs — attach follows it and a second opener is refused — and none once it ends',
-    async () => {
-      const cwd = temporaryDirectory('lease-plain-');
-      const release = join(cwd, 'release');
-      const sessions = join(cwd, 'sessions');
-      const parent = createUserSessionStore(sessions, { sealing: 'plain' });
-      parent.save(forkRecord(cwd), { handoff: true });
-      const runner = new ChildProcessSubagentRunner(createDeps(parent), {
-        logSealing: 'plain',
-        workerEntry: SEALING_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        env: { SEALING_FIXTURE_HOLD_UNTIL: release },
-      });
+  it('has one writer while it runs — attach follows it and a second opener is refused — and none once it ends', async () => {
+    const cwd = temporaryDirectory('lease-plain-');
+    const release = join(cwd, 'release');
+    const sessions = join(cwd, 'sessions');
+    const parent = createUserSessionStore(sessions, { sealing: 'plain' });
+    parent.save(forkRecord(cwd), { handoff: true });
+    const runner = new ChildProcessSubagentRunner(createDeps(parent), {
+      logSealing: 'plain',
+      workerEntry: SEALING_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      env: { SEALING_FIXTURE_HOLD_UNTIL: release },
+    });
 
-      const fixture = followFixtureSteps();
-      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
-      await fixture.reached({ chat: true });
+    const fixture = followFixtureSteps();
+    const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+    await fixture.reached({ chat: true });
 
-      // The parent sees the writer, so attach follows the job instead of opening the record again.
-      expect(parent.hasWriter(FORK_ID)).toBe(true);
-      const facts = {
-        kind: 'store',
-        hasSessionRecord: (id: string) => parent.load(id).status === 'valid',
-        hasWriter: (id: string) => parent.hasWriter(id),
-      } as const;
-      expect(resolveExecutionAttach(fork('running'), facts)).toEqual({
-        type: 'follow',
-        taskId: 'agent_1',
-        sessionId: FORK_ID,
-      });
-      // Ended, the job's record still has its writer until the child is gone: continue is refused.
-      expect(resolveExecutionAttach(fork('completed'), facts).type).toBe('refused');
-      // A second opener is refused: the marker is held, by this process that lent it and by the child.
-      let refusal: unknown;
-      try {
-        createUserSessionStore(sessions, { sealing: 'plain' }).claim(FORK_ID);
-      } catch (error) {
-        refusal = error;
-      }
-      expect(refusal).toMatchObject({
-        reason: 'has_writer',
-        holder: { pid: process.pid, self: true, liveness: 'alive' },
-      });
+    // The parent sees the writer, so attach follows the job instead of opening the record again.
+    expect(parent.hasWriter(FORK_ID)).toBe(true);
+    const facts = {
+      kind: 'store',
+      hasSessionRecord: (id: string) => parent.load(id).status === 'valid',
+      hasWriter: (id: string) => parent.hasWriter(id),
+    } as const;
+    expect(resolveExecutionAttach(fork('running'), facts)).toEqual({
+      type: 'follow',
+      taskId: 'agent_1',
+      sessionId: FORK_ID,
+    });
+    // Ended, the job's record still has its writer until the child is gone: continue is refused.
+    expect(resolveExecutionAttach(fork('completed'), facts).type).toBe('refused');
+    // A second opener is refused: the marker is held, by this process that lent it and by the child.
+    let refusal: unknown;
+    try {
+      createUserSessionStore(sessions, { sealing: 'plain' }).claim(FORK_ID);
+    } catch (error) {
+      refusal = error;
+    }
+    expect(refusal).toMatchObject({
+      reason: 'has_writer',
+      holder: { pid: process.pid, self: true, liveness: 'alive' },
+    });
 
-      writeFileSync(release, '');
-      const result = await handle.result;
-      expect(result.output).toBe('the child process answers');
-      await handle.released;
+    writeFileSync(release, '');
+    const result = await handle.result;
+    expect(result.output).toBe('the child process answers');
+    await handle.released;
 
-      expect(parent.hasWriter(FORK_ID)).toBe(false);
-      expect(resolveExecutionAttach(fork('completed'), facts)).toEqual({
-        type: 'switch-session',
-        sessionId: FORK_ID,
-      });
-      expect(readdirSync(join(sessions, 'claims'))).toEqual([]);
-      createUserSessionStore(sessions, { sealing: 'plain' }).claim(FORK_ID).release();
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(parent.hasWriter(FORK_ID)).toBe(false);
+    expect(resolveExecutionAttach(fork('completed'), facts)).toEqual({
+      type: 'switch-session',
+      sessionId: FORK_ID,
+    });
+    expect(readdirSync(join(sessions, 'claims'))).toEqual([]);
+    createUserSessionStore(sessions, { sealing: 'plain' }).claim(FORK_ID).release();
+  });
 
   it('is lent before the child is spawned, and a spawn that fails ends the lease', () => {
     const cwd = temporaryDirectory('lease-spawn-fails-');

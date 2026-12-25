@@ -6,11 +6,12 @@
  * call to the next unless a context file the prompt embeds changed.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startCli } from '../../cli.js';
@@ -28,7 +29,7 @@ let home: string;
 let project: string;
 
 beforeEach(() => {
-  base = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-prefix-')));
+  base = canonicalDirectory(mkdtempSync(join(tmpdir(), 'test-product-prefix-')));
   home = join(base, 'home');
   project = join(base, 'project');
   mkdirSync(join(home, '.test-product'), { recursive: true });

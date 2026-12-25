@@ -12,7 +12,6 @@
  */
 import { execFileSync } from 'node:child_process';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -43,7 +42,7 @@ const HOME = join(ROOT, 'home');
 const REPOSITORY = join(ROOT, 'repository');
 const KEYBINDINGS_FILE = join(ROOT, 'keybindings.json');
 const EDITOR_MARKER = join(ROOT, 'editor-opened');
-const EDITOR_SCRIPT = join(ROOT, 'editor.sh');
+const EDITOR_SCRIPT = join(ROOT, 'editor.cjs');
 
 const runtime = createTestProductRuntime('test-product', { HOME });
 const environmentWithoutGitRedirects = Object.fromEntries(
@@ -60,8 +59,10 @@ beforeAll(() => {
     env: environmentWithoutGitRedirects,
   });
   writeFileSync(join(REPOSITORY, 'scratch-for-host-ports.log'), 'untracked\n');
-  writeFileSync(EDITOR_SCRIPT, `#!/bin/sh\nprintf '%s' "$1" > '${EDITOR_MARKER}'\n`);
-  chmodSync(EDITOR_SCRIPT, 0o755);
+  writeFileSync(
+    EDITOR_SCRIPT,
+    `require('node:fs').writeFileSync(${JSON.stringify(EDITOR_MARKER)}, process.argv[2]);`,
+  );
 });
 
 afterEach(() => {
@@ -121,29 +122,26 @@ describe('buildCommandSetup gives the commands their host ports', () => {
     if (process.platform !== 'win32') expect(statSync(sessions).mode & 0o077).toBe(0);
   });
 
-  it.skipIf(process.platform === 'win32')(
-    '/keybindings opens the file in the editor through the terminal handoff',
-    async () => {
-      delete process.env['VISUAL'];
-      process.env['EDITOR'] = EDITOR_SCRIPT;
-      const runWithTerminal = vi.fn(async (operation: () => Promise<number>) => operation());
+  it('/keybindings opens the file in the editor through the terminal handoff', async () => {
+    delete process.env['VISUAL'];
+    process.env['EDITOR'] = `node ${EDITOR_SCRIPT}`;
+    const runWithTerminal = vi.fn(async (operation: () => Promise<number>) => operation());
 
-      const result = await command('keybindings').execute(
-        createTestCommandHost({
-          overrides: {
-            getCwd: () => REPOSITORY,
-            canHandoffTerminal: () => true,
-            runWithTerminal: runWithTerminal as never,
-          },
-        }),
-        '',
-      );
+    const result = await command('keybindings').execute(
+      createTestCommandHost({
+        overrides: {
+          getCwd: () => REPOSITORY,
+          canHandoffTerminal: () => true,
+          runWithTerminal: runWithTerminal as never,
+        },
+      }),
+      '',
+    );
 
-      expect(result).toMatchObject({ success: true, data: { path: KEYBINDINGS_FILE } });
-      expect(runWithTerminal).toHaveBeenCalledTimes(1);
-      expect(readFileSync(EDITOR_MARKER, 'utf8')).toBe(KEYBINDINGS_FILE);
-    },
-  );
+    expect(result).toMatchObject({ success: true, data: { path: KEYBINDINGS_FILE } });
+    expect(runWithTerminal).toHaveBeenCalledTimes(1);
+    expect(readFileSync(EDITOR_MARKER, 'utf8')).toBe(KEYBINDINGS_FILE);
+  });
 
   it('/user-local writes and lists the user storage through the Node file system', async () => {
     const userLocal = command('user-local');

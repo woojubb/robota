@@ -281,7 +281,7 @@ describe('the origins a connector sign-in accepts', () => {
     });
 
     await expectGolden(world.recorded(), 'origins-all-three');
-  }, 60_000);
+  });
 
   it('attached with the loopback origin only: its localhost name and the public address are refused', async () => {
     const world = await startWorld(LOOPBACK_ONLY);
@@ -299,7 +299,7 @@ describe('the origins a connector sign-in accepts', () => {
     await refuse('refuse-no-origin', {});
 
     await expectGolden(world.recorded(), 'origins-loopback-only');
-  }, 60_000);
+  });
 
   it('attached with no origin at all: an agent whose page has no address refuses every OAuth sign-in', async () => {
     const world = await startWorld(() => []);
@@ -311,7 +311,7 @@ describe('the origins a connector sign-in accepts', () => {
     await refuse('refuse-no-origin', {});
 
     await expectGolden(world.recorded(), 'origins-attached-empty');
-  }, 60_000);
+  });
 
   it('before attach: the origin list is empty, every origin is refused and a token sign-in is recorded', async () => {
     const world = await startWorld(undefined);
@@ -335,7 +335,7 @@ describe('the origins a connector sign-in accepts', () => {
     await world.land('return-without-state', '');
 
     await expectGolden(world.recorded(), 'origins-before-attach');
-  }, 60_000);
+  });
 
   it('a token connector needs no origin; a given origin is still checked; the token and client secret are checked', async () => {
     const world = await startWorld(ALL_THREE);
@@ -406,5 +406,5 @@ describe('the origins a connector sign-in accepts', () => {
     });
 
     await expectGolden(world.recorded(), 'origins-token-connectors');
-  }, 60_000);
+  });
 });

@@ -2,12 +2,12 @@
  * The canary for `secure migrate`: one unique string typed into every conversation store a
  * state root keeps in plaintext — session records, the prompt history, a subagent transcript and its
  * sidecars (a nested one too), a kept-aside hand-off, a crashed write's temp file, an earlier build's
- * `/editor` buffer and a gone process's scratch; on Linux also a trusted project's records, replay
- * log, edit checkpoints and pending memory candidates. After one migration, answered yes, the string
- * is nowhere under the state root, the project's state directory or the temporary directory, except
- * in the SDK's listed spill directories. Those unattributed directories keep activation incomplete;
- * everything migrated still opens through the store that reads it. Secure mode is selected through the predicate's own
- * seam, and the keyring is the test fixture's.
+ * `/editor` buffer and a gone process's scratch; in a case of its own, also a trusted project's
+ * records, replay log, edit checkpoints and pending memory candidates. After one migration, answered
+ * yes, the string is nowhere under the state root, the project's state directory or the temporary
+ * directory, except in the SDK's listed spill directories. Those unattributed directories keep
+ * activation incomplete; everything migrated still opens through the store that reads it. Secure mode
+ * is selected through the predicate's own seam, and the keyring is the test fixture's.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { leaveProcessScopedDirectory } from '@robota-sdk/agent-os/node-lock/testing';
 import {
@@ -51,14 +51,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
-import { createKeyringFileStore, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { createKeyringFileStore } from '@robota-sdk/agent-local-host';
 import { runSecureCommand } from '../secure-command.js';
-import { EXIT_INCOMPLETE, createMigrationSteps } from '../secure-migrate.js';
+import { EXIT_INCOMPLETE } from '../secure-migrate.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring, scriptedSecureTerminal } from './helpers.js';
+import { patientMigrationSteps } from './patient-migration-steps.js';
 
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 import type { IWorkspaceProjectAuthority } from '@robota-sdk/agent-framework';
@@ -69,13 +70,12 @@ const OTHER_PID = process.pid + 1;
 
 const CANARY = 'CANARY-9d3f-sealed-by-secure-migrate';
 const DAY_MS = 24 * 60 * 60 * 1000;
-const linux = process.platform === 'linux';
 
 let home: string;
 let temporary: string;
 let runtime: ICliRuntimeContext;
 let project: string;
-let broker: Awaited<ReturnType<typeof startTestBroker>> | undefined;
+let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'secure-migrate-canary-')));
@@ -89,11 +89,6 @@ beforeEach(() => {
 afterEach(async () => {
   await broker?.close();
   broker = undefined;
-  if (process.platform !== 'win32')
-    rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
-      recursive: true,
-      force: true,
-    });
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -190,7 +185,7 @@ function checkpointStore(authority: IWorkspaceProjectAuthority, sealer?: KeyHold
   });
 }
 
-/** A trusted project's plain state, as builds before sealing left it (Linux writes project state). */
+/** A trusted project's plain state, as builds before sealing left it. */
 async function seedProject(): Promise<void> {
   mkdirSync(project);
   execFileSync('git', ['init', '-q', project], { stdio: 'ignore' });
@@ -198,13 +193,7 @@ async function seedProject(): Promise<void> {
     runtime.layout.userPaths.workspaceTrust,
     runtime.layout.projectStateDirectories,
   ).grant(project);
-  const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-  broker = await startTestBroker(
-    endpoint,
-    dirname(endpoint),
-    runtime.layout.userPaths.workspaceTrust,
-  );
+  broker = await startTestRuntimeBroker(runtime);
   if ((await approveTestWorkspace(project, runtime)) !== 0)
     throw new Error('live project approval failed');
   const authority = await projectAuthority();
@@ -243,12 +232,11 @@ async function seedProject(): Promise<void> {
   );
 }
 
-/** Plaintext with the canary in every store the user state root keeps. */
-async function seedStateRoot(): Promise<void> {
+/** Plaintext with the canary in every store the user state root keeps, of a session that worked in `cwd`. */
+async function seedStateRoot(cwd: string): Promise<void> {
   const { keyring } = await fixtureKeyring();
   mkdirSync(runtime.layout.userPaths.secure, { recursive: true });
   writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
-  const cwd = linux ? project : '/work';
   const sessions = runtime.layout.userPaths.sessions;
   new NodeSessionStore(sessions, { sealing: 'plain' }).save(record('user_saved', cwd));
   writeFileSync(join(sessions, 'user_corrupt.json'), `{"schemaVersion":1,"record":"${CANARY}`);
@@ -322,36 +310,42 @@ async function unlockedSealer(): Promise<{ sealer: KeyHolderArtifactSealer; hold
   return { sealer: new KeyHolderArtifactSealer(holder), holder };
 }
 
+/** Runs `secure migrate`, answered yes, and finds the canary only where the run says it was left. */
+async function migrate(): Promise<void> {
+  // It asks the workspace broker of its state: this one, in place of a start of its own that has a limit.
+  broker ??= await startTestRuntimeBroker(runtime);
+  const out: string[] = [];
+  const terminal = scriptedSecureTerminal({ passphrase: FIXTURE_PASSPHRASE });
+
+  const code = await runSecureCommand(['migrate'], {
+    productRuntime: runtime,
+    stdout: (text) => out.push(text),
+    stderr: (text) => out.push(text),
+    stdinIsTTY: true,
+    stdoutIsTTY: true,
+    openTerminal: () => terminal.session,
+    confirm: async () => 'y',
+    migrationSteps: patientMigrationSteps({ temporaryDirectory: temporary }),
+  });
+
+  const printed = out.join('');
+  expect(code, printed).toBe(EXIT_INCOMPLETE);
+  expect(printed).toContain('test-product secure migrate: incomplete');
+  expect(printed).not.toContain(CANARY);
+  const sdkSpill = join(temporary, 'agent-tool-results-XyZ987', 'result.json');
+  expect(withCanary()).toEqual([sdkSpill]);
+  expect(printed).toContain(
+    `SDK spill directories, which may be another program's, left as they are: ${join(temporary, 'agent-tool-results-XyZ987')}.`,
+  );
+}
+
+const linux = process.platform === 'linux';
+
+// Secure conversations are unavailable on Windows, so `secure migrate` refuses there.
 describe.skipIf(process.platform === 'win32')('secure migrate, end to end', () => {
-  // Measured here: 0.8 s on macOS and 1.3 s on Linux, ~0.5 s of it three default-cost scrypt
-  // derivations (the keyring has no cheaper cost to give a test); 6.4 s with the CPU limited to a
-  // quarter core, where the 5 s default timed out as it did on CI. 20 s is three times that.
   it('leaves the canary nowhere but in what it lists, and everything it sealed still opens', async () => {
-    if (linux) await seedProject();
-    await seedStateRoot();
-    const out: string[] = [];
-    const terminal = scriptedSecureTerminal({ passphrase: FIXTURE_PASSPHRASE });
-
-    const code = await runSecureCommand(['migrate'], {
-      productRuntime: runtime,
-      stdout: (text) => out.push(text),
-      stderr: (text) => out.push(text),
-      stdinIsTTY: true,
-      stdoutIsTTY: true,
-      openTerminal: () => terminal.session,
-      confirm: async () => 'y',
-      migrationSteps: createMigrationSteps({ temporaryDirectory: temporary }),
-    });
-
-    const printed = out.join('');
-    expect(code, printed).toBe(EXIT_INCOMPLETE);
-    expect(printed).toContain('test-product secure migrate: incomplete');
-    expect(printed).not.toContain(CANARY);
-    const sdkSpill = join(temporary, 'agent-tool-results-XyZ987', 'result.json');
-    expect(withCanary()).toEqual([sdkSpill]);
-    expect(printed).toContain(
-      `SDK spill directories, which may be another program's, left as they are: ${join(temporary, 'agent-tool-results-XyZ987')}.`,
-    );
+    await seedStateRoot('/work');
+    await migrate();
 
     const { sealer, holder } = await unlockedSealer();
     try {
@@ -383,7 +377,23 @@ describe.skipIf(process.platform === 'win32')('secure migrate, end to end', () =
       expect(readSubagentTranscriptPage(transcript, { sealing: { sealer } })?.lines).toHaveLength(
         3,
       );
-      if (linux) {
+    } finally {
+      sealer.dispose();
+      holder.lock('explicit');
+    }
+  });
+
+  it.skipIf(!linux)(
+    linux
+      ? 'does the same for the state of a trusted project'
+      : 'does the same for the state of a trusted project (cannot run here: a project’s state is written on Linux only)',
+    async () => {
+      await seedProject();
+      await seedStateRoot(project);
+      await migrate();
+
+      const { sealer, holder } = await unlockedSealer();
+      try {
         const authority = await projectAuthority();
         const projectStore = createProjectSessionStore(
           getWorkspaceProjectStateStorage(authority, 'sessions'),
@@ -400,10 +410,10 @@ describe.skipIf(process.platform === 'win32')('secure migrate, end to end', () =
         expect(
           existsSync(join(project, runtime.layout.projectStateDirectories.memory, 'pending.json')),
         ).toBe(false);
+      } finally {
+        sealer.dispose();
+        holder.lock('explicit');
       }
-    } finally {
-      sealer.dispose();
-      holder.lock('explicit');
-    }
-  }, 20_000);
+    },
+  );
 });

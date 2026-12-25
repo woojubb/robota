@@ -8,6 +8,8 @@
  * The framework (`InteractiveSession`) owns the orchestration (exclusivity, fast-fail) — this class
  * only performs the actual screen release/reclaim. It spawns nothing itself (platform-neutral).
  */
+import { openTerminalInput } from './open-terminal-input.js';
+
 import type { ITerminalHandoff } from '@robota-sdk/agent-interface/session';
 
 /** How the App suspends/resumes its rendering, registered into the controller on mount. */
@@ -93,8 +95,7 @@ export class TerminalHandoffController implements ITerminalHandoff {
     } finally {
       // Always reclaim the screen, even when the child failed. Re-rendering re-mounts the input
       // hooks, which is what restores raw mode and resumes the parent's stdin reader.
-      if (stdin.isTTY && typeof stdin.setRawMode === 'function') stdin.setRawMode(true);
-      stdin.resume();
+      openTerminalInput();
       hooks.resume();
       this.modeHooks?.postResume();
     }

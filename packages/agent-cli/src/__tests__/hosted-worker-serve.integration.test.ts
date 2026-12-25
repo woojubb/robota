@@ -7,7 +7,8 @@ import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 import { scriptedHostedBroker } from './helpers/hosted-scripted-broker.js';
 import { followFrames } from './helpers/socket-frames.js';
 
-it.each(['normal', 'stdout', 'stderr'] as const)(
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32').each(['normal', 'stdout', 'stderr'] as const)(
   'closes the authenticated stock worker daemon with %s delivery during provider deletion',
   async (output) => {
     const fixture = await hostedWorkerCliFixture(
@@ -77,5 +78,4 @@ it.each(['normal', 'stdout', 'stderr'] as const)(
       await fixture.close();
     }
   },
-  60_000,
 );

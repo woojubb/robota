@@ -45,4 +45,4 @@ it('fills one buffer when the input arrives one byte at a time', async () => {
     observation.file = '';
     rmSync(directory, { recursive: true, force: true });
   }
-}, 15_000);
+});

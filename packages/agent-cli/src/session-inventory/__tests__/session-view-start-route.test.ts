@@ -246,6 +246,7 @@ describe('session view background start route', () => {
         restricted: true,
       });
     } finally {
+      await stopTestWorkspaceBroker(createTestProductRuntime());
       vi.unstubAllEnvs();
       process.exitCode = previousExitCode;
       stdout.mockRestore();

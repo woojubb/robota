@@ -1,9 +1,8 @@
 /**
  * The TUI is a pure renderer — the four UI screens open from the
- * requester-routed `ui_intent` session event (never from legacy `result.effects` branches), the
- * session title updates from the broadcast `session_renamed` event (never by the TUI mutating the
- * session), and the statusline re-reads its persisted settings when a command result arrives
- * (refresh-on-result — the HOST applies the patch; the TUI no longer writes settings).
+ * requester-routed `ui_intent` session event (never from legacy `result.effects` branches), and the
+ * statusline re-reads its persisted settings when a command result arrives (refresh-on-result — the
+ * HOST applies the patch; the TUI no longer writes settings).
  *
  * Red-first evidence: a hook that consumed legacy effects and had no session subscription fails
  * every behavioral case below.
@@ -74,7 +73,6 @@ interface IHarness {
   lastFrame: () => string | undefined;
   unmount: () => void;
   spies: {
-    setSessionName: ReturnType<typeof vi.fn>;
     refreshStatusLineSettings: ReturnType<typeof vi.fn>;
     refreshAppearanceSettings: ReturnType<typeof vi.fn>;
     openAgentSwitcher: ReturnType<typeof vi.fn>;
@@ -85,7 +83,6 @@ interface IHarness {
 async function mountHarness(): Promise<IHarness> {
   const session = new FakeSessionEmitter();
   const spies = {
-    setSessionName: vi.fn(),
     refreshStatusLineSettings: vi.fn(),
     refreshAppearanceSettings: vi.fn(),
     openAgentSwitcher: vi.fn(),
@@ -105,7 +102,6 @@ async function mountHarness(): Promise<IHarness> {
     },
     addEntry: vi.fn(),
     baseHandleSubmit: spies.baseHandleSubmit,
-    setSessionName: spies.setSessionName,
     setStatusLineSettings: vi.fn(),
     refreshStatusLineSettings: spies.refreshStatusLineSettings,
     refreshAppearanceSettings: spies.refreshAppearanceSettings,
@@ -202,7 +198,7 @@ describe('ui_intent → TUI screens (requester-routed)', () => {
     h.unmount();
   });
 
-  it('unmounting unsubscribes the ui_intent and session_renamed listeners', async () => {
+  it('unmounting unsubscribes the ui_intent listener', async () => {
     const h = await mountHarness();
     const expected = Object.entries(TUI_SESSION_EVENT_CLASSIFICATION)
       .filter(([, classification]) => classification === 'react-side-effect')
@@ -211,18 +207,6 @@ describe('ui_intent → TUI screens (requester-routed)', () => {
     expect(h.session.subscribedEvents().sort()).toEqual(expected);
     await settle(() => h.unmount());
     expect(h.session.subscribedEvents()).toEqual([]);
-  });
-});
-
-describe('session_renamed broadcast → TUI title', () => {
-  it('updates the session name from the broadcast without mutating the session itself', async () => {
-    const h = await mountHarness();
-    await h.emit('session_renamed', { name: 'Renamed via broadcast' });
-    expect(h.spies.setSessionName).toHaveBeenCalledTimes(1);
-    expect(h.spies.setSessionName).toHaveBeenCalledWith('Renamed via broadcast');
-    // Pure renderer: the TUI reflects the host-executed rename; it never performs it.
-    expect(h.session.setName).not.toHaveBeenCalled();
-    h.unmount();
   });
 });
 

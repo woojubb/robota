@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { OrganizationRefused, organizationSigningBytes } from '@robota-sdk/agent-organization-host';
+import { OrganizationRefused, organizationScheduler, organizationSigningBytes } from '@robota-sdk/agent-organization-host';
 import type { OrganizationLedger, IOrganizationRequest, IOrganizationEnvelope } from '@robota-sdk/agent-organization-host';
 import { hostedAdmissionBytes, verifyHostedAdmissionProof } from './hosted-runtime-admission.js';
 import type { IHostedAdmissionProof, IHostedRuntimeConfig, IHostedRuntimeUsage, THostedBackendRole } from './hosted-runtime-types.js';
@@ -26,6 +26,7 @@ export function createHostedOrganizationGateway(options: {
   readonly modelResource: string;
 }): (request: IncomingMessage, response: ServerResponse) => void {
   const bindings = [...options.bindings];
+  const scheduler = organizationScheduler(options.control.scheduler);
   type TAdmission = Awaited<ReturnType<HostedOrganizationControl['admit']>>;
   const pendingAdmissions = new Map<string, Promise<TAdmission>>();
   const tokens = new Set<string>(); const runtimes = new Set<string>(); const grants = new Set<string>();
@@ -48,12 +49,12 @@ export function createHostedOrganizationGateway(options: {
     let pending = pendingAdmissions.get(binding.grantId);
     if (pending === undefined) {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 30_000);
+      const cancelLimit = scheduler.schedule(() => controller.abort(), 30_000);
       pending = options.control.admit(
         { resource: binding.config.worker.resource, grantId: binding.grantId, identity: binding.config.identity, epoch: binding.config.epoch },
         controller.signal,
       ).finally(() => {
-        clearTimeout(timeout);
+        cancelLimit();
         pendingAdmissions.delete(binding.grantId);
       });
       void pending.catch(() => undefined);
@@ -85,7 +86,7 @@ export function createHostedOrganizationGateway(options: {
     const controller = new AbortController();
     const disconnected = (): void => { if (!response.writableFinished) controller.abort(); };
     response.once('close', disconnected);
-    const timeout = setTimeout(() => { controller.abort(); request.destroy(); response.destroy(); }, 30_000);
+    const cancelLimit = scheduler.schedule(() => { controller.abort(); request.destroy(); response.destroy(); }, 30_000);
     const reply = (status: number, body: unknown): void => {
       if (response.destroyed || response.writableEnded) return;
       response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -177,7 +178,7 @@ export function createHostedOrganizationGateway(options: {
         else reply(error instanceof OrganizationRefused && ['policy-unavailable', 'outcome-unknown'].includes(error.reason) ? 503 : 403,
           { error: { message: error instanceof OrganizationRefused ? error.message : 'Organization ingress refused', type: 'organization_refusal' } });
         request.resume();
-      } finally { clearTimeout(timeout); response.removeListener('close', disconnected); }
+      } finally { cancelLimit(); response.removeListener('close', disconnected); }
     })();
   };
 }

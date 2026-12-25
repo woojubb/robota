@@ -114,7 +114,7 @@ beforeAll(async () => {
   const keys = await loadDevicePrivateKeys(store, productRuntime.config.credentials.serviceNamespace, state.deviceCertificate);
   if (keys === undefined) throw new Error('no keys');
   signer = { userId: state.userId, signPrivateKey: keys.signPrivateKey };
-}, 60_000);
+});
 
 afterAll(() => {
   rmSync(home, { recursive: true, force: true });
@@ -259,6 +259,7 @@ async function sessions(options: IDestinationOptions = {}) {
           return true;
         }),
       deviceLabel: 'session B',
+      idleMs: NO_IDLE_LIMIT_MS,
     });
     return (sessionId: string) => (sender: { sessionId: string }, channel: IFileFrameChannel) =>
       void receive(
@@ -315,6 +316,7 @@ function push(
     mintGrant: (manifest, fingerprint) =>
       mintHandoffGrant(productRuntime.cryptoContext, signer, manifest, fingerprint, Date.now()),
     onReadOnly,
+    idleMs: NO_IDLE_LIMIT_MS,
     ...overrides,
   });
   return { result, onReadOnly, openChannel };
@@ -365,7 +367,10 @@ function manyMessages(): IInteractiveSessionRecord['messages'] {
   return Array.from({ length: 400 }, (_, index) => message(index, 'x'.repeat(200)));
 }
 
-describe('a full hand-off between two sessions over the peer channel', () => {
+// A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+const posixDescribe = describe.skipIf(process.platform === 'win32');
+
+posixDescribe('a full hand-off between two sessions over the peer channel', () => {
   it('moves the session, saves it unstarted, and leaves only the destination in charge', async () => {
     const approver = operator(true);
     const { a, saved, firstOutcome } = await sessions({ approver });
@@ -395,7 +400,7 @@ describe('a full hand-off between two sessions over the peer channel', () => {
     // Nothing ran it: no turn reached either session, and nothing is left aside.
     expect(ingress.receive).not.toHaveBeenCalled();
     expect(keptAside()).toEqual([]);
-  }, 30_000);
+  });
 
   it('keeps turnSource and driverId through the seal, the carrier and the decoder', async () => {
     const { a, saved } = await sessions({ approver: operator(true) });
@@ -419,10 +424,10 @@ describe('a full hand-off between two sessions over the peer channel', () => {
     expect(saved[0]?.messages[1]?.metadata).toEqual({ driverId: 'peer:C', turnSource: 'peer' });
     expect(JSON.stringify(saved[0]?.history)).toContain('"turnSource":"peer"');
     expect(JSON.stringify(saved[0]?.history)).toContain('"driverId":"peer:C"');
-  }, 30_000);
+  });
 });
 
-describe('where the payload waits until it is saved', () => {
+posixDescribe('where the payload waits until it is saved', () => {
   const CANARY = 'CANARY-handoff-3e7a-what-the-session-said';
 
   /** Every file under this test's home and scratch roots whose bytes hold `needle`. */
@@ -467,7 +472,7 @@ describe('where the payload waits until it is saved', () => {
     });
     await firstOutcome;
     expect(keptAside()).toEqual([]);
-  }, 30_000);
+  });
 
   async function sealingRuntime(): Promise<ICliRuntimeContext> {
     const { keyring } = await fixtureKeyring();
@@ -486,7 +491,7 @@ describe('where the payload waits until it is saved', () => {
     expect(duringSave).toEqual({ holding: [], handoffArea: false });
     expect(filesHolding(CANARY)).toEqual([]);
     expect(existsSync(path.join(root, 'handoff'))).toBe(false);
-  }, 30_000);
+  });
 
   it('is not held in memory once the transfer fails after the payload was committed', async () => {
     memorySinks.length = 0;
@@ -510,10 +515,10 @@ describe('where the payload waits until it is saved', () => {
     expect(saved).toEqual([]);
     expect(memorySinks).toHaveLength(1);
     expect(() => memorySinks[0]!.take()).toThrow('The memory sink holds no committed content.');
-  }, 30_000);
+  });
 });
 
-describe('the source lets go only on durable persistence', () => {
+posixDescribe('the source lets go only on durable persistence', () => {
   it('sends no acknowledgement when the save did not land', async () => {
     const { a, firstOutcome } = await sessions({
       approver: operator(true),
@@ -527,10 +532,10 @@ describe('the source lets go only on durable persistence', () => {
     expect(onReadOnly).not.toHaveBeenCalled();
     await firstOutcome;
     expect(keptAside()).toEqual([]);
-  }, 30_000);
+  });
 });
 
-describe('the connection drops while the payload is moving', () => {
+posixDescribe('the connection drops while the payload is moving', () => {
   it('leaves the source in charge and nothing kept at the destination', async () => {
     const { a, saved, firstOutcome } = await sessions({ approver: operator(true) });
     let chunks = 0;
@@ -558,10 +563,10 @@ describe('the connection drops while the payload is moving', () => {
     expect(saved).toEqual([]);
     await firstOutcome;
     expect(keptAside()).toEqual([]);
-  }, 30_000);
+  });
 });
 
-describe('the acknowledgement is lost after the destination saved it', () => {
+posixDescribe('the acknowledgement is lost after the destination saved it', () => {
   it('keeps the source in charge; the re-delivered ack completes it; the same transfer again is not saved twice', async () => {
     const persisted: IInteractiveSessionRecord[] = [];
     const { a } = await sessions({
@@ -601,10 +606,10 @@ describe('the acknowledgement is lost after the destination saved it', () => {
     const again = push(a);
     expect((await again.result).outcome.phase).toBe('committed');
     expect(persisted).toHaveLength(1);
-  }, 30_000);
+  });
 });
 
-describe('a corrupt payload', () => {
+posixDescribe('a corrupt payload', () => {
   it('is discarded by the carrier, never staged, and the source keeps the session', async () => {
     const { a, saved, firstOutcome } = await sessions({ approver: operator(true) });
     const { result, onReadOnly } = push(a, {
@@ -626,10 +631,10 @@ describe('a corrupt payload', () => {
     expect(saved).toEqual([]);
     await firstOutcome;
     expect(keptAside()).toEqual([]);
-  }, 30_000);
+  });
 });
 
-describe('the destination has no provider credential of its own', () => {
+posixDescribe('the destination has no provider credential of its own', () => {
   it('fails at commit, before anything is saved, with the source unaffected', async () => {
     const persist = vi.fn(() => true);
     const { a } = await sessions({
@@ -644,10 +649,10 @@ describe('the destination has no provider credential of its own', () => {
     expect(persist).not.toHaveBeenCalled();
     expect(source.isAuthoritative()).toBe(true);
     expect(onReadOnly).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 });
 
-describe('a turn in flight', () => {
+posixDescribe('a turn in flight', () => {
   it('is refused before any channel is opened', async () => {
     const { a } = await sessions({ approver: operator(true) });
     const { result, openChannel } = push(a, {
@@ -668,7 +673,7 @@ describe('a turn in flight', () => {
   });
 });
 
-describe('every way the destination does not take it leaves the source in charge', () => {
+posixDescribe('every way the destination does not take it leaves the source in charge', () => {
   it('a receiver whose operator did not approve refuses, before a byte of the session moves', async () => {
     const approver = operator(false);
     const { a, saved } = await sessions({ approver });
@@ -690,7 +695,7 @@ describe('every way the destination does not take it leaves the source in charge
     expect(saved).toEqual([]);
     expect(source.isAuthoritative()).toBe(true);
     expect(onReadOnly).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 
   it('a receiver with nobody to ask refuses', async () => {
     const { a, saved } = await sessions({});
@@ -698,14 +703,14 @@ describe('every way the destination does not take it leaves the source in charge
     expect(outcome.phase).toBe('abandoned');
     expect(saved).toEqual([]);
     expect(source.isAuthoritative()).toBe(true);
-  }, 30_000);
+  });
 
   it('a session that takes no hand-offs refuses', async () => {
     const { a } = await sessions({ takesHandoffs: false });
     const { outcome, source } = await push(a).result;
     expect(outcome.phase).toBe('abandoned');
     expect(source.isAuthoritative()).toBe(true);
-  }, 30_000);
+  });
 
   it('a grant bound to another channel is refused, and the operator is never asked', async () => {
     const approver = operator(true);
@@ -716,10 +721,10 @@ describe('every way the destination does not take it leaves the source in charge
     expect(approver.asked).toHaveLength(0);
     expect(saved).toEqual([]);
     expect(source.isAuthoritative()).toBe(true);
-  }, 30_000);
+  });
 });
 
-describe('push-only', () => {
+posixDescribe('push-only', () => {
   it('refuses a destination asking for the session, and sends it nothing', async () => {
     const { b, firstOutcome } = await sessions({ approver: operator(true) });
     // B, a confirmed session of this user, opens a hand-off channel to A and asks for A's session.
@@ -732,10 +737,10 @@ describe('push-only', () => {
     await expect(wire.next(NO_IDLE_LIMIT_MS)).rejects.toThrow(/ended/);
     wire.close();
     expect(await firstOutcome).toMatchObject({ received: false, reason: 'push-only' });
-  }, 30_000);
+  });
 });
 
-describe('the /handoff adapter over the peer channel', () => {
+posixDescribe('the /handoff adapter over the peer channel', () => {
   function adapter(a: IPeerMessaging, overrides: Partial<IHandoffHostAdapterDeps> = {}) {
     const onHandedOff = vi.fn();
     const stored = record();
@@ -761,6 +766,7 @@ describe('the /handoff adapter over the peer channel', () => {
       openChannel: () => (target) => a.openHandoffChannel(target),
       onHandedOff,
       uncommittedChanges: async () => true,
+      idleMs: NO_IDLE_LIMIT_MS,
       ...overrides,
     };
     return { handoff: createHandoffHostAdapter(deps), onHandedOff };
@@ -773,7 +779,7 @@ describe('the /handoff adapter over the peer channel', () => {
       { deviceId: 'B', name: 'another session on this machine' },
     ]);
     expect(await handoff.staysBehind()).toEqual({ uncommittedChanges: true, subprocesses: 1 });
-  }, 30_000);
+  });
 
   it('tells a sealed, locked session from one with nothing saved, and sends nothing for either', async () => {
     const { a, saved } = await sessions({ approver: operator(true) });
@@ -809,7 +815,7 @@ describe('the /handoff adapter over the peer channel', () => {
       reason: 'this session has nothing saved to hand off yet',
     });
     expect(saved).toHaveLength(0);
-  }, 30_000);
+  });
 
   it('lists the devices linked over the device mesh beside the sessions', async () => {
     const { a } = await sessions({ approver: operator(true) });
@@ -820,7 +826,7 @@ describe('the /handoff adapter over the peer channel', () => {
       { deviceId: 'B', name: 'another session on this machine' },
       { deviceId: 'D1', name: 'desktop, another of your devices' },
     ]);
-  }, 30_000);
+  });
 
   it('pushes to a linked device over its mesh link, from this device', async () => {
     const { a, saved } = await sessions({ approver: operator(true) });
@@ -848,7 +854,7 @@ describe('the /handoff adapter over the peer channel', () => {
     });
     expect(saved).toHaveLength(0);
     expect(onHandedOff).toHaveBeenCalledTimes(1);
-  }, 30_000);
+  });
 
   it('moves the session, then ends this one and refuses a second move', async () => {
     const { a, saved } = await sessions({ approver: operator(true) });
@@ -862,7 +868,7 @@ describe('the /handoff adapter over the peer channel', () => {
     expect(handoff.status().stillMine).toBe(false);
     expect(await handoff.transfer('B')).toEqual({ state: 'done', stillMine: false });
     expect(saved).toHaveLength(1);
-  }, 30_000);
+  });
 
   it('when the confirmation is lost, says so, and the next /handoff settles the same transfer', async () => {
     const { a, saved } = await sessions({ approver: operator(true) });
@@ -889,7 +895,7 @@ describe('the /handoff adapter over the peer channel', () => {
     expect(await handoff.transfer('B')).toEqual({ state: 'done', stillMine: false });
     expect(saved).toHaveLength(1);
     expect(onHandedOff).toHaveBeenCalledTimes(1);
-  }, 30_000);
+  });
 
   /** An adapter whose first push loses its ack; the live session can then be changed. */
   async function afterLostAck() {
@@ -936,7 +942,7 @@ describe('the /handoff adapter over the peer channel', () => {
     expect(again.reason).toContain('turn is still running');
     expect(saved).toHaveLength(1);
     expect(onHandedOff).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 
   it('does not resend an older copy once the session moved on, and says the other side may hold it', async () => {
     const { handoff, onHandedOff, saved, setStored } = await afterLostAck();
@@ -953,7 +959,7 @@ describe('the /handoff adapter over the peer channel', () => {
     expect(await handoff.transfer('B')).toEqual({ state: 'done', stillMine: false });
     expect(saved).toHaveLength(2);
     expect(saved[1]?.messages).toHaveLength(2);
-  }, 30_000);
+  });
 
   it('after refusing to resend an older copy, status() reports that refusal, not the lost confirmation', async () => {
     const { handoff, setStored } = await afterLostAck();
@@ -965,7 +971,7 @@ describe('the /handoff adapter over the peer channel', () => {
     const refused = await handoff.transfer('B');
     expect(refused.reason).toContain('older copy');
     expect(handoff.status()).toEqual(refused);
-  }, 30_000);
+  });
 
   it('a resend carries what stays behind now, not what stayed behind at the first attempt', async () => {
     const { a } = await sessions({ approver: operator(true) });
@@ -1004,7 +1010,7 @@ describe('the /handoff adapter over the peer channel', () => {
     // ...with the inventory as it is at the resend.
     expect(first?.runtime).toMatchObject({ uncommittedChanges: true, subprocesses: 1 });
     expect(second?.runtime).toMatchObject({ uncommittedChanges: false, subprocesses: 0 });
-  }, 30_000);
+  });
 
   it('says which command to run when this device has no identity to sign with', async () => {
     const { a } = await sessions({ approver: operator(true) });
@@ -1013,7 +1019,7 @@ describe('the /handoff adapter over the peer channel', () => {
     expect(final.stillMine).toBe(true);
     expect(final.reason).toContain('/devices init');
     expect(onHandedOff).not.toHaveBeenCalled();
-  }, 30_000);
+  });
 
   it('keeps the session when the other side refuses it', async () => {
     const { a } = await sessions({ approver: operator(false) });
@@ -1022,8 +1028,10 @@ describe('the /handoff adapter over the peer channel', () => {
     expect(final.state).toBe('stopped');
     expect(final.stillMine).toBe(true);
     expect(onHandedOff).not.toHaveBeenCalled();
-  }, 30_000);
+  });
+});
 
+describe('what the receiving operator is told about a hand-off', () => {
   it('tells the receiving operator the session is saved, not started, and how to resume it', () => {
     const said = describeHandoffArrival(
       'A',

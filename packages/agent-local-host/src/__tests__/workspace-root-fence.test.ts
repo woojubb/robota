@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 
 import { startTestWorkspaceRootBroker } from '../testing.js';
-import { requestWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
 import { SecureWorkspaceRootFence } from '../workspace-root-fence.js';
 import { fixtureBrokerLauncher, testProductState } from './helpers/fixture-broker.js';
@@ -30,6 +30,7 @@ async function brokeredHome(prefix: string) {
   return { home, endpoint: workspaceRootBrokerEndpoint(userRoot, sharedDirectory) };
 }
 
+// The fence belongs to secure conversations, which the product refuses on every other platform.
 it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuses a replacement at the same workspace path', async () => {
   const { home, endpoint } = await brokeredHome('secure-root-fence-');
   const root = join(home, 'workspace');
@@ -46,8 +47,9 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuse
   } finally {
     fence.close();
   }
-}, 30_000);
+});
 
+// The broker holds a Restricted choice only on the platforms that can keep the folder open.
 it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds a native Restricted choice to the displayed folder through a replacement', async () => {
   const { home, endpoint } = await brokeredHome('restricted-root-fence-');
   const root = join(home, 'workspace');
@@ -74,4 +76,4 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds 
       op: 'assertRestricted', root, hold: retained.hold,
     })).status).toBe('refused');
   } finally { fence.close(); }
-}, 30_000);
+});

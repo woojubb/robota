@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { removeTestHome } from './helpers/test-home.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import { startCli } from '../cli.js';
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-cli-update-check-test-')));
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
+const homes: string[] = [];
 let lastRequests: TUniversalMessage[][] = [];
 const lastChatMessages = (): TUniversalMessage[] => lastRequests.at(-1) ?? [];
 
@@ -34,6 +36,14 @@ function createFakeProvider(): IAIProvider {
   const { provider, requests } = scriptedReplies('done');
   lastRequests = requests;
   return provider;
+}
+
+/** The home of the next start; it ends with the test. */
+function useHome(name: string): string {
+  const home = join(TMP_BASE, name);
+  homes.push(home);
+  process.env.HOME = home;
+  return home;
 }
 
 function writeProjectSettings(projectDir: string): void {
@@ -65,22 +75,22 @@ function writeProjectSettings(projectDir: string): void {
 }
 
 describe('CLI update check command', () => {
-  afterEach(() => {
+  afterEach(async () => {
     lastRequests = [];
     process.argv = ORIGINAL_ARGV;
     process.env.HOME = ORIGINAL_HOME;
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    for (const home of homes.splice(0)) await removeTestHome(home);
     rmSync(TMP_BASE, { recursive: true, force: true });
   });
 
   it('supports non-interactive task-file runs without session persistence', async () => {
-    const home = join(TMP_BASE, 'task-home');
+    const home = useHome('task-home');
     const project = join(TMP_BASE, 'task-project');
     mkdirSync(project, { recursive: true });
     writeProjectSettings(home);
     writeFileSync(join(project, 'task.md'), 'Loop objective: inspect the repository.\n', 'utf8');
-    process.env.HOME = home;
     vi.spyOn(process, 'cwd').mockReturnValue(project);
     process.argv = [
       'node',
@@ -119,8 +129,7 @@ describe('CLI update check command', () => {
   });
 
   it('checks npm metadata and prints the npm global install command without writing settings', async () => {
-    const home = join(TMP_BASE, 'home');
-    process.env.HOME = home;
+    const home = useHome('home');
     process.argv = ['node', 'test-product', '--check-update'];
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -139,8 +148,6 @@ describe('CLI update check command', () => {
   });
 
   it('keeps update caches separate for two test-product Agent homes', async () => {
-    const firstHome = join(TMP_BASE, 'first-home');
-    const secondHome = join(TMP_BASE, 'second-home');
     process.argv = ['node', 'test-product', '--check-update'];
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -149,9 +156,9 @@ describe('CLI update check command', () => {
     );
     vi.stubGlobal('fetch', fetchImpl);
 
-    process.env.HOME = firstHome;
+    const firstHome = useHome('first-home');
     await startCli({ productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'], PROJECT_NPM_REGISTRY_URL: 'https://registry.example.test' }) });
-    process.env.HOME = secondHome;
+    const secondHome = useHome('second-home');
     await startCli({ productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'], PROJECT_NPM_REGISTRY_URL: 'https://registry.example.test' }) });
 
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -162,11 +169,10 @@ describe('CLI update check command', () => {
   it.each<TPrintModeOutputCase>(['text', 'json', 'stream-json'])(
     'does not perform automatic startup update checks in print mode with %s output',
     async (outputFormat) => {
-      const home = join(TMP_BASE, 'headless-home');
+      const home = useHome('headless-home');
       const project = join(TMP_BASE, `project-${outputFormat}`);
       mkdirSync(project, { recursive: true });
       writeProjectSettings(home);
-      process.env.HOME = home;
       vi.spyOn(process, 'cwd').mockReturnValue(project);
       const outputArgs = outputFormat === 'text' ? [] : ['--output-format', outputFormat];
       process.argv = [

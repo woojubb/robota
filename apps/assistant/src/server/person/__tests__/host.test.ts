@@ -95,6 +95,7 @@ describe('the world of an object', () => {
     const device = {
       endpoint: 'https://push.example.com/a',
       keys: { p256dh: browser.publicKey, auth: 'A'.repeat(22) },
+      label: 'laptop',
     };
     expect(await push(device, { title: 't', body: 'b', pos: 41 })).toBe('taken');
     expect(['ttl', 'urgency', 'topic'].map((name) => asked[0]?.get(name))).toEqual([
@@ -106,9 +107,21 @@ describe('the world of an object', () => {
 
   it('says what became of a mail, and writes no address into the log', async () => {
     const { host, mails, state, env } = setting();
-    const mail = { to: 'a@example.org', subject: 's', text: 't', html: 'h' };
+    const mail = {
+      to: 'a@example.org',
+      subject: 's',
+      text: 't',
+      html: 'h',
+      stopLink: 'https://desk.test/api/stops/token',
+    };
     expect(await host.mail('reminder', mail)).toBe('taken');
-    expect(mails).toMatchObject([{ to: 'a@example.org', from: { email: 'desk@post.test' } }]);
+    expect(mails).toMatchObject([
+      {
+        to: 'a@example.org',
+        from: { email: 'desk@post.test' },
+        headers: { 'List-Unsubscribe': '<https://desk.test/api/stops/token>' },
+      },
+    ]);
     state.refuse = 'E_RATE_LIMIT_EXCEEDED';
     expect(await host.mail('letter', mail)).toBe('later');
     state.refuse = 'E_DELIVERY_FAILED';

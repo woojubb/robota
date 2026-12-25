@@ -5,6 +5,7 @@ import {
   type IHookTypeExecutor,
   type THookEvent,
   type THooksConfig,
+  type TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 
 import type {
@@ -48,6 +49,12 @@ export interface IWorktreeSubagentRunnerOptions {
    * need a host (a shell, the network), so the composition root supplies them.
    */
   hookTypeExecutors: readonly IHookTypeExecutor[];
+  /**
+   * Hands those hooks, which nothing here awaits, to the owner that knows when they have ended, and
+   * from a job's answer on also the removal of its worktree, which fires the last of them. Stated even
+   * when there is none (`undefined`): then only the job's handle (`released`) can be followed.
+   */
+  trackBackgroundHook: TTrackBackgroundHook | undefined;
 }
 
 export function createWorktreeSubagentRunner(
@@ -74,39 +81,43 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
       taskId: job.taskId,
       cwd: job.request.cwd,
     });
-    const lifecycle = createWorktreeLifecycle(this.options, this.hookTypeExecutors, worktree, job);
-    fireWorktreeHook(this.options, this.hookTypeExecutors, 'WorktreeCreate', job, worktree, false);
-    const handle = this.startWrappedRunner(job, worktree, lifecycle);
-
-    return this.createHandle(handle, job, worktree, lifecycle);
-  }
-
-  private startWrappedRunner(
-    job: ISubagentJobStart,
-    worktree: IPreparedSubagentWorktree,
-    lifecycle: IWorktreeLifecycle,
-  ): ISubagentJobHandle {
+    this.fireHook('WorktreeCreate', job, worktree, false);
+    let handle: ISubagentJobHandle;
     try {
-      return this.options.runner.start(createWorktreeJob(job, worktree));
+      handle = this.options.runner.start(createWorktreeJob(job, worktree));
     } catch (error) {
-      lifecycle.cleanupClean();
+      // Nothing of a job that throws at its start is left running.
+      this.removeUnlessChanged(job, worktree);
       throw error;
     }
+    return this.createHandle(handle, job, worktree);
   }
 
   private createHandle(
     handle: ISubagentJobHandle,
     job: ISubagentJobStart,
     worktree: IPreparedSubagentWorktree,
-    lifecycle: IWorktreeLifecycle,
   ): ISubagentJobHandle {
-    const result = handle.result
-      .then((inner) => finalizeWorktreeResult(inner, this.options, worktree, lifecycle))
-      .catch((error) => {
-        lifecycle.cleanupClean();
-        throw error;
+    let keptByResult = false;
+    const result = handle.result.then((inner) => {
+      const keep = !this.options.worktreeAdapter.isClean(worktree);
+      const decided = withWorktreeDecision(inner, keep, this.options, worktree);
+      keptByResult = keep;
+      return decided;
+    });
+    // The process of the job works in the worktree until it is gone, which can be well after its answer.
+    const released = result
+      .then(
+        () => handle.released,
+        () => handle.released,
+      )
+      .then(() => {
+        if (!keptByResult) this.removeUnlessChanged(job, worktree);
       });
-    const released = handle.released;
+    // From the answer on, whoever ends the parent session can wait for the removal and its hook. A job
+    // that still runs is not theirs to wait for: they cancel it, which brings its result.
+    const follow = (): void => this.options.trackBackgroundHook?.(released);
+    void result.then(follow, follow);
     // The transcript lives where the inner runner put it, whatever directory the job ran in, so the
     // paths, the paged read and the sealedness of the inner handle are this handle's too.
     const wrapped: ISubagentJobHandle = {
@@ -116,25 +127,51 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
       ...(handle.transcriptPath !== undefined ? { transcriptPath: handle.transcriptPath } : {}),
       ...(handle.transcriptSealed === true ? { transcriptSealed: true as const } : {}),
       result,
-      // After this handle's own result, which comes later than the inner one's.
-      ...(released !== undefined
-        ? {
-            released: result.then(
-              () => released,
-              () => released,
-            ),
-          }
-        : {}),
-      cancel: (reason?: string) => {
-        const cancellation = handle.cancel(reason);
-        void cancellation.then(() => lifecycle.cleanupClean()).catch(() => undefined);
-        return cancellation;
-      },
+      released,
+      cancel: (reason?: string) => handle.cancel(reason),
       send: (prompt) => handle.send(prompt),
     };
     const readLog = handle.readLog;
     if (readLog) wrapped.readLog = (cursor) => readLog(cursor);
     return wrapped;
+  }
+
+  /**
+   * Removes the worktree of a job of which nothing runs any more. One that has changes is kept: they
+   * were made after the job answered, or by a job that never did, so no result names them and they are
+   * logged. Never throws: the job's own outcome stands, whatever becomes of its worktree.
+   */
+  private removeUnlessChanged(job: ISubagentJobStart, worktree: IPreparedSubagentWorktree): void {
+    const { worktreePath, branchName } = worktree;
+    try {
+      if (!this.options.worktreeAdapter.isClean(worktree)) {
+        logger.warn('worktree kept: it has changes no job result names', {
+          taskId: job.taskId,
+          worktreePath,
+          branchName,
+        });
+        return;
+      }
+      this.options.worktreeAdapter.remove(worktree);
+    } catch (error) {
+      logger.warn('worktree could not be removed', {
+        taskId: job.taskId,
+        worktreePath,
+        branchName,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return;
+    }
+    this.fireHook('WorktreeRemove', job, worktree, true);
+  }
+
+  private fireHook(
+    event: THookEvent,
+    job: ISubagentJobStart,
+    worktree: IPreparedSubagentWorktree,
+    removed: boolean,
+  ): void {
+    fireWorktreeHook(this.options, this.hookTypeExecutors, event, job, worktree, removed);
   }
 }
 
@@ -164,60 +201,34 @@ function createWorktreeJob(
   return { ...job, worktree: { path: worktree.worktreePath, branch: worktree.branchName } };
 }
 
-function finalizeWorktreeResult(
+/**
+ * Says what was decided for the worktree when the job answered: `keep` when it has changes, with what
+ * is needed to act on them, or `remove`. The removal follows once nothing of the job runs in it (the
+ * handle's `released`), so the result does not claim it.
+ */
+function withWorktreeDecision(
   result: ISubagentJobResult,
+  keep: boolean,
   options: IWorktreeSubagentRunnerOptions,
   worktree: IPreparedSubagentWorktree,
-  lifecycle: IWorktreeLifecycle,
 ): ISubagentJobResult {
-  if (lifecycle.cleanupClean()) {
-    return {
-      ...result,
-      metadata: mergeMetadata(result.metadata, {
-        isolation: 'worktree',
-        worktreeRemoved: true,
-      }),
-    };
-  }
-
   return {
     ...result,
     metadata: mergeMetadata(
       result.metadata,
-      withOptionalMetadata({
-        isolation: 'worktree',
-        worktreeRemoved: false,
-        worktreePath: worktree.worktreePath,
-        branchName: worktree.branchName,
-        worktreeBaseRevision: worktree.baseRevision,
-        parentWorktreeStatus: worktree.parentStatus,
-        worktreeStatus: getWorktreeStatus(options, worktree),
-        worktreeNextAction: formatWorktreeNextAction(worktree),
-      }),
+      keep
+        ? withOptionalMetadata({
+            isolation: 'worktree',
+            worktreeDecision: 'keep',
+            worktreePath: worktree.worktreePath,
+            branchName: worktree.branchName,
+            worktreeBaseRevision: worktree.baseRevision,
+            parentWorktreeStatus: worktree.parentStatus,
+            worktreeStatus: getWorktreeStatus(options, worktree),
+            worktreeNextAction: formatWorktreeNextAction(worktree),
+          })
+        : { isolation: 'worktree', worktreeDecision: 'remove' },
     ),
-  };
-}
-
-interface IWorktreeLifecycle {
-  cleanupClean(): boolean;
-}
-
-function createWorktreeLifecycle(
-  options: IWorktreeSubagentRunnerOptions,
-  hookTypeExecutors: readonly IHookTypeExecutor[],
-  worktree: IPreparedSubagentWorktree,
-  job: ISubagentJobStart,
-): IWorktreeLifecycle {
-  let removed = false;
-  return {
-    cleanupClean(): boolean {
-      if (removed) return true;
-      if (!options.worktreeAdapter.isClean(worktree)) return false;
-      options.worktreeAdapter.remove(worktree);
-      removed = true;
-      fireWorktreeHook(options, hookTypeExecutors, 'WorktreeRemove', job, worktree, true);
-      return true;
-    },
   };
 }
 
@@ -278,11 +289,9 @@ function fireWorktreeHook(
       removed,
     },
   };
-  // `.catch(() => undefined)` made a failing worktree hook indistinguishable from one
-  // that ran. Fire-and-forget is deliberate — these are notifications, not vetoes
-  // (packages/agent-cli/docs/design/subagent-wiring.md) — so the result stays unawaited, but the
-  // failure is now sayable. Same shape as the session hooks in agent-session.
-  void runHooks(options.hooks, event, input, hookTypeExecutors).catch((error: unknown) => {
+  // Notifications, not vetoes (packages/agent-cli/docs/design/subagent-wiring.md), so nothing here
+  // awaits them: their owner knows when they have ended, and a failure is said rather than dropped.
+  const hook = runHooks(options.hooks, event, input, hookTypeExecutors).catch((error: unknown) => {
     logger.warn('worktree hook failed', {
       event,
       taskId: job.taskId,
@@ -290,4 +299,5 @@ function fireWorktreeHook(
       error: error instanceof Error ? error.message : String(error),
     });
   });
+  options.trackBackgroundHook?.(hook);
 }

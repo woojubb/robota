@@ -21,12 +21,13 @@ export class InteractiveExecutionClaimOwner {
   }
 
   /**
-   * Resolves once the turn that runs now has ended with all that finalizes it, and at once when none
-   * runs. Only a turn is followed: a foreground command has no signal that stops it, and it may be
-   * what waits here.
+   * Resolves once the turn or the forked skill that runs now has ended with all that finalizes it, and
+   * at once when neither runs. Only what a stop reaches is followed: a foreground command has no
+   * signal that stops it, and it may be what waits here.
    */
   get turnEnded(): Promise<void> {
-    return this.activeClaim?.kind === 'prompt' ? this.released : Promise.resolve();
+    const kind = this.activeClaim?.kind;
+    return kind === 'prompt' || kind === 'fork-skill' ? this.released : Promise.resolve();
   }
 
   /**

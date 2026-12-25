@@ -9,8 +9,6 @@ import { createTrustedProjectAccessFixture } from '../trusted-project-state-fixt
 import { createNodeHostContributionSourcesFixture } from '../contribution-source-fixture.js';
 
 import type { ICommandModule } from '../../command-api/index.js';
-
-const TEST_TIMEOUT = 20_000;
 const PRIVATE_BODY = 'PRIVATE-SKILL-BODY-2d153f';
 const skillActivationModule: ICommandModule = {
   name: 'strict-skill-fixture',
@@ -59,68 +57,58 @@ function seedSkill(root: string, name: string, disabled: string, body: string): 
 }
 
 describe('strict skill discovery through a real session', () => {
-  it(
-    'omits disabled skills from the provider prompt and refuses model activation',
-    async () => {
-      workspace = makeCanonicalTempDir('agent-strict-skills-');
-      seedSkill(workspace, 'visible-strict-skill', 'false', 'Visible skill body.');
-      seedSkill(workspace, 'private-strict-skill', 'true', PRIVATE_BODY);
-      harness = scriptedSession({
-        cwd: workspace,
-        contributionSources: createNodeHostContributionSourcesFixture(workspace),
-        skillRoots: [{ root: join('.agent', 'skills'), kind: 'skills' }],
-        projectAccess: await createTrustedProjectAccessFixture(workspace),
-        commandModules: [skillActivationModule],
-        turns: [
-          {
-            toolCalls: [{ name: 'command_skills', args: { args: 'private-strict-skill' } }],
-          },
-          { text: 'The private skill was not activated.' },
-        ],
-      });
+  it('omits disabled skills from the provider prompt and refuses model activation', async () => {
+    workspace = makeCanonicalTempDir('agent-strict-skills-');
+    seedSkill(workspace, 'visible-strict-skill', 'false', 'Visible skill body.');
+    seedSkill(workspace, 'private-strict-skill', 'true', PRIVATE_BODY);
+    harness = scriptedSession({
+      cwd: workspace,
+      contributionSources: createNodeHostContributionSourcesFixture(workspace),
+      skillRoots: [{ root: join('.agent', 'skills'), kind: 'skills' }],
+      projectAccess: await createTrustedProjectAccessFixture(workspace),
+      commandModules: [skillActivationModule],
+      turns: [
+        {
+          toolCalls: [{ name: 'command_skills', args: { args: 'private-strict-skill' } }],
+        },
+        { text: 'The private skill was not activated.' },
+      ],
+    });
 
-      await harness.submit('Inspect the available skills.');
+    await harness.submit('Inspect the available skills.');
 
-      const initialSystem = harness.requests[0]?.filter((message) => message.role === 'system');
-      expect(JSON.stringify(initialSystem)).toContain('visible-strict-skill');
-      expect(JSON.stringify(initialSystem)).not.toContain('private-strict-skill');
-      expect(JSON.stringify(harness.requests[1])).toContain('Skill is not model-invocable');
-      expect(JSON.stringify(harness.requests)).not.toContain(PRIVATE_BODY);
-      expect(harness.toolCalls()).toHaveLength(1);
-    },
-    TEST_TIMEOUT,
-  );
+    const initialSystem = harness.requests[0]?.filter((message) => message.role === 'system');
+    expect(JSON.stringify(initialSystem)).toContain('visible-strict-skill');
+    expect(JSON.stringify(initialSystem)).not.toContain('private-strict-skill');
+    expect(JSON.stringify(harness.requests[1])).toContain('Skill is not model-invocable');
+    expect(JSON.stringify(harness.requests)).not.toContain(PRIVATE_BODY);
+    expect(harness.toolCalls()).toHaveLength(1);
+  });
 
-  it(
-    'starts the session without a skill whose authority metadata is malformed',
-    async () => {
-      workspace = makeCanonicalTempDir('agent-strict-skills-');
-      seedSkill(workspace, 'malformed-strict-skill', 'treu', PRIVATE_BODY);
-      seedSkill(workspace, 'visible-strict-skill', 'false', 'Visible skill body.');
-      harness = scriptedSession({
-        cwd: workspace,
-        contributionSources: createNodeHostContributionSourcesFixture(workspace),
-        skillRoots: [{ root: join('.agent', 'skills'), kind: 'skills' }],
-        projectAccess: await createTrustedProjectAccessFixture(workspace),
-        commandModules: [skillActivationModule],
-        turns: [
-          {
-            toolCalls: [{ name: 'command_skills', args: { args: 'malformed-strict-skill' } }],
-          },
-          { text: 'The malformed skill was not activated.' },
-        ],
-      });
+  it('starts the session without a skill whose authority metadata is malformed', async () => {
+    workspace = makeCanonicalTempDir('agent-strict-skills-');
+    seedSkill(workspace, 'malformed-strict-skill', 'treu', PRIVATE_BODY);
+    seedSkill(workspace, 'visible-strict-skill', 'false', 'Visible skill body.');
+    harness = scriptedSession({
+      cwd: workspace,
+      contributionSources: createNodeHostContributionSourcesFixture(workspace),
+      skillRoots: [{ root: join('.agent', 'skills'), kind: 'skills' }],
+      projectAccess: await createTrustedProjectAccessFixture(workspace),
+      commandModules: [skillActivationModule],
+      turns: [
+        {
+          toolCalls: [{ name: 'command_skills', args: { args: 'malformed-strict-skill' } }],
+        },
+        { text: 'The malformed skill was not activated.' },
+      ],
+    });
 
-      await harness.submit('Start.');
+    await harness.submit('Start.');
 
-      const initialSystem = harness.requests[0]?.filter((message) => message.role === 'system');
-      expect(JSON.stringify(initialSystem)).toContain('visible-strict-skill');
-      expect(JSON.stringify(initialSystem)).not.toContain('malformed-strict-skill');
-      expect(JSON.stringify(harness.requests[1])).toContain(
-        'Unknown skill: malformed-strict-skill',
-      );
-      expect(JSON.stringify(harness.requests)).not.toContain(PRIVATE_BODY);
-    },
-    TEST_TIMEOUT,
-  );
+    const initialSystem = harness.requests[0]?.filter((message) => message.role === 'system');
+    expect(JSON.stringify(initialSystem)).toContain('visible-strict-skill');
+    expect(JSON.stringify(initialSystem)).not.toContain('malformed-strict-skill');
+    expect(JSON.stringify(harness.requests[1])).toContain('Unknown skill: malformed-strict-skill');
+    expect(JSON.stringify(harness.requests)).not.toContain(PRIVATE_BODY);
+  });
 });

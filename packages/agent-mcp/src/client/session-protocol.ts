@@ -6,7 +6,11 @@ import type { ServerCapabilities, Tool } from '@modelcontextprotocol/client';
 import type { IUniversalObjectValue } from '@robota-sdk/agent-core';
 import type { TMCPCapabilityDomain } from '../catalog/types.js';
 import type { TMCPElicitationHandler } from './elicitation.js';
-import type { IMCPReadResourceResult, IMCPToolCallResult } from './session-types.js';
+import type {
+  IMCPOpenSessionOptions,
+  IMCPReadResourceResult,
+  IMCPToolCallResult,
+} from './session-types.js';
 
 export class MCPSessionError extends Error {
   constructor(
@@ -23,6 +27,15 @@ export const DEFAULT_CLIENT_INFO = { name: 'mcp-client', version: '0.0.0' } as c
 
 /** The one explicitly selectable modern-era revision; selecting it grants no authority. */
 export const STATELESS_PROTOCOL_VERSION = '2026-07-28';
+
+/** The session's own start limit, or a stdio authority's where that is shorter. */
+export function startupBudget(options: IMCPOpenSessionOptions): number {
+  const transport = options.transport;
+  if ('stdioStartupMs' in transport && typeof transport.stdioStartupMs === 'number') {
+    return Math.min(options.timeouts.startupMs, transport.stdioStartupMs);
+  }
+  return options.timeouts.startupMs;
+}
 
 /** Compile before sending: an unusable service schema must not fail only after an effect. */
 export function compileToolOutputSchema(

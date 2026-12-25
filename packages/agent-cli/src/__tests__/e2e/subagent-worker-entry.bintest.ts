@@ -27,123 +27,88 @@ import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
  * Build-gated (`*.bintest.ts`, `test:bin` project): requires `pnpm --filter @robota-sdk/agent-cli build`.
  */
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync } from 'node:fs';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 /** The built Node bundle — the artifact that could not spawn a subagent. */
 const BUILT_BUNDLE = fileURLToPath(new URL('../../../dist/node/bin.js', import.meta.url));
 /** Kept in step with `SUBAGENT_WORKER_MODE_FLAG`; spelled out so the wire contract is visible here. */
 const WORKER_MODE_FLAG = '--__agent-subagent-worker';
-const HANDSHAKE_BUDGET_MS = 30_000;
-const TEST_TIMEOUT_MS = 45_000;
 const MISUSE_EXIT_CODE = 2;
 
-interface IWorkerHandshake {
-  message: unknown;
-  stderr: string;
+/** The built bundle in worker mode. The case ends it and removes its home when it is over. */
+function startWorker(channel: readonly 'ipc'[]) {
+  const home = mkdtempSync(join(tmpdir(), 'agent-worker-home-'));
+  const child = spawn(process.execPath, [BUILT_BUNDLE, WORKER_MODE_FLAG], {
+    stdio: ['ignore', 'ignore', 'pipe', ...channel],
+    env: createBuiltInBinaryEnvironment(home),
+  });
+  let stderr = '';
+  child.stderr?.setEncoding('utf8');
+  child.stderr?.on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  // `close` rather than `exit`: by then everything it wrote has been read.
+  const closed = new Promise<number | null>((resolve) => child.once('close', resolve));
+  onTestFinished(async () => {
+    child.kill('SIGKILL');
+    await closed;
+    rmSync(home, { recursive: true, force: true });
+  });
+  return { child, closed, stderr: () => stderr };
 }
 
-/** Spawn the built bundle in worker mode over an IPC channel and wait for its first message. */
-function handshakeWithWorker(): Promise<IWorkerHandshake> {
-  return new Promise<IWorkerHandshake>((resolve, reject) => {
-    const home = mkdtempSync(join(tmpdir(), 'agent-worker-home-'));
-    const child = spawn(process.execPath, [BUILT_BUNDLE, WORKER_MODE_FLAG], {
-      stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-      env: createBuiltInBinaryEnvironment(home),
-    });
-    let stderr = '';
-    child.stderr?.setEncoding('utf8');
-    child.stderr?.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
-
-    const timer = setTimeout(() => {
-      child.kill('SIGKILL');
-      reject(new Error(`worker never completed the handshake; stderr: ${stderr.slice(0, 500)}`));
-    }, HANDSHAKE_BUDGET_MS);
-
-    child.once('message', (message: unknown) => {
-      clearTimeout(timer);
-      child.kill('SIGKILL');
-      rmSync(home, { recursive: true, force: true });
-      resolve({ message, stderr });
-    });
-    child.once('exit', (code) => {
-      clearTimeout(timer);
-      rmSync(home, { recursive: true, force: true });
-      reject(new Error(`worker exited before any message (code ${code}); stderr: ${stderr}`));
-    });
-    child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-  });
+/** The first message of a worker started over an IPC channel; a worker that ends without one fails. */
+async function handshakeWithWorker(): Promise<{ message: unknown; stderr: string }> {
+  const { child, closed, stderr } = startWorker(['ipc']);
+  const message = await Promise.race([
+    once(child, 'message').then(([first]: unknown[]) => first),
+    closed.then((code) => {
+      throw new Error(`worker ended before any message (code ${code}); stderr: ${stderr()}`);
+    }),
+  ]);
+  return { message, stderr: stderr() };
 }
 
 describe('the built binary is its own subagent worker', () => {
-  it(
-    'completes the worker IPC handshake',
-    async () => {
-      const { message, stderr } = await handshakeWithWorker();
+  it('completes the worker IPC handshake', async () => {
+    const { message, stderr } = await handshakeWithWorker();
 
-      // `ready` is precisely what never arrived: the child died at module load instead.
-      expect(message).toMatchObject({ type: 'ready' });
-      expect(stderr).not.toMatch(/Cannot find module/);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    // `ready` is precisely what never arrived: the child died at module load instead.
+    expect(message).toMatchObject({ type: 'ready' });
+    expect(stderr).not.toMatch(/Cannot find module/);
+  });
 
-  it(
-    'refuses the flag when there is no IPC channel',
-    async () => {
-      const result = await new Promise<{ code: number | null; stderr: string }>((resolve) => {
-        const home = mkdtempSync(join(tmpdir(), 'agent-worker-home-'));
-        const child = spawn(process.execPath, [BUILT_BUNDLE, WORKER_MODE_FLAG], {
-          stdio: ['ignore', 'ignore', 'pipe'],
-          env: createBuiltInBinaryEnvironment(home),
-        });
-        let stderr = '';
-        child.stderr?.setEncoding('utf8');
-        child.stderr?.on('data', (chunk: string) => {
-          stderr += chunk;
-        });
-        child.on('exit', (code) => { rmSync(home, { recursive: true, force: true }); resolve({ code, stderr }); });
-      });
+  it('refuses the flag when there is no IPC channel', async () => {
+    const { closed, stderr } = startWorker([]);
 
-      expect(result.code).toBe(MISUSE_EXIT_CODE);
-      expect(result.stderr).toMatch(/requires an IPC channel/);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(await closed).toBe(MISUSE_EXIT_CODE);
+    expect(stderr()).toMatch(/requires an IPC channel/);
+  });
 
-  it(
-    "the built binary composes PRODUCT's pack tools, not an imported default set",
-    async () => {
-      // The strongest available real-artifact check, and the one the scratch-pack scenario could not
-      // reach: the built binary composes statically, so there is no runtime pack-injection path. The
-      // child declares what it composed, so the claim is verified per run rather than assumed.
-      //
-      // Red against unfixed code in the direction that matters: a child built from
-      // `createDefaultTools()` regardless of the product would make this assertion about the DEFAULT
-      // tier and say nothing about the product's packs. It reads the product's own surface.
-      const { message } = await handshakeWithWorker();
-      const names = (message as { composedToolNames?: readonly string[] }).composedToolNames;
+  it("the built binary composes PRODUCT's pack tools, not an imported default set", async () => {
+    // The strongest available real-artifact check, and the one the scratch-pack scenario could not
+    // reach: the built binary composes statically, so there is no runtime pack-injection path. The
+    // child declares what it composed, so the claim is verified per run rather than assumed.
+    //
+    // Red against unfixed code in the direction that matters: a child built from
+    // `createDefaultTools()` regardless of the product would make this assertion about the DEFAULT
+    // tier and say nothing about the product's packs. It reads the product's own surface.
+    const { message } = await handshakeWithWorker();
+    const names = (message as { composedToolNames?: readonly string[] }).composedToolNames;
 
-      expect(names).toBeDefined();
-      expect(names?.length ?? 0).toBeGreaterThan(0);
-      // The invariant, asserted in the CHILD: these come from `agent-product/coding`, which the
-      // product profile hands the whole tool surface.
-      expect(names).toEqual(
-        expect.arrayContaining(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash']),
-      );
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(names).toBeDefined();
+    expect(names?.length ?? 0).toBeGreaterThan(0);
+    // The invariant, asserted in the CHILD: these come from `agent-product/coding`, which the
+    // product profile hands the whole tool surface.
+    expect(names).toEqual(expect.arrayContaining(['Read', 'Write', 'Edit', 'Glob', 'Grep', 'Bash']));
+  });
 
   it('ships no worker file for anything to look for', () => {
     // The fix is not "emit the file where the resolver looks" — it is that nothing looks.

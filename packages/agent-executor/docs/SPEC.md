@@ -159,13 +159,23 @@ request it must: run the inner runner's preflight first, when it has one, so a j
 refuses leaves no worktree and fires no hook; prepare a worktree through an injected adapter; hand the inner runner the prepared
 worktree path/branch on the job envelope rather than rewriting the request (the request's working
 directory stays the parent checkout; a single execution-root helper is the sole reader of which
-directory a job actually runs in); remove a clean worktree exactly once, whether preparation
-succeeded and the job completed, failed asynchronously, failed synchronously at start, or was
-cancelled successfully; preserve a dirty worktree instead of removing it, and surface enough
-metadata (path, branch, status, next action) for a caller to act on it; and propagate
-adapter-provided base-revision/parent-status metadata when available without discarding existing
-result metadata. The hook executors that run the worktree hooks are required options: running a
-hook needs a host, so the composition root supplies them.
+directory a job actually runs in); remove a clean worktree exactly once, whether the job completed,
+failed, was refused at its start or was cancelled; preserve a dirty worktree instead of removing it,
+and surface enough metadata (path, branch, status, next action) for a caller to act on it; and
+propagate adapter-provided base-revision/parent-status metadata when available without discarding
+existing result metadata.
+
+The job's process works in the worktree until it is gone, which can be after its answer: the hooks of
+its session may still run there, and Windows removes no directory a process is in. So the result says
+only what was decided when the job answered (`worktreeDecision`: `keep` or `remove`), the removal
+follows the inner handle's `released`, and this handle's `released` says when it is over. The worktree
+is looked at once more before it is removed: changes made after the answer keep it, and since no
+result can name them they are logged, as is a removal that fails. Neither changes the job's outcome.
+
+The hook executors that run the worktree hooks are required options: running a hook needs a host, so
+the composition root supplies them. The runner awaits none of those hooks and hands each to the owner
+its options name, and from the job's answer on the removal too, so whoever ends the parent session can
+wait for them.
 
 The concrete Git worktree adapter itself lives outside this package, in the composition root that
 performs Git operations; this package owns only the adapter port and the pure runner decorator, so

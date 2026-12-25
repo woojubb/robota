@@ -20,12 +20,8 @@ describe('TUI React capability boundary', () => {
     expectTypeOf<ITuiCommandQueryPort>().not.toHaveProperty('execute');
   });
 
-  it('limits React event effects to the two UI event names', () => {
-    expectTypeOf<Parameters<ITuiSessionUiEventPort['on']>[0]>().toEqualTypeOf<
-      'ui_intent' | 'session_renamed'
-    >();
-    expectTypeOf<Parameters<ITuiSessionUiEventPort['off']>[0]>().toEqualTypeOf<
-      'ui_intent' | 'session_renamed'
-    >();
+  it('limits React event effects to the UI intent', () => {
+    expectTypeOf<Parameters<ITuiSessionUiEventPort['on']>[0]>().toEqualTypeOf<'ui_intent'>();
+    expectTypeOf<Parameters<ITuiSessionUiEventPort['off']>[0]>().toEqualTypeOf<'ui_intent'>();
   });
 });

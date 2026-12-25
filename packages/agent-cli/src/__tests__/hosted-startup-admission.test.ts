@@ -50,7 +50,7 @@ function run(
   return new Promise((resolve, reject) => {
     const argv = [
       '--import',
-      join(root, 'node_modules/tsx/dist/loader.mjs'),
+      pathToFileURL(join(root, 'node_modules/tsx/dist/loader.mjs')).href,
       '--conditions=product-source',
       entry === 'headless'
         ? join(root, 'packages/agent-cli/src/headless-bin.ts')
@@ -84,6 +84,10 @@ function run(
   });
 }
 
+// Windows cannot run a hosted posture, and says so before it asks for any deployment file.
+const missing =
+  process.platform === 'win32' ? 'needs a Linux or macOS host' : 'mandatory worker and broker';
+
 describe('the actual CLI admits hosted execution before composing a session', () => {
   it.each([
     ['headless', ['-p', 'hello']],
@@ -97,78 +101,81 @@ describe('the actual CLI admits hosted execution before composing a session', ()
       const result = await run(args, { PRODUCT_RUNTIME_POSTURE: 'hosted' });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Hosted runtime admission refused');
-      expect(result.stderr).toContain('mandatory worker and broker');
+      expect(result.stderr).toContain(missing);
       expect(result.stderr).not.toContain('No provider configuration found');
       expect(result.stdout).not.toContain('listening');
     },
   );
 
-  it.each([
-    ['headless', ['-p', 'hello']],
-    ['daemon', ['--serve']],
-    ['MCP', ['mcp', 'serve']],
-  ])(
-    'refuses %s on a real backend outage before provider composition',
-    async (_name, args) => {
+  // A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+  describe.skipIf(process.platform === 'win32')('with a deployment configuration', () => {
+    it.each([
+      ['headless', ['-p', 'hello']],
+      ['daemon', ['--serve']],
+      ['MCP', ['mcp', 'serve']],
+    ])(
+      'refuses %s on a real backend outage before provider composition',
+      async (_name, args) => {
+        const value = await fixture();
+        value.setUnavailable('worker');
+        const result = await run(args, value.environment);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('worker backend is unavailable');
+        expect(result.stderr).not.toContain('No provider configuration found');
+        expect(result.stdout).not.toContain('listening');
+      },
+    );
+
+    it('refuses a stale signed broker epoch through the CLI itself', async () => {
       const value = await fixture();
-      value.setUnavailable('worker');
-      const result = await run(args, value.environment);
+      value.setProofTransform((proof) => (proof.role === 'broker' ? { ...proof, epoch: 2 } : proof));
+      const result = await run(['-p', 'hello'], value.environment);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('worker backend is unavailable');
+      expect(result.stderr).toContain('broker identity, challenge or policy epoch does not match');
       expect(result.stderr).not.toContain('No provider configuration found');
-      expect(result.stdout).not.toContain('listening');
-    },
-  );
+    });
 
-  it('refuses a stale signed broker epoch through the CLI itself', async () => {
-    const value = await fixture();
-    value.setProofTransform((proof) => (proof.role === 'broker' ? { ...proof, epoch: 2 } : proof));
-    const result = await run(['-p', 'hello'], value.environment);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('broker identity, challenge or policy epoch does not match');
-    expect(result.stderr).not.toContain('No provider configuration found');
-  });
+    it.each([['--resume', 'old-session'], ['--resume=old-session']])(
+      'refuses snapshot-free resume %j without reaching either backend',
+      async (...args) => {
+        const value = await fixture();
+        const result = await run(['-p', 'hello', ...args], value.environment);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('resume requires a verified worker snapshot');
+        expect(value.requests()).toBe(0);
+      },
+    );
 
-  it.each([['--resume', 'old-session'], ['--resume=old-session']])(
-    'refuses snapshot-free resume %j without reaching either backend',
-    async (...args) => {
+    it('never accepts signed health proofs as a substitute for an execution adapter', async () => {
       const value = await fixture();
-      const result = await run(['-p', 'hello', ...args], value.environment);
+      const result = await run(['-p', 'hello'], value.environment);
+      expect(value.requests()).toBe(2);
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain('resume requires a verified worker snapshot');
-      expect(value.requests()).toBe(0);
-    },
-  );
-
-  it('never accepts signed health proofs as a substitute for an execution adapter', async () => {
-    const value = await fixture();
-    const result = await run(['-p', 'hello'], value.environment);
-    expect(value.requests()).toBe(2);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('task worker execution adapter is unavailable');
-    expect(result.stderr).toContain('host execution is refused');
-  });
-
-  it.each(['complete', 'headless', 'embedded'] as const)(
-    'refuses the private local subagent route before composing host tools (%s)',
-    async (entry) => {
-      const value = await fixture();
-      const result = await run(['--__agent-subagent-worker'], value.environment, entry);
-      expect(result.status).toBe(1);
-      expect(result.stderr).toContain('local subagent worker is unavailable in hosted posture');
+      expect(result.stderr).toContain('task worker execution adapter is unavailable');
       expect(result.stderr).toContain('host execution is refused');
-      expect(value.requests()).toBe(0);
-    },
-  );
+    });
 
-  it('refuses corrupted resume snapshot configuration before any backend or host session', async () => {
-    const value = await fixture();
-    value.writeConfig({ ...value.config, snapshot: { id: 'checkpoint-1', digest: 'corrupt' } });
-    const result = await run(['-p', 'hello', '--resume', 'old-session'], value.environment);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('snapshot digest must be SHA-256');
-    expect(result.stderr).not.toContain('No provider configuration found');
-    expect(value.requests()).toBe(0);
+    it.each(['complete', 'headless', 'embedded'] as const)(
+      'refuses the private local subagent route before composing host tools (%s)',
+      async (entry) => {
+        const value = await fixture();
+        const result = await run(['--__agent-subagent-worker'], value.environment, entry);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('local subagent worker is unavailable in hosted posture');
+        expect(result.stderr).toContain('host execution is refused');
+        expect(value.requests()).toBe(0);
+      },
+    );
+
+    it('refuses corrupted resume snapshot configuration before any backend or host session', async () => {
+      const value = await fixture();
+      value.writeConfig({ ...value.config, snapshot: { id: 'checkpoint-1', digest: 'corrupt' } });
+      const result = await run(['-p', 'hello', '--resume', 'old-session'], value.environment);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('snapshot digest must be SHA-256');
+      expect(result.stderr).not.toContain('No provider configuration found');
+      expect(value.requests()).toBe(0);
+    });
   });
 
   it('retains the local startup path when hosted posture was not selected', async () => {

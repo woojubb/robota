@@ -6,7 +6,7 @@
 import { decodeFrame, decodeServerMessage } from '@robota-sdk/agent-transport';
 
 
-import { openSupervisedAttachSocket, type IControlChannel } from '@robota-sdk/agent-local-host';
+import { openSupervisedAttachSocket, type IControlChannel, type ISupervisedControlDeadline } from '@robota-sdk/agent-local-host';
 import type { TClientMessage, TServerMessage } from '@robota-sdk/agent-transport';
 import type { IOwnerSessionDirectory } from '@robota-sdk/agent-interface/session';
 
@@ -42,8 +42,9 @@ export async function openSupervisedAttach(
   mode: 'drive' | 'observe',
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<ISupervisedAttachConnection> {
-  const { socket, driverId, rest } = await openSupervisedAttachSocket(id, mode, root, expectedGeneration);
+  const { socket, driverId, rest } = await openSupervisedAttachSocket(id, mode, root, expectedGeneration, options);
   return createSupervisedAttachConnection(socket, driverId, rest);
 }
 

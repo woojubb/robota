@@ -19,6 +19,7 @@ import {
   DEFAULT_CLIENT_INFO,
   isRequestTimeout,
   MCPSessionError,
+  startupBudget,
   STATELESS_PROTOCOL_VERSION,
   toReadResourceResult,
   toToolCallResult,
@@ -76,14 +77,6 @@ function describeError(error: unknown): string {
 
 function sensitiveTransport(transport: Transport): boolean {
   return 'sensitiveDiagnostics' in transport && transport.sensitiveDiagnostics === true;
-}
-
-function startupBudget(options: IMCPOpenSessionOptions): number {
-  const transport = options.transport;
-  if ('stdioStartupMs' in transport && typeof transport.stdioStartupMs === 'number') {
-    return Math.min(options.timeouts.startupMs, transport.stdioStartupMs);
-  }
-  return options.timeouts.startupMs;
 }
 
 /** The SDK reports an aborted request as a timeout too; an abort the caller asked for is not one. */

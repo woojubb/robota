@@ -8,11 +8,14 @@ import { OPEN_SUBCOMMAND } from '../open-invocation.js';
 describe('`open` is wired where it must be, and claimed nowhere else', () => {
   it('local CLI bootstrap resolves launch before any local cwd read or argv parse', () => {
     const cli = new URL('../../cli-core.ts', import.meta.url);
-    const source = readFileSyncUtf8(cli);
+    // A runtime that is handed its environment checks it for the directory it was started in, before
+    // anything else; it is never an `open` invocation. Every other read has to follow the launch.
+    const source = readFileSyncUtf8(cli).replace(/await validateForwardedEnvironment\(.*\);/u, '');
     const launch = source.indexOf('applyLaunchInvocation(productRuntime)');
-    const cwd = source.indexOf('const cwd = process.cwd()');
+    const cwd = source.indexOf('process.cwd()');
     const parse = source.indexOf('parseCliArgs()');
-    expect(launch).toBeGreaterThan(-1);
+    // A line that is not found would read as one that comes first.
+    for (const position of [launch, cwd, parse]) expect(position).toBeGreaterThan(-1);
     expect(launch).toBeLessThan(cwd);
     expect(launch).toBeLessThan(parse);
   });

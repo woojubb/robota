@@ -266,6 +266,7 @@ describe('routeProjectSetup — init', () => {
   const UNAVAILABLE_ON_THIS_PLATFORM =
     'Project initialization is not available on this platform, because it cannot prove that a project write stays inside the trusted folder; run `test-product init` on Linux, or create AGENTS.md and .test-product/settings.json yourself and set up a provider with `test-product --configure`.';
 
+  // Linux is the one host that can prove them.
   it.skipIf(process.platform === 'linux')(
     'init on a host that really cannot prove project writes says so, not that it lacks permission',
     async () => {

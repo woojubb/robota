@@ -17,8 +17,8 @@ import type { ProxySite } from '../proxy/port.js';
  * The generated configuration against the pinned proxy image. Opt in with
  * PERSONAL_AGENT_HOST_LIVE_PROXY=1. It runs `caddy validate` on the configuration, starts the proxy
  * with a Unix admin socket, loads configurations through it, and holds a WebSocket open across a
- * reload. Its containers, network and volume carry a random name and are removed. Run it once; it is
- * not part of CI.
+ * reload. Its containers, network and volume carry a random name and are removed. Both images are pinned
+ * by digest and have to be on the engine already. Run it once; it is not part of CI.
  */
 const LIVE = process.env.PERSONAL_AGENT_HOST_LIVE_PROXY === '1';
 const IMAGE = readFileSync(
@@ -27,7 +27,9 @@ const IMAGE = readFileSync(
 ).trim();
 const run = promisify(execFile);
 const NAME = `pah-live-proxy-${randomBytes(3).toString('hex')}`;
-const NODE_IMAGE = 'node:22-alpine';
+/** The base image of the control plane. */
+const NODE_IMAGE =
+  'node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb';
 const SETTINGS: ICaddyfileSettings = {
   tls: { mode: 'internal' },
   adminListen: '/run/caddy/admin.sock',
@@ -199,6 +201,11 @@ describe.skipIf(!LIVE)('the generated proxy configuration against the pinned ima
 
   beforeAll(async () => {
     root = await mkdtemp(join(process.env.PERSONAL_AGENT_HOST_LIVE_DIR ?? '/tmp', 'pah-proxy-'));
+    for (const image of [IMAGE, NODE_IMAGE]) {
+      await docker('image', 'inspect', image).catch((error: unknown) => {
+        throw new Error(`Get the image first: docker pull ${image}`, { cause: error });
+      });
+    }
   });
 
   afterAll(async () => {
@@ -245,7 +252,7 @@ describe.skipIf(!LIVE)('the generated proxy configuration against the pinned ima
       expect(`${stdout}${stderr}`).toContain('Valid configuration');
       log.push(`validate ${name}: Valid configuration`);
     }
-  }, 180_000);
+  });
 
   it('loads through the admin socket, answers known names, refuses unknown ones, and keeps a WebSocket across reloads', async () => {
     await docker('network', 'create', `${NAME}-net`);
@@ -411,5 +418,5 @@ describe.skipIf(!LIVE)('the generated proxy configuration against the pinned ima
     );
     const status = await docker('inspect', '-f', '{{.State.Status}}', NAME);
     expect(status.trim()).toBe('running');
-  }, 240_000);
+  });
 });

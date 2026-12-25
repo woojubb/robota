@@ -27,13 +27,13 @@ import {
   approveTestWorkspaceCommand,
   stopTestWorkspaceBroker,
 } from './helpers/approve-test-workspace.js';
-import { endSourceRuns, runSource } from './helpers/source-run.js';
+import { SOURCE_CLI, endSourceRuns, runSource, spawnSourceRun } from './helpers/source-run.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const home = mkdtempSync(path.join(tmpdir(), 'test-product-launcher-'));
 
-function launcherEnvironment(userHome: string): Record<string, string> {
+function launcherEnvironment(userHome: string): Record<string, string> & { HOME: string } {
   const environment = Object.fromEntries(
     ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL'].flatMap(
       (key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]]),
@@ -45,26 +45,35 @@ function launcherEnvironment(userHome: string): Record<string, string> {
 afterEach(endSourceRuns);
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-// `scripts/dev/agent` is a POSIX shell script.
-describe.runIf(process.platform !== 'win32')('scripts/dev/agent', () => {
-  it('is executable as a bare command', () => {
+// The launcher is a POSIX shell script; Windows has no program to start it with.
+const startsByLauncher = process.platform !== 'win32';
+
+describe('scripts/dev/agent', () => {
+  it.runIf(startsByLauncher)('is executable as a bare command', () => {
     expect(() => accessSync(launcher, constants.X_OK)).not.toThrow();
   });
 
-  it("runs this checkout's CLI", async () => {
+  // A signal sent to the launcher then reaches the CLI, and the CLI's own exit is the answer.
+  it.runIf(startsByLauncher)("becomes this checkout's CLI, in its own process", async () => {
     const { version } = JSON.parse(
       readFileSync(path.join(repoRoot, 'packages', 'agent-cli', 'package.json'), 'utf8'),
     ) as { version: string };
-    const result = await runSource(launcher, ['--version'], {
+    const reportPid = path.join(home, 'report-pid.cjs');
+    writeFileSync(reportPid, "process.stderr.write('pid ' + process.pid + '\\n');\n");
+    const run = spawnSourceRun(launcher, ['--version'], {
       cwd: home,
-      env: launcherEnvironment(home),
+      env: { ...launcherEnvironment(home), NODE_OPTIONS: `--require ${JSON.stringify(reportPid)}` },
     });
+    const result = await run.ended;
 
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe(`robota ${version}`);
+    expect(result.stderr).toContain(`pid ${run.child.pid}\n`);
   });
 
+  // On Windows the CLI is started with the command the launcher runs.
   it('completes a prompt and slash command with user Claude domain permissions', async () => {
+    const [command, prefix] = startsByLauncher ? [launcher, []] : [process.execPath, SOURCE_CLI];
     const root = mkdtempSync(path.join(tmpdir(), 'test-product-launcher-session-'));
     const userHome = path.join(root, 'home');
     const workspace = path.join(root, 'workspace');
@@ -94,7 +103,8 @@ describe.runIf(process.platform !== 'win32')('scripts/dev/agent', () => {
         response.writeHead(500).end('Provider fixture failed');
       }
     });
-    const run = (args: string[]) => runSource(launcher, args, { cwd: workspace, env: environment });
+    const run = (args: string[]) =>
+      runSource(command, [...prefix, ...args], { cwd: workspace, env: environment });
     try {
       mkdirSync(workspace, { recursive: true });
       mkdirSync(path.join(userHome, '.claude'), { recursive: true });
@@ -138,7 +148,7 @@ describe.runIf(process.platform !== 'win32')('scripts/dev/agent', () => {
           },
         }),
       );
-      const trust = await approveTestWorkspaceCommand(launcher, workspace, environment);
+      const trust = await approveTestWorkspaceCommand(command, workspace, environment, prefix);
       expect(trust.code, trust.stderr).toBe(0);
       expect(trust.stdout).toContain('Workspace trust: trusted');
 
@@ -178,6 +188,5 @@ describe.runIf(process.platform !== 'win32')('scripts/dev/agent', () => {
       await stopTestWorkspaceBroker(state);
       rmSync(root, { recursive: true, force: true });
     }
-    // Longer than the shared bound: a trust command and two runs, each a start from source.
-  }, 190_000);
+  });
 });

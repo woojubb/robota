@@ -11,9 +11,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 
 import type { ITerminalHandoff } from '@robota-sdk/agent-interface/session';
-
-const TEST_TIMEOUT = 20_000;
-
 /** A fake transport handoff capability: records suspend/resume around `fn`. */
 function fakeHandoff(canHandoff: boolean): ITerminalHandoff & { readonly events: string[] } {
   const events: string[] = [];
@@ -38,91 +35,71 @@ afterEach(async () => {
 });
 
 describe('terminal handoff (framework functional)', () => {
-  it(
-    'runs the caller fn between transport suspend/restore and reports canHandoffTerminal',
-    async () => {
-      const handoff = fakeHandoff(true);
-      h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
+  it('runs the caller fn between transport suspend/restore and reports canHandoffTerminal', async () => {
+    const handoff = fakeHandoff(true);
+    h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
 
-      expect(h.session.canHandoffTerminal()).toBe(true);
+    expect(h.session.canHandoffTerminal()).toBe(true);
 
-      const order: string[] = [];
-      const result = await h.session.runWithTerminal(async () => {
-        order.push('child-ran');
-        return 42;
-      });
+    const order: string[] = [];
+    const result = await h.session.runWithTerminal(async () => {
+      order.push('child-ran');
+      return 42;
+    });
 
-      expect(result).toBe(42);
-      // The transport suspended, the caller's fn ran, then the transport restored.
-      expect(handoff.events).toEqual(['suspend', 'restore']);
-      expect(order).toEqual(['child-ran']);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result).toBe(42);
+    // The transport suspended, the caller's fn ran, then the transport restored.
+    expect(handoff.events).toEqual(['suspend', 'restore']);
+    expect(order).toEqual(['child-ran']);
+  });
 
-  it(
-    'restores the display even when the caller fn throws',
-    async () => {
-      const handoff = fakeHandoff(true);
-      h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
+  it('restores the display even when the caller fn throws', async () => {
+    const handoff = fakeHandoff(true);
+    h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
 
-      await expect(
-        h.session.runWithTerminal(async () => {
-          throw new Error('child failed');
-        }),
-      ).rejects.toThrow('child failed');
+    await expect(
+      h.session.runWithTerminal(async () => {
+        throw new Error('child failed');
+      }),
+    ).rejects.toThrow('child failed');
 
-      expect(handoff.events).toEqual(['suspend', 'restore']);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(handoff.events).toEqual(['suspend', 'restore']);
+  });
 
-  it(
-    'is exclusive: a second handoff while one is in flight is rejected',
-    async () => {
-      const handoff = fakeHandoff(true);
-      h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
+  it('is exclusive: a second handoff while one is in flight is rejected', async () => {
+    const handoff = fakeHandoff(true);
+    h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
 
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const first = h.session.runWithTerminal(async () => {
-        await gate;
-        return 'first';
-      });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = h.session.runWithTerminal(async () => {
+      await gate;
+      return 'first';
+    });
 
-      await expect(h.session.runWithTerminal(async () => 'second')).rejects.toThrow(
-        /already in progress/,
-      );
+    await expect(h.session.runWithTerminal(async () => 'second')).rejects.toThrow(
+      /already in progress/,
+    );
 
-      release();
-      expect(await first).toBe('first');
-    },
-    TEST_TIMEOUT,
-  );
+    release();
+    expect(await first).toBe('first');
+  });
 
-  it(
-    'fast-fails (does not hang) when no interactive terminal is available',
-    async () => {
-      // No terminalHandoff injected → headless-like: canHandoffTerminal is false.
-      h = scriptedSession({ turns: [{ text: 'unused' }] });
-      expect(h.session.canHandoffTerminal()).toBe(false);
-      await expect(h.session.runWithTerminal(async () => 'x')).rejects.toThrow(/unavailable/);
-    },
-    TEST_TIMEOUT,
-  );
+  it('fast-fails (does not hang) when no interactive terminal is available', async () => {
+    // No terminalHandoff injected → headless-like: canHandoffTerminal is false.
+    h = scriptedSession({ turns: [{ text: 'unused' }] });
+    expect(h.session.canHandoffTerminal()).toBe(false);
+    await expect(h.session.runWithTerminal(async () => 'x')).rejects.toThrow(/unavailable/);
+  });
 
-  it(
-    'reports canHandoffTerminal=false when the transport cannot hand off, and rejects',
-    async () => {
-      const handoff = fakeHandoff(false);
-      h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
-      expect(h.session.canHandoffTerminal()).toBe(false);
-      await expect(h.session.runWithTerminal(async () => 'x')).rejects.toThrow(/unavailable/);
-      // The transport was never asked to suspend.
-      expect(handoff.events).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
+  it('reports canHandoffTerminal=false when the transport cannot hand off, and rejects', async () => {
+    const handoff = fakeHandoff(false);
+    h = scriptedSession({ turns: [{ text: 'unused' }], terminalHandoff: handoff });
+    expect(h.session.canHandoffTerminal()).toBe(false);
+    await expect(h.session.runWithTerminal(async () => 'x')).rejects.toThrow(/unavailable/);
+    // The transport was never asked to suspend.
+    expect(handoff.events).toEqual([]);
+  });
 });

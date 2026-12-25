@@ -49,7 +49,7 @@ async function probe(
         process.execPath,
         [
           '--import',
-          join(repo, 'node_modules/tsx/dist/loader.mjs'),
+          pathToFileURL(join(repo, 'node_modules/tsx/dist/loader.mjs')).href,
           '--conditions=product-source',
           '--import',
           `data:text/javascript,${encodeURIComponent(register)}`,
@@ -140,13 +140,16 @@ describe('optional E2B capability', () => {
     }
   });
 
-  it('keeps injected executors usable without the stock SDK', async () => {
-    // The proofs are signed and checked at this instant, so none ages while the probe starts.
-    const now = Date.now();
-    const fixture = await hostedFixture({ now: () => now });
-    try {
-      const result = await probe(
-        `
+  // A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+  it.skipIf(process.platform === 'win32')(
+    'keeps injected executors usable without the stock SDK',
+    async () => {
+      // The proofs are signed and checked at this instant, so none ages while the probe starts.
+      const now = Date.now();
+      const fixture = await hostedFixture({ now: () => now });
+      try {
+        const result = await probe(
+          `
         const { runHostedRuntime } = await import(${source('hosted/hosted-runtime-startup.ts')});
         const { createTestProductRuntime } = await import(${source('__tests__/helpers/product-runtime.ts')});
         process.argv.splice(2, process.argv.length, '-p', 'hello');
@@ -157,18 +160,19 @@ describe('optional E2B capability', () => {
         }) }, createTestProductRuntime('test-product', process.env));
         console.log(JSON.stringify(calls));
       `,
-        {
-          ...fixture.environment,
-          PRODUCT_HOSTED_WORKER_EXECUTION_CONFIG: join(fixture.directory, 'not-read.json'),
-        },
-      );
-      expect(result.status, result.stderr).toBe(0);
-      expect(JSON.parse(result.stdout)).toEqual(['run', 'stop', 'release']);
-      expect(fixture.requests()).toBeGreaterThanOrEqual(2);
-    } finally {
-      await fixture.close();
-    }
-  });
+          {
+            ...fixture.environment,
+            PRODUCT_HOSTED_WORKER_EXECUTION_CONFIG: join(fixture.directory, 'not-read.json'),
+          },
+        );
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual(['run', 'stop', 'release']);
+        expect(fixture.requests()).toBeGreaterThanOrEqual(2);
+      } finally {
+        await fixture.close();
+      }
+    },
+  );
 
   it.each(['broken-entry', 'nested-dependency', 'initialization', 'incompatible-exports'] as const)(
     'retains installed SDK failure causes for %s',

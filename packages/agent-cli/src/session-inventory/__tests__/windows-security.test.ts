@@ -95,6 +95,25 @@ describe('Windows daemon security', () => {
   });
 
   it.runIf(process.platform === 'win32')(
+    'does not take a process that has ended for one that runs, though its starter still holds it',
+    async () => {
+      const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+        stdio: 'ignore',
+      });
+      const pid = child.pid!;
+      expect(readWindowsProcessStartTime(pid)).toMatch(/^[0-9]+$/);
+      // While its end is being told, this process has not let go of the child yet.
+      const ended = new Promise((resolve) => {
+        child.once('exit', () =>
+          resolve([readWindowsProcessStartTime(pid), readWindowsProcessIdentity(pid)]),
+        );
+      });
+      child.kill('SIGKILL');
+      expect(await ended).toEqual([undefined, undefined]);
+    },
+  );
+
+  it.runIf(process.platform === 'win32')(
     'protects storage before secrets and refuses exposed files and junctions',
     () => {
       const root = mkdtempSync(join(tmpdir(), 'test-product-acl-test-'));
@@ -281,6 +300,5 @@ describe('Windows session operation guard', () => {
         rmSync(root, { recursive: true, force: true });
       }
     },
-    20_000,
   );
 });

@@ -30,7 +30,7 @@ export interface IWorkspaceDaemonProofAttempt {
 }
 
 type TOpenProofLink = (selected: { readonly id: string; readonly generation: string }, signal: AbortSignal) => Promise<IWorkspaceDaemonProofLink>;
-type TProofInput = { readonly workspace: string; readonly candidates: readonly IWorkspaceDaemonCandidate[]; readonly signal?: AbortSignal; readonly timeoutMs?: number };
+type TProofInput = { readonly workspace: string; readonly candidates: readonly IWorkspaceDaemonCandidate[]; readonly signal?: AbortSignal; readonly deadline?: AbortSignal };
 
 /** Own one authenticated handover: do not reuse it until the attempt's settlement resolves. */
 export function createWorkspaceDaemonProver(options: { readonly open: TOpenProofLink }): {
@@ -73,7 +73,7 @@ async function scanWorkspaceDaemon(
   cleanupFailed: () => void,
   cleanupError: () => Error | undefined,
 ): Promise<IProvenWorkspaceDaemon | undefined> {
-  const { workspace, signal } = options;
+  const { workspace, signal, deadline } = options;
   const candidates = options.candidates.map(({ id, generation, liveness, control, activity }) =>
     ({ id, generation, liveness, control, activity }));
   const controller = new AbortController();
@@ -85,6 +85,7 @@ async function scanWorkspaceDaemon(
   };
   const abortError = (): Error => new Error(`Secure daemon proof ${reason ?? 'cancelled'}.`);
   const onExternalAbort = (): void => cancel('cancelled');
+  const onDeadline = (): void => cancel('timed out');
   if (signal?.aborted) cancel('cancelled');
   else signal?.addEventListener('abort', onExternalAbort, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,7 +105,9 @@ async function scanWorkspaceDaemon(
   try {
     if (controller.signal.aborted) throw abortError();
     if (!candidates.length) return undefined;
-    timer = setTimeout(() => cancel('timed out'), options.timeoutMs ?? 5_000);
+    if (deadline === undefined) timer = setTimeout(onDeadline, 5_000);
+    else if (deadline.aborted) onDeadline();
+    else deadline.addEventListener('abort', onDeadline, { once: true });
     let found: IProvenWorkspaceDaemon | undefined;
     let ambiguous = false;
     for (const row of candidates) {
@@ -182,5 +185,6 @@ async function scanWorkspaceDaemon(
   } finally {
     if (timer !== undefined) clearTimeout(timer);
     signal?.removeEventListener('abort', onExternalAbort);
+    deadline?.removeEventListener('abort', onDeadline);
   }
 }

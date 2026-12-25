@@ -8,9 +8,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
-
-const TEST_TIMEOUT = 20_000;
-
 let h: ScriptedSessionHarness | undefined;
 afterEach(async () => {
   await h?.dispose();
@@ -18,68 +15,52 @@ afterEach(async () => {
 });
 
 describe('thinking_delta (framework functional)', () => {
-  it(
-    'emits the provider reasoning text apart from the reply and the history',
-    async () => {
-      h = scriptedSession({ turns: [{ thinking: 'weighing the options', text: 'The answer.' }] });
+  it('emits the provider reasoning text apart from the reply and the history', async () => {
+    h = scriptedSession({ turns: [{ thinking: 'weighing the options', text: 'The answer.' }] });
 
-      const result = await h.submit('question');
+    const result = await h.submit('question');
 
-      expect(h.emittedEvents('thinking_delta')).toEqual([['weighing the options']]);
-      expect(h.emittedEvents('text_delta')).toEqual([['The answer.']]);
-      expect(result.response).toBe('The answer.');
-      expect(JSON.stringify(h.history())).not.toContain('weighing the options');
-    },
-    TEST_TIMEOUT,
-  );
+    expect(h.emittedEvents('thinking_delta')).toEqual([['weighing the options']]);
+    expect(h.emittedEvents('text_delta')).toEqual([['The answer.']]);
+    expect(result.response).toBe('The answer.');
+    expect(JSON.stringify(h.history())).not.toContain('weighing the options');
+  });
 
-  it(
-    'emits the reasoning of each round of a tool-using turn in order',
-    async () => {
-      h = scriptedSession({
-        turns: [
-          {
-            thinking: 'I need the file first',
-            toolCalls: [{ name: 'Bash', args: { command: 'echo ok' } }],
-          },
-          { thinking: 'now I can answer', text: 'done' },
-        ],
-      });
+  it('emits the reasoning of each round of a tool-using turn in order', async () => {
+    h = scriptedSession({
+      turns: [
+        {
+          thinking: 'I need the file first',
+          toolCalls: [{ name: 'Bash', args: { command: 'echo ok' } }],
+        },
+        { thinking: 'now I can answer', text: 'done' },
+      ],
+    });
 
-      await h.submit('run it');
+    await h.submit('run it');
 
-      expect(h.emittedEvents('thinking_delta').map(([delta]) => delta)).toEqual([
-        'I need the file first',
-        'now I can answer',
-      ]);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(h.emittedEvents('thinking_delta').map(([delta]) => delta)).toEqual([
+      'I need the file first',
+      'now I can answer',
+    ]);
+  });
 
-  it(
-    'emits nothing for a turn whose provider sends no reasoning text',
-    async () => {
-      h = scriptedSession({ turns: [{ text: 'plain reply' }] });
+  it('emits nothing for a turn whose provider sends no reasoning text', async () => {
+    h = scriptedSession({ turns: [{ text: 'plain reply' }] });
 
-      await h.submit('question');
+    await h.submit('question');
 
-      expect(h.emittedEvents('thinking_delta')).toEqual([]);
-      expect(h.emittedEvents('text_delta')).toEqual([['plain reply']]);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(h.emittedEvents('thinking_delta')).toEqual([]);
+    expect(h.emittedEvents('text_delta')).toEqual([['plain reply']]);
+  });
 
-  it(
-    'leaves the busy indicator as it was: thinking still reports only a boolean',
-    async () => {
-      h = scriptedSession({ turns: [{ thinking: 'pondering', text: 'ok' }] });
+  it('leaves the busy indicator as it was: thinking still reports only a boolean', async () => {
+    h = scriptedSession({ turns: [{ thinking: 'pondering', text: 'ok' }] });
 
-      await h.submit('question');
+    await h.submit('question');
 
-      const states = h.emittedEvents('thinking').map(([isThinking]) => isThinking);
-      expect(states.length).toBeGreaterThan(0);
-      for (const state of states) expect(typeof state).toBe('boolean');
-    },
-    TEST_TIMEOUT,
-  );
+    const states = h.emittedEvents('thinking').map(([isThinking]) => isThinking);
+    expect(states.length).toBeGreaterThan(0);
+    for (const state of states) expect(typeof state).toBe('boolean');
+  });
 });

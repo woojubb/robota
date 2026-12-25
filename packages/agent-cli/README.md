@@ -626,6 +626,8 @@ while physical containment, provider billing and independent remote custody requ
 measurements.
 
 Hosted posture requires current signed admission for a separate task worker and company broker.
+It needs a Linux or macOS host: the runtime proves its deployment files and stores from their POSIX
+owner and mode, so on Windows a hosted posture is refused before the deployment file is opened.
 The stock E2B executor is an explicitly installed capability for the npm/Node CLI. Local npm
 installation does not install or load the E2B SDK. Hosted execution on Node.js requires version
 22.19.0 or later. Enable stock hosting in the same project:

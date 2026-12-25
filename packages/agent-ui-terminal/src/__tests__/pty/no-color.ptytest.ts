@@ -18,14 +18,20 @@
  *   evidences the same glyph→status-colour sourcing end-to-end via the success kind.
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  thenIdle,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 import { stripAnsi } from './spawn-pty.js';
 import { DARK_THEME } from '../../theme/built-in-themes.js';
 import { background, foreground } from '../../theme/index.js';
@@ -68,7 +74,7 @@ describe('color/motion through the real binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('S1: NO_COLOR=1 → legible output, zero SGR color sequences, no animation', async () => {

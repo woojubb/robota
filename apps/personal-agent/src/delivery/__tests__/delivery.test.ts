@@ -31,6 +31,7 @@ import type {
   IDeliveryStore,
   TDelivery,
 } from '../types.js';
+import type { TWait } from '../../base/host/host.js';
 import type { TCaseUrgency } from '../../cases/types.js';
 
 const dirs: string[] = [];
@@ -369,7 +370,8 @@ function world(
       settings: IDeliveryStore<IDeliverySettings>;
       state: IDeliveryStore<IDeliveryState>;
     };
-    sinkTimeoutMs?: number;
+    /** How the time passes that a sink may take; it never passes when absent. */
+    wait?: TWait;
     /** Where the person is; with the machine when absent. */
     zone?: string;
     stillOffered?: (offerId: string) => boolean;
@@ -388,10 +390,10 @@ function world(
     feed: goals,
     now: () => clock.now,
     zone: () => options.zone ?? machineZone(),
+    wait: options.wait ?? (() => new Promise(() => undefined)),
     ...(options.stillOffered !== undefined && {
       offers: { stillOffered: options.stillOffered },
     }),
-    ...(options.sinkTimeoutMs !== undefined && { sinkTimeoutMs: options.sinkTimeoutMs }),
   });
   const book = new CaseBook({
     store: createMemoryCaseStore(),
@@ -514,9 +516,14 @@ describe('pushing a question', () => {
   it('gives up on a sink that does not answer, so one stuck messenger does not stop the rest', async () => {
     const stuck = sink('stuck', 'hangs');
     const works = sink('works');
-    const { ask, delivery } = world({ sinks: [stuck, works], sinkTimeoutMs: 20 });
+    const given: { ms: number; over: AbortSignal }[] = [];
+    // The time is up at once, for whoever has not answered by then.
+    const wait: TWait = async (ms, over) => void given.push({ ms, over });
+    const { ask, delivery } = world({ sinks: [stuck, works], wait });
     await ask('now');
     await ask('now');
+    // Each attempt has its own time, which ends with it.
+    expect(given.map(({ ms, over }) => [ms, over.aborted])).toEqual(Array(4).fill([20_000, true]));
     expect(works.received).toHaveLength(2);
     expect(stuck.attempts).toBe(2);
     expect((await delivery.status()).today.sent).toBe(2);

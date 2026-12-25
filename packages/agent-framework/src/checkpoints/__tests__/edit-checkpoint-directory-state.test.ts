@@ -165,8 +165,32 @@ describe('createDirectoryEditCheckpointState', () => {
     expect(() => state.readBytes('a/sub', 'test')).toThrow(WorkspaceAuthorityRequiredError);
   });
 
-  // The store refuses a file link through `O_NOFOLLOW`, which Windows does not have, and an ordinary
-  // Windows account cannot make one.
+  it('follows no linked directory, whatever is done to an entry behind it', () => {
+    const root = join(base, 'state');
+    const outside = join(base, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'one.txt'), 'outside content');
+    const state = createDirectoryEditCheckpointState(root);
+    linkDirectory(outside, join(root, 'linked'));
+
+    const uses: Record<string, () => unknown> = {
+      read: () => state.readBytes('linked/one.txt', 'test'),
+      'read of a missing entry': () => state.readText('linked/two.txt', 'test'),
+      write: () => state.writeText('linked/one.txt', 'overwritten', 'test'),
+      'write of a new entry': () => state.writeText('linked/sub/two.txt', 'new', 'test'),
+      replace: () => state.replaceBytes('linked/one.txt', Buffer.from('replaced'), 'test'),
+      list: () => state.listDirectory('linked', 'test'),
+      claim: () => state.claimDirectory?.('linked/turn-0001', 'test'),
+      'writer lease': () => state.acquireTurn?.('linked', 'test'),
+    };
+    for (const [use, act] of Object.entries(uses)) {
+      expect(act, use).toThrow(WorkspaceAuthorityRequiredError);
+    }
+    expect(readdirSync(outside)).toEqual(['one.txt']);
+    expect(readFileSync(join(outside, 'one.txt'), 'utf8')).toBe('outside content');
+  });
+
+  // An ordinary Windows account cannot make a file link.
   it.skipIf(process.platform === 'win32')(
     'does not follow a link planted in the directory to read or write outside it',
     () => {
@@ -179,7 +203,7 @@ describe('createDirectoryEditCheckpointState', () => {
       expect(() => state.readText('link.txt', 'test')).toThrow();
       expect(() => state.writeText('link.txt', 'overwritten', 'test')).toThrow();
       // A replace puts a file in the link's place; it never writes through it.
-      state.replaceBytes!('link.txt', Buffer.from('replaced'), 'test');
+      state.replaceBytes('link.txt', Buffer.from('replaced'), 'test');
       expect(readFileSync(outside, 'utf8')).toBe('outside content');
       expect(state.readText('link.txt', 'test')).toBe('replaced');
     },

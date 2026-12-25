@@ -1,10 +1,11 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Duplex, PassThrough, Writable } from 'node:stream';
 
+import { ensurePrivateDirectory } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
@@ -167,11 +168,12 @@ function start(options: Partial<TPlainOptions> = {}): Promise<IStartedRuntime> {
 }
 
 let child: FakeChild;
-const roots: string[] = [];
+const removals: (() => void)[] = [];
 
 function handoffRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), 'argument-order-'));
-  roots.push(root);
+  const { root, remove } = createSupervisedTestRoot();
+  removals.push(remove);
+  ensurePrivateDirectory(root);
   return root;
 }
 
@@ -184,7 +186,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const remove of removals.splice(0)) remove();
 });
 
 describe('the arguments a supervised launch spawns', () => {

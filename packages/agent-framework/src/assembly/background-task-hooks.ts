@@ -5,6 +5,7 @@ import type {
   IHookTypeExecutor,
   THooksConfig,
   THookEvent,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution';
 import type { ICreateSessionOptions } from './create-session-types.js';
@@ -16,7 +17,9 @@ const RESERVED_ENVIRONMENT_NAMES = new Set(['CLAUDE_PROJECT_DIR', 'CLAUDE_SESSIO
 export function validateSubagentHookEnvironmentNames(
   names: ICreateSessionOptions['subagentHookEnvironmentNames'],
 ): void {
-  const aliases = [names?.agentId, names?.agentType].filter((name): name is string => name !== undefined);
+  const aliases = [names?.agentId, names?.agentType].filter(
+    (name): name is string => name !== undefined,
+  );
   for (const name of aliases) {
     if (!ENVIRONMENT_NAME.test(name) || RESERVED_ENVIRONMENT_NAMES.has(name)) {
       throw new Error(`Invalid subagent hook environment alias: ${name}`);
@@ -47,6 +50,7 @@ export function fireSubagentLifecycleHook(
   cwd: string,
   hooks: THooksConfig | undefined,
   hookTypeExecutors: readonly IHookTypeExecutor[],
+  trackBackgroundHook: TTrackBackgroundHook,
   environmentNames?: ICreateSessionOptions['subagentHookEnvironmentNames'],
 ): void {
   const hookEventName = getSubagentHookEvent(event);
@@ -84,18 +88,21 @@ export function fireSubagentLifecycleHook(
       CLAUDE_PROJECT_DIR: cwd,
       CLAUDE_SESSION_ID: event.task.parentSessionId,
       ...(environmentNames?.agentId === undefined
-        ? {} : { [environmentNames.agentId]: event.task.id }),
+        ? {}
+        : { [environmentNames.agentId]: event.task.id }),
       ...(environmentNames?.agentType === undefined
-        ? {} : { [environmentNames.agentType]: event.task.agentType ?? event.task.label }),
+        ? {}
+        : { [environmentNames.agentType]: event.task.agentType ?? event.task.label }),
     },
   };
 
-  void runHooks(hooks, hookEventName, input, hookTypeExecutors).catch((error: unknown) => {
-    // The same discarded rejection as the worktree runner. These are notifications, so
-    // they stay unawaited — but a hook that failed must not look like a hook that ran.
+  // These are notifications, so nothing here awaits them: their owner knows when they have ended, and
+  // a hook that failed must not look like a hook that ran.
+  const hook = runHooks(hooks, hookEventName, input, hookTypeExecutors).catch((error: unknown) => {
     logger.warn('background task hook failed', {
       event: hookEventName,
       error: error instanceof Error ? error.message : String(error),
     });
   });
+  trackBackgroundHook(hook);
 }

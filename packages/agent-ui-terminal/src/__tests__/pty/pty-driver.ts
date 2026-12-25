@@ -6,16 +6,18 @@
  * dedicated vitest project (*.ptytest.ts).
  */
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 
-import { spawnPty } from './spawn-pty.js';
+import { ptyHangBoundMs, spawnPty } from './spawn-pty.js';
 import { fixtureProductEnvironment } from './isolated-home.js';
 
 import type { IPtyRunSession } from './spawn-pty.js';
 
-const REPO_ROOT = resolve(__dirname, '../../../../..');
-const AGENT_BIN = join(REPO_ROOT, 'packages/agent-cli/bin/agent.cjs');
+const AGENT_PACKAGE = resolve(__dirname, '../../../../agent-cli');
+const AGENT_BIN = join(AGENT_PACKAGE, 'bin/agent.cjs');
 
 /**
  * The composer, empty and taking keys. It is not drawn while the app starts or while a dialog has the
@@ -101,12 +103,44 @@ export async function killAndAwaitExit(
   await session.expectExit();
 }
 
+/** Asks the broker of the state directory it is given to stop; the answer comes once the broker holds nothing. */
+const STOP_BROKER = `
+const { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } = require('@robota-sdk/agent-local-host');
+const [stateDir, timeoutMs] = process.argv.slice(1);
+requestWorkspaceRootBroker(
+  workspaceRootBrokerEndpoint(stateDir), { op: 'stop' }, undefined, { timeoutMs: Number(timeoutMs) },
+).then(({ status }) => {
+  if (status !== 'stopped') throw new Error('The broker answered ' + status + '.');
+}).catch((error) => {
+  // No start got as far as a broker, or it has ended.
+  if (error.code !== 'ENOENT' && error.code !== 'ECONNREFUSED') throw error;
+});
+`;
+
+/**
+ * Remove a fixture whose state directory a start of the CLI has used. A start leaves a detached broker
+ * for that state, which ends first: Windows removes no file a process holds open, and elsewhere the
+ * broker would outlive its state. Only the CLI knows where its broker listens, so the request runs as a
+ * program of the CLI's package, on the build the binary came from.
+ */
+export async function removeCliFixture(
+  root: string,
+  stateDir: string = join(root, 'home', 'state'),
+): Promise<void> {
+  await promisify(execFile)(
+    process.execPath,
+    ['-e', STOP_BROKER, stateDir, String(ptyHangBoundMs())],
+    { cwd: AGENT_PACKAGE },
+  );
+  rmSync(root, { recursive: true, force: true });
+}
+
 /** Driving session for a built-CLI PTY run. */
 export interface IPtySession extends IPtyRunSession {
   /**
    * Teardown that awaits ACTUAL child exit ({@link killAndAwaitExit}). Await this before removing the
-   * project dir, so the dying child cannot write under the selected state root between `rmSync`'s
-   * readdir and rmdir.
+   * project dir ({@link removeCliFixture}), so the dying child cannot write under the selected state
+   * root between the removal's readdir and rmdir.
    */
   disposeAsync(): Promise<void>;
 }

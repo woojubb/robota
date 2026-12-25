@@ -34,7 +34,7 @@ export const TUI_SESSION_EVENT_CLASSIFICATION = {
   ask_request: 'channel',
   prompt_resolved: 'channel',
   ui_intent: 'react-side-effect',
-  session_renamed: 'react-side-effect',
+  session_renamed: 'channel',
   history_cleared: 'channel',
   // The CLI never rewrites its own conversation, and the remote terminal UI already reloads its
   // transcript on `history_changed`, which is how a rewrite reaches it.

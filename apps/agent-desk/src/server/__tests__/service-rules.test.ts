@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
+import { outputsOf } from '@robota-sdk/agent-platform-robota/testing';
 import { PAGE_WORK, extractHtml } from '@robota-sdk/service-kit';
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
@@ -30,7 +31,6 @@ import {
   type TAny,
 } from './helpers';
 import {
-  ESTIMATED_TURN_UNITS,
   NETWORK_UNIT_SHARE,
   OWNER_UNIT_SHARE,
   RESERVE_CAP_UNITS,
@@ -1270,8 +1270,8 @@ describe('all the searches of one answer read a bounded amount', () => {
     await h.call('GET', `/api/turns/${sent.body.id}`);
     const run = h.platform.runs.get(sent.body.id);
     const total = (run?.answered ?? [])
-      .flatMap((entry) => entry.toolResults)
-      .reduce((sum, result) => sum + (result.output?.length ?? 0), 0);
+      .flatMap((_, action) => outputsOf(run, action))
+      .reduce((sum, result) => sum + result.output.length, 0);
     expect(total).toBeLessThanOrEqual(SEARCH_CHARS_PER_ANSWER + 4 * ENOUGH_READ.length);
     expect(run?.answered).toHaveLength(2);
   });
@@ -1301,8 +1301,8 @@ describe('searches asked for at once', () => {
       body: { text: 'tell me', turnId: newTurnId() },
     });
     await h.call('GET', `/api/turns/${sent.body.id}`);
-    const sizes = (h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? []).map(
-      (result) => result.output?.length ?? 0,
+    const sizes = outputsOf(h.platform.runs.get(sent.body.id)).map(
+      (result) => result.output.length,
     );
     expect(sizes).toHaveLength(3);
     // Each got about a third of the 24,000, none everything and none nothing.
@@ -1611,7 +1611,7 @@ describe('units are counted when they are spent, not when somebody reads the end
       expect(admitted.length).toBeLessThan(20);
       for (const answer of admitted) await h.call('GET', `/api/turns/${answer.body.id}`);
       for (const answer of admitted) {
-        const given = h.platform.runs.get(answer.body.id)?.answered[0]?.toolResults[0]?.output;
+        const given = outputsOf(h.platform.runs.get(answer.body.id))[0]?.output;
         expect(given).not.toBe(ENOUGH_READ);
         expect(given?.length ?? 0).toBeGreaterThan(100);
       }
@@ -1630,9 +1630,9 @@ describe('units are counted when they are spent, not when somebody reads the end
     // The network has used its share meanwhile (another turn of it was read to a large end).
     h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
     const read = await h.call('GET', `/api/turns/${first.body.id}`);
-    const answered = h.platform.runs.get(first.body.id)?.answered ?? [];
-    expect(answered[0]?.toolResults[0]?.output).not.toBe(ENOUGH_READ);
-    expect(answered[1]?.toolResults[0]?.output).toBe(ENOUGH_READ);
+    const run = h.platform.runs.get(first.body.id);
+    expect(outputsOf(run, 0)[0]?.output).not.toBe(ENOUGH_READ);
+    expect(outputsOf(run, 1)[0]?.output).toBe(ENOUGH_READ);
     // The first search is shown with its source; the second, which read nothing, with none.
     expect(read.body.steps).toEqual([
       { kind: 'search', query: 'roses', titles: ['Garden'] },
@@ -1661,9 +1661,9 @@ describe('units are counted when they are spent, not when somebody reads the end
       for (let i = 0; i < 4; i += 1) read = await h.call('GET', `/api/turns/${sent.body.id}`);
       expect(read.body).toMatchObject({ status: 'failed', error: code });
       // The first search and the line that enough was read, then no further call of the model.
-      const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
-      expect(answered).toHaveLength(2);
-      expect(answered[1]?.toolResults[0]?.output).toBe(ENOUGH_READ);
+      const run = h.platform.runs.get(sent.body.id);
+      expect(run?.answered).toHaveLength(2);
+      expect(outputsOf(run, 1)[0]?.output).toBe(ENOUGH_READ);
     },
   );
 
@@ -1680,9 +1680,7 @@ describe('units are counted when they are spent, not when somebody reads the end
       useUp('n', 10_000);
       h.platform.resume(sent.body.id);
       for (let i = 0; i < 3; i += 1) await h.call('GET', `/api/turns/${sent.body.id}`);
-      return (h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? []).map(
-        (result) => result.output ?? '',
-      );
+      return outputsOf(h.platform.runs.get(sent.body.id)).map((result) => result.output);
     };
     const one = await read(['roses']);
     // As much as a search ever returns, and not cut.
@@ -1843,7 +1841,7 @@ describe('units are counted when they are spent, not when somebody reads the end
       { kind: 'search', query: 'roses', titles: [] },
       { kind: 'message', sent: true },
     ]);
-    const results = h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? [];
+    const results = outputsOf(h.platform.runs.get(sent.body.id));
     expect(results.map((result) => result.output)).toContain(ENOUGH_READ);
     expect(h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get()).toEqual({ n: 1 });
   });
@@ -1885,12 +1883,8 @@ describe('units are counted when they are spent, not when somebody reads the end
     await h.call('POST', `/api/turns/${sent.body.id}/decision`, {
       body: { approve: true, callId: card.body.draft.callId },
     });
-    const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
-    expect(
-      answered[1]?.toolResults.find(
-        (result) => result.output !== undefined && result.output.length > 100,
-      ),
-    ).toBeDefined();
+    const results = outputsOf(h.platform.runs.get(sent.body.id), 1);
+    expect(results.find((result) => result.output.length > 100)).toBeDefined();
     const stored = JSON.parse((h.db.prepare('SELECT steps FROM turns').get() as TAny).steps);
     expect(stored[1].step).toEqual({ kind: 'search', query: 'garden roses', titles: ['Garden'] });
   });
@@ -1910,8 +1904,8 @@ describe('units are counted when they are spent, not when somebody reads the end
     h.db.prepare("UPDATE unit_days SET units = 100000 WHERE key LIKE 'n:%'").run();
     h.platform.state.failAnswers = 0;
     await h.call('GET', `/api/turns/${sent.body.id}`);
-    const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
-    expect(answered[1]?.toolResults[0]?.output).not.toBe(ENOUGH_READ);
+    const [retried] = outputsOf(h.platform.runs.get(sent.body.id), 1);
+    expect(retried?.output).not.toBe(ENOUGH_READ);
   });
 
   it('counts a turn nobody reads, and keeps it when the conversation is deleted', async () => {

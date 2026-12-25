@@ -36,5 +36,5 @@ describe('the headless executable', () => {
     expect(hardenProduct.mock.invocationCallOrder[0]).toBeLessThan(
       resolveCliRuntimeContext.mock.invocationCallOrder[0] ?? 0,
     );
-  }, 30_000);
+  });
 });

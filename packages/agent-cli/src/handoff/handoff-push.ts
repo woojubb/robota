@@ -165,6 +165,7 @@ class ChannelCarrier implements IHandoffCarrier {
           yield bytes;
         },
       },
+      ...(this.options.idleMs !== undefined ? { idleMs: this.options.idleMs } : {}),
     });
     if (!outcome.ok) {
       const reason = outcome.reason === 'integrity' ? 'integrity-failed' : 'cancelled';

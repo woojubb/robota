@@ -132,7 +132,10 @@ async function prepared(name: string, content: string): Promise<IOutgoingFile> {
 
 const quarantine = (): string => path.join(homeB, '.test-product', 'peer-files', 'local-A');
 
-describe('file transfer between two sessions on one host', () => {
+// A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+const posixDescribe = describe.skipIf(process.platform === 'win32');
+
+posixDescribe('file transfer between two sessions on one host', () => {
   it('delivers a verified copy into the receiver quarantine, and says only name, size and hash', async () => {
     const approver = operator(true);
     const { a, reports, firstReport } = await sessions(approver);

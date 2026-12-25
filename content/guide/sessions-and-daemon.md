@@ -269,9 +269,9 @@ folder in `<user-state>` (and in `<project-state>` on Linux) in place of these p
 
 - **Trust gates every headless start.** A background session, the daemon and `--serve` pass the same
   trust check, before any process is spawned.
-- **Attaching is a person's decision.** The confirmation is read from the controlling terminal, not
-  standard input, so piped input cannot answer it. The yes applies to the exact process start it
-  named: if the session restarted in the meantime, the attach is refused.
+- **Attaching is a person's decision.** The confirmation is read from the terminal itself, so piped
+  input cannot answer it. The yes applies to the exact process start it named: if the session
+  restarted in the meantime, the attach is refused.
 - **Observers are read-only.** An `--observe` (or peek) client refuses prompts, commands, aborts and
   loop stops, and never receives permission questions — so a session with only observers still
   denies and cancels at once. A client can ask for less than the role it is granted, never for more.

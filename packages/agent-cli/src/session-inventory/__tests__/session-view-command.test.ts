@@ -1,8 +1,10 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
@@ -30,8 +32,7 @@ function readGeneration(root: string, id: string): string {
 
 describe('session view command', () => {
   it('filters owner-linked PRs and refuses to open a stale association', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-vpr-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const id = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
     let pr: ReturnType<typeof import('../supervised-session-control.js').parseSupervisedPr>;
     const control = await startSupervisedControl({
@@ -86,12 +87,11 @@ describe('session view command', () => {
       expect(render).toHaveBeenCalledWith(expect.objectContaining({ filteredByPr: true }));
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
   it('passes the verified global supervised inventory to its presentation without session content', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-view-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const id = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
     const control = await startSupervisedControl({
       id,
@@ -122,7 +122,7 @@ describe('session view command', () => {
       expect(await listSupervisedSessions(root, undefined, { includeGeneration: true })).toEqual(observed);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
@@ -213,8 +213,7 @@ describe('session view command', () => {
   });
 
   it('filters by a live owner-reported name without displaying the query', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-vn-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const id = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
     const control = await startSupervisedControl({
       id,
@@ -250,7 +249,7 @@ describe('session view command', () => {
       ).toBe(0);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
@@ -288,7 +287,7 @@ describe('session view command', () => {
         stop,
       }),
     ).toBe(0);
-    expect(stop).toHaveBeenCalledExactlyOnceWith(id, root, 'G'.repeat(22));
+    expect(stop).toHaveBeenCalledExactlyOnceWith(id, root, 'G'.repeat(22), { deadline: undefined });
   });
 
   it('starts in the selected directory while keeping the view alive', async () => {
@@ -309,15 +308,14 @@ describe('session view command', () => {
           start,
         }),
       ).toBe(0);
-      expect(start).toHaveBeenCalledExactlyOnceWith(realpathSync(project), undefined);
+      expect(start).toHaveBeenCalledExactlyOnceWith(canonicalDirectory(project), undefined);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
   });
 
   it('accepts a cwd filter with screen-reader flags and shows only verified matching sessions', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-view-cwd-'));
-    const root = join(scratch, 'supervised');
+    const { scratch, root, remove } = createSupervisedTestRoot();
     const project = join(scratch, 'project');
     const other = join(scratch, 'other');
     const projectLink = join(scratch, 'project-link');
@@ -330,7 +328,7 @@ describe('session view command', () => {
       onStop: () => undefined,
       root,
       observe: {
-        cwd: () => realpathSync(project),
+        cwd: () => canonicalDirectory(project),
       },
     });
     const observed: unknown[] = [];
@@ -355,7 +353,7 @@ describe('session view command', () => {
           control: 'available',
           activity: 'unknown',
           generation: readGeneration(root, id),
-          cwd: realpathSync(project),
+          cwd: canonicalDirectory(project),
         },
       ]);
       expect(
@@ -380,7 +378,7 @@ describe('session view command', () => {
       expect(observed[2]).toEqual(observed[0]);
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
@@ -406,8 +404,7 @@ describe('session view command', () => {
     }
   });
   it('attaches from the view with the generation the user confirmed there, then returns to the view', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-va-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const id = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
     const { InteractiveSession } = await import('@robota-sdk/agent-framework');
     const session = new InteractiveSession({
@@ -468,12 +465,11 @@ describe('session view command', () => {
       out.mockRestore();
       err.mockRestore();
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
   it('attaches the full terminal UI without printing the screen-reader line again', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-vf-'));
-    const root = join(scratch, 'supervised');
+    const { scratch, root, remove } = createSupervisedTestRoot();
     const id = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
     // The renderer reads this user's settings, keybindings and themes: a home of the test's own.
     vi.stubEnv('HOME', scratch);
@@ -527,7 +523,7 @@ describe('session view command', () => {
       err.mockRestore();
       vi.unstubAllEnvs();
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 });

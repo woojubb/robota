@@ -16,8 +16,6 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
-const TEST_TIMEOUT_MS = 15_000;
-
 describe('nextScheduledFireOnOrAfter', () => {
   it('selects the first cron slot after a boundary between slots', () => {
     expect(
@@ -359,41 +357,37 @@ describe('createScheduledTaskRunner', () => {
     expect(() => runner.start(task)).toThrow('Invalid scheduled task kind');
   });
 
-  it(
-    'emits background_task_sleeping synchronously on start with a strictly-future nextFireAt',
-    async () => {
-      // The initial sleeping event is emitted synchronously inside start(),
-      // so the previous "wait 200ms then compare to Date.now()" was a flake — if start ran just
-      // before a cron boundary, the 200ms wait crossed it and the (correct-at-emit) nextFireAt
-      // fell behind the moved wall clock. Pin the clock so nextFireAt is computed against a known
-      // instant and the next-minute invariant is deterministic.
-      vi.useFakeTimers();
-      try {
-        const fixedNow = new Date('2026-01-01T00:00:30.000Z');
-        vi.setSystemTime(fixedNow);
+  it('emits background_task_sleeping synchronously on start with a strictly-future nextFireAt', async () => {
+    // The initial sleeping event is emitted synchronously inside start(),
+    // so the previous "wait 200ms then compare to Date.now()" was a flake — if start ran just
+    // before a cron boundary, the 200ms wait crossed it and the (correct-at-emit) nextFireAt
+    // fell behind the moved wall clock. Pin the clock so nextFireAt is computed against a known
+    // instant and the next-minute invariant is deterministic.
+    vi.useFakeTimers();
+    try {
+      const fixedNow = new Date('2026-01-01T00:00:30.000Z');
+      vi.setSystemTime(fixedNow);
 
-        const runner = createScheduledTaskRunner({ timezone: 'UTC' });
-        const emittedEvents: TBackgroundTaskRunnerEvent[] = [];
-        const task = makeScheduledTask('* * * * *', 'echo hello', (e) => emittedEvents.push(e));
-        const handle = runner.start(task);
+      const runner = createScheduledTaskRunner({ timezone: 'UTC' });
+      const emittedEvents: TBackgroundTaskRunnerEvent[] = [];
+      const task = makeScheduledTask('* * * * *', 'echo hello', (e) => emittedEvents.push(e));
+      const handle = runner.start(task);
 
-        // No wait: emitSleeping() runs synchronously during start().
-        const sleepingEvent = emittedEvents.find((e) => e.type === 'background_task_sleeping');
-        expect(sleepingEvent).toBeDefined();
-        if (sleepingEvent?.type === 'background_task_sleeping') {
-          // From 00:00:30, the next `* * * * *` fire is the next minute boundary 00:01:00 —
-          // deterministic and strictly after the pinned instant.
-          expect(sleepingEvent.nextFireAt).toBe('2026-01-01T00:01:00.000Z');
-          expect(new Date(sleepingEvent.nextFireAt).getTime()).toBeGreaterThan(fixedNow.getTime());
-        }
-
-        await handle.cancel();
-      } finally {
-        vi.useRealTimers();
+      // No wait: emitSleeping() runs synchronously during start().
+      const sleepingEvent = emittedEvents.find((e) => e.type === 'background_task_sleeping');
+      expect(sleepingEvent).toBeDefined();
+      if (sleepingEvent?.type === 'background_task_sleeping') {
+        // From 00:00:30, the next `* * * * *` fire is the next minute boundary 00:01:00 —
+        // deterministic and strictly after the pinned instant.
+        expect(sleepingEvent.nextFireAt).toBe('2026-01-01T00:01:00.000Z');
+        expect(new Date(sleepingEvent.nextFireAt).getTime()).toBeGreaterThan(fixedNow.getTime());
       }
-    },
-    TEST_TIMEOUT_MS,
-  );
+
+      await handle.cancel();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('executes two commands, retains both outputs in readLog, and emits waking → sleeping cycles', async () => {
     holdClock();
@@ -454,55 +448,51 @@ describe('createScheduledTaskRunner', () => {
   });
 
   // A paused schedule does not fire, and resumes correctly with the same task id.
-  it(
-    'does not fire while paused (croner .pause(), not .stop()) and fires again after resume',
-    async () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
-      let handle: IBackgroundTaskHandle<'scheduled'> | undefined;
+  it('does not fire while paused (croner .pause(), not .stop()) and fires again after resume', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    let handle: IBackgroundTaskHandle<'scheduled'> | undefined;
+    try {
+      const runner = createScheduledTaskRunner();
+      const emitted: TBackgroundTaskRunnerEvent[] = [];
+      // Agent-wake-only every-second schedule: each fire emits a `waking` event (no child process).
+      const task: IBackgroundTaskStart<'scheduled'> = {
+        taskId: 'sched_pause_1',
+        request: {
+          kind: 'scheduled',
+          cronExpression: '* * * * * *',
+          agentInstruction: 'wake',
+          label: 'paused-schedule',
+          mode: 'background',
+          parentSessionId: 'session_1',
+          depth: 0,
+          cwd: process.cwd(),
+        },
+        emit: (e) => emitted.push(e),
+      };
+      handle = runner.start(task);
+      if (!handle.pause || !handle.resume) throw new Error('pause/resume should be supported');
+
+      // Pause immediately, before any tick, then let 2+ scheduled ticks pass.
+      await handle.pause();
+      await vi.advanceTimersByTimeAsync(2200);
+      const wakesWhilePaused = emitted.filter((e) => e.type === 'background_task_waking').length;
+      expect(wakesWhilePaused).toBe(0); // zero fires while paused — asserted by absence of wakes, not a flag
+
+      // Resume and observe it fire again — same task identity.
+      await handle.resume();
+      await vi.advanceTimersByTimeAsync(2200);
+      const wakesAfterResume = emitted.filter((e) => e.type === 'background_task_waking').length;
+      expect(wakesAfterResume).toBeGreaterThanOrEqual(1);
+      expect(handle.taskId).toBe('sched_pause_1');
+    } finally {
       try {
-        const runner = createScheduledTaskRunner();
-        const emitted: TBackgroundTaskRunnerEvent[] = [];
-        // Agent-wake-only every-second schedule: each fire emits a `waking` event (no child process).
-        const task: IBackgroundTaskStart<'scheduled'> = {
-          taskId: 'sched_pause_1',
-          request: {
-            kind: 'scheduled',
-            cronExpression: '* * * * * *',
-            agentInstruction: 'wake',
-            label: 'paused-schedule',
-            mode: 'background',
-            parentSessionId: 'session_1',
-            depth: 0,
-            cwd: process.cwd(),
-          },
-          emit: (e) => emitted.push(e),
-        };
-        handle = runner.start(task);
-        if (!handle.pause || !handle.resume) throw new Error('pause/resume should be supported');
-
-        // Pause immediately, before any tick, then let 2+ scheduled ticks pass.
-        await handle.pause();
-        await vi.advanceTimersByTimeAsync(2200);
-        const wakesWhilePaused = emitted.filter((e) => e.type === 'background_task_waking').length;
-        expect(wakesWhilePaused).toBe(0); // zero fires while paused — asserted by absence of wakes, not a flag
-
-        // Resume and observe it fire again — same task identity.
-        await handle.resume();
-        await vi.advanceTimersByTimeAsync(2200);
-        const wakesAfterResume = emitted.filter((e) => e.type === 'background_task_waking').length;
-        expect(wakesAfterResume).toBeGreaterThanOrEqual(1);
-        expect(handle.taskId).toBe('sched_pause_1');
+        await handle?.cancel();
       } finally {
-        try {
-          await handle?.cancel();
-        } finally {
-          vi.useRealTimers();
-        }
+        vi.useRealTimers();
       }
-    },
-    TEST_TIMEOUT_MS,
-  );
+    }
+  });
 
   // Edit re-arms the schedule in place (same task id) with the new cadence.
   it('edits a schedule in place — new cadence applies, same task id', async () => {

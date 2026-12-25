@@ -42,6 +42,11 @@ export interface IChildProcessRuntime {
   job: ISubagentJobStart;
   child: ChildProcess;
   killGraceMs: number;
+  /**
+   * Settles once every stop of the child begun so far is over. A stop ends the child's descendants too,
+   * and can do so after the child itself has gone. Never rejects; absent while none was begun.
+   */
+  stopped?: Promise<void>;
 }
 
 /**
@@ -162,7 +167,7 @@ export async function cancelChildProcess(
   // Graceful IPC cancel first (preKill), then SIGTERM→grace→SIGKILL over the process
   // group — the previous path signalled SIGTERM only and never escalated, so a worker ignoring
   // SIGTERM survived forever.
-  await killProcessTree(runtime.child, {
+  const stop = killProcessTree(runtime.child, {
     graceMs: runtime.killGraceMs,
     processGroup: SPAWN_DETACHED,
     preKill: async () => {
@@ -172,4 +177,7 @@ export async function cancelChildProcess(
       await waitForExitOrTimeout(runtime.child, runtime.killGraceMs);
     },
   });
+  const earlier = runtime.stopped;
+  runtime.stopped = stop.catch(() => undefined).then(() => earlier);
+  await stop;
 }

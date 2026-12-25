@@ -9,7 +9,7 @@
  *   (`←→ Navigate · Enter Confirm`, no Esc); pressing Esc resolves nothing (documented hard-stop).
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   PROMPT,
+  removeCliFixture,
   REPORTED_ESCAPE,
   spawnTui,
   thenIdle,
@@ -57,7 +58,7 @@ describe('prompt footers through the real binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('S1: slash autocomplete shows the unified footer and the > indicator on the selected row', async () => {

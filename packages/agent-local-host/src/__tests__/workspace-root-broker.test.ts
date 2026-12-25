@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): a broker is reached through a native pipe there and a socket elsewhere.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createConnection } from 'node:net';
+import { createConnection, createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -21,10 +22,16 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { startTestBrokerProcess } from '../testing.js';
 import { manualTimers } from './fixtures/manual-broker-timers.js';
-import {
-  requestWorkspaceRootBroker,
-  startWorkspaceRootBroker,
-} from '../workspace-root-broker.js';
+import { requestWorkspaceRootBroker, startWorkspaceRootBroker } from './helpers/patient-broker.js';
+import { requestWorkspaceRootBroker as requestWithin } from '../workspace-root-broker.js';
+
+import type { Socket } from 'node:net';
+import type { IWorkspaceRootBrokerOptions } from '../workspace-root-broker.js';
+
+/** Above the highest pid Linux hands out, so no process has it. */
+const NEVER_A_PID = 2 ** 22 + 1;
+/** The longest a timer runs. */
+const LONGEST_LIMIT_MS = 2 ** 31 - 1;
 
 const roots: string[] = [];
 const servers: Array<{ close(): Promise<void> }> = [];
@@ -32,10 +39,12 @@ const children: ReturnType<typeof spawn>[] = [];
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const fixturePath = fileURLToPath(new URL('./fixtures/workspace-root-broker-server.mjs', import.meta.url));
 
-async function spawnBroker(endpoint: string): Promise<ReturnType<typeof spawn>> {
-  const child = spawn(process.execPath, ['--import', tsx, fixturePath, endpoint], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+async function spawnBroker(f: ReturnType<typeof fixture>): Promise<ReturnType<typeof spawn>> {
+  const child = spawn(
+    process.execPath,
+    ['--import', tsx, fixturePath, f.endpoint, f.privateDirectory],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
   children.push(child);
   return await new Promise((resolve, reject) => {
     let output = '';
@@ -61,6 +70,10 @@ async function stopChild(child: ReturnType<typeof spawn>, signal: NodeJS.Signals
   children.splice(children.indexOf(child), 1);
 }
 
+/**
+ * An endpoint, the directory its broker keeps its lock in and two project folders. The directory is
+ * named wherever a broker starts, because a Windows pipe path has none to hold the lock.
+ */
 function fixture() {
   const parent = mkdtempSync(join(tmpdir(), 'robota-root-broker-'));
   roots.push(parent);
@@ -70,7 +83,16 @@ function fixture() {
   const second = join(parent, 'second');
   mkdirSync(first);
   mkdirSync(second);
-  return { endpoint: join(privateDirectory, 'broker.sock'), privateDirectory, first, second, parent };
+  const endpoint = process.platform === 'win32'
+    ? `\\\\.\\pipe\\robota-root-${randomBytes(12).toString('hex')}` : join(privateDirectory, 'broker.sock');
+  return { endpoint, privateDirectory, first, second, parent };
+}
+
+/** A broker of the fixture in this process, closed after the test. */
+async function serve(f: ReturnType<typeof fixture>, options?: IWorkspaceRootBrokerOptions) {
+  const server = await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, undefined, options);
+  servers.push(server);
+  return server;
 }
 
 afterEach(async () => {
@@ -79,39 +101,12 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-describe.skipIf(process.platform !== 'win32')('protected Windows root broker', () => {
-  it('serves only the approved folder through a private native pipe', async () => {
-    const f = fixture();
-    const endpoint = `\\\\.\\pipe\\robota-root-${randomBytes(12).toString('hex')}`;
-    writeFileSync(join(f.first, 'approved.txt'), 'A');
-    writeFileSync(join(f.second, 'outside.txt'), 'B');
-    servers.push(await startWorkspaceRootBroker(endpoint, f.privateDirectory));
-    const pending = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: f.first });
-    expect(pending.status).toBe('prepared');
-    if (pending.status !== 'prepared') return;
-    const approved = await requestWorkspaceRootBroker(endpoint, {
-      op: 'approve', candidate: pending.candidate, root: f.first,
-    });
-    expect(approved.status).toBe('trusted');
-    if (approved.status !== 'trusted') return;
-    expect(await requestWorkspaceRootBroker(endpoint, {
-      op: 'list', lease: approved.lease, segments: [],
-    })).toMatchObject({ status: 'entries', entries: [{ name: 'approved.txt', kind: 'file' }] });
-    const parked = join(f.parent, 'parked');
-    renameSync(f.first, parked);
-    renameSync(f.second, f.first);
-    expect(await requestWorkspaceRootBroker(endpoint, {
-      op: 'read', lease: approved.lease, segments: ['outside.txt'], maxBytes: 8,
-    })).toMatchObject({ status: 'refused', reason: 'root-changed' });
-  });
-});
-
-describe.skipIf(process.platform === 'win32')('root broker custody', () => {
+describe('root broker custody', () => {
   it('serves an approved root only while the current name still opens that same object', async () => {
     const f = fixture();
     writeFileSync(join(f.first, 'approved.txt'), 'A');
     writeFileSync(join(f.second, 'outside.txt'), 'B');
-    servers.push(await startWorkspaceRootBroker(f.endpoint));
+    await serve(f);
     const pending = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
     expect(pending.status).toBe('prepared');
     if (pending.status !== 'prepared') return;
@@ -141,7 +136,7 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 
   it('requires approval again after the broker restarts', async () => {
     const f = fixture();
-    const first = await spawnBroker(f.endpoint);
+    const first = await spawnBroker(f);
     const pending = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
     expect(pending.status).toBe('prepared');
     if (pending.status !== 'prepared') return;
@@ -150,7 +145,7 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
     });
     expect(approved.status).toBe('trusted');
     await stopChild(first, 'SIGKILL');
-    await spawnBroker(f.endpoint);
+    await spawnBroker(f);
     expect(await requestWorkspaceRootBroker(f.endpoint, {
       op: 'inspect', root: f.first,
     })).toMatchObject({ status: 'untrusted' });
@@ -158,7 +153,7 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 
   it('revokes the held folder through its new name after a rename', async () => {
     const f = fixture();
-    servers.push(await startWorkspaceRootBroker(f.endpoint));
+    await serve(f);
     const prepared = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
     expect(prepared.status).toBe('prepared');
     if (prepared.status !== 'prepared') return;
@@ -178,7 +173,7 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 
   it('compares two live prepared roots and keeps B refused after A returns to its pathname', async () => {
     const f = fixture();
-    servers.push(await startWorkspaceRootBroker(f.endpoint));
+    await serve(f);
 
     const [approved, alias] = await Promise.all([
       requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first }),
@@ -206,9 +201,8 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 
   it('refuses stale candidates, unknown versions, and a second owner of the same endpoint', async () => {
     const f = fixture();
-    const server = await startWorkspaceRootBroker(f.endpoint);
-    servers.push(server);
-    await expect(startWorkspaceRootBroker(f.endpoint)).rejects.toThrow();
+    const server = await serve(f);
+    await expect(startWorkspaceRootBroker(f.endpoint, f.privateDirectory)).rejects.toThrow('already owns');
     expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'ping' }))
       .toEqual({ status: 'ready', pid: process.pid });
     expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'ping' }, 999))
@@ -225,7 +219,7 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 
     await server.close();
     servers.splice(servers.indexOf(server), 1);
-    servers.push(await startWorkspaceRootBroker(f.endpoint));
+    await serve(f);
     expect(await requestWorkspaceRootBroker(f.endpoint, {
       op: 'compare', left: prepared.candidate, right: prepared.candidate,
     })).toMatchObject({ status: 'refused', reason: 'unknown-candidate' });
@@ -233,11 +227,12 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 
   it('closes an oversized frame without processing a request', async () => {
     const f = fixture();
-    servers.push(await startWorkspaceRootBroker(f.endpoint));
+    await serve(f);
     const outcome = await new Promise<string>((resolve, reject) => {
       const socket = createConnection(f.endpoint);
       let received = '';
-      socket.on('connect', () => socket.write(`${'x'.repeat(6 * 1_024 * 1_024 + 1)}\n`));
+      // One byte over and nothing behind it: the broker can only answer once it has read them all.
+      socket.on('connect', () => socket.write('x'.repeat(6 * 1_024 * 1_024 + 1)));
       socket.on('data', (chunk: Buffer) => { received += chunk.toString('utf8'); });
       socket.on('end', () => resolve(received));
       socket.on('error', reject);
@@ -245,13 +240,18 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
     expect(JSON.parse(outcome)).toMatchObject({ status: 'refused', reason: 'frame-size' });
   });
 
-  it('refuses a non-private endpoint directory and an unsupported filesystem profile', async () => {
-    const f = fixture();
-    const exposed = join(f.parent, 'exposed');
+  // A Windows pipe lies in no directory; every instance of it carries an owner-only access list instead.
+  it.skipIf(process.platform === 'win32')('refuses a non-private endpoint directory', async () => {
+    const exposed = join(fixture().parent, 'exposed');
     mkdirSync(exposed, { mode: 0o755 });
     await expect(startWorkspaceRootBroker(join(exposed, 'broker.sock'))).rejects.toThrow('owner-private');
-    servers.push(await startWorkspaceRootBroker(f.endpoint));
-    const unsupported = process.platform === 'linux' ? '/proc' : '/dev';
+  });
+
+  it('refuses an unsupported filesystem profile', async () => {
+    const f = fixture();
+    await serve(f);
+    // A file system the system itself makes up, at a path every machine of the platform has.
+    const unsupported = { linux: '/proc', win32: '\\\\.\\pipe\\' }[process.platform as string] ?? '/dev';
     expect(await requestWorkspaceRootBroker(f.endpoint, {
       op: 'prepare', root: unsupported,
     })).toMatchObject({ status: 'refused', reason: 'root-unavailable' });
@@ -259,13 +259,13 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 
   it('restarts after a broker process crash without reviving its prepared roots', async () => {
     const f = fixture();
-    const first = await spawnBroker(f.endpoint);
+    const first = await spawnBroker(f);
     const prepared = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
     expect(prepared.status).toBe('prepared');
     if (prepared.status !== 'prepared') return;
     await stopChild(first, 'SIGKILL');
 
-    const restarted = await spawnBroker(f.endpoint);
+    const restarted = await spawnBroker(f);
     expect(restarted.pid).not.toBe(first.pid);
     expect(await requestWorkspaceRootBroker(f.endpoint, {
       op: 'compare', left: prepared.candidate, right: prepared.candidate,
@@ -273,11 +273,12 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
   });
 });
 
+// Only Linux can prove that a project write stays under the approved root; elsewhere every write is refused.
 describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer leases', () => {
   async function approvedRoot() {
     const f = fixture();
     const { timers, tick } = manualTimers();
-    servers.push(await startWorkspaceRootBroker(f.endpoint, undefined, undefined, { timers }));
+    await serve(f, { timers });
     const pending = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
     if (pending.status !== 'prepared') throw new Error('expected a prepared root');
     const approved = await requestWorkspaceRootBroker(f.endpoint, {
@@ -466,9 +467,7 @@ describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer lea
 
   it('releases the lease of a client process that is gone, and keeps one whose client runs', async () => {
     const f = await approvedRoot();
-    const gone = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' });
-    await once(gone, 'exit');
-    const orphaned = await acquire(f, 'session_1/.writer', gone.pid!);
+    const orphaned = await acquire(f, 'session_1/.writer', NEVER_A_PID);
     const running = await acquire(f, 'session_2/.writer');
     if (orphaned.status !== 'writerLease' || running.status !== 'writerLease') {
       throw new Error('expected two leases');
@@ -483,10 +482,8 @@ describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer lea
 describe('root broker lifetime', () => {
   function owned() {
     const f = fixture();
-    const endpoint = process.platform === 'win32'
-      ? `\\\\.\\pipe\\robota-root-${randomBytes(12).toString('hex')}` : f.endpoint;
     const state = join(f.parent, 'state');
-    return { ...f, endpoint, state, history: join(state, 'workspace-trust.json') };
+    return { ...f, state, history: join(state, 'workspace-trust.json') };
   }
   const answers = (endpoint: string) => requestWorkspaceRootBroker(endpoint, { op: 'ping' });
   async function start(f: ReturnType<typeof owned>) {
@@ -550,9 +547,52 @@ describe('root broker lifetime', () => {
     expect(received).toBe('');
   });
 
+  it('drops a silent connection after the limit it was started with', async () => {
+    /** A silent connection to a broker with this limit; `ended` gives all it received by its close. */
+    const connected = async (requestTimeoutMs: number) => {
+      const f = owned();
+      servers.push(await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history, { requestTimeoutMs }));
+      const silent = createConnection(f.endpoint);
+      let received = '';
+      silent.on('data', (chunk: Buffer) => { received += chunk.toString('utf8'); });
+      silent.on('error', () => undefined);
+      const ended = new Promise<string>((resolve) => silent.once('close', () => resolve(received)));
+      await once(silent, 'connect');
+      return { silent, ended };
+    };
+    // The patient one connects first, so with one limit for both it would be dropped by then as well.
+    const patient = await connected(LONGEST_LIMIT_MS);
+    const impatient = await connected(1);
+    expect(await impatient.ended).toBe('');
+    patient.silent.write(`${JSON.stringify({ version: 1, op: 'ping' })}\n`);
+    expect(JSON.parse(await patient.ended)).toEqual({ status: 'ready', pid: process.pid });
+  });
+
+  it('gives up on a silent broker after the limit of the request', async () => {
+    const f = owned();
+    const connections: Socket[] = [];
+    const silent = createServer((socket) => { connections.push(socket); });
+    silent.listen(f.endpoint);
+    await once(silent, 'listening');
+    try {
+      const outcome = (timeoutMs: number): Promise<unknown> =>
+        requestWithin(f.endpoint, { op: 'ping' }, undefined, { timeoutMs })
+          .catch((error: unknown) => ({ timeoutMs, error }));
+      // The patient one asks first, so with one limit for both it would also be the first to give up.
+      const patient = outcome(LONGEST_LIMIT_MS);
+      const impatient = outcome(1);
+      expect(await Promise.race([patient, impatient]))
+        .toEqual({ timeoutMs: 1, error: new Error('Root broker timed out.') });
+    } finally {
+      const closed = once(silent, 'close');
+      silent.close();
+      for (const socket of connections) socket.destroy();
+      await closed;
+    }
+  });
+
   it('ends the broker process once it is asked to stop', async () => {
     const f = owned();
-    // The directory is named because a Windows pipe path has none to hold the lock.
     const broker = await startTestBrokerProcess(['--import', tsx, fixturePath, f.endpoint, f.privateDirectory]);
     servers.push(broker);
     expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'stop' }))
@@ -568,5 +608,5 @@ describe('root broker lifetime', () => {
     servers.push(broker);
     rmSync(f.state, { recursive: true, force: true });
     await expect(broker.exited).resolves.toBeUndefined();
-  }, 30_000);
+  });
 });

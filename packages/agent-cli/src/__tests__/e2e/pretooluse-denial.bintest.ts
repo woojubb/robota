@@ -1,4 +1,5 @@
 import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../helpers/product-runtime.js';
+import { removeTestHome } from '../helpers/test-home.js';
 /**
  * The provider-free route to a real `PreToolUse` denial, through the CLI.
  *
@@ -151,8 +152,9 @@ describe('the provider-free route to a PreToolUse denial', () => {
     writeFileSync(join(projectDir, PROBE_NAME), `${PROBE_CONTENT}\n`, 'utf8');
   });
 
-  afterEach(() => {
-    for (const dir of [homeDir, projectDir]) rmSync(dir, { recursive: true, force: true });
+  afterEach(async () => {
+    rmSync(projectDir, { recursive: true, force: true });
+    await removeTestHome(homeDir, createBuiltInBinaryRuntime(homeDir));
   });
 
   it('records the denial with its kind, its source executor and the hook path, and the allowed arm without them', async () => {

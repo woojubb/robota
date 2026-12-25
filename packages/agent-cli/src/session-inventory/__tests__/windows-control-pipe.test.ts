@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   connectWindowsControlPipe,
@@ -89,7 +89,34 @@ describe('Windows supervised pipe endpoint', () => {
         await new Promise<void>((resolve) => server.close(resolve));
       }
     },
-    15000,
+  );
+
+  it.runIf(process.platform === 'win32')(
+    'tells its peer that it ended, behind what it wrote, also to a caller that stopped its clock',
+    async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const path = windowsControlPipePath('ending-test', randomUUID());
+      const server = new WindowsControlPipeServer((channel) => channel.resume().end('last words'));
+      try {
+        await new Promise<void>((resolve, reject) => {
+          server.once('error', reject);
+          server.listen(path, resolve);
+        });
+        const client = await connectWindowsControlPipe(path, {
+          pid: process.pid,
+          startedAt: readWindowsProcessStartTime(process.pid)!,
+        });
+        const heard: string[] = [];
+        client.setEncoding('utf8').on('data', (text: string) => heard.push(text));
+        client.on('end', () => heard.push('<end>'));
+        // `once` rejects on an error: the end of a peer is none, as it is none for a socket.
+        await once(client, 'close');
+        expect(heard).toEqual(['last words', '<end>']);
+      } finally {
+        await new Promise<void>((resolve) => server.close(resolve));
+        vi.useRealTimers();
+      }
+    },
   );
 
   it.runIf(process.platform === 'win32')(
@@ -109,6 +136,5 @@ describe('Windows supervised pipe endpoint', () => {
         [first, second].map((server) => new Promise<void>((resolve) => server.close(resolve))),
       );
     },
-    5000,
   );
 });

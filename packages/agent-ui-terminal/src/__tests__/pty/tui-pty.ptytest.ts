@@ -5,13 +5,20 @@
  * BUILT CLI binary — `pnpm --filter @robota-sdk/agent-cli build` first.
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { exitTui, PROMPT, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  exitTui,
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  thenIdle,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 import { drawnInput } from './spawn-pty.js';
 
 import type { IPtySession } from './pty-driver.js';
@@ -28,7 +35,7 @@ describe('TUI through a real PTY', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('boots, opens slash autocomplete, and executes /help as a command', async () => {

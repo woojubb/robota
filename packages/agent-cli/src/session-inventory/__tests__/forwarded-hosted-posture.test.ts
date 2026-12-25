@@ -27,7 +27,10 @@ afterEach(async () => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
-it('cannot erase an initially hosted posture through forwarded IPC', async () => {
+// Only a secure runtime takes a forwarded environment, and secure conversations are unavailable on Windows.
+const secureIt = it.skipIf(process.platform === 'win32');
+
+secureIt('cannot erase an initially hosted posture through forwarded IPC', async () => {
   const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'hosted-fd-')));
   homes.push(home);
   const id = '7bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
@@ -58,9 +61,9 @@ it('cannot erase an initially hosted posture through forwarded IPC', async () =>
   expect(code).not.toBe(0);
   expect(requested).toBe(false);
   expect(stderr).toMatch(/hosted runtime admission refused/i);
-}, 30_000);
+});
 
-it.each([
+secureIt.each([
   { UNAPPROVED_SYNTHETIC: 'unapproved' },
   { PATH: '/attacker/bin' },
   { NODE_OPTIONS: '--require=/tmp/unapproved.js' },
@@ -95,4 +98,4 @@ it.each([
   await closed;
   expect(ready).toBe(false);
   expect(stderr).toMatch(/forwarded.*not admitted/i);
-}, 30_000);
+});

@@ -10,7 +10,6 @@
  */
 
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -19,6 +18,7 @@ import { attachToForkedSession } from '../flows/fork-attach-flow.js';
 import type { IForkAttachDeps } from '../flows/fork-attach-flow.js';
 import { useForkAttach } from '../hooks/useForkAttach.js';
 import { TuiCliAdapterProvider } from '../tui-cli-adapter-context.js';
+import { mount, press, settle } from './helpers/ink-input.js';
 
 import type { ITuiCliAdapter } from '../tui-cli-adapter.js';
 import type {
@@ -153,10 +153,10 @@ describe('attaching to a fork follows the job or switches the view', () => {
     expect(deps.notify).toHaveBeenCalledWith(expect.stringContaining('not a forked session'));
   });
 
-  it('the switcher offers the attach hint on a forked entry and calls onAttach for the `a` key', () => {
+  it('the switcher offers the attach hint on a forked entry and calls onAttach for the `a` key', async () => {
     const onAttach = vi.fn();
     const entry = makeForkEntry();
-    const { lastFrame, stdin } = render(
+    const { lastFrame, stdin } = await mount(
       <ExecutionWorkspaceSwitcher
         snapshot={makeSnapshot([entry])}
         selectedEntryId={entry.id}
@@ -168,15 +168,15 @@ describe('attaching to a fork follows the job or switches the view', () => {
 
     expect(lastFrame()).toMatch(/\bA Follow\b/);
 
-    stdin.write('a');
+    await press(stdin, 'a');
 
     expect(onAttach).toHaveBeenCalledWith(entry);
   });
 
-  it('an entry without the attach control neither offers the hint nor answers the key', () => {
+  it('an entry without the attach control neither offers the hint nor answers the key', async () => {
     const onAttach = vi.fn();
     const entry = makePlainEntry();
-    const { lastFrame, stdin } = render(
+    const { lastFrame, stdin } = await mount(
       <ExecutionWorkspaceSwitcher
         snapshot={makeSnapshot([entry])}
         selectedEntryId={entry.id}
@@ -186,9 +186,9 @@ describe('attaching to a fork follows the job or switches the view', () => {
       />,
     );
 
-    expect(lastFrame()).not.toMatch(/\ba (Follow|Continue)\b/);
+    expect(lastFrame()).not.toMatch(/\bA (Follow|Continue)\b/);
 
-    stdin.write('a');
+    await press(stdin, 'a');
 
     expect(onAttach).not.toHaveBeenCalled();
   });
@@ -279,7 +279,7 @@ describe('the attach handler of this terminal', () => {
     };
   }
 
-  function probeOf(
+  async function probeOf(
     sessionStore: IInteractiveSessionStore | undefined,
     snapshot: IExecutionWorkspaceSnapshot | null = null,
   ) {
@@ -291,15 +291,13 @@ describe('the attach handler of this terminal', () => {
       latest = useForkAttach({ sessionStore, onSessionSwitch, select, addEntry, snapshot });
       return <></>;
     }
-    const view = render(
+    const view = await mount(
       <TuiCliAdapterProvider value={{} as ITuiCliAdapter}>
         <Probe />
       </TuiCliAdapterProvider>,
     );
     return {
-      attach: (entry: IExecutionWorkspaceEntry) => latest.attach(entry),
-      /** The question the person is being asked now, if any. */
-      question: () => latest.continueQuestion,
+      attach: (entry: IExecutionWorkspaceEntry) => settle(() => latest.attach(entry)),
       said: () => addEntry.mock.calls.map(([entry]) => JSON.stringify(entry)).join('\n'),
       addEntry,
       onSessionSwitch,
@@ -308,7 +306,7 @@ describe('the attach handler of this terminal', () => {
     };
   }
 
-  it('follows a running fork by selecting its entry, without reading the store', () => {
+  it('follows a running fork by selecting its entry, without reading the store', async () => {
     const load = vi.fn(() => forkRecord());
     const store = withHoldReadClaim({
       load,
@@ -316,9 +314,9 @@ describe('the attach handler of this terminal', () => {
       save: () => undefined,
       delete: () => undefined,
     });
-    const probe = probeOf(store);
+    const probe = await probeOf(store);
 
-    probe.attach(makeForkEntry({ status: 'running' }));
+    await probe.attach(makeForkEntry({ status: 'running' }));
     probe.done();
 
     expect(probe.select).toHaveBeenCalledWith('task:agent_1');
@@ -327,27 +325,27 @@ describe('the attach handler of this terminal', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it('follows a running fork on a surface with no session store, where it used to say so and stop', () => {
-    const probe = probeOf(undefined);
+  it('follows a running fork on a surface with no session store, where it used to say so and stop', async () => {
+    const probe = await probeOf(undefined);
 
-    probe.attach(makeForkEntry({ status: 'running' }));
+    await probe.attach(makeForkEntry({ status: 'running' }));
     probe.done();
 
     expect(probe.select).toHaveBeenCalledWith('task:agent_1');
     expect(probe.addEntry).not.toHaveBeenCalled();
   });
 
-  it('continues an ended fork on a surface with no session store through its host', () => {
-    const probe = probeOf(undefined);
+  it('continues an ended fork on a surface with no session store through its host', async () => {
+    const probe = await probeOf(undefined);
 
-    probe.attach(makeForkEntry({ status: 'completed' }));
+    await probe.attach(makeForkEntry({ status: 'completed' }));
     probe.done();
 
     expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK_SESSION_ID);
     expect(probe.select).not.toHaveBeenCalled();
   });
 
-  it('asks the store whether the ended fork has a writer, and refuses while a session claims it', () => {
+  it('asks the store whether the ended fork has a writer, and refuses while a session claims it', async () => {
     const store = withHoldReadClaim({
       load: () => forkRecord(),
       list: () => [],
@@ -355,11 +353,11 @@ describe('the attach handler of this terminal', () => {
       delete: () => undefined,
     });
     const claim = store.claim(FORK_SESSION_ID);
-    const probe = probeOf(store);
+    const probe = await probeOf(store);
 
-    probe.attach(makeForkEntry({ status: 'completed' }));
+    await probe.attach(makeForkEntry({ status: 'completed' }));
     claim.release();
-    probe.attach(makeForkEntry({ status: 'completed' }));
+    await probe.attach(makeForkEntry({ status: 'completed' }));
     probe.done();
 
     expect(probe.said()).toContain('experiment has ended');
@@ -403,7 +401,7 @@ describe('continuing an ended fork while other jobs of the session run', () => {
     return entry;
   }
 
-  function probeOf(
+  async function probeOf(
     sessionStore: IInteractiveSessionStore | undefined,
     snapshot: IExecutionWorkspaceSnapshot | null,
   ) {
@@ -422,23 +420,27 @@ describe('continuing an ended fork while other jobs of the session run', () => {
       });
       return <></>;
     }
-    const view = render(
+    const view = await mount(
       <TuiCliAdapterProvider value={{} as ITuiCliAdapter}>
         <Probe />
       </TuiCliAdapterProvider>,
     );
     return {
-      attach: (entry: IExecutionWorkspaceEntry) => latest.attach(entry),
+      attach: (entry: IExecutionWorkspaceEntry) => settle(() => latest.attach(entry)),
+      /** The question the person is being asked now, if any. */
       question: () => latest.continueQuestion,
+      answer: (yes: boolean) => settle(() => latest.continueQuestion!.answer(yes)),
       said: () => addEntry.mock.calls.map(([entry]) => JSON.stringify(entry)).join('\n'),
       onSessionSwitch,
       select,
       update: (next: IExecutionWorkspaceSnapshot) => {
         currentSnapshot = next;
-        view.rerender(
-          <TuiCliAdapterProvider value={{} as ITuiCliAdapter}>
-            <Probe />
-          </TuiCliAdapterProvider>,
+        return settle(() =>
+          view.rerender(
+            <TuiCliAdapterProvider value={{} as ITuiCliAdapter}>
+              <Probe />
+            </TuiCliAdapterProvider>,
+          ),
         );
       },
       done: () => view.unmount(),
@@ -453,10 +455,10 @@ describe('continuing an ended fork while other jobs of the session run', () => {
       sibling('agent_2', 'running'),
       sibling('agent_3', 'queued'),
     ]);
-    const probe = probeOf(storeOf(), snapshot);
+    const probe = await probeOf(storeOf(), snapshot);
 
-    probe.attach(ended());
-    await vi.waitFor(() => expect(probe.question()).toBeDefined());
+    await probe.attach(ended());
+    expect(probe.question()).toBeDefined();
 
     expect(probe.question()?.message).toContain(
       '2 background jobs are still running and will be stopped',
@@ -464,35 +466,35 @@ describe('continuing an ended fork while other jobs of the session run', () => {
     expect(probe.question()?.message).toContain('experiment');
     expect(probe.onSessionSwitch).not.toHaveBeenCalled();
 
-    probe.question()?.answer(true);
+    await probe.answer(true);
 
     // What the person agreed to travels with the switch, so the switch does not ask it again.
     expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK_SESSION_ID, { liveJobsApproved: 2 });
-    await vi.waitFor(() => expect(probe.question()).toBeUndefined());
+    expect(probe.question()).toBeUndefined();
     probe.done();
   });
 
   it('stops nothing and switches nothing on no, and says so', async () => {
     const snapshot = makeSnapshot([ended(), sibling('agent_2', 'running')]);
-    const probe = probeOf(storeOf(), snapshot);
+    const probe = await probeOf(storeOf(), snapshot);
 
-    probe.attach(ended());
-    await vi.waitFor(() => expect(probe.question()).toBeDefined());
-    probe.question()?.answer(false);
+    await probe.attach(ended());
+    expect(probe.question()).toBeDefined();
+    await probe.answer(false);
 
     expect(probe.onSessionSwitch).not.toHaveBeenCalled();
     expect(probe.said()).toContain('still running');
     expect(probe.said()).toContain('not switched');
-    await vi.waitFor(() => expect(probe.question()).toBeUndefined());
+    expect(probe.question()).toBeUndefined();
     probe.done();
   });
 
   it('names a single job in the singular', async () => {
     const snapshot = makeSnapshot([ended(), sibling('agent_2', 'running')]);
-    const probe = probeOf(storeOf(), snapshot);
+    const probe = await probeOf(storeOf(), snapshot);
 
-    probe.attach(ended());
-    await vi.waitFor(() => expect(probe.question()).toBeDefined());
+    await probe.attach(ended());
+    expect(probe.question()).toBeDefined();
 
     expect(probe.question()?.message).toContain(
       '1 background job is still running and will be stopped',
@@ -500,24 +502,25 @@ describe('continuing an ended fork while other jobs of the session run', () => {
     probe.done();
   });
 
-  it('switches at once, with no question, when no other job is running', () => {
+  it('switches at once, with no question, when no other job is running', async () => {
     const snapshot = makeSnapshot([ended(), sibling('agent_2', 'completed')]);
-    const probe = probeOf(storeOf(), snapshot);
+    const probe = await probeOf(storeOf(), snapshot);
 
-    probe.attach(ended());
+    const attached = probe.attach(ended());
+    expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK_SESSION_ID);
+    await attached;
 
     expect(probe.question()).toBeUndefined();
-    expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK_SESSION_ID);
     probe.done();
   });
 
-  it('refuses without asking when the switch would be refused anyway', () => {
+  it('refuses without asking when the switch would be refused anyway', async () => {
     const store = storeOf();
     const claim = store.claim(FORK_SESSION_ID);
     const snapshot = makeSnapshot([ended(), sibling('agent_2', 'running')]);
-    const probe = probeOf(store, snapshot);
+    const probe = await probeOf(store, snapshot);
 
-    probe.attach(ended());
+    await probe.attach(ended());
     claim.release();
 
     expect(probe.question()).toBeUndefined();
@@ -528,11 +531,11 @@ describe('continuing an ended fork while other jobs of the session run', () => {
 
   it('checks the writer again after the person answers', async () => {
     const store = storeOf();
-    const probe = probeOf(store, makeSnapshot([ended(), sibling('agent_2', 'running')]));
-    probe.attach(ended());
-    await vi.waitFor(() => expect(probe.question()).toBeDefined());
+    const probe = await probeOf(store, makeSnapshot([ended(), sibling('agent_2', 'running')]));
+    await probe.attach(ended());
+    expect(probe.question()).toBeDefined();
     const claim = store.claim(FORK_SESSION_ID);
-    probe.question()?.answer(true);
+    await probe.answer(true);
     expect(probe.onSessionSwitch).not.toHaveBeenCalled();
     expect(probe.said()).toContain('still has a writer');
     claim.release();
@@ -540,37 +543,37 @@ describe('continuing an ended fork while other jobs of the session run', () => {
   });
 
   it('asks again if more jobs started while the question was open', async () => {
-    const probe = probeOf(storeOf(), makeSnapshot([ended(), sibling('agent_2', 'running')]));
-    probe.attach(ended());
-    await vi.waitFor(() => expect(probe.question()).toBeDefined());
-    probe.update(
+    const probe = await probeOf(storeOf(), makeSnapshot([ended(), sibling('agent_2', 'running')]));
+    await probe.attach(ended());
+    expect(probe.question()).toBeDefined();
+    await probe.update(
       makeSnapshot([ended(), sibling('agent_2', 'running'), sibling('agent_3', 'running')]),
     );
-    probe.question()?.answer(true);
-    await vi.waitFor(() => expect(probe.question()?.message).toContain('2 background jobs'));
+    await probe.answer(true);
+    expect(probe.question()?.message).toContain('2 background jobs');
     expect(probe.onSessionSwitch).not.toHaveBeenCalled();
-    probe.question()?.answer(true);
+    await probe.answer(true);
     expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK_SESSION_ID, { liveJobsApproved: 2 });
     probe.done();
   });
 
-  it('does not ask on a surface with no store: the host keeps its session while jobs run', () => {
+  it('does not ask on a surface with no store: the host keeps its session while jobs run', async () => {
     const snapshot = makeSnapshot([ended(), sibling('agent_2', 'running')]);
-    const probe = probeOf(undefined, snapshot);
+    const probe = await probeOf(undefined, snapshot);
 
-    probe.attach(ended());
+    await probe.attach(ended());
 
     expect(probe.question()).toBeUndefined();
     expect(probe.onSessionSwitch).toHaveBeenCalledWith(FORK_SESSION_ID);
     probe.done();
   });
 
-  it('does not ask when it follows a running fork: nothing is stopped by following', () => {
+  it('does not ask when it follows a running fork: nothing is stopped by following', async () => {
     const running = makeForkEntry({ status: 'running' });
     const snapshot = makeSnapshot([running, sibling('agent_2', 'running')]);
-    const probe = probeOf(storeOf(), snapshot);
+    const probe = await probeOf(storeOf(), snapshot);
 
-    probe.attach(running);
+    await probe.attach(running);
 
     expect(probe.question()).toBeUndefined();
     expect(probe.select).toHaveBeenCalledWith('task:agent_1');

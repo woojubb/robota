@@ -73,6 +73,17 @@ describe('live content redaction', () => {
     expect(out).toBe('see <workspace>/src/a.ts and ~/notes and /home/alice/x and /x/home/al/y and ~.');
   });
 
+  it('masks a Windows path in every spelling a program gives it, and still by whole segment only', () => {
+    const windows = { homedir: 'C:\\Users\\al', cwd: 'C:\\Users\\al\\work\\repo' };
+    const out = redact(
+      'C:\\Users\\al\\notes C:/Users/al/work/repo/src c:\\users\\AL\\work\\repo {"path":"C:\\\\Users\\\\al\\\\work\\\\repo\\\\a"} file:///C:/Users/al/b C:\\Users\\alice\\x',
+      windows,
+    ).text;
+    expect(out).toBe(
+      '~\\notes <workspace>/src <workspace> {"path":"<workspace>\\\\a"} file:///~/b C:\\Users\\alice\\x',
+    );
+  });
+
   it('masks the real path of the working directory, its plain path and a separate project root', () => {
     const base = mkdtempSync(join(tmpdir(), 'agent-test-content-'));
     try {

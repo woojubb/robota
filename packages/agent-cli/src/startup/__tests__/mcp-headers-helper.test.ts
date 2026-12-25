@@ -1,26 +1,16 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { holdProductTimers } from '../../__tests__/helpers/held-timers.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
  * The host side of MCP header helpers: the user-settings allowlist, the bounded runner, and the
  * startup wiring that makes an allowed, approved helper authenticate a server's requests.
  */
 
-import {
-  closeSync,
-  constants,
-  createReadStream,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -45,15 +35,18 @@ import { createProductUserSettingsSources } from '../../product/user-settings.js
 
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
+import type { AddressInfo, Socket } from 'node:net';
 import type { IMCPConnectionSupervisorOptions, IMCPResolvedEntry } from '@robota-sdk/agent-mcp';
 const PRODUCT_PROJECT_SETTINGS = productProjectSettings(createTestProductRuntime());
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/headers-helper.mjs', import.meta.url));
+// Where a helper that gets killed runs: Windows removes no directory in which a process is still ending.
+const helperDirectory = dirname(FIXTURE);
 const helperFor = (...args: string[]) => ({ command: process.execPath, args: [FIXTURE, ...args] });
 
 const roots: string[] = [];
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }
@@ -151,12 +144,7 @@ describe('running a helper', () => {
   const signal = new AbortController().signal;
 
   // The helper's deadline is the test's: it passes only when a test advances the clock.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  holdProductTimers();
 
   it('returns stdout, runs in the given cwd with exactly the given environment', async () => {
     const cwd = tempRoot('test-product-headers-helper-cwd-');
@@ -186,7 +174,7 @@ describe('running a helper', () => {
 
   it('refuses output over 64 KiB', async () => {
     const error = await failureOf(
-      runHeadersHelper({ helper: helperFor('large'), cwd: home, env: {}, signal }),
+      runHeadersHelper({ helper: helperFor('large'), cwd: helperDirectory, env: {}, signal }),
     );
     expect(error.reason).toBe('output-too-large');
   });
@@ -203,56 +191,56 @@ describe('running a helper', () => {
     expect(error.reason).toBe('spawn-failed');
   });
 
-  /** The process group of a hanging helper that a failed test may have left running. */
-  let leftover: number | undefined;
-  let treePipe: string | undefined;
-  afterEach(() => {
-    // A helper that died before it opened the pipe leaves the reader's open pending; opening the
-    // other end releases it.
-    if (treePipe !== undefined) {
-      try {
-        closeSync(openSync(treePipe, constants.O_WRONLY | constants.O_NONBLOCK));
-      } catch {
-        // no reader is waiting
-      }
-      treePipe = undefined;
-    }
-    if (leftover === undefined) return;
-    try {
-      process.kill(-leftover, 'SIGKILL');
-    } catch {
-      // already gone
-    }
-    leftover = undefined;
+  let endTree: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await endTree?.();
+    endTree = undefined;
   });
 
-  /** Follows a hanging helper's tree through a pipe that each of its processes holds open. */
-  function followHelperTree(): {
-    readonly pipePath: string;
+  /** Follows a hanging helper's tree through the connection each of its two processes holds. */
+  async function followHelperTree(): Promise<{
+    readonly port: string;
     /** The helper and the process it started are running. */
     readonly up: Promise<void>;
-    /** Both have ended. */
-    readonly gone: Promise<void>;
-  } {
-    const pipePath = join(home, 'helper-tree.pipe');
-    execFileSync('mkfifo', [pipePath]);
-    treePipe = pipePath;
-    const pipe = createReadStream(pipePath, 'utf8');
-    const up = once(pipe, 'data').then(([line]) => {
-      leftover = Number(line);
+    /** Both have been up and have ended. */
+    gone(): Promise<void>;
+  }> {
+    const sockets: Socket[] = [];
+    const ends: Promise<void>[] = [];
+    const server = createServer();
+    const up = new Promise<void>((resolve) => {
+      server.on('connection', (socket) => {
+        sockets.push(socket);
+        ends.push(new Promise((ended) => socket.once('close', () => ended())));
+        // The connection of a killed process may end in a reset.
+        socket.on('error', () => undefined).resume();
+        if (sockets.length === 2) resolve();
+      });
     });
-    const gone = once(pipe, 'end').then(() => {
-      leftover = undefined;
-    });
-    return { pipePath, up, gone };
+    // What a failed test left running ends with its connection.
+    endTree = () =>
+      new Promise((closed) => {
+        server.close(() => closed());
+        for (const socket of sockets) socket.destroy();
+      });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return {
+      port: String((server.address() as AddressInfo).port),
+      up,
+      gone: async () => {
+        await up;
+        await Promise.all(ends);
+      },
+    };
   }
 
-  it.skipIf(process.platform === 'win32')('kills the whole process tree on timeout', async () => {
-    const tree = followHelperTree();
+  it('kills the whole process tree on timeout', async () => {
+    const tree = await followHelperTree();
     const failure = failureOf(
       runHeadersHelper({
-        helper: helperFor('hang', tree.pipePath),
-        cwd: home,
+        helper: helperFor('hang', tree.port),
+        cwd: helperDirectory,
         env: {},
         signal,
         timeoutMs: 1_500,
@@ -261,16 +249,16 @@ describe('running a helper', () => {
     await Promise.race([tree.up, failure]);
     vi.advanceTimersByTime(1_500);
     expect((await failure).reason).toBe('timeout');
-    await tree.gone;
+    await tree.gone();
   });
 
-  it.skipIf(process.platform === 'win32')('kills the whole process tree on cancel', async () => {
-    const tree = followHelperTree();
+  it('kills the whole process tree on cancel', async () => {
+    const tree = await followHelperTree();
     const controller = new AbortController();
     const failure = failureOf(
       runHeadersHelper({
-        helper: helperFor('hang', tree.pipePath),
-        cwd: home,
+        helper: helperFor('hang', tree.port),
+        cwd: helperDirectory,
         env: {},
         signal: controller.signal,
       }),
@@ -278,44 +266,37 @@ describe('running a helper', () => {
     await Promise.race([tree.up, failure]);
     controller.abort();
     expect((await failure).reason).toBe('cancelled');
-    await tree.gone;
+    await tree.gone();
   });
 
-  it.skipIf(process.platform === 'win32')(
-    'kills a running helper tree when the host process exits',
-    async () => {
-      const tree = followHelperTree();
-      const runner = fileURLToPath(new URL('../mcp-headers-helper-runner.ts', import.meta.url));
-      // The host has no deadline to speak of, so only its exit can end the helper. It exits when
-      // the test, having heard that the tree is up, writes to it.
-      const host = `
+  it('kills a running helper tree when the host process exits', async () => {
+    const tree = await followHelperTree();
+    const runner = new URL('../mcp-headers-helper-runner.ts', import.meta.url).href;
+    // The host has no deadline to speak of, so only its exit can end the helper. It exits when
+    // the test, having heard that the tree is up, writes to it.
+    const host = `
         const { runHeadersHelper } = await import(${JSON.stringify(runner)});
         void runHeadersHelper({
-          helper: { command: process.execPath, args: [${JSON.stringify(FIXTURE)}, 'hang', ${JSON.stringify(tree.pipePath)}] },
-          cwd: ${JSON.stringify(home)},
+          helper: { command: process.execPath, args: [${JSON.stringify(FIXTURE)}, 'hang', ${JSON.stringify(tree.port)}] },
+          cwd: ${JSON.stringify(helperDirectory)},
           env: {},
           signal: new AbortController().signal,
           timeoutMs: 2 ** 31 - 1,
         }).catch(() => undefined).then(() => process.exit(1));
         process.stdin.once('data', () => process.exit(0));
       `;
-      const child = spawn(
-        process.execPath,
-        ['--import', 'tsx', '--input-type=module', '-e', host],
-        {
-          cwd: fileURLToPath(new URL('../../..', import.meta.url)),
-          stdio: ['pipe', 'ignore', 'inherit'],
-        },
-      );
-      const exited = once(child, 'close');
-      // A host that has already died is reported by its exit status, not by the write to it.
-      child.stdin.on('error', () => undefined);
-      await Promise.race([tree.up, exited]);
-      child.stdin.end('\n');
-      expect(await exited).toEqual([0, null]);
-      await tree.gone;
-    },
-  );
+    const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', host], {
+      cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+      stdio: ['pipe', 'ignore', 'inherit'],
+    });
+    const exited = once(child, 'close');
+    // A host that has already died is reported by its exit status, not by the write to it.
+    child.stdin.on('error', () => undefined);
+    await Promise.race([tree.up, exited]);
+    child.stdin.end('\n');
+    expect(await exited).toEqual([0, null]);
+    await tree.gone();
+  });
 });
 
 const restrictedAccess: TWorkspaceProjectAccess = {
@@ -369,6 +350,9 @@ const REMOTE = {
 };
 
 describe('a header helper at startup', () => {
+  // The helper is a real process, and the connection waits for it.
+  holdProductTimers();
+
   it('authenticates an allowed, approved server with the helper, and runs it again once on 401', async () => {
     const stub = refusingFetch();
     const { mcp, messages } = await startWith(
@@ -453,6 +437,8 @@ async function trustedAccessFor(root: string): Promise<TWorkspaceProjectAccess> 
 }
 
 describe('a repository header helper in a trusted workspace', () => {
+  holdProductTimers();
+
   it.each([
     ['project', 'settings.json'],
     ['local', 'settings.local.json'],
@@ -528,7 +514,6 @@ describe('a repository header helper in a trusted workspace', () => {
       expect(headers.get('x-url')).toBe('https://${MCP_HOST}/mcp');
       expect(messages.join('\n')).not.toContain('ghp-secret');
     },
-    15_000,
   );
 });
 

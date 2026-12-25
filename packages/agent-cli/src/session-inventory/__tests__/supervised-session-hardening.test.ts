@@ -19,7 +19,7 @@ describe('supervised runtime inspector hardening', () => {
     process.versions.bun === undefined &&
     process.allowedNodeEnvironmentFlags.has('--disable-sigusr1');
 
-  it.skipIf(process.platform === 'win32' || !supported)(
+  it.skipIf(!supported)(
     'passes --disable-sigusr1 to the Node child',
     async ({ signal: deadline }) => {
       const { scratch, root, remove } = createSupervisedTestRoot();

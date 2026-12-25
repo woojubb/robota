@@ -1,28 +1,30 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   createTestBinaryEnvironment,
   createTestProductRuntime,
 } from '../helpers/product-runtime.js';
+import { fromSource } from '../helpers/source-run.js';
+import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
+import { removeTestHome } from '../helpers/test-home.js';
 import {
   respond,
   wireReceipts,
   type Step,
   type WireRequest,
 } from '../helpers/provider-wire-fixture.js';
+import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 
 const fixtureDirectory = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const host = join(fixtureDirectory, 'mcp-bidirectional-host.ts');
-const tsx = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
 
 interface IChain {
   readonly steps: Step[];
@@ -41,7 +43,7 @@ const MARKER = /outcome-chain:([a-z0-9-]+):/u;
  * One product process serves every chain in this file. Its stand-ins answer from the request alone,
  * so no chain's replies depend on which chains ran before it.
  */
-const root = mkdtempSync(join(tmpdir(), 'product-outcome-'));
+const root = makeCanonicalTempDir('product-outcome-');
 const home = join(root, 'home');
 const chains = new Map<string, IChain>();
 
@@ -142,7 +144,6 @@ function createStandIn(): Server {
 let server: Server | undefined;
 const client = new Client({ name: 'product-outcome-owner', version: '1' });
 let diagnostics = '';
-let started: Promise<void> | undefined;
 
 /** Ready once the product has answered the MCP handshake over its own stdio. */
 async function startProduct(): Promise<void> {
@@ -170,10 +171,9 @@ async function startProduct(): Promise<void> {
     }),
   );
   const transport = new StdioClientTransport({
-    command: tsx,
+    command: process.execPath,
     args: [
-      '--conditions=product-source',
-      host,
+      ...fromSource(host),
       '--allowed-tools',
       'probe__echo,Read',
       // Per submitted prompt: enough for the longest chain and its closing reply.
@@ -189,7 +189,7 @@ async function startProduct(): Promise<void> {
   transport.stderr?.on('data', (chunk: Buffer) => {
     diagnostics += chunk.toString();
   });
-  await client.connect(transport).catch((error: unknown) => {
+  await client.connect(transport, NO_REQUEST_TIMEOUT).catch((error: unknown) => {
     throw new Error(`Product startup failed: ${String(error)}\n${diagnostics}`);
   });
 }
@@ -200,6 +200,7 @@ afterAll(async () => {
   } finally {
     server?.closeAllConnections();
     await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
+    await removeTestHome(home);
     rmSync(root, { recursive: true, force: true });
   }
   expect(existsSync(root)).toBe(false);
@@ -226,14 +227,13 @@ async function runChain(
   writeFileSync(statePath, JSON.stringify({ effects: [] as string[] }));
   const chain: IChain = { steps, statePath, failAt, failureMode, calls: [] };
   chains.set(key, chain);
-  await (started ??= startProduct());
   const submitted = performance.now();
   const result = await client.callTool({
     name: 'test-product_submit',
     arguments: {
       prompt: `${marker(key)} Execute the supplied fixture chain and report its observations.`,
     },
-  });
+  }, NO_REQUEST_TIMEOUT);
   expect(result.isError, diagnostics).not.toBe(true);
   expect(JSON.stringify(result), diagnostics).toContain('Done');
   // The session is saved as its turn ends, before the reply above is written.
@@ -304,8 +304,8 @@ async function runChain(
   );
 }
 
-// One hang bound for the file; the first chain to run also starts the product.
-describe('product-route environment outcomes', { timeout: 30_000 }, () => {
+describe('product-route environment outcomes', () => {
+  beforeAll(startProduct);
   for (const count of [1, 20, 100]) {
     it(`pairs and persists ${count} mixed built-in/external outcomes with independently checked effects`, () =>
       runChain(`mixed-${count}`, count));

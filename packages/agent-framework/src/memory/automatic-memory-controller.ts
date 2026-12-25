@@ -65,52 +65,45 @@ export class AutomaticMemoryController {
     const saved: string[] = [];
 
     for (const candidate of candidates) {
-      events.push(this.event('memory_candidate_extracted', candidate.id, candidate.topic));
       const decision = this.evaluator.evaluate(candidate, this.config);
+      // The text of a refused candidate may be the secret itself, so its events name only the type:
+      // the topic can be a word of that text, and the id is a hash a guess could be checked against.
+      const named =
+        decision.action === 'skip'
+          ? { topic: candidate.type }
+          : { candidateId: candidate.id, topic: candidate.topic };
+      const record = (type: IMemoryEvent['type'], reason?: string): void => {
+        events.push({
+          type,
+          at: this.now().toISOString(),
+          ...named,
+          ...(reason !== undefined ? { reason } : {}),
+        });
+      };
+
+      record('memory_candidate_extracted');
       if (decision.action === 'save') {
         try {
           await this.store.append(candidate);
         } catch (error) {
           if (!(error instanceof MemoryTopicCuratedError)) throw error;
-          events.push(
-            this.event(
-              'memory_candidate_skipped',
-              candidate.id,
-              candidate.topic,
-              'user-curated-topic',
-            ),
-          );
+          record('memory_candidate_skipped', 'user-curated-topic');
           continue;
         }
         await this.store.upsertPending(candidate, 'saved', decision.reason);
         saved.push(candidate.id);
-        events.push(
-          this.event('memory_candidate_saved', candidate.id, candidate.topic, decision.reason),
-        );
+        record('memory_candidate_saved', decision.reason);
       } else if (decision.action === 'queue') {
         await this.store.upsertPending(candidate, 'pending', decision.reason);
-        const record = await this.store.getPending(candidate.id);
-        if (!record) {
-          events.push(
-            this.event(
-              'memory_candidate_skipped',
-              candidate.id,
-              candidate.topic,
-              'candidate-not-persisted',
-            ),
-          );
+        const pending = await this.store.getPending(candidate.id);
+        if (!pending) {
+          record('memory_candidate_skipped', 'candidate-not-persisted');
           continue;
         }
-        queued.push(record);
-        events.push(
-          this.event('memory_candidate_queued', candidate.id, candidate.topic, decision.reason),
-        );
+        queued.push(pending);
+        record('memory_candidate_queued', decision.reason);
       } else {
-        // A skipped candidate is never persisted, and its event names only the candidate type: the
-        // text — and a topic derived from it — may be the sensitive content itself.
-        events.push(
-          this.event('memory_candidate_skipped', candidate.id, candidate.type, decision.reason),
-        );
+        record('memory_candidate_skipped', decision.reason);
       }
     }
 
@@ -127,15 +120,6 @@ export class AutomaticMemoryController {
 
   async reject(id: string): Promise<IMemoryPendingRecord> {
     return this.store.markPending(id, 'rejected', 'rejected-by-user');
-  }
-
-  private event(
-    type: IMemoryEvent['type'],
-    candidateId: string,
-    topic: string,
-    reason?: string,
-  ): IMemoryEvent {
-    return { type, at: this.now().toISOString(), candidateId, topic, ...(reason && { reason }) };
   }
 }
 

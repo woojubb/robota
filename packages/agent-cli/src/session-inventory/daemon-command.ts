@@ -1,11 +1,10 @@
 import { formatHeadlessRestrictedNotice } from '../startup/workspace-trust-admission.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { randomBytes } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
 import { productSecureMode } from '../product/session-sealing.js';
-import { acquireSupervisedDaemonStartLock, createKeyringFileStore, proveWorkspaceDaemon, removeSupervisedDaemonStartLock, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { acquireSupervisedDaemonStartLock, canonicalDirectory, createKeyringFileStore, deadlineOfCleanup, proveWorkspaceDaemon, removeSupervisedDaemonStartLock, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { fingerprintOf } from '../secure/sealing-key-warning.js';
@@ -52,6 +51,8 @@ export interface IDaemonCommandOptions {
   /** Owner handover for a secure start; tests may supply a scripted terminal. */
   readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
   readonly launchSecure?: typeof launchCertifiedRuntime;
+  /** Ends the waits for a runtime, its start included, in place of each step's default; opening a link keeps the link's own limit. */
+  readonly deadline?: AbortSignal;
 }
 
 type TAction =
@@ -83,10 +84,11 @@ export type TWorkspaceDaemon = ISupervisedSessionRow & { readonly generation: st
  */
 export async function findWorkspaceDaemon(
   workspace: string,
-  lookup: { readonly root: string; readonly list?: typeof listSupervisedSessions },
+  lookup: { readonly root: string; readonly list?: typeof listSupervisedSessions; readonly deadline?: AbortSignal },
 ): Promise<TWorkspaceDaemon | undefined> {
   const rows = await (lookup.list ?? listSupervisedSessions)(lookup.root, undefined, {
     cwd: workspace, includeCwd: true, includeGeneration: true, includeDaemon: true, includeName: true, includeSecure: true,
+    deadline: lookup.deadline,
   });
   return rows
     .filter((row): row is TWorkspaceDaemon =>
@@ -128,10 +130,11 @@ async function startSecureDaemon(
   try {
     const release = await (options.lock ?? acquireSupervisedDaemonStartLock)(workspace, root, { removalHint: `${runtime.vocabulary.cliName} daemon clear-start-lock` });
     try {
+      const { deadline } = options;
       const rows = await (options.list ?? listSupervisedSessions)(root, undefined, {
-        includeGeneration: true,
+        includeGeneration: true, deadline,
       });
-      const found = await proveWorkspaceDaemon({ root, workspace, candidates: rows, handover: owner });
+      const found = await proveWorkspaceDaemon({ root, workspace, candidates: rows, handover: owner, deadline });
       if (found !== undefined) {
         if (parsed.restricted && found.restricted !== true) throw new Error(`Daemon ${found.id} uses project configuration and cannot be started Restricted.`);
         if (!parsed.restricted && found.restricted === true && await options.trusted(workspace)) throw new Error(`Daemon ${found.id} is Restricted in a trusted workspace. Stop it before starting with project configuration.`);
@@ -141,7 +144,7 @@ async function startSecureDaemon(
       const admission = await options.admit(workspace, { restricted: parsed.restricted });
       const restricted = parsed.restricted || (typeof admission === 'object' && admission !== null && admission.restricted);
       const started = await (options.launchSecure ?? launchCertifiedRuntime)(workspace, {
-        productRuntime: runtime, root, env: options.env(workspace), handover: owner, daemonRole: true,
+        productRuntime: runtime, root, env: options.env(workspace), handover: owner, daemonRole: true, deadline,
         ...(restricted ? { restricted: true } : {}),
       });
       options.stdout(parsed.json ? `${JSON.stringify({ ...started, mode: 'secure' })}\n` : `Secure daemon ${started.id} started in ${workspace}.\n`);
@@ -157,7 +160,7 @@ async function connectRunning(
 ): Promise<string> {
   const cliName = options.productRuntime.vocabulary.cliName;
   try {
-    return await (options.connect ?? connectSupervisedDaemon)(running.id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), running.generation);
+    return await (options.connect ?? connectSupervisedDaemon)(running.id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), running.generation, { deadline: options.deadline });
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'The daemon did not hand over its connection.';
     throw new Error(`${reason} Daemon ${running.id} is running but cannot be connected to. Run: ${cliName} daemon stop`);
@@ -184,21 +187,22 @@ async function launchDaemon(
     productRuntime: options.productRuntime,
     root: options.root ?? resolveSupervisedDirectory(options.productRuntime),
     daemon: true,
+    deadline: options.deadline,
     ...(restricted ? { restricted: true } : {}),
   });
   try {
     return {
       id,
-      url: await (options.connect ?? connectSupervisedDaemon)(id, (options.root ?? resolveSupervisedDirectory(options.productRuntime))),
+      url: await (options.connect ?? connectSupervisedDaemon)(id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), undefined, { deadline: options.deadline }),
       restricted: effectiveRestricted,
     };
   } catch (error) {
     try {
       const rows = await (options.list ?? listSupervisedSessions)((options.root ?? resolveSupervisedDirectory(options.productRuntime)), undefined, {
-        cwd: workspace, includeGeneration: true,
+        cwd: workspace, includeGeneration: true, deadline: deadlineOfCleanup(options.deadline),
       });
       const started = rows.find((row) => row.id === id);
-      await (options.stop ?? stopSupervisedSession)(id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), started?.generation);
+      await (options.stop ?? stopSupervisedSession)(id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), started?.generation, { deadline: deadlineOfCleanup(options.deadline) });
     } catch {
       // Best effort: the start already failed and says so below.
     }
@@ -222,7 +226,7 @@ export async function runDaemonCommand(
     return 1;
   }
   try {
-    const workspace = realpathSync(options.cwd);
+    const workspace = canonicalDirectory(options.cwd);
     if (parsed.action === 'clear-start-lock') {
       // Only at the user's request: a start never removes a lock it did not take.
       const removed = removeSupervisedDaemonStartLock(workspace, (options.root ?? resolveSupervisedDirectory(options.productRuntime)));
@@ -244,7 +248,7 @@ export async function runDaemonCommand(
         options.stdout(`No daemon is running in ${workspace}.\n`);
         return 0;
       }
-      await (options.stop ?? stopSupervisedSession)(running.id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), running.generation);
+      await (options.stop ?? stopSupervisedSession)(running.id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), running.generation, { deadline: options.deadline });
       options.stdout(`Stopped daemon ${running.id}.\n`);
       return 0;
     }

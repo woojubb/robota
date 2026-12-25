@@ -75,7 +75,7 @@ describe('the link at the end of a mail', () => {
         sessionEnded: () => Promise.resolve(),
         erase: () => Promise.resolve(true),
       }),
-      runs: {} as never,
+      platform: { deleteEndUserRuns: () => Promise.reject(new Error('not asked')) },
     });
     expect(told).toEqual([`${first} {"mailReminders":false}`]);
   });

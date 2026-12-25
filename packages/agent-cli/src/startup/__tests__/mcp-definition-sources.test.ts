@@ -1,12 +1,12 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
  * `resolveMcpDefinitions` sources every settings layer's `mcpServers` object and resolves
  * precedence across them — the one thing neither `agent-framework`'s settings inspection nor
  * `agent-mcp`'s decoder/precedence modules do on their own.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
@@ -28,7 +28,7 @@ const PRODUCT_PROJECT_SETTINGS = productProjectSettings(createTestProductRuntime
 const roots: string[] = [];
 
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }

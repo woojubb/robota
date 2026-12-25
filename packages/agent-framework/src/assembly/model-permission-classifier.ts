@@ -107,8 +107,9 @@ export function parseClassifierVerdict(raw: string): IClassifierVerdict | undefi
 /**
  * A classifier that asks through the side-call port the gate gives it, so the verdict request is
  * made, observed and priced like every other provider call and no provider is held here. The git
- * remotes are read once, before the first call is judged — the `git remote add` that would widen
- * them is itself judged first — so a remote added under auto mode is not inside the boundary.
+ * remotes are the first list that was read, before any call was judged — the `git remote add` that
+ * would widen them is itself judged first — so a remote added under auto mode is not inside the
+ * boundary. Until there is one, each call reads for itself, so its own cancellation ends its wait.
  */
 export function createModelPermissionClassifier(options: {
   cwd: string;
@@ -116,12 +117,18 @@ export function createModelPermissionClassifier(options: {
   /** The host's `readGitRemotes`, stated even when it has none (`undefined`): the boundary then names no remote. */
   readGitRemotes: IFrameworkHost['readGitRemotes'];
 }): IPermissionClassifier {
-  let remotes: Promise<readonly string[]> | undefined;
+  let remotes: readonly string[] | undefined;
+  const trustedRemotes = async (signal: AbortSignal | undefined): Promise<readonly string[]> => {
+    if (remotes !== undefined) return remotes;
+    // None when the host cannot list them: with no way to know a remote, none is trusted.
+    const read = (await options.readGitRemotes?.(options.cwd, signal)) ?? [];
+    // A read that ends after another may already hold a remote a judged call added: the first counts.
+    remotes ??= read;
+    return remotes;
+  };
   return {
     async classify(call, sideCall, signal) {
-      // None when the host cannot list them: with no way to know a remote, none is trusted.
-      remotes ??= options.readGitRemotes?.(options.cwd) ?? Promise.resolve([]);
-      const boundary = { cwd: options.cwd, gitRemotes: await remotes };
+      const boundary = { cwd: options.cwd, gitRemotes: await trustedRemotes(signal) };
       const response = await sideCall(SIDE_CALL_PURPOSES.permissionClassifier, {
         messages: [
           createSystemMessage(PERMISSION_CLASSIFIER_SYSTEM_PROMPT),

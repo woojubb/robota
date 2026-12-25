@@ -9,7 +9,8 @@ import { provisionE2BTaskWorker } from '../hosted/e2b-worker-provisioning.js';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 import { scriptedHostedBroker } from './helpers/hosted-scripted-broker.js';
 
-it.each([false, true])('runs the stock hosted CLI on a fresh checkpoint (conversation resume: %s)', async (resume) => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32').each([false, true])('runs the stock hosted CLI on a fresh checkpoint (conversation resume: %s)', async (resume) => {
   const fixture = await hostedWorkerCliFixture();
   let workspace: string | undefined;
   try {
@@ -102,4 +103,4 @@ it.each([false, true])('runs the stock hosted CLI on a fresh checkpoint (convers
     await fixture.close();
     if (workspace !== undefined) rmSync(workspace, { recursive: true, force: true });
   }
-}, 75000);
+});

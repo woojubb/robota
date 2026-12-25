@@ -9,9 +9,7 @@
  *    (`show-plugin-manager` / `show-settings` / `show-session-picker` / `show-agent-switcher`) —
  *    the surface that issued the command renders the intent; intents stamped with another
  *    surface's driver id (or unattributed) are ignored;
- * 2. reflects the broadcast `session_renamed` event into the rendered title (the host performed
- *    the rename — the TUI never mutates the session);
- * 3. refreshes the statusline display after a slash-command result arrives by RE-READING the
+ * 2. refreshes the statusline display after a slash-command result arrives by RE-READING the
  *    persisted settings (refresh-on-result — the host applied any patch via the settings adapter).
  */
 
@@ -20,10 +18,9 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import type { IUseSideEffectsOptions, IUseSideEffectsResult } from './side-effects-types.js';
 import type { ITuiSessionUiEventPort } from '../tui-app-channel-port.js';
-import type { ISessionRenamedEvent, IUiIntentEvent } from '@robota-sdk/agent-interface/session';
+import type { IUiIntentEvent } from '@robota-sdk/agent-interface/session';
 
 interface IUiEventHandlers {
-  setSessionName: (name: string) => void;
   refreshStatusLineSettings: () => void;
   /** Re-read the persisted appearance after a slash command may have patched it. */
   refreshAppearanceSettings: () => void;
@@ -37,7 +34,7 @@ interface IScreenSetters {
   setShowThemePicker: (show: boolean) => void;
 }
 
-/** Subscribe to `ui_intent` (requester-routed) + `session_renamed` (broadcast); returns cleanup. */
+/** Subscribe to `ui_intent` (requester-routed); returns cleanup. */
 function subscribeToSessionUiEvents(
   uiEventPort: ITuiSessionUiEventPort,
   screens: IScreenSetters,
@@ -65,15 +62,8 @@ function subscribeToSessionUiEvents(
         return;
     }
   };
-  const onSessionRenamed = (event: ISessionRenamedEvent): void => {
-    handlersRef.current.setSessionName(event.name);
-  };
   uiEventPort.on('ui_intent', onUiIntent);
-  uiEventPort.on('session_renamed', onSessionRenamed);
-  return () => {
-    uiEventPort.off('ui_intent', onUiIntent);
-    uiEventPort.off('session_renamed', onSessionRenamed);
-  };
+  return () => uiEventPort.off('ui_intent', onUiIntent);
 }
 
 /**
@@ -89,7 +79,6 @@ function useLatestHandlers(handlers: IUiEventHandlers): { current: IUiEventHandl
 export function useSideEffects({
   uiEventPort,
   baseHandleSubmit,
-  setSessionName,
   refreshStatusLineSettings,
   refreshAppearanceSettings,
   showSessionPickerOnStart,
@@ -101,7 +90,6 @@ export function useSideEffects({
   const [showThemePicker, setShowThemePicker] = useState(false);
 
   const handlersRef = useLatestHandlers({
-    setSessionName,
     refreshStatusLineSettings,
     refreshAppearanceSettings,
     openAgentSwitcher,

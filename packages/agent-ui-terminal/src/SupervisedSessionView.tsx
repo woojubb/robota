@@ -1,10 +1,12 @@
-import { Box, render, useApp, useStdout } from 'ink';
+import { Box, render, useApp } from 'ink';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import stringWidth from 'string-width';
 
 import { useNumberedSelection } from './hooks/useNumberedSelection.js';
+import { useTerminalSize } from './hooks/useTerminalSize.js';
 import { useKeyInput } from './key-input.js';
 import { formatNumberedSelectionPrompt, numberedRowPrefix } from './numbered-list.js';
+import { openTerminalInput } from './open-terminal-input.js';
 import { Text } from './SafeText.js';
 import {
   writeScreenReaderAnnouncement,
@@ -258,8 +260,8 @@ export default function SupervisedSessionView({
   initialGroupByDirectory = false,
 }: ISupervisedSessionViewProps): React.ReactElement {
   const { exit } = useApp();
-  const { stdout } = useStdout();
-  const columns = Math.max(12, stdout.columns ?? 80);
+  const terminal = useTerminalSize();
+  const columns = Math.max(12, terminal.columns);
   const screenReader = useScreenReader();
   const [rows, setRows] = useState<readonly ISupervisedViewRow[]>([]);
   const [observedAtMs, setObservedAtMs] = useState(Date.now);
@@ -633,7 +635,7 @@ export default function SupervisedSessionView({
       : '';
   const selectedPr = status === 'ready' && isControllable(selectedRow) ? selectedRow.pr : undefined;
 
-  const height = Math.max(8, stdout.rows ?? 24);
+  const height = Math.max(8, terminal.rows);
   const helpLines = [
     'Keys:',
     screenReader ? 'Number+Enter Select' : '↑/↓ Select',
@@ -871,9 +873,9 @@ export async function renderSupervisedSessionView(
   let attach: ISupervisedAttachRequest | undefined;
   let start: { readonly choice?: TSupervisedStartTrustChoice } | undefined;
   let pr: { readonly id: string; readonly generation: string } | undefined;
-  // The attached App pauses stdin when it unmounts. A view reopened after detach must resume it
-  // before Ink subscribes again, otherwise the view paints but ignores q/Escape and other keys.
-  process.stdin.resume();
+  // The attached App pauses stdin when it unmounts. A view reopened after detach must open it again
+  // before Ink subscribes, otherwise the view paints but ignores q/Escape and other keys.
+  openTerminalInput();
   const instance = render(
     <ScreenReaderProvider enabled={options.screenReader}>
       <SupervisedSessionView

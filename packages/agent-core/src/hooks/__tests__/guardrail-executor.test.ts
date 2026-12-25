@@ -45,7 +45,7 @@ describe('GuardrailExecutor', () => {
     const slow = (): TGuardrail => async () => {
       started += 1;
       maxConcurrent = Math.max(maxConcurrent, started);
-      await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setImmediate(r));
       started -= 1;
       return { pass: true };
     };
@@ -54,19 +54,13 @@ describe('GuardrailExecutor', () => {
     expect(maxConcurrent).toBe(3); // all three in flight at once
   });
 
-  it('fails fast: a fast block returns before a slow peer finishes', async () => {
-    let slowFinished = false;
-    const slowPass: TGuardrail = async () => {
-      await new Promise((r) => setTimeout(r, 50));
-      slowFinished = true;
-      return { pass: true };
-    };
+  it('fails fast: a block returns although a peer never finishes', async () => {
+    const neverDone: TGuardrail = () => new Promise(() => {});
     const fastBlock: TGuardrail = async () => ({ pass: false, reason: 'fast block' });
-    const exec = new GuardrailExecutor({ slow: slowPass, fast: fastBlock });
+    const exec = new GuardrailExecutor({ slow: neverDone, fast: fastBlock });
 
     const r = await exec.execute(DEF, INPUT);
     expect(r.outcome).toBe('deny');
-    expect(slowFinished).toBe(false); // returned without waiting for the slow peer
   });
 
   it('fail-safe: a throwing guardrail blocks the turn', async () => {

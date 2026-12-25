@@ -362,6 +362,102 @@ describe('createRtcSessionClient (answerer glue)', () => {
     h.client.disconnect();
   });
 
+  it('a session that cannot come back ends when its link is lost; a passing blip does not end it', async () => {
+    const { store } = memoryCredentials();
+    const { h } = await warmPaired({
+      deviceCredentials: { ...store, save: () => Promise.reject(new Error('storage is full')) },
+    });
+    h.drop('disconnected');
+    expect(h.status()).toBe('connected');
+    h.drop('failed');
+    expect(h.status()).toBe('failed');
+    expect(h.rooms).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'the stored credential cannot be read',
+      {
+        deviceCredentials: {
+          ...memoryCredentials().store,
+          get: () => Promise.reject(new Error('blocked')),
+        },
+      },
+    ],
+    ['no room can be derived', { deriveRendezvous: () => Promise.reject(new Error('no crypto')) }],
+  ])('a reconnect fails when %s', async (_why, extra) => {
+    const { h } = await warmPaired(extra);
+    const failed = h.nextStatus('failed');
+    h.drop('disconnected');
+    await failed;
+    expect(h.peers[0]!.peer.close).toHaveBeenCalled();
+    // What becomes of the old link starts nothing any more.
+    h.drop('failed');
+    await macrotask();
+    expect(h.status()).toBe('failed');
+    expect(h.rooms).toHaveLength(1);
+  });
+
+  it('a pairing accepted over a link that is already lost counts for nothing', async () => {
+    const hs = makeHandshakeStub();
+    const h = harness({ startHandshake: hs.start });
+    h.client.connect();
+    await h.open();
+    h.drop('failed');
+    await hs.accept();
+    await macrotask();
+    expect(h.status()).toBe('failed');
+  });
+
+  it('a reconnect accepted over a link that is already lost does not end the search for the host', async () => {
+    const accepted = Promise.withResolvers<void>();
+    const { h, waits, dropAndReopen } = await warmPaired({
+      startReconnect: (() => ({
+        result: accepted.promise,
+        onFrame: () => {},
+      })) as unknown as typeof startDeviceReconnect,
+    });
+    await dropAndReopen();
+    await h.open();
+    h.drop('failed');
+    accepted.resolve();
+    await macrotask();
+    expect(h.status()).toBe('pairing');
+    // The room's wait ends, and the next one is tried.
+    const waiting = waits.next();
+    waits.items.at(-1)!();
+    await waiting;
+    expect(h.rooms).toHaveLength(3);
+    h.client.disconnect();
+  });
+
+  it('a pairing fails when this device cannot make its key', async () => {
+    const h = harness({
+      startHandshake: makeHandshakeStub().start,
+      deviceCredentials: memoryCredentials().store,
+      generateDeviceKeyPair: () => Promise.reject(new Error('no crypto')),
+    });
+    h.client.connect();
+    const failed = h.nextStatus('failed');
+    await h.open();
+    await failed;
+  });
+
+  it('a disconnect is the last word, also over a key of this device that fails after it', async () => {
+    const key = Promise.withResolvers<CryptoKeyPair>();
+    const h = harness({
+      startHandshake: makeHandshakeStub().start,
+      deviceCredentials: memoryCredentials().store,
+      generateDeviceKeyPair: () => key.promise,
+    });
+    h.client.connect();
+    await h.open();
+    h.client.disconnect();
+    key.reject(new Error('no crypto'));
+    await macrotask();
+    expect(h.status()).toBe('disconnected');
+  });
+
   it('reports a pairing it could not save, and the session goes on', async () => {
     const error = new Error('storage is full');
     const { store } = memoryCredentials();
@@ -411,6 +507,24 @@ describe('createRtcSessionClient (answerer glue)', () => {
     await candidateAdded;
     expect(peer.setRemoteDescription).toHaveBeenCalledTimes(1);
     h.client.disconnect();
+  });
+
+  it('a disconnect is the last word, also over an offer that is being answered', async () => {
+    const h = harness({ startHandshake: makeHandshakeStub().start });
+    h.client.connect();
+    const answer = Promise.withResolvers<{ type: string; sdp: string }>();
+    const answering = new Promise<void>((resolve) => {
+      h.peers[0]!.peer.createAnswer.mockImplementation(() => {
+        resolve();
+        return answer.promise;
+      });
+    });
+    h.rooms[0]!({ kind: 'offer', data: { type: 'offer', sdp: OFFER_SDP } });
+    await answering;
+    h.client.disconnect();
+    answer.resolve({ type: 'answer', sdp: NATIVE_ANSWER });
+    await macrotask();
+    expect(h.status()).toBe('disconnected');
   });
 
   it('fails closed on an offer that advertises two different fingerprints', async () => {

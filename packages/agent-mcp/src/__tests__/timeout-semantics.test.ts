@@ -62,6 +62,39 @@ describe('MCPConnectionSupervisor — five distinct timeouts', () => {
     expect(supervisor.getState().kind).toBe('failed');
   });
 
+  it.each([undefined, 'the server would not end'])(
+    'closes a session that opens after its start timed out (close failure: %s)',
+    async (closeFailure) => {
+      const clock = new FakeSupervisorClock();
+      const session = new FakeMcpSession({
+        identity: fixtureIdentity(),
+        close: async () => {
+          if (closeFailure) throw new Error(closeFailure);
+        },
+      });
+      let open!: (session: FakeMcpSession) => void;
+      const supervisor = new MCPConnectionSupervisor({
+        serverId: 'server-1',
+        openSession: () =>
+          new Promise((resolve) => {
+            open = resolve;
+          }),
+        timeouts: fixtureTimeouts({ startupMs: 50 }),
+        clock,
+      });
+      const pending = supervisor.ensureConnected().catch((error: unknown) => error);
+      clock.advance(50);
+      expect(await pending).toMatchObject({ message: 'operation timed out after 50ms' });
+
+      open(session);
+      // One turn of the event loop: the arrival needs no further event to be answered.
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(session.closeCalls).toBe(1);
+      expect(supervisor.lastCloseFailure?.message).toBe(closeFailure);
+      expect(supervisor.getState().kind).toBe('failed');
+    },
+  );
+
   it('perCallMs is forwarded verbatim to each list/call request, independent of the other three', async () => {
     const identity = fixtureIdentity();
     const session = new FakeMcpSession({ identity });

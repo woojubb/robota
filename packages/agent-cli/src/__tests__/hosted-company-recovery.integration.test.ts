@@ -5,10 +5,10 @@ import { dirname, join } from 'node:path';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { Sandbox } from 'e2b/dist/index.mjs';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
-import { organizationOwnerAuditFixture, organizationOwnerFixture, signed } from '../hosted/__tests__/organization-owner-fixture.js';
+import { organizationClock, organizationOwnerAuditFixture, organizationOwnerFixture, signed } from '../hosted/__tests__/organization-owner-fixture.js';
 import { provisionE2BTaskWorker } from '../hosted/e2b-worker-provisioning.js';
 import { HostedOrganizationControl } from '../hosted/hosted-organization-control.js';
 import { HostedOrganizationPayloads } from '../hosted/hosted-organization-payloads.js';
@@ -16,12 +16,12 @@ import { createHostedOrganizationModelAction } from '../hosted/hosted-organizati
 import { createHostedOrganizationInputTokenCounter } from '../hosted/hosted-organization-token-counter.js';
 import { createHostedOrganizationGateway } from '../hosted/hosted-organization-gateway.js';
 
-it('revokes old authority, restores task files through the stock CLI, and uses fresh workload credentials under current accounting', async () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32')('revokes old authority, restores task files through the stock CLI, and uses fresh workload credentials under current accounting', async () => {
   const token = 'fresh-task-only-'.padEnd(48, 'x');
   const fixture = await hostedWorkerCliFixture({ providers: { openai: { type: 'openai', model: 'gpt-test', apiKey: '$ENV:OPENAI_API_KEY', options: { durableOperations: true, apiSurface: 'chat-completions' } } } }, { taskToken: token });
   // The company side of this test runs here and signs for the runtime: both read the same instant.
-  vi.setSystemTime(fixture.now);
-  onTestFinished(() => void vi.useRealTimers());
+  const { scheduler } = organizationClock(fixture.now);
   const custody = mkdtempSync(join(tmpdir(), 'recovery-authority-'));
   const content = mkdtempSync(join(tmpdir(), 'recovery-payload-'));
   const original = fixture.f.config;
@@ -75,7 +75,7 @@ it('revokes old authority, restores task files through the stock CLI, and uses f
     const a = organizationOwnerAuditFixture();
     const action = createHostedOrganizationModelAction({ payloads, endpoint, apiKey: 'private-provider-canary', model: 'gpt-test', roles: ['operator'], resource: 'model', reservation: { tokens: 10, timeMs: 25_000, costMicros: 10 },
       maxInputBytes: 1024 * 1024, maxOutputTokens: 8, costMicrosPerToken: 1, providerIdempotency: false, countInputTokens: createHostedOrganizationInputTokenCounter({ endpoint: `${endpoint}/count`, apiKey: 'private-counter-canary', encode: (_surface, body) => body }) });
-    control = new HostedOrganizationControl({ ledger: owner.ledger, audit: new OrganizationAudit({ stream: a.stream, publicKey: a.signer.publicKey, sink: a.sink, anchor: a.anchor }), actions: [action],
+    control = new HostedOrganizationControl({ ledger: owner.ledger, audit: new OrganizationAudit({ stream: a.stream, publicKey: a.signer.publicKey, sink: a.sink, anchor: a.anchor, scheduler }), actions: [action], scheduler,
       inventory: { list: async () => [{ resource: worker.resource, grantId: grant.id, identity: original.identity, epoch: original.epoch }], terminate: async () => undefined },
       incidentOwners: { detection: 'security', containment: 'runtime', assessment: 'asset-owner', recovery: 'authority-owner', report: async () => undefined } });
     const gateway = createHostedOrganizationGateway({ control, ledger: owner.ledger, payloads, modelResource: 'model', bindings: [{ config, grantId: grant.id, token, expiresAt: Date.now() + 60_000,
@@ -96,4 +96,4 @@ it('revokes old authority, restores task files through the stock CLI, and uses f
     if (upstream) { upstream.closeAllConnections(); await new Promise<void>((resolve) => upstream!.close(() => resolve())); }
     if (workspace) rmSync(workspace, { recursive: true, force: true }); rmSync(custody, { recursive: true, force: true }); rmSync(content, { recursive: true, force: true });
   }
-}, 60_000);
+});

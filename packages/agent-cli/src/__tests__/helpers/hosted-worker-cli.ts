@@ -7,7 +7,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { onTestFinished } from 'vitest';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { admitHostedRuntime } from '../../hosted/hosted-runtime-admission.js';
-import { createTestBinaryEnvironment, createTestProductEnvironment } from './product-runtime.js';
+import {
+  createTestBinaryEnvironment,
+  createTestProductEnvironment,
+  createTestProductRuntime,
+} from './product-runtime.js';
+import { startTestRuntimeBroker } from './test-workspace-root-broker.js';
 
 const root = fileURLToPath(new URL('../../../../..', import.meta.url));
 
@@ -37,6 +42,11 @@ export async function hostedWorkerCliFixture(
 ) {
   const now = Date.now();
   const f = await hostedFixture({ now: () => now });
+  let workspaceBroker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
+  const release = async (): Promise<void> => {
+    await workspaceBroker?.close();
+    await f.close();
+  };
   try {
     const admission = await admitHostedRuntime({
       environment: f.environment,
@@ -210,6 +220,10 @@ const hostedRuntimeClock = { now: () => ${now}, setTimeout: () => 0, clearTimeou
 startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { process.stderr.write(error.message + '\\n'); process.exitCode = 1; });
 `,
     );
+    // A worker asks the workspace broker of its state: this one, in place of a start of its own that has a limit.
+    workspaceBroker = await startTestRuntimeBroker(
+      createTestProductRuntime('test-product', { HOME: home, PRODUCT_USER_STATE_DIR: state }),
+    );
     // Fixture cleanup remains independent of the production provider deletion receipt.
     const active = new Map<ChildProcess, Promise<void>>();
     let closing: Promise<void> | undefined;
@@ -309,7 +323,7 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
         for (const [child] of runs) child.kill('SIGKILL');
         await Promise.all(runs.map(([, drained]) => drained));
         killOwnedGroups();
-        await f.close();
+        await release();
       })();
       return closing;
     };
@@ -345,7 +359,7 @@ startCli({ environment: process.env, hostedRuntimeClock }).catch(error => { proc
       close,
     };
   } catch (error) {
-    await f.close();
+    await release();
     throw error;
   }
 }

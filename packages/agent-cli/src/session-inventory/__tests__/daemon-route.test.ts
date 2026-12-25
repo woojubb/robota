@@ -1,11 +1,12 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 
@@ -23,7 +24,7 @@ async function route(argv: readonly string[]): Promise<{ code: unknown; out: str
     const handled = await runPreparsedCliCommand(
       { productRuntime: createTestProductRuntime(),
         providerDefinitions: [],
-        projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', realpathSync(cwd)),
+        projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', canonicalDirectory(cwd)),
       },
       ['node', 'test-product', 'daemon', ...argv],
       cwd,
@@ -31,7 +32,7 @@ async function route(argv: readonly string[]): Promise<{ code: unknown; out: str
     expect(handled).toBe(true);
     return {
       code: process.exitCode,
-      out: stdout.mock.calls.map(([text]) => String(text)).join('').replaceAll(realpathSync(cwd), '<cwd>'),
+      out: stdout.mock.calls.map(([text]) => String(text)).join('').replaceAll(canonicalDirectory(cwd), '<cwd>'),
       err: stderr.mock.calls.map(([text]) => String(text)).join(''),
     };
   } finally {

@@ -26,7 +26,7 @@ import {
 } from './interactive-session-live-prompt-trace.js';
 import {
   projectCompactEvent,
-  projectForkSkillResult,
+  projectForkSkillEnding,
   projectToolExecution,
 } from './interactive-session-execution-events.js';
 import { PendingInputQueue } from './interactive-session-pending-queue.js';
@@ -51,6 +51,7 @@ import type {
   IQueuedInput,
   TResumeQueuedTurnFn,
 } from './interactive-session-execution-contracts.js';
+import type { TForkSkillEnding } from './interactive-session-execution-events.js';
 import type { SessionHistoryTracker } from './interactive-session-history-tracker.js';
 import type { ICreatedInteractiveSession } from './interactive-session-init.js';
 import type { LivePromptContentAccumulator } from './interactive-session-live-prompt-content.js';
@@ -123,7 +124,7 @@ export class SessionExecutionController {
   /** The ACTIVE peer turn's reply route (undefined outside one) — what `peer_reply` answers. */
   activePeerTurn: IPeerTurnContext | undefined = undefined;
   shuttingDown = false;
-  /** Stops the running turn; there is one only while a turn runs. */
+  /** Stops the running turn or forked skill; there is one only while either runs. */
   private turnStop: AbortController | undefined;
 
   /** Background task ids with an in-flight wake turn (coalesces duplicate wakes). */
@@ -144,14 +145,15 @@ export class SessionExecutionController {
   /** The registry that makes `ITurnHandle.completed` able to promise it settles. */
   readonly turns = new TurnSettlerRegistry();
 
-  /** Whether the turn that runs now has been asked to stop. */
+  /** Whether the turn or forked skill that runs now has been asked to stop. */
   get turnStopped(): boolean {
     return this.turnStop?.signal.aborted === true;
   }
 
   /**
-   * Asks the running turn to stop, whatever part of it runs: `Session.abort()` reaches only its model
-   * run, which starts after the prompt is prepared and is over before the turn is finalized.
+   * Asks the running turn or forked skill to stop, whatever part of it runs. `Session.abort()` reaches
+   * only a turn's model run, which starts after the prompt is prepared and is over before the turn is
+   * finalized, and nothing of a fork, which runs in a session of its own.
    */
   stopTurn(): void {
     this.turnStop?.abort();
@@ -913,9 +915,13 @@ export class SessionExecutionController {
     if (this.executing) {
       throw new Error('Cannot execute fork skill while another prompt is running.');
     }
+    // The shutdown that began meanwhile found no fork to stop, so none starts after it.
+    if (this.shuttingDown) throw new Error('Interactive session is shutting down.');
     // A command cancelled before its fork starts leaves no trace in the conversation.
     signal?.throwIfAborted();
     const executionClaim = this.executionClaim.acquire('fork-skill');
+    const stop = new AbortController();
+    this.turnStop = stop;
 
     try {
       if (skill.skillContentLoader) this.skillRouter.beginTurnSkillActivation(executionClaim.id);
@@ -930,13 +936,17 @@ export class SessionExecutionController {
         args,
         invocation,
         qualifiedName,
-        signal,
+        signal === undefined ? stop.signal : AbortSignal.any([signal, stop.signal]),
       );
       await this.applyForkSkillResult(result.result ?? '(empty response)');
       return result;
     } catch (err) {
       // The caller cancelled: that is the command's outcome, not a failure to report as an error.
       if (signal?.aborted === true) throw signal.reason;
+      if (stop.signal.aborted) {
+        this.endForkSkill({ kind: 'interrupted' });
+        return { mode: 'fork', result: '' };
+      }
       // allow-fallback: fork-skill errors must not crash the main execution thread
       const error = err instanceof Error ? err : new Error(String(err));
       this.histTracker.append(
@@ -955,6 +965,7 @@ export class SessionExecutionController {
             this.callbacks.emit('error', error);
         }
       } finally {
+        this.turnStop = undefined;
         this.executionClaim.complete(executionClaim, () =>
           this.drainPendingQueue(resumeQueuedTurn),
         );
@@ -991,8 +1002,12 @@ export class SessionExecutionController {
   }
 
   async applyForkSkillResult(result: string): Promise<void> {
-    projectForkSkillResult(
-      result,
+    this.endForkSkill({ kind: 'complete', response: result });
+  }
+
+  private endForkSkill(ending: TForkSkillEnding): void {
+    projectForkSkillEnding(
+      ending,
       this.activeTools,
       this.histTracker,
       this.callbacks,

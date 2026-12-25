@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import { readDeskPairing } from './desk-pair-command.js';
-import { callDeskLocalRead, discoverDeskLocalTools } from './desk-serve-mcp.js';
+import { callDeskLocalRead, discoverDeskLocalTools, type IDeskMcpLimits } from './desk-serve-mcp.js';
 import {
   acknowledgeDeskResult, deskPairingIdentity, pendingDeskResults, readDeskJob, recordDeskClaim,
   recordDeskResult, retireDeskResult,
@@ -41,6 +41,8 @@ export interface IDeskServeDeps {
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   signal?: AbortSignal;
+  /** How long a local MCP server may take; the defaults when absent. */
+  limits?: IDeskMcpLimits;
 }
 
 async function boundedJson(response: Response): Promise<Record<string, unknown>> {
@@ -156,10 +158,10 @@ async function flushResults(
 
 async function register(
   pairing: IPairing, manifest: IDeskLocalManifest, userRoot: string,
-  fetchImpl: typeof globalThis.fetch, signal: AbortSignal,
+  fetchImpl: typeof globalThis.fetch, signal: AbortSignal, limits: IDeskMcpLimits | undefined,
 ): Promise<void> {
   for (const service of manifest.services) {
-    const tools = await discoverDeskLocalTools(service, userRoot);
+    const tools = await discoverDeskLocalTools(service, userRoot, limits);
     const catalog = {
       alias: service.alias,
       displayName: service.displayName,
@@ -179,7 +181,7 @@ async function register(
 
 async function handleJob(
   job: IJob, pairing: IPairing, manifest: IDeskLocalManifest, userRoot: string,
-  fetchImpl: typeof globalThis.fetch, signal: AbortSignal,
+  fetchImpl: typeof globalThis.fetch, signal: AbortSignal, limits: IDeskMcpLimits | undefined,
 ): Promise<void> {
   const claim: IDeskClaim = {
     id: job.id, attemptId: job.attemptId, manifestDigest: job.manifestDigest,
@@ -199,7 +201,7 @@ async function handleJob(
     service.readOnlyTools.includes(job.tool) && Date.parse(job.expiresAt) > Date.now() &&
     manifestMatches(manifest, readDeskManifest(userRoot));
   const result = admitted && service
-    ? await callDeskLocalRead(service, userRoot, job.tool, job.arguments)
+    ? await callDeskLocalRead(service, userRoot, job.tool, job.arguments, limits)
     : { output: 'The local MCP service or read grant changed.', isError: true };
   recordDeskResult(userRoot, claim, result);
   await complete(pairing, userRoot, claim, fetchImpl, signal);
@@ -250,7 +252,7 @@ export async function runDeskServeCommand(
     const manifest = readDeskManifest(userRoot);
     const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
     await flushResults(pairing, userRoot, fetchImpl, controller.signal);
-    await register(pairing, manifest, userRoot, fetchImpl, controller.signal);
+    await register(pairing, manifest, userRoot, fetchImpl, controller.signal, deps.limits);
     stdout(`Serving ${manifest.services.length} local MCP service(s). Choose read tools in Desk Settings.\n`);
     for (;;) {
       if (controller.signal.aborted) return 0;
@@ -264,7 +266,7 @@ export async function runDeskServeCommand(
       if (answer['job'] !== null) {
         const job = jobOf(answer['job']);
         if (!job) throw new Error('Desk returned an invalid companion job.');
-        await handleJob(job, pairing, manifest, userRoot, fetchImpl, controller.signal);
+        await handleJob(job, pairing, manifest, userRoot, fetchImpl, controller.signal, deps.limits);
       }
       if (once) return 0;
       await wait(POLL_MS, undefined, { signal: controller.signal }).catch(() => undefined);

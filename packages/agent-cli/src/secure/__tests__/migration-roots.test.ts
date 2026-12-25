@@ -17,44 +17,47 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
-import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
-import { discoverProjectRoots, probeWithGit } from '../migration-roots.js';
+import {
+  CandidateProbeUnavailableError,
+  discoverProjectRoots,
+  probeWithGit,
+} from '../migration-roots.js';
 
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 const CANARY = 'CANARY-e3c1-in-an-untrusted-project';
-const posixOnly = process.platform === 'win32';
 
 let home: string;
 let runtime: ICliRuntimeContext;
-let broker: Awaited<ReturnType<typeof startTestBroker>> | undefined;
+let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>>;
 
-beforeEach(() => {
+beforeEach(async () => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'migration-roots-')));
   runtime = createTestProductRuntime('test-product', { HOME: home });
+  // Every discovery asks the broker of its state: this one, in place of a start of its own that has a limit.
+  broker = await startTestRuntimeBroker(runtime);
 });
 
 afterEach(async () => {
-  await broker?.close();
-  broker = undefined;
-  rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
-    recursive: true,
-    force: true,
-  });
+  await broker.close();
   rmSync(home, { recursive: true, force: true });
 });
 
 /** Answers at once, for every test that is not about the git child. */
 const answered = (): Promise<void> => Promise.resolve();
+
+/** What the default probe says where git cannot be started, without the start that has a limit of its own. */
+const unavailable = (): Promise<void> =>
+  Promise.reject(new CandidateProbeUnavailableError(new Error('no git here')));
 
 /** A git worktree at `name` under home, holding plain project state with the canary. */
 function project(name: string): string {
@@ -86,15 +89,6 @@ function historyIn(project: string): void {
 }
 
 async function trust(root: string): Promise<void> {
-  if (broker === undefined) {
-    const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-    mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-    broker = await startTestBroker(
-      endpoint,
-      dirname(endpoint),
-      runtime.layout.userPaths.workspaceTrust,
-    );
-  }
   const service = await createBrokeredWorkspaceTrust(runtime);
   try {
     const candidate = await service.prepare(root);
@@ -117,7 +111,9 @@ async function withoutGit<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-describe.skipIf(posixOnly)('discoverProjectRoots', () => {
+// Only `secure enable` and `secure migrate` ask for these, and both refuse on Windows, where secure
+// conversations are unavailable.
+describe.skipIf(process.platform === 'win32')('discoverProjectRoots', () => {
   it('lists, and never writes, an untrusted root a session record or the history names', async () => {
     const fromRecord = project('from-record');
     const fromHistory = project('from-history');
@@ -264,6 +260,7 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     const roots = await withoutGit(() =>
       discoverProjectRoots(runtime, createTestArtifactSealer(), {
         statTimeoutMs: 200,
+        probe: unavailable,
         look: (candidate) => {
           looked.push(candidate);
           return candidate === hung ? new Promise(() => {}) : Promise.resolve();
@@ -288,6 +285,7 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     const roots = await withoutGit(() =>
       discoverProjectRoots(runtime, createTestArtifactSealer(), {
         statTimeoutMs: 200,
+        probe: unavailable,
         look: (candidate) => {
           looked.push(candidate);
           return new Promise(() => {});

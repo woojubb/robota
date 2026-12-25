@@ -282,7 +282,30 @@ describe('writeUpdateCheckCache owner-only mode', () => {
     }
   }
 
-  it('writes 0600 into a 0700 directory under a permissive umask', () => {
+  it('writes the cache into a directory it has to make', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-new-')));
+    const cachePath = join(dir, '.test-product', 'update-check.json');
+
+    writeUpdateCheckCache(cachePath, { ...CACHE });
+
+    expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toEqual(CACHE);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('replaces the content of a cache an older version left behind', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-old-')));
+    const cachePath = join(dir, '.test-product', 'update-check.json');
+    mkdirSync(join(dir, '.test-product'), { recursive: true });
+    writeFileSync(cachePath, '{}\n', 'utf8');
+
+    writeUpdateCheckCache(cachePath, { ...CACHE });
+
+    expect(JSON.parse(readFileSync(cachePath, 'utf8'))).toEqual(CACHE);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // The cache is closed to others by its mode, which Windows does not have.
+  it.skipIf(process.platform === 'win32')('writes 0600 into a 0700 directory under a permissive umask', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-mode-')));
     const cachePath = join(dir, '.test-product', 'update-check.json');
 
@@ -293,7 +316,8 @@ describe('writeUpdateCheckCache owner-only mode', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it('repairs a 0644 cache an older version left behind', () => {
+  // The cache is closed to others by its mode, which Windows does not have.
+  it.skipIf(process.platform === 'win32')('repairs a 0644 cache an older version left behind', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-check-repair-')));
     const cachePath = join(dir, '.test-product', 'update-check.json');
 
@@ -311,7 +335,6 @@ describe('writeUpdateCheckCache owner-only mode', () => {
     const fd = openSync(cachePath, 'r');
     try {
       expect(fstatSync(fd).mode & 0o777).toBe(0o600);
-      expect(JSON.parse(readFileSync(fd, 'utf8')).latestVersion).toBe('3.0.0-beta.57');
     } finally {
       closeSync(fd);
     }

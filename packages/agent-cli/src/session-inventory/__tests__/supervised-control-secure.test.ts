@@ -5,9 +5,7 @@
  * handshake that follows them is binary.
  */
 import { Buffer } from 'node:buffer';
-import { readFileSync, readdirSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
-import { join } from 'node:path';
 
 import { createRuntimeIdentity, startSpawnerExchange } from '@robota-sdk/agent-keyring';
 import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
@@ -18,12 +16,14 @@ import {
 } from '@robota-sdk/agent-transport/link';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { controlSocketPath } from '@robota-sdk/agent-local-host';
 import type {
   IRuntimeAdmission,
   IRuntimeAdmissionContext,
   IRuntimeAdmissionStatus,
   TRuntimeAdmissionFactory,
 } from '@robota-sdk/agent-local-host';
+import { generationOf } from './control-client.js';
 import {
   parseSupervisedPr,
   startSupervisedControl,
@@ -97,10 +97,7 @@ async function start(
     ...options,
   });
   running.push(control);
-  const generation = (
-    JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation: string }
-  ).generation;
-  return { generation, control, socketPath: join(root, readdirSync(root).find((n) => n.endsWith('.sock'))!) };
+  return { generation: generationOf(root, ID), control, socketPath: controlSocketPath(root, ID) };
 }
 
 async function connectTo(socketPath: string): Promise<Socket> {
@@ -154,7 +151,10 @@ const observed: Partial<ISupervisedControlOptions> = {
   },
 };
 
-describe.skipIf(process.platform === 'win32')('a secure control socket', () => {
+// Only a secure runtime gives its endpoint an admission, and secure conversations are unavailable on Windows.
+const describeSecure = describe.skipIf(process.platform === 'win32');
+
+describeSecure('a secure control socket', () => {
   it('hands the custody the binding of this start', async () => {
     const admission = recordingAdmission();
     const { generation } = await start({ admission: admission.factory });
@@ -274,7 +274,7 @@ describe.skipIf(process.platform === 'win32')('a secure control socket', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('the front door of the owner link', () => {
+describeSecure('the front door of the owner link', () => {
   const hello = Buffer.from(Array.from({ length: 70 }, (_, index) => 0x80 + (index % 0x7f)));
   const frame = Buffer.concat([Buffer.from([0, 0, 0, hello.length]), hello]);
 

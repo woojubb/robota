@@ -3,24 +3,24 @@ import { sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it } from 'vitest';
 import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
-import { organizationOwnerAuditFixture, organizationOwnerFixture } from '../hosted/__tests__/organization-owner-fixture.js';
+import { organizationClock, organizationOwnerAuditFixture, organizationOwnerFixture } from '../hosted/__tests__/organization-owner-fixture.js';
 import { HostedOrganizationControl } from '../hosted/hosted-organization-control.js';
 import { HostedOrganizationPayloads } from '../hosted/hosted-organization-payloads.js';
 import { createHostedOrganizationModelAction } from '../hosted/hosted-organization-model.js';
 import { createHostedOrganizationGateway } from '../hosted/hosted-organization-gateway.js';
 import { createHostedOrganizationInputTokenCounter } from '../hosted/hosted-organization-token-counter.js';
 
-it.each(['chat-completions', 'responses'] as const)('runs the stock hosted worker through durable company admission, HTTP provider, audit and final accounting: %s', async (apiSurface) => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32').each(['chat-completions', 'responses'] as const)('runs the stock hosted worker through durable company admission, HTTP provider, audit and final accounting: %s', async (apiSurface) => {
   const token = 'task-only-credential-'.padEnd(48, 'x');
   const fixture = await hostedWorkerCliFixture({ providers: { openai: {
     type: 'openai', model: 'gpt-test', apiKey: '$ENV:OPENAI_API_KEY', options: { durableOperations: true, apiSurface },
   } } }, { taskToken: token });
   // The company side of this test runs here and signs for the runtime: both read the same instant.
-  vi.setSystemTime(fixture.now);
-  onTestFinished(() => void vi.useRealTimers());
+  const { scheduler } = organizationClock(fixture.now);
   const custody = mkdtempSync(join(tmpdir(), 'company-anchor-'));
   const content = mkdtempSync(join(tmpdir(), 'company-payload-'));
   const config = fixture.f.config;
@@ -52,13 +52,13 @@ it.each(['chat-completions', 'responses'] as const)('runs the stock hosted worke
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
   const address = upstream.address(); if (!address || typeof address === 'string') throw new Error('no address');
   const payloads = await HostedOrganizationPayloads.open(content);
-  const audit = new OrganizationAudit({ stream: a.stream, publicKey: a.signer.publicKey, sink: a.sink, anchor: a.anchor });
+  const audit = new OrganizationAudit({ stream: a.stream, publicKey: a.signer.publicKey, sink: a.sink, anchor: a.anchor, scheduler });
   const action = createHostedOrganizationModelAction({ payloads, endpoint: `http://127.0.0.1:${address.port}/v1`,
     apiKey: 'private-upstream-canary', model: 'gpt-test', roles: ['operator'], resource: 'model',
     reservation: { tokens: 10, timeMs: 25_000, costMicros: 10 }, maxInputBytes: 1024 * 1024, maxOutputTokens: 8, costMicrosPerToken: 1, providerIdempotency: true,
     countInputTokens: createHostedOrganizationInputTokenCounter({ endpoint: `http://127.0.0.1:${address.port}/v1/count`, apiKey: 'private-upstream-canary', encode: (_surface, body) => body }),
   });
-  const control = new HostedOrganizationControl({ ledger: owner.ledger, audit, actions: [action],
+  const control = new HostedOrganizationControl({ ledger: owner.ledger, audit, actions: [action], scheduler,
     inventory: { list: async () => [{ resource: config.worker.resource, grantId: owner.grant.id, identity: config.identity, epoch: config.epoch }], terminate: async () => undefined },
     incidentOwners: { detection: 'security', containment: 'runtime', assessment: 'asset-owner', recovery: 'authority-owner', report: async () => undefined } });
   const gateway = createHostedOrganizationGateway({ control, ledger: owner.ledger, payloads, modelResource: 'model', bindings: [{
@@ -89,4 +89,4 @@ it.each(['chat-completions', 'responses'] as const)('runs the stock hosted worke
     upstream.closeAllConnections(); await new Promise<void>((resolve) => upstream.close(() => resolve()));
     rmSync(custody, { recursive: true, force: true }); rmSync(content, { recursive: true, force: true });
   }
-}, 60_000);
+});

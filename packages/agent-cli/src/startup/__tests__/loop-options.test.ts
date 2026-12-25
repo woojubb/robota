@@ -1,6 +1,6 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ import type { IWorkspaceIdentity, IWorkspaceTrustStoreSnapshot } from '@robota-s
 
 const roots: string[] = [];
 function root(): string {
-  const path = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-loop-prompt-')));
+  const path = makeCanonicalTempDir('test-product-loop-prompt-');
   roots.push(path);
   return path;
 }

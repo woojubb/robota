@@ -13,7 +13,6 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +20,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { exitTui, PROMPT, spawnTui } from './pty-driver.js';
+import { exitTui, PROMPT, removeCliFixture, spawnTui } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -74,7 +73,7 @@ describe('the trust question at an interactive start', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    if (fixture) rmSync(fixture.root, { recursive: true, force: true });
+    if (fixture) await removeCliFixture(fixture.root);
     fixture = undefined;
   });
 

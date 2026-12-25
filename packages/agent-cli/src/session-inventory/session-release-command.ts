@@ -9,7 +9,7 @@
  *
  * Without `--force` only a marker whose holder is gone is removed. `--force` also removes one whose
  * holder cannot be checked from here, which takes the fence away from a writer that may still be
- * running there, so it is asked on the controlling terminal, never from standard input or a flag
+ * running there, so it is asked at the terminal itself, never answered from a pipe or by a flag
  * alone: an agent or a script cannot answer it. A marker whose holder runs on this machine is never
  * removed, forced or not: the answer names the process to stop. The command is the user's own, never
  * a model-invocable command.
@@ -23,8 +23,7 @@ import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 import { SESSION_CLAIMS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
-import { openSecretTerminal } from '../devices/secret-terminal.js';
-import { isYes } from '../remote-control/operator-approval.js';
+import { confirmAtTerminal } from './terminal-confirmation.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IProcessMarkerHolder } from '@robota-sdk/agent-core';
@@ -42,7 +41,7 @@ export interface ISessionReleaseCommandOptions {
   readonly locations: readonly ISessionClaimsLocation[];
   /** Whether standard input and output are a terminal; read from the process by default. */
   readonly isTTY?: boolean;
-  /** Asks the user on the controlling terminal; reads the terminal by default. */
+  /** Asks the user; at this process's terminal by default. */
   readonly confirm?: (question: string) => Promise<boolean>;
   readonly write?: (text: string) => void;
   readonly writeError?: (text: string) => void;
@@ -88,18 +87,8 @@ function machineText(holder: IProcessMarkerHolder): string {
   return hostname === undefined ? '' : ` (${hostname})`;
 }
 
-/** Asks on the controlling terminal; no interactive terminal, Ctrl-C or EOF mean no. */
-async function confirmOnTerminal(question: string): Promise<boolean> {
-  const terminal = openSecretTerminal();
-  if (terminal === undefined) return false;
-  try {
-    return await terminal.run(async (io) => {
-      io.write(`${question}\r\n`);
-      return isYes(await io.readLine('Remove the writer marker? [y/N] ', { echo: true }));
-    });
-  } catch {
-    return false;
-  }
+function confirmOnTerminal(question: string): Promise<boolean> {
+  return confirmAtTerminal(question, 'Remove the writer marker? [y/N] ');
 }
 
 /** Runs `session release`; resolves to the exit code. */

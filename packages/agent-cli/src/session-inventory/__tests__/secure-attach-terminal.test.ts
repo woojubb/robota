@@ -31,7 +31,6 @@ import {
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
 import { endChild } from '../../__tests__/helpers/real-runtime.js';
-import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { createAttachedAppRender } from '../../startup/attached-app-render.js';
@@ -85,9 +84,10 @@ function captureWrites(stream: NodeJS.WriteStream): { readonly text: () => strin
   return { text: () => spy.mock.calls.map(([chunk]) => String(chunk)).join('') };
 }
 
+// Secure conversations are unavailable on Windows, so there is no secure daemon to attach to.
 it.skipIf(process.platform === 'win32')(
   'attaches the real terminal to a real secure daemon without a store of its own, and ends with the daemon',
-  async () => {
+  async ({ signal }) => {
     const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sat-')));
     vi.stubEnv('HOME', home);
     claimTerminalInput();
@@ -136,7 +136,7 @@ it.skipIf(process.platform === 'win32')(
       restricted: true,
       daemonRole: true,
       handover: launchOwner,
-      deadline: noStartDeadline(),
+      deadline: signal,
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: [
         '--import',
@@ -186,6 +186,7 @@ it.skipIf(process.platform === 'win32')(
       productRuntime: runtime,
       cwd: home,
       root,
+      deadline: signal,
       isTTY: true,
       list: listSupervisedSessions,
       openSecureOwner: async () => owner,
@@ -201,7 +202,7 @@ it.skipIf(process.platform === 'win32')(
     const options = rendered.mock.calls[0]?.[0];
     expect(options?.promptHistorySource).toBeUndefined();
     expect(existsSync(runtime.layout.userPaths.history)).toBe(false);
-    await stopSupervisedSession(daemon.id, root, daemon.generation);
+    await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: signal });
     expect(await attached).toBe(0);
     expect(owner.disposed).toBe(true);
     expect(stderr.text()).toBe('');
@@ -209,5 +210,4 @@ it.skipIf(process.platform === 'win32')(
       'The daemon closed the connection (it stopped, or cut this terminal off).\n',
     );
   },
-  90_000,
 );

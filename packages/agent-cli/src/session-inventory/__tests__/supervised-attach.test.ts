@@ -1,14 +1,12 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { createConnection, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { createRemoteControlCommandModule } from '@robota-sdk/agent-product/command';
 import { InteractiveSession, SessionChangeRefusal } from '@robota-sdk/agent-framework';
 import { MAX_INBOUND_FRAME_BYTES } from '@robota-sdk/agent-transport';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MAX_ATTACHED_SURFACES } from '@robota-sdk/agent-local-host';
+import { MAX_ATTACHED_SURFACES, type IControlChannel } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
+import { connectToControl, generationOf } from './control-client.js';
 import {
   listSupervisedExternalEvents,
   revokeSupervisedExternalEventGrant,
@@ -49,7 +47,7 @@ function runtime(run: () => Promise<string>): Record<string, unknown> {
 }
 
 /** Resolves once `condition` holds, looking again after each chunk; a socket that closes first ends the wait. */
-function fromSocket(socket: Socket, condition: () => boolean, failure: () => string): Promise<void> {
+function fromSocket(socket: IControlChannel, condition: () => boolean, failure: () => string): Promise<void> {
   return new Promise((resolve, reject) => {
     const finish = (): void => {
       socket.off('data', look);
@@ -72,7 +70,7 @@ function fromSocket(socket: Socket, condition: () => boolean, failure: () => str
 }
 
 interface IClient {
-  readonly socket: Socket;
+  readonly socket: IControlChannel;
   readonly frames: TServerMessage[];
   readonly closed: Promise<void>;
   send(frame: unknown): void;
@@ -84,11 +82,8 @@ async function handshake(
   frame: Record<string, unknown>,
   pipelined = '',
 ): Promise<{ reply: Record<string, unknown>; client: IClient }> {
-  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-  const socket = createConnection(join(root, socketName));
-  socket.on('error', () => undefined);
+  const socket = await connectToControl(root, ID);
   const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
-  await new Promise<void>((resolve) => socket.once('connect', resolve));
   socket.setEncoding('utf8');
   const frames: TServerMessage[] = [];
   let buffered = '';
@@ -127,10 +122,6 @@ async function handshake(
   return { reply: reply ?? {}, client };
 }
 
-function generationOf(root: string): string {
-  return String((JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation?: unknown }).generation);
-}
-
 function binderOf(
   session: IProtocolSession,
   directory: ISessionDirectory,
@@ -143,7 +134,6 @@ function binderOf(
 }
 
 async function withTarget(
-  prefix: string,
   run: (context: {
     root: string;
     session: InteractiveSession;
@@ -161,8 +151,7 @@ async function withTarget(
     sessionDirectory?: ISessionDirectory;
   } = {},
 ): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), prefix));
-  const root = join(scratch, 'supervised');
+  const { root, remove } = createSupervisedTestRoot();
   const session = new InteractiveSession({
     host: testHost,
     session: runtime(options.run ?? (async () => 'answer')) as never,
@@ -193,20 +182,20 @@ async function withTarget(
     });
     const attach = (mode: 'drive' | 'observe', extra: Record<string, unknown> = {}, pipelined = '') =>
       handshake(
-        root, { command: 'attach', id: ID, generation: generationOf(root), mode, protocol: 1, ...extra },
+        root, { command: 'attach', id: ID, generation: generationOf(root, ID), mode, protocol: 1, ...extra },
         pipelined,
       );
     await run({ root, session, registry, attach, closeControl: () => control!.close() });
   } finally {
     await control?.close();
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   }
 }
 
 describe('supervised attach carrier', () => {
   it('refuses a handshake with another generation, mode, protocol or id without revealing the generation', async () => {
-    await withTarget('rs-a1-', async ({ root, attach }) => {
-      const generation = generationOf(root);
+    await withTarget(async ({ root, attach }) => {
+      const generation = generationOf(root, ID);
       const stale = await handshake(root, { command: 'attach', id: ID, generation: 'A'.repeat(22), mode: 'drive', protocol: 1 });
       expect(stale.reply).toEqual({ id: ID, status: 'refused', reason: 'stale-generation' });
       await stale.client.closed;
@@ -225,14 +214,14 @@ describe('supervised attach carrier', () => {
   });
 
   it('refuses attach on a session that offers none', async () => {
-    await withTarget('rs-a2-', async ({ attach }) => {
+    await withTarget(async ({ attach }) => {
       const refused = await attach('drive');
       expect(refused.reply).toMatchObject({ status: 'refused', reason: 'attach-unavailable' });
     }, { attachable: false });
   });
 
   it('caps attached connections and frees a slot on detach', async () => {
-    await withTarget('rs-a3-', async ({ session, attach }) => {
+    await withTarget(async ({ session, attach }) => {
       const attached = [];
       for (let index = 0; index < MAX_ATTACHED_SURFACES; index++) {
         const result = await attach(index % 2 === 0 ? 'drive' : 'observe');
@@ -258,9 +247,9 @@ describe('supervised attach carrier', () => {
   });
 
   it('attributes a submitted turn to the server-assigned driver, never a client-sent one', async () => {
-    await withTarget('rs-a4-', async ({ root, session, attach }) => {
+    await withTarget(async ({ root, session, attach }) => {
       const { reply, client } = await attach('drive', { driverId: 'owner' });
-      expect(reply).toEqual({ id: ID, status: 'attached', driverId: 'attach:1', generation: generationOf(root) });
+      expect(reply).toEqual({ id: ID, status: 'attached', driverId: 'attach:1', generation: generationOf(root, ID) });
       client.send({ type: 'submit', prompt: 'hello', driverId: 'owner' });
       const complete = await client.waitFor('complete');
       expect(complete.driverId).toBe('attach:1');
@@ -272,7 +261,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('keeps frames sent in the same write as the handshake, beyond the handshake line limit', async () => {
-    await withTarget('rs-b4-', async ({ attach }) => {
+    await withTarget(async ({ attach }) => {
       const padding = `${' '.repeat(8 * 1024)}\n`;
       const { reply, client } = await attach(
         'observe', {}, `${padding}${JSON.stringify({ type: 'get-executing' })}\n`,
@@ -284,16 +273,13 @@ describe('supervised attach carrier', () => {
   });
 
   it('keeps a multi-byte character whole when the first frame is cut inside it, behind the handshake line', async () => {
-    await withTarget('rs-mb-', async ({ root, session }) => {
-      const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-      const socket = createConnection(join(root, socketName));
-      socket.on('error', () => undefined);
-      await new Promise<void>((resolve) => socket.once('connect', resolve));
+    await withTarget(async ({ root, session }) => {
+      const socket = await connectToControl(root, ID);
       let received = '';
       socket.setEncoding('utf8');
       socket.on('data', (chunk: string) => { received += chunk; });
       const line = `${JSON.stringify({
-        command: 'attach', id: ID, generation: generationOf(root), mode: 'drive', protocol: 1,
+        command: 'attach', id: ID, generation: generationOf(root, ID), mode: 'drive', protocol: 1,
       })}\n`;
       const submit = Buffer.from(`${JSON.stringify({ type: 'submit', prompt: 'caf\u00e9 au lait' })}\n`);
       // The first byte of the two-byte \u00e9 is the last this write carries.
@@ -313,7 +299,7 @@ describe('supervised attach carrier', () => {
     let running: () => void = () => undefined;
     const started = new Promise<void>((resolve) => { running = resolve; });
     const run = () => new Promise<string>((resolve) => { finish = resolve; running(); });
-    await withTarget('rs-a5-', async ({ session, attach }) => {
+    await withTarget(async ({ session, attach }) => {
       const { client } = await attach('drive');
       client.send({ type: 'submit', prompt: 'long task' });
       await started;
@@ -331,7 +317,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('denies a parked prompt when the attacher is killed, and returns to the unattached posture', async () => {
-    await withTarget('rs-a6-', async ({ session, registry, attach }) => {
+    await withTarget(async ({ session, registry, attach }) => {
       const { client } = await attach('drive');
       const parked = registry.requestPermission('Bash', {} as never);
       const request = await client.waitFor('permission_request');
@@ -345,7 +331,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('lets a drive attacher answer a prompt', async () => {
-    await withTarget('rs-a7-', async ({ registry, attach }) => {
+    await withTarget(async ({ registry, attach }) => {
       const { client } = await attach('drive');
       const parked = registry.requestPermission('Bash', {} as never);
       const request = await client.waitFor('permission_request');
@@ -356,7 +342,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('keeps an observer read-only and out of the prompt path', async () => {
-    await withTarget('rs-a8-', async ({ session, registry, attach }) => {
+    await withTarget(async ({ session, registry, attach }) => {
       const { reply, client } = await attach('observe');
       expect(reply).toMatchObject({ status: 'attached' });
       client.send({ type: 'submit', prompt: 'hello' });
@@ -369,8 +355,8 @@ describe('supervised attach carrier', () => {
     });
   });
 
-  it('disconnects a reader that stops reading while another attacher keeps streaming', { timeout: 30_000 }, async () => {
-    await withTarget('rs-a9-', async ({ session, attach }) => {
+  it('disconnects a reader that stops reading while another attacher keeps streaming', async () => {
+    await withTarget(async ({ session, attach }) => {
       const slow = await attach('observe');
       slow.client.socket.pause();
       const fast = await attach('observe');
@@ -393,7 +379,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('closes only the connection that sends an oversize frame', async () => {
-    await withTarget('rs-b1-', async ({ attach }) => {
+    await withTarget(async ({ attach }) => {
       const big = await attach('observe');
       const other = await attach('observe');
       big.client.socket.write('x'.repeat(MAX_INBOUND_FRAME_BYTES + 1));
@@ -405,7 +391,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('refuses enabling remote control from an attached terminal', async () => {
-    await withTarget('rs-b2-', async ({ attach }) => {
+    await withTarget(async ({ attach }) => {
       const { client } = await attach('drive');
       client.send({ type: 'command', name: 'remote-control', args: 'enable' });
       const result = await client.waitFor('command_result');
@@ -428,12 +414,12 @@ describe('supervised attach carrier', () => {
         return 'revoked';
       },
     };
-    await withTarget('rs-b5-', async ({ root, attach }) => {
+    await withTarget(async ({ root, attach }) => {
       const { client } = await attach('drive');
       expect((await listSupervisedExternalEvents(ID, root)).map((grant) => grant.state)).toEqual(['open']);
       await expect(revokeSupervisedExternalEventGrant(ID, 'ci', root, 'A'.repeat(22))).rejects.toThrow(/changed/i);
       expect(revoked).toEqual([]);
-      await revokeSupervisedExternalEventGrant(ID, 'ci', root, generationOf(root));
+      await revokeSupervisedExternalEventGrant(ID, 'ci', root, generationOf(root, ID));
       expect(revoked).toEqual(['ci']);
       client.send({ type: 'get-executing' });
       expect(await client.waitFor('executing')).toEqual({ type: 'executing', executing: false });
@@ -458,7 +444,7 @@ describe('supervised attach carrier', () => {
       renameSession: vi.fn(async () => undefined),
       deleteSession: vi.fn(async () => undefined),
     };
-    await withTarget('rs-b6-', async ({ attach }) => {
+    await withTarget(async ({ attach }) => {
       const { client } = await attach('drive');
       client.send({ type: 'list-sessions', requestId: 'r1' });
       expect(await client.waitFor('sessions')).toEqual({ type: 'sessions', requestId: 'r1', listing });
@@ -475,7 +461,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('answers a listing request as not available when no directory was given', async () => {
-    await withTarget('rs-b7-', async ({ attach }) => {
+    await withTarget(async ({ attach }) => {
       const { client } = await attach('observe');
       client.send({ type: 'list-sessions', requestId: 'r1' });
       expect(await client.waitFor('sessions_error')).toMatchObject({ requestId: 'r1', code: 'not_available' });
@@ -484,7 +470,7 @@ describe('supervised attach carrier', () => {
   });
 
   it('ends attached connections when the session closes its control', async () => {
-    await withTarget('rs-b3-', async ({ session, registry, attach, closeControl }) => {
+    await withTarget(async ({ session, registry, attach, closeControl }) => {
       const { client } = await attach('drive');
       const second = await attach('observe');
       const parked = registry.requestPermission('Bash', {} as never);

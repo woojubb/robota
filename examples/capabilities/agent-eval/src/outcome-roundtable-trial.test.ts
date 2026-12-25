@@ -19,6 +19,7 @@ import {
 import { observeTree, type ICodingObservation } from './outcome-coding-verify.js';
 import { roundtableRoles, ROUNDTABLE_REVIEWER_ROLE } from './outcome-roundtable-roles.js';
 import { planRoundtableTrial, type TRoundtableBehavior } from './outcome-roundtable-scripts.js';
+import { UNREACHED_DEADLINE_MS } from './outcome-live-testing.js';
 
 const exampleDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const endpoint = 'https://relay.invalid/v1/chat/completions';
@@ -89,7 +90,7 @@ async function run(
       },
       verify: observeSolved,
       baseDir: base,
-      deadlineMs: 90_000,
+      deadlineMs: UNREACHED_DEADLINE_MS,
       roundtable: { selector },
       trialName: `roundtable-${selector}-${behavior}`,
       ...(extra.maxCalls === undefined ? {} : { maxCalls: extra.maxCalls }),

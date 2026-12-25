@@ -4,7 +4,8 @@ import { expect, it } from 'vitest';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 import { scriptedHostedBroker } from './helpers/hosted-scripted-broker.js';
 
-it('the stock hosted CLI collects broker accounting through completion instead of zero model usage', async () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32')('the stock hosted CLI collects broker accounting through completion instead of zero model usage', async () => {
   const fixture = await hostedWorkerCliFixture();
   try {
     const calls = scriptedHostedBroker(fixture.f, (_body, index) => index === 0
@@ -19,9 +20,10 @@ it('the stock hosted CLI collects broker accounting through completion instead o
     const receipts = readFileSync(fixture.receipts, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { kind?: string });
     expect(receipts.filter((receipt) => receipt.kind === 'delete')).toHaveLength(1);
   } finally { await fixture.close(); }
-}, 60_000);
+});
 
-it('the stock hosted CLI refuses exhausted accounting before worker connection or model execution', async () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32')('the stock hosted CLI refuses exhausted accounting before worker connection or model execution', async () => {
   const fixture = await hostedWorkerCliFixture();
   try {
     fixture.f.writeConfig({ ...fixture.f.config,
@@ -36,4 +38,4 @@ it('the stock hosted CLI refuses exhausted accounting before worker connection o
     const status = JSON.parse(readFileSync(fixture.usageReceipt, 'utf8')) as { state: string; usage: unknown };
     expect(status).toEqual({ state: 'failed', usage: fixture.f.usage() });
   } finally { await fixture.close(); }
-}, 60_000);
+});

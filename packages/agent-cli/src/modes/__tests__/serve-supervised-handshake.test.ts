@@ -63,6 +63,25 @@ describe('supervised serve readiness', () => {
     expect(parent.sent).toEqual([{ kind: 'ready', id: ID }]);
   });
 
+  it('goes on without a launcher that let go once it had the answer, however late the send is reported done', async () => {
+    const parent = channel();
+    let sent = (): void => undefined;
+    const port: ISupervisedReadinessChannel = {
+      ...parent.port,
+      send: (message, done) => {
+        parent.sent.push(message);
+        if (message.kind === 'acknowledged') sent = () => done(null);
+        else done(null);
+      },
+    };
+    const result = acknowledgeSupervisedStartup(ID, new AbortController().signal, port);
+    parent.events.emit('message', { kind: 'ack', id: ID });
+    expect(parent.sent.at(-1)).toEqual({ kind: 'acknowledged', id: ID });
+    parent.events.emit('disconnect');
+    sent();
+    await expect(result).resolves.toBeUndefined();
+  });
+
   it('acknowledges a live runtime exactly once', async () => {
     const parent = channel();
     const result = acknowledgeSupervisedStartup(ID, new AbortController().signal, parent.port);

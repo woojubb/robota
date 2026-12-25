@@ -13,10 +13,13 @@ import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 import { startHarness } from '../../testing/harness.js';
 import { createLockWaits } from '../../testing/lock-waits.js';
 
+const windows = process.platform === 'win32';
+const NO_RECORD =
+  'On Windows the agent keeps no record of an approval in flight for a restart to read';
+
 const refuse = (reason: string): GoalRefusedError => new GoalRefusedError(reason);
 
 it('refuses an action if its recorded approval was removed before handoff', async () => {
-  if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-trim-'));
   const store = createSharedFeedStore(createStateFiles(root, { tighten: false }));
   const book = new GoalBook({ store });
@@ -75,10 +78,9 @@ it('refuses an action if its recorded approval was removed before handoff', asyn
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
 it('hands off an approved decision while its durable intent is protected', async () => {
-  if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-handoff-'));
   const book = new GoalBook({
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
@@ -119,10 +121,9 @@ it('hands off an approved decision while its durable intent is protected', async
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
 it('refuses an answer cancelled while authorization waits for the feed lock', async () => {
-  if (process.platform === 'win32') return;
   const root = mkdtempSync(join(tmpdir(), 'approval-lock-'));
   const book = new GoalBook({
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
@@ -183,10 +184,10 @@ it('refuses an answer cancelled while authorization waits for the feed lock', as
     await Promise.allSettled(answer === undefined ? [] : [answer]);
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
-it('recovers an answer interrupted after its feed write and before handoff', async () => {
-  if (process.platform === 'win32') return;
+it('recovers an answer interrupted after its feed write and before handoff', async ({ skip }) => {
+  skip(windows, NO_RECORD);
   const root = mkdtempSync(join(tmpdir(), 'approval-interrupted-'));
   const book = new GoalBook({
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
@@ -241,10 +242,10 @@ it('recovers an answer interrupted after its feed write and before handoff', asy
     await restarted?.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
-it('preserves an authorized answer when its intent cleanup needs a restart', async () => {
-  if (process.platform === 'win32') return;
+it('preserves an authorized answer when its intent cleanup needs a restart', async ({ skip }) => {
+  skip(windows, NO_RECORD);
   const root = mkdtempSync(join(tmpdir(), 'approval-authorized-'));
   const book = new GoalBook({
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
@@ -281,10 +282,10 @@ it('preserves an authorized answer when its intent cleanup needs a restart', asy
     await restarted?.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
-it('recovers a cancellation that could not update the feed during shutdown', async () => {
-  if (process.platform === 'win32') return;
+it('recovers a cancellation that could not update the feed during shutdown', async ({ skip }) => {
+  skip(windows, NO_RECORD);
   const root = mkdtempSync(join(tmpdir(), 'approval-cancellation-'));
   const book = new GoalBook({
     store: createSharedFeedStore(createStateFiles(root, { tighten: false })),
@@ -349,7 +350,7 @@ it('recovers a cancellation that could not update the feed during shutdown', asy
     await restarted?.close();
     rmSync(root, { recursive: true, force: true });
   }
-}, 15_000);
+});
 
 it('refuses an approval that nothing waits on as a refusal, and leaves a failure to be a failure', async () => {
   const book = new GoalBook({ store: createMemoryGoalStore() });

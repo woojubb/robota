@@ -79,7 +79,6 @@ jobs:
           node packages/agent-cli/scripts/e2e-native-file-authority.mjs "$binary"
           node packages/agent-cli/scripts/e2e-standalone-autoload.mjs "$binary"
           node packages/agent-cli/scripts/e2e-regex-worker.mjs "$binary"
-          node scripts/ci.mjs host-cases
       - uses: ./.github/actions/pinned-downloads
         with:
           tool: desktop
@@ -133,22 +132,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [macos-26, windows-2025]
-        kind:
-          [
-            tests-cli-1,
-            tests-cli-2,
-            tests-cli-3,
-            tests-cli-4,
-            tests-rest-1,
-            tests-rest-2,
-            tests-rest-3,
-          ]
-        # Most of agent-cli's suite assumes POSIX without saying so: on Windows its Windows-only cases run above.
-        exclude:
-          - { runner: windows-2025, kind: tests-cli-1 }
-          - { runner: windows-2025, kind: tests-cli-2 }
-          - { runner: windows-2025, kind: tests-cli-3 }
-          - { runner: windows-2025, kind: tests-cli-4 }
+        kind: [tests-cli-1, tests-cli-2, tests-cli-3, tests-cli-4, tests-rest-1, tests-rest-2, tests-rest-3]
     uses: ./.github/workflows/ci-check.yml
     with:
       kind: ${{ matrix.kind }}

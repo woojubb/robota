@@ -1,12 +1,11 @@
 // @runs-on darwin (and Linux): process start, pipes and ownership differ by platform.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createKeyring, openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { openRegisteredOwnerLink, stopSupervisedSession, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { deadlineOfCleanup, openRegisteredOwnerLink, stopSupervisedSession, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
 import { expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -15,19 +14,19 @@ import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../certified-runtime-launch.js';
 import { openSecureAttach } from '../secure-attach-client.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { runSessionAttachCommand } from '../session-attach-command.js';
 import { runSessionViewCommand } from '../session-view-command.js';
 import { resolveSupervisedDirectory } from '../supervised-session-control.js';
 import * as supervisedControl from '../supervised-session-control.js';
 
-it('attaches an owner over the verified link and unlocks before detaching', async () => {
-  const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'sat-')));
+// Secure conversations are unavailable on Windows, so there is no secure runtime to attach to.
+it.skipIf(process.platform === 'win32')('attaches an owner over the verified link and unlocks before detaching', async ({ signal }) => {
+  const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sat-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
   const brokerEndpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  mkdirSync(dirname(brokerEndpoint), { recursive: true, mode: 0o700 });
-  const broker = await startTestBroker(brokerEndpoint, dirname(brokerEndpoint), runtime.layout.userPaths.workspaceTrust);
+  const broker = await startTestRuntimeBroker(runtime);
   const root = resolveSupervisedDirectory(runtime);
   const { keyring } = await fixtureKeyring();
   mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
@@ -39,7 +38,7 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
       deadline: noStartDeadline(),
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] });
-    const attach = await openSecureAttach({ ...started, root, workspace: home, brokerEndpoint, mode: 'observe', handover });
+    const attach = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'observe', handover });
     expect(attach.driverId).toMatch(/^attach:/u);
     expect(attach.ownerSessions).toBeUndefined();
     let otherLink = await openRegisteredOwnerLink({ ...started, root, handover });
@@ -53,7 +52,7 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
       await locked;
       expect(otherLink.custody.unlocked).toBe(false);
       otherLink.close();
-      const driver = await openSecureAttach({ ...started, root, workspace: home, brokerEndpoint, mode: 'drive', handover });
+      const driver = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'drive', handover });
       otherLink = await openRegisteredOwnerLink({ ...started, root, handover });
       expect(driver.ownerSessions).toBeDefined();
       let toldOfUnlock: () => void = () => {};
@@ -86,7 +85,7 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
       }
       const states: boolean[] = [];
       surfaces[0]!.onCustody((state) => states.push(state.unlocked));
-      const replacement = await openSecureAttach({ ...started, root, workspace: home, brokerEndpoint, mode: 'observe', handover });
+      const replacement = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'observe', handover });
       await Promise.all(surfaces.map((link) => link.closed));
       expect(states).toContain(false);
       await replacement.detach();
@@ -95,7 +94,7 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
     other.unlocked.lock();
     const stranger = await openOwnerHandover(other.keyring, { type: 'passphrase', passphrase: 'another strong passphrase' });
     try {
-      await expect(openSecureAttach({ ...started, root, workspace: home, brokerEndpoint, mode: 'drive', handover: stranger })).rejects.toThrow();
+      await expect(openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'drive', handover: stranger })).rejects.toThrow();
     } finally { stranger.dispose(); }
     overrideProductSecureMode(runtime, true);
     const terminalOwner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
@@ -107,7 +106,7 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
       (await listActual(...args)).map((row) => ({ ...row, name: 'spoofed public name' })));
     try {
       const code = await runSessionAttachCommand([started.id, '--observe'], {
-        productRuntime: runtime, root, isTTY: true, render, confirm, openSecureOwner: async () => terminalOwner,
+        productRuntime: runtime, root, deadline: signal, isTTY: true, render, confirm, openSecureOwner: async () => terminalOwner,
       });
       expect(code).toBe(0);
       expect(render).toHaveBeenCalledOnce();
@@ -125,7 +124,7 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
     const listForView = vi.spyOn(supervisedControl, 'listSupervisedSessions').mockImplementation(async (...args) =>
       (await listActual(...args)).map((row) => ({ ...row, name: 'spoofed public name' })));
     try {
-      const code = await runSessionViewCommand([], { productRuntime: runtime, root, isTTY: true, settings: {}, render: renderView, renderAttached: render, openSecureOwner: async () => viewOwner });
+      const code = await runSessionViewCommand([], { productRuntime: runtime, root, deadline: signal, isTTY: true, settings: {}, render: renderView, renderAttached: render, openSecureOwner: async () => viewOwner });
       expect(code).toBe(0);
       expect(render).toHaveBeenCalledTimes(2);
       expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ sessionLabel: started.id }));
@@ -141,22 +140,22 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
       viewOpen = false;
       return result;
     });
-    expect(await runSessionViewCommand([], { productRuntime: runtime, root, isTTY: true, settings: {}, render: deferredView, start, launchCwd: home })).toBe(0);
+    expect(await runSessionViewCommand([], { productRuntime: runtime, root, deadline: signal, isTTY: true, settings: {}, render: deferredView, start, launchCwd: home })).toBe(0);
     expect(start).toHaveBeenCalledExactlyOnceWith(home, 'restricted');
-    const active = await openSecureAttach({ ...started, root,
+    const active = await openSecureAttach({ ...started, root, deadline: signal,
       workspace: home, brokerEndpoint, mode: 'observe', handover });
     const activeClosed = new Promise<void>((resolve) => active.onClose(resolve));
     const crashed = await openRegisteredOwnerLink({ ...started, root, handover });
     expect((await crashed.control({ command: 'attach', fields: { mode: 'drive' } })).status).toBe('attached');
     crashed.close();
-    const recovered = await openSecureAttach({ ...started, root,
+    const recovered = await openSecureAttach({ ...started, root, deadline: signal,
       workspace: home, brokerEndpoint, mode: 'observe', handover });
     await activeClosed;
     await recovered.detach();
   } finally {
     handover.dispose();
-    if (started) await stopSupervisedSession(started.id, root, started.generation);
+    if (started) await stopSupervisedSession(started.id, root, started.generation, { deadline: deadlineOfCleanup(signal) });
     await broker.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 60_000);
+});

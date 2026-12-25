@@ -3,7 +3,7 @@
  * handler can: the process never ran one, and the conversation content in those directories would
  * otherwise stay on disk. Drives the real entry point in print mode as the run that finds them.
  */
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 
@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { startCli } from '../cli.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { removeTestHome } from './helpers/test-home.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import { scriptedReplies } from './helpers/scripted-replies.js';
@@ -41,13 +42,13 @@ beforeEach(() => {
   process.env['PRODUCT_SCRATCH_SWEEP_TEST_KEY'] = 'test-only-key';
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   process.argv = originalArgv;
   process.env.HOME = originalHome;
   if (originalKey === undefined) delete process.env['PRODUCT_SCRATCH_SWEEP_TEST_KEY'];
   else process.env['PRODUCT_SCRATCH_SWEEP_TEST_KEY'] = originalKey;
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const root of roots.splice(0)) await removeTestHome(root);
 });
 
 describe('starting a print run', () => {

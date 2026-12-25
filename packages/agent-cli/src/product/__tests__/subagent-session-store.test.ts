@@ -1,13 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { getWorkspaceProjectIdentity } from '@robota-sdk/agent-framework';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { removeTestHome } from '../../__tests__/helpers/test-home.js';
 import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
 import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import { createProductSubagentComposition } from '../subagent-composition.js';
@@ -19,10 +19,7 @@ const roots: string[] = [];
 const trustServices: BrokeredWorkspaceTrustService[] = [];
 afterEach(async () => {
   for (const trust of trustServices.splice(0)) trust.close();
-  for (const root of roots.splice(0)) {
-    await stopTestWorkspaceBroker(join(root, '.test-product'));
-    rmSync(root, { recursive: true, force: true });
-  }
+  for (const root of roots.splice(0)) await removeTestHome(root);
 });
 
 async function fixture() {
@@ -48,6 +45,7 @@ function record(cwd: string) {
 }
 
 describe('product subagent session store admission', () => {
+  // Only Linux can prove that a project write stays under the trusted root; elsewhere the parent's store is the user's.
   it.runIf(process.platform === 'linux')('takes the parent project lease and saves the child turn', async () => {
     const { cwd, parent, open, resumeStore } = await fixture();
     expect(parent.sessionStoreScope).toBe('project');

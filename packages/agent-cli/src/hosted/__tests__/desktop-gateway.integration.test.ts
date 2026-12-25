@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   OrganizationAudit,
   OrganizationFileLedgerAnchor,
@@ -19,6 +19,7 @@ import { scriptedHostedBroker } from '../../__tests__/helpers/hosted-scripted-br
 import { followFrames, type ISocketFrame } from '../../__tests__/helpers/socket-frames.js';
 import { createTestCertificate } from '../../__tests__/helpers/test-certificate.js';
 import {
+  organizationClock,
   organizationOwnerFixture,
   organizationOwnerAuditFixture,
 } from './organization-owner-fixture.js';
@@ -33,7 +34,8 @@ async function listen(server: ReturnType<typeof httpsServer>): Promise<number> {
   return (server.address() as { port: number }).port;
 }
 
-it.each(['/desktop/', '/'])(
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+it.skipIf(process.platform === 'win32').each(['/desktop/', '/'])(
   'connects the stock CLI worker through real TLS, pins its session, rejects hostile ingress, rotates reconnect credentials and withdraws active access',
   async (route) => {
     const directory = mkdtempSync(join(tmpdir(), 'desktop-tls-'));
@@ -45,12 +47,10 @@ it.each(['/desktop/', '/'])(
     // No connection, request or authority check of the gateway runs out of time.
     const clock = { now: () => f.now, setTimeout: () => 0, clearTimeout: () => undefined };
     const nativeApp = process.env.DESKTOP_NATIVE_E2E_EXECUTABLE;
-    if (!nativeApp) {
-      // Credentials last a minute. Their clock stands still, except beside the native app, which
-      // compares them with the real one.
-      vi.setSystemTime(f.now);
-      onTestFinished(() => void vi.useRealTimers());
-    }
+    const { scheduler } = organizationClock(f.now);
+    // Credentials last a minute. Their clock stands still, except beside the native app, which
+    // compares them with the real one.
+    if (nativeApp) vi.useRealTimers();
     const owner = organizationOwnerFixture(
       new OrganizationFileLedgerAnchor({ directory: custody, ledger: 'company' }),
       {
@@ -74,10 +74,11 @@ it.each(['/desktop/', '/'])(
         publicKey: a.signer.publicKey,
         sink: a.sink,
         anchor: a.anchor,
+        scheduler,
       }),
       inventory: { list: async () => [worker], terminate: async () => undefined },
       actions: [],
-      policyIntervalMs: 100,
+      scheduler,
       incidentOwners: {
         detection: 'security',
         containment: 'runtime',
@@ -506,5 +507,4 @@ it.each(['/desktop/', '/'])(
         rmSync(path, { recursive: true, force: true });
     }
   },
-  120_000,
 );

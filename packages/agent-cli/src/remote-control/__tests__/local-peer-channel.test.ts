@@ -72,7 +72,10 @@ async function listen(
   return listener;
 }
 
-describe('a message reaches the other session', () => {
+// A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+const posixDescribe = describe.skipIf(process.platform === 'win32');
+
+posixDescribe('a message reaches the other session', () => {
   it('delivers the text and returns the ack the receiver issued', async () => {
     const dir = guardedDirectory();
     const received: IPeerMessage[] = [];
@@ -178,26 +181,30 @@ describe('what it refuses', () => {
     ).rejects.toThrow();
   });
 
-  it('answers an unreadable message with a refusal instead of silence', async () => {
-    // The sender is waiting. Dropping it would be indistinguishable from a peer that died mid-send,
-    // which is exactly the distinction the delivery states exist to make.
-    const dir = guardedDirectory();
-    await listen(dir, 'session-receiver');
+  // A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+  it.skipIf(process.platform === 'win32')(
+    'answers an unreadable message with a refusal instead of silence',
+    async () => {
+      // The sender is waiting. Dropping it would be indistinguishable from a peer that died mid-send,
+      // which is exactly the distinction the delivery states exist to make.
+      const dir = guardedDirectory();
+      await listen(dir, 'session-receiver');
 
-    const socketPath = peerSocketPath(dir, 'session-receiver');
-    const reply = await new Promise<string>((resolve, reject) => {
-      const socket = createConnection(socketPath, () => socket.write('not json at all\n'));
-      let text = '';
-      socket.setEncoding('utf8');
-      socket.on('data', (chunk: string) => (text += chunk));
-      socket.on('close', () => resolve(text));
-      socket.on('error', reject);
-    });
-    expect(JSON.parse(reply)).toMatchObject({ state: 'refused' });
-  });
+      const socketPath = peerSocketPath(dir, 'session-receiver');
+      const reply = await new Promise<string>((resolve, reject) => {
+        const socket = createConnection(socketPath, () => socket.write('not json at all\n'));
+        let text = '';
+        socket.setEncoding('utf8');
+        socket.on('data', (chunk: string) => (text += chunk));
+        socket.on('close', () => resolve(text));
+        socket.on('error', reject);
+      });
+      expect(JSON.parse(reply)).toMatchObject({ state: 'refused' });
+    },
+  );
 });
 
-describe('who a message is from', () => {
+posixDescribe('who a message is from', () => {
   it('hands the receiver the sender the carrier confirmed', async () => {
     const dir = guardedDirectory();
     const senders: string[] = [];
@@ -294,7 +301,7 @@ describe('who a message is from', () => {
   });
 });
 
-describe('rebinding after a crash', () => {
+posixDescribe('rebinding after a crash', () => {
   it('takes over a socket file a dead session left behind', async () => {
     // A crashed session leaves its socket FILE with no listener behind it, and `listen()` on an
     // existing path fails with EADDRINUSE. Removing it is safe precisely BECAUSE the directory is

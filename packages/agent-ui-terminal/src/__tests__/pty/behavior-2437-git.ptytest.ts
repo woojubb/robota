@@ -7,14 +7,22 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { exitTui, grantWorkspaceTrust, PROMPT, spawnTui, thenIdle } from './pty-driver.js';
+import {
+  exitTui,
+  grantWorkspaceTrust,
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  thenIdle,
+} from './pty-driver.js';
+import { ptyHangBoundMs } from './spawn-pty.js';
 import { createPtyEnv } from './isolated-home.js';
 
 import type { IPtySession } from './pty-driver.js';
@@ -226,7 +234,7 @@ describe('/git through the real binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    if (fixture) rmSync(fixture.root, { recursive: true, force: true });
+    if (fixture) await removeCliFixture(fixture.root);
     fixture = undefined;
   });
 
@@ -291,7 +299,7 @@ describe('/git through the real binary', () => {
     const result = spawnSync(
       process.execPath,
       [AGENT_BIN, '-p', '/git commit feat: add greeting', '--bare', '--no-session-persistence'],
-      { cwd: fixture.repo, env, encoding: 'utf8', timeout: 60_000 },
+      { cwd: fixture.repo, env, encoding: 'utf8', timeout: ptyHangBoundMs() },
     );
     const output = `${result.stdout}${result.stderr}`;
     expect(result.status).toBe(1);

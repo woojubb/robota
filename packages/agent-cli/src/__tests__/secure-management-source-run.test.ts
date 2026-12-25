@@ -30,6 +30,7 @@ import {
 } from './helpers/product-runtime.js';
 import { enableSecureConversations } from './helpers/secure-product-state.js';
 import { endSourceRuns, runSource } from './helpers/source-run.js';
+import { startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
@@ -46,7 +47,8 @@ const repo = path.join(scratch, 'repo');
 const state = path.join(home, '.robota');
 const sessions = path.join(state, 'secure-v1', 'sessions');
 
-// `scripts/dev/agent` is a POSIX shell script, so no case here runs on Windows.
+let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
+
 beforeAll(async () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(
@@ -60,6 +62,8 @@ beforeAll(async () => {
     }),
   );
   execFileSync('git', ['init', '--quiet', repo], { env: { ...process.env, HOME: home } });
+  // The commands ask the workspace broker of this state: this one, in place of a start that has a limit.
+  broker = await startTestRuntimeBroker(createBuiltInBinaryRuntime(home));
   await enableSecureConversations(createBuiltInBinaryRuntime(home));
   // One saved session, sealed by print mode, which the commands below must leave alone.
   const seed = await runSource(
@@ -73,6 +77,7 @@ beforeAll(async () => {
 afterEach(endSourceRuns);
 afterAll(async () => {
   await endSourceRuns();
+  await broker?.close();
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -90,6 +95,7 @@ function records(): Map<string, Buffer> {
   );
 }
 
+// Windows refuses these commands in a secure state root, which `secure-management-commands.test.ts` shows there.
 describe.runIf(process.platform !== 'win32')(
   'commands that read no conversation, from source, in secure conversations',
   () => {
@@ -147,6 +153,7 @@ describe.runIf(process.platform !== 'win32')(
   },
 );
 
+// Windows refuses these commands in a secure state root, which `secure-management-commands.test.ts` shows there.
 describe.runIf(process.platform !== 'win32')(
   'commands that read saved conversations, from source, in secure conversations',
   () => {
@@ -181,6 +188,7 @@ describe.runIf(process.platform !== 'win32')(
   },
 );
 
+// Windows refuses these commands in a secure state root, which `secure-management-commands.test.ts` shows there.
 describe.runIf(process.platform !== 'win32')(
   'saving a provider profile, from source, in secure conversations',
   () => {

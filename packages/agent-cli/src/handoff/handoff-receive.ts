@@ -39,7 +39,7 @@ import { openHandoffWire, type IHandoffWire, type THandoffWireRefusal } from './
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 import type { IIdentityContext } from '@robota-sdk/agent-remote-pairing';
 
-const IDLE_MS = 30_000;
+const DEFAULT_IDLE_MS = 30_000;
 /** After this side's last word, how long it waits for the source to close first. */
 const LAST_WORD_MS = 5_000;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -92,6 +92,8 @@ export interface IReceiveHandoffOptions {
   readonly committed: Map<string, IHandoffCommitAck>;
   readonly maxBytes?: number;
   readonly now?: () => number;
+  /** How long the source may stay silent before the transfer is given up; 30 s when absent. */
+  readonly idleMs?: number;
 }
 
 export type TReceiveHandoffOutcome =
@@ -193,15 +195,16 @@ export async function receiveHandoff(
   options: IReceiveHandoffOptions,
 ): Promise<TReceiveHandoffOutcome> {
   const wire = openHandoffWire(options.channel);
+  const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
   let kept: string | undefined;
   try {
-    const opening = await wire.next(IDLE_MS);
+    const opening = await wire.next(idleMs);
     if (opening.t === 'handoff-pull') throw new Refusal('push-only', PUSH_ONLY_DETAIL);
     if (opening.t !== 'handoff-open') throw new Refusal('protocol', 'expected a hand-off to open');
 
     const nonce = newChannelNonce();
     wire.send({ t: 'handoff-binding', nonce });
-    const offer = await wire.next(IDLE_MS);
+    const offer = await wire.next(idleMs);
     if (offer.t !== 'handoff-offer') throw new Refusal('protocol', 'expected an offer');
     const manifest = decodeHandoffManifest(offer.manifest);
     if (manifest === undefined) throw new Refusal('protocol', 'the manifest could not be read');
@@ -323,6 +326,7 @@ async function receivePayload(
     const outcome = await receiveFileOverChannel({
       channel: wire.fileChannel(),
       ...(options.maxBytes !== undefined ? { maxBytes: options.maxBytes } : {}),
+      ...(options.idleMs !== undefined ? { idleMs: options.idleMs } : {}),
       admit: async (offer) => {
         // The operator already said yes to this manifest; the file must be exactly what it sealed.
         if (

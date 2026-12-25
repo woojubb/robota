@@ -4,7 +4,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { devNull } from 'node:os';
+import { join } from 'node:path';
 
 import { createLocalGitRunner } from '../local-peer-workspace.js';
 
@@ -32,7 +32,9 @@ export function git(cwd: string, ...args: string[]): string {
     ],
     {
       cwd,
-      env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: devNull },
+      // A file that does not exist reads as no configuration on every platform; git cannot read
+      // the Windows null device.
+      env: { ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(cwd, 'no-global-config') },
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
     },

@@ -9,6 +9,7 @@ import {
   modelStepProvider,
   randomId,
   requireCapability,
+  BackgroundHooks,
 } from '@robota-sdk/agent-core';
 import { Session } from '@robota-sdk/agent-session';
 import type {
@@ -233,6 +234,8 @@ export async function createSession(
   // call. Refuse it here, before any turn, naming the type and the option it needs.
   assertConfiguredHookTypesExecutable(resolvedHooks, hookTypeExecutors, hookSources);
 
+  // One owner for the hooks nobody awaits, whether the session fires them or the runtime around it.
+  const backgroundHooks = new BackgroundHooks();
   const { agentToolDeps, agentDefinitions, backgroundTaskManager } = buildAgentRuntime(
     options,
     sessionId,
@@ -241,6 +244,7 @@ export async function createSession(
     provider as IAIProvider,
     tools,
     hookTypeExecutors,
+    backgroundHooks.track,
   );
 
   const { backgroundProcessToolDeps } = buildBackgroundProcessTool(
@@ -382,6 +386,7 @@ export async function createSession(
     sessionLogger: options.sessionLogger,
     transcriptPath: options.transcriptPath,
     hookTypeExecutors,
+    backgroundHooks,
     ...hostSessionPorts(options.host, cwd),
     agentName: options.agentName,
     ...(options.activePresetId !== undefined ? { activePresetId: options.activePresetId } : {}),

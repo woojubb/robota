@@ -61,7 +61,8 @@ describe('announcing and withdrawing', () => {
     expect(found?.liveness).toBe('alive');
   });
 
-  it('writes the entry owner-only', () => {
+  // The entry is closed to others by its mode, which Windows does not have.
+  it.skipIf(process.platform === 'win32')('writes the entry owner-only', () => {
     const guardedDirectory = scratch();
     const opts = { guardedDirectory, readStartTime: starts({ 100: 'T1' }) };
 
@@ -188,23 +189,21 @@ describe('telling a live session from a crashed one', () => {
     expect(listReachablePeers({ guardedDirectory, readStartTime: starts({ [process.pid]: 'current' }) })).toEqual([]);
     expect(readdirSync(guardedDirectory)).toEqual([]);
   });
-  it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
-    'recognizes this running process with the platform default start-time reader',
-    () => {
-      const guardedDirectory = scratch();
-      // macOS reports a birth second and certifies it only for an announcement a whole second
-      // later, so the announcement is dated that far ahead of this process's start.
-      announcePeer(
-        { guardedDirectory, now: () => Date.now() + 1_000 },
-        { sessionId: 'self', pid: process.pid },
-      );
 
-      expect(listPeers({ guardedDirectory })[0]?.liveness).toBe('alive');
-      expect(listReachablePeers({ guardedDirectory }).map((peer) => peer.sessionId)).toEqual([
-        'self',
-      ]);
-    },
-  );
+  it('recognizes this running process with the platform default start-time reader', () => {
+    const guardedDirectory = scratch();
+    // macOS reports a birth second and certifies it only for an announcement a whole second
+    // later, so the announcement is dated that far ahead of this process's start.
+    announcePeer(
+      { guardedDirectory, now: () => Date.now() + 1_000 },
+      { sessionId: 'self', pid: process.pid },
+    );
+
+    expect(listPeers({ guardedDirectory })[0]?.liveness).toBe('alive');
+    expect(listReachablePeers({ guardedDirectory }).map((peer) => peer.sessionId)).toEqual([
+      'self',
+    ]);
+  });
 
   it('exercises the Darwin reader and platform selection on every CI host', () => {
     const birth = 'Wed Sep 23 13:40:17 2026';

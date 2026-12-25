@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -65,9 +66,14 @@ it('recovers an abandoned marker without waiting for an old dead owner', async (
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const exited = once(child, 'close', { signal: AbortSignal.timeout(10_000) });
+    let complaint = '';
+    child.stderr.on('data', (chunk) => (complaint += String(chunk)));
+    const exited = once(child, 'close');
+    const endedEarly = exited.then(() => {
+      throw new Error(`The owner ended before it wrote its marker: ${complaint}`);
+    });
     try {
-      await once(child.stdout, 'data', { signal: AbortSignal.timeout(10_000) });
+      await Promise.race([once(child.stdout, 'data'), endedEarly]);
       child.kill('SIGKILL');
       await exited;
     } finally {
@@ -145,6 +151,18 @@ it.runIf(process.platform === 'win32')(
     }
   },
 );
+
+it.runIf(process.platform === 'win32')('stops at the limit in a file that grew after it was opened', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'keyring-grown-')));
+  try {
+    const path = join(root, 'marker');
+    writeFileSync(path, 'x'.repeat(16));
+    expect(readWindowsKeyringFile(path, 16).status).toBe('present');
+    expect(readWindowsKeyringFile(path, 16, () => appendFileSync(path, 'x'.repeat(1024))).status).toBe('too-large');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it('can recover an oversized abandoned marker without reading the whole file', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'keyring-large-marker-')));

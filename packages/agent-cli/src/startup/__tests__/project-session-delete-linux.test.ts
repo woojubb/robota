@@ -45,6 +45,7 @@ function record(id: string, cwd: string): IInteractiveSessionRecord {
   };
 }
 
+// Only Linux can prove that a project write stays under the trusted root, so only there is a session the project's.
 describe.skipIf(process.platform !== 'linux')('deleting a project session in the CLI', () => {
   it('removes everything the session left but its claims guard, and leaves a sibling as it was', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'cli-project-session-delete-'));
@@ -154,5 +155,5 @@ describe.skipIf(process.platform !== 'linux')('deleting a project session in the
     const late = JSON.stringify({ late: true });
     sink.writeJson('session-a', createHash('sha256').update(late).digest('hex'), late);
     expect(ofA(files(state))).toEqual([]);
-  }, 60_000);
+  });
 });

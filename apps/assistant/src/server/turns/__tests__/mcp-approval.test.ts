@@ -104,8 +104,8 @@ it('keeps one decision when the platform accepted it but its reply was lost', as
   const { run, approval } = await ask(s);
   const answer = s.host.platform.answerRun.bind(s.host.platform);
   let lost = false;
-  s.host.platform.answerRun = async (...args) => {
-    const result = await answer(...args);
+  s.host.platform.answerRun = async <TResult>(...args: Parameters<typeof answer>) => {
+    const result = await answer<TResult>(...args);
     if (!lost) {
       lost = true;
       throw new PlatformApiError('network', 0, 'The answer receipt was lost');

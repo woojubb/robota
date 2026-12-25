@@ -71,7 +71,22 @@ export interface IConnectorRoutesOptions {
   readonly provision: TProvisionRoutes;
   /** A sign-in this agent is still completing keeps the unit from being idle, after its request has answered. */
   readonly activity: Pick<IUnitActivity, 'count'>;
+  /**
+   * A tool is not allowed for case requests once this ends before its connection was confirmed; ten
+   * seconds when absent. The signal says that nothing waits for it any more.
+   */
+  readonly confirmWait?: (over: AbortSignal) => Promise<void>;
 }
+
+/** How long confirming a connection may take before the tool is not allowed. */
+const CONFIRM_WAIT_MS = 10_000;
+
+const confirmWaitInRealTime = (over: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, CONFIRM_WAIT_MS);
+    timer.unref();
+    over.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  });
 
 const isObject = (body: unknown): body is Record<string, unknown> =>
   typeof body === 'object' && body !== null && !Array.isArray(body);
@@ -209,6 +224,7 @@ export function createConnectorRoutes(
   options: IConnectorRoutesOptions,
 ): THandlers<typeof CONNECTOR_ROUTES> {
   const { registry, book, sync, pulled, catalog, caseActions } = options;
+  const confirmWait = options.confirmWait ?? confirmWaitInRealTime;
   let changes: Promise<void> = Promise.resolve();
   /** Connector records and case scopes share one cross-process mutation boundary. */
   const change = <T>(work: () => Promise<T>): Promise<T> => {
@@ -877,23 +893,17 @@ export function createConnectorRoutes(
           try {
             await caseActions.exclusiveConnector(id, async () => {
               let connected = false;
-              let timeout: ReturnType<typeof setTimeout> | undefined;
+              const over = new AbortController();
               try {
-                const state = await Promise.race([
+                const status = await Promise.race([
                   registry.status(id),
-                  new Promise<never>((_, reject) => {
-                    timeout = setTimeout(
-                      () => reject(new Error('Connection check timed out')),
-                      10_000,
-                    );
-                    timeout.unref();
-                  }),
+                  confirmWait(over.signal).then(() => undefined),
                 ]);
-                connected = state.state === 'connected';
+                connected = status?.state === 'connected';
               } catch {
                 // An unconfirmed connection cannot grant authority.
               } finally {
-                if (timeout !== undefined) clearTimeout(timeout);
+                over.abort();
               }
               await change(async () => {
                 if (!(await known(id))) throw new ConnectorRefusedError('No such connector');

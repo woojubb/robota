@@ -20,6 +20,8 @@ export interface IStandInPushService {
   readonly port: number;
   /** Every request it received, in order. */
   readonly received: IReceivedPush[];
+  /** Resolves once it has received one more request. */
+  nextReceived(): Promise<void>;
   /** Answer the following requests (to `path`, or to any path not named) with this status and headers. */
   answer(status: number, options?: { path?: string; headers?: Record<string, string> }): void;
   /** Take the following requests (to `path`, or to any) and never answer them. */
@@ -31,6 +33,7 @@ type TBehaviour = { status: number; headers: Record<string, string> } | 'hang';
 
 export async function startStandInPushService(): Promise<IStandInPushService> {
   const received: IReceivedPush[] = [];
+  const waiting: (() => void)[] = [];
   let fallback: TBehaviour = { status: 201, headers: {} };
   const byPath = new Map<string, TBehaviour>();
   const server = createServer((req, res) => {
@@ -44,6 +47,7 @@ export async function startStandInPushService(): Promise<IStandInPushService> {
         headers: req.headers,
         body: Buffer.concat(chunks),
       });
+      for (const tell of waiting.splice(0)) tell();
       const behaviour = byPath.get(path) ?? fallback;
       if (behaviour === 'hang') return;
       res.writeHead(behaviour.status, behaviour.headers);
@@ -54,6 +58,7 @@ export async function startStandInPushService(): Promise<IStandInPushService> {
   return {
     port: (server.address() as AddressInfo).port,
     received,
+    nextReceived: () => new Promise((resolve) => void waiting.push(resolve)),
     answer: (status, { path, headers = {} } = {}) => {
       if (path === undefined) fallback = { status, headers };
       else byPath.set(path, { status, headers });

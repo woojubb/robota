@@ -8,14 +8,20 @@
  * follow-up assistant text renders — proving ask → dialog → answer → turn-continue on the real binary.
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  thenIdle,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -37,7 +43,7 @@ describe('AskUserQuestion dialog through the real binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('renders the model question mid-turn, Enter answers it, and the turn continues', async () => {

@@ -41,15 +41,31 @@ interface IPersistedTrustStore {
   readonly grants: IPersistedGrant[];
 }
 
-function runGit(cwd: string, args: readonly string[], environment?: NodeJS.ProcessEnv): string {
+/**
+ * The worktree root and the common directory of the repository around `cwd`, as git prints them. One git
+ * answers both: a session asks for its workspace's identity about a hundred times while it starts. A
+ * console window is never opened for it, which a process without a console, such as a background session
+ * on Windows, would otherwise do each time.
+ */
+function askGit(cwd: string, environment?: NodeJS.ProcessEnv): readonly [string, string] {
   try {
     // The trust check runs before trust exists, on a repository's own configuration: in secure mode
     // git gets its own session.
-    return execFileSync(
+    const printed = execFileSync(
       'git',
-      [...args],
-      withChildSession({ cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...(environment === undefined ? {} : { env: environment }) }),
-    ).trim();
+      ['rev-parse', '--show-toplevel', '--git-common-dir'],
+      withChildSession({
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        windowsHide: true,
+        ...(environment === undefined ? {} : { env: environment }),
+      }),
+    );
+    const [worktreeRoot, commonDir, ...more] = printed.replace(/\n$/u, '').split('\n');
+    // A line break inside a path would leave open where the first one ends.
+    if (!worktreeRoot || !commonDir || more.length > 0) throw new Error('git named no two paths');
+    return [worktreeRoot, commonDir];
   } catch (error) {
     throw new Error(`Git workspace identity is unavailable for ${cwd}`, { cause: error });
   }
@@ -218,8 +234,8 @@ export function createNodeWorkspaceIdentityResolver(
     resolve(cwd: string): IWorkspaceIdentity {
       const canonicalCwd = canonicalPath(resolve(cwd));
       // Keep Git's original cwd: relative GIT_DIR and GIT_WORK_TREE are interpreted from there.
-      const worktreeRoot = canonicalPath(runGit(canonicalCwd, ['rev-parse', '--show-toplevel'], environment));
-      const commonDirValue = runGit(canonicalCwd, ['rev-parse', '--git-common-dir'], environment);
+      const [topLevel, commonDirValue] = askGit(canonicalCwd, environment);
+      const worktreeRoot = canonicalPath(topLevel);
       const commonDir = canonicalPath(
         isAbsolute(commonDirValue) ? commonDirValue : join(canonicalCwd, commonDirValue),
       );

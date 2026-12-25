@@ -103,5 +103,5 @@ describe('startServeHttpHost as an OAuth resource server', () => {
     // Had those been counted, this peer would now be throttled.
     expect(await call('/agent/executing')).toBe(401);
     expect(sessionReached).toBe(0);
-  }, 60_000);
+  });
 });

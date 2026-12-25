@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): the broker is asked through a native pipe there and a socket elsewhere.
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
@@ -9,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import {
   WorkspaceAuthorityRequiredError,
@@ -23,8 +24,9 @@ import {
   brokeredAppend,
   brokeredDirectoryRemoval,
 } from '../brokered-workspace-trust.js';
-import { ensureWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
-import { neverLaunch, startFixtureBroker, testProductState } from './helpers/fixture-broker.js';
+import { startTestWorkspaceRootBroker } from '../testing.js';
+import { ensureWorkspaceRootBroker } from '../workspace-root-broker-process.js';
+import { fixtureBrokerLauncher, neverLaunch, testProductState } from './helpers/fixture-broker.js';
 
 const staleBrokerMessage = (operation: string): string =>
   `The stand-in broker is older than the host and cannot ${operation}.`;
@@ -43,7 +45,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
-describe.skipIf(process.platform === 'win32')('brokered CLI workspace trust', () => {
+describe('brokered CLI workspace trust', () => {
   it('retains approval across clients, refuses a swapped root, and forgets live trust on restart', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'brokered-cli-trust-'));
     const home = join(parent, 'home');
@@ -56,12 +58,9 @@ describe.skipIf(process.platform === 'win32')('brokered CLI workspace trust', ()
     writeFileSync(join(root, 'approved.txt'), 'A');
     writeFileSync(join(outside, 'outside.txt'), 'B');
     const product = testProductState(home);
-    const endpoint = workspaceRootBrokerEndpoint(product.userRoot);
-    mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-    let broker = await startFixtureBroker(endpoint, dirname(endpoint), product.historyFile);
+    let broker = await startTestWorkspaceRootBroker(product, fixtureBrokerLauncher);
     cleanups.push(async () => {
       await broker.close();
-      rmSync(dirname(endpoint), { recursive: true, force: true });
       rmSync(parent, { recursive: true, force: true });
     });
 
@@ -73,12 +72,6 @@ describe.skipIf(process.platform === 'win32')('brokered CLI workspace trust', ()
     if (access.status !== 'trusted') return;
     const reader = getWorkspaceProjectReader(access.authority);
     expect(reader.readText('approved.txt', 'broker test')).toBe('A');
-    const state = process.platform === 'linux'
-      ? getWorkspaceProjectStateStorage(access.authority, 'memory') : undefined;
-    if (state !== undefined) {
-      state.writeText('probe.txt', 'retained', 'broker test');
-      expect(state.readText('probe.txt', 'broker test')).toBe('retained');
-    }
     const second = await createService(product);
     expect(await second.inspect(root)).toMatchObject({ status: 'trusted' });
 
@@ -86,45 +79,58 @@ describe.skipIf(process.platform === 'win32')('brokered CLI workspace trust', ()
     renameSync(root, parked);
     renameSync(outside, root);
     expect(() => reader.readText('outside.txt', 'broker test')).toThrow();
-    if (state !== undefined) expect(() => state.writeText('outside.txt', 'B', 'broker test')).toThrow();
     expect(await second.inspect(root)).toMatchObject({ status: 'restricted' });
     renameSync(root, outside);
     renameSync(parked, root);
     expect(reader.readText('approved.txt', 'broker test')).toBe('A');
 
     await broker.close();
-    broker = await startFixtureBroker(endpoint, dirname(endpoint), product.historyFile);
+    broker = await startTestWorkspaceRootBroker(product, fixtureBrokerLauncher);
     expect(await (await createService(product)).inspect(root))
       .toMatchObject({ status: 'restricted', trustState: 'untrusted' });
     expect(() => reader.readText('approved.txt', 'broker test')).toThrow();
     first.close();
     second.close();
-  }, 40_000);
+  });
 });
 
-describe.skipIf(process.platform !== 'linux')('brokered CLI checkpoint writer leases', () => {
-  it('hands the framework a writer lease and directory claims that the broker holds', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'brokered-cli-lease-'));
+// Project state is written through a held directory object, which this host offers on Linux alone.
+describe.skipIf(process.platform !== 'linux')('brokered CLI project state', () => {
+  /** A project this product state approved through a live broker, and the state storage it was given. */
+  async function approvedProject(prefix: string) {
+    const parent = mkdtempSync(join(tmpdir(), prefix));
     const home = join(parent, 'home');
     const root = join(parent, 'root');
     mkdirSync(home);
     mkdirSync(root);
     execFileSync('git', ['init', '--quiet', root]);
     const product = testProductState(home);
-    const endpoint = workspaceRootBrokerEndpoint(product.userRoot);
-    mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-    const broker = await startFixtureBroker(endpoint, dirname(endpoint), product.historyFile);
+    const broker = await startTestWorkspaceRootBroker(product, fixtureBrokerLauncher);
     const service = await createService(product);
     cleanups.push(async () => {
       service.close();
       await broker.close();
-      rmSync(dirname(endpoint), { recursive: true, force: true });
       rmSync(parent, { recursive: true, force: true });
     });
     const access = await service.grant(root, await service.prepare(root));
-    expect(access.status).toBe('trusted');
-    if (access.status !== 'trusted') return;
+    if (access.status !== 'trusted') throw new Error('expected a trusted root');
     const state = getWorkspaceProjectStateStorage(access.authority, 'memory');
+    return { parent, root, product, state };
+  }
+
+  it('writes state through the approved root only while its name still opens that same object', async () => {
+    const { parent, root, state } = await approvedProject('brokered-cli-state-');
+    state.writeText('probe.txt', 'retained', 'broker test');
+    expect(state.readText('probe.txt', 'broker test')).toBe('retained');
+
+    renameSync(root, join(parent, 'parked'));
+    mkdirSync(root);
+    writeFileSync(join(root, 'outside.txt'), 'B');
+    expect(() => state.writeText('outside.txt', 'B', 'broker test')).toThrow();
+  });
+
+  it('hands the framework a writer lease and directory claims that the broker holds', async () => {
+    const { state } = await approvedProject('brokered-cli-lease-');
 
     expect(state.claimDirectory?.('checkpoints/one', 'lease test')).toBe(true);
     expect(state.claimDirectory?.('checkpoints/one', 'lease test')).toBe(false);
@@ -141,29 +147,10 @@ describe.skipIf(process.platform !== 'linux')('brokered CLI checkpoint writer le
     const again = state.acquireWriter?.('session_1/.writer', 'lease test');
     expect(again?.holds()).toBe(true);
     again?.release();
-  }, 40_000);
+  });
 
   it('removes directories and appends without creating through the broker', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'brokered-cli-removal-'));
-    const home = join(parent, 'home');
-    const root = join(parent, 'root');
-    mkdirSync(home);
-    mkdirSync(root);
-    execFileSync('git', ['init', '--quiet', root]);
-    const product = testProductState(home);
-    const endpoint = workspaceRootBrokerEndpoint(product.userRoot);
-    mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-    const broker = await startFixtureBroker(endpoint, dirname(endpoint), product.historyFile);
-    const service = await createService(product);
-    cleanups.push(async () => {
-      service.close();
-      await broker.close();
-      rmSync(dirname(endpoint), { recursive: true, force: true });
-      rmSync(parent, { recursive: true, force: true });
-    });
-    const access = await service.grant(root, await service.prepare(root));
-    if (access.status !== 'trusted') throw new Error('expected a trusted root');
-    const state = getWorkspaceProjectStateStorage(access.authority, 'memory');
+    const { root, product, state } = await approvedProject('brokered-cli-removal-');
     const onDisk = join(root, product.projectStateDirectories.memory);
 
     state.writeText('tree/one/file.txt', 'file', 'removal test');
@@ -188,7 +175,7 @@ describe.skipIf(process.platform !== 'linux')('brokered CLI checkpoint writer le
       true,
     );
     expect(readFileSync(join(onDisk, 'kept', 'run.jsonl'), 'utf8')).toBe('one\ntwo\n');
-  }, 40_000);
+  });
 });
 
 describe('brokered removal and append answers', () => {
@@ -241,34 +228,5 @@ describe('brokered removal and append answers', () => {
     expect(() => append(old, true)).toThrow(
       /^The live workspace broker refused the operation \(malformed\)\.$/u,
     );
-  });
-});
-
-describe.skipIf(process.platform !== 'win32')('brokered Windows CLI workspace trust', () => {
-  it('round trips trusted project bytes through the protected pipe and sync client', async () => {
-    const parent = mkdtempSync(join(tmpdir(), 'brokered-win-trust-'));
-    const home = join(parent, 'home');
-    const root = join(parent, 'root');
-    mkdirSync(home);
-    mkdirSync(root);
-    execFileSync('git', ['init', '--quiet', root]);
-    writeFileSync(join(root, 'approved.txt'), 'A');
-    const product = testProductState(home);
-    const endpoint = workspaceRootBrokerEndpoint(product.userRoot);
-    const lockDirectory = join(product.userRoot, 'root-broker');
-    mkdirSync(lockDirectory, { recursive: true });
-    const broker = await startFixtureBroker(endpoint, lockDirectory, product.historyFile);
-    cleanups.push(async () => {
-      await broker.close();
-      rmSync(parent, { recursive: true, force: true });
-    });
-    const service = await createService(product);
-    const candidate = await service.prepare(root);
-    const access = await service.grant(root, candidate);
-    expect(access.status).toBe('trusted');
-    if (access.status !== 'trusted') return;
-    expect(getWorkspaceProjectReader(access.authority).readText('approved.txt', 'broker test'))
-      .toBe('A');
-    service.close();
   });
 });

@@ -6,13 +6,13 @@ import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__te
  * at all.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 
 import {
   askServeOpenTrustQuestion,
@@ -60,7 +60,7 @@ function stubTty(stdin: boolean, stdout: boolean): () => void {
 
 /** A Git workspace nobody was asked about yet. */
 function untrustedRepository(): string {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-serve-open-trust-')));
+  const scratch = makeCanonicalTempDir('test-product-serve-open-trust-');
   scratches.push(scratch);
   const repo = join(scratch, 'repo');
   execFileSync('git', ['init', '--quiet', repo]);

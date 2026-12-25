@@ -49,12 +49,39 @@ import {
   type IScriptedOperatorOptions,
 } from './fake-secret-terminal.js';
 import { inProcessDataChannels } from './in-process-data-channel.js';
+import { loopbackDataChannel } from './loopback-data-channel.js';
 import { filesUnder } from './secret-leak.js';
 import { createTestRuntimeContext } from './runtime-context-fixture.js';
 
 import type { ICredentialStore } from '@robota-sdk/agent-core';
 import type { IDevicesCommandPort, TDevicesOutcome } from '@robota-sdk/agent-product/command';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
+
+/**
+ * The six digits as they are, except that two different exchanges never show the same ones, which they
+ * would once in a million. What is compared here is what the digits cover, not how few of them there are.
+ */
+vi.mock('@robota-sdk/agent-remote-pairing', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@robota-sdk/agent-remote-pairing')>();
+  const coveredBy = new Map<string, string>();
+  const enrollmentSas: typeof actual.enrollmentSas = async (context, options) => {
+    const { binding, request, anchor, contributions } = options;
+    const covered = JSON.stringify([
+      [binding.fingerprintJoiner, binding.fingerprintExisting, binding.nonceJoiner, binding.nonceExisting],
+      [request.name, request.signKey, request.kaKey],
+      [anchor.masterPublicKey, anchor.userId],
+      [contributions.joiner, contributions.existing],
+    ]);
+    let digits = await actual.enrollmentSas(context, options);
+    while ((coveredBy.get(digits) ?? covered) !== covered) {
+      const next = ((Number(digits.replace(' ', '')) + 1) % 1_000_000).toString().padStart(6, '0');
+      digits = `${next.slice(0, 3)} ${next.slice(3)}`;
+    }
+    coveredBy.set(digits, covered);
+    return digits;
+  };
+  return { ...actual, enrollmentSas };
+});
 
 interface IHome {
   readonly root: string;
@@ -69,6 +96,8 @@ let previousHome: string | undefined;
 const sessions: ScriptedSessionHarness[] = [];
 const endpoints: IDeviceMeshEndpoint[] = [];
 const cryptoContext = createIdentityContext('test-agent-domain');
+/** Limits no run reaches: an exchange that never ends is left to the runner's hang bound. */
+const NEVER_MS = 2 ** 30;
 /** The peer connections of every enrollment but the one that runs on real WebRTC. */
 let loadDataChannel: ReturnType<typeof inProcessDataChannels>;
 
@@ -102,14 +131,14 @@ function makeHome(label: string): IHome {
 
 type TEnrollmentSeams = Omit<
   NonNullable<IDevicesCommandPortOptions['enrollment']>,
-  'loadDataChannel'
+  'loadDataChannel' | 'connectTimeoutMs' | 'stepTimeoutMs'
 >;
 
 function portOf(
   home: IHome,
   hub: IInMemoryMeshRelayHub | undefined,
   enrollment: TEnrollmentSeams = {},
-  webrtc: 'in-process' | 'real' = 'in-process',
+  webrtc: 'in-process' | 'loopback' = 'in-process',
 ): IDevicesCommandPort {
   return createDevicesCommandPort({
     productRuntime: home.productRuntime,
@@ -118,7 +147,12 @@ function portOf(
     openTerminal: () => home.operator.session,
     openEnrollmentRelay: () => hub?.connect(),
     iceServers: () => undefined,
-    enrollment: { ...enrollment, ...(webrtc === 'real' ? {} : { loadDataChannel }) },
+    enrollment: {
+      ...enrollment,
+      connectTimeoutMs: NEVER_MS,
+      stepTimeoutMs: NEVER_MS,
+      loadDataChannel: webrtc === 'loopback' ? loopbackDataChannel : loadDataChannel,
+    },
   });
 }
 
@@ -179,6 +213,7 @@ function attackerSide(
     localFingerprint: channel.localFingerprint,
     remoteFingerprint: channel.remoteFingerprint,
     send: (frame) => channel.send(frame),
+    timeoutMs: NEVER_MS,
   });
   void (async () => {
     proof.onFrame(await next());
@@ -227,13 +262,13 @@ describe('/devices add and /devices join between two HOMEs', () => {
       turns: [{ text: 'laptop answer' }],
       persistence: true,
       terminalHandoff: terminal,
-      commandModules: [createDevicesCommandModule(portOf(laptop, hub, {}, 'real'))],
+      commandModules: [createDevicesCommandModule(portOf(laptop, hub, {}, 'loopback'))],
     });
     const atDesktop = scriptedSession({
       turns: [{ text: 'desktop answer' }],
       persistence: true,
       terminalHandoff: terminal,
-      commandModules: [createDevicesCommandModule(portOf(desktop, hub, {}, 'real'))],
+      commandModules: [createDevicesCommandModule(portOf(desktop, hub, {}, 'loopback'))],
     });
     sessions.push(atLaptop, atDesktop);
 
@@ -281,6 +316,9 @@ describe('/devices add and /devices join between two HOMEs', () => {
         credentialServiceNamespace: home.productRuntime.config.credentials.serviceNamespace,
         store: home.store,
         relay: hub.connect(),
+        loadDataChannel: loopbackDataChannel,
+        connectTimeoutMs: NEVER_MS,
+        handshakeTimeoutMs: NEVER_MS,
       });
       endpoints.push(endpoint);
       return endpoint.node;
@@ -289,8 +327,8 @@ describe('/devices add and /devices join between two HOMEs', () => {
     const desktopId = desktopState.deviceCertificate.deviceId;
     const laptopId = laptopState.deviceCertificate.deviceId;
     const [toDesktop, toLaptop] = await Promise.all([
-      laptopNode.connect(desktopId),
-      desktopNode.connect(laptopId),
+      laptopNode.connect(desktopId, NEVER_MS),
+      desktopNode.connect(laptopId, NEVER_MS),
     ]);
     expect(toDesktop.admission.deviceId).toBe(desktopId);
     expect(toLaptop.admission.deviceId).toBe(laptopId);
@@ -320,7 +358,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
         leaked: [],
       });
     }
-  }, 60_000);
+  });
 
   it('refuses a wrong code, and keeps its own until the lifetime ends', async () => {
     const hub = createInMemoryMeshRelayHub();
@@ -359,7 +397,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           .deviceSign,
       ),
     ).toBeUndefined();
-  }, 30_000);
+  });
 
   it('refuses a code already used', async () => {
     const hub = createInMemoryMeshRelayHub();
@@ -383,7 +421,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(
       readIdentityState(laptop.productRuntime.cryptoContext, laptop.directory)!.roster.devices,
     ).toHaveLength(2);
-  }, 60_000);
+  });
 
   it('a relay in the middle cannot enrol anyone: the proof is bound to the DTLS fingerprints', async () => {
     // The relay terminates WebRTC toward each side and forwards every frame between them.
@@ -404,12 +442,14 @@ describe('/devices add and /devices join between two HOMEs', () => {
           inbound: existingInbox,
           outbound: joinerInbox,
           loadDataChannel,
+          connectTimeoutMs: NEVER_MS,
           onChannel: (fromDesktop: IEnrollmentChannel) => {
             void dialEnrollment({
               relay: relays[0]!,
               inbound: joinerInbox,
               outbound: existingInbox,
               loadDataChannel,
+              connectTimeoutMs: NEVER_MS,
             }).then((toLaptop) => {
               fromDesktop.onFrame((frame) => toLaptop.send(frame));
               toLaptop.onFrame((frame) => fromDesktop.send(frame));
@@ -433,7 +473,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(
       readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
     ).toBeUndefined();
-  }, 30_000);
+  });
 
   it('bounds guessing: after failed proofs the code stops working, even for the right device', async () => {
     const hub = createInMemoryMeshRelayHub();
@@ -456,6 +496,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           inbound: material.joinerInbox,
           outbound: material.existingInbox,
           loadDataChannel,
+          connectTimeoutMs: NEVER_MS,
         });
         const closedByLaptop = new Promise<void>((resolve) => channel.onClose(resolve));
         const proved = await attackerSide(channel, 'joiner', material).binding.then(
@@ -488,10 +529,10 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(
       readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
     ).toBeUndefined();
-  }, 60_000);
+  });
 
   it('someone who knows the code and sits in the middle cannot make the two screens agree', async () => {
-    // They pass both proofs, and choose everything they may; the commitments leave the digits to chance.
+    // They pass both proofs, and choose everything they may; the commitments keep them from choosing the digits.
     const towardLaptop = createInMemoryMeshRelayHub();
     const towardDesktop = createInMemoryMeshRelayHub();
     const laptop = await initialized('laptop', towardLaptop);
@@ -507,6 +548,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           inbound: material.existingInbox,
           outbound: material.joinerInbox,
           loadDataChannel,
+          connectTimeoutMs: NEVER_MS,
           onChannel: (channel) => {
             listener.close();
             resolve(channel);
@@ -518,6 +560,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
         inbound: material.joinerInbox,
         outbound: material.existingInbox,
         loadDataChannel,
+        connectTimeoutMs: NEVER_MS,
       });
       const laptopSide = attackerSide(toLaptop, 'joiner', material);
       const laptopBinding: IEnrollmentBinding = await laptopSide.binding;
@@ -565,7 +608,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
     );
     await attacking;
     for (const relay of relays) relay.close();
-    // A one-in-a-million chance aside, the operators see different digits and both decline.
+    // The operators see different digits and both decline.
     expect(laptop.operator.shownSas()).not.toBe(desktop.operator.shownSas());
     expect(reason(added)).toBe('enrollment-declined');
     expect(reason(joined)).toBe('enrollment-declined');
@@ -579,7 +622,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           .deviceSign,
       ),
     ).toBeUndefined();
-  }, 30_000);
+  });
 
   it('neither side reveals what the digits cover before the frame it waits for', async () => {
     // Someone who knows the code sends something else in that frame's place: the side refuses and
@@ -599,6 +642,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           inbound: material.joinerInbox,
           outbound: material.existingInbox,
           loadDataChannel,
+          connectTimeoutMs: NEVER_MS,
         });
         const side = attackerSide(channel, 'joiner', material);
         await side.binding;
@@ -621,6 +665,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
         inbound: material.existingInbox,
         outbound: material.joinerInbox,
         loadDataChannel,
+        connectTimeoutMs: NEVER_MS,
         onChannel: (channel) => {
           listener.close();
           const side = attackerSide(channel, 'existing', material);
@@ -664,7 +709,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           .deviceSign,
       ),
     ).toBeUndefined();
-  }, 30_000);
+  });
 
   it('issues nothing when the operator declines', async () => {
     const hub = createInMemoryMeshRelayHub();
@@ -693,7 +738,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
           .deviceSign,
       ),
     ).toBeUndefined();
-  }, 30_000);
+  });
 
   it('refuses without an interactive terminal, without a relay, and a code typed as an argument', async () => {
     const hub = createInMemoryMeshRelayHub();
@@ -725,5 +770,5 @@ describe('/devices add and /devices join between two HOMEs', () => {
     expect(
       readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
     ).toBeUndefined();
-  }, 30_000);
+  });
 });

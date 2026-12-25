@@ -99,7 +99,7 @@ describe('canonical runtime tools through real InteractiveSession', () => {
     expect(harness.logEntries().some((entry) => entry.event === 'tool_call')).toBe(true);
     expect(harness.emittedEvents('tool_start')).toHaveLength(1);
     expect(harness.emittedEvents('tool_end')).toHaveLength(1);
-  }, 20_000);
+  });
 
   it('denies a call requiring interaction even with a subscribed permission surface', async () => {
     harness = scriptedSession({ turns: [{ text: 'unused' }], permissionMode: 'default' });
@@ -112,7 +112,7 @@ describe('canonical runtime tools through real InteractiveSession', () => {
     expect(permission).not.toHaveBeenCalled();
     expect(harness.exists('denied.txt')).toBe(false);
     expect(harness.requests).toHaveLength(0);
-  }, 20_000);
+  });
 
   it('retains ownership after cancellation until the tool settles and shutdown drains it', async () => {
     const started = deferred<AbortSignal>();
@@ -176,7 +176,7 @@ describe('canonical runtime tools through real InteractiveSession', () => {
     expect(await queuedOutcome).not.toBe('ran');
     expect(harness.requests).toHaveLength(0);
     await expect(harness.session.listRuntimeTools()).rejects.toThrow(/shutting down/i);
-  }, 20_000);
+  });
 
   it('queues a turn submitted during a direct call and runs it once the call ends', async () => {
     const started = deferred<AbortSignal>();
@@ -196,7 +196,7 @@ describe('canonical runtime tools through real InteractiveSession', () => {
     await expect(invocation).resolves.toMatchObject({ success: true });
     await expect(handle.completed).resolves.toMatchObject({ response: 'after the call' });
     expect(harness.session.getPendingCount()).toBe(0);
-  }, 20_000);
+  });
 
   it('does not lose an agent wakeup that arrives during a direct call', async () => {
     const started = deferred<AbortSignal>();
@@ -215,7 +215,7 @@ describe('canonical runtime tools through real InteractiveSession', () => {
 
     await invocation;
     await expect(handle.completed).resolves.toMatchObject({ response: 'woke up' });
-  }, 20_000);
+  });
 
   it('cancels a submitted turn without cancelling another driver waiting behind it', async () => {
     const started = deferred<AbortSignal>();
@@ -247,7 +247,7 @@ describe('canonical runtime tools through real InteractiveSession', () => {
     expect(harness.session.getPendingCount()).toBe(0);
     // An abort after this owned turn has settled cannot interrupt a later caller.
     abort.abort();
-  }, 20_000);
+  });
 });
 
 function viewTool(view: IToolAppView): IToolWithEventService {
@@ -307,7 +307,7 @@ describe('a source view and the driver of a direct call through real Interactive
 
     harness.session.clearConversationHistory();
     expect(harness.session.readToolAppView(viewId)).toBeUndefined();
-  }, 20_000);
+  });
 
   it('forgets the views of a session that shut down', async () => {
     harness = scriptedSession({
@@ -319,7 +319,7 @@ describe('a source view and the driver of a direct call through real Interactive
     expect(harness.session.readToolAppView(viewId)).toEqual(view);
     await harness.session.shutdown();
     expect(harness.session.readToolAppView(viewId)).toBeUndefined();
-  }, 20_000);
+  });
 
   it('puts an interactive direct call to the person and names the driver it acts for', async () => {
     harness = scriptedSession({ turns: [{ text: 'unused' }], permissionMode: 'default' });
@@ -343,7 +343,7 @@ describe('a source view and the driver of a direct call through real Interactive
     expect(requests).toEqual([{ requesterDriverId: 'drv-1', activeDriver: 'drv-1' }]);
     expect(harness.exists('shown.txt')).toBe(false);
     expect(session.getActiveDriverId()).toBeNull();
-  }, 20_000);
+  });
 
   it('withdraws the prompt of a direct call whose own signal aborts, from every surface', async () => {
     harness = scriptedSession({ turns: [{ text: 'unused' }], permissionMode: 'default' });
@@ -367,7 +367,7 @@ describe('a source view and the driver of a direct call through real Interactive
     expect(resolved).toEqual([promptId]);
     expect(harness.exists('ran.txt')).toBe(false);
     expect(session.getActiveDriverId()).toBeNull();
-  }, 20_000);
+  });
 
   it('settles an open prompt of a direct call when the session shuts down', async () => {
     harness = scriptedSession({ turns: [{ text: 'unused' }], permissionMode: 'default' });
@@ -385,5 +385,5 @@ describe('a source view and the driver of a direct call through real Interactive
     await session.shutdown();
     await expect(call).resolves.toMatchObject({ success: false });
     expect(harness.exists('ran.txt')).toBe(false);
-  }, 20_000);
+  });
 });

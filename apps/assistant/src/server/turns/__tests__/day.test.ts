@@ -3,6 +3,7 @@
  * browsers and mailboxes is kept. Whatever is lost on the way, the conversation is the same in the end.
  */
 import { PlatformClient } from '@robota-sdk/agent-platform/client';
+import type { IStage } from '@robota-sdk/agent-platform-robota/testing';
 import { describe, expect, it } from 'vitest';
 
 import type { IItem, IMemoryView, IStart } from '../../../shared/contract';
@@ -21,7 +22,7 @@ const said = {
   set: 'You will hear from me every morning at eight.',
   briefing: 'Good morning. At nine the tax papers, with tea instead of coffee.',
 };
-const script = ({ input }: { input: string }) => {
+const script = ({ input }: { input: string }): IStage[] => {
   if (input === said.told)
     return [
       {

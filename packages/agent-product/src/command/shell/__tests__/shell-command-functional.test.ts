@@ -13,9 +13,6 @@ import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-
 import { createShellCommandModule } from '../shell-command-module.js';
 
 import type { ITerminalHandoff } from '@robota-sdk/agent-interface/session';
-
-const TEST_TIMEOUT = 20_000;
-
 /** The shell every system of its kind has, named so that no result follows the machine's `$SHELL`. */
 const SYSTEM_SHELL = process.platform === 'win32' ? 'powershell.exe' : '/bin/sh';
 
@@ -58,61 +55,48 @@ describe('/shell command (framework functional)', () => {
 
       expect(result?.success).toBe(true);
     },
-    TEST_TIMEOUT,
   );
 
-  it(
-    'runs a one-shot command through the handoff and returns exit code 0',
-    async () => {
-      const handoff = fakeHandoff(true);
-      h = scriptedSession({
-        turns: [{ text: 'unused' }],
-        terminalHandoff: handoff,
-        commandModules: [createShellCommandModule(SYSTEM_SHELL)],
-      });
+  it('runs a one-shot command through the handoff and returns exit code 0', async () => {
+    const handoff = fakeHandoff(true);
+    h = scriptedSession({
+      turns: [{ text: 'unused' }],
+      terminalHandoff: handoff,
+      commandModules: [createShellCommandModule(SYSTEM_SHELL)],
+    });
 
-      const result = await h.command('shell', 'exit 0');
+    const result = await h.command('shell', 'exit 0');
 
-      expect(result?.success).toBe(true);
-      expect((result?.data as { exitCode: number }).exitCode).toBe(0);
-      // The command went through the transport handoff (suspend → run → restore).
-      expect(handoff.events).toEqual(['suspend', 'restore']);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result?.success).toBe(true);
+    expect((result?.data as { exitCode: number }).exitCode).toBe(0);
+    // The command went through the transport handoff (suspend → run → restore).
+    expect(handoff.events).toEqual(['suspend', 'restore']);
+  });
 
-  it(
-    'reports a non-zero exit code from the child',
-    async () => {
-      const handoff = fakeHandoff(true);
-      h = scriptedSession({
-        turns: [{ text: 'unused' }],
-        terminalHandoff: handoff,
-        commandModules: [createShellCommandModule(SYSTEM_SHELL)],
-      });
+  it('reports a non-zero exit code from the child', async () => {
+    const handoff = fakeHandoff(true);
+    h = scriptedSession({
+      turns: [{ text: 'unused' }],
+      terminalHandoff: handoff,
+      commandModules: [createShellCommandModule(SYSTEM_SHELL)],
+    });
 
-      const result = await h.command('shell', 'exit 3');
+    const result = await h.command('shell', 'exit 3');
 
-      expect(result?.success).toBe(false);
-      expect((result?.data as { exitCode: number }).exitCode).toBe(3);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result?.success).toBe(false);
+    expect((result?.data as { exitCode: number }).exitCode).toBe(3);
+  });
 
-  it(
-    'is unavailable when there is no interactive terminal',
-    async () => {
-      // No terminalHandoff injected → canHandoffTerminal() is false.
-      h = scriptedSession({
-        turns: [{ text: 'unused' }],
-        commandModules: [createShellCommandModule()],
-      });
+  it('is unavailable when there is no interactive terminal', async () => {
+    // No terminalHandoff injected → canHandoffTerminal() is false.
+    h = scriptedSession({
+      turns: [{ text: 'unused' }],
+      commandModules: [createShellCommandModule()],
+    });
 
-      const result = await h.command('shell', 'exit 0');
+    const result = await h.command('shell', 'exit 0');
 
-      expect(result?.success).toBe(false);
-      expect(result?.message).toMatch(/unavailable/i);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result?.success).toBe(false);
+    expect(result?.message).toMatch(/unavailable/i);
+  });
 });

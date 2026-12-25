@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -13,9 +13,10 @@ import {
   releaseRestrictedRoot,
   retainRestrictedRoot,
 } from '../native-owner-trust.js';
+import { startTestWorkspaceRootBroker } from '../testing.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
-import { requestWorkspaceRootBroker } from '../workspace-root-broker.js';
-import { startFixtureBroker, testProductState } from './helpers/fixture-broker.js';
+import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
+import { fixtureBrokerLauncher, testProductState } from './helpers/fixture-broker.js';
 
 const CHANGED = 'The Restricted folder changed after approval.';
 const NOT_RELEASED = 'The Restricted folder hold could not be released.';
@@ -35,14 +36,12 @@ async function startProduct() {
   mkdirSync(root);
   mkdirSync(other);
   const product = testProductState(home);
-  const endpoint = workspaceRootBrokerEndpoint(product.userRoot);
-  mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-  const broker = await startFixtureBroker(endpoint, dirname(endpoint), product.historyFile);
+  const broker = await startTestWorkspaceRootBroker(product, fixtureBrokerLauncher);
   cleanups.push(async () => {
     await broker.close();
-    rmSync(dirname(endpoint), { recursive: true, force: true });
     rmSync(parent, { recursive: true, force: true });
   });
+  const endpoint = workspaceRootBrokerEndpoint(product.userRoot);
   return { parent, userRoot: product.userRoot, endpoint, root, other };
 }
 
@@ -52,7 +51,7 @@ function replaceFolder(parent: string, root: string, other: string): void {
   renameSync(other, root);
 }
 
-describe.skipIf(process.platform === 'win32')('a native owner shell asks the live broker', () => {
+describe('a native owner shell asks the live broker', () => {
   describe('approving a prepared candidate', () => {
     it('trusts the folder the candidate was prepared for, once', async () => {
       const { userRoot, endpoint, root } = await startProduct();

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { expect } from 'vitest';
+import { expect, onTestFinished } from 'vitest';
 
 /** What a finished child process reports of how it ended. */
 export interface IFinishedChild {
@@ -22,11 +22,6 @@ export interface ISourceChild {
   kill(): Promise<IFinishedChild>;
 }
 
-/**
- * Ends a child that hangs, by SIGTERM, which no case here expects. It is below the bound of a test, so
- * how the child ended is what gets reported.
- */
-const CHILD_HANG_BOUND_MS = 60_000;
 const PACKAGE_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 
@@ -37,14 +32,16 @@ export function sourceModule(path: string): string {
 
 /**
  * Runs `script`, an ES module, in a real Node process with `args`. The package's own files are named
- * by their source ({@link sourceModule}); its sibling packages resolve as they do in this process.
+ * by their source ({@link sourceModule}); its sibling packages resolve as they do in this process. The
+ * test that starts the child ends it when it is over, so one that hangs does not outlive its case.
  */
 export function runSourceChild(script: string, args: readonly string[]): ISourceChild {
   const child = spawn(
     process.execPath,
     ['--conditions=source', '--import', TSX, '--input-type=module', '-e', script, ...args],
-    { cwd: PACKAGE_ROOT, stdio: ['ignore', 'pipe', 'pipe'], timeout: CHILD_HANG_BOUND_MS },
+    { cwd: PACKAGE_ROOT, stdio: ['ignore', 'pipe', 'pipe'] },
   );
+  onTestFinished(() => void child.kill('SIGKILL'));
   let stdout = '';
   let stderr = '';
   child.stderr.setEncoding('utf8').on('data', (text: string) => (stderr += text));

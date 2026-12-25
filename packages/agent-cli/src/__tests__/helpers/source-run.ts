@@ -5,10 +5,38 @@
  * out test left running.
  */
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { unlessEnded } from './unless-ended.js';
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+
+const { resolve } = createRequire(import.meta.url);
+const tsxLoader = pathToFileURL(resolve('tsx')).href;
+
+/**
+ * What Node is given to run a TypeScript entry of this checkout, on every platform. The loader is
+ * named by its URL: Node takes the drive letter of a Windows path for a scheme.
+ */
+export function fromSource(entry: string): readonly string[] {
+  return ['--import', tsxLoader, '--conditions=product-source', entry];
+}
+
+const cliEntry = fileURLToPath(new URL('../../bin.ts', import.meta.url));
+
+/** What Node is given to run the configured CLI from source. */
+export const SOURCE_CLI = fromSource(cliEntry);
+
+/** What Node is given to run it on the SDK of this checkout, as the launcher's `--workspace-sdk` does. */
+export const WORKSPACE_SDK_CLI: readonly string[] = [
+  '--import',
+  pathToFileURL(resolve('tsx/esm')).href,
+  '--import',
+  new URL('../../../../../scripts/dev/workspace-sdk.mjs', import.meta.url).href,
+  '--conditions=product-source',
+  cliEntry,
+];
 
 export interface ISourceRunResult {
   status: number | null;
@@ -23,11 +51,13 @@ export interface ISourceRun {
   stderr(): string;
   /** A reply from the child, refused with its stderr when the child fails it or ends without it. */
   whileRunning<T>(reply: Promise<T>): Promise<T>;
+  /** The first match of `pattern` in its stderr, refused when the child ends without one. */
+  said(pattern: RegExp): Promise<RegExpExecArray>;
 }
 
 interface ISourceRunOptions {
   cwd: string;
-  env: Record<string, string>;
+  env: NodeJS.ProcessEnv;
   /** Start the child as the leader of its own process group. */
   detached?: boolean;
 }
@@ -60,6 +90,19 @@ export function spawnSourceRun(
         throw new Error(`${(error as Error).message}\n${stderr}`, { cause: error });
       }
     },
+    said: (pattern) =>
+      run.whileRunning(
+        new Promise((resolve) => {
+          const look = (): void => {
+            const match = pattern.exec(stderr);
+            if (match === null) return;
+            child.stderr.off('data', look);
+            resolve(match);
+          };
+          child.stderr.on('data', look);
+          look();
+        }),
+      ),
   };
   running.add(run);
   const forget = (): void => void running.delete(run);

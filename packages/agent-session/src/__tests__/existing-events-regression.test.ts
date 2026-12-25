@@ -11,7 +11,7 @@
 import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackgroundHooks } from '../background-hooks.js';
+import { BackgroundHooks } from '@robota-sdk/agent-core';
 import { ContextWindowTracker } from '../context-window-tracker.js';
 import { PermissionEnforcer } from '../permission-enforcer.js';
 import { executeRun } from '../session-run.js';

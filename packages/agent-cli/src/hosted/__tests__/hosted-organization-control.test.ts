@@ -4,15 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
-import { organizationOwnerFixture, organizationOwnerAuditFixture, signed } from './organization-owner-fixture.js';
+import { organizationClock, organizationOwnerFixture, organizationOwnerAuditFixture, signed } from './organization-owner-fixture.js';
 import { HostedOrganizationControl } from '../hosted-organization-control.js';
 import type { IHostedOrganizationWorker } from '../hosted-organization-control.js';
 
 it('withdraws an ancestor, cancels its active effect, and terminates every descendant process while another root remains live', async () => {
+  const { scheduler } = organizationClock();
   const custody = mkdtempSync(join(tmpdir(), 'organization-custody-'));
   const f = organizationOwnerFixture(new OrganizationFileLedgerAnchor({ directory: custody, ledger: 'company' }));
   const a = organizationOwnerAuditFixture();
-  const audit = new OrganizationAudit({ stream: a.stream, publicKey: a.signer.publicKey, sink: a.sink, anchor: a.anchor });
+  const audit = new OrganizationAudit({ stream: a.stream, publicKey: a.signer.publicKey, sink: a.sink, anchor: a.anchor, scheduler });
   const processes = new Map<string, ChildProcess>();
   const receipts: string[] = [];
   const records: IHostedOrganizationWorker[] = [];
@@ -30,7 +31,7 @@ it('withdraws an ancestor, cancels its active effect, and terminates every desce
     records.push({ resource: grant.id, grantId: grant.id, epoch: grant.epoch, identity: { tenant: grant.tenant, task: grant.task, rootTask: grant.id === separate.id ? separate.id : f.grant.id, actor: grant.actor, runtime: `${grant.id}-runtime` } });
   }
   const control = new HostedOrganizationControl({
-    ledger: f.ledger, audit, policyIntervalMs: 1000,
+    ledger: f.ledger, audit, scheduler,
     inventory: {
       list: async () => records.filter((entry) => processes.get(entry.resource)!.exitCode === null && processes.get(entry.resource)!.signalCode === null),
       terminate: async (worker) => {

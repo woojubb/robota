@@ -18,9 +18,6 @@ import {
   GOAL_MAX_ITERATIONS,
   buildGoalObjective,
 } from '../__fixtures__/goal-cassette-fixture.js';
-
-const TEST_TIMEOUT = 20_000;
-
 let h: ScriptedSessionHarness | undefined;
 afterEach(async () => {
   await h?.dispose();
@@ -28,26 +25,22 @@ afterEach(async () => {
 });
 
 describe('goal against a committed cassette for the host shell', () => {
-  it(
-    'the replayed run drives the goal to satisfied: it wrote the file and signalled completion',
-    async () => {
-      h = scriptedSession({ cassette: GOAL_CASSETTE_PATH });
+  it('the replayed run drives the goal to satisfied: it wrote the file and signalled completion', async () => {
+    h = scriptedSession({ cassette: GOAL_CASSETTE_PATH });
 
-      const goal = await h.runGoal(buildGoalObjective(h.cwd), {
-        maxIterations: GOAL_MAX_ITERATIONS,
-      });
+    const goal = await h.runGoal(buildGoalObjective(h.cwd), {
+      maxIterations: GOAL_MAX_ITERATIONS,
+    });
 
-      // The replayed run reached satisfaction...
-      expect(goal.status).toBe('satisfied');
-      expect(goal.stopReason).toBe('satisfied');
-      // ...by actually creating the file...
-      expect(h.exists('GOAL.txt')).toBe(true);
-      expect(h.readFile('GOAL.txt')).toContain('done');
-      // ...and using the real tools, including the structured completion signal.
-      const toolNames = h.toolCalls().map((call) => call.name);
-      expect(toolNames).toContain('Bash');
-      expect(toolNames).toContain('report_goal_status');
-    },
-    TEST_TIMEOUT,
-  );
+    // The replayed run reached satisfaction...
+    expect(goal.status).toBe('satisfied');
+    expect(goal.stopReason).toBe('satisfied');
+    // ...by actually creating the file...
+    expect(h.exists('GOAL.txt')).toBe(true);
+    expect(h.readFile('GOAL.txt')).toContain('done');
+    // ...and using the real tools, including the structured completion signal.
+    const toolNames = h.toolCalls().map((call) => call.name);
+    expect(toolNames).toContain('Bash');
+    expect(toolNames).toContain('report_goal_status');
+  });
 });

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -18,6 +19,11 @@ const fixture = fileURLToPath(new URL('./fixtures/desk-read-stdio.mjs', import.m
 const previousMarker = process.env.DESK_FIXTURE_MARKER;
 const previousLargeCatalog = process.env.DESK_FIXTURE_LARGE_CATALOG;
 const roots: string[] = [];
+/** The longest start an MCP server may take, and as long as a case here, whose time began earlier. */
+const LONGEST_MS = 120_000;
+const limits = { startupMs: LONGEST_MS, requestMs: LONGEST_MS, callMs: LONGEST_MS };
+/** A job that no run is slow enough to outlive. */
+const NEVER_EXPIRES = '9999-01-01T00:00:00.000Z';
 
 afterEach(() => {
   if (previousMarker === undefined) delete process.env.DESK_FIXTURE_MARKER;
@@ -51,26 +57,26 @@ function setup() {
 
 it('discovers a real stdio MCP read tool and refuses tools outside the local manifest', async () => {
   const c = setup();
-  const tools = await discoverDeskLocalTools(c.service, c.userRoot);
+  const tools = await discoverDeskLocalTools(c.service, c.userRoot, limits);
   expect(tools).toEqual([expect.objectContaining({ name: 'read_note', readOnly: true })]);
-  const read = await callDeskLocalRead(c.service, c.userRoot, 'read_note', { topic: 'tea' });
+  const read = await callDeskLocalRead(c.service, c.userRoot, 'read_note', { topic: 'tea' }, limits);
   expect(read).toEqual({ output: 'note:tea', isError: false });
   expect(readFileSync(c.marker, 'utf8')).toBe('read_note\n');
-  const denied = await callDeskLocalRead(c.service, c.userRoot, 'write_note', {});
+  const denied = await callDeskLocalRead(c.service, c.userRoot, 'write_note', {}, limits);
   expect(denied.isError).toBe(true);
   expect(readFileSync(c.marker, 'utf8')).toBe('read_note\n');
   const injected = `$(touch ${join(c.home, 'unexpected')})`;
-  const literal = await callDeskLocalRead(c.service, c.userRoot, 'read_note', { topic: injected });
+  const literal = await callDeskLocalRead(c.service, c.userRoot, 'read_note', { topic: injected }, limits);
   expect(literal).toEqual({ output: `note:${injected}`, isError: false });
   expect(existsSync(join(c.home, 'unexpected'))).toBe(false);
-}, 30_000);
+});
 
 it('registers only public catalog fields and does not re-execute after a lost completion reply', async () => {
   const c = setup();
   const job = {
     id: 'job-1', attemptId: 'attempt-1', service: 'notes',
     manifestDigest: c.service.manifestDigest, tool: 'read_note',
-    arguments: { topic: 'tea' }, expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    arguments: { topic: 'tea' }, expiresAt: NEVER_EXPIRES,
   };
   const requests: { path: string; body: Record<string, unknown>; authorization: string | null }[] = [];
   let lost = true;
@@ -95,7 +101,7 @@ it('registers only public catalog fields and does not re-execute after a lost co
     return new Response(JSON.stringify({ accepted: true }), { status: 200 });
   }) as typeof globalThis.fetch;
   let err = '';
-  const deps = { fetchImpl, stderr: (text: string) => { err += text; }, stdout: () => undefined };
+  const deps = { limits, fetchImpl, stderr: (text: string) => { err += text; }, stdout: () => undefined };
   expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(1);
   expect(readDeskJob(c.userRoot, job.id)).toMatchObject({ state: 'result', output: 'note:tea' });
   expect(readFileSync(c.marker, 'utf8')).toBe('read_note\n');
@@ -109,7 +115,7 @@ it('registers only public catalog fields and does not re-execute after a lost co
   expect(JSON.stringify(requests)).not.toContain(c.marker);
   expect(requests.every(({ authorization }) => authorization === `Bearer ${c.token}`)).toBe(true);
   expect(err).not.toContain(c.token);
-}, 30_000);
+});
 
 it('completes a changed or unauthorized job with a refusal and never runs the child tool', async () => {
   const c = setup();
@@ -125,29 +131,29 @@ it('completes a changed or unauthorized job with a refusal and never runs the ch
       return new Response(JSON.stringify({ job: {
         id: 'job-2', attemptId: 'attempt-2', service: 'notes',
         manifestDigest: c.service.manifestDigest, tool: 'write_note',
-        arguments: {}, expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        arguments: {}, expiresAt: NEVER_EXPIRES,
       } }), { status: 200 });
     completion = body;
     return new Response(JSON.stringify({ accepted: true }), { status: 200 });
   }) as typeof globalThis.fetch;
   expect(await runDeskServeCommand(['--once'], c.runtime, {
-    fetchImpl, stdout: () => undefined, stderr: () => undefined,
+    limits, fetchImpl, stdout: () => undefined, stderr: () => undefined,
   })).toBe(0);
   expect(completion).toMatchObject({ isError: true });
   expect(existsSync(c.marker)).toBe(false);
-}, 30_000);
+});
 
 it('stops when Desk revokes the paired computer without printing its bearer', async () => {
   const c = setup();
   let error = '';
   const fetchImpl = (async () => new Response('{}', { status: 401 })) as typeof globalThis.fetch;
   expect(await runDeskServeCommand(['--once'], c.runtime, {
-    fetchImpl, stderr: (text) => { error += text; }, stdout: () => undefined,
+    limits, fetchImpl, stderr: (text) => { error += text; }, stdout: () => undefined,
   })).toBe(1);
   expect(error).toContain('Desk companion stopped');
   expect(error).not.toContain(c.token);
   expect(existsSync(c.marker)).toBe(false);
-}, 30_000);
+});
 
 it('keeps a durable one-shot local receipt after acknowledgement', () => {
   const c = setup();
@@ -184,13 +190,13 @@ it.each([401, 403, 404, 409])('retires a definitively rejected completion (%i) a
       } }), { status: 200 });
     return new Response('{"job":null}', { status: 200 });
   }) as typeof globalThis.fetch;
-  const deps = { fetchImpl, stdout: () => undefined, stderr: () => undefined };
+  const deps = { limits, fetchImpl, stdout: () => undefined, stderr: () => undefined };
   expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(0);
   expect(readDeskJob(c.userRoot, claim.id)).toMatchObject({ state: 'retired' });
   expect(readDeskJob(c.userRoot, claim.id)).not.toHaveProperty('output');
   expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(0);
   expect(completions).toBe(1);
-}, 30_000);
+});
 
 it('quarantines an old pairing result locally before using a replacement pairing', async () => {
   const c = setup();
@@ -214,13 +220,13 @@ it('quarantines an old pairing result locally before using a replacement pairing
     return new Response('{"job":null}', { status: 200 });
   }) as typeof globalThis.fetch;
   expect(await runDeskServeCommand(['--once'], c.runtime, {
-    fetchImpl, stdout: () => undefined, stderr: () => undefined,
+    limits, fetchImpl, stdout: () => undefined, stderr: () => undefined,
   })).toBe(0);
   expect(paths).not.toContain('/api/companion/jobs/old-pair/complete');
   expect(paths).toContain('/api/companion/jobs/claim');
   expect(readDeskJob(c.userRoot, claim.id)).toMatchObject({ state: 'retired' });
   expect(readDeskJob(c.userRoot, claim.id)).not.toHaveProperty('output');
-}, 30_000);
+});
 
 it('accepts the exact 8192-byte server argument bound and rejects the next byte', async () => {
   const c = setup();
@@ -230,7 +236,7 @@ it('accepts the exact 8192-byte server argument bound and rejects the next byte'
   let job: Record<string, unknown> = {
     id: 'boundary-job', attemptId: 'boundary-attempt', service: 'notes',
     manifestDigest: c.service.manifestDigest, tool: 'read_note', arguments: args,
-    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    expiresAt: NEVER_EXPIRES,
   };
   const fetchImpl = (async (url: string | URL | Request, init?: RequestInit) => {
     const path = new URL(String(url)).pathname;
@@ -243,13 +249,13 @@ it('accepts the exact 8192-byte server argument bound and rejects the next byte'
       return new Response(JSON.stringify({ job }), { status: 200 });
     return new Response('{"accepted":true}', { status: 200 });
   }) as typeof globalThis.fetch;
-  const deps = { fetchImpl, stdout: () => undefined, stderr: () => undefined };
+  const deps = { limits, fetchImpl, stdout: () => undefined, stderr: () => undefined };
   expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(0);
   expect(readFileSync(c.marker, 'utf8')).toBe('read_note\n');
   job = { ...job, id: 'over-bound', arguments: { payload: 'x'.repeat(8193 - overhead) } };
   expect(await runDeskServeCommand(['--once'], c.runtime, deps)).toBe(1);
   expect(readFileSync(c.marker, 'utf8')).toBe('read_note\n');
-}, 30_000);
+});
 
 it('refuses an oversized local catalog before sending any command metadata to Desk', async () => {
   const c = setup();
@@ -263,13 +269,13 @@ it('refuses an oversized local catalog before sending any command metadata to De
   let sent = 0;
   let error = '';
   expect(await runDeskServeCommand(['--once'], c.runtime, {
-    fetchImpl: (async () => { sent += 1; throw new Error('must not send'); }) as typeof globalThis.fetch,
+    limits, fetchImpl: (async () => { sent += 1; throw new Error('must not send'); }) as typeof globalThis.fetch,
     stdout: () => undefined, stderr: (text) => { error += text; },
   })).toBe(1);
   expect(sent).toBe(0);
   expect(error).toContain('catalog is too large');
   expect(error).not.toContain(c.token);
-}, 30_000);
+});
 
 it('shows an owner-side manifest example without contacting Desk or revealing the pair token', async () => {
   const c = setup();
@@ -283,14 +289,11 @@ it('shows an owner-side manifest example without contacting Desk or revealing th
   expect(output).not.toContain(c.token);
 });
 
-it.runIf(process.platform !== 'win32')('rejects a public local execution manifest', () => {
+it('rejects a public local execution manifest', () => {
   const c = setup();
   const path = join(c.local, 'manifest.json');
-  const mode = statSync(path).mode;
-  try {
-    chmodSync(path, 0o644);
-    expect(() => readDeskManifest(c.userRoot)).toThrow(/private/);
-  } finally {
-    chmodSync(path, mode);
-  }
+  // S-1-1-0 is everyone, whatever the language of the machine calls them.
+  if (process.platform === 'win32') execFileSync('icacls', [path, '/grant', '*S-1-1-0:R']);
+  else chmodSync(path, 0o644);
+  expect(() => readDeskManifest(c.userRoot)).toThrow(/private/);
 });

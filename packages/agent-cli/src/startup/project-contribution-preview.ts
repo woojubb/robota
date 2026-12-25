@@ -1,9 +1,9 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
 import { listFrameworkProjectContributionPaths } from '@robota-sdk/agent-framework';
 import { inspectPreTrustProjectPaths } from '@robota-sdk/agent-framework/node';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
 import { projectOutputStyleDirectories } from './output-style-sources.js';
 
@@ -11,7 +11,7 @@ import type { IProjectContributionPath, IWorkspaceIdentity } from '@robota-sdk/a
 
 function currentWorkspaceDirectory(identity: IWorkspaceIdentity, cwd: string): string | undefined {
   try {
-    const remainder = relative(identity.worktreeRoot, realpathSync(cwd));
+    const remainder = relative(identity.worktreeRoot, canonicalDirectory(cwd));
     if (remainder === '..' || remainder.startsWith(`..${sep}`) || isAbsolute(remainder)) {
       return undefined;
     }
@@ -28,7 +28,10 @@ export function listProjectContributionPaths(
   taskContext: { readonly enabled?: boolean; readonly dir?: string } = runtime.layout.taskContext,
 ): readonly IProjectContributionPath[] {
   return [
-    ...listFrameworkProjectContributionPaths(cwdRelative, runtime.layout.skillRoots, taskContext),
+    // The framework names its candidates with `/`; the list a person reads has one separator.
+    ...listFrameworkProjectContributionPaths(cwdRelative, runtime.layout.skillRoots, taskContext).map(
+      (path) => ({ ...path, relativePath: join(path.relativePath) }),
+    ),
     ...Object.entries(runtime.layout.projectStateDirectories).map(([namespace, relativePath]) => ({
       id: `state:${namespace}`,
       label: `Project ${namespace}`,

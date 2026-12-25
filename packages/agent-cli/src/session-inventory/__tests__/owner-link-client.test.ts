@@ -1,31 +1,30 @@
 // @runs-on darwin (and Linux): process start, pipes and ownership differ by platform.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
-import { createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { once } from 'node:events';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { readProcessStartTime } from '@robota-sdk/agent-core/node';
 import { createKeyring, createRuntimeIdentity, openOwnerHandover, startSpawnerExchange } from '@robota-sdk/agent-keyring';
 import { afterEach, expect, it } from 'vitest';
 
-import { KeyHolder, RuntimeCustody, openRegisteredOwnerLink, openRegisteredSpawnerLink } from '@robota-sdk/agent-local-host';
+import { KeyHolder, RuntimeCustody, ensurePrivateDirectory, openRegisteredOwnerLink, openRegisteredSpawnerLink } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot, startControlEndpoint } from '@robota-sdk/agent-local-host/testing';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { createMemoryKeyringStore, FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { startSupervisedControl, type ISupervisedControl } from '../supervised-session-control.js';
 
 const ID = '7bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
-const roots: string[] = [];
+const removals: (() => void)[] = [];
 const controls: ISupervisedControl[] = [];
 const links: { close(): void }[] = [];
 afterEach(async () => {
   for (const link of links.splice(0)) link.close();
   for (const control of controls.splice(0)) await control.close();
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const remove of removals.splice(0)) remove();
 });
 
 it('opens a spawner and then its certified owner only for the selected runtime registration', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'owner-client-'));
-  roots.push(root);
+  const { root, remove } = createSupervisedTestRoot();
+  removals.push(remove);
   const { keyring } = await fixtureKeyring();
   const owner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
   try {
@@ -33,7 +32,7 @@ it('opens a spawner and then its certified owner only for the selected runtime r
     const exchange = startSpawnerExchange();
     const { spawnerKey, instancePublicKey } = exchange.complete(identity.answerSpawnerExchange(exchange.message));
     const holder = new KeyHolder({ store: createMemoryKeyringStore(keyring), policy: { idleMs: 0 } });
-    const custody = new RuntimeCustody({ identity, holder, attachTarget: { session: {} as never } });
+    const custody = new RuntimeCustody({ identity, holder, attachTarget: { session: {} as never }, handshakeTimeoutMs: NO_TIMEOUT.timeoutMs });
     controls.push(await startSupervisedControl({ id: ID, root, onStop: () => {}, admission: custody.admission }));
     const file = join(root, ID, 'state.json');
     const registration = JSON.parse(readFileSync(file, 'utf8'));
@@ -72,34 +71,32 @@ it('opens a spawner and then its certified owner only for the selected runtime r
   } finally {
     owner.dispose();
   }
-}, 30_000);
+});
 
-
-it.skipIf(process.platform === 'win32')('cancels a stalled handshake and closes its socket', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'owner-cancel-'));
-  roots.push(root);
+it('cancels a stalled handshake and closes its socket', async () => {
+  const { root, remove } = createSupervisedTestRoot();
+  removals.push(remove);
+  ensurePrivateDirectory(root);
   const { keyring } = await fixtureKeyring();
   const owner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
-  const directory = join(root, ID);
-  mkdirSync(directory, { mode: 0o700 });
-  const generation = 'A'.repeat(22);
-  const startedAt = readProcessStartTime(process.pid);
-  if (startedAt === undefined) throw new Error('Cannot establish process identity');
-  writeFileSync(join(directory, 'state.json'), JSON.stringify({ id: ID, pid: process.pid, startedAt, generation }), { mode: 0o600 });
-  const socketPath = join(root, `${createHash('sha256').update(ID).digest('hex').slice(0, 16)}.sock`);
   const aborter = new AbortController();
-  let peerClosed!: () => void;
-  const closed = new Promise<void>((resolve) => { peerClosed = resolve; });
-  const server = createServer((peer) => {
-    peer.once('close', peerClosed);
-    peer.once('data', () => aborter.abort());
+  // Takes the request for a link and never answers the handshake behind it.
+  let closed: Promise<unknown> | undefined;
+  const endpoint = await startControlEndpoint({
+    root,
+    id: ID,
+    answer: () => {
+      closed = once(endpoint.connections[0]!, 'close');
+      aborter.abort();
+      return new Promise(() => undefined);
+    },
   });
-  await new Promise<void>((resolve) => server.listen(socketPath, resolve));
   try {
-    await expect(openRegisteredOwnerLink({ root, id: ID, generation, handover: owner, signal: aborter.signal })).rejects.toThrow();
+    await expect(openRegisteredOwnerLink({ root, id: ID, generation: endpoint.generation, handover: owner, signal: aborter.signal })).rejects.toThrow();
+    expect(closed).toBeDefined();
     await closed;
   } finally {
     owner.dispose();
-    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await endpoint.close();
   }
-}, 10_000);
+});

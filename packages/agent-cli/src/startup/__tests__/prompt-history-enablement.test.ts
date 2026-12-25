@@ -1,7 +1,6 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
+import { rmSync } from 'node:fs';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -62,7 +61,7 @@ describe('prompt-history enablement', () => {
     expect(resolvePromptHistoryProject(restricted('stale/replaced', true), '/elsewhere')).toBe(
       '/repo/root',
     );
-    const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-prompt-history-cwd-')));
+    const cwd = makeCanonicalTempDir('test-product-prompt-history-cwd-');
     roots.push(cwd);
     expect(resolvePromptHistoryProject(restricted('identity-unavailable', false), cwd)).toBe(cwd);
   });

@@ -62,6 +62,20 @@ describe('openSecureTerminal on the Windows console', () => {
     expect(written()).not.toContain('a long typed passphrase');
   });
 
+  it('shows a line as it is typed when the question asks for that', async () => {
+    const { streams, input, written } = consoleStreams({ inputIsTty: true, outputIsTty: true });
+    const session = openSecureTerminal({ platform: 'win32', console: streams });
+
+    const typed = session!.run(async (terminal) => {
+      const reading = terminal.readLine('Go on? ', { echo: true });
+      input.write('yes\r');
+      return reading;
+    });
+
+    await expect(typed).resolves.toBe('yes');
+    expect(written()).toBe('Go on? yes\r\n');
+  });
+
   it('reports ctrl-C as the same cancellation the terminal path uses', async () => {
     const { streams, input } = consoleStreams({ inputIsTty: true, outputIsTty: true });
     const session = openSecureTerminal({ platform: 'win32', console: streams });

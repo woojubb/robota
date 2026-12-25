@@ -28,10 +28,11 @@ extra dependency.
   worktree isolation is enabled), and the worker composition all refuse loudly rather than falling
   back to a default — an optional port silently defaulting to something concrete is exactly the
   defect this package was built to avoid reintroducing.
-- **Result flush before exit.** The worker must not exit until its terminal IPC message has
+- **Result flush and hooks before exit.** The worker must not exit until its terminal IPC message has
   actually flushed, because `process.send` is asynchronous — exiting first would let the parent's
   process-exit handler race the result and misreport a successful run as a crash, losing its usage
-  payload. The parent does not rest on that alone: the exit event is not ordered against the IPC
+  payload. It then stays until no hook of its session runs any more: the answer never waits for a
+  hook, and no hook is cut off by the exit. The parent does not rest on that alone: the exit event is not ordered against the IPC
   channel, so it judges that no result came only once the channel has closed, which happens after
   every message the channel holds has been delivered.
 - **`usage` and the spend by model are validated at the IPC boundary**, not merely `output` — a
@@ -65,7 +66,9 @@ extra dependency.
   fails ends it at once — and only then raises what the child saved, under a marker of its own, so
   neither this process nor another opens the record while the child may still write it. The result can
   come before that end, so the job's handle reports the end by itself (`released`), once this lease and
-  every watch kept for the child are let go. Queued
+  every watch kept for the child are let go, and once a stop has ended the child's descendants too. A
+  job refused once its child exists is a handle that rejects at once, never a throw, so that end is
+  still reported, and a job that fails on a message it cannot accept stops its child. Queued
   fork jobs live only in the parent's memory (tasks are not persisted), so a parent that crashes
   loses them and a fresh fork is the way back. A composition with no registered session store fails
   such a job outright rather than starting it with an empty history. A follow-up accepted by a child

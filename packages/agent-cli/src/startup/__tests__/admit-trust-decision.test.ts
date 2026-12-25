@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { WorkspaceTrustService, type IWorkspaceIdentity } from '@robota-sdk/agent-framework';
@@ -7,6 +6,7 @@ import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/nod
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { admitStartupTrustDecision } from '../admit-trust-decision.js';
 
 import type { IStartCliOptions } from '../cli-options-types.js';
@@ -19,7 +19,7 @@ afterEach(() => {
 /** A trust granted at startup admits project credentials, which are then withheld. */
 describe('admitStartupTrustDecision', () => {
   it('withholds a project profile credential once the workspace is trusted', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-admit-trust-')));
+    const root = makeCanonicalTempDir('test-product-admit-trust-');
     roots.push(root);
     const project = join(root, 'project');
     const runtime = createTestProductRuntime('test-product', { HOME: join(root, 'home') });

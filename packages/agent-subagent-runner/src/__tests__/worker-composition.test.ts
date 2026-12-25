@@ -24,7 +24,6 @@ import { sealConnectionEnvironment } from '@robota-sdk/agent-executor';
  */
 const ENTRY = sourceWorkerEntry('composition-worker-entry.mjs');
 const SCRATCH_TOOL_NAME = 'scratchTool';
-const TEST_TIMEOUT_MS = 30_000;
 
 afterEach(removeAfterChildren);
 
@@ -109,49 +108,37 @@ async function runWorker(options: {
 }
 
 describe('the injected composition reaches the real worker', () => {
-  it(
-    'declares the INJECTED tool surface, not an imported default set',
-    async () => {
-      const { ready } = await runWorker({});
+  it('declares the INJECTED tool surface, not an imported default set', async () => {
+    const { ready } = await runWorker({});
 
-      // A default tier would report Read/Write/Edit/…; only the injected recipe reports this name.
-      expect(ready?.composedToolNames).toEqual([SCRATCH_TOOL_NAME]);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    // A default tier would report Read/Write/Edit/…; only the injected recipe reports this name.
+    expect(ready?.composedToolNames).toEqual([SCRATCH_TOOL_NAME]);
+  });
 
-  it(
-    'builds the job tools at the execution root, not at the parent cwd',
-    async () => {
-      // The line the bintest cannot reach: `parentTools: composition.createTools({ cwd:
-      // subagentExecutionRoot(payload) })`. Reverting it to `[]`, or to `payload.request.cwd`,
-      // changes what this observes.
-      const worktree = temporaryDirectory('worker-worktree-');
-      const requestCwd = temporaryDirectory('worker-parent-');
+  it('builds the job tools at the execution root, not at the parent cwd', async () => {
+    // The line the bintest cannot reach: `parentTools: composition.createTools({ cwd:
+    // subagentExecutionRoot(payload) })`. Reverting it to `[]`, or to `payload.request.cwd`,
+    // changes what this observes.
+    const worktree = temporaryDirectory('worker-worktree-');
+    const requestCwd = temporaryDirectory('worker-parent-');
 
-      const { records } = await runWorker({ start: { cwd: requestCwd, worktree } });
+    const { records } = await runWorker({ start: { cwd: requestCwd, worktree } });
 
-      const roots = records.map((record) => record.createToolsCwd).filter(Boolean);
-      // The worktree wins over `request.cwd` — that is `subagentExecutionRoot`.
-      expect(roots).toContain(worktree);
-      expect(roots).not.toContain(requestCwd);
-    },
-    TEST_TIMEOUT_MS,
-  );
-  it(
-    'hands the restored sandbox and execution root to the hook factory',
-    async () => {
-      const cwd = temporaryDirectory('hook-boundary-parent-');
-      const worktree = temporaryDirectory('hook-boundary-child-');
-      const { records } = await runWorker({
-        start: { cwd, worktree, snapshotId: 'task-checkpoint' },
-      });
-      expect(records).toContainEqual({
-        createToolsCwd: worktree,
-        toolSnapshot: 'task-checkpoint',
-      });
-      expect(records).toContainEqual({ hookCwd: worktree, hookSnapshot: 'task-checkpoint' });
-    },
-    TEST_TIMEOUT_MS,
-  );
+    const roots = records.map((record) => record.createToolsCwd).filter(Boolean);
+    // The worktree wins over `request.cwd` — that is `subagentExecutionRoot`.
+    expect(roots).toContain(worktree);
+    expect(roots).not.toContain(requestCwd);
+  });
+  it('hands the restored sandbox and execution root to the hook factory', async () => {
+    const cwd = temporaryDirectory('hook-boundary-parent-');
+    const worktree = temporaryDirectory('hook-boundary-child-');
+    const { records } = await runWorker({
+      start: { cwd, worktree, snapshotId: 'task-checkpoint' },
+    });
+    expect(records).toContainEqual({
+      createToolsCwd: worktree,
+      toolSnapshot: 'task-checkpoint',
+    });
+    expect(records).toContainEqual({ hookCwd: worktree, hookSnapshot: 'task-checkpoint' });
+  });
 });
