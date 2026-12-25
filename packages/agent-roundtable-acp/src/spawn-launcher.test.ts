@@ -102,10 +102,20 @@ const settled = (promise: Promise<unknown>): Promise<{ resolved?: unknown; rejec
     (rejected: unknown) => ({ rejected }),
   );
 
+/** Holds the grace timers, so the kill cannot come before the child's reaction has been read. */
+const holdGrace = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+/** Fires the held grace timer and goes back to real time for everything that follows the kill. */
+function passGrace(graceMs: number): void {
+  vi.advanceTimersByTime(graceMs);
+  vi.useRealTimers();
+}
+
 beforeEach(() => {
   vi.stubEnv(PARENT_ONLY_NAME, 'present-in-the-parent');
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
 });
 
@@ -258,10 +268,14 @@ describe('closing the connection', () => {
       });
       // Nothing but a process that never ends on its own keeps this agent alive past its input.
       const pid = pidOf(await watcher.when('pid:'));
-      await lease.release();
+      holdGrace();
+      const released = lease.release();
 
-      // Written when the request arrived, before the kill; it reaches us through the pipe.
+      // Written when the request arrived; it reaches us through the pipe.
       await watcher.when('sigterm');
+      expect(alive(pid)).toBe(true);
+      passGrace(100);
+      await released;
       expect(alive(pid)).toBe(false);
     },
   );
@@ -392,12 +406,15 @@ describe('a host abort on a running turn', () => {
       lease.session.runTurn(turnOf(), executionOptions({ signal: controller.signal })),
     );
     await watcher.when('prompt');
+    holdGrace();
     controller.abort(reason);
 
     expect(await turn).toEqual({ rejected: reason });
     // The agent is asked to cancel and ignores it; with no further call from the host the grace
     // passes and the agent's process group, grandchild included, is killed.
     await watcher.when('cancel');
+    expect(alive(childPid)).toBe(true);
+    passGrace(300);
     await gone(childPid);
     await gone(grandchildPid);
     await lease.release();
