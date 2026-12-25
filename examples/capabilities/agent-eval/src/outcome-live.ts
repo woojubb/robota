@@ -25,6 +25,7 @@ import {
   assembleImageContext,
   buildImage,
   forbiddenTexts,
+  gitEnvironment,
   leakNeedles,
   removeImage,
   searchImage,
@@ -81,7 +82,7 @@ function imageRuntime(build: IBuildFlags): IDriverDeps['prepareRuntime'] {
     const dirty = spawnSync(
       'git',
       ['-C', build.source, 'status', '--porcelain', '--untracked-files=no'],
-      { encoding: 'utf8' },
+      { encoding: 'utf8', env: gitEnvironment() },
     );
     if (dirty.stdout.trim() !== '') {
       throw new Error(

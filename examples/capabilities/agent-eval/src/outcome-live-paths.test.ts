@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { withForeignGitDir } from './outcome-git-fixture.js';
 import {
   assertCredentialPath,
   assertEvidencePath,
@@ -18,9 +19,6 @@ import {
 const exampleDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const real = { exampleDir, allowTemporary: false };
 const lenient = { exampleDir, allowTemporary: true };
-
-/** A folder outside the repository and outside the temporary directory: the home directory's child. */
-const outside = join(homedir(), '.evidence-path-guard-test-never-created');
 
 function withTemp(run: (dir: string) => void): void {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'path-guard-test-'));
@@ -91,10 +89,21 @@ test('the system temporary directory is refused for a real run in every spelling
 });
 
 test('a folder outside both is accepted without being created', () => {
-  const [root] = repositoryRoots(exampleDir);
-  if (root !== undefined && isInside(root, outside)) return;
-  assert.equal(assertEvidencePath(outside, 'evidence folder', real), resolveThroughLinks(outside));
-  assert.equal(existsSync(outside), false);
+  withTemp((dir) => {
+    const outside = join(dir, 'evidence');
+    const policy = {
+      ...real,
+      repositoryRoots: [join(dir, 'repository')],
+      temporaryRoots: [join(dir, 'temporary')],
+    };
+    assert.equal(assertEvidencePath(outside, 'evidence folder', policy), outside);
+    assert.equal(existsSync(outside), false);
+  });
+});
+
+test('the repository is the one that holds the example, not the one the environment names', async () => {
+  const roots = repositoryRoots(exampleDir);
+  assert.deepEqual(await withForeignGitDir(() => repositoryRoots(exampleDir)), roots);
 });
 
 test('an empty path is refused', () => {
