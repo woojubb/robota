@@ -138,18 +138,17 @@ function leftovers(id: string): string[] {
 }
 
 describe.runIf(process.platform === 'linux')('deleting a project session (Linux boundary)', () => {
-  it('leaves nothing of the session but the claim lock file, and a sibling session is intact', async () => {
+  it('leaves nothing of the session, and a sibling session is intact', async () => {
     const f = await fixture();
     f.seed(DOOMED);
     f.seed(CANARY);
-    expect(existsSync(state('checkpoints', DOOMED, '.writer', 'active.guard'))).toBe(true);
+    expect(readdirSync(state('checkpoints', DOOMED, '.writer'))).toEqual([]);
     expect(readdirSync(state('logs', `${DOOMED}.payloads`))).toHaveLength(1);
 
     f.store.delete(DOOMED);
 
     expect(leftovers(DOOMED)).toEqual([]);
-    // The claim markers' lock identity stays by design.
-    expect(existsSync(state('sessions', 'claims', `${DOOMED}.guard`))).toBe(true);
+    expect(readdirSync(state('sessions', 'claims'))).toEqual([]);
     expect(f.store.list().map((entry) => entry.id)).toEqual([CANARY]);
     expect(f.store.load(DOOMED)).toEqual({ status: 'missing' });
     expect(leftovers(CANARY)).toHaveLength(5);

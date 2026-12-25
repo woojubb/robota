@@ -27,10 +27,14 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { ownerHasExited, removeDirectoryGuard, tryDirectoryLock } from './directory-lock.js';
+import { PROCESS_MARKER_SUFFIX, createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
+
 import { createSharedLock } from './shared-lock.js';
 
-import type { IFileFacts, IHost, IStateFiles, TDigest } from '../host.js';
+import type { IFileFacts, IHeldLock, IHost, IStateFiles, TDigest } from '../host.js';
+
+/** The folder inside a state folder that holds its locks, one file for each. */
+export const LOCK_FOLDER = '.locks';
 
 function syncDirectory(path: string): void {
   if (process.platform === 'win32') return;
@@ -109,6 +113,14 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
     }
   };
   const temporaryOf = (target: string): string => `${target}.${process.pid}.${randomUUID()}.tmp`;
+  const lockFolder = join(path, LOCK_FOLDER);
+  const markers = createProcessMarkers(lockFolder);
+  /** The lock of that name for this agent, or `undefined` while another holds it or may hold it. */
+  const take = (name: string): IHeldLock | undefined => {
+    prepare();
+    const taken = markers.acquire(plain(name));
+    return taken.status === 'acquired' ? taken.handle : undefined;
+  };
   const writeWhole = (temporary: string, text: string): void => {
     const file = openSync(temporary, 'wx', 0o600);
     try {
@@ -262,23 +274,42 @@ export function createStateFiles(path: string, options: IStateFilesOptions = {})
       return { files: createStateFiles(dirname(real), { tighten: false }), name: basename(real) };
     },
     lock: (name, subject, refuse) =>
-      createSharedLock(join(realpathSync(path), plain(name)), {
+      createSharedLock(() => take(name), {
         busy: `${subject} is busy; stop all agents and follow the case-request recovery instructions in the Personal Agent guide`,
         unavailable: `${subject} cannot be locked`,
         refuse,
         attempts: 100,
       }),
-    lockWith: (name, lockOptions) =>
-      createSharedLock(join(realpathSync(path), plain(name)), lockOptions),
-    tryLock: (name, refuse) => tryDirectoryLock(join(realpathSync(path), plain(name)), refuse),
-    flushLock: (name) => {
-      flushFile(join(at(name), 'owner.json'));
-      syncDirectory(at(name));
-      syncDirectory(path);
-      syncDirectory(dirname(path));
+    lockWith: (name, lockOptions) => createSharedLock(() => take(name), lockOptions),
+    tryLock: (name, refuse) => {
+      try {
+        return take(name);
+      } catch {
+        throw refuse('The lock cannot be made');
+      }
     },
-    lockOwnerHasExited: (name) => ownerHasExited(at(name)),
-    removeLock: (name, refuse) => removeDirectoryGuard(at(name), refuse),
+    flushLocks: () => {
+      // A lock's own file is flushed before it is given its name; what is left is that name.
+      syncDirectory(lockFolder);
+      syncDirectory(path);
+    },
+    locks: () => {
+      try {
+        return readdirSync(lockFolder)
+          .filter((entry) => entry.endsWith(PROCESS_MARKER_SUFFIX))
+          .map((entry) => entry.slice(0, -PROCESS_MARKER_SUFFIX.length));
+      } catch (error) {
+        if (codeOf(error) === 'ENOENT') return [];
+        throw error;
+      }
+    },
+    lockWasLeft: (name) => {
+      const standing = markers.inspect(plain(name));
+      return standing.status === 'held' && standing.holder.liveness === 'gone';
+    },
+    removeLock: (name, refuse) => {
+      if (markers.remove(plain(name)).status === 'held') throw refuse('The lock is still held');
+    },
   };
 }
 

@@ -1,3 +1,4 @@
+import * as NodeLock from '@robota-sdk/agent-os/node-lock';
 import { describe, expect, it } from 'vitest';
 
 import * as MainEntry from '../index.js';
@@ -30,11 +31,19 @@ describe('session entry surfaces', () => {
     'migrateNodeSessionStore',
     'migrateSessionLogDirectory',
     'compactPromptHistoryFile',
+    // Passed on from `@robota-sdk/agent-os/node-lock` for a host that must not depend on it itself.
+    'createProcessScopedDirectory',
+    'createProcessOperationLock',
   ];
 
   it.each(nodeOnly)('%s is on ./node and not on the main entry', (name) => {
     expect(Object.keys(NodeEntry)).toContain(name);
     expect(Object.keys(MainEntry)).not.toContain(name);
+  });
+
+  it('passes on from the lock primitive only what a host imports through this entry', () => {
+    const passedOn = Object.keys(NodeLock).filter((name) => name in NodeEntry);
+    expect(passedOn.sort()).toEqual(['createProcessOperationLock', 'createProcessScopedDirectory']);
   });
 
   it('keeps the session, its ports and the log helpers on the main entry', () => {

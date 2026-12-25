@@ -23,8 +23,8 @@ const swap = vi.hoisted(() => ({
   markerPublished: false,
 }));
 
-vi.mock('@robota-sdk/agent-core/node', async (importOriginal) => {
-  const original = await importOriginal<typeof import('@robota-sdk/agent-core/node')>();
+vi.mock('@robota-sdk/agent-os/node-lock', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@robota-sdk/agent-os/node-lock')>();
   const fs = await import('node:fs');
   const path = await import('node:path');
   const wrap = (markers: ReturnType<typeof original.createProcessMarkers>): typeof markers => ({

@@ -66,8 +66,8 @@ import type {
  * How a session store is built. `sealing` is required: every store states whether it keeps its
  * records sealed or plain, because a store that silently kept them plain beside sealed ones would
  * write plaintext next to them. A host that seals states it for every store it builds.
- * `releaseCommand` is the host's command that releases a writer marker whose holder is not running,
- * for a `has_writer` refusal to name; without it the refusal names none.
+ * `releaseCommand` is the host's command that releases a writer marker whose holder cannot be checked
+ * from here, for a `has_writer` refusal of such a marker to name; without it the refusal names none.
  */
 export interface ISessionStoreOptions extends ISessionClaimRefusalWords {
   readonly sealing: TArtifactSealing;
@@ -78,8 +78,7 @@ function assertProcessMarkers(value: unknown): asserts value is IProcessMarkers 
   const markers = value as Partial<IProcessMarkers> | null | undefined;
   if (
     typeof markers?.acquire !== 'function' ||
-    typeof markers.takeOver !== 'function' ||
-    typeof markers.endLease !== 'function' ||
+    typeof markers.join !== 'function' ||
     typeof markers.inspect !== 'function'
   ) {
     throw new TypeError(
@@ -167,7 +166,7 @@ export class StoredSessionRecords {
     this.#markers = markers;
     this.#claims = new SessionClaims(
       words.releaseCommand === undefined ? {} : { releaseCommand: words.releaseCommand },
-      { pid: process.pid, windows: process.platform === 'win32' },
+      process.pid,
     );
     if (this.#sealer === undefined) {
       this.#authorship = undefined;
@@ -219,8 +218,8 @@ export class StoredSessionRecords {
 
   /**
    * Claims session `id` for a session this process runs and reads it in the same call (see
-   * `IInteractiveSessionStore.claim`): the id's writer marker is taken first — published, or taken
-   * over under `lease` — and the read follows, so nothing another writer saves can come between them.
+   * `IInteractiveSessionStore.claim`): the id's writer marker is held first — its own, or the lender's
+   * joined under `lease` — and the read follows, so nothing another writer saves can come between them.
    * An in-process runner's claim of a record a handoff save left takes it over; a copy's read takes
    * no marker. Throws `SessionClaimedError`: `has_writer` for an id claimed or lent here or held by
    * another writer, naming it, and `released` for a lease that has ended.
@@ -231,12 +230,18 @@ export class StoredSessionRecords {
     this.#authorship?.beforeClaim(id, fresh, options.lease !== undefined);
     const marker = options.copy === true ? undefined : this.#takeMarker(id, options.lease);
     const open = (): ISessionClaim =>
-      this.#claims.open(id, fresh, marker, () => {
-        const { file, unreadable } = this.#files.load(id);
-        return this.#authorship === undefined
-          ? this.#readPlain(id, file, unreadable)
-          : this.#authorship.claimRead(id, fresh, file, unreadable, () => this.#rebuild(id));
-      }, () => this.#authorship?.discardHeld(id));
+      this.#claims.open(
+        id,
+        fresh,
+        marker,
+        () => {
+          const { file, unreadable } = this.#files.load(id);
+          return this.#authorship === undefined
+            ? this.#readPlain(id, file, unreadable)
+            : this.#authorship.claimRead(id, fresh, file, unreadable, () => this.#rebuild(id));
+        },
+        () => this.#authorship?.discardHeld(id),
+      );
     if (marker === undefined) return open();
     try {
       return this.#guardWrite(id, marker, open);
@@ -247,41 +252,33 @@ export class StoredSessionRecords {
   }
 
   /**
-   * Lends session `id` to another process (see `IInteractiveSessionStore.lend`): its marker is
-   * published for this process with the digest of a fresh nonce, which the borrowing process claims
-   * with, and the id counts as written here until the end, which removes the marker whoever holds it.
+   * Lends session `id` to another process (see `IInteractiveSessionStore.lend`): this process holds
+   * the id's marker with the digest of a fresh nonce, which the borrowing process joins it by, and the
+   * id counts as written here until the end, which lets this process's hold go. The marker stands
+   * for as long as the borrower holds it too.
    */
   lend(id: string): ISessionLease {
     this.#claims.assertUnclaimed(id);
     const nonce = randomBytes(32).toString('hex');
-    const digest = createHash('sha256').update(nonce, 'utf8').digest('hex');
-    const published = this.#markers.acquire(id, { leaseDigest: digest });
-    if (published.status !== 'acquired') {
-      throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(published.holder) });
+    const leaseDigest = createHash('sha256').update(nonce, 'utf8').digest('hex');
+    const acquired = this.#markers.acquire(id, { leaseDigest });
+    if (acquired.status !== 'acquired') {
+      throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(acquired.holder) });
     }
-    const unlend = this.#claims.lend(id, () => {
-      const marker = this.#markers.inspect(id);
-      return marker.status === 'held' ? marker.holder : undefined;
-    });
-    let ended = false;
+    const unlend = this.#claims.lend(id);
     return Object.freeze({
       nonce,
       end: (): void => {
-        if (ended) return;
-        ended = true;
-        try {
-          this.#markers.endLease(id, digest);
-        } finally {
-          unlend();
-        }
+        acquired.handle.release();
+        unlend();
       },
     });
   }
 
   /**
    * Whether session `id` may have a writer now: a claim or a lend of this store, or the writer marker
-   * of any other holder whose owner is not provably gone. A surface that would open the id as another
-   * session asks this first.
+   * of any other holder that is not gone. A surface that would open the id as another session asks
+   * this first.
    */
   hasWriter(id: string): boolean {
     if (this.#claims.has(id) || this.#claims.isLent(id)) return true;
@@ -395,39 +392,42 @@ export class StoredSessionRecords {
   }
 
   /**
-   * The marker a claim of `id` holds: published for this process, or taken over from the process that
-   * lent it under `lease`. Throws `has_writer` naming the holder while another writer holds it, and
-   * `released` when no marker carries the lease any more.
+   * The marker a claim of `id` holds: this process's own, or the lender's joined under `lease`. Throws
+   * `has_writer` naming the holder while another writer holds it, and `released` when the lease is
+   * over: nothing stands, or what stands is another's that nobody holds.
    */
   #takeMarker(id: string, lease: string | undefined): IProcessMarkerHandle {
     if (lease === undefined) {
-      const published = this.#markers.acquire(id);
-      if (published.status === 'acquired') return published.handle;
-      throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(published.holder) });
+      const acquired = this.#markers.acquire(id);
+      if (acquired.status === 'acquired') return acquired.handle;
+      throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(acquired.holder) });
     }
-    const taken = this.#markers.takeOver(id, lease);
-    if (taken.status === 'acquired') return taken.handle;
-    if (taken.status === 'absent') throw this.#claims.refusal(id, 'released', { lease: true });
-    throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(taken.holder) });
+    const joined = this.#markers.join(id, lease);
+    if (joined.status === 'acquired') return joined.handle;
+    if (joined.status === 'absent' || joined.holder.liveness === 'gone') {
+      throw this.#claims.refusal(id, 'released', { lease: true });
+    }
+    throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(joined.holder) });
   }
 
   /** Runs `write` holding the id's marker for the write alone, refused while another writer holds it. */
   #withTransientMarker<T>(id: string, write: () => T): T {
-    const published = this.#markers.acquire(id);
-    if (published.status !== 'acquired') {
-      throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(published.holder) });
+    const acquired = this.#markers.acquire(id);
+    if (acquired.status !== 'acquired') {
+      throw this.#claims.refusal(id, 'has_writer', { holder: writerHolderOf(acquired.holder) });
     }
     try {
-      return this.#guardWrite(id, published.handle, write);
+      return this.#guardWrite(id, acquired.handle, write);
     } finally {
-      published.handle.release();
+      acquired.handle.release();
     }
   }
 
+  /** Runs `write` only while `marker` is still this store's; `released` when it is not. */
   #guardWrite<T>(id: string, marker: IProcessMarkerHandle, write: () => T): T {
     const result = marker.withGuard(write);
     if (result.status === 'ran') return result.value;
-    throw this.#claims.refusal(id, result.status === 'lost' ? 'released' : 'has_writer');
+    throw this.#claims.refusal(id, 'released');
   }
 
   /**
@@ -443,15 +443,15 @@ export class StoredSessionRecords {
       if (isSessionClaimedError(error)) return 'has_writer';
       throw error;
     }
-    const published = this.#markers.acquire(id);
-    if (published.status !== 'acquired') return 'has_writer';
+    const acquired = this.#markers.acquire(id);
+    if (acquired.status !== 'acquired') return 'has_writer';
     try {
-      return this.#guardWrite(id, published.handle, write);
+      return this.#guardWrite(id, acquired.handle, write);
     } catch (error) {
       if (isSessionClaimedError(error)) return 'has_writer';
       throw error;
     } finally {
-      published.handle.release();
+      acquired.handle.release();
     }
   }
 

@@ -60,7 +60,7 @@ function checkUpdate(
 /** The shared feed over the state directory's own folder: its goals folder, and the lock every writer takes. */
 export function createSharedFeedStore(root: IStateFiles): IGoalStore {
   const store = createFileGoalStore(root.folder('goals'));
-  const lock = root.lock('.feed-write.lock', 'The feed', (reason) => new GoalRefusedError(reason));
+  const lock = root.lock('feed-write', 'The feed', (reason) => new GoalRefusedError(reason));
   return {
     ...store,
     getFeedItem: (id) => lock(() => store.getFeedItem(id)),

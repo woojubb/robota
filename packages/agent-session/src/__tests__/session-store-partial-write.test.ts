@@ -6,13 +6,12 @@
  * The failure is injected, since a healthy disk never shows it.
  */
 
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
-import { createProcessOperationLock } from '@robota-sdk/agent-os/node-lock';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NodeSessionStore } from '../session-store.js';
@@ -73,15 +72,12 @@ function record(id: string, text: string): IInteractiveSessionRecord {
 
 describe('a user-store session write that fails part-way', () => {
   it.each(['plain', 'sealed'] as const)(
-    'keeps a forced release out of a %s restore commit and refuses the old writer afterward',
+    'keeps a forced release out of a %s restore commit, and refuses a writer that lost its marker',
     (mode) => {
       const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'session-restore-fence-')));
       const sealing = mode === 'plain' ? 'plain' : { sealer: createTestArtifactSealer() };
       const store = new NodeSessionStore(dir, { sealing });
-      const breaker = createProcessMarkers(path.join(dir, 'claims'), {
-        operationLock: createProcessOperationLock(path.join(dir, 'claims')),
-        lockWaitMs: 0,
-      });
+      const breaker = createProcessMarkers(path.join(dir, 'claims'));
       const claim = store.claim('sess_a', { fresh: true });
       try {
         let during: ReturnType<typeof breaker.remove> | undefined;
@@ -91,8 +87,9 @@ describe('a user-store session write that fails part-way', () => {
         expect(store.saveRestoreTransaction(record('sess_a', 'restored'), { claim })).toEqual({
           status: 'committed',
         });
-        expect(during).toEqual({ status: 'busy' });
-        expect(breaker.remove('sess_a', { force: true }).status).toBe('removed');
+        expect(during).toMatchObject({ status: 'held', holder: { liveness: 'alive' } });
+        // Removed where this lock is not visible, as a forced release on another machine does.
+        unlinkSync(path.join(dir, 'claims', 'sess_a.owner'));
 
         const newer = new NodeSessionStore(dir, { sealing });
         const newerClaim = newer.claim('sess_a');

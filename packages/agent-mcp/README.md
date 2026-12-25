@@ -244,16 +244,16 @@ every request to that server only. The package provides:
 A definition that asks for authentication the host cannot provide stays listed and is refused by name;
 it is never connected with its static headers alone.
 
-The file refresh lock uses a native operating-system guard on macOS, Linux and Windows local
-filesystems; hosts using another platform or shared filesystem must provide their own lock. Before
-upgrading, stop all processes that share the credential directory, and do not use it concurrently
-from older versions of the file lock.
+The file refresh lock holds one marker per credential, `<digest>.owner` in the directory it is given:
+a file the refreshing process keeps locked through `@robota-sdk/agent-os/node-lock`, on macOS, Linux
+and Windows local filesystems. A holder that runs is never displaced, and one that ended, however it
+ended, is out of the way at once. Hosts on another platform must provide their own lock.
 
-The lock recovers only a holder it can prove has exited. An unreadable guard, a guard from a
-different host, or a lock left by an older version can instead report `lock-timeout`. To recover
-one, first stop every process that shares the credential directory on every host, then remove the
-affected `.lock` entry from that directory. Keep the `.json` credential files. Deleting a live
-guard breaks coordination.
+A marker whose lock this machine cannot see, one another machine left in a directory both share,
+keeps a refresh waiting until it reports `lock-timeout`. To recover, make sure no process on the
+other machine is refreshing, then remove that `.owner` file. Keep the `.json` credential files.
+Older versions locked with `.lock` and `.guard` entries, which this version neither reads nor
+removes: do not refresh from both versions in one directory.
 
 ## Node adapters
 

@@ -7,7 +7,6 @@ import { expect, it, vi } from 'vitest';
 
 import { createApprovalCancellations } from '../cancellations.js';
 import { createApprovalRegistry } from '../approvals.js';
-import { tryDirectoryLock } from '../../base/host/node/directory-lock.js';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createSharedFeedStore } from '../feed-store.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
@@ -98,7 +97,10 @@ it('hands off an approved decision while its durable intent is protected', async
         resolvePermission: (_id, allowed) => {
           if (allowed !== true) return;
           expect(cancellations.list()[0]?.phase).toBe('authorized');
-          const competing = tryDirectoryLock(join(root, '.feed-write.lock'), refuse);
+          const competing = createStateFiles(root, { tighten: false }).tryLock(
+            'feed-write',
+            refuse,
+          );
           try {
             expect(competing).toBeUndefined();
           } finally {
@@ -156,7 +158,7 @@ it('refuses an answer cancelled while authorization waits for the feed lock', as
     });
     answer = approvals.answer(item.id, true).catch((error: unknown) => error);
     await written;
-    lock = tryDirectoryLock(join(root, '.feed-write.lock'), refuse);
+    lock = createStateFiles(root, { tighten: false }).tryLock('feed-write', refuse);
     expect(lock).toBeDefined();
     release();
     await new Promise<void>((resolve) => setTimeout(resolve, 100));

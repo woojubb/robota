@@ -645,6 +645,9 @@ importers:
       '@robota-sdk/agent-mcp':
         specifier: workspace:^
         version: link:../../packages/agent-mcp
+      '@robota-sdk/agent-os':
+        specifier: workspace:^
+        version: link:../../packages/agent-os
       '@robota-sdk/agent-product':
         specifier: workspace:^
         version: link:../../packages/agent-product
@@ -669,6 +672,9 @@ importers:
       hono:
         specifier: '>=4.13.16 <5.0.0'
         version: 4.13.19
+      koffi:
+        specifier: 3.3.1
+        version: 3.3.1
       openai:
         specifier: ^6.0.0
         version: 6.0.0(ws@8.21.1)(zod@4.6.7)
@@ -2114,6 +2120,9 @@ importers:
       '@robota-sdk/agent-interface':
         specifier: workspace:^
         version: link:../agent-interface
+      '@robota-sdk/agent-session':
+        specifier: workspace:^
+        version: link:../agent-session
       '@robota-sdk/agent-session-analytics':
         specifier: workspace:^
         version: link:../agent-session-analytics
@@ -2563,6 +2572,9 @@ importers:
       '@homebridge/node-pty-prebuilt-multiarch':
         specifier: ^0.14.1
         version: 0.14.1
+      '@robota-sdk/agent-os':
+        specifier: workspace:^
+        version: link:../agent-os
       '@robota-sdk/agent-product':
         specifier: workspace:^
         version: link:../agent-product

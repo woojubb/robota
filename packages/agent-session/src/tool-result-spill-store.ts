@@ -7,20 +7,18 @@ import {
   lstatSync,
   openSync,
   readdirSync,
-  rmSync,
-  rmdirSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
 
 import { SEALED_ARTIFACT_MAX_OVERHEAD_BYTES } from '@robota-sdk/agent-core';
+import { removeDirectoryOnProcessExit } from '@robota-sdk/agent-core/node';
 import {
   PROCESS_OWNER_RECORD_NAME,
   createProcessScopedDirectory,
-  removeDirectoryOnProcessExit,
   sweepStaleProcessScopedDirectories,
-} from '@robota-sdk/agent-core/node';
+} from '@robota-sdk/agent-os/node-lock';
 
 import { NodeExternalPayloadSource } from './session-log-sources.js';
 import { sessionSealingOf } from './stored-session-record.js';
@@ -31,6 +29,7 @@ import type {
   IToolResultSpillStore,
   TArtifactSealing,
 } from '@robota-sdk/agent-core';
+import type { IProcessScopedDirectory } from '@robota-sdk/agent-os/node-lock';
 
 const REFERENCE = /^tool-result:([A-Za-z0-9_-]{22,64})$/u;
 /**
@@ -62,8 +61,8 @@ export class ToolResultSpillError extends Error {
 }
 
 /**
- * Remove the spill directories under `parent` whose recorded owner can no longer be alive (a process
- * killed before `shutdown()` or its exit removal could run). Returns the names removed.
+ * Remove the spill directories under `parent` whose owner is gone (a process killed before
+ * `shutdown()` or its exit removal could run). Returns the names removed.
  */
 export function sweepStaleToolResultSpillDirectories(parent: string): readonly string[] {
   return sweepStaleProcessScopedDirectories(parent, TOOL_RESULT_SPILL_DIRECTORY_PREFIX);
@@ -73,8 +72,8 @@ export interface INodeToolResultSpillStoreOptions {
   /**
    * Host-owned, owner-only parent that already exists; it is used as it is. Spilled results are
    * conversation content, so they never go to a directory the store picks: the store's directory in
-   * the parent records its owner, is removed when the process ends without reaching `shutdown()`,
-   * and is removed after a kill by {@link sweepStaleToolResultSpillDirectories}.
+   * the parent holds its owner's marker, is removed when the process ends without reaching
+   * `shutdown()`, and is removed after a kill by {@link sweepStaleToolResultSpillDirectories}.
    */
   readonly parentDirectory: string;
   readonly retentionMs?: number;
@@ -111,6 +110,8 @@ function spillContext(token: string): IArtifactContext {
  * last result it opened in memory, so paging through a large result opens it once.
  */
 export class NodeToolResultSpillStore implements IToolResultSpillStore {
+  /** The folder this process owns for its results, with the marker it holds inside. */
+  private readonly scoped: IProcessScopedDirectory;
   private readonly directory: string;
   private readonly retentionMs: number;
   private readonly now: () => number;
@@ -145,18 +146,19 @@ export class NodeToolResultSpillStore implements IToolResultSpillStore {
     try {
       const stat = lstatSync(parent);
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('unsafe parent');
-      // The host's parent is used as it is; the directory made in it is owner-only and records its
-      // owner before any result goes in.
-      this.directory = createProcessScopedDirectory(parent, TOOL_RESULT_SPILL_DIRECTORY_PREFIX, {
+      // The host's parent is used as it is; the directory made in it is owner-only and holds its
+      // owner's marker before any result goes in.
+      this.scoped = createProcessScopedDirectory(parent, TOOL_RESULT_SPILL_DIRECTORY_PREFIX, {
         prepareParent: false,
       });
+      this.directory = this.scoped.path;
       this.assertRoot();
     } catch {
       throw new ToolResultSpillError('unsafe-root');
     }
     // `shutdown()` is the normal removal; a process that ends without reaching it (an exit, or a
     // signal nothing else handles) still leaves nothing, and one killed outright is swept at the next
-    // start by its owner record.
+    // start: its marker is then held by nobody.
     this.cancelExitRemoval = removeDirectoryOnProcessExit(this.directory);
   }
 
@@ -343,11 +345,11 @@ export class NodeToolResultSpillStore implements IToolResultSpillStore {
     for (const [reference, entry] of this.entries) this.removeEntry(reference, entry);
     this.assertRoot();
     try {
-      // The owner record goes last, so a directory a failed shutdown leaves can still be swept.
+      // A file this store did not write is not removed with it, and the owner's marker goes last, so
+      // a directory a failed shutdown leaves can still be swept once this process has ended.
       const left = readdirSync(this.directory).filter((name) => name !== PROCESS_OWNER_RECORD_NAME);
       if (left.length !== 0) throw new Error('unexpected files');
-      rmSync(join(this.directory, PROCESS_OWNER_RECORD_NAME), { force: true });
-      rmdirSync(this.directory);
+      this.scoped.remove();
       this.closed = true;
       this.cancelExitRemoval?.();
     } catch {

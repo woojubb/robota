@@ -1,5 +1,16 @@
 # @robota-sdk/agent-core
 
+## 3.6.0
+### Minor Changes
+
+- 05a1a80: The process marker port describes a lock its owner holds. `IProcessMarkers` has `acquire`, `join`, `inspect` and `remove`: `join` replaces `takeOver` (and `TProcessMarkerJoinResult` replaces `TProcessMarkerTakeOverResult`), a lend ends when the lender releases its handle, so `endLease` is removed, and no operation answers `busy`. A marker whose holder is alive is never removed, not even by force. `IProcessIdentity` loses `startTime` and `pidNamespace` and states `device`; `IProcessMarkerOperationLock` is removed.
+  
+  The file implementation moved to `@robota-sdk/agent-os/node-lock`. Removed from `@robota-sdk/agent-core/node`: `createProcessMarkers`, `createProcessMarkersInOpenDirectory`, `createProcessMarkerMemory`, `ProcessMarkerError`, `PROCESS_MARKER_SUFFIX`, `createProcessScopedDirectory`, `inspectProcessScopedDirectories`, `sweepStaleProcessScopedDirectories`, `processScopedDirectoryPrefix`, `PROCESS_OWNER_RECORD_NAME`, `classifyProcessOwner`, `ownerOnThisMachine`, `serializeProcessOwnerRecord`, `readCurrentProcessIdentity`, `readMachineId` and the types that went with them. Removed from `@robota-sdk/agent-core/testing`: `leaveProcessMarker`, `leaveProcessScopedDirectory` and `goneProcessOwner`; `@robota-sdk/agent-os/node-lock/testing` has their successors. `readProcessStartTime`, `readDarwinStartTime`, `readBootId` and `readPidNamespace` stay.
+
+### Patch Changes
+
+- d135313: `IModelLimits` can state `maxInput`, the most input a model accepts, and a run is planned against it where it is less than the context window, so automatic compaction and the capacity stop act before the model refuses a request. A profile's `options.models` entry takes `maxInput` too. `IModelEffortCapability.defaultEffort` is optional: a model whose vendor names no default still applies the effort you choose, and `auto` resolves to `model-default` with no effort named.
+
 ## 3.5.1
 ### Patch Changes
 

@@ -306,27 +306,23 @@ describe('the operations a recovery relies on', () => {
     expect(files.list().some((name) => name.endsWith('.tmp'))).toBe(false);
   });
 
-  // The directory lock itself is not available on Windows: its own suites fail there before and after.
-  it.skipIf(!posix)(
-    'runs the work of a lock one at a time and lets go of it afterwards',
-    async () => {
-      const files = createStateFiles(join(root, 'locked'));
-      const locked = files.lock('.write.lock', 'The example', (reason) => new RefusedError(reason));
-      const order: string[] = [];
-      await Promise.all([
-        locked(async () => {
-          order.push('first in');
-          await new Promise((resolve) => setTimeout(resolve, 50));
-          order.push('first out');
-        }),
-        locked(async () => {
-          order.push('second in');
-        }),
-      ]);
-      expect(order).toEqual(['first in', 'first out', 'second in']);
-      expect(files.exists('.write.lock')).toBe(false);
-    },
-  );
+  it('runs the work of a lock one at a time and lets go of it afterwards', async () => {
+    const files = createStateFiles(join(root, 'locked'));
+    const locked = files.lock('write', 'The example', (reason) => new RefusedError(reason));
+    const order: string[] = [];
+    await Promise.all([
+      locked(async () => {
+        order.push('first in');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        order.push('first out');
+      }),
+      locked(async () => {
+        order.push('second in');
+      }),
+    ]);
+    expect(order).toEqual(['first in', 'first out', 'second in']);
+    expect(files.locks()).toEqual([]);
+  });
 });
 
 describe('what a settings scope keeps beside its own folder', () => {
@@ -369,42 +365,45 @@ describe('what a settings scope keeps beside its own folder', () => {
     expect(flushed.calls).toBe(posix ? 1 : 0);
   });
 
-  it.skipIf(!posix)(
-    'takes a lock without waiting, keeps it from a second taker and lets it go',
-    () => {
-      const files = createStateFiles(join(root, 'locks'));
-      const refuse = (reason: string) => new RefusedError(reason);
-      const first = files.tryLock('.a.lock', refuse);
-      expect(first).toBeDefined();
-      expect(files.tryLock('.a.lock', refuse)).toBeUndefined();
-      expect(files.lockOwnerHasExited('.a.lock')).toBe(false);
-      first?.release();
-      expect(files.exists('.a.lock')).toBe(false);
-    },
-  );
+  it('takes a lock without waiting, keeps it from a second taker and lets it go', () => {
+    const files = createStateFiles(join(root, 'locks'));
+    const refuse = (reason: string) => new RefusedError(reason);
+    const first = files.tryLock('a', refuse);
+    expect(first).toBeDefined();
+    expect(files.tryLock('a', refuse)).toBeUndefined();
+    expect(files.lockWasLeft('a')).toBe(false);
+    expect(files.locks()).toEqual(['a']);
+    first?.release();
+    expect(files.locks()).toEqual([]);
+  });
 
-  it.skipIf(!posix)(
-    'writes a lock and what is above it to the disk, and removes it for any holder',
-    () => {
-      const files = createStateFiles(join(root, 'marks'));
-      const refuse = (reason: string) => new RefusedError(reason);
-      expect(files.tryLock('.m.active', refuse)).toBeDefined();
-      flushed.calls = 0;
-      files.flushLock('.m.active');
-      expect(flushed.calls).toBe(4);
-      files.removeLock('.m.active', refuse);
-      expect(files.exists('.m.active')).toBe(false);
-      expect(() => files.removeLock('.m.active', refuse)).toThrow(
-        'The settings marker cannot be read',
-      );
-    },
-  );
+  it('keeps its locks in a folder of their own, which a lazy folder makes only for the first of them', () => {
+    const files = createStateFiles(join(root, 'later'), { lazy: true });
+    const refuse = (reason: string) => new RefusedError(reason);
+    expect(files.locks()).toEqual([]);
+    expect(existsSync(join(root, 'later'))).toBe(false);
+    const held = files.tryLock('a', refuse);
+    expect(existsSync(join(root, 'later', '.locks', 'a.owner'))).toBe(true);
+    if (posix) expect(statSync(join(root, 'later', '.locks')).mode & 0o777).toBe(0o700);
+    held?.release();
+  });
 
-  it.skipIf(!posix)('waits for a lock with its own words and its own number of tries', async () => {
+  it.skipIf(!posix)('writes the name of a held lock and the folder above it to the disk', () => {
+    const files = createStateFiles(join(root, 'marks'));
+    const refuse = (reason: string) => new RefusedError(reason);
+    const held = files.tryLock('m', refuse);
+    expect(held).toBeDefined();
+    flushed.calls = 0;
+    files.flushLocks();
+    expect(flushed.calls).toBe(2);
+    held?.release();
+  });
+
+  it('waits for a lock with its own words and its own number of tries', async () => {
     const files = createStateFiles(join(root, 'wording'));
     const refuse = (reason: string) => new RefusedError(reason);
-    const held = files.tryLock('.w.lock', refuse);
-    const locked = files.lockWith('.w.lock', {
+    const held = files.tryLock('w', refuse);
+    const locked = files.lockWith('w', {
       busy: 'Custom words for busy',
       unavailable: 'Custom words for unavailable',
       refuse,
@@ -416,6 +415,21 @@ describe('what a settings scope keeps beside its own folder', () => {
     expect(Date.now() - started).toBeLessThan(1000);
     held?.release();
     await expect(locked(async () => 'ran')).resolves.toBe('ran');
+  });
+
+  it('says with its own words that a lock cannot be made', async () => {
+    const files = createStateFiles(join(root, 'unmakeable'));
+    // A file stands where the folder of the locks belongs.
+    writeFileSync(join(root, 'unmakeable', '.locks'), '');
+    const refuse = (reason: string) => new RefusedError(reason);
+    expect(() => files.tryLock('w', refuse)).toThrow('The lock cannot be made');
+    const locked = files.lockWith('w', {
+      busy: 'Custom words for busy',
+      unavailable: 'Custom words for unavailable',
+      refuse,
+      attempts: 2,
+    });
+    await expect(locked(async () => 'never')).rejects.toThrow('Custom words for unavailable');
   });
 });
 

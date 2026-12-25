@@ -59,9 +59,21 @@ function run(
   return { killed, status: result.status, stderr: result.stderr };
 }
 
-async function names(root: string, ...path: string[]): Promise<string[]> {
+const isScratch = (name: string): boolean => name.startsWith('.tmp-');
+
+async function entries(root: string, ...path: string[]): Promise<string[]> {
   const hex = Buffer.from('room', 'utf8').toString('hex');
   return (await readdir(join(root, hex, ...path))).sort();
+}
+
+/** What a directory of the room holds as data; the scratch file a killed writer left is not part of it. */
+async function names(root: string, ...path: string[]): Promise<string[]> {
+  return (await entries(root, ...path)).filter((name) => !isScratch(name));
+}
+
+/** The scratch files a killed writer left in a directory of the room. */
+async function scratch(root: string, ...path: string[]): Promise<string[]> {
+  return (await entries(root, ...path)).filter(isScratch);
 }
 
 describe('FileConversationStore after a real process kill', () => {
@@ -73,7 +85,7 @@ describe('FileConversationStore after a real process kill', () => {
   });
 
   it.each<FileStoreCheckpoint>(['temp-write', 'temp-synced'])(
-    'a commit killed at %s leaves no revision and a clean retry',
+    'a commit killed at %s leaves no revision, a scratch file nobody reads, and a clean retry',
     async (point) => {
       const { root, claim } = await acknowledged();
       expect(run(root, 'commit', point, claim).killed).toBe(true);
@@ -82,6 +94,8 @@ describe('FileConversationStore after a real process kill', () => {
       expect(await store.lookupOperation('room', 'victim')).toBeUndefined();
       expect(await store.lookupOperation('room', 'one')).toMatchObject({ revision: 1 });
       expect(await names(root, 'revisions')).toEqual(['0.json', '1.json']);
+      const left = await scratch(root, 'revisions');
+      expect(left).toHaveLength(1);
       const retried = await store.commit({
         claim,
         expectedRevision: 1,
@@ -89,6 +103,7 @@ describe('FileConversationStore after a real process kill', () => {
         state: { step: 2 },
       });
       expect(retried.revision).toBe(2);
+      expect(await scratch(root, 'revisions')).toEqual(left);
     },
   );
 

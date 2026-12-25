@@ -12,16 +12,14 @@
  * plain and is reported. Whether something is done is decided by whether it opens for its session; a
  * sealed file that does not open here is left as it is, and a file with another hard link is refused,
  * since replacing it would leave the plaintext under the other name, and a record another process
- * may be saving — its writer marker stands — is left for a later run. Every sealed record of the store,
- * and every sealed sidecar of a session, is written beside its file and flushed before any is put in
- * place; each replace is then atomic, and is made only if the file still holds what was read
- * (`project-state-replacement.ts`).
+ * may be saving — its writer marker has a holder that is alive or unknown — is left for a later run.
+ * Every sealed record of the store, and every sealed sidecar of a session, is written beside its file
+ * and flushed before any is put in place; each replace is then atomic, and is made only if the file
+ * still holds what was read (`project-state-replacement.ts`).
  */
-import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
-
 import { createHash } from 'node:crypto';
 
-import { createProcessMarkers } from '@robota-sdk/agent-core/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 import {
   countPlainSessionLogLines,
@@ -88,8 +86,8 @@ export interface IWorkspaceSessionRecordMigration {
   /** Records that changed while being sealed: left as they are, for the next run. */
   readonly changed: readonly string[];
   /**
-   * The ids of records open in another process — their writer marker stands for an owner not
-   * provably gone — left as they are, for a run after it has closed.
+   * The ids of records that may be open in another process — their writer marker has a holder that is
+   * alive or unknown — left as they are, for a run after it has closed.
    */
   readonly held: readonly string[];
   /** Stale temp files found: removed (or to remove) with `sweepTemporaries`, else left where they are. */
@@ -144,9 +142,7 @@ export function migrateWorkspaceProjectSessionRecords(
     staleTemporaries: 0,
     sealedRecords: [] as { readonly id: string; readonly digest: string }[],
   };
-  const markers = createProcessMarkers(projectSessionClaimsDirectory(sessions), {
-    operationLock: createProcessOperationLock(projectSessionClaimsDirectory(sessions)),
-  });
+  const markers = createProcessMarkers(projectSessionClaimsDirectory(sessions));
   const staged: { readonly path: string; readonly id: string; readonly digest: string }[] = [];
   const replacements = replaceStagedProjectStateFiles(
     sessions,

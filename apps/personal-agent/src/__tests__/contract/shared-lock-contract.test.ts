@@ -3,15 +3,16 @@
  * its caller gets, and the status a person's request ends with when it reaches that lock. Agents that share a
  * state directory take these locks, and every caller turns the error class it expects into a status, so the
  * class a lock throws is part of what the callers rely on, not an implementation detail. Each lock is held by
- * the test itself with the real directory-lock primitive; the waiting runs on fake timers, so a wait of
- * seconds costs none and its length is exact.
+ * the test itself through the host, as another agent on the state folder holds it; the waiting runs on fake
+ * timers, so its length is exact.
  *
  * The recordings state what the locks do, not what they ought to do: an oddity stays recorded as it is.
  */
-import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
+
+import { leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 
 import { ConnectorRefusedError } from '../../connectors/book.js';
 import { GoalRefusedError } from '../../goals/book.js';
@@ -21,12 +22,10 @@ import { createAgentPresence } from '../../base/host/node/presence.js';
 import { createApprovalCancellations } from '../../goals/cancellations.js';
 import { createCaseReactions } from '../../cases/reactions.js';
 import { createCaseActionScope } from '../../connectors/tool-scope.js';
-import { tryDirectoryLock } from '../../base/host/node/directory-lock.js';
 import { createConversationForgetting } from '../../conversations/forgetting.js';
 import { createSharedFeedStore } from '../../goals/feed-store.js';
 import { createSideChatBook } from '../../conversations/side-chats.js';
-import { createSharedLock } from '../../base/host/node/shared-lock.js';
-import { createStateFiles } from '../../base/host/node/state-files.js';
+import { LOCK_FOLDER, createStateFiles } from '../../base/host/node/state-files.js';
 import { describeReply, expectGolden, scrub, stateNames } from '../../testing/api-probe.js';
 import { startHarness } from '../../testing/harness.js';
 
@@ -57,17 +56,21 @@ afterEach(async () => {
     rmSync(directory, { recursive: true, force: true });
 });
 
-/** A state directory under its real name: the locks name their files after the real path. */
+/** A state directory under its real name, so that the recordings name its files alike everywhere. */
 function stateDirectory(): string {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'shared-lock-')));
   directories.push(directory);
   return directory;
 }
 
-/** Takes a lock the way the agent does and keeps it until released or until the test ends. */
-function hold(path: string): () => void {
-  const held = tryDirectoryLock(path, refuse);
-  if (held === undefined) throw new Error(`The lock ${path} was not free`);
+/** Where the lock of that name stands on the disk while it is held. */
+const lockFile = (folder: string, name: string): string =>
+  join(folder, LOCK_FOLDER, `${name}.owner`);
+
+/** Takes a folder's lock the way an agent does and keeps it until released or until the test ends. */
+function hold(folder: string, name: string): () => void {
+  const held = createStateFiles(folder, { tighten: false }).tryLock(name, refuse);
+  if (held === undefined) throw new Error(`The lock ${name} of ${folder} was not free`);
   let released = false;
   const release = (): void => {
     if (released) return;
@@ -192,35 +195,42 @@ describe('the shared lock', () => {
     const lockOf = (name: string) => files.lock(name, 'The example', refuse);
     const results: Record<string, unknown> = {};
 
-    hold(join(directory, '.held.lock'));
+    hold(directory, 'held');
     results['held by another holder'] = await recordAt(
-      () => lockOf('.held.lock')(async () => 'ran'),
+      () => lockOf('held')(async () => 'ran'),
       WAIT_MS,
       directory,
-      join(directory, '.held.lock'),
+      lockFile(directory, 'held'),
     );
 
-    // A guard whose owner is another machine is never taken over, however old it is.
-    const foreign = join(directory, '.foreign.lock');
-    mkdirSync(foreign);
-    writeFileSync(
-      join(foreign, 'owner.json'),
-      `${JSON.stringify({ hostname: 'another-host', pid: 1, token: randomUUID() })}\n`,
-    );
-    results['held by a guard of another host'] = await recordAt(
-      () => lockOf('.foreign.lock')(async () => 'ran'),
+    // A lock that an agent of another machine left is never taken, however old it is.
+    leaveProcessMarker(join(directory, LOCK_FOLDER), 'foreign', {
+      hostname: 'another-host',
+      bootId: 'another-boot',
+    });
+    results['left by an agent of another machine'] = await recordAt(
+      () => lockOf('foreign')(async () => 'ran'),
       WAIT_MS,
       directory,
-      foreign,
+      lockFile(directory, 'foreign'),
+    );
+
+    // A lock that an agent of this machine left when it ended is taken at once.
+    leaveProcessMarker(join(directory, LOCK_FOLDER), 'left');
+    results['left by an agent that ended here'] = await recordAt(
+      () => lockOf('left')(async () => 'ran'),
+      0,
+      directory,
+      lockFile(directory, 'left'),
     );
 
     // The holder lets go in the middle of the wait: the next attempt gets the lock and the work runs.
-    const freed = hold(join(directory, '.freed.lock'));
+    const freed = hold(directory, 'freed');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       let ran = false;
       const finished = watch(() =>
-        lockOf('.freed.lock')(async () => {
+        lockOf('freed')(async () => {
           ran = true;
           return 'ran';
         }),
@@ -244,43 +254,29 @@ describe('the shared lock', () => {
     results['the work fails'] = {
       ...(await recordAt(
         () =>
-          lockOf('.failing.lock')(async () => {
+          lockOf('failing')(async () => {
             throw new Error('the work failed');
           }),
         0,
         directory,
       )),
       freeAfterwards: (() => {
-        const again = tryDirectoryLock(join(directory, '.failing.lock'), refuse);
+        const again = files.tryLock('failing', refuse);
         again?.release();
         return again !== undefined;
       })(),
     };
 
-    // A directory that is not there cannot hold a lock: the primitive's own refusal class, with no wait.
-    results['the lock directory is missing'] = await recordAt(
+    // A folder whose locks have nowhere to stand cannot be locked: the words of whoever asks, with no wait.
+    mkdirSync(join(directory, 'unmakeable'));
+    writeFileSync(join(directory, 'unmakeable', LOCK_FOLDER), '');
+    results['the lock cannot be made'] = await recordAt(
       () =>
-        createSharedLock(join(directory, 'missing', '.lock'), {
-          busy: 'The example is busy',
-          unavailable: 'The example cannot be locked',
+        createStateFiles(join(directory, 'unmakeable'), { tighten: false }).lock(
+          'write',
+          'The example',
           refuse,
-          attempts: 100,
-        })(async () => 'ran'),
-      0,
-      directory,
-    );
-
-    // Someone replaced the guard while the work ran: the work finished, and the release refuses.
-    const replaced = join(directory, '.replaced.lock');
-    results['the guard is replaced during the work'] = await recordAt(
-      () =>
-        lockOf('.replaced.lock')(async () => {
-          writeFileSync(
-            join(replaced, 'owner.json'),
-            `${JSON.stringify({ hostname: 'another-host', pid: process.pid, token: randomUUID() })}\n`,
-          );
-          return 'ran';
-        }),
+        )(async () => 'ran'),
       0,
       directory,
     );
@@ -296,8 +292,8 @@ describe('the stores that take a lock', () => {
 
     // The feed: the goal store every feed read and write goes through.
     const feed = createSharedFeedStore(createStateFiles(directory, { tighten: false }));
-    const feedLock = join(directory, '.feed-write.lock');
-    hold(feedLock);
+    const feedLock = lockFile(directory, 'feed-write');
+    hold(directory, 'feed-write');
     results['the feed :: list'] = await recordAt(
       () => feed.listFeed(10),
       WAIT_MS,
@@ -318,8 +314,8 @@ describe('the stores that take a lock', () => {
       kindOf: async () => undefined,
       card: async () => undefined,
     });
-    const reactionsLock = join(reactionsDirectory, '.write.lock');
-    hold(reactionsLock);
+    const reactionsLock = lockFile(reactionsDirectory, 'write');
+    hold(reactionsDirectory, 'write');
     results['case reactions :: reconcile'] = await recordAt(
       () => reactions.reconcile(),
       WAIT_MS,
@@ -339,8 +335,8 @@ describe('the stores that take a lock', () => {
       root: createStateFiles(directory, { tighten: false }),
       sideChats: createSideChatBook(createStateFiles(join(directory, 'side-chats'))),
     });
-    const forgetLock = join(directory, '.forget-reach.lock');
-    hold(forgetLock);
+    const forgetLock = lockFile(directory, 'forget-reach');
+    hold(directory, 'forget-reach');
     try {
       results['forgetting :: reach'] = await recordAt(
         () => forgetting.reach.reach([{ text: 'The vault code is 4471-ZETA', kind: 'claim' }]),
@@ -355,10 +351,12 @@ describe('the stores that take a lock', () => {
     // The settings of connectors and of cases: the same scope, over two directories.
     for (const name of ['case-action-scope', 'cases']) {
       const scope = createCaseActionScope(createStateFiles(join(directory, name)));
+      // The locks of a scope stand beside its folder, named after it.
       const real = realpathSync(join(directory, name));
-      const named = (suffix: string): string => join(dirname(real), `.${basename(real)}-${suffix}`);
-      const settings = named('connector-settings.lock');
-      hold(settings);
+      const beside = dirname(real);
+      const named = (suffix: string): string => `${basename(real)}-${suffix}`;
+      const settings = lockFile(beside, named('connector-settings'));
+      hold(beside, named('connector-settings'));
       results[`${name} :: exclusive`] = await recordAt(
         () => scope.exclusive(async () => 'ran'),
         WAIT_MS,
@@ -371,16 +369,16 @@ describe('the stores that take a lock', () => {
         directory,
         settings,
       );
-      const connector = named('connector-a.lock');
-      hold(connector);
+      const connector = lockFile(beside, named('connector-a'));
+      hold(beside, named('connector-a'));
       results[`${name} :: exclusiveConnector`] = await recordAt(
         () => scope.exclusiveConnector('connector-a', async () => 'ran'),
         CONNECTOR_WAIT_MS,
         directory,
         connector,
       );
-      const dispatch = named('connector-a.dispatch.lock');
-      hold(dispatch);
+      const dispatch = lockFile(beside, named('connector-a.dispatch'));
+      hold(beside, named('connector-a.dispatch'));
       results[`${name} :: withDispatch`] = (() => {
         try {
           return {
@@ -395,8 +393,8 @@ describe('the stores that take a lock', () => {
 
     // The agent's presence: the lock that keeps two agents from starting up and recovering together.
     const presence = createAgentPresence(directory);
-    const startup = join(directory, '.agent-presence', 'startup.lock');
-    hold(startup);
+    const startup = lockFile(join(directory, '.agent-presence'), 'startup');
+    hold(join(directory, '.agent-presence'), 'startup');
     try {
       results['agent presence :: whenAlone'] = await recordAt(
         () => presence.whenAlone(async () => undefined),
@@ -432,8 +430,8 @@ describe('the stores that take a lock', () => {
         tool: 'BrowserSubmit',
         detail: 'https://example.com/form',
       };
-      const lock = join(directory, '.feed-write.lock');
-      hold(lock);
+      const lock = lockFile(directory, 'feed-write');
+      hold(directory, 'feed-write');
       const results = {
         'approval cancellation :: authorize': await recordAt(
           () =>
@@ -525,7 +523,10 @@ describe('what a request ends with when it reaches a lock that is held', () => {
 
     const results: Record<string, unknown> = {};
     const waited: Record<string, boolean> = {};
-    /** One request with `lock` held, recorded under `label`; `waited` says whether it waited the lock out. */
+    /**
+     * One request with a lock held, recorded under `label`; `waited` says whether it waited the lock out. The
+     * lock is named as `folder/name`, the folder inside the state directory.
+     */
     const whileHeld = async (
       label: string,
       lock: string,
@@ -533,7 +534,7 @@ describe('what a request ends with when it reaches a lock that is held', () => {
       path: string,
       body?: unknown,
     ): Promise<void> => {
-      const release = hold(join(state, lock));
+      const release = hold(join(state, dirname(lock)), basename(lock));
       try {
         const { finished, elapsedMs } = await finishedWithin(
           () => reply(method, path, body),
@@ -548,69 +549,59 @@ describe('what a request ends with when it reaches a lock that is held', () => {
       }
     };
 
-    await whileHeld('goal ledger :: create a goal', '.goal-write.lock', 'POST', 'goals', {
+    await whileHeld('goal ledger :: create a goal', './goal-write', 'POST', 'goals', {
       title: 'Watch the weather',
       instructions: 'Look at the forecast.',
     });
-    await whileHeld('feed :: read the feed', '.feed-write.lock', 'GET', 'feed');
-    await whileHeld(
-      'feed :: dismiss an item',
-      '.feed-write.lock',
-      'POST',
-      `feed/${report.id}/dismiss`,
-    );
+    await whileHeld('feed :: read the feed', './feed-write', 'GET', 'feed');
+    await whileHeld('feed :: dismiss an item', './feed-write', 'POST', `feed/${report.id}/dismiss`);
     await whileHeld(
       'connector settings :: add a connector',
-      '.case-action-scope-connector-settings.lock',
+      './case-action-scope-connector-settings',
       'POST',
       'connectors',
       { title: 'Calendar', kind: 'calendar', endpoint: 'https://calendar.example.test/mcp' },
     );
     await whileHeld(
       'connector settings :: open the case actions of a connector',
-      '.case-action-scope-connector-settings.lock',
+      './case-action-scope-connector-settings',
       'POST',
       `connectors/${connectorId}/case-actions`,
       { open: true },
     );
     await whileHeld(
       'connector settings :: read the connectors',
-      '.case-action-scope-connector-settings.lock',
+      './case-action-scope-connector-settings',
       'GET',
       'connectors',
     );
     await whileHeld(
       'case ledger :: answer a question',
-      '.cases-connector-settings.lock',
+      './cases-connector-settings',
       'POST',
       `feed/${question.id}/answer`,
       { choice: 'No' },
     );
-    await whileHeld(
-      'case ledger :: read the cases',
-      '.cases-connector-settings.lock',
-      'GET',
-      'cases',
-    );
+    await whileHeld('case ledger :: read the cases', './cases-connector-settings', 'GET', 'cases');
     await whileHeld(
       'case reactions :: read the reactions',
-      'case-reactions/.write.lock',
+      'case-reactions/write',
       'GET',
       'cases/reactions',
     );
     await whileHeld(
       'agent startup :: approve an approval nothing waits on',
-      '.agent-presence/startup.lock',
+      '.agent-presence/startup',
       'POST',
       `feed/${approvals[0]!.id}/approve`,
     );
     await whileHeld(
       'agent startup :: deny an approval nothing waits on',
-      '.agent-presence/startup.lock',
+      '.agent-presence/startup',
       'POST',
       `feed/${approvals[1]!.id}/deny`,
     );
-    await whileHeld('forgetting :: forget a page', '.forget-reach.lock', 'POST', 'wiki/forget', {
+    await whileHeld('forgetting :: forget a page', './forget-reach', 'POST', 'wiki/forget', {
       pageId: 'mina',
     });
 

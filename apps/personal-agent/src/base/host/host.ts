@@ -6,7 +6,7 @@
 
 import type { TRefuse } from '../kernel/refused.js';
 
-/** What is known of a file or folder without reading it. */
+/** The words of a lock that could not be taken. */
 export interface ILockWording {
   /** What the person is told when another agent holds the lock for the whole wait. */
   readonly busy: string;
@@ -14,6 +14,12 @@ export interface ILockWording {
   readonly unavailable: string;
 }
 
+/** A lock this agent holds until it lets go of it. */
+export interface IHeldLock {
+  release(): void;
+}
+
+/** What is known of a file or folder without reading it. */
 export interface IFileFacts {
   readonly kind: 'file' | 'folder' | 'other';
   /** Nobody but the owner can read or change it, and the owner is this user. */
@@ -93,16 +99,21 @@ export interface IStateFiles {
     options: ILockWording & { readonly refuse: TRefuse; readonly attempts: number },
   ): <T>(work: () => Promise<T>) => Promise<T>;
   /**
-   * Take the lock of that name if nobody holds it, without waiting; it is let go with `release`. A lock
-   * that exists is never taken from another agent, and one whose agent is known to have exited is only
-   * set aside, never taken over.
+   * Take the lock of that name if nobody holds it, without waiting. An agent holds a lock for as long as
+   * it runs and the system lets it go when the agent ends, however it ends: so a lock that an agent holds,
+   * or may hold on another machine, is never taken, and one left by an agent that has ended is taken at once.
    */
-  tryLock(name: string, refuse: TRefuse): { release(): void } | undefined;
-  /** Write the lock's owner record, the lock, the folder and the folder's parent to the disk. */
-  flushLock(name: string): void;
-  /** Whether the agent that made the lock of that name is known to have exited. */
-  lockOwnerHasExited(name: string): boolean;
-  /** Remove a lock of any holder once it is known to be finished with. */
+  tryLock(name: string, refuse: TRefuse): IHeldLock | undefined;
+  /** Write the folder's locks, as they stand, to the disk: a power cut then leaves a held one standing. */
+  flushLocks(): void;
+  /** The names of the locks that stand in this folder, whoever holds them or left them. */
+  locks(): readonly string[];
+  /** Whether the lock of that name was left by an agent that has ended. */
+  lockWasLeft(name: string): boolean;
+  /**
+   * Remove a lock that was left by an agent that has ended; nothing happens when there is none. One that
+   * an agent holds, or may hold on another machine, is refused.
+   */
   removeLock(name: string, refuse: TRefuse): void;
 }
 

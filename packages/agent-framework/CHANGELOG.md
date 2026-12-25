@@ -1,5 +1,31 @@
 # @robota-sdk/agent-framework
 
+## 3.7.0
+### Minor Changes
+
+- 22e5c42: A project's session writer markers and checkpoint writer leases are files their holder keeps locked, from `@robota-sdk/agent-os/node-lock`. A project session or a checkpoint turn whose process was killed is free at once, a holder that runs is never displaced, and a forced release of a record that is being replaced is refused instead of answered with "busy".
+  
+  No lock file is kept beside a marker any more: `claims/<id>.guard` and `.writer/active.guard` are no longer written, a released lease leaves its `.writer` directory empty, and a deleted project session leaves nothing in `claims`. A sealing migration leaves a record whose writer is alive or unknown and seals one whose writer is gone.
+  
+  A writer marker an earlier version left reads as unknown: its session or checkpoint turn stays refused until the marker is released by force or removed by hand.
+
+### Patch Changes
+
+- 00eb823: A turn that ends in a provider error records what its answered calls spent, with the call that failed counted as an unpriced part of the cost, so usage reports and a goal's result no longer read a paid run as free. The session emits that turn's `error` once its record is complete, as it does `complete` and `interrupted`.
+- d135313: When a model fallback chain compacts a conversation, it passes over a model that accepts less input than the primary, even when that model's context window is as large.
+- 1544074: The `error_code` of a failed headless JSON result says what failed instead of what words the message holds. A provider call that failed is `api_error`: refused, overloaded, rate limited, failed on the server, dropped or ended by the idle timeout. A setup no call can be made with, whatever keeps the session from starting, is `config_error`, and a failed tool or execution stays `tool_error`.
+- Updated dependencies [05a1a80]
+- Updated dependencies [c9c8693]
+- Updated dependencies [22591e6]
+- Updated dependencies [98e3f50]
+- Updated dependencies [d135313]
+- Updated dependencies [ddf842e]
+  - @robota-sdk/agent-core@3.6.0
+  - @robota-sdk/agent-interface@3.6.0
+  - @robota-sdk/agent-os@3.4.0
+  - @robota-sdk/agent-session@3.6.0
+  - @robota-sdk/agent-roundtable@3.4.1
+
 ## 3.6.0
 ### Minor Changes
 

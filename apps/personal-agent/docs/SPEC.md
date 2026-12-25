@@ -283,9 +283,13 @@ app's server and the shared access-code server do.
   is allowed only in named places, so a feature keeps its files through the host's port, which has written
   every change to the disk before it returns: a crash or a power cut leaves the old file or the new one,
   never a mix.
-- Agents that share a state folder exclude each other with locks, and two or more locks are only ever
-  taken in one order: two paths that took them in different orders could each hold what the other waits
-  for, and no timeout can tell that apart from a slow disk.
+- Agents that share a state folder exclude each other with locks, and each says that it runs with a mark
+  of its own. An agent holds either as a file it keeps locked, which the system lets go of when the agent
+  ends, however it ends: whether another agent still runs is then asked of the system and never inferred
+  from what that agent wrote about itself, so what a crashed one left is taken at once and what a running
+  one holds never is. Two or more locks are only ever taken in one order: two paths that took them in
+  different orders could each hold what the other waits for, and no timeout can tell that apart from a
+  slow disk.
 - A second request for the same task and values while the first one's goal is still under way gets that
   launch back: a second tab or an impatient second click is the same wish, and the same work is a new
   request only once the first has ended.

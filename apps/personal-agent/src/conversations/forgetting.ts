@@ -105,7 +105,7 @@ export function createConversationForgetting(
   const goals = createPersonalGoalSessionStore(options.stateDir, undefined, options.activity);
   const exclusive = serialize();
   const acrossAgents = options.root.lock(
-    '.forget-reach.lock',
+    'forget-reach',
     'Forgetting',
     (reason) => new RefusedError(reason),
   );

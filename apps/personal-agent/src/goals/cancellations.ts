@@ -57,7 +57,7 @@ function parse(value: unknown): IApprovalIntent {
 export function createApprovalCancellations(root: IStateFiles): IApprovalCancellations {
   const records = root.folder('approval-cancellations', { lazy: true });
   const withFeedLock = root.lock(
-    '.feed-write.lock',
+    'feed-write',
     'The feed',
     (reason) => new GoalRefusedError(reason),
   );

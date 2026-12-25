@@ -365,14 +365,13 @@ export type {
   IProcessMarkerAcquireOptions,
   IProcessMarkerHandle,
   IProcessMarkerHolder,
-  IProcessMarkerOperationLock,
   IProcessMarkerRemoveOptions,
   IProcessMarkers,
   TProcessMarkerAcquireResult,
   TProcessMarkerGuardResult,
+  TProcessMarkerJoinResult,
   TProcessMarkerRemoveResult,
   TProcessMarkerState,
-  TProcessMarkerTakeOverResult,
   TProcessOwnerLiveness,
 } from './process-marker';
 // The structured-output shape a session forwards into the agent config.

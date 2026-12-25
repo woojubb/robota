@@ -1,7 +1,20 @@
-export { createProcessOperationLock } from '@robota-sdk/agent-os/node-lock';
 // @robota-sdk/agent-session/node — what only a Node host can provide: the file-system store, log
 // sink and source, the spill store and prompt-history file, and the process hooks. The main entry is
 // platform-neutral (ARCHITECTURE.md "Runtime platforms") and takes each of these by injection.
+
+// The operation lock and the folder a process owns, as `@robota-sdk/agent-os/node-lock` provides
+// them. They are passed on here for a host built on the session's Node entry that must not depend on
+// that package itself; everything else of the primitive is imported from where it lives.
+export {
+  createProcessOperationLock,
+  createProcessScopedDirectory,
+} from '@robota-sdk/agent-os/node-lock';
+export type {
+  ICreateProcessScopedDirectoryOptions,
+  IProcessOperationLock,
+  IProcessOperationLockHandle,
+  IProcessScopedDirectory,
+} from '@robota-sdk/agent-os/node-lock';
 
 export { NodeSessionStore, SESSION_CLAIMS_DIRECTORY } from './session-store.js';
 // The durable journal of managed turns, kept beside the session records.

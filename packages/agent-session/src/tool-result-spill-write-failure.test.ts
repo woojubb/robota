@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-core/node';
+import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const flags = vi.hoisted(() => ({ failCleanup: false, resultDescriptors: new Set<number>() }));
@@ -16,7 +16,7 @@ vi.mock('node:fs', async (importOriginal) => {
       if (String(args[0]).endsWith('.partial')) flags.resultDescriptors.add(fd);
       return fd;
     },
-    // Only the result write (to its `.partial` file) runs out of space; the owner record the
+    // Only the result write (to its `.partial` file) runs out of space; the owner's marker the
     // directory is created with is written through another descriptor and succeeds.
     writeFileSync: (
       target: Parameters<typeof actual.writeFileSync>[0],

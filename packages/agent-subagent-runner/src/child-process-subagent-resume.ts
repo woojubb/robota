@@ -5,9 +5,9 @@
  * session store on the far side, and this is where the id becomes the conversation again. A sealing
  * parent also hands over the record it holds (`resumeHeld`), since a child never holds the keys that
  * open a sealed one; the store takes it before the claim reads the record. Either way the parent lent
- * the record to this child (`resumeLease`), and the child claims it under that lease, taking the
- * parent's writer marker over, so every save of the record is the child's own. Beside the worker rather
- * than inside it for the same reason the start-payload projection sits beside the wire vocabulary:
+ * the record to this child (`resumeLease`), and the child claims it under that lease, holding the
+ * writer marker beside the parent, so every save of the record is the child's own. Beside the worker
+ * rather than inside it for the same reason the start-payload projection sits beside the wire vocabulary:
  * "how a fork job resumes its record" is a different question from "how a worker process runs a
  * job".
  *
@@ -32,8 +32,8 @@ export interface IClaimedResumeRecord {
 }
 
 /**
- * Claims the record a job resumes under the lease its parent lent it with, taking the parent's
- * writer marker over; `undefined` for a job that resumes nothing. Refused — and the job fails — when
+ * Claims the record a job resumes under the lease its parent lent it with, holding the writer marker
+ * beside the parent; `undefined` for a job that resumes nothing. Refused — and the job fails — when
  * the payload carries no lease, the store cannot claim, or the lease no longer holds.
  */
 export function claimRequestedRecord(

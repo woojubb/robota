@@ -86,7 +86,7 @@ export function removeStateDirectory(
  * Removes checkpoint directory `<sessionId>` of `checkpoints`: nothing is created for a session that
  * has none; otherwise its writer lease is taken first (a held lease stops the delete with nothing
  * touched), the turn directories are removed under the lease's guard, the lease is released, and the
- * session directory goes last with the lease's `.writer` directory and its lock file in it.
+ * session directory goes last with the lease's emptied `.writer` directory in it.
  */
 export function removeSessionCheckpoints(
   checkpoints: IWorkspaceProjectStateStorage,

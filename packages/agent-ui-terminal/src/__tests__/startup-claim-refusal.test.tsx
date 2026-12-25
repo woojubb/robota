@@ -12,13 +12,12 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { readCurrentProcessIdentity, readProcessStartTime } from '@robota-sdk/agent-core/node';
-import { leaveProcessMarker } from '@robota-sdk/agent-core/testing';
+import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { SESSION_STILL_CLOSING_MESSAGE } from '@robota-sdk/agent-framework';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
 import { render } from 'ink';
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import App from '../App.js';
 
@@ -27,8 +26,8 @@ import type { ITuiCliAdapter } from '../tui-cli-adapter.js';
 import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/session';
 
 const HELD_ID = 'session_held_elsewhere';
-/** Windows reads no process start time, so the store cannot say the holder is alive and says it may be. */
-const HOLDER_OPEN = process.platform === 'win32' ? 'may be open' : 'is open';
+/** A pid no test process has: a marker's record names it for messages only. */
+const OTHER_PID = 4242;
 
 /** What Ink wrote, as the terminal would have shown it. */
 class RecordingStdout extends EventEmitter {
@@ -62,13 +61,6 @@ function cliAdapter(settingsPath: string): ITuiCliAdapter {
     getGitBranch: vi.fn().mockReturnValue(undefined),
     getProviderDisplayName: vi.fn((type: string) => type),
   };
-}
-
-/** A live process other than this one: the one that started this test worker. */
-function liveOther() {
-  const { startTime: _ignored, ...here } = readCurrentProcessIdentity();
-  const startTime = readProcessStartTime(process.ppid);
-  return { ...here, pid: process.ppid, ...(startTime === undefined ? {} : { startTime }) };
 }
 
 describe('starting the terminal UI on a session the store will not claim', () => {
@@ -122,7 +114,9 @@ describe('starting the terminal UI on a session the store will not claim', () =>
   }
 
   it("ends in the store's words, naming the process that holds the session, with no stack", async () => {
-    leaveProcessMarker(join(directory, 'claims'), HELD_ID, liveOther());
+    // Held as another process that runs holds it.
+    const held = holdProcessMarker(join(directory, 'claims'), HELD_ID, { pid: OTHER_PID });
+    onTestFinished(() => held.abandon());
     const createChannel = claimingFactory();
 
     const instance = start(createChannel);
@@ -133,7 +127,7 @@ describe('starting the terminal UI on a session the store will not claim', () =>
 
     expect(ended).toBeInstanceOf(Error);
     expect((ended as Error).message).toContain(
-      `Session ${HELD_ID} ${HOLDER_OPEN} in another process (pid ${process.ppid}`,
+      `Session ${HELD_ID} is open in another process (pid ${OTHER_PID}`,
     );
     expect((ended as Error).message).toContain('which writes it; close it there first.');
     const shown = stdout.frames.join('');
