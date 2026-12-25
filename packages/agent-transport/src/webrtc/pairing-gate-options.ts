@@ -31,10 +31,10 @@ export interface IPairingChannel {
   /**
    * This channel's own count of what it has accepted and not yet written.
    *
-   * Optional for the same reason `IDataChannelSink.bufferedAmount` is — the slice is structural and a
-   * test double may omit it — while a real `RTCDataChannel` always has it. It is here so the resume
-   * bridge's outbound boundary gets a reading: without one nothing the bridge sends has a
-   * backpressure budget.
+   * Optional for the same reason `IDataChannelSink.bufferedAmount` is — the slice is structural and
+   * a test double may omit it — while a real `RTCDataChannel` always has it. It is here so what is
+   * sent through the gate can have a backpressure budget: a channel handed over without it has
+   * none, and the one `WebRtcTransport` hands over does not have it.
    */
   readonly bufferedAmount?: number;
 }

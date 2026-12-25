@@ -77,9 +77,9 @@ export const PROTOCOL_SESSION_EVENT_CLASSIFICATION = {
 /**
  * Options for {@link subscribeSessionEvents}.
  *
- * `onDeliveryError` is NOT here. Carrier-failure containment moved to the one
- * connection-scoped {@link TOutboundDeliver} boundary this function now receives, so the fan-out and
- * every reply share a single guard instead of the fan-out having its own.
+ * `onDeliveryError` is NOT here. Carrier-failure containment belongs to the one connection-scoped
+ * {@link TOutboundDeliver} boundary this function receives, so the fan-out and every reply share a
+ * single guard.
  */
 export interface ISubscribeSessionEventsOptions {
   /**
@@ -117,7 +117,7 @@ export function subscribeSessionEvents(
   // are NOT authored by a driver turn and carry no `driverId`. `undefined` when idle or unattributed.
   const attr = (): { driverId?: TDriverId } => {
     // A plain call, not `?.() ?? undefined`. The member is required, so `null` means
-    // nobody is driving — it can no longer also mean "this host cannot answer".
+    // nobody is driving, and never "this host cannot answer".
     const driverId = session.getActiveDriverId();
     return driverId ? { driverId } : {};
   };

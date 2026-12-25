@@ -364,7 +364,7 @@ function handleSessionControlMessage(
 ): void {
   if (msg.type === 'submit') {
     // A TYPE check, not a falsy one: `{}`, `[]`, `42` and `true` are truthy
-    // and passed the previous `!msg.prompt` guard. It matters more here than at the other payload
+    // and would pass `!msg.prompt`. It matters more here than at the other payload
     // fields because the value does not stop at this session — it is re-emitted as `user_message` to
     // EVERY attached client inside a frame whose `content` is declared `string`.
     if (

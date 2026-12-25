@@ -29,9 +29,9 @@ const DEFAULT_SUBMIT_TOOL: IMcpSubmitToolIdentity = {
 };
 
 /**
- * How the client that made a call can be asked about the prompts the call raises, when the
- * operator enabled that and the client declared form-mode elicitation. Absent: the call runs as
- * it always has, and a prompt it raises is a tool error.
+ * How the client that made a call can be asked about the prompts the call raises, when the operator
+ * enabled that and the client declared form-mode elicitation. Absent: nothing is put to the client,
+ * so a call that needs permission is denied and one that would ask finds nobody to ask.
  */
 export type TMcpCaller =
   /** A stateful connection: a question goes to the client as an elicitation request and its answer comes back on the same connection. */
