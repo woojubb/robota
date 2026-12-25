@@ -117,11 +117,16 @@ describe('runTuiClientCommand', () => {
 
   it('/theme light, from the real client command set, is written before the command settles', async () => {
     let finishWrite: () => void = () => undefined;
+    let writeStarted: () => void = () => undefined;
+    const writing = new Promise<void>((resolve) => {
+      writeStarted = resolve;
+    });
     const written: TAppearanceSettingsPatch[] = [];
     const commands: ITuiClientCommands = {
       commands: createTerminalClientCommands({ themeCatalogue }),
       writeAppearanceSettings: (patch) => {
         written.push(patch);
+        writeStarted();
         return new Promise<void>((resolve) => {
           finishWrite = resolve;
         });
@@ -135,8 +140,11 @@ describe('runTuiClientCommand', () => {
       settled = true;
       return outcome;
     });
-    await vi.waitFor(() => expect(written).toEqual([{ theme: 'light' }]));
+    await writing;
+    // Only promises are left to follow the write, and all of them run before the loop's next turn:
+    // a command that did not wait for it has settled by then.
     await new Promise((resolve) => setImmediate(resolve));
+    expect(written).toEqual([{ theme: 'light' }]);
     expect(settled).toBe(false);
 
     finishWrite();
