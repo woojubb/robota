@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /** The console as a person meets it: its real scripts in a page, against a real host in this process. */
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFailed, vi } from 'vitest';
 
 import { memberRunCap } from '../application/admission.js';
 import {
@@ -28,10 +29,13 @@ import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEcho, textEchoBindin
 const exec = promisify(execFile);
 const EMAIL = 'mina@example.com';
 const PASSWORD = 'a good password';
+const clock = () => new Date('2026-12-19T10:00:00.000Z');
 
 type TListening = [string, EventListenerOrEventListenerObject];
 let listening: TListening[] = [];
+let watching: MutationObserver | undefined;
 const leave = () => {
+  watching?.disconnect();
   for (const [type, listener] of listening) window.removeEventListener(type, listener);
   listening = [];
   document.body.replaceChildren();
@@ -113,7 +117,36 @@ async function browser(options: Partial<IStandaloneHostOptions> = {}) {
 
 const main = (): string => document.getElementById('view')?.textContent ?? '';
 const status = (): string => document.getElementById('status')?.textContent ?? '';
-const seen = <T>(look: () => T) => vi.waitFor(look, { timeout: 5_000, interval: 10 });
+/** Looks now, and again whenever the page changed or went elsewhere, until `look` finds what it asks for. */
+const seen = <T>(look: () => T): Promise<T> =>
+  new Promise((resolve) => {
+    let missing: unknown;
+    const again = () => {
+      try {
+        resolve(look());
+        missing = undefined;
+      } catch (error) {
+        missing = error;
+        return;
+      }
+      changes.disconnect();
+      window.removeEventListener('hashchange', again);
+    };
+    const changes = new MutationObserver(again);
+    watching = changes;
+    changes.observe(document, {
+      attributes: true,
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    window.addEventListener('hashchange', again);
+    // The hang bound ends a test whose page never got there; this adds what it waited for.
+    onTestFailed(() => {
+      if (missing) throw missing;
+    });
+    again();
+  });
 const showing = (text: string | RegExp) => seen(() => expect(main()).toMatch(text));
 const button = (text: string | RegExp): HTMLButtonElement => {
   const found = [...document.querySelectorAll('button')].find((entry) =>
@@ -159,7 +192,7 @@ describe('the landing page', () => {
     ]);
     try {
       await (await browser()).load('#/');
-      const built = await vi.waitFor(() => {
+      const built = await seen(() => {
         const heading = [...document.querySelectorAll('h2')].find(
           (node) => node.textContent === 'Built on it',
         );
@@ -227,8 +260,9 @@ describe('an impatient person', () => {
     button('Create project').click();
     await go('#/docs', 'What a run is');
     answer();
-    expect(await page.client.listProjects()).toHaveLength(1);
     await seen(() => expect(status()).toMatch(/My first project is created/));
+    expect(page.sent('POST /v1/projects')).toBe(1);
+    expect(await page.client.listProjects()).toHaveLength(1);
     expect(location.hash).toBe('#/docs');
   });
 
@@ -253,6 +287,7 @@ describe('an impatient person', () => {
     button('Issue key').click();
     answer();
     await showing('Your new key');
+    expect(page.sent(`POST /v1/projects/${id}/keys`)).toBe(1);
     expect(await page.client.listKeys(id)).toHaveLength(1);
   });
 
@@ -441,9 +476,14 @@ describe('what a person typed', () => {
 describe('the page a mailed link opens', () => {
   const mailed = async () => {
     const { mailer, sent } = capturingMailer();
-    const page = await browser({ accountMail: { mailer, publicUrl: 'https://console.example' } });
+    const mails: Promise<unknown>[] = [];
+    const page = await browser({
+      accountMail: { mailer, publicUrl: 'https://console.example' },
+      defer: (work) => void mails.push(work),
+    });
     await page.client.signUp(EMAIL);
-    const { token } = await seen(() => linkIn(sent[0]));
+    await Promise.all(mails);
+    const { token } = linkIn(sent[0]);
     await page.load(`#/confirm/${token}`);
     await showing('Choose a password');
     return { page, token };
@@ -474,7 +514,10 @@ describe('the page a mailed link opens', () => {
 
 describe('the guide', () => {
   const guide = async () => {
-    const page = await browser({ capabilities: [textEchoBinding(), confirmedAddBinding()] });
+    const page = await browser({
+      capabilities: [textEchoBinding(), confirmedAddBinding()],
+      clock,
+    });
     await page.load('#/docs');
     await showing('What a run is');
     return page;
@@ -486,11 +529,13 @@ describe('the guide', () => {
         : [],
     );
 
+  // The commands are POSIX shell. Without bash or curl the test fails: these commands are what we show.
   it.skipIf(process.platform === 'win32')(
     'gives commands that work one after the other as they stand',
     async () => {
       await guide();
       const harness = await startHarness();
+      const home = mkdtempSync(join(tmpdir(), 'console-guide-'));
       try {
         const { directory } = harness.host;
         const project = await directory.createProject('guide');
@@ -501,13 +546,16 @@ describe('the guide', () => {
           .join('\necho\n')
           .replaceAll(location.origin, harness.baseUrl)
           .replace('your project key', secret)
-          .replaceAll('curl ', 'curl -s ');
-        const { stdout } = await exec('bash', ['-c', script]);
+          .replaceAll('curl ', 'curl -fsS ');
+        const { stdout } = await exec('bash', ['-c', script], {
+          env: { PATH: process.env.PATH, HOME: home, NO_PROXY: '127.0.0.1' },
+        });
         const answers = stdout.split(/\n(?=\{)/).map((line) => JSON.parse(line) as { id?: string });
         const [, submitted, read] = answers;
         expect(submitted?.id).toMatch(/^run-/);
         expect(read).toMatchObject({ id: submitted?.id, capability: TEXT_ECHO });
       } finally {
+        rmSync(home, { recursive: true, force: true });
         await harness.close();
       }
     },
@@ -524,7 +572,7 @@ describe('the guide', () => {
       capability: CONFIRMED_ADD,
       request: { add: 1 },
     });
-    const minutes = Math.round((Date.parse(run.action?.expiresAt ?? '') - Date.now()) / 60_000);
+    const minutes = (Date.parse(run.action?.expiresAt ?? '') - clock().getTime()) / 60_000;
     expect(main()).toContain(`waits ${minutes} minutes`);
     const hosted = readFileSync(
       resolve(
@@ -606,7 +654,7 @@ describe('what is left today', () => {
 
   /** A member with two projects, where the limits of the deployment are what `memberCeilings` says. */
   const member = async (memberCeilings: IStandaloneHostOptions['memberCeilings']) => {
-    const page = await browser(memberCeilings ? { memberCeilings } : {});
+    const page = await browser({ clock, ...(memberCeilings ? { memberCeilings } : {}) });
     await page.signUp();
     const one = await page.client.createProject('one');
     const two = await page.client.createProject('two');
@@ -636,6 +684,7 @@ describe('what is left today', () => {
 
   it('is nothing once the account started all its runs, whatever they used', async () => {
     const page = await browser({
+      clock,
       memberCeilings: { account: { runs: 1 } },
       admission: memberRunCap(100, { perAccount: 1 }),
     });
