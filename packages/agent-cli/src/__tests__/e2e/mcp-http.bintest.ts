@@ -1,5 +1,6 @@
 import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
+import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import {
   closeSync,
@@ -17,10 +18,25 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 const PRODUCT_BIN = fileURLToPath(new URL('../../../bin/agent.cjs', import.meta.url));
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cross-fidelity.jsonl');
+
+/** Resolves once the server's diagnostics match; rejects when it ends first. */
+function diagnosed(run: ISourceRun, pattern: RegExp): Promise<void> {
+  return run.whileRunning(
+    new Promise((resolve) => {
+      const look = (): void => {
+        if (!pattern.test(run.stderr())) return;
+        run.child.stderr.off('data', look);
+        resolve();
+      };
+      run.child.stderr.on('data', look);
+      look();
+    }),
+  );
+}
 
 describe('built-in mcp serve loopback HTTP binary', () => {
   it('issues a private token, serves a real client, and cleans up on SIGTERM', async () => {
@@ -38,7 +54,7 @@ describe('built-in mcp serve loopback HTTP binary', () => {
       }),
     );
     writeFileSync(join(cwd, 'message.txt'), 'MCP_HTTP_OK');
-    const child = spawn(
+    const run = spawnSourceRun(
       process.execPath,
       [
         PRODUCT_BIN,
@@ -52,26 +68,15 @@ describe('built-in mcp serve loopback HTTP binary', () => {
         FIXTURE,
         '--no-session-persistence',
       ],
-      {
-        cwd,
-        env: createBuiltInBinaryEnvironment(home),
-        stdio: ['pipe', 'pipe', 'pipe'],
-      },
+      { cwd, env: createBuiltInBinaryEnvironment(home) },
     );
-    let diagnostics = '';
     let stdout = '';
-    child.stderr.on('data', (chunk: Buffer) => {
-      diagnostics += chunk.toString();
-    });
-    child.stdout.on('data', (chunk: Buffer) => {
+    run.child.stdout.on('data', (chunk: Buffer) => {
       stdout += chunk.toString();
     });
     const client = new Client({ name: 'http-binary-test', version: '1' });
     try {
-      await vi.waitFor(
-        () => expect(diagnostics).toMatch(/MCP HTTP listening at http:\/\/127\.0\.0\.1:\d+\/mcp/),
-        { timeout: 15000 },
-      );
+      await diagnosed(run, /MCP HTTP listening at http:\/\/127\.0\.0\.1:\d+\/mcp/);
       // Opened once (which fails if the file is missing): the mode checked is the file read.
       // 0o600 is a no-op without O_CREAT; it states an owner-only mode for static analysis.
       const tokenFd = openSync(tokenFile, 'r', 0o600);
@@ -83,9 +88,9 @@ describe('built-in mcp serve loopback HTTP binary', () => {
         closeSync(tokenFd);
       }
       expect(token).toMatch(/^[a-f0-9]{64}$/);
-      expect(diagnostics).not.toContain(token);
+      expect(run.stderr()).not.toContain(token);
       expect(stdout).toBe('');
-      const url = diagnostics.match(/http:\/\/127\.0\.0\.1:\d+\/mcp/)?.[0];
+      const url = run.stderr().match(/http:\/\/127\.0\.0\.1:\d+\/mcp/)?.[0];
       if (!url) throw new Error('MCP HTTP endpoint missing');
       await client.connect(
         new StreamableHTTPClientTransport(new URL(url), {
@@ -108,17 +113,14 @@ describe('built-in mcp serve loopback HTTP binary', () => {
       try {
         await client.close();
       } finally {
-        if (child.exitCode === null) {
-          const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-          child.kill('SIGTERM');
-          await exited;
-        }
+        run.child.kill('SIGTERM');
+        await run.ended;
         expect(existsSync(tokenFile)).toBe(false);
         rmSync(cwd, { recursive: true, force: true });
         rmSync(home, { recursive: true, force: true });
       }
     }
-  }, 30000);
+  });
 });
 
 function prepareHome(prefix: string): { cwd: string; home: string } {
@@ -192,7 +194,7 @@ describe('built-in mcp serve remote authorization binary', () => {
 
   it('serves protected-resource metadata and challenges a request without a token', async () => {
     const { cwd, home } = prepareHome('test-product-mcp-remote');
-    const child = spawn(
+    const run = spawnSourceRun(
       process.execPath,
       [
         PRODUCT_BIN,
@@ -212,22 +214,11 @@ describe('built-in mcp serve remote authorization binary', () => {
         FIXTURE,
         '--no-session-persistence',
       ],
-      {
-        cwd,
-        env: createBuiltInBinaryEnvironment(home),
-        stdio: ['pipe', 'pipe', 'pipe'],
-      },
+      { cwd, env: createBuiltInBinaryEnvironment(home) },
     );
-    let diagnostics = '';
-    child.stderr.on('data', (chunk: Buffer) => {
-      diagnostics += chunk.toString();
-    });
     try {
-      await vi.waitFor(
-        () => expect(diagnostics).toMatch(/MCP HTTP listening on 127\.0\.0\.1:\d+ for https:/),
-        { timeout: 15000 },
-      );
-      const port = Number(diagnostics.match(/127\.0\.0\.1:(\d+)/)?.[1]);
+      await diagnosed(run, /MCP HTTP listening on 127\.0\.0\.1:\d+ for https:/);
+      const port = Number(run.stderr().match(/127\.0\.0\.1:(\d+)/)?.[1]);
       const metadata = await get(port, '/.well-known/oauth-protected-resource/test-product/mcp', 'GET');
       expect(metadata.status).toBe(200);
       expect(JSON.parse(metadata.body)).toMatchObject({
@@ -241,17 +232,12 @@ describe('built-in mcp serve remote authorization binary', () => {
       expect(refused.challenge).toBe(
         'Bearer resource_metadata="https://agents.example.test/.well-known/oauth-protected-resource/test-product/mcp"',
       );
-      await vi.waitFor(() =>
-        expect(diagnostics).toContain('MCP HTTP refused: missing-token (loopback)'),
-      );
+      await diagnosed(run, /MCP HTTP refused: missing-token \(loopback\)/);
     } finally {
-      if (child.exitCode === null) {
-        const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-        child.kill('SIGTERM');
-        await exited;
-      }
+      run.child.kill('SIGTERM');
+      await run.ended;
       rmSync(cwd, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
     }
-  }, 30000);
+  });
 });

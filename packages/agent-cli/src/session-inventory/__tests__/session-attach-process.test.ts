@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
+
 import { createChildEnvironment } from '../../__tests__/helpers/real-runtime.js';
 import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { runSessionAttachCommand, type ISessionAttachCommandOptions } from '../session-attach-command.js';
@@ -14,6 +16,16 @@ import { listSupervisedSessions } from '../supervised-session-control.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 
 import type { TServerMessage } from '@robota-sdk/agent-transport';
+
+/** The frames an attached terminal receives; a wait also ends when the runtime closes the link. */
+function received(connection: Parameters<NonNullable<ISessionAttachCommandOptions['render']>>[0]['connection']) {
+  const closed = new Promise<never>((_resolve, reject) => {
+    connection.onClose(() => reject(new Error('The runtime closed the connection.')));
+  });
+  const log = createFrameLog<TServerMessage>(closed);
+  connection.subscribe((frame) => log.record(frame));
+  return log;
+}
 
 const fixture = fileURLToPath(new URL('./fixtures/supervised-serve-fixture.ts', import.meta.url));
 
@@ -32,14 +44,10 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
       }));
       const first: ISessionAttachCommandOptions['render'] = async ({ connection, driverId }) => {
         expect(driverId).toBe('attach:1');
-        const frames: TServerMessage[] = [];
-        connection.subscribe((frame) => frames.push(frame));
+        const log = received(connection);
         connection.send({ type: 'submit', prompt: 'hello from the attached terminal' });
         // The fixture's model always fails, so the turn ends with an error rather than a reply.
-        await vi.waitFor(
-          () => expect(frames.some((frame) => frame.type === 'complete' || frame.type === 'error')).toBe(true),
-          { timeout: 15_000 },
-        );
+        await log.until(() => log.frames.find((frame) => frame.type === 'complete' || frame.type === 'error'));
         return 'user';
       };
       expect(await runSessionAttachCommand([id], { productRuntime: createTestProductRuntime(),
@@ -52,13 +60,10 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
       const again: ISessionAttachCommandOptions['render'] = async ({ connection, driverId, mode }) => {
         expect(mode).toBe('observe');
         expect(driverId).toBe('attach:2');
-        const frames: TServerMessage[] = [];
-        connection.subscribe((frame) => frames.push(frame));
+        const log = received(connection);
         connection.send({ type: 'get-messages' });
-        await vi.waitFor(() => {
-          const snapshot = frames.find((frame) => frame.type === 'messages');
-          expect(JSON.stringify(snapshot)).toContain('hello from the attached terminal');
-        }, { timeout: 15_000 });
+        const snapshot = await log.until(() => log.frames.find((frame) => frame.type === 'messages'));
+        expect(JSON.stringify(snapshot)).toContain('hello from the attached terminal');
         return 'user';
       };
       expect(await runSessionAttachCommand([id, '--observe'], { productRuntime: createTestProductRuntime(),

@@ -16,9 +16,11 @@ import { TestTerminal } from '../helpers/terminal.js';
  * registry serves today and not only about this source. No job runs it; run it on a built CLI, by hand,
  * when the React of the CLI or of its terminal UI changes: `test:bin react-identity`.
  */
-it.each(['19.2.7', '19.3.1'])(
+it.for(['19.2.7', '19.3.1'])(
   'starts an installed interactive CLI alongside a web UI using React %s',
-  async (reactVersion) => {
+  // Packs the CLI and installs it from the registry twice before it starts it.
+  { timeout: 240_000 },
+  async (reactVersion, { signal }) => {
     const temp = mkdtempSync(join(tmpdir(), 'robota-react-consumer-'));
     const packageRoot = fileURLToPath(new URL('../../../', import.meta.url));
     const candidate = join(temp, 'candidate');
@@ -35,6 +37,8 @@ it.each(['19.2.7', '19.3.1'])(
       });
     });
     let terminal: TestTerminal | undefined;
+    // A command still running when the test runs out ends with it.
+    const run = promisify(execFile);
     try {
       for (const dir of [candidate, consumer, home, workspace]) mkdirSync(dir);
       cpSync(join(packageRoot, 'dist'), join(candidate, 'dist'), { recursive: true });
@@ -42,11 +46,13 @@ it.each(['19.2.7', '19.3.1'])(
       const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
       manifest.version = '0.0.0-react-identity-test';
       writeFileSync(join(candidate, 'package.json'), JSON.stringify(manifest));
-      const packed = execFileSync(
-        'npm',
-        ['pack', candidate, '--pack-destination', temp, '--ignore-scripts', '--silent'],
-        { encoding: 'utf8', timeout: 60_000 },
-      ).trim();
+      const packed = (
+        await run(
+          'npm',
+          ['pack', candidate, '--pack-destination', temp, '--ignore-scripts', '--silent'],
+          { signal },
+        )
+      ).stdout.trim();
       writeFileSync(
         join(consumer, 'package.json'),
         JSON.stringify({
@@ -66,16 +72,8 @@ it.each(['19.2.7', '19.3.1'])(
         TERM: 'xterm-256color',
         TEST_OPENAI_KEY: 'fixture-only',
       };
-      await promisify(execFile)('npm', ['install', '--no-audit', '--no-fund'], {
-        env,
-        cwd: consumer,
-        timeout: 90_000,
-      });
-      await promisify(execFile)('npm', ['ci', '--no-audit', '--no-fund'], {
-        env,
-        cwd: consumer,
-        timeout: 90_000,
-      });
+      await run('npm', ['install', '--no-audit', '--no-fund'], { env, cwd: consumer, signal });
+      await run('npm', ['ci', '--no-audit', '--no-fund'], { env, cwd: consumer, signal });
       const cliRequire = createRequire(
         join(consumer, 'node_modules/@robota-sdk/agent-cli/package.json'),
       );
@@ -106,7 +104,7 @@ it.each(['19.2.7', '19.3.1'])(
       execFileSync('git', ['init', '--quiet'], { cwd: workspace, env });
       const trust = await approveTestWorkspaceCommand(process.execPath, workspace, env, [cli]);
       expect(trust.status, trust.stdout).toBe(0);
-      execFileSync(
+      await run(
         process.execPath,
         [
           cli,
@@ -123,9 +121,14 @@ it.each(['19.2.7', '19.3.1'])(
           '--set-current',
           '--disable-update-check',
         ],
-        { cwd: workspace, env, timeout: 20_000 },
+        { cwd: workspace, env, signal },
       );
-      terminal = new TestTerminal(process.execPath, [cli, '--disable-update-check'], env, workspace);
+      terminal = new TestTerminal(
+        process.execPath,
+        [cli, '--disable-update-check'],
+        env,
+        workspace,
+      );
       // A first start asks once whether to add web search, which this model does not have built in.
       await terminal.waitFor(/Enter to skip/);
       terminal.pty.write('\r');
@@ -141,5 +144,4 @@ it.each(['19.2.7', '19.3.1'])(
       rmSync(temp, { recursive: true, force: true });
     }
   },
-  240_000,
 );

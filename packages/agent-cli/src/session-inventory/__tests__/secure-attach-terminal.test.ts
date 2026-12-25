@@ -146,15 +146,18 @@ it.skipIf(process.platform === 'win32')(
           providerDefinitions: [],
         },
       );
-      const sent: string[] = [];
+      let askedForHistory!: () => void;
+      const historyAsked = new Promise<void>((resolve) => {
+        askedForHistory = resolve;
+      });
       const render: TAttachedAppRender = (options) =>
         renderTerminal({
           ...options,
           connection: {
             ...options.connection,
             send: (message) => {
-              sent.push(message.type);
               options.connection.send(message);
+              if (message.type === 'get-history') askedForHistory();
             },
           },
         });
@@ -179,10 +182,7 @@ it.skipIf(process.platform === 'win32')(
       });
       endedEarly.catch(() => undefined);
       // The app is up once it asks the daemon for the conversation it attached to.
-      await Promise.race([
-        vi.waitFor(() => expect(sent).toContain('get-history'), { timeout: 20_000 }),
-        endedEarly,
-      ]);
+      await Promise.race([historyAsked, endedEarly]);
       const options = rendered.mock.calls[0]?.[0];
       expect(options?.promptHistorySource).toBeUndefined();
       expect(existsSync(runtime.layout.userPaths.history)).toBe(false);
