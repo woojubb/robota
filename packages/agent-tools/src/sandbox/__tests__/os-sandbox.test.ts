@@ -24,16 +24,35 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createBashTool } from '../../builtins/shell-tool.js';
-import { detectOsSandbox, OsSandboxClient, type IOsSandboxClientOptions } from '../os-sandbox-client.js';
+import {
+  detectOsSandbox,
+  OsSandboxClient,
+  type IOsSandboxClientOptions,
+} from '../os-sandbox-client.js';
 import { bubblewrapArguments, seatbeltProfile } from '../os-sandbox-policy.js';
 import { unixSocketSeccompFilter } from '../os-sandbox-seccomp.js';
 
 import type { IToolInvocationResult } from '../../types/tool-result.js';
 import type { IOsSandboxPolicy } from '../os-sandbox-policy.js';
 
-const pathProtection = { protectedDirectoryNames: ['.test-product'], protectedPaths: [], writableWorktreeContainers: ['.test-product/worktrees'] };
-function testSandbox(options: Omit<IOsSandboxClientOptions, 'projectStateDirectory' | 'userQuarantineDirectory'>): OsSandboxClient {
-  return new OsSandboxClient({ ...options, pathProtection, projectStateDirectory: '.test-product', userQuarantineDirectory: join(options.homeDirectory ?? options.root, '.test-product', 'sandbox-quarantine') });
+const pathProtection = {
+  protectedDirectoryNames: ['.test-product'],
+  protectedPaths: [],
+  writableWorktreeContainers: ['.test-product/worktrees'],
+};
+function testSandbox(
+  options: Omit<IOsSandboxClientOptions, 'projectStateDirectory' | 'userQuarantineDirectory'>,
+): OsSandboxClient {
+  return new OsSandboxClient({
+    ...options,
+    pathProtection,
+    projectStateDirectory: '.test-product',
+    userQuarantineDirectory: join(
+      options.homeDirectory ?? options.root,
+      '.test-product',
+      'sandbox-quarantine',
+    ),
+  });
 }
 
 const SPAWN_TIMEOUT_MS = 60_000;
@@ -98,7 +117,9 @@ describe('bubblewrap arguments', () => {
     expect(joined).toContain(
       '--ro-bind /w/project/.test-product/worktrees/feature/.git /w/project/.test-product/worktrees/feature/.git',
     );
-    expect(joined).toContain('--bind /w/project/.test-product/worktrees /w/project/.test-product/worktrees');
+    expect(joined).toContain(
+      '--bind /w/project/.test-product/worktrees /w/project/.test-product/worktrees',
+    );
     // A missing entry is not bound: the bind would create it on the host.
     expect(joined).not.toContain('/w/project/.mcp.json');
     expect(joined).toContain('--tmpfs /home/me/.ssh');
@@ -199,7 +220,11 @@ describe('OsSandboxClient', () => {
       hiddenPaths: ['/state/credentials', '/state/settings.json'],
     });
     const hidden = (): string[] => client.policy().denyRead.map((entry) => entry.path);
-    expect(hidden()).toEqual(['/state/credentials', '/state/settings.json', '/elsewhere/user.secret']);
+    expect(hidden()).toEqual([
+      '/state/credentials',
+      '/state/settings.json',
+      '/elsewhere/user.secret',
+    ]);
     client.configure({ denyRead: [] });
     expect(hidden()).toEqual(['/state/credentials', '/state/settings.json']);
     expect(client.status().settings.denyRead).toEqual([]);
@@ -208,7 +233,9 @@ describe('OsSandboxClient', () => {
   it('tells its watchers each change until they stop watching', () => {
     const client = testSandbox({ root: '/w', availability: available });
     const seen: boolean[] = [];
-    const unwatch = client.watchSettings((settings) => seen.push(settings.autoAllowBashIfSandboxed));
+    const unwatch = client.watchSettings((settings) =>
+      seen.push(settings.autoAllowBashIfSandboxed),
+    );
 
     client.configure({ autoAllowBashIfSandboxed: false });
     unwatch();
@@ -328,8 +355,12 @@ describe('OsSandboxClient', () => {
     const wrapped = client.wrapCommand({ command: 'sh', args: [], cwd: '/w' }, 'cd a && git add b');
     const refused = "fatal: Unable to create '/w/.git/index.lock': Operation not permitted";
     expect(wrapped.afterExit?.(`one\n${refused}`)).toContain('.git is read-only');
-    expect(wrapped.afterExit?.(refused)).toContain("The user's settings run git itself on the host");
-    expect(wrapped.afterExit?.(refused)).toContain('joined by `&&` or `;` in plain words and quotes');
+    expect(wrapped.afterExit?.(refused)).toContain(
+      "The user's settings run git itself on the host",
+    );
+    expect(wrapped.afterExit?.(refused)).toContain(
+      'joined by `&&` or `;` in plain words and quotes',
+    );
     expect(wrapped.afterExit?.(refused)).toContain(
       'a double-quoted part may not contain `$`, a backtick or a backslash',
     );
@@ -431,7 +462,11 @@ describe('the confinement the shell tools describe', () => {
   });
 
   it('names the worktree folders that stay writable', () => {
-    const client = testSandbox({ root: '/w', availability: available, settings: { enabled: true } });
+    const client = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true },
+    });
     const text = descriptionOf(client);
     expect(text).toContain('.claude/worktrees');
     expect(text).toContain('.test-product/worktrees');
@@ -444,9 +479,15 @@ describe('the confinement the shell tools describe', () => {
       availability: available,
       settings: { enabled: true, allowWrite: ['/home/me/.cache'] },
     });
-    expect(descriptionOf(withPaths)).toContain('extra write paths the settings allow: /home/me/.cache.');
+    expect(descriptionOf(withPaths)).toContain(
+      'extra write paths the settings allow: /home/me/.cache.',
+    );
 
-    const without = testSandbox({ root: '/w', availability: available, settings: { enabled: true } });
+    const without = testSandbox({
+      root: '/w',
+      availability: available,
+      settings: { enabled: true },
+    });
     expect(descriptionOf(without)).not.toContain('extra write paths');
   });
 
@@ -539,7 +580,10 @@ describe.runIf(bubblewrap.executable !== undefined)('git under the sandbox (any 
         });
         const tool = createBashTool({ cwd: root, sandboxClient: client });
         const bash = async (command: string): Promise<IToolInvocationResult> => {
-          const raw = await tool.execute({ command }, { toolName: 'Bash', parameters: { command } });
+          const raw = await tool.execute(
+            { command },
+            { toolName: 'Bash', parameters: { command } },
+          );
           return JSON.parse(raw.data as string) as IToolInvocationResult;
         };
 
@@ -549,7 +593,9 @@ describe.runIf(bubblewrap.executable !== undefined)('git under the sandbox (any 
 
         const committed = await bash('git add file && git commit -q -m "add file"');
         expect(committed).toMatchObject({ success: true, exitCode: 0 });
-        expect(execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('');
+        expect(
+          execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' }),
+        ).toBe('');
       } finally {
         rmSync(root, { recursive: true, force: true });
         rmSync(home, { recursive: true, force: true });
