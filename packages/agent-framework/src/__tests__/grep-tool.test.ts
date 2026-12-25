@@ -46,7 +46,11 @@ beforeAll(async () => {
   await mkdir(join(tmpDir, 'node_modules'));
   await writeFile(join(tmpDir, 'node_modules', 'excluded.ts'), 'hello inside node_modules\n');
 
-  grepTool = createGrepTool({ cwd: tmpDir });
+  grepTool = createGrepTool({
+    cwd: tmpDir,
+    // A deadline that never passes: what a search finds must not depend on how fast it is found.
+    timers: { setTimer: () => ({ clear: () => undefined }) },
+  });
 });
 
 afterAll(async () => {

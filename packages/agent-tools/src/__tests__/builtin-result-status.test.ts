@@ -15,6 +15,7 @@ import { createWebFetchTool } from '../builtins/web-fetch-tool';
 import { createAskUserQuestionTool } from '../builtins/ask-user-question-tool';
 import { createToolSearchTool } from '../builtins/tool-search-tool';
 import { createZodFunctionTool } from '../implementations/function-tool';
+import { NO_DEADLINE } from './grep-timers';
 import type { ISandboxClient } from '../sandbox/types';
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'builtin-outcome-')));
@@ -150,7 +151,7 @@ describe('declared builtin invocation outcomes', () => {
   it('keeps no-match searches successful', async () => {
     for (const [tool, args] of [
       [createGlobTool({ cwd: root }), { pattern: '*.absent' }],
-      [createGrepTool({ cwd: root }), { pattern: 'no-such-needle' }],
+      [createGrepTool({ cwd: root, timers: NO_DEADLINE }), { pattern: 'no-such-needle' }],
     ] as const) {
       expect(await tool.execute(args)).toMatchObject({ success: true });
     }

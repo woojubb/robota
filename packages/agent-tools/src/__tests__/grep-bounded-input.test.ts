@@ -2,7 +2,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
+
+import { NO_DEADLINE } from './grep-timers.js';
 
 const fixture = vi.hoisted(() => ({ pipe: '' }));
 
@@ -53,27 +55,16 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
       { stdio: ['ignore', 'ignore', 'pipe'] },
     );
     let writerError = '';
-    writer.on('error', (error) => { writerError = error.message; });
-    writer.stderr?.on('data', (chunk: Buffer) => { writerError += chunk.toString(); });
+    writer.on('error', (error) => {
+      writerError = error.message;
+    });
+    writer.stderr?.on('data', (chunk: Buffer) => {
+      writerError += chunk.toString();
+    });
 
     const controller = new AbortController();
-    let watchdog: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const tool = createGrepTool({ cwd: root, signal: controller.signal });
-      const execution = tool.execute({ pattern: 'x', path: pipe, outputMode: 'count' });
-      const outcome = await Promise.race([
-        execution.then(
-          () => 'unexpected success',
-          (error: unknown) => error instanceof Error ? error.message : String(error),
-        ),
-        new Promise<string>((resolve) => {
-          watchdog = setTimeout(() => resolve('read waited for EOF'), 5000);
-        }),
-      ]);
-      if (outcome === 'read waited for EOF') controller.abort();
-      expect(outcome, writerError).toContain('Grep search exceeded its byte limit');
-    } finally {
-      if (watchdog) clearTimeout(watchdog);
+    // Registered rather than in a `finally`: a read that waits for EOF never gets there.
+    onTestFinished(async () => {
       controller.abort();
       writer.kill('SIGKILL');
       if (writer.exitCode === null && writer.signalCode === null) {
@@ -81,7 +72,13 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
       }
       fixture.pipe = '';
       rmSync(root, { recursive: true, force: true });
-    }
+    });
+
+    const tool = createGrepTool({ cwd: root, signal: controller.signal, timers: NO_DEADLINE });
+    const outcome = await tool.execute({ pattern: 'x', path: pipe, outputMode: 'count' }).then(
+      () => 'unexpected success',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    expect(outcome, writerError).toContain('Grep search exceeded its byte limit');
   },
-  10000,
 );

@@ -21,6 +21,7 @@ import { createGlobTool } from '../glob-tool.js';
 import { createGrepTool } from '../grep-tool.js';
 import { createReadTool, ReadByteLimitError } from '../read-tool.js';
 import { createWriteTool } from '../write-tool.js';
+import { NO_DEADLINE } from '../../__tests__/grep-timers.js';
 
 import type { IEditorFileAccess } from '../editor-files.js';
 import type { ISandboxClient } from '../../sandbox/types.js';
@@ -427,9 +428,10 @@ describe('Glob and Grep with an editor attached', () => {
 
   it('search the disk and say so', async () => {
     const ed = editor({ [probe]: 'nothing here' });
-    const grep = await invoke(createGrepTool({ cwd: root, editorFiles: ed.editorFiles }), {
-      pattern: 'DISK',
-    });
+    const grep = await invoke(
+      createGrepTool({ cwd: root, editorFiles: ed.editorFiles, timers: NO_DEADLINE }),
+      { pattern: 'DISK' },
+    );
     expect(grep.output).toBe(`${probe}\n\n${notice} Read returns a file as the editor has it.]`);
     const glob = await invoke(createGlobTool({ cwd: root, editorFiles: ed.editorFiles }), {
       pattern: '*.txt',
@@ -441,9 +443,10 @@ describe('Glob and Grep with an editor attached', () => {
 
   it('do not claim Read sees the editor when the editor offers only writes', async () => {
     const ed = editor({}, { reads: false });
-    const grep = await invoke(createGrepTool({ cwd: root, editorFiles: ed.editorFiles }), {
-      pattern: 'DISK',
-    });
+    const grep = await invoke(
+      createGrepTool({ cwd: root, editorFiles: ed.editorFiles, timers: NO_DEADLINE }),
+      { pattern: 'DISK' },
+    );
     expect(grep.output).toBe(`${probe}\n\n${notice}]`);
   });
 
@@ -452,6 +455,7 @@ describe('Glob and Grep with an editor attached', () => {
       createGrepTool({
         cwd: root,
         editorFiles: () => ({ readTextFile: async () => 'BUFFER' }),
+        timers: NO_DEADLINE,
       }),
       { pattern: 'DISK' },
     );
@@ -459,9 +463,10 @@ describe('Glob and Grep with an editor attached', () => {
   });
 
   it('carry no notice without an editor', async () => {
-    const grep = await invoke(createGrepTool({ cwd: root, editorFiles: () => undefined }), {
-      pattern: 'DISK',
-    });
+    const grep = await invoke(
+      createGrepTool({ cwd: root, editorFiles: () => undefined, timers: NO_DEADLINE }),
+      { pattern: 'DISK' },
+    );
     expect(grep.output).toBe(probe);
   });
 });

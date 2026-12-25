@@ -25,6 +25,7 @@ import { IsolatedGrepSearch } from './isolated-grep-search.js';
 import { resolveSearchRoot } from './path-guard.js';
 import { createZodFunctionTool } from '../implementations/function-tool';
 
+import type { IGrepDeadlineOptions } from './isolated-grep-search.js';
 import type { IContainedBuiltinToolOptions } from './tool-options.js';
 import type { IToolInvocationResult } from '../types/tool-result.js';
 import type { FunctionTool } from '@robota-sdk/agent-core';
@@ -132,7 +133,7 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
 
   // A fixed number of readers prevents a directory's file count from creating
   // one promise per file. Result slots retain file-enumeration order.
-  const search = new IsolatedGrepSearch(pattern, options.signal);
+  const search = new IsolatedGrepSearch(pattern, options.signal, options);
   const readAbort = new AbortController();
   const abortReads = (): void => readAbort.abort();
   options.signal?.addEventListener('abort', abortReads, { once: true });
@@ -144,50 +145,50 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
     let nextFile = 0;
     let failure: unknown;
     const readAndSearch = async (filePath: string): Promise<string[]> => {
-          let content: string;
-          try {
-            const fileStat = await stat(filePath);
-            if (fileStat.size > MAX_GREP_FILE_BYTES) throw new GrepIsolationError('limit');
-            // A stream bounds each read and its signal can interrupt a pending read.
-            // FileHandle.read has no AbortSignal, so it would weaken cancellation.
-            const stream = createReadStream(filePath, {
-              highWaterMark: READ_CHUNK_BYTES,
-              signal: readAbort.signal,
-            });
-            const chunks: Buffer[] = [];
-            let bytes = 0;
-            try {
-              for await (const chunk of stream) {
-                if (readAbort.signal.aborted) throw new GrepIsolationError('cancelled');
-                const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-                bytes += buffer.length;
-                if (bytes > MAX_GREP_FILE_BYTES) throw new GrepIsolationError('limit');
-                chunks.push(buffer);
-              }
-            } finally {
-              stream.destroy();
-            }
-            const buffer = Buffer.concat(chunks, bytes);
-            // Skip binary files
-            const checkLen = Math.min(buffer.length, 8192);
-            let hasBinary = false;
-            for (let i = 0; i < checkLen; i++) {
-              if (buffer[i] === 0) {
-                hasBinary = true;
-                break;
-              }
-            }
-            if (hasBinary) return [];
-            content = buffer.toString('utf8');
-          } catch (error) {
-            if (error instanceof GrepIsolationError) throw error;
+      let content: string;
+      try {
+        const fileStat = await stat(filePath);
+        if (fileStat.size > MAX_GREP_FILE_BYTES) throw new GrepIsolationError('limit');
+        // A stream bounds each read and its signal can interrupt a pending read.
+        // FileHandle.read has no AbortSignal, so it would weaken cancellation.
+        const stream = createReadStream(filePath, {
+          highWaterMark: READ_CHUNK_BYTES,
+          signal: readAbort.signal,
+        });
+        const chunks: Buffer[] = [];
+        let bytes = 0;
+        try {
+          for await (const chunk of stream) {
             if (readAbort.signal.aborted) throw new GrepIsolationError('cancelled');
-            // allow-fallback: an unreadable file is skipped (pre-existing sequential
-            // semantics — same as the old `continue`), not a logic fallback
-            return [];
+            const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            bytes += buffer.length;
+            if (bytes > MAX_GREP_FILE_BYTES) throw new GrepIsolationError('limit');
+            chunks.push(buffer);
           }
+        } finally {
+          stream.destroy();
+        }
+        const buffer = Buffer.concat(chunks, bytes);
+        // Skip binary files
+        const checkLen = Math.min(buffer.length, 8192);
+        let hasBinary = false;
+        for (let i = 0; i < checkLen; i++) {
+          if (buffer[i] === 0) {
+            hasBinary = true;
+            break;
+          }
+        }
+        if (hasBinary) return [];
+        content = buffer.toString('utf8');
+      } catch (error) {
+        if (error instanceof GrepIsolationError) throw error;
+        if (readAbort.signal.aborted) throw new GrepIsolationError('cancelled');
+        // allow-fallback: an unreadable file is skipped (pre-existing sequential
+        // semantics — same as the old `continue`), not a logic fallback
+        return [];
+      }
 
-          return search.search(content, filePath, contextLines, outputMode);
+      return search.search(content, filePath, contextLines, outputMode);
     };
     const worker = async (): Promise<void> => {
       while (failure === undefined && nextFile < files.length) {
@@ -203,7 +204,9 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY_LIMIT, files.length) }, worker));
+    await Promise.all(
+      Array.from({ length: Math.min(READ_CONCURRENCY_LIMIT, files.length) }, worker),
+    );
     if (failure !== undefined) throw failure;
     perFileMatches = orderedMatches;
   } catch (error) {
@@ -260,8 +263,8 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
 /** The registered name of the shell tool this package's default assembly ships. */
 const DEFAULT_SHELL_TOOL_NAME = 'Shell';
 
-/** Options for the grep tool factory: containment root + description seam + shell-tool reference. */
-export interface IGrepToolOptions extends IContainedBuiltinToolOptions {
+/** Options for the grep tool factory: containment root, deadline, description seam, shell-tool reference. */
+export interface IGrepToolOptions extends IContainedBuiltinToolOptions, IGrepDeadlineOptions {
   /** Cancels the isolated regex search and waits for its worker to exit. */
   signal?: AbortSignal;
   /**

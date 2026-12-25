@@ -29,6 +29,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 
 import { createGlobTool } from '../builtins/glob-tool.js';
 import { createGrepTool } from '../builtins/grep-tool.js';
+import { NO_DEADLINE } from './grep-timers.js';
 
 import type { IToolInvocationResult } from '../types/tool-result.js';
 import type { FunctionTool, TToolParameters } from '@robota-sdk/agent-core';
@@ -41,6 +42,9 @@ const INSIDE_MARKER = ['IN', 'SANDBOX', Date.now().toString(36)].join('-');
 let root: string;
 let workdir: string;
 let outside: string;
+let fileLinkRefused = false;
+
+const grepWithin = (cwd: string): FunctionTool => createGrepTool({ cwd, timers: NO_DEADLINE });
 
 async function runTool(tool: FunctionTool, args: TToolParameters): Promise<IToolInvocationResult> {
   const raw = await tool.execute(args, { toolName: tool.getName(), parameters: args });
@@ -59,8 +63,15 @@ beforeAll(() => {
   writeFileSync(join(outside, 'other.txt'), `${CANARY} again\n`);
 
   // An ordinary committed-symlink shape: a link INSIDE the sandbox pointing out of it.
-  symlinkSync(outside, join(workdir, 'escape'));
-  symlinkSync(join(outside, 'secret.txt'), join(workdir, 'secret-link.txt'));
+  // On Windows a junction, which unlike a symbolic link any account may create.
+  symlinkSync(outside, join(workdir, 'escape'), 'junction');
+  try {
+    symlinkSync(join(outside, 'secret.txt'), join(workdir, 'secret-link.txt'));
+  } catch (error) {
+    if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM')
+      throw error;
+    fileLinkRefused = true;
+  }
 });
 
 afterAll(() => {
@@ -108,7 +119,7 @@ describe('CONTROL — the escape really is reachable when the root does not excl
   });
 
   it('Grep returns the out-of-root file CONTENT through the escaping symlink', async () => {
-    const result = await runTool(createGrepTool({ cwd: root }), {
+    const result = await runTool(grepWithin(root), {
       pattern: CANARY,
       path: workdir,
       outputMode: 'content',
@@ -197,15 +208,19 @@ describe('Glob — enumeration is confined to the sandbox root', () => {
 
 describe('Grep — content search is confined to the sandbox root', () => {
   it('does not return out-of-root CONTENT reached through a symlinked directory', async () => {
-    const result = await runTool(createGrepTool({ cwd: workdir }), {
+    const result = await runTool(grepWithin(workdir), {
       pattern: CANARY,
       outputMode: 'content',
     });
     expect(result.output).not.toContain(CANARY);
   });
 
-  it('does not read a symlinked FILE inside cwd whose target is outside', async () => {
-    const result = await runTool(createGrepTool({ cwd: workdir }), {
+  it('does not read a symlinked FILE inside cwd whose target is outside', async ({ skip }) => {
+    skip(
+      fileLinkRefused,
+      'Windows lets only a privileged account link a file, and no junction can',
+    );
+    const result = await runTool(grepWithin(workdir), {
       pattern: CANARY,
       path: join(workdir, 'secret-link.txt'),
       outputMode: 'content',
@@ -215,7 +230,7 @@ describe('Grep — content search is confined to the sandbox root', () => {
   });
 
   it('refuses an explicit search root outside cwd', async () => {
-    const result = await runTool(createGrepTool({ cwd: workdir }), {
+    const result = await runTool(grepWithin(workdir), {
       pattern: CANARY,
       path: outside,
       outputMode: 'content',
@@ -226,7 +241,7 @@ describe('Grep — content search is confined to the sandbox root', () => {
   });
 
   it('does not disclose out-of-root file NAMES in files_with_matches mode either', async () => {
-    const result = await runTool(createGrepTool({ cwd: workdir }), {
+    const result = await runTool(grepWithin(workdir), {
       pattern: CANARY,
       outputMode: 'files_with_matches',
     });
@@ -234,7 +249,7 @@ describe('Grep — content search is confined to the sandbox root', () => {
   });
 
   it('still searches normally inside the sandbox', async () => {
-    const result = await runTool(createGrepTool({ cwd: workdir }), {
+    const result = await runTool(grepWithin(workdir), {
       pattern: INSIDE_MARKER,
       outputMode: 'content',
     });
