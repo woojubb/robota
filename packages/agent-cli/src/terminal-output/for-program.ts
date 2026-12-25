@@ -1,12 +1,13 @@
 /**
- * What this package writes to a terminal stream for a program, exactly as it is.
+ * The writes to a terminal stream that are made as they are, because a program reads them and needs the
+ * bytes it was promised. A write names its kind and a stream handed out names its use, and a name that is
+ * not in one of the two tables does not compile. A program that shows a person what it read here has to
+ * sanitize it itself.
  *
- * Every write of the package to stdout, stderr or the terminal goes through this folder or to a stream
- * it handed out, which `terminal-output-single-entry.test.ts` holds: text for a person goes through
- * `for-person.ts`, which takes the control sequences out, and the rest through here, because a program
- * needs the bytes it was promised. A write names its kind and a stream handed out names its use, and a
- * name that is not in one of the two tables does not compile. A program that shows a person what it
- * read here has to sanitize it itself.
+ * `terminal-output-single-entry.test.ts` holds that a write of this package's own product source to a
+ * terminal stream leaves through this file, on a stream it handed out, or through `for-person.ts`. It
+ * holds no more than that, and its header says what it does not see: for one, whether the kind of a
+ * write fits, or what is done with a stream.
  *
  * Nothing here loads the terminal interface: the broker entry reports through this file, and is
  * started for each state root without the cost of that package.
@@ -23,14 +24,14 @@ const WRITES = {
   },
   'print-answer': {
     to: 'stdout',
-    why: 'A print run stands in a pipe: its answer, as text or as JSON, is the input of what follows.',
+    why: 'A print run is made for a pipe: its answer, as text or as JSON, is the input of what follows.',
   },
   'launcher-log': {
     to: 'stderr',
     why:
-      'The process that started this one reads or keeps it: the client of `acp` and `mcp serve` their ' +
-      'log, the desktop app and the CLI why a headless runtime, its worker or the broker ended, and ' +
-      'the keeper of a hosted worker the line that says where it listens.',
+      'The process that started this one reads or keeps it: an editor the log of `acp`, for example, a ' +
+      'launcher why a headless runtime or the broker ended, or the keeper of a hosted worker the line ' +
+      'that says where it listens.',
   },
   'telemetry-record': {
     to: 'stderr',

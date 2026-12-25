@@ -1,6 +1,6 @@
 /**
- * A command that prints either text or JSON gives a person the text without the control sequences of
- * what it quotes, and gives the program that asked for JSON every byte.
+ * Three of the commands that quote a name from outside on stdout: their text comes without its control
+ * sequence, and where the name stands in their JSON it is the exact one.
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

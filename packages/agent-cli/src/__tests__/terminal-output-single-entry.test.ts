@@ -1,14 +1,15 @@
 /**
- * This package writes to a terminal stream through the two files of `terminal-output/` only.
+ * A write of this package's own product source to a terminal stream leaves through the two files of
+ * `terminal-output/`, or on a stream one of them handed out.
  *
- * `for-person.ts` takes the control sequences out of what a person reads, and `for-program.ts` writes
- * what a program reads as it is, under a kind that says why. That holds only as long as no product file
- * goes around the two. This scan reads every product file of the package and fails on one that does: by
- * taking `process.stdout` or `process.stderr` for anything but its size, whether it is a terminal, how
- * much of it waits, or its events; by the console, a warning of the process or a write to descriptor 1
- * or 2; by a stream made on a terminal; or by taking `process` itself, or one of these from a module,
- * under a name this scan could not follow. A product file may not call something of its own `process`,
- * so that every `process` here is the one of Node.
+ * That one statement is what this scan holds. `for-person.ts` takes the control sequences out of what
+ * it writes and `for-program.ts` writes it as it is, which is worth something only as long as no product
+ * file goes around the two. The scan reads the product files under `src` and refuses one that takes
+ * `process.stdout` or `process.stderr` for anything but its size, whether it is a terminal, how much of
+ * it waits, or its events; that uses the console, emits a warning of the process, writes to descriptor
+ * 1 or 2, or makes a stream on a terminal; or that takes `process` itself, or one of these from a module,
+ * under a name the scan could not follow. A product file may not call something of its own `process`, so
+ * that every `process` here is the one of Node.
  *
  * There is no list of files that may: a place that cannot do without a stream belongs in one of the two
  * files. It parses with TypeScript, so a comment, a message or a program written in a string for another
@@ -16,12 +17,13 @@
  * that tests start.
  *
  * It catches a mistake, not someone set on getting past it: it goes by the names in the source. And it
- * does not see:
+ * says nothing about:
  *
- * - whether a kind was chosen rightly: text for a person that is written as `json-result` passes;
+ * - whether a write was given to the right file, or a kind chosen rightly: text for a person that is
+ *   written as `json-result` passes;
  * - what is done with a stream that `for-program.ts` handed out;
- * - what another package in this process writes, the terminal interface first of all;
- * - what Node prints itself, such as an error nobody caught;
+ * - what another package in this process writes, the terminal interface and the libraries alike;
+ * - what Node prints itself, such as the line it makes of a warning of the process, or a crash;
  * - `bin/agent.cjs` and the version check a build puts in front of the bundle, which run before this;
  * - the output of a child that was given the streams of this process;
  * - a descriptor of the terminal under a name or in an option, or a write to `process.stdin`, which on
@@ -215,7 +217,7 @@ function waysAround(file: string, source: string): string[] {
   return found;
 }
 
-describe('product files write to a terminal stream through terminal-output/', () => {
+describe('the product source of this package writes to a terminal stream through terminal-output/', () => {
   it('and none goes around it', () => {
     const files = productFiles(SRC_ROOT).map((path) => ({
       file: relative(SRC_ROOT, path).split(sep).join('/'),
