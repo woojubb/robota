@@ -279,8 +279,7 @@ export async function runModeC(): Promise<void> {
   );
 
   // The property that makes suppression SAFE, measured from outside: because the pack is built by a
-  // factory bound to a cwd, the file tools it contributes are scoped to it. A context-free pack would
-  // hand a product that suppresses the framework tier an UNSANDBOXED Read/Write/Edit.
+  // factory bound to a cwd, the file tools it contributes are scoped to it.
   const packRead = (packOwnedOptions.additionalTools ?? []).find(
     (tool) => tool.getName() === 'Read',
   );
@@ -307,13 +306,13 @@ export async function runModeC(): Promise<void> {
       'pack contributing a tool the framework already ships is deduped, never duplicated; and a product ' +
       'that wants its packs to OWN the tool surface passes `defaultTools: []`. Removing a pack from such ' +
       'a profile removes its tools from the product — the same load-bearing property the command and ' +
-      'subagent axes already had.',
+      'subagent axes have.',
   );
   note(
     'SAFETY: a pack that owns the tool surface MUST carry the session context. `createCodingPack` takes a ' +
-      'REQUIRED `cwd` for exactly that reason — `agent-tools` USED TO disarm its working-directory path guard ' +
-      'when `cwd` is undefined, so a context-free pack paired with `defaultTools: []` would ship an ' +
-      'unsandboxed Read/Write/Edit. There is deliberately no context-free `codingPack` constant.',
+      'REQUIRED `cwd` for exactly that reason: its file tools are contained in that root, and without one ' +
+      '`agent-tools` refuses every path, so a context-free pack paired with `defaultTools: []` would ship ' +
+      'a Read/Write/Edit that opens nothing. There is deliberately no context-free `codingPack` constant.',
   );
   note(
     'PRECEDENCE, and why it points this way: a name collision keeps the FRAMEWORK default and drops the ' +
@@ -327,10 +326,11 @@ export async function runModeC(): Promise<void> {
   note(
     "NOT MEASURABLE FROM OUTSIDE: the framework exposes no public accessor for a built session's final " +
       'tool list, so the dedupe ITSELF is measured in-repo (agent-framework ' +
-      'src/__tests__/create-session-default-tools.test.ts, 8 red-first cases). What this proof measures ' +
+      'src/__tests__/create-session-default-tools.test.ts: a colliding tool is listed once, the first ' +
+      'occurrence wins, a new name is admitted). What this proof measures ' +
       'from the published surface is the seam that makes it reachable: the `defaultTools` option on the ' +
       'shipped session-options type, the overlay that carries the pack tools into it, and the scoping of ' +
-      'the pack-owned file tools. the reference CLI now consumes exactly this shape — its profile builds ' +
+      'the pack-owned file tools. The reference CLI consumes exactly this shape — its profile builds ' +
       'agent-product/coding with the shell cwd and passes `defaultTools: []`, so its coding tools come FROM the ' +
       'pack (asserted in-repo by agent-cli src/__tests__/product-runtime-seam.test.ts).',
   );

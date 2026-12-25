@@ -85,16 +85,6 @@ describe.runIf(process.platform === 'linux')('fork restores conversation context
     expect(after).toBe(before);
     expect(loadedRecordOrMissing(store, SOURCE_ID)?.messages).toHaveLength(2);
   });
-
-  it('a plain resume yields the messages too', () => {
-    const restored = loadSessionRecord(
-      store,
-      SOURCE_ID,
-      null,
-      store.load(SOURCE_ID, { hold: true }),
-    );
-    expect(restored.pendingRestoreMessages).toHaveLength(2);
-  });
 });
 
 /**
@@ -169,7 +159,27 @@ describe('a fork inherits the persisted system prompt', () => {
     expect(fork.session.getSession().getSessionId()).not.toBe(id);
   });
 
-  it('a record with no systemPrompt still initialises and rebuilds the prompt (the unchanged path)', async () => {
+  it('a plain resume of that record keeps its id and conversation, and rebuilds the prompt', async () => {
+    const { cwd, id } = await persistedParent();
+
+    const resumed = track(
+      scriptedSession({
+        turns: [{ text: 'it was 42' }],
+        persistence: true,
+        cwd,
+        resumeSessionId: id,
+      }),
+    );
+    await resumed.submit('What number?');
+
+    expect(resumed.session.getSession().getSessionId()).toBe(id);
+    const contents = (resumed.requests[0] ?? []).map((message) => String(message.content));
+    expect(contents).toContain('Remember the number 42');
+    expect(contents).not.toContain(SENTINEL);
+    expect(resumed.session.getSession().getSystemMessage()).not.toBe(SENTINEL);
+  });
+
+  it('a fork of a record with no systemPrompt rebuilds the prompt', async () => {
     const { cwd, id, store } = await persistedParent();
     const { systemPrompt: _dropped, ...withoutPrompt } = loadedRecord(store, id);
     store.save(withoutPrompt);

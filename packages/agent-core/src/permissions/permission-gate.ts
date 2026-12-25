@@ -104,13 +104,13 @@ export function parsePattern(pattern: string): {
   return { toolName, argPattern };
 }
 
-/**
- * The argument a tool's permission patterns are scoped to, and what kind of thing it is. One
- * object, so a key cannot be declared without its kind — a key alone would leave the tool on the
- * string glob that matched a URL's query as its host.
- */
 export type { TArgumentKind, TMatchDirection, TPatternMatch } from './argument-matchers.js';
 
+/**
+ * The argument a tool's permission patterns are scoped to, and what kind of thing it is. One
+ * object, so a key cannot be declared without its kind — a key alone would not say how a pattern is
+ * matched, and one string glob for every kind would match a URL's query as its host.
+ */
 export interface IToolPermissionArgument {
   /** `Shell(rm *)` matches against `command`; `Read(/src/**)` against `filePath`. */
   key: string;
