@@ -2,10 +2,7 @@ import React from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ScreenReaderProvider } from '../screen-reader-context.js';
-import SupervisedSessionView, {
-  type ISupervisedSessionViewProps,
-  type ISupervisedViewRow,
-} from '../SupervisedSessionView.js';
+import SupervisedSessionView, { type ISupervisedViewRow } from '../SupervisedSessionView.js';
 import { driveClock, mount, passTime, press, settle } from './helpers/ink-input.js';
 
 const FIRST: ISupervisedViewRow = {
@@ -37,25 +34,24 @@ const QUESTION = {
   ],
 };
 
-/**
- * Mounts a view whose terminal is `columns` wide by the time its rows arrive. A width counts from
- * the next render, and a resize event would cause none: Ink does not listen for one on a terminal
- * that is not interactive, as a test's is not.
- */
-async function mountNarrow(
-  columns: number,
-  tree: React.ReactElement<ISupervisedSessionViewProps>,
-): ReturnType<typeof mount> {
-  let releaseRows: (() => void) | undefined;
-  const narrowed = new Promise<void>((resolve) => {
-    releaseRows = resolve;
+type TView = Awaited<ReturnType<typeof mount>>;
+
+/** Gives the terminal a view is on another size, as dragging its window does. */
+async function resize(
+  view: TView,
+  size: { readonly columns?: number; readonly rows?: number },
+): Promise<void> {
+  await settle(() => {
+    for (const [side, value] of Object.entries(size))
+      Object.defineProperty(view.stdout, side, { value, configurable: true });
+    view.stdout.emit('resize');
   });
-  const { loadRows } = tree.props;
-  const view = await mount(
-    React.cloneElement(tree, { loadRows: (signal) => narrowed.then(() => loadRows(signal)) }),
-  );
-  Object.defineProperty(view.stdout, 'columns', { value: columns });
-  await settle(() => releaseRows?.());
+}
+
+/** Mounts a view and makes its terminal `columns` wide. */
+async function mountNarrow(columns: number, tree: React.ReactElement): Promise<TView> {
+  const view = await mount(tree);
+  await resize(view, { columns });
   return view;
 }
 
@@ -206,6 +202,29 @@ describe('supervised session view', () => {
     await press(view.stdin, 'g');
     expect(view.lastFrame()).toContain('alpha/app');
     expect(view.lastFrame()).toContain('beta/app');
+  });
+
+  it('fits its headings and its list to the terminal again when that is resized', async () => {
+    const view = await mount(
+      <SupervisedSessionView
+        loadRows={async () => [
+          { ...FIRST, cwd: '/projects/alpha-very-long-parent/app' },
+          { ...THIRD, cwd: '/projects/alpha-very-long-pardon/app' },
+        ]}
+      />,
+    );
+    await press(view.stdin, 'g');
+    expect(view.lastFrame()).toContain('/projects/alpha-very-long-parent/app');
+    expect(view.lastFrame()).not.toContain('more above');
+
+    await resize(view, { columns: 20, rows: 8 });
+    expect(view.lastFrame()).not.toContain('/projects/alpha-very-long-parent/app');
+    expect(view.lastFrame()).toContain('ent/app');
+    expect(view.lastFrame()).toContain('more above');
+
+    await resize(view, { columns: 100, rows: 24 });
+    expect(view.lastFrame()).toContain('/projects/alpha-very-long-parent/app');
+    expect(view.lastFrame()).not.toContain('more above');
   });
 
   it('keeps the differing path portion visible when long parent names share a prefix', async () => {
@@ -540,7 +559,10 @@ describe('supervised session view', () => {
 
   it('announces an active directory filter without printing its path', async () => {
     const view = await mount(
-      <SupervisedSessionView loadRows={async () => [FIRST]} filteredByCwd />,
+      <SupervisedSessionView
+        loadRows={async () => [{ ...FIRST, cwd: '/private/project' }]}
+        filteredByCwd
+      />,
     );
     expect(view.lastFrame()).toContain(FIRST.id);
     expect(view.lastFrame()).toContain('Background sessions in selected directory');
@@ -692,7 +714,7 @@ describe('supervised session view', () => {
     expect(view.lastFrame()).toContain(`Selected ${FIRST.id}`);
     await press(view.stdin, '\x1B[B');
     expect(view.lastFrame()).toContain(`Selected ${similar.id}`);
-    Object.defineProperty(view.stdout, 'columns', { value: 20 });
+    await resize(view, { columns: 20 });
     await press(view.stdin, 's');
     expect(view.lastFrame()).toContain('Stop …ffffffff?');
     expect(view.lastFrame()).toContain('y Yes / n No');
@@ -916,12 +938,14 @@ describe('supervised session view', () => {
     });
   });
 
-  it('hands a secure start to its host after leaving the view', async () => {
+  it('hands a secure start to its host and leaves the view', async () => {
     const start = vi.fn(async () => 'new-id');
     const defer = vi.fn();
+    const loadRows = vi.fn(async () => [FIRST]);
     const view = await mount(
       <SupervisedSessionView
-        loadRows={async () => [FIRST]}
+        loadRows={loadRows}
+        refreshMs={20}
         onStart={start}
         onDeferredStart={defer}
       />,
@@ -930,6 +954,10 @@ describe('supervised session view', () => {
     await press(view.stdin, 'n');
     expect(defer).toHaveBeenCalledOnce();
     expect(start).not.toHaveBeenCalled();
+    // The view is gone: it reads no rows any more.
+    loadRows.mockClear();
+    await passTime(100);
+    expect(loadRows).not.toHaveBeenCalled();
   });
 
   it('hands secure PR lookup to its host even when the public row has no PR', async () => {
