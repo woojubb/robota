@@ -171,7 +171,6 @@ function commandDeps(
     },
     network: { fetch: server.fetch, lookup: server.lookup },
     credentialDirectory: mcpCredentialDirectory(createTestProductRuntime('test-product', { HOME: userHome })),
-    callbackTimeoutMs: 5_000,
   };
 }
 
@@ -249,15 +248,27 @@ describe('mcp login', () => {
     expect(asked).toBe(0);
     expect(refused.err).toContain('oauth.clientId');
 
-    const port = 40_000 + Math.floor(Math.random() * 20_000);
+    // With a pasted redirect the port is only text in the redirect URI: nothing binds it.
     const registered = home({
-      files: { type: 'http', url: MCP_URL, oauth: { clientId: 'test-product', callbackPort: port } },
+      files: { type: 'http', url: MCP_URL, oauth: { clientId: 'test-product', callbackPort: 8765 } },
     });
-    const result = await login(['files', '--client-secret'], registered, {
-      promptSecret: async () => 'client-secret-value',
-    });
+    const server = fakeAuthorizationServer();
+    const out: string[] = [];
+    const result = await login(
+      ['files', '--client-secret', '--no-browser'],
+      registered,
+      {
+        stdout: (text) => out.push(text),
+        promptSecret: async () => 'client-secret-value',
+        promptRedirect: async () => {
+          const url = /https:\/\/auth\.example\.test\/authorize\S+/.exec(out.join(''))![0];
+          return server.approve(new URL(url)).href;
+        },
+      },
+      server,
+    );
     expect(result.code).toBe(0);
-    expect(`${result.out}${result.err}`).not.toContain('client-secret-value');
+    expect(`${out.join('')}${result.err}`).not.toContain('client-secret-value');
   });
 
   it('reports a failed sign-in by reason only', async () => {
@@ -508,7 +519,6 @@ describe('/mcp login inside a session', () => {
       network: { fetch: server.fetch, lookup: server.lookup },
       reportDiagnostic: (message) => diagnostics.push(message),
       directory: mcpCredentialDirectory(createTestProductRuntime('test-product', { HOME: userHome })),
-      callbackTimeoutMs: 5_000,
       openBrowser: async (url) => {
         opened.push(url);
         if (options.browser === 'fails') throw new Error('no browser');
