@@ -10,7 +10,8 @@ import { expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 
 import { stopTestWorkspaceBroker } from './helpers/approve-test-workspace.js';
-import { createBuiltInBinaryEnvironment } from './helpers/product-runtime.js';
+import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
+import { startTestHomeBroker } from './helpers/test-home.js';
 import { respondAnthropic, wireReceipts } from './helpers/provider-wire-fixture.js';
 import { WORKSPACE_SDK_CLI } from './helpers/source-run.js';
 import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
@@ -104,6 +105,7 @@ async function withReplay(
         ...(ask && { permissions: { ask } }),
       }),
     );
+    await startTestHomeBroker(home, createBuiltInBinaryRuntime(home, { PRODUCT_USER_STATE_DIR: state }));
     const env = createBuiltInBinaryEnvironment(home, {
       PRODUCT_USER_STATE_DIR: state,
       PRODUCT_TELEMETRY_ENABLED: '0',

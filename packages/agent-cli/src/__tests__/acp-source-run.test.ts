@@ -16,10 +16,10 @@ import { Readable, Writable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { client, ndJsonStream } from '@agentclientprotocol/sdk';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { SOURCE_CLI, endSourceRuns, spawnSourceRun } from './helpers/source-run.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 
@@ -40,6 +40,8 @@ writeFileSync(
 );
 execFileSync('git', ['init', '--quiet', repo]);
 writeFileSync(path.join(repo, 'PROBE.txt'), 'probe contents\n');
+
+beforeAll(() => startTestHomeBroker(home, createBuiltInBinaryRuntime(home)));
 
 afterAll(async () => {
   await removeTestHome(home, createBuiltInBinaryRuntime(home));

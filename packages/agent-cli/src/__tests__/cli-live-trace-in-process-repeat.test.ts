@@ -1,5 +1,5 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -45,6 +45,7 @@ describe('CLI live trace across a second in-process startCli', () => {
   it('exports from a second in-process startCli even though the first already stripped process.env', async () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-cli-live-trace-repeat-home-'));
     process.env.HOME = home;
+    await startTestHomeBroker(home);
     process.env['PRODUCT_LIVE_TRACE_TEST_KEY'] = 'test-only-key';
     vi.spyOn(process, 'cwd').mockReturnValue(home);
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {

@@ -17,13 +17,17 @@ import { afterEach, expect, it } from 'vitest';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { createChildEnvironment } from '../../__tests__/helpers/real-runtime.js';
 import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { connectSupervisedDaemon, listSupervisedSessions, resolveSupervisedDirectory } from '../../session-inventory/supervised-session-control.js';
 import { openSupervisedAttachSocket, windowsControlPipePath } from '@robota-sdk/agent-local-host';
+
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 const fixture = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
 const recorder = new URL('../../testing/spawn-recorder.mjs', import.meta.url).href;
 const roots: string[] = [];
 const children: ChildProcess[] = [];
+const brokers: ITestBrokerProcess[] = [];
 
 afterEach(async () => {
   for (const child of children.splice(0)) {
@@ -32,6 +36,7 @@ afterEach(async () => {
       await once(child, 'exit');
     }
   }
+  for (const broker of brokers.splice(0)) await broker.close();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -42,6 +47,7 @@ it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and 
   roots.push(root);
   const env = createChildEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
+  brokers.push(await startTestRuntimeBroker(runtime));
   const id = randomUUID();
   const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--import', recorder, '--conditions=product-source', fixture, '--serve', '--safe-mode', '--supervised-session-id', id, '--supervised-spawner-pair'], {
     cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],

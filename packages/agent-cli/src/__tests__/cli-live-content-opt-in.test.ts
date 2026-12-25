@@ -1,5 +1,5 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 import { mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -58,6 +58,7 @@ describe('CLI live content opt-in', () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-cli-live-content-home-'));
     responseText = `the key is ${API_KEY}; notes are in ${home}/notes.txt`;
     startIn(home, home);
+    await startTestHomeBroker(home);
 
     const bodies: string[] = [];
     const server = createServer(async (request, response) => {
@@ -123,6 +124,7 @@ describe('CLI live content opt-in', () => {
       symlinkSync(folder, startedIn, 'junction');
       responseText = 'done';
       startIn(startedIn, home);
+      await startTestHomeBroker(home);
       await expect(startCli({ productRuntime: createTestTelemetryRuntime(home), providerDefinitions: [providerDefinition] })).rejects.toThrow('process.exit:0');
 
       const context = vi.mocked(createConfiguredNodeOtlpLiveTelemetryPort).mock.calls[0]?.[5];

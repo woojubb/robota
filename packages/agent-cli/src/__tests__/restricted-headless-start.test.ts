@@ -13,16 +13,18 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { SOURCE_CLI, endSourceRuns, runSource } from './helpers/source-run.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'test-product-restricted-headless-')));
 const home = path.join(scratch, 'home');
 const repo = path.join(scratch, 'repo');
 mkdirSync(home);
 execFileSync('git', ['init', '--quiet', repo]);
+
+beforeAll(() => startTestHomeBroker(home, createBuiltInBinaryRuntime(home)));
 
 afterAll(async () => {
   await removeTestHome(home, createBuiltInBinaryRuntime(home));

@@ -15,7 +15,7 @@ import {
 
 import { fromSource } from '../helpers/source-run.js';
 import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../helpers/test-home.js';
 import {
   respond,
   wireReceipts,
@@ -40,6 +40,7 @@ async function runFixture(
   const home = join(root, 'home');
   const statePath = join(root, 'effects.json');
   mkdirSync(join(home, '.test-product'), { recursive: true });
+  await startTestHomeBroker(home);
   writeFileSync(join(root, 'observation.txt'), 'BUILTIN_OBSERVATION');
   writeFileSync(statePath, JSON.stringify({ effects: [] as string[] }));
   const calls: string[] = [];

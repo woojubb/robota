@@ -1,5 +1,5 @@
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, rmSync, writeFileSync, mkdtempSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,11 +38,12 @@ function createFakeProvider(): IAIProvider {
   return provider;
 }
 
-/** The home of the next start; it ends with the test. */
-function useHome(name: string): string {
+/** The home of the next start, with its broker; both end with the test. */
+async function useHome(name: string): Promise<string> {
   const home = join(TMP_BASE, name);
   homes.push(home);
   process.env.HOME = home;
+  await startTestHomeBroker(home);
   return home;
 }
 
@@ -86,7 +87,7 @@ describe('CLI update check command', () => {
   });
 
   it('supports non-interactive task-file runs without session persistence', async () => {
-    const home = useHome('task-home');
+    const home = await useHome('task-home');
     const project = join(TMP_BASE, 'task-project');
     mkdirSync(project, { recursive: true });
     writeProjectSettings(home);
@@ -129,7 +130,7 @@ describe('CLI update check command', () => {
   });
 
   it('checks npm metadata and prints the npm global install command without writing settings', async () => {
-    const home = useHome('home');
+    const home = await useHome('home');
     process.argv = ['node', 'test-product', '--check-update'];
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
@@ -156,9 +157,9 @@ describe('CLI update check command', () => {
     );
     vi.stubGlobal('fetch', fetchImpl);
 
-    const firstHome = useHome('first-home');
+    const firstHome = await useHome('first-home');
     await startCli({ productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'], PROJECT_NPM_REGISTRY_URL: 'https://registry.example.test' }) });
-    const secondHome = useHome('second-home');
+    const secondHome = await useHome('second-home');
     await startCli({ productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'], PROJECT_NPM_REGISTRY_URL: 'https://registry.example.test' }) });
 
     expect(fetchImpl).toHaveBeenCalledTimes(2);
@@ -169,7 +170,7 @@ describe('CLI update check command', () => {
   it.each<TPrintModeOutputCase>(['text', 'json', 'stream-json'])(
     'does not perform automatic startup update checks in print mode with %s output',
     async (outputFormat) => {
-      const home = useHome('headless-home');
+      const home = await useHome('headless-home');
       const project = join(TMP_BASE, `project-${outputFormat}`);
       mkdirSync(project, { recursive: true });
       writeProjectSettings(home);

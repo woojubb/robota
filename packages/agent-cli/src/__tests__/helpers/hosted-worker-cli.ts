@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { onTestFinished } from 'vitest';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { admitHostedRuntime } from '../../hosted/hosted-runtime-admission.js';
@@ -98,7 +99,7 @@ syncBuiltinESMExports();`,
     writeFileSync(
       workerCliHost,
       `import { startCliEntry } from ${JSON.stringify(pathToFileURL(join(root, 'packages/agent-cli/src/cli-entry.ts')).href)};
-void startCliEntry({ environment: process.env });
+void startCliEntry({ environment: process.env, brokerTimeoutMs: ${TEST_BROKER_TIMEOUT_MS} });
 `,
     );
     const artifact = join(f.directory, 'worker-cli.mjs');

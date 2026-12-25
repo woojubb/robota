@@ -1,5 +1,5 @@
 import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { removeTestHome } from '../../__tests__/helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../../__tests__/helpers/test-home.js';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -69,6 +69,7 @@ describe('flags are read only from the part of argv before `--`', () => {
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     const productRuntime = createTestProductRuntime();
     try {
+      await startTestHomeBroker(productRuntime.userHome!, productRuntime);
       const handled = await runPreparsedCliCommand(
         { productRuntime, providerDefinitions: [] },
         ['node', 'test-product', '-p', '--', '--attach'],

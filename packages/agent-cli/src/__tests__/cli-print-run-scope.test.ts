@@ -13,7 +13,7 @@ import { createScriptedManagedProvider } from '@robota-sdk/agent-core/testing';
 
 import { startCli } from '../cli.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 
 import type {
   IAIProvider,
@@ -38,6 +38,7 @@ describe('a print run exit', () => {
     home = mkdtempSync(join(tmpdir(), 'test-product-print-run-scope-'));
     const closed: string[] = [];
     const runtime = createTestProductRuntime('test-product', { HOME: home });
+    await startTestHomeBroker(home, runtime);
     const settingsPath = runtime.layout.userPaths.settings;
     mkdirSync(dirname(settingsPath), { recursive: true });
     writeFileSync(

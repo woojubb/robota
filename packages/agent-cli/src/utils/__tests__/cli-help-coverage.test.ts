@@ -1,5 +1,5 @@
 import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { removeTestHome } from '../../__tests__/helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../../__tests__/helpers/test-home.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MODEL_EFFORT_VALUES } from '@robota-sdk/agent-core';
@@ -176,6 +176,7 @@ describe('the help router hands --help to commands with their own help', () => {
     const productRuntime = createTestProductRuntime();
 
     try {
+      await startTestHomeBroker(productRuntime.userHome!, productRuntime);
       await runPreparsedCliCommand(
         { productRuntime, providerDefinitions: [] },
         ['node', 'test-product', ...subcommand, '--help'],
