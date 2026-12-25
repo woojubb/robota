@@ -13,8 +13,8 @@
  * Usage: node packages/agent-core/examples/hook-permission-mode-demo.mjs
  */
 
-import { runHooks } from '../dist/index.js';
-import { CommandExecutor, HttpExecutor } from '../dist/node.js';
+import { runHooks } from '@robota-sdk/agent-core';
+import { CommandExecutor, HttpExecutor } from '@robota-sdk/agent-core/node';
 
 const executors = [new CommandExecutor(), new HttpExecutor()];
 
@@ -37,7 +37,7 @@ const hooksDefault = {
   PreToolUse: [
     {
       matcher: '',
-      hooks: [{ type: 'command', command: READ_PERMISSION_MODE, timeout: 5 }],
+      hooks: [{ type: 'command', command: READ_PERMISSION_MODE }],
     },
   ],
 };
@@ -67,7 +67,7 @@ const hooksBypass = {
   PreToolUse: [
     {
       matcher: '',
-      hooks: [{ type: 'command', command: READ_PERMISSION_MODE, timeout: 5 }],
+      hooks: [{ type: 'command', command: READ_PERMISSION_MODE }],
     },
   ],
 };

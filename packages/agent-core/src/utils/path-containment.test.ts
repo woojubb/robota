@@ -14,7 +14,8 @@ beforeAll(() => {
   executionRoot = join(fixtureRoot, 'project');
   mkdirSync(executionRoot);
   writeFileSync(join(fixtureRoot, 'not-a-directory'), 'x');
-  symlinkSync(executionRoot, join(fixtureRoot, 'project-link'), 'dir');
+  // A junction needs no privilege on Windows; elsewhere the type is ignored.
+  symlinkSync(executionRoot, join(fixtureRoot, 'project-link'), 'junction');
 });
 
 afterAll(() => {
