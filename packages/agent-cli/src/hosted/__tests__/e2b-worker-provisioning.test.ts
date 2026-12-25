@@ -189,12 +189,17 @@ describe('owner-side E2B clean provisioning and filesystem recovery', () => {
     const abort = new AbortController();
     let finish!: () => void;
     const create = f.create.getMockImplementation()!;
+    let entered!: () => void;
+    const allocating = new Promise<void>((resolve) => { entered = resolve; });
     f.create.mockImplementation(async (...args) => {
+      entered();
       await new Promise<void>((resolve) => { finish = resolve; });
       return create(...args);
     });
     const pending = provisionE2BTaskWorker({ ...f.options, signal: abort.signal });
-    await vi.waitFor(() => expect(f.create).toHaveBeenCalledTimes(1));
+    // Provisioning that ends before it allocates fails here with its own error.
+    await Promise.race([allocating, pending]);
+    expect(f.create).toHaveBeenCalledTimes(1);
     abort.abort();
     expect(f.kill).not.toHaveBeenCalled();
     finish();

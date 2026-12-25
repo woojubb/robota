@@ -42,6 +42,8 @@ it.each(['/desktop/', '/'])(
     const storeCustody = mkdtempSync(join(tmpdir(), 'desktop-store-anchor-'));
     const { cert: ca, key } = createTestCertificate();
     const f = await hostedWorkerCliFixture();
+    // No connection, request or authority check of the gateway runs out of time.
+    const clock = { now: () => f.now, setTimeout: () => 0, clearTimeout: () => undefined };
     const nativeApp = process.env.PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE;
     if (!nativeApp) {
       // Credentials last a minute. Their clock stands still, except beside the native app, which
@@ -199,7 +201,7 @@ it.each(['/desktop/', '/'])(
         token,
         worker,
         control,
-        clock: { now: () => f.now, setTimeout: () => 0, clearTimeout: () => undefined },
+        clock,
       });
       issuerUrl = `https://127.0.0.1:${await listen(issuer)}`;
       const publicUrl = `https://127.0.0.1:${await listen(server)}${route}`;
@@ -229,6 +231,7 @@ it.each(['/desktop/', '/'])(
         store,
         ports: new Map([[binding.id, workerPort!]]),
         policyIntervalMs: 100,
+        clock,
       });
       const mint = (operator = false) =>
         new SignJWT({
@@ -264,6 +267,7 @@ it.each(['/desktop/', '/'])(
         store,
         ports: new Map([[binding.id, workerPort!]]),
         trustedProxies: ['127.0.0.1'],
+        clock,
       });
       const proxyStatus = await new Promise<number>((done, fail) => {
         void mint().then((credential) => {
