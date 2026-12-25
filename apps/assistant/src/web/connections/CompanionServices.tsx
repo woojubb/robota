@@ -100,16 +100,18 @@ function CompanionService({
   const t = useWords(words);
   const explain = useProblemWords();
   const { busy, problem, attempt, forget } = useAttempt();
-  const [enabled, setEnabled] = useState<string[]>(service.enabledTools);
+  /** The selection while it differs from what is saved; the saved list is read from the service. */
+  const [unsaved, setUnsaved] = useState<string[]>();
   const [saved, setSaved] = useState(false);
-  useEffect(() => setEnabled(service.enabledTools), [service.enabledTools]);
+  const enabled = unsaved ?? service.enabledTools;
 
   const granted = new Set(service.enabledTools);
   const selected = new Set(enabled);
   const changed = granted.size !== selected.size || [...granted].some((name) => !selected.has(name));
 
   function toggle(name: string): void {
-    setEnabled((old) => old.includes(name) ? old.filter((item) => item !== name) : [...old, name]);
+    setUnsaved((old = service.enabledTools) =>
+      old.includes(name) ? old.filter((item) => item !== name) : [...old, name]);
     setSaved(false);
     forget();
   }
@@ -121,6 +123,7 @@ function CompanionService({
     }));
     if (!answer) return;
     onUpdated(answer.service);
+    setUnsaved(undefined);
     setSaved(true);
   }
 
