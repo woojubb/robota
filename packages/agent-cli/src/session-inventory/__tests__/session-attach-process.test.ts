@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { describe, expect, it, vi } from 'vitest';
 
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { runSessionAttachCommand, type ISessionAttachCommandOptions } from '../session-attach-command.js';
 import { listSupervisedSessions } from '../supervised-session-control.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
@@ -23,6 +24,7 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
     let id: string | undefined;
     try {
       id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline: noStartDeadline(),
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
         env: { PRODUCT_TEST_SUPERVISED_ROOT: root },

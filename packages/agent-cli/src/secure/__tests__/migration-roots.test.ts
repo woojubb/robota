@@ -46,9 +46,15 @@ beforeEach(() => {
 afterEach(async () => {
   await broker?.close();
   broker = undefined;
-  rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), { recursive: true, force: true });
+  rmSync(dirname(workspaceRootBrokerEndpoint(runtime.layout.userRoot)), {
+    recursive: true,
+    force: true,
+  });
   rmSync(home, { recursive: true, force: true });
 });
+
+/** Answers at once, for every test that is not about the git child. */
+const answered = (): Promise<void> => Promise.resolve();
 
 /** A git worktree at `name` under home, holding plain project state with the canary. */
 function project(name: string): string {
@@ -84,7 +90,9 @@ async function trust(root: string): Promise<void> {
     const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
     mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
     broker = await startTestBroker(
-      endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust,
+      endpoint,
+      dirname(endpoint),
+      runtime.layout.userPaths.workspaceTrust,
     );
   }
   const service = await createBrokeredWorkspaceTrust(runtime);
@@ -116,7 +124,9 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     recordIn(fromRecord);
     historyIn(fromHistory);
 
-    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer());
+    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
+      probe: answered,
+    });
 
     expect(roots.trusted).toEqual([]);
     expect(roots.listed).toEqual(
@@ -141,12 +151,14 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
 
     const onDarwin = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
       platform: 'darwin',
+      probe: answered,
     });
     expect(onDarwin.trusted).toEqual([]);
     expect(onDarwin.listed).toEqual([{ root, reason: { kind: 'host-cannot-write' } }]);
 
     const onLinux = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
       platform: 'linux',
+      probe: answered,
     });
     expect(onLinux.trusted.map((trusted) => trusted.root)).toEqual([root]);
     expect(onLinux.listed).toEqual([]);
@@ -166,7 +178,9 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     );
     recordIn(linked);
 
-    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer());
+    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
+      probe: answered,
+    });
 
     expect(roots.listed).toEqual(
       expect.arrayContaining([
@@ -184,7 +198,9 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     execFileSync('git', ['init', '-q', bare], { stdio: 'ignore' });
     recordIn(bare);
 
-    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer());
+    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
+      probe: answered,
+    });
 
     expect(roots).toEqual({ trusted: [], listed: [], vanished: 1 });
   });
@@ -194,14 +210,11 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     const fine = project('reachable');
     recordIn(hung);
     recordIn(fine);
-    const started = Date.now();
-
     const roots = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
       statTimeoutMs: 200,
       probe: (candidate) => (candidate === hung ? new Promise(() => {}) : Promise.resolve()),
     });
 
-    expect(Date.now() - started).toBeLessThan(5_000);
     expect(roots.listed).toEqual(
       expect.arrayContaining([
         { root: hung, reason: { kind: 'unreachable' } },
@@ -224,7 +237,7 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
       probe: async () => {
         probing += 1;
         most = Math.max(most, probing);
-        await new Promise((settle) => setTimeout(settle, 50));
+        await new Promise((settle) => setImmediate(settle));
         probing -= 1;
       },
     });
@@ -293,8 +306,9 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     const root = project('probed');
     recordIn(root);
 
+    // The longest delay a timer takes: the child's answer ends the probe, not a deadline.
     const roots = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
-      statTimeoutMs: 10_000,
+      statTimeoutMs: 2 ** 31 - 1,
     });
 
     expect(roots.listed).toEqual([
@@ -307,7 +321,10 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     await trust(root);
     chmodSync(runtime.layout.userPaths.workspaceTrust, 0o644);
 
-    await discoverProjectRoots(runtime, createTestArtifactSealer(), { platform: 'linux' });
+    await discoverProjectRoots(runtime, createTestArtifactSealer(), {
+      platform: 'linux',
+      probe: answered,
+    });
 
     expect(statSync(runtime.layout.userPaths.workspaceTrust).mode & 0o777).toBe(0o644);
   });
@@ -316,7 +333,9 @@ describe.skipIf(posixOnly)('discoverProjectRoots', () => {
     mkdirSync(runtime.layout.userRoot, { recursive: true });
     writeFileSync(runtime.layout.userPaths.workspaceTrust, '{ not json');
 
-    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer());
+    const roots = await discoverProjectRoots(runtime, createTestArtifactSealer(), {
+      probe: answered,
+    });
 
     expect(roots.listed).toEqual([
       { root: runtime.layout.userPaths.workspaceTrust, reason: { kind: 'trust-store-unreadable' } },

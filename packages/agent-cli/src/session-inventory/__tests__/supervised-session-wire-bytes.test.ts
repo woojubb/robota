@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { expect, it } from 'vitest';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
   connectSupervisedDaemon,
@@ -30,14 +30,21 @@ const REPLIES: Readonly<Record<string, Record<string, unknown>>> = {
   'events-revoke': { status: 'revoked' },
 };
 
+// Time stands still: no request here ends because the machine was slow to answer it.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 /**
  * The product's clients write the request lines a running endpoint reads, byte for byte, so an
  * endpoint of an earlier build keeps understanding them. A recording socket stands in for the
  * endpoint, and the lines are what each client wrote.
  */
 it('writes exactly one request line per command, with its product field after the generation', async () => {
-  const scratch = mkdtempSync(join(tmpdir(), 'rs-wire-'));
-  const root = join(scratch, 'supervised');
+  const { root, remove } = createSupervisedTestRoot();
   const control = await startSupervisedControl({ id: ID, onStop: () => undefined, root });
   const generation = (JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation: string }).generation;
   const socketPath = join(root, readdirSync(root).find((name) => name.endsWith('.sock'))!);
@@ -47,8 +54,12 @@ it('writes exactly one request line per command, with its product field after th
   const recorder: Server = createServer((socket) => {
     sockets.add(socket);
     socket.setEncoding('utf8');
-    socket.once('data', (chunk: string) => {
-      const line = chunk.slice(0, chunk.indexOf('\n'));
+    let received = '';
+    socket.on('data', (chunk: string) => {
+      received += chunk;
+      const end = received.indexOf('\n');
+      if (end === -1) return;
+      const line = received.slice(0, end);
       lines.push(line);
       const { command } = JSON.parse(line) as { command: string };
       socket.end(`${JSON.stringify({ id: ID, ...REPLIES[command], generation })}\n`);
@@ -80,6 +91,6 @@ it('writes exactly one request line per command, with its product field after th
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve) => recorder.close(() => resolve()));
     await control.close();
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   }
 });

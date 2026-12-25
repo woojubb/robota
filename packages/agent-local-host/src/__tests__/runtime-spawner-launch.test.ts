@@ -1,4 +1,4 @@
-import { Duplex } from 'node:stream';
+import { Duplex, PassThrough } from 'node:stream';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,19 +33,29 @@ beforeEach(() => {
 });
 
 describe('spawner runtime launch', () => {
-  // The default wait is 20 s; the test's own limit is what shows the given timeout is the one used.
-  it('ends a start whose runtime is ready but never answers the pair, at the timeout it was given', async () => {
+  it('ends a start whose runtime is ready but has not answered the pair at the deadline', async () => {
+    const deadline = new AbortController();
     const pair = silentPair();
     child.stdio = [null, null, child.stderr, null, pair];
-    const launched = startSpawnerRuntime('/work', request, { pairTimeoutMs: 50 });
+    const launched = startSpawnerRuntime('/work', { ...request, deadline: deadline.signal });
     const { args } = onlySpawnCall(spawnMock);
     const id = args[args.indexOf('--id') + 1];
     child.emit('message', { kind: 'ready', id });
     child.emit('message', { kind: 'acknowledged', id });
-    await expect(launched).rejects.toThrow('Supervised session could not complete its spawner exchange.');
+    deadline.abort();
+    await expect(launched).rejects.toThrow('Supervised session did not become ready in time.');
     expect(child.kill).toHaveBeenCalledWith('SIGTERM');
     expect(pair.destroyed).toBe(true);
-  }, 5_000);
+  });
+
+  it('reports why the runtime died when its pair is the first thing seen to end', async () => {
+    const pair = new PassThrough();
+    child.stdio = [null, null, child.stderr, null, pair];
+    const launched = startSpawnerRuntime('/work', request);
+    pair.destroy(new Error('read ECONNRESET'));
+    child.stderr.write('No keyring.\n');
+    await expect(launched).rejects.toThrow('No keyring.');
+  });
 
   it('fails the start when the child has no pair descriptor to exchange on', async () => {
     child.stdio = [null, null, child.stderr, null, null];

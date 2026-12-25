@@ -22,7 +22,8 @@ import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { ICommandHostAdapters } from '@robota-sdk/agent-framework';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
-import type { TServerMessage } from '@robota-sdk/agent-transport';
+
+import { createSurfaceInbox } from './helpers/surface-inbox.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -47,16 +48,13 @@ function createRuntimeSession(): Record<string, unknown> {
   };
 }
 
-interface ISurface {
-  sent: TServerMessage[];
-  onMessage: (data: string) => void;
-}
+type TSurface = ReturnType<typeof createSurfaceInbox> & { onMessage: (data: string) => void };
 
 /** ONE shared host session with TWO attached remote WS surfaces (device-A / device-B). */
 function setupSharedHost(adapters: ICommandHostAdapters): {
   session: InteractiveSession;
-  surfaceA: ISurface;
-  surfaceB: ISurface;
+  surfaceA: TSurface;
+  surfaceB: TSurface;
 } {
   const session = new InteractiveSession({
     host: testHost,
@@ -65,26 +63,16 @@ function setupSharedHost(adapters: ICommandHostAdapters): {
     commandModules: [createExitCommandModule(), createLanguageCommandModule()],
     commandHostAdapters: adapters,
   });
-  const attach = (driverId: string): ISurface => {
-    const sent: TServerMessage[] = [];
+  const attach = (driverId: string): TSurface => {
+    const inbox = createSurfaceInbox();
     const { onMessage } = createSessionMessageHandler({
       session,
-      deliver: createOutboundDelivery((msg) => sent.push(msg), vi.fn()),
+      deliver: createOutboundDelivery(inbox.deliver, vi.fn()),
       driverId,
     });
-    return { sent, onMessage };
+    return { ...inbox, onMessage };
   };
   return { session, surfaceA: attach('device-A'), surfaceB: attach('device-B') };
-}
-
-async function waitFor<T extends TServerMessage['type']>(
-  sent: TServerMessage[],
-  type: T,
-): Promise<Extract<TServerMessage, { type: T }>> {
-  await vi.waitFor(() => {
-    if (!sent.some((m) => m.type === type)) throw new Error(`no ${type} yet`);
-  });
-  return sent.find((m) => m.type === type) as Extract<TServerMessage, { type: T }>;
 }
 
 describe('multi-surface exit/restart acts on the SHARED host (local == remote)', () => {
@@ -99,8 +87,8 @@ describe('multi-surface exit/restart acts on the SHARED host (local == remote)',
 
     // With interactive surfaces attached, /exit self-asks for confirmation over the transport-neutral
     // ask seam; the parked ask BROADCASTS to both co-driving surfaces …
-    const askA = await waitFor(surfaceA.sent, 'ask_request');
-    const askB = await waitFor(surfaceB.sent, 'ask_request');
+    const askA = await surfaceA.received('ask_request');
+    const askB = await surfaceB.received('ask_request');
     expect(askB.event.id).toBe(askA.event.id);
 
     // … and the REQUESTING surface confirms.
@@ -112,7 +100,7 @@ describe('multi-surface exit/restart acts on the SHARED host (local == remote)',
       }),
     );
 
-    const result = await waitFor(surfaceA.sent, 'command_result');
+    const result = await surfaceA.received('command_result');
     expect(result.success).toBe(true);
 
     // THE policy assertion: the ONE shared process adapter exits the host — session-scoped, for
@@ -135,7 +123,7 @@ describe('multi-surface exit/restart acts on the SHARED host (local == remote)',
     });
 
     surfaceB.onMessage(JSON.stringify({ type: 'command', name: 'language', args: 'ko' }));
-    const result = await waitFor(surfaceB.sent, 'command_result');
+    const result = await surfaceB.received('command_result');
 
     expect(result.success).toBe(true);
     expect(write).toHaveBeenCalledTimes(1);

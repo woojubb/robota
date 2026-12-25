@@ -18,8 +18,9 @@ import {
 } from '@robota-sdk/agent-product/command';
 import { createOutboundDelivery, createSessionMessageHandler } from '@robota-sdk/agent-transport';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
-import type { TServerMessage } from '@robota-sdk/agent-transport';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
+
+import { createSurfaceInbox } from './helpers/surface-inbox.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -44,10 +45,7 @@ function createRuntimeSession(): Record<string, unknown> {
   };
 }
 
-function setup(adapters: ICommandHostAdapters): {
-  sent: TServerMessage[];
-  onMessage: (data: string) => void;
-} {
+function setup(adapters: ICommandHostAdapters) {
   const session = new InteractiveSession({
     host: testHost,
     cwd: process.cwd(),
@@ -55,38 +53,26 @@ function setup(adapters: ICommandHostAdapters): {
     commandModules: [createLanguageCommandModule(), createSettingsCommandModule()],
     commandHostAdapters: adapters,
   });
-  const sent: TServerMessage[] = [];
+  const inbox = createSurfaceInbox();
   const { onMessage } = createSessionMessageHandler({
     session,
-    deliver: createOutboundDelivery((msg) => sent.push(msg), vi.fn()),
+    deliver: createOutboundDelivery(inbox.deliver, vi.fn()),
     driverId: 'device-e2e-1',
   });
-  return { sent, onMessage };
-}
-
-async function waitForCommandResult(
-  sent: TServerMessage[],
-): Promise<Extract<TServerMessage, { type: 'command_result' }>> {
-  await vi.waitFor(() => {
-    if (!sent.some((m) => m.type === 'command_result')) throw new Error('no command_result yet');
-  });
-  return sent.find((m) => m.type === 'command_result') as Extract<
-    TServerMessage,
-    { type: 'command_result' }
-  >;
+  return { ...inbox, onMessage };
 }
 
 describe('remote command host-action application over the WS handler', () => {
   it('a remote /language change WRITES via the settings adapter and requests a restart host-side', async () => {
     const write = vi.fn();
     const requestRestart = vi.fn();
-    const { sent, onMessage } = setup({
+    const { onMessage, received } = setup({
       settings: { read: () => ({}), write },
       process: { requestExit: vi.fn(), requestRestart },
     });
 
     onMessage(JSON.stringify({ type: 'command', name: 'language', args: 'ko' }));
-    const result = await waitForCommandResult(sent);
+    const result = await received('command_result');
 
     expect(result.success).toBe(true);
     // Host-side application — the exact assertion that fails when host actions are dropped.
@@ -96,10 +82,10 @@ describe('remote command host-action application over the WS handler', () => {
   });
 
   it('a remote /settings intent is forwarded as ui_intent stamped with the server-assigned driver id', async () => {
-    const { sent, onMessage } = setup({});
+    const { sent, onMessage, received } = setup({});
 
     onMessage(JSON.stringify({ type: 'command', name: 'settings', args: '' }));
-    await waitForCommandResult(sent);
+    await received('command_result');
 
     // Remote surfaces learn of intents only through this `ui_intent` server message.
     const intents = sent.filter((m) => m.type === 'ui_intent');

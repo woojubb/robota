@@ -172,6 +172,7 @@ describe('handoff product crypto domains', () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const messaging of open.splice(0)) await messaging.close();
   rmSync(path.join(root, 'handoff'), { recursive: true, force: true });
   rmSync(scratch, { recursive: true, force: true });
@@ -236,6 +237,14 @@ interface IDestinationOptions {
 async function sessions(options: IDestinationOptions = {}) {
   const saved: IInteractiveSessionRecord[] = [];
   const outcomes: TReceiveHandoffOutcome[] = [];
+  let report!: (outcome: TReceiveHandoffOutcome) => void;
+  /**
+   * The first hand-off a receiver here is done with: by then it has saved or refused the session
+   * and removed what it kept aside.
+   */
+  const firstOutcome = new Promise<TReceiveHandoffOutcome>((resolve) => {
+    report = resolve;
+  });
   const receiverFor = (approver: IOperatorApprover | undefined) => {
     const receive = createHandoffReceiver({
       productRuntime: options.receiverRuntime ?? productRuntime,
@@ -258,7 +267,10 @@ async function sessions(options: IDestinationOptions = {}) {
           sender,
           options.receiverChannel?.(channel) ?? channel,
         ),
-      ).then((outcome) => outcomes.push(outcome));
+      ).then((outcome) => {
+        outcomes.push(outcome);
+        report(outcome);
+      });
   };
   const intoB = receiverFor(options.approver)('B');
   const b = await startLocalPeerMessaging({
@@ -277,7 +289,7 @@ async function sessions(options: IDestinationOptions = {}) {
     onHandoff: intoA,
   });
   open.push(a, b);
-  return { a, b, saved, outcomes };
+  return { a, b, saved, outcomes, firstOutcome };
 }
 
 function push(
@@ -327,6 +339,25 @@ function tapped(
   }));
 }
 
+/** A wire wait that only the channel ends; the test's own timeout ends a hang. */
+const NO_IDLE_LIMIT_MS = 2_147_483_647;
+/** How long the source waits for the acknowledgement that a test loses. */
+const ACK_WAIT_MS = 1_000;
+
+/**
+ * Lose the acknowledgement on its way to the source, then let the source's wait for it expire. The
+ * wait runs on the faked clock, so nothing but this ends it, however long the transfer takes.
+ */
+function loseAck(): boolean {
+  setImmediate(() => vi.advanceTimersByTime(ACK_WAIT_MS));
+  return false;
+}
+
+/** Hold the hand-off's idle timers still; `loseAck` is then the only thing that moves them. */
+function holdIdleTimers(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+}
+
 const aside = (): string => path.join(root, 'handoff', 'local-A');
 const keptAside = (): string[] => (existsSync(aside()) ? readdirSync(aside()) : []);
 
@@ -337,7 +368,7 @@ function manyMessages(): IInteractiveSessionRecord['messages'] {
 describe('a full hand-off between two sessions over the peer channel', () => {
   it('moves the session, saves it unstarted, and leaves only the destination in charge', async () => {
     const approver = operator(true);
-    const { a, saved, outcomes } = await sessions({ approver });
+    const { a, saved, firstOutcome } = await sessions({ approver });
     const { result, onReadOnly } = push(a);
 
     const { outcome, source } = await result;
@@ -349,10 +380,9 @@ describe('a full hand-off between two sessions over the peer channel', () => {
     expect(saved).toHaveLength(1);
     expect(saved[0]).toEqual(record());
     // The manifest arrived with its inventory and integrity.
-    await expect.poll(() => outcomes.length).toBe(1);
-    const arrived = outcomes[0];
-    expect(arrived?.received).toBe(true);
-    if (arrived?.received !== true) return;
+    const arrived = await firstOutcome;
+    expect(arrived.received).toBe(true);
+    if (arrived.received !== true) return;
     expect(arrived.manifest.integrity.byteLength).toBeGreaterThan(0);
     expect(arrived.manifest.inventory.map((item) => item.kind)).toContain('provider-credentials');
     expect(
@@ -410,7 +440,7 @@ describe('where the payload waits until it is saved', () => {
   async function pushCanary(receiverRuntime?: ICliRuntimeContext) {
     const kept: IInteractiveSessionRecord[] = [];
     let duringSave: { readonly holding: string[]; readonly handoffArea: boolean } | undefined;
-    const { a } = await sessions({
+    const { a, firstOutcome } = await sessions({
       approver: operator(true),
       ...(receiverRuntime !== undefined ? { receiverRuntime } : {}),
       persist: (session) => {
@@ -425,17 +455,18 @@ describe('where the payload waits until it is saved', () => {
     const { outcome } = await push(a, { session: record([message(0, CANARY)]) }).result;
     expect(outcome.phase).toBe('committed');
     expect(kept.map((session) => session.messages[0]?.content)).toEqual([CANARY]);
-    return { duringSave };
+    return { duringSave, firstOutcome };
   }
 
   it('is a file in the aside directory, under the hand-off id, while records are kept plain', async () => {
-    const { duringSave } = await pushCanary();
+    const { duringSave, firstOutcome } = await pushCanary();
 
     expect(duringSave).toEqual({
       holding: [path.join(aside(), 'handoff-1.json')],
       handoffArea: true,
     });
-    await expect.poll(() => keptAside(), { timeout: 10_000 }).toEqual([]);
+    await firstOutcome;
+    expect(keptAside()).toEqual([]);
   }, 30_000);
 
   async function sealingRuntime(): Promise<ICliRuntimeContext> {
@@ -459,7 +490,7 @@ describe('where the payload waits until it is saved', () => {
 
   it('is not held in memory once the transfer fails after the payload was committed', async () => {
     memorySinks.length = 0;
-    const { a, saved, outcomes } = await sessions({
+    const { a, saved, firstOutcome } = await sessions({
       approver: operator(true),
       receiverRuntime: await sealingRuntime(),
       // The verified payload is committed, then telling the source so fails.
@@ -475,8 +506,7 @@ describe('where the payload waits until it is saved', () => {
     const { outcome } = await push(a, { session: record([message(0, CANARY)]) }).result;
 
     expect(outcome.phase).not.toBe('committed');
-    await expect.poll(() => outcomes.length, { timeout: 10_000 }).toBe(1);
-    expect(outcomes[0]).toMatchObject({ received: false });
+    expect(await firstOutcome).toMatchObject({ received: false });
     expect(saved).toEqual([]);
     expect(memorySinks).toHaveLength(1);
     expect(() => memorySinks[0]!.take()).toThrow('The memory sink holds no committed content.');
@@ -485,20 +515,24 @@ describe('where the payload waits until it is saved', () => {
 
 describe('the source lets go only on durable persistence', () => {
   it('sends no acknowledgement when the save did not land', async () => {
-    const { a } = await sessions({ approver: operator(true), persist: () => false });
+    const { a, firstOutcome } = await sessions({
+      approver: operator(true),
+      persist: () => false,
+    });
     const { result, onReadOnly } = push(a);
     const { outcome, source } = await result;
     expect(outcome.phase).toBe('abandoned');
     expect(outcome.refusal).toBe('destination-cannot-resume');
     expect(source.isAuthoritative()).toBe(true);
     expect(onReadOnly).not.toHaveBeenCalled();
-    await expect.poll(() => keptAside(), { timeout: 10_000 }).toEqual([]);
+    await firstOutcome;
+    expect(keptAside()).toEqual([]);
   }, 30_000);
 });
 
 describe('the connection drops while the payload is moving', () => {
   it('leaves the source in charge and nothing kept at the destination', async () => {
-    const { a, saved } = await sessions({ approver: operator(true) });
+    const { a, saved, firstOutcome } = await sessions({ approver: operator(true) });
     let chunks = 0;
     const { result, onReadOnly } = push(a, {
       session: record(manyMessages()),
@@ -522,7 +556,8 @@ describe('the connection drops while the payload is moving', () => {
     expect(source.isAuthoritative()).toBe(true);
     expect(onReadOnly).not.toHaveBeenCalled();
     expect(saved).toEqual([]);
-    await expect.poll(() => keptAside(), { timeout: 10_000 }).toEqual([]);
+    await firstOutcome;
+    expect(keptAside()).toEqual([]);
   }, 30_000);
 });
 
@@ -537,14 +572,15 @@ describe('the acknowledgement is lost after the destination saved it', () => {
       },
     });
     let lost: unknown;
+    holdIdleTimers();
     const first = push(a, {
-      idleMs: 1_000,
+      idleMs: ACK_WAIT_MS,
       openChannel: () =>
         tapped(a.openHandoffChannel('B'), {
           in: (frame) => {
             if (!frame.includes('"t":"handoff-ack"')) return true;
             lost = JSON.parse(frame);
-            return false;
+            return loseAck();
           },
         }),
     });
@@ -570,7 +606,7 @@ describe('the acknowledgement is lost after the destination saved it', () => {
 
 describe('a corrupt payload', () => {
   it('is discarded by the carrier, never staged, and the source keeps the session', async () => {
-    const { a, saved } = await sessions({ approver: operator(true) });
+    const { a, saved, firstOutcome } = await sessions({ approver: operator(true) });
     const { result, onReadOnly } = push(a, {
       openChannel: () =>
         tapped(a.openHandoffChannel('B'), {
@@ -588,7 +624,8 @@ describe('a corrupt payload', () => {
     expect(source.isAuthoritative()).toBe(true);
     expect(onReadOnly).not.toHaveBeenCalled();
     expect(saved).toEqual([]);
-    await expect.poll(() => keptAside(), { timeout: 10_000 }).toEqual([]);
+    await firstOutcome;
+    expect(keptAside()).toEqual([]);
   }, 30_000);
 });
 
@@ -684,18 +721,17 @@ describe('every way the destination does not take it leaves the source in charge
 
 describe('push-only', () => {
   it('refuses a destination asking for the session, and sends it nothing', async () => {
-    const { b, outcomes } = await sessions({ approver: operator(true) });
+    const { b, firstOutcome } = await sessions({ approver: operator(true) });
     // B, a confirmed session of this user, opens a hand-off channel to A and asks for A's session.
     const wire = openHandoffWire(await b.openHandoffChannel('A'));
     wire.send({ t: 'handoff-pull' });
-    const answer = await wire.next(5_000);
+    const answer = await wire.next(NO_IDLE_LIMIT_MS);
     expect(answer).toMatchObject({ t: 'handoff-refuse', reason: 'push-only' });
     expect(answer.t === 'handoff-refuse' && answer.detail).toContain('/handoff');
     // Nothing else comes: the channel ends with no session on it.
-    await expect(wire.next(10_000)).rejects.toThrow(/ended/);
+    await expect(wire.next(NO_IDLE_LIMIT_MS)).rejects.toThrow(/ended/);
     wire.close();
-    await expect.poll(() => outcomes.length).toBe(1);
-    expect(outcomes[0]).toMatchObject({ received: false, reason: 'push-only' });
+    expect(await firstOutcome).toMatchObject({ received: false, reason: 'push-only' });
   }, 30_000);
 });
 
@@ -832,12 +868,13 @@ describe('the /handoff adapter over the peer channel', () => {
     const { a, saved } = await sessions({ approver: operator(true) });
     let dropAck = true;
     const { handoff, onHandedOff } = adapter(a, {
-      idleMs: 1_000,
+      idleMs: ACK_WAIT_MS,
       openChannel: () => (target) =>
         tapped(a.openHandoffChannel(target), {
-          in: (frame) => !(dropAck && frame.includes('"t":"handoff-ack"')),
+          in: (frame) => (dropAck && frame.includes('"t":"handoff-ack"') ? loseAck() : true),
         }),
     });
+    holdIdleTimers();
     const first = await handoff.transfer('B');
     expect(first.stillMine).toBe(true);
     expect(first.reason).toContain('may already have saved');
@@ -861,7 +898,7 @@ describe('the /handoff adapter over the peer channel', () => {
     let executing = false;
     let stored = record();
     const { handoff, onHandedOff } = adapter(a, {
-      idleMs: 1_000,
+      idleMs: ACK_WAIT_MS,
       sessionStore: withHoldReadClaim({
         load: (id: string): TSessionLoadOutcome =>
           id === stored.id ? { status: 'valid', record: stored } : { status: 'missing' },
@@ -876,9 +913,10 @@ describe('the /handoff adapter over the peer channel', () => {
       }),
       openChannel: () => (target) =>
         tapped(a.openHandoffChannel(target), {
-          in: (frame) => !(dropAck && frame.includes('"t":"handoff-ack"')),
+          in: (frame) => (dropAck && frame.includes('"t":"handoff-ack"') ? loseAck() : true),
         }),
     });
+    holdIdleTimers();
     expect((await handoff.transfer('B')).stillMine).toBe(true);
     dropAck = false;
     return {

@@ -23,6 +23,7 @@ describe('process guards', () => {
   const baseException = listenerCount('uncaughtException');
   let stderrSpy: ReturnType<typeof vi.fn>;
   let originalWrite: typeof process.stderr.write;
+  let uninstall: (() => void) | undefined;
 
   beforeEach(() => {
     stderrSpy = vi.fn().mockReturnValue(true);
@@ -30,6 +31,8 @@ describe('process guards', () => {
     process.stderr.write = stderrSpy as unknown as typeof process.stderr.write;
   });
   afterEach(() => {
+    uninstall?.();
+    uninstall = undefined;
     process.stderr.write = originalWrite;
   });
 
@@ -38,16 +41,35 @@ describe('process guards', () => {
   });
 
   it('installs both handlers exactly once (idempotent)', () => {
-    installTuiProcessGuards();
-    installTuiProcessGuards();
+    uninstall = installTuiProcessGuards();
+    expect(installTuiProcessGuards()).toBe(uninstall);
 
     expect(areTuiProcessGuardsActive()).toBe(true);
     expect(listenerCount('unhandledRejection')).toBe(baseRejection + 1);
     expect(listenerCount('uncaughtException')).toBe(baseException + 1);
   });
 
+  it('removes both handlers and forgets the live channel when undone', () => {
+    const reportBackgroundError = vi.fn();
+    const undo = installTuiProcessGuards();
+    setLiveChannel({ getSession: () => ({ reportBackgroundError }) });
+    undo();
+
+    expect(areTuiProcessGuardsActive()).toBe(false);
+    expect(listenerCount('unhandledRejection')).toBe(baseRejection);
+    expect(listenerCount('uncaughtException')).toBe(baseException);
+
+    uninstall = installTuiProcessGuards();
+    undo();
+    expect(areTuiProcessGuardsActive()).toBe(true);
+    const handler = process.listeners('uncaughtException').slice(-1)[0] as (err: unknown) => void;
+    handler(new Error('boom'));
+    expect(reportBackgroundError).not.toHaveBeenCalled();
+    expect(stderrSpy).toHaveBeenCalled();
+  });
+
   it('routes an unhandled rejection into the live session and keeps the process alive', () => {
-    installTuiProcessGuards();
+    uninstall = installTuiProcessGuards();
     const reportBackgroundError = vi.fn();
     setLiveChannel({ getSession: () => ({ reportBackgroundError }) });
 
@@ -63,7 +85,7 @@ describe('process guards', () => {
   });
 
   it('falls back to stderr when routing into the session itself fails (last resort)', () => {
-    installTuiProcessGuards();
+    uninstall = installTuiProcessGuards();
     setLiveChannel({
       getSession: () => ({
         reportBackgroundError: () => {

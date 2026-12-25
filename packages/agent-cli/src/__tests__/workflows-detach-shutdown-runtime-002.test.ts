@@ -14,9 +14,8 @@ import { createTestProductRuntime } from './helpers/product-runtime.js';
  *      `startRuntimeHost` → `IRuntimeHostHandle.shutdown()` → `InteractiveSession.shutdown()` → every
  *      command module's `shutdown(host)` — which races the session shutdown against a hard
  *      `RUNTIME_SHUTDOWN_TIMEOUT_MS` (5000ms, `agent-framework`'s `runtime-host.ts`) so a wedged
- *      subsystem cannot block process exit. This test proves the detached run's provider is aborted
- *      AND joined comfortably inside that race, not merely that `shutdown()` eventually returns
- *      because the 5s bound fired.
+ *      subsystem cannot block process exit. This test holds that timer still, so `shutdown()` can
+ *      only return by having aborted AND joined the detached run's provider.
  *
  * Only the LLM/prompt provider is a held test double; everything else — the workflows command
  * module, the DAG runtime, `startRuntimeHost`, the session — is the real production wiring.
@@ -58,10 +57,6 @@ const testHost = createTestFrameworkHost();
 const PRODUCT_PROJECT_STATE_DIRECTORIES = productProjectStateDirectories(createTestProductRuntime());
 
 
-/** Mirrors the private `RUNTIME_SHUTDOWN_TIMEOUT_MS` in `agent-framework`'s `runtime-host.ts`.
- * Nothing compares the two, so update this value if that bound changes. */
-const RUNTIME_SHUTDOWN_TIMEOUT_MS = 5000;
-
 const roots: string[] = [];
 let handle: IRuntimeHostHandle | undefined;
 
@@ -75,6 +70,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await handle?.shutdown().catch(() => undefined);
   handle = undefined;
   vi.unstubAllEnvs();
@@ -157,7 +153,7 @@ function makeHeldProvider(providerType: string): {
 const MINIMAL_ARGS = { disableUpdateCheck: true } as unknown as IParsedCliArgs;
 
 describe('the served host owns a live detached /workflows run', () => {
-  it('accepts run --detach when served (not print mode, no --goal), and shutdown aborts + joins the active run well inside the 5s bound', async () => {
+  it('accepts run --detach when served (not print mode, no --goal), and shutdown aborts + joins the active run, not waiting out its bound', async () => {
     const { root, access, mutation } = await trustedRoot('runtime-002-');
     await mkdir(join(root, '.workflows', 'nodes'), { recursive: true });
     await writeFile(
@@ -227,27 +223,31 @@ describe('the served host owns a live detached /workflows run', () => {
       const signal = await held.entered;
       expect(signal.aborted).toBe(false);
 
-      const shutdownStartedAt = Date.now();
+      const aborted = new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      // From here the shutdown bound cannot fire: only the join can end `shutdown()`.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       let shutdownSettled = false;
       const shuttingDown = handle.shutdown().then(() => {
         shutdownSettled = true;
       });
 
-      await vi.waitFor(() => expect(signal.aborted).toBe(true));
+      // A shutdown that returns without aborting ends the wait too.
+      await Promise.race([aborted, shuttingDown]);
+      expect(signal.aborted).toBe(true);
+      await new Promise<void>((resolve) => setImmediate(resolve));
       // Shutdown aborted the live provider call but must still be JOINING its cleanup — deterministic
       // because `DetachedWorkflowRuns.shutdown()` awaits every active run's `settled` promise, and
-      // this run's provider has not settled yet. If this were instead the 5s race bound winning, it
-      // could not possibly have fired yet (elapsed time here is milliseconds).
+      // this run's provider has not settled yet.
       expect(shutdownSettled).toBe(false);
-      expect(Date.now() - shutdownStartedAt).toBeLessThan(RUNTIME_SHUTDOWN_TIMEOUT_MS / 2);
 
       held.release();
       await shuttingDown;
       expect(shutdownSettled).toBe(true);
-      // A real JOIN, not the timeout bound winning the race: comfortably under the 5s cap.
-      expect(Date.now() - shutdownStartedAt).toBeLessThan(RUNTIME_SHUTDOWN_TIMEOUT_MS - 1000);
     } finally {
       held.release();
+      vi.useRealTimers();
     }
-  }, 15_000);
+  });
 });
