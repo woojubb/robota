@@ -14,6 +14,8 @@ try {
     execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'],
     env: process.env,
     restricted: true,
+    // The test that started this process decides how long the runtime may take.
+    deadline: new AbortController().signal,
     spawnerFd: 4,
   });
   let pairClosed = false;

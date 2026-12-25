@@ -18,6 +18,13 @@ import { withChildSession } from '@robota-sdk/agent-core/node';
 import { SupervisedControlPathTooLongError } from './supervised-control-carrier.js';
 import { isSupervisedTransportToken, SUPERVISED_TRANSPORT_TOKEN_FD } from './supervised-transport-token.js';
 
+/** How long a start may take when its caller sets no deadline: a runtime loads its whole module graph first. */
+const DEFAULT_START_DEADLINE_MS = 20_000;
+/** The longest a timer can wait: the pair exchange insists on a limit of its own, and the start's deadline ends it. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
+/** How long a descendant that inherited the child's stderr can delay the report of a failure. */
+const HELD_STDERR_MS = 1_000;
+
 /** What a runtime process receives on its private channel: the whole admitted environment, no more. */
 export const MAX_FORWARDED_ENVIRONMENT_BYTES = 128 * 1024;
 
@@ -171,25 +178,24 @@ function sanitizeStderrTail(
 }
 
 /**
- * `exit`/`disconnect` can fire before a piped stream's last `data` event is delivered — Node's own
- * documented reason `close` exists. A brief, bounded wait for the stream to actually end (never the
- * full 20s readiness budget) makes "the child wrote a reason right before dying" land reliably
- * without switching the failure signal itself to `close` (which can arrive later still, and this
- * function's callers need to fail promptly either way).
+ * Resolves once everything a child that is gone wrote to stderr has been read: its pipe ends there.
+ * Only a descendant that inherited the pipe keeps it open, and it is waited for no longer than
+ * `HELD_STDERR_MS`. The child's own words never depend on that wait: they were in the pipe before it
+ * was gone, and the turn of the event loop after the timer still reads whatever the pipe holds.
  */
-function stderrFlushed(child: ChildProcess): Promise<void> {
+function stderrRead(child: ChildProcess): Promise<void> {
   const stderr = child.stderr;
-  if (!stderr || stderr.readableEnded || stderr.destroyed) return Promise.resolve();
+  if (child.pid === undefined || !stderr || stderr.readableEnded || stderr.destroyed) return Promise.resolve();
   return new Promise((resolve) => {
-    let settled = false;
     const done = (): void => {
-      if (settled) return;
-      settled = true;
+      clearTimeout(held);
+      stderr.off('end', done);
+      stderr.off('close', done);
       resolve();
     };
+    const held = setTimeout(() => setImmediate(done), HELD_STDERR_MS);
     stderr.once('end', done);
     stderr.once('close', done);
-    setTimeout(done, 200);
   });
 }
 
@@ -207,27 +213,27 @@ async function waitForExit(child: ChildProcess, timeoutMs: number): Promise<bool
   });
 }
 
-/** A refused start never leaves a detached runtime running without an owner. */
-async function terminateFailedStart(child: ChildProcess): Promise<boolean> {
-  if (child.pid === undefined) {
-    if (child.connected) {
-      try { child.disconnect(); } catch { /* no process was created */ }
-    }
-    child.unref();
-    return true;
-  }
-  if (!hasExited(child)) {
-    try { child.kill('SIGTERM'); } catch { /* spawn may have failed before a PID existed */ }
-    if (!(await waitForExit(child, 2_000))) {
-      try { child.kill('SIGKILL'); } catch { /* exit or spawn failure raced the signal */ }
-      await waitForExit(child, 2_000);
-    }
-  }
+/** Ends the child, first by asking. True once it is gone, as is a child that never got a process. */
+async function endProcess(child: ChildProcess): Promise<boolean> {
+  if (child.pid === undefined || hasExited(child)) return true;
+  try { child.kill('SIGTERM'); } catch { /* exit raced the signal */ }
+  if (await waitForExit(child, 2_000)) return true;
+  try { child.kill('SIGKILL'); } catch { /* exit raced the signal */ }
+  return waitForExit(child, 2_000);
+}
+
+function release(child: ChildProcess): void {
   if (child.connected) {
     try { child.disconnect(); } catch { /* already disconnected */ }
   }
   child.unref();
-  return hasExited(child);
+}
+
+/** A refused start never leaves a detached runtime running without an owner. */
+async function terminateFailedStart(child: ChildProcess): Promise<boolean> {
+  const exited = await endProcess(child);
+  release(child);
+  return exited;
 }
 
 /** The environment minus the transport token's names, matched case-insensitively as Windows does. */
@@ -290,13 +296,18 @@ export interface IRuntimeStartRequest {
   /** 64 lowercase hex characters; it reaches the runtime only over an extra inherited pipe. */
   readonly transportToken?: string;
   readonly handoff?: IRuntimeStartHandoff;
+  /**
+   * Until when the runtime may become ready: its readiness, its acknowledgement and a spawner's pair.
+   * A start still waiting when this aborts has failed. Without it a start has 20 seconds.
+   */
+  readonly deadline?: AbortSignal;
   /** The caller's own rules for what it asked to start; runs before any check of the launcher's. */
   readonly validate?: () => void;
   readonly onSpawn?: (child: ChildProcess) => void;
 }
 
 export type TPreparedForwardedEnvironment = { readonly environment: NodeJS.ProcessEnv; readonly availableCredentialNames: readonly string[] };
-type TLaunchMode = { readonly kind: 'plain' } | { readonly kind: 'spawner'; readonly pairTimeoutMs?: number } | { readonly kind: 'forwarded'; readonly spawnerFd: number; readonly closeParent: () => void; readonly prepareEnvironment?: () => Promise<TPreparedForwardedEnvironment> };
+type TLaunchMode = { readonly kind: 'plain' } | { readonly kind: 'spawner' } | { readonly kind: 'forwarded'; readonly spawnerFd: number; readonly closeParent: () => void; readonly prepareEnvironment?: () => Promise<TPreparedForwardedEnvironment> };
 type TLaunchResult = { readonly kind: 'plain' | 'forwarded'; readonly id: string } | ({ readonly kind: 'spawner'; readonly id: string } & ISpawnerPairResult);
 
 /** Start one runtime without sending credentials through the control channel. */
@@ -309,12 +320,8 @@ export async function startPlainRuntime(cwd: string, request: IRuntimeStartReque
 export async function startSpawnerRuntime(
   cwd: string,
   request: IRuntimeStartRequest,
-  options: { readonly pairTimeoutMs?: number } = {},
 ): Promise<{ readonly id: string } & ISpawnerPairResult> {
-  const result = await launchRuntime(cwd, request, {
-    kind: 'spawner',
-    ...(options.pairTimeoutMs === undefined ? {} : { pairTimeoutMs: options.pairTimeoutMs }),
-  });
+  const result = await launchRuntime(cwd, request, { kind: 'spawner' });
   if (result.kind !== 'spawner') throw new Error('The secure runtime did not complete its spawner exchange.');
   return result;
 }
@@ -421,6 +428,8 @@ async function launchRuntime(
   ];
   const pairPipe = mode.kind === 'spawner' ? child.stdio[SUPERVISED_TRANSPORT_TOKEN_FD] : undefined;
 
+  const deadline = request.deadline ?? AbortSignal.timeout(DEFAULT_START_DEADLINE_MS);
+
   return new Promise<TLaunchResult>((resolve, reject) => {
     let done = false;
     let ready = false;
@@ -428,72 +437,86 @@ async function launchRuntime(
     let pair: ISpawnerPairResult | undefined;
     let admissionRequested = false;
     let admissionSent = false;
-    const timer = setTimeout(
-      () => failFromChild('Supervised session did not become ready in time.'),
-      20_000,
-    );
-    const finish = (result: { ok: true } | { ok: false; message: string }): void => {
-      if (done) return;
+    /** The child left before anything told it to, so a refusal still in its channel says why. */
+    let leftUnasked = false;
+    let lateRefusal: string | undefined;
+
+    const settle = (): void => {
       done = true;
-      clearTimeout(timer);
-      if (result.ok) {
-        stderrTail.stop();
-        // Keep the pipe readable while this launcher lives, but do not keep a detached launcher's
-        // event loop open. Closing its read end here makes a later host error an EPIPE.
-        child.stderr?.resume();
-        if (child.stderr !== null && child.stderr !== undefined &&
-          'unref' in child.stderr && typeof child.stderr.unref === 'function') {
-          child.stderr.unref();
-        }
-        try {
-          child.disconnect();
-          child.unref();
-          if (mode.kind !== 'spawner') resolve({ kind: mode.kind, id });
-          else if (pair !== undefined) resolve({ kind: 'spawner', id, ...pair });
-          else reject(new Error('The secure runtime did not complete its spawner exchange.'));
-        } catch {
-          pair?.spawnerKey.wipe();
-          void terminateFailedStart(child).then(() => reject(new Error('Supervised session could not detach.')));
-        }
-      } else {
-        child.stderr?.destroy();
+      deadline.removeEventListener('abort', onDeadline);
+    };
+    const finishWhenReady = (): void => {
+      if (done || !acknowledged || (mode.kind === 'spawner' && pair === undefined)) return;
+      settle();
+      stderrTail.stop();
+      // Keep the pipe readable while this launcher lives, but do not keep a detached launcher's
+      // event loop open. Closing its read end here makes a later host error an EPIPE.
+      child.stderr?.resume();
+      if (child.stderr !== null && child.stderr !== undefined &&
+        'unref' in child.stderr && typeof child.stderr.unref === 'function') {
+        child.stderr.unref();
+      }
+      try {
+        child.disconnect();
+        child.unref();
+        if (mode.kind !== 'spawner') resolve({ kind: mode.kind, id });
+        else if (pair !== undefined) resolve({ kind: 'spawner', id, ...pair });
+        else reject(new Error('The secure runtime did not complete its spawner exchange.'));
+      } catch {
+        pair?.spawnerKey.wipe();
+        void terminateFailedStart(child).then(() => reject(new Error('Supervised session could not detach.')));
+      }
+    };
+    const childsWords = (): string => sanitizeStderrTail(stderrTail.read(), childEnv, handedOverSecrets);
+    /** Ends the child, then rejects with `reason`, which is asked for only once the child is gone. */
+    const abandon = (reason: () => string | Promise<string>): void => {
+      if (done) return;
+      settle();
+      leftUnasked = hasExited(child);
+      void (async () => {
         if (tokenPipe instanceof Writable) tokenPipe.destroy();
-        if (pairPipe instanceof Duplex) pairPipe.destroy();
+        // With an error, so that an exchange still waiting on the pair ends now.
+        if (pairPipe instanceof Duplex) pairPipe.destroy(new Error('The start was abandoned.'));
         pair?.spawnerKey.wipe();
         // A child that never read its grants must not leave them behind.
         discardHandoff();
-        void terminateFailedStart(child).then((exited) => {
-          reject(new Error(exited ? result.message : `${result.message} Process exit could not be confirmed.`));
-        });
-      }
+        const exited = await endProcess(child);
+        const message = await reason();
+        child.stderr?.destroy();
+        release(child);
+        reject(new Error(exited ? message : `${message} Process exit could not be confirmed.`));
+      })().catch(reject);
     };
-    const fail = (message: string): void => finish({ ok: false, message });
-    const finishWhenReady = (): void => {
-      if (acknowledged && (mode.kind !== 'spawner' || pair !== undefined)) finish({ ok: true });
+    /** The handshake's own errors know their precise reason; incidental stderr output never replaces it. */
+    const fail = (message: string): void => abandon(() => message);
+    // Generic: something took the child before it said why. What it wrote to stderr IS why, and all of
+    // it is read; the fallback stands in only when it wrote nothing.
+    const failFromChild = (fallback: string): void => abandon(async () => {
+      await stderrRead(child);
+      return lateRefusal ?? (childsWords() || fallback);
+    });
+    // One turn of the event loop first: a launcher that was itself held up still hears what the child
+    // did in time. A child that is only silent is ended, and what it says then is about being ended, so
+    // only what it said until now counts.
+    const onDeadline = (): void => {
+      setImmediate(() => {
+        const said = childsWords();
+        abandon(() => said || 'Supervised session did not become ready in time.');
+      });
     };
     if (mode.kind === 'spawner') {
       if (!(pairPipe instanceof Duplex)) fail('Supervised session could not receive its spawner pair.');
       else {
-        void completeSpawnerPair(pairPipe, mode.pairTimeoutMs === undefined ? {} : { timeoutMs: mode.pairTimeoutMs }).then(
+        void completeSpawnerPair(pairPipe, { timeoutMs: LONGEST_TIMER_MS }).then(
           (completed) => {
             if (done) { completed.spawnerKey.wipe(); return; }
             pair = completed;
             finishWhenReady();
           },
-          () => fail('Supervised session could not complete its spawner exchange.'),
+          () => failFromChild('Supervised session could not complete its spawner exchange.'),
         );
       }
     }
-    // These three are generic — "something killed the child before it said why". The
-    // child's own stderr tail, when it wrote one, IS why; a fallback text stands in only when it
-    // wrote nothing. The handshake's own structured errors below already know their own precise
-    // reason and are never replaced by incidental stderr output.
-    const failFromChild = (fallback: string): void => {
-      void stderrFlushed(child).then(() => {
-        const said = sanitizeStderrTail(stderrTail.read(), childEnv, handedOverSecrets);
-        fail(said.length > 0 ? said : fallback);
-      });
-    };
     child.once('error', () => failFromChild('Supervised session process could not start.'));
     child.once('exit', () => failFromChild('Supervised session process exited before it was ready.'));
     child.once('disconnect', () =>
@@ -512,6 +535,12 @@ async function launchRuntime(
       }
     }
     child.on('message', (message: unknown) => {
+      if (done) {
+        if (leftUnasked && isHandshakeMessage(message, id) && message.kind === 'error') {
+          lateRefusal ??= refusalMessage(message, sentGrantIds, layout);
+        }
+        return;
+      }
       if (mode.kind === 'forwarded' && mode.prepareEnvironment !== undefined &&
           typeof message === 'object' && message !== null && 'kind' in message &&
           message.kind === 'forwarded-environment-needed' && 'id' in message && message.id === id) {
@@ -525,7 +554,7 @@ async function launchRuntime(
           handedOverSecrets.push(...entries.map(([, value]) => value));
           admissionSent = true;
           child.send({ kind: 'forwarded-environment', id, environment: accepted, availableCredentialNames }, (error) => {
-            if (error) fail('Supervised session admission channel failed.');
+            if (error) failFromChild('Supervised session admission channel failed.');
           });
         }).catch(() => fail('Secure runtime workspace admission failed. Check workspace trust and settings.'));
         return;
@@ -543,7 +572,7 @@ async function launchRuntime(
         }
         ready = true;
         child.send({ kind: 'ack', id }, (error) => {
-          if (error) fail('Supervised session acknowledgement failed.');
+          if (error) failFromChild('Supervised session acknowledgement failed.');
         });
         return;
       }
@@ -553,5 +582,7 @@ async function launchRuntime(
       }
       else fail('Supervised session sent an out-of-order readiness message.');
     });
+    if (deadline.aborted) onDeadline();
+    else if (!done) deadline.addEventListener('abort', onDeadline, { once: true });
   });
 }
