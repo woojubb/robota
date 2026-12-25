@@ -2,9 +2,9 @@
  * The kernel's side of same-user inspection hardening, which no fake can prove: a second process of
  * the same user is refused `/proc/<pid>/environ` of a hardened process and still gets it from an
  * unhardened one, the hardened process still does the product's own work through `/proc/self`, and
- * SIGUSR1 opens no inspector a same-user client could connect to. Runs on Linux only, and not as
- * root — root reads every process's environment whatever its dumpable state, so the comparison
- * would say nothing.
+ * SIGUSR1 opens no inspector a same-user client could connect to. Runs on a Linux kernel, without
+ * `CAP_SYS_PTRACE`: a process holding it reads every environment whatever its dumpable state, so
+ * the comparison would say nothing.
  */
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
@@ -18,23 +18,31 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createServer, type AddressInfo } from 'node:net';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterAll, describe, expect, it } from 'vitest';
+import { INSPECTOR_REPORT, signalOnceReady } from './helpers/inspector-signal.js';
 import { resolveSdk } from './helpers/sdk-url.js';
 
 const root = fileURLToPath(new URL('../../../..', import.meta.url));
-const runnable = process.platform === 'linux' && process.getuid?.() !== 0;
+/** Why the kernel here cannot show the refusal, or `undefined` when it can. */
+function cannotRunBecause(): string | undefined {
+  if (process.platform !== 'linux') return 'not a Linux kernel';
+  const status = readFileSync('/proc/self/status', 'utf8');
+  const effective = BigInt(`0x${/^CapEff:\s*([0-9a-f]+)$/mu.exec(status)?.[1] ?? '0'}`);
+  const CAP_SYS_PTRACE = BigInt(19);
+  if (((effective >> CAP_SYS_PTRACE) & BigInt(1)) === BigInt(1))
+    return 'this process holds CAP_SYS_PTRACE';
+  return undefined;
+}
+const skipReason = cannotRunBecause();
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'process-hardening-')));
 const READY = `process.stdout.write('ready ' + applied + '\\n');\nprocess.stdin.resume();\n`;
 const sourceUrl = (path: string): string => JSON.stringify(pathToFileURL(join(root, path)).href);
 const sdkUrl = (name: string): string => JSON.stringify(resolveSdk(name));
-/** An unprotected process prints its inspector URL within milliseconds of the signal. */
-const INSPECTOR_SETTLE_MS = 1_500;
 
 const entry = join(scratch, 'entry.mjs');
 writeFileSync(
@@ -42,7 +50,7 @@ writeFileSync(
   `import { hardenProcessAgainstSameUserInspection, hardenProductProcess } from ${sourceUrl('packages/agent-cli/src/process-hardening.ts')};
 const mode = process.argv[2];
 const applied = mode === 'harden' ? hardenProcessAgainstSameUserInspection() : mode === 'product' ? (hardenProductProcess(), 'product') : false;
-${READY}`,
+${INSPECTOR_REPORT}${READY}`,
 );
 
 /**
@@ -124,7 +132,7 @@ writeFileSync(join(scratch, 'wrapper', 'package.json'), '{"type":"module"}\n');
 copyFileSync(join(root, 'packages/agent-cli/bin/agent.cjs'), wrapper);
 writeFileSync(
   join(scratch, 'wrapper', 'dist', 'node', 'bin.js'),
-  `const applied = 'n/a';\n${READY}`,
+  `const applied = 'n/a';\n${INSPECTOR_REPORT}${READY}`,
 );
 symlinkSync(
   dirname(createRequire(import.meta.url).resolve('koffi')),
@@ -141,16 +149,24 @@ afterAll(() => {
 interface IStarted {
   readonly pid: number;
   readonly applied: string;
-  readonly stderr: () => string;
+}
+
+/** Spawns a same-user process of this test's own, holding a value only its environment has. */
+function spawnSameUser(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = {},
+): ChildProcessWithoutNullStreams {
+  const child = spawn(process.execPath, [...argv], {
+    env: { ...process.env, HARDENING_TEST_SECRET: 'kernel-test-value', ...env },
+  });
+  children.push(child);
+  return child;
 }
 
 /** Starts a same-user process and resolves once it reports ready; `applied` is what it reported. */
-function startProcess(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Promise<IStarted> {
+function startProcess(argv: readonly string[]): Promise<IStarted> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [...argv], {
-      env: { ...process.env, HARDENING_TEST_SECRET: 'kernel-test-value', ...env },
-    });
-    children.push(child);
+    const child = spawnSameUser(argv);
     let output = '';
     let errors = '';
     child.stderr.on('data', (chunk: Buffer) => {
@@ -160,7 +176,7 @@ function startProcess(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Pro
       output += chunk.toString('utf8');
       const ready = /^ready (\S+)$/mu.exec(output);
       if (ready !== null && child.pid !== undefined)
-        resolve({ pid: child.pid, applied: ready[1] ?? '', stderr: () => errors });
+        resolve({ pid: child.pid, applied: ready[1] ?? '' });
     });
     child.on('error', reject);
     child.on('exit', (code) =>
@@ -169,10 +185,14 @@ function startProcess(argv: readonly string[], env: NodeJS.ProcessEnv = {}): Pro
   });
 }
 
-const TSX = ['--import', join(root, 'node_modules/tsx/dist/loader.mjs'), '--conditions=product-source'];
+const TSX = [
+  '--import',
+  join(root, 'node_modules/tsx/dist/loader.mjs'),
+  '--conditions=product-source',
+];
 
-function startEntry(mode: 'harden' | 'product' | 'control', env?: NodeJS.ProcessEnv): Promise<IStarted> {
-  return startProcess([...TSX, entry, mode], env);
+function startEntry(mode: 'harden' | 'product' | 'control'): Promise<IStarted> {
+  return startProcess([...TSX, entry, mode]);
 }
 
 function readProcFile(pid: number, name: string): 'readable' | string {
@@ -184,55 +204,34 @@ function readProcFile(pid: number, name: string): 'readable' | string {
   }
 }
 
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise<void>((resolve) => server.close(() => resolve()));
-  return port;
+/**
+ * Signals a process started from `argv`, with an inspector port of the system's choosing should one
+ * open, and reports that with whether this user could read its environment while it ran.
+ */
+async function signalInspector(argv: readonly string[]) {
+  let environ = 'not looked at';
+  const outcome = await signalOnceReady(
+    spawnSameUser(argv, { NODE_OPTIONS: '--inspect-port=0' }),
+    (pid) => {
+      environ = readProcFile(pid, 'environ');
+    },
+  );
+  return { environ, ...outcome };
 }
 
-/** What a same-user inspector client gets: the target list, then a debugger session over WebSocket. */
-async function inspectorClientConnects(port: number): Promise<boolean> {
-  let targets: { webSocketDebuggerUrl?: string }[];
-  try {
-    targets = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as typeof targets;
-  } catch {
-    return false;
-  }
-  const url = targets[0]?.webSocketDebuggerUrl;
-  if (url === undefined) return false;
-  return new Promise((resolve) => {
-    const socket = new WebSocket(url);
-    socket.addEventListener('open', () => {
-      socket.close();
-      resolve(true);
-    });
-    socket.addEventListener('error', () => resolve(false));
-  });
-}
+const CLOSED_AND_UNREADABLE = {
+  environ: 'EACCES',
+  heldBy: 'listener',
+  inspectorUrl: 'none',
+  announced: false,
+} as const;
 
-/** Sends SIGUSR1 to a process started with `--inspect-port=<port>` and reports what opened. */
-async function signalInspector(
-  started: IStarted,
-  port: number,
-): Promise<{ announced: boolean; clientConnects: boolean; alive: boolean }> {
-  process.kill(started.pid, 'SIGUSR1');
-  const deadline = Date.now() + INSPECTOR_SETTLE_MS;
-  while (Date.now() < deadline && !started.stderr().includes('Debugger listening')) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  const clientConnects = await inspectorClientConnects(port);
-  let alive = true;
-  try {
-    process.kill(started.pid, 0);
-  } catch {
-    alive = false;
-  }
-  return { announced: started.stderr().includes('Debugger listening'), clientConnects, alive };
-}
+const suite =
+  skipReason === undefined
+    ? 'same-user inspection hardening on a real kernel'
+    : `same-user inspection hardening on a real kernel (cannot run here: ${skipReason})`;
 
-(runnable ? describe : describe.skip)('same-user inspection hardening on a real kernel', () => {
+describe.skipIf(skipReason !== undefined)(suite, () => {
   it('refuses another process of the same user /proc/<pid>/environ once hardened', async () => {
     const control = await startEntry('control');
     const hardened = await startEntry('harden');
@@ -264,7 +263,10 @@ async function signalInspector(
       child.on('error', reject);
       child.on('exit', (code) => (code === 0 ? resolve(stdout) : reject(new Error(stderr))));
     });
-    const result = JSON.parse(/^result (.+)$/mu.exec(output)?.[1] ?? '{}') as Record<string, unknown>;
+    const result = JSON.parse(/^result (.+)$/mu.exec(output)?.[1] ?? '{}') as Record<
+      string,
+      unknown
+    >;
 
     expect(result).toEqual({
       dumpable: 0,
@@ -285,26 +287,10 @@ async function signalInspector(
   }, 120_000);
 
   it('opens no inspector on SIGUSR1 in a process the product entry hardened', async () => {
-    const port = await freePort();
-    const hardened = await startEntry('product', { NODE_OPTIONS: `--inspect-port=${port}` });
-
-    expect(readProcFile(hardened.pid, 'environ')).toBe('EACCES');
-    expect(await signalInspector(hardened, port)).toEqual({
-      announced: false,
-      clientConnects: false,
-      alive: true,
-    });
+    expect(await signalInspector([...TSX, entry, 'product'])).toEqual(CLOSED_AND_UNREADABLE);
   }, 60_000);
 
   it('is applied by the executable wrapper before the module graph it loads', async () => {
-    const port = await freePort();
-    const started = await startProcess([wrapper], { NODE_OPTIONS: `--inspect-port=${port}` });
-
-    expect(readProcFile(started.pid, 'environ')).toBe('EACCES');
-    expect(await signalInspector(started, port)).toEqual({
-      announced: false,
-      clientConnects: false,
-      alive: true,
-    });
+    expect(await signalInspector([wrapper])).toEqual(CLOSED_AND_UNREADABLE);
   }, 60_000);
 });
