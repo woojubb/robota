@@ -1,5 +1,6 @@
 import { createTestProductRuntime } from './product-runtime.js';
 import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { productProjectStateDirectories } from '../../product/project-state-directories.js';
 
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
@@ -12,11 +13,16 @@ import type {
 const PRODUCT_PROJECT_STATE_DIRECTORIES = productProjectStateDirectories(createTestProductRuntime());
 
 
-/** Trusted access whose state directories are the plain ones, or those of `runtime` (a secure one's differ). */
+/**
+ * Trusted access to `directory`, which its identity names as a resolved one would: by the one spelling
+ * the product compares a working directory with. The state directories are the plain ones, or those of
+ * `runtime` (a secure one's differ).
+ */
 export async function createTrustedWorkspaceProjectAccess(
-  worktreeRoot: string,
+  directory: string,
   runtime?: ICliRuntimeContext,
 ): Promise<ITrustedWorkspaceProjectAccess> {
+  const worktreeRoot = canonicalDirectory(directory);
   const identity: IWorkspaceIdentity = {
     repositoryKey: `test:${worktreeRoot}`,
     displayPath: worktreeRoot,
