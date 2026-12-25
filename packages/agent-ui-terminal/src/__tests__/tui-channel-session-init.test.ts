@@ -113,6 +113,14 @@ describe('TuiInteractionChannel follows the initialization of its session', () =
     await channel.stop();
   });
 
+  it('shows nothing of a session that is initialized after the channel stopped', async () => {
+    const channel = await startedChannel();
+    await channel.stop();
+    initialization.resolve();
+    await channel.whenSessionReady();
+    expect(channel.stateManager.contextState.usedTokens).toBe(0);
+  });
+
   it('has no session to wait for before it is started', async () => {
     initialization.begin();
     const channel = new TuiInteractionChannel({
