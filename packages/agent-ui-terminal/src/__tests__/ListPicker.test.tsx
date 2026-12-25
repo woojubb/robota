@@ -3,6 +3,7 @@ import { render } from 'ink-testing-library';
 import { Text } from 'ink';
 import { describe, it, expect } from 'vitest';
 import ListPicker from '../ListPicker.js';
+import { driveClock, mount, press } from './helpers/ink-input.js';
 import {
   formatKeyHints,
   SELECTION_INDICATOR,
@@ -95,9 +96,9 @@ describe('ListPicker', () => {
   });
 
   it('calls onCancel on Escape', async () => {
-    const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    driveClock();
     let cancelled = false;
-    const { stdin } = render(
+    const { stdin } = await mount(
       <ListPicker
         items={['Alpha']}
         renderItem={(item, isSelected) => (
@@ -112,14 +113,13 @@ describe('ListPicker', () => {
         }}
       />,
     );
-    stdin.write('\x1B');
-    await delay(50);
+    await press(stdin, '\x1B');
     expect(cancelled).toBe(true);
   });
 
-  it('does not go above first item', () => {
+  it('does not go above first item', async () => {
     const items = ['Alpha', 'Beta'];
-    const { stdin, lastFrame } = render(
+    const { stdin, lastFrame } = await mount(
       <ListPicker
         items={items}
         renderItem={(item, isSelected) => (
@@ -132,7 +132,7 @@ describe('ListPicker', () => {
         onCancel={() => {}}
       />,
     );
-    stdin.write('\x1B[A'); // Up arrow (already at 0)
+    await press(stdin, '\x1B[A'); // Up arrow (already at 0)
     const frame = lastFrame()!;
     expect(frame).toContain('> Alpha');
   });
