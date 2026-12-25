@@ -5,7 +5,9 @@
  * then ends the spawner's link) must not lose the answer that is still queued.
  */
 import { Buffer } from 'node:buffer';
+import { once } from 'node:events';
 import type { Socket } from 'node:net';
+import { Duplex } from 'node:stream';
 
 import {
   createLinkInitiator,
@@ -15,9 +17,10 @@ import {
 } from '@robota-sdk/agent-keyring';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { LINK_REQUEST_LINE, type IAdmittedRuntimeLink } from '../index.js';
+import { LINK_REQUEST_LINE, type IAdmittedRuntimeLink, type IRuntimeLinkPorts } from '../index.js';
 import { decodeRuntimeMessage } from '../owner-vocabulary.js';
 import {
+  openSpawner,
   connect,
   controlEndpoint,
   frame,
@@ -177,6 +180,133 @@ describe('closing a link', () => {
 
     expect(arrived).toBe(late.length);
     expect(record.sessionData).toEqual([]);
+    // Dropped unparsed: even a length no link may announce does not cut what is still going out.
+    runtimeSide.push(Buffer.alloc(4, 0xff));
+    expect(runtimeSide.destroyed).toBe(false);
     socket.destroy();
+  });
+});
+
+/**
+ * A connection in memory with a socket's reset: a runtime end destroyed while bytes sent to it are
+ * unread loses the connection. `hold` keeps what the client sends, its close included, in flight.
+ */
+function connection() {
+  let inFlight: Array<Buffer | null> | undefined;
+  let reset = false;
+  const arrive = (chunk: Buffer | null): void => {
+    if (inFlight) inFlight.push(chunk);
+    else runtimeSide.push(chunk);
+  };
+  const clientSide: Duplex = new Duplex({
+    read: () => undefined,
+    write: (chunk: Buffer, _encoding, done) => {
+      arrive(chunk);
+      done();
+    },
+    destroy: (error, done) => {
+      arrive(null);
+      done(error);
+    },
+  });
+  const runtimeSide: Duplex = new Duplex({
+    read: () => undefined,
+    write: (chunk: Buffer, _encoding, done) => {
+      clientSide.push(chunk);
+      done();
+    },
+    final: (done) => {
+      clientSide.push(null);
+      done();
+    },
+    destroy: (error, done) => {
+      reset = (inFlight?.length ?? 0) > 0;
+      done(error);
+    },
+  });
+  return {
+    runtimeSide,
+    clientSide,
+    wasReset: () => reset,
+    hold: () => {
+      inFlight = [];
+    },
+    /** What was held arrives, its bytes as one chunk. */
+    deliver: () => {
+      const held = inFlight ?? [];
+      inFlight = undefined;
+      const bytes = held.filter((chunk) => chunk !== null);
+      if (bytes.length > 0) runtimeSide.push(Buffer.concat(bytes));
+      if (bytes.length < held.length) runtimeSide.push(null);
+    },
+  };
+}
+
+/** A spawner link over a connection in memory. */
+async function linkedInMemory(
+  options: { readonly closeFlushTimeoutMs?: number; readonly closeOnMessage?: boolean } = {},
+) {
+  const identity = createRuntimeIdentity();
+  const exchange = startSpawnerExchange();
+  const { spawnerKey, instancePublicKey } = exchange.complete(
+    identity.answerSpawnerExchange(exchange.message),
+  );
+  const runtime = recordingRuntime(identity);
+  const admit = (link: IAdmittedRuntimeLink): IRuntimeLinkPorts => {
+    const ports = runtime.admit(link);
+    if (options.closeOnMessage !== true) return ports;
+    const receive = (data: string): void => {
+      ports.session.receive(data);
+      link.close();
+    };
+    return { ...ports, session: { receive } };
+  };
+  const wire = connection();
+  controlEndpoint(identity, admit, options)(wire.runtimeSide as Socket);
+  const client = await openSpawner(wire.clientSide, spawnerKey, instancePublicKey);
+  return { ...wire, client, link: runtime.record.links[0]!, record: runtime.record };
+}
+
+describe('closing a link the client is writing to', () => {
+  it('delivers its last answer and resets nothing, and lets go of the link before the client has closed', async () => {
+    const { runtimeSide, client, link, record, wasReset, hold, deliver } = await linkedInMemory();
+    const received: unknown[] = [];
+    client.session.onMessage((message) => received.push(message));
+    hold();
+    client.session.send({ type: 'get-messages' });
+    link.sendSession(JSON.stringify({ type: 'text_delta', delta: 'last' }));
+    const flushed = once(runtimeSide, 'finish');
+
+    link.close();
+    await flushed;
+    await client.closed;
+
+    expect(received).toEqual([{ type: 'text_delta', delta: 'last' }]);
+    expect(record.closed).toBe(1);
+    expect(wasReset()).toBe(false);
+    const closed = once(runtimeSide, 'close');
+    deliver();
+    await closed;
+    expect(wasReset()).toBe(false);
+    expect(record.sessionData).toEqual([]);
+    expect(record.closed).toBe(1);
+  });
+
+  it('cuts a client that takes everything and never closes, once the grace has passed', async () => {
+    const { runtimeSide, link, hold } = await linkedInMemory({ closeFlushTimeoutMs: 20 });
+    hold();
+    const closed = once(runtimeSide, 'close');
+    link.close();
+    await closed;
+  });
+
+  it('hears nothing behind the message that made the runtime close', async () => {
+    const { client, record, hold, deliver } = await linkedInMemory({ closeOnMessage: true });
+    hold();
+    client.session.send({ type: 'get-messages' });
+    client.session.send({ type: 'get-status' });
+    deliver();
+    await client.closed;
+    expect(record.sessionData).toEqual([JSON.stringify({ type: 'get-messages' })]);
   });
 });

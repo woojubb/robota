@@ -51,9 +51,9 @@ import {
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
 
 /**
- * How long a client has to take what is still queued for it once its runtime ended the link. Long
- * enough for a client that reads at all; a client that does not read is cut so it cannot hold the
- * socket (and the memory behind it) open by never taking its last frames.
+ * How long a client has to take what is still queued for it, and close its end, once its runtime ended
+ * the link. Long enough for a client that reads at all; one that does not is cut so it cannot hold the
+ * socket (and the memory behind it) open.
  */
 export const DEFAULT_CLOSE_FLUSH_TIMEOUT_MS = 5_000;
 
@@ -75,8 +75,9 @@ export interface IAdmittedRuntimeLink {
   pendingBytes(): number;
   /**
    * Ends the link after what is queued has been written, so an answer sent just before (the
-   * `done` of a certification, say) is not lost; nothing more is sent or read, and a client that
-   * does not take its queue within the flush grace is cut. Idempotent.
+   * `done` of a certification, say) is not lost; nothing more is sent, what still arrives is dropped,
+   * and a client that does not take its queue and close within the flush grace is cut. The desk hears
+   * `closed` once the queue is out, without waiting for the client. Idempotent.
    */
   close(): void;
 }
@@ -142,9 +143,24 @@ export function serveRuntimeLink(stream: Duplex, deps: IRuntimeLinkDeps): void {
    */
   let held: Array<() => void> | undefined;
 
-  /** The runtime ended the link and the stream is writing out its queue: nothing more goes either way. */
+  /** The runtime ended the link: nothing more goes either way while the stream writes out and closes. */
   let closing = false;
   let flushTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let released = false;
+  /** The link's authority ends: its keys are wiped and the runtime lets go of what it held for it. */
+  const release = (): void => {
+    if (released) return;
+    released = true;
+    link?.close();
+    if (ports !== undefined) {
+      try {
+        ports.desk.closed();
+      } catch {
+        // allow-fallback: the link is already gone; a failing listener cannot bring it back.
+      }
+    }
+  };
 
   const sendSealed = (kind: 'session' | 'owner', bytes: Uint8Array): void => {
     const write = (): void => {
@@ -283,13 +299,14 @@ export function serveRuntimeLink(stream: Duplex, deps: IRuntimeLinkDeps): void {
     close(): void {
       if (closing || stream.destroyed) return;
       closing = true;
-      // `end` flushes the queue; the stream is destroyed once it has, or once the grace is over.
+      // Not destroyed once flushed: that would reset the connection if the client's bytes were still
+      // unread, and a reset can lose what was just written. The client's end closes it, or the grace.
       flushTimer = setTimeout(
         () => stream.destroy(),
         deps.closeFlushTimeoutMs ?? DEFAULT_CLOSE_FLUSH_TIMEOUT_MS,
       );
       flushTimer.unref?.();
-      stream.end(() => stream.destroy());
+      stream.end(release);
     },
   };
 
@@ -301,9 +318,9 @@ export function serveRuntimeLink(stream: Duplex, deps: IRuntimeLinkDeps): void {
         : step === 'proof'
           ? LINK_PROOF_MAX_BYTES
           : SEALED_FRAME_MAX_BYTES,
+    // Ended by the runtime: the client's last words are not heard.
+    discards: () => closing,
     onFrame: (frame) => {
-      // Ended by the runtime: the client's last words are not heard.
-      if (closing) return;
       try {
         if (step === 'hello') {
           stream.write(encodeLinkFrame(responder.challenge(frame)));
@@ -332,14 +349,7 @@ export function serveRuntimeLink(stream: Duplex, deps: IRuntimeLinkDeps): void {
     onEnd: () => {
       clearTimeout(timer);
       if (flushTimer !== undefined) clearTimeout(flushTimer);
-      link?.close();
-      if (ports !== undefined) {
-        try {
-          ports.desk.closed();
-        } catch {
-          // allow-fallback: the link is already gone; a failing listener cannot bring it back.
-        }
-      }
+      release();
     },
   });
 }
