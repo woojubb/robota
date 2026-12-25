@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +14,7 @@ import {
 } from '../helpers/product-runtime.js';
 
 import { fromSource } from '../helpers/source-run.js';
+import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
 import { removeTestHome } from '../helpers/test-home.js';
 import {
   respond,
@@ -36,7 +36,7 @@ async function runFixture(
   oversized = false,
   failAt?: number,
 ): Promise<void> {
-  const root = mkdtempSync(join(tmpdir(), 'provider-outcome-'));
+  const root = makeCanonicalTempDir('provider-outcome-');
   const home = join(root, 'home');
   const statePath = join(root, 'effects.json');
   mkdirSync(join(home, '.test-product'), { recursive: true });
