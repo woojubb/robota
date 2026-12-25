@@ -246,7 +246,7 @@ describe('HTTP prompt routes', () => {
     await readUntil(reader, seen, 'event: complete');
   });
 
-  it('leaves prompts unsubscribed without receivePrompts, so the turn fails closed as before', async () => {
+  it('leaves prompts unsubscribed without receivePrompts, so the turn fails closed', async () => {
     const { session, listenerCount } = createAskingSession('permission');
     const routes = routesFor(session);
     const { reader, seen } = await openTurn(routes);

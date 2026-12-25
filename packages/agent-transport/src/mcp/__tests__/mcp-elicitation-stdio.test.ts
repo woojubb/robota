@@ -162,7 +162,7 @@ describe('stdio: a caller answers its own permission prompt', () => {
         throw new Error('client failed');
       },
     ],
-  ])('%s leaves the existing permission error and grants nothing', async (_label, answer) => {
+  ])('%s ends the call with the permission error and grants nothing', async (_label, answer) => {
     const { fake, client, asked } = await serve({ askClient: true, answer });
 
     expect(await client.callTool(callWrite)).toEqual(DENIED);
@@ -260,7 +260,7 @@ describe('stdio: a caller answers its own ask', () => {
     ).toEqual({ type: 'answer', values: [], text: 'hello' });
   });
 
-  it('never sends a masked ask; it is cancelled as today', async () => {
+  it('never sends a masked ask; it is cancelled', async () => {
     const { fake, client, asked } = await serve({ askClient: true });
     fake.ask = { title: 'API key', allowFreeText: true, masked: true };
 
@@ -289,7 +289,7 @@ describe('stdio: nothing is sent unless the operator and the client both opted i
     ['the switch is explicitly off', { askClient: false }],
     ['the client declared no elicitation', { askClient: true, elicitation: false }],
     ['the client declared only URL mode', { askClient: true, elicitation: { url: {} } }],
-  ])('when %s, the call ends exactly as before', async (_label, options) => {
+  ])('when %s, the call ends with the permission error', async (_label, options) => {
     const { fake, client, asked } = await serve(options);
 
     expect(await client.callTool(callWrite)).toEqual(DENIED);

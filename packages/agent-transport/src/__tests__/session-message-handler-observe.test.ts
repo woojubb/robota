@@ -193,7 +193,7 @@ describe('observe role', () => {
     expect(session.resolvePermission).toHaveBeenCalledExactlyOnceWith('p1', false, 'attach:1');
   });
 
-  it('leaves the drive role unchanged', () => {
+  it('subscribes the drive role to prompts, and lets it answer them and abort', () => {
     const session = createSession();
     const drive = attach(session);
     expect(session.listenerCount('permission_request')).toBe(1);

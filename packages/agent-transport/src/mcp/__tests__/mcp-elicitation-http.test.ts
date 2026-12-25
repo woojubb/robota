@@ -125,7 +125,7 @@ describe('HTTP, 2026-07-28 era: a caller answers through input-required rounds',
     ['deny', { action: 'accept', content: { decision: 'deny' } }],
     ['decline', { action: 'decline' }],
     ['cancel', { action: 'cancel' }],
-  ])('%s leaves the existing permission error', async (_label, answer) => {
+  ])('%s ends the call with the permission error', async (_label, answer) => {
     const { fake, endpoint } = await host({ askClient: true });
     const { client, asked } = await connect(endpoint, { answer: () => answer });
 
@@ -261,7 +261,7 @@ describe('HTTP, 2026-07-28 era: a caller answers through input-required rounds',
 });
 
 describe('HTTP, 2026-07-28 era: what is never sent', () => {
-  it('never sends a masked ask; it is cancelled as today', async () => {
+  it('never sends a masked ask; it is cancelled', async () => {
     const { fake, endpoint } = await host({ askClient: true });
     fake.ask = { title: 'API key', allowFreeText: true, masked: true };
     const { client, asked } = await connect(endpoint);
@@ -351,7 +351,7 @@ describe('HTTP: nothing is sent where the host cannot or may not ask', () => {
       { askClient: true },
       { elicitation: false },
     ],
-  ])('%s keeps the existing error', async (_label, hostOptions, clientOptions) => {
+  ])('%s: the call ends with the permission error', async (_label, hostOptions, clientOptions) => {
     const { fake, endpoint } = await host(hostOptions);
     const { client, asked } = await connect(endpoint, clientOptions);
 
