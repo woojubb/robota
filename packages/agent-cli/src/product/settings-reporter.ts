@@ -2,8 +2,7 @@
  * The GUI Settings screen's typed read/write, wired into the WS transport the same
  * way `reportCurrentSessionUsage` wires usage reads. It also adds the "Providers & Models" section:
  * its list read from `buildProviderProfilesSnapshot`, its writes (`providerProfile`, `providerModel`,
- * `deleteProviderProfile`) routed through `/provider switch|delete` and `/model`, same as every other
- * field here.
+ * `deleteProviderProfile`) routed through `/provider switch|delete` and `/model`.
  *
  * Every write but one goes through the SAME path its slash command uses (`session.executeCommand`),
  * so "the behavior matches the TUI" is structural, not a promise kept by hand — a refusal a command
