@@ -163,7 +163,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       };
       expect(launch.launch).toMatchObject({ status: 'launched', goalId: goals[0]!.id });
       expect(second.model.requests).toHaveLength(1);
-    }, 90_000);
+    });
 
     it('asks for a look when the account that became ready was not named, and starts on exactly the access shown', async () => {
       const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-setup-'));
@@ -216,6 +216,6 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       } finally {
         await browser.close();
       }
-    }, 90_000);
+    });
   },
 );

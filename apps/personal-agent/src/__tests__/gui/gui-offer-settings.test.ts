@@ -130,6 +130,6 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       } finally {
         await site.close();
       }
-    }, 90_000);
+    });
   },
 );
