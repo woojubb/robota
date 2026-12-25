@@ -1,9 +1,7 @@
 import {
   announcedWebSocketPort,
-  webSocketListeningLine,
+  mayBecomeListeningLine,
 } from '../modes/websocket-listening-line.js';
-
-const LONGEST_ANNOUNCEMENT = webSocketListeningLine(65_535).length;
 
 export interface IHostedWorkerListening {
   /** The port of the first announcement; never settles when the worker makes none. */
@@ -34,7 +32,7 @@ export function followWorkerListening(forward: (text: string) => void): IHostedW
       const complete = line.endsWith('\n');
       kept = '';
       if (!announced && !insideOtherLine) {
-        if (!complete && line.length <= LONGEST_ANNOUNCEMENT) {
+        if (!complete && mayBecomeListeningLine(line)) {
           kept = line;
           continue;
         }
