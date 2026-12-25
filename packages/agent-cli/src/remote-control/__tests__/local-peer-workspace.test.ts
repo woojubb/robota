@@ -6,7 +6,6 @@
  * repositories, worktrees and clones the relation names.
  */
 
-import { execFileSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -23,10 +22,14 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import {
   createLocalGitEnvironment,
+  createLocalGitRunner,
   hashOriginUrl,
-  judgeWorkspaceRelation,
-  readWorkspaceClaim,
+  judgeWorkspaceRelation as judge,
+  readWorkspaceClaim as readWith,
 } from '../local-peer-workspace.js';
+import { git, testGit } from './local-git-fixture.js';
+
+import type { IWorkspaceClaim } from '../local-peer-workspace.js';
 
 const scratch: string[] = [];
 afterAll(() => {
@@ -39,26 +42,6 @@ function directory(): string {
   return dir;
 }
 
-/** Git with no inherited `GIT_*` state, so a run inside a hook cannot point at this checkout. */
-function git(cwd: string, ...args: string[]): string {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
-  );
-  return execFileSync(
-    'git',
-    [
-      '-c',
-      'user.name=t',
-      '-c',
-      'user.email=t@example.invalid',
-      '-c',
-      'commit.gpgsign=false',
-      ...args,
-    ],
-    { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
-  ).trim();
-}
-
 function repository(origin?: string): string {
   const dir = directory();
   git(dir, 'init', '-q');
@@ -67,6 +50,10 @@ function repository(origin?: string): string {
   if (origin !== undefined) git(dir, 'remote', 'add', 'origin', origin);
   return dir;
 }
+
+const readWorkspaceClaim = (dir: string) => readWith(dir, testGit);
+const judgeWorkspaceRelation = (own: IWorkspaceClaim | undefined, claimed: unknown) =>
+  judge(own, claimed, readWorkspaceClaim);
 
 describe('the relation the reader computes', () => {
   it('two sessions in one worktree are same-worktree', async () => {
@@ -242,6 +229,14 @@ describe('git that cannot answer is not an empty repository', () => {
     const branch = git(repo, 'symbolic-ref', 'HEAD');
     writeFileSync(path.join(repo, '.git', branch), `${'2'.repeat(40)}\n`);
     expect(await readWorkspaceClaim(repo)).toBeUndefined();
+  });
+});
+
+describe('a git call has a deadline', () => {
+  it('counts a git that outlives it as no answer', async () => {
+    // `cat-file --batch` waits for input that never comes, so only the deadline can end it.
+    const bounded = createLocalGitRunner({ timeoutMs: 1 });
+    expect(await bounded(repository(), ['cat-file', '--batch'])).toBeUndefined();
   });
 });
 

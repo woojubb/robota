@@ -38,6 +38,7 @@ function answeringIngress(
   self: () => IPeerMessaging,
   seen: IPeerMessageIngress[],
   replies: IPeerMessageAck[],
+  onRefused: () => void = () => undefined,
 ): IPeerIngressPort {
   return {
     receive: async (ingress) => {
@@ -47,22 +48,21 @@ function answeringIngress(
       setTimeout(() => {
         void self()
           .send(origin.sessionId, `re: ${ingress.message.text}`, { inReplyTo: id })
-          .then((ack) => replies.push(ack));
+          .then((ack) => {
+            replies.push(ack);
+            if (ack.state === 'refused') onRefused();
+          });
       }, 0);
       return { ack: { id, sequence, state: 'pending' } };
     },
   };
 }
 
-async function settle(until: () => boolean): Promise<void> {
-  for (let i = 0; i < 200 && !until(); i += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
-
 describe('peer conversation', () => {
   it('threads a reply to the message it answers', async () => {
     const seenByA: IPeerMessageIngress[] = [];
+    let arrived: () => void = () => undefined;
+    const firstAtA = new Promise<void>((resolve) => (arrived = resolve));
     let a: IPeerMessaging | undefined;
     let b: IPeerMessaging | undefined;
     b = await startLocalPeerMessaging({
@@ -79,13 +79,14 @@ describe('peer conversation', () => {
       ingress: {
         receive: async (ingress) => {
           seenByA.push(ingress);
+          arrived();
           return { ack: { ...ingress.message, state: 'pending' } };
         },
       },
     });
 
     const first = await a.send('B', 'ping');
-    await settle(() => seenByA.length > 0);
+    await firstAtA;
 
     expect(seenByA[0]?.message.text).toBe('re: ping');
     expect(seenByA[0]?.message.inReplyTo).toBe(first.id);
@@ -98,13 +99,16 @@ describe('peer conversation', () => {
     const replies: IPeerMessageAck[] = [];
     const reports: string[] = [];
     const limits = { maxHops: 6, maxRepliesPerConversation: 10 };
+    // A refused reply is never sent, so it ends the exchange.
+    let end: () => void = () => undefined;
+    const ended = new Promise<void>((resolve) => (end = resolve));
     let a: IPeerMessaging | undefined;
     let b: IPeerMessaging | undefined;
     a = await startLocalPeerMessaging({
       guardedDirectory,
       sessionId: 'A',
       list: alive,
-      ingress: answeringIngress(() => a!, seen, replies),
+      ingress: answeringIngress(() => a!, seen, replies, end),
       report: (message) => reports.push(`A ${message}`),
       limits,
     });
@@ -112,14 +116,15 @@ describe('peer conversation', () => {
       guardedDirectory,
       sessionId: 'B',
       list: alive,
-      ingress: answeringIngress(() => b!, seen, replies),
+      ingress: answeringIngress(() => b!, seen, replies, end),
       report: (message) => reports.push(`B ${message}`),
       limits,
     });
 
     await a.send('B', 'ping');
-    await settle(() => replies.some((ack) => ack.state === 'refused'));
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await ended;
+    await a.close();
+    await b.close();
 
     // Hops 1..6 were delivered; the seventh reply was never sent.
     expect(seen).toHaveLength(7);
@@ -127,8 +132,6 @@ describe('peer conversation', () => {
     expect(refused).toHaveLength(1);
     expect(refused[0]?.reason).toMatch(/limit/);
     expect(reports.some((line) => /limit/.test(line))).toBe(true);
-    await a.close();
-    await b.close();
   });
 
   it('holds a turn budget: one session answers a conversation only so many times', async () => {
