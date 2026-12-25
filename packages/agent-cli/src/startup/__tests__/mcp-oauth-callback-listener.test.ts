@@ -12,6 +12,7 @@ import {
   cleanupTestProductRuntimes,
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { productOAuthCallbackListener } from '../mcp-oauth-host.js';
 
@@ -37,7 +38,7 @@ describe.each([
     overrideProductSecureMode(runtime, secure);
     const listener = productOAuthCallbackListener(runtime);
 
-    const server = await listener.listen({ expectedState: 'expected-state', timeoutMs: 5_000 });
+    const server = await listener.listen({ expectedState: 'expected-state', ...NO_TIMEOUT });
     try {
       const redirect = new URL(server.redirectUri);
       expect(redirect.hostname).toBe('127.0.0.1');

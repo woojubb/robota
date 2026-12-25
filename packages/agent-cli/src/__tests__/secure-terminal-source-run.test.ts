@@ -70,7 +70,8 @@ const REPORT_HELD_SIGNAL = `process.on('newListener', function watch(name) {
  * Preloaded before the entry, it parks the process, with its event loop running, until the test
  * releases it. Node has installed its signal handling by then and the entry has not run, so nothing
  * holds SIGUSR1: the state of a process in the first moments of its start, kept for as long as the
- * test needs a signal to land in it.
+ * test needs a signal to land in it. It looks for the release file again and again, with no bound of
+ * its own: reading the terminal would consume what is typed, and the test ends a process still parked.
  */
 const PARK_BEFORE_ENTRY = `import { existsSync } from 'node:fs';
 process.stdout.write('PARKED-BEFORE-ENTRY\\n');
@@ -261,6 +262,6 @@ async function expectNoPassphraseAskedThenExit(terminal: TestTerminal): Promise<
 
 /** The record is written when the turn completes, which can follow the answer by a moment. */
 async function waitForRecord(terminal: TestTerminal): Promise<void> {
-  // The file stays once written, so looking again cannot miss it.
+  // Nothing announces the write. The file stays once written, so looking again cannot miss it.
   while (records().length === 0 && terminal.exited === undefined) await delay(50);
 }
