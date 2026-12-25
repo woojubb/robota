@@ -211,6 +211,7 @@ export class DiscoveringMeshRelay implements IMeshRelay {
   private waiting: { readonly topic: string; readonly data: unknown }[] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
+  private listenerClosed: Promise<void> = Promise.resolve();
 
   public constructor(private readonly options: IDiscoveringMeshRelayOptions) {
     for (const carrier of this.carriers()) {
@@ -591,9 +592,12 @@ export class DiscoveringMeshRelay implements IMeshRelay {
     return () => this.absents.delete(handler);
   }
 
-  public close(): void {
-    if (this.closed) return;
+  /** Settles once this device's signaling endpoint has closed; every call gives the same promise. */
+  public close(): Promise<void> {
+    if (this.closed) return this.listenerClosed;
     this.closed = true;
+    // allow-fallback: closing the endpoint is best effort once this relay is done with it
+    this.listenerClosed = this.options.listener.close().catch(() => undefined);
     this.abort.abort();
     if (this.timer !== undefined) clearTimeout(this.timer);
     for (const unsubscribe of this.unsubscribes.splice(0)) unsubscribe();
@@ -604,9 +608,8 @@ export class DiscoveringMeshRelay implements IMeshRelay {
     this.absents.clear();
     this.waiting = [];
     for (const advertiser of this.options.advertisers ?? []) advertiser.close();
-    // allow-fallback: closing the endpoint is best effort once this relay is done with it
-    void this.options.listener.close().catch(() => undefined);
     // The carriers it was given stay the caller's to close, as a relay handed to a node does.
+    return this.listenerClosed;
   }
 }
 
