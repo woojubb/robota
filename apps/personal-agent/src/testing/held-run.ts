@@ -27,7 +27,11 @@ export function heldReply(reply: TModelReply) {
   };
 }
 
-/** Waits for what a held run must reach. Runs that all end without reaching it fail the test at once. */
+/**
+ * Waits for what a held run must reach. Runs that all end without reaching it fail the test at once, so
+ * the run must have been asked for already: by `runDue()`, or by a request that has been answered. A look
+ * for due goals counts from the moment it is asked for, before it has claimed any.
+ */
 export function reachedBy<T>(runner: Pick<IGoalRunner, 'settled'>, event: Promise<T>): Promise<T> {
   return Promise.race([
     event,
