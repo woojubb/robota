@@ -611,7 +611,7 @@ describe('restored background tasks', () => {
       // Sibling packages resolve as they do for this file, so both processes run one build of them.
       const child = spawn(
         process.execPath,
-        ['--import', 'tsx', '--input-type=module', '-e', source],
+        ['--conditions=source', '--import', 'tsx', '--input-type=module', '-e', source],
         {
           cwd: fileURLToPath(new URL('../../../', import.meta.url)),
           stdio: ['ignore', 'pipe', 'inherit'],

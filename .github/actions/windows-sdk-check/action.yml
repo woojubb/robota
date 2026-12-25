@@ -37,6 +37,7 @@ runs:
           pnpm install --frozen-lockfile --filter robota-monorepo "${build_filters[@]}"
         fi
         pnpm -r "${build_filters[@]}" run build
+        pnpm -r "${build_filters[@]}" --if-present run test:dist
         pnpm --filter './packages/agent-os' qualify:native
         qualifier="$RUNNER_TEMP/native-qualification.exe"
         pnpm --filter './packages/agent-os' qualify:bun:build -- "$qualifier"

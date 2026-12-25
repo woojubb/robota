@@ -21,6 +21,7 @@ beforeAll(async () => {
     entryPoints: [join(packageRoot, 'src', 'file-recovery-journal-crash-child.ts')],
     outfile: child,
     bundle: true,
+    conditions: ['source'],
     platform: 'node',
     format: 'cjs',
     logLevel: 'error',
