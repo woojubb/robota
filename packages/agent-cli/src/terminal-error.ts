@@ -10,8 +10,8 @@
  *   attaching, and of starting, stopping, renaming, linking or listing the events of a background
  *   session; a stream or transport of a server mode that fails; a provider or another resource of a
  *   run that does not close;
- * - warnings: those of the libraries, in every mode, and those about presets, themes, keybindings,
- *   plugins, trace propagation and where host keys are kept;
+ * - warnings: those that the libraries send to the CLI's log, in every mode, and those about
+ *   presets, themes, keybindings, plugins, trace propagation and where host keys are kept;
  * - the notices of a start about its output style, provider, model, fallbacks, helper, capabilities,
  *   context window and the session it resumes;
  * - `writeLine` and `writeError` of `PrintTerminal`, in which `doctor` prints its report;
@@ -21,10 +21,12 @@
  *   question about trust or `trust` shows.
  *
  * Every other write of the command line to a terminal is direct. That holds for a sentence of the
- * CLI's own in the groups above too, such as a usage line or the refusal of an argument, and for what
- * `bin/agent.cjs` prints when the CLI does not load. The writes that a program may read are direct as
- * well: the lines that the headless and the broker entry, `acp` and `mcp serve` write themselves, and
- * the result of a command on stdout unless it is named above, a model's answer in print mode included.
+ * CLI's own in the groups above too, such as a usage line or what `--attach` says of an argument it
+ * does not take, for a warning that a library or remote control emits as a warning of the process,
+ * and for what `bin/agent.cjs` prints when the CLI does not load. The writes that a program may
+ * read are direct as well: the lines that the headless and the broker entry, `acp` and `mcp serve`
+ * write themselves, and the result of a command on stdout unless it is named above, a model's
+ * answer in print mode included.
  *
  * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
  * line on the screen. And a sequence that is opened and never closed takes the rest of its line with
