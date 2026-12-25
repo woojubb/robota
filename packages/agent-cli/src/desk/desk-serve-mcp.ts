@@ -13,16 +13,19 @@ const MAX_OUTPUT_BYTES = 16 * 1024;
 const MAX_ENCODED_OUTPUT_BYTES = 15 * 1024;
 
 /**
- * How long the person's own MCP server may take: to start (two minutes at most, or it is refused), for one
- * discovery request, for one call.
+ * How long the person's own MCP server may take: to start, for one discovery request, for one call, to end.
+ * The server is refused when it is given more than two minutes to start or to end, or less than 4.1 s to end.
  */
 export interface IDeskMcpLimits {
   readonly startupMs: number;
   readonly requestMs: number;
   readonly callMs: number;
+  readonly cleanupMs: number;
 }
 
-const DEFAULT_LIMITS: IDeskMcpLimits = { startupMs: 10_000, requestMs: 10_000, callMs: 15_000 };
+const DEFAULT_LIMITS: IDeskMcpLimits = {
+  startupMs: 10_000, requestMs: 10_000, callMs: 15_000, cleanupMs: 6_000,
+};
 
 export interface IDeskReadTool {
   readonly name: string;
@@ -114,7 +117,7 @@ async function withSession<T>(
       allowedEnvironmentKeys: process.platform === 'win32'
         ? [...service.environment, 'SystemRoot'] : service.environment,
       startupMs: limits.startupMs,
-      cleanupMs: 6_000,
+      cleanupMs: limits.cleanupMs,
     },
   });
   const admitted = await adapter.admit({ definition, activation });
