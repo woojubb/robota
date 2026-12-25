@@ -17,7 +17,6 @@ import { spawn } from '@homebridge/node-pty-prebuilt-multiarch';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 const PACKAGE_DIR = fileURLToPath(new URL('../..', import.meta.url));
-const RUN_TIMEOUT_MS = 30_000;
 
 /** Run by the process under test: `<mode> <root>`, mode `plain` or `secure`. */
 const SCRIPT = `
@@ -76,7 +75,7 @@ const handover = join(root, 'handover-answer');
 await spawnInherited('/bin/sh', ['-c', 'if (exec 3</dev/tty) 2>/dev/null; then echo opened > ' + handover + '; else echo refused > ' + handover + '; fi'], root);
 result.handover = readFileSync(handover, 'utf8').trim();
 
-process.stdout.write('RESULT ' + JSON.stringify(result) + '\\n');
+writeFileSync(join(root, 'result.json'), JSON.stringify(result));
 process.exit(0);
 `;
 
@@ -90,7 +89,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-/** Terminals still running, so that a test ended by its timeout leaves none behind. */
+/** Terminals still running, so that a test that did not end leaves none behind. */
 const running = new Set<{ kill(): void }>();
 afterEach(() => {
   for (const terminal of running) terminal.kill();
@@ -120,38 +119,31 @@ function runOnTerminal(mode: 'plain' | 'secure'): Promise<Record<string, string>
     });
     terminal.onExit(() => {
       running.delete(terminal);
-      const line = output.split(/\r?\n/u).find((candidate) => candidate.startsWith('RESULT '));
-      if (line === undefined) reject(new Error(`no result; output: ${output}`));
-      else resolve(JSON.parse(line.slice('RESULT '.length)) as Record<string, string>);
+      // Read from a file: what the terminal has not read soon after the exit, its library drops.
+      const result = join(root, 'result.json');
+      if (!existsSync(result)) reject(new Error(`no result; output: ${output}`));
+      else resolve(JSON.parse(readFileSync(result, 'utf8')) as Record<string, string>);
     });
   });
 }
 
 // Windows has no controlling terminal a child could open, and children keep the console there.
 describe.skipIf(process.platform === 'win32')('children and the controlling terminal', () => {
-  it(
-    'all reach the terminal in plain mode, as before (guard)',
-    async () => {
-      expect(await runOnTerminal('plain')).toEqual({
-        hook: 'opened',
-        server: 'opened',
-        handover: 'opened',
-      });
-    },
-    RUN_TIMEOUT_MS,
-  );
+  it('all reach the terminal in plain mode, as before (guard)', async () => {
+    expect(await runOnTerminal('plain')).toEqual({
+      hook: 'opened',
+      server: 'opened',
+      handover: 'opened',
+    });
+  });
 
-  it(
-    'only the handover child reaches it in secure mode, and the hook fails with its own error',
-    async () => {
-      const result = await runOnTerminal('secure');
+  it('only the handover child reaches it in secure mode, and the hook fails with its own error', async () => {
+    const result = await runOnTerminal('secure');
 
-      expect(result.hook).toMatch(/^refused: .*\/dev\/tty/u);
-      expect(result.server).toMatch(/^refused: ENXIO$/u);
-      expect(result.handover).toBe('opened');
-      expect(existsSync(join(root, 'handover-answer'))).toBe(true);
-      expect(readFileSync(join(root, 'server-answer'), 'utf8')).not.toBe('opened');
-    },
-    RUN_TIMEOUT_MS,
-  );
+    expect(result.hook).toMatch(/^refused: .*\/dev\/tty/u);
+    expect(result.server).toMatch(/^refused: ENXIO$/u);
+    expect(result.handover).toBe('opened');
+    expect(existsSync(join(root, 'handover-answer'))).toBe(true);
+    expect(readFileSync(join(root, 'server-answer'), 'utf8')).not.toBe('opened');
+  });
 });

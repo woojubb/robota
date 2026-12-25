@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { holdProductTimers } from '../../__tests__/helpers/held-timers.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
  * `composeMcpClientForStartup` is the ONE function that turns product startup inputs
@@ -53,6 +54,9 @@ function nodeFixtureEnvironment(home: string): Record<string, string> {
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
+
+// The stdio servers here are real processes, and the product bounds their start.
+holdProductTimers();
 
 function diagnosticsSink() {
   const messages: string[] = [];

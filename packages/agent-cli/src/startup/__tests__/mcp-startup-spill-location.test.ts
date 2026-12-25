@@ -16,6 +16,7 @@ import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { holdProductTimers } from '../../__tests__/helpers/held-timers.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { overrideProductSecureMode, useProductKeyHolder } from '../../product/session-sealing.js';
 import { createProductUserSettingsSources } from '../../product/user-settings.js';
@@ -153,6 +154,9 @@ function spilledFile(spillParent: string): string {
 }
 
 describe('a spilled MCP tool result', () => {
+  // The server is a real process, and the product bounds its start.
+  holdProductTimers();
+
   it('is spilled through a store the CLI gave the state root as its parent, never the temporary directory the store defaults to', async () => {
     const { spillParent, sharedTemporary, mcp } = await spillOneResult();
     try {
@@ -166,7 +170,7 @@ describe('a spilled MCP tool result', () => {
       await mcp.shutdown();
     }
     expect(readdirSync(sharedTemporary)).toEqual([]);
-  }, 30_000);
+  });
 
   it('lies in a file of the state root and is removed at shutdown', async () => {
     const { spillParent, sharedTemporary, mcp } = await spillOneResult();
@@ -226,6 +230,5 @@ describe('a spilled MCP tool result', () => {
       }
       expect(readdirSync(spillParent)).toEqual([]);
     },
-    30_000,
   );
 });

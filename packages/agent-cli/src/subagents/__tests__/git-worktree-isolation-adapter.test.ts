@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { GitWorktreeIsolationAdapter } from '../git-worktree-isolation-adapter.js';
 
-const TEST_TIMEOUT_MS = 20_000;
 const tempRepos: string[] = [];
 
 afterEach(() => {
@@ -70,7 +69,6 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       expect(existsSync(worktree.worktreePath)).toBe(false);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -97,7 +95,6 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       adapter.remove(worktree);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -117,7 +114,6 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       adapter.remove(worktree);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -132,7 +128,6 @@ describe('GitWorktreeIsolationAdapter', () => {
       expect(adapter.isClean(worktree)).toBe(false);
       expect(adapter.getStatus(worktree)).toContain('?? dirty.txt');
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -150,7 +145,6 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       adapter.remove(worktree);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -167,7 +161,6 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       adapter.remove(worktree);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -184,7 +177,6 @@ describe('GitWorktreeIsolationAdapter', () => {
 
       adapter.remove(worktree);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -198,6 +190,5 @@ describe('GitWorktreeIsolationAdapter', () => {
         'Worktree isolation requires a Git repository',
       );
     },
-    TEST_TIMEOUT_MS,
   );
 });

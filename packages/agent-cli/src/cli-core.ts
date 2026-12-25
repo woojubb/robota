@@ -1327,6 +1327,7 @@ async function runCliCore(
           sessionOptions,
           version,
           cwd,
+          startedIn: process.cwd(),
           input: process.stdin,
           output: protocolStdout,
           ...(workspaceComposition.createEditCheckpointStore !== undefined

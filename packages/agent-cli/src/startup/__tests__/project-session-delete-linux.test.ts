@@ -155,5 +155,5 @@ describe.skipIf(process.platform !== 'linux')('deleting a project session in the
     const late = JSON.stringify({ late: true });
     sink.writeJson('session-a', createHash('sha256').update(late).digest('hex'), late);
     expect(ofA(files(state))).toEqual([]);
-  }, 60_000);
+  });
 });

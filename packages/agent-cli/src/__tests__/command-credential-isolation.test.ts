@@ -43,7 +43,7 @@ function runtimeProbeCommand(file: string): string {
   return `node -e 'console.log(JSON.stringify({withheld:${keys}.every(key=>process.env[key]===undefined),identity:process.env.PRODUCT_TELEMETRY_SERVICE_NAME,unrelated:process.env.UNRELATED_VARIABLE}))' > ${file}`;
 }
 
-function baseEnvironment(userHome: string): Record<string, string> {
+function baseEnvironment(userHome: string): Record<string, string> & { HOME: string } {
   const environment = Object.fromEntries(
     ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL'].flatMap(
       (key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]]),
@@ -184,7 +184,6 @@ describe.runIf(process.platform !== 'win32')(
   () => {
     afterEach(endSourceRuns);
 
-    // Longer than the shared bound: each case is a trust command and up to three runs, all starts from source.
     it('authenticates with the referenced credential but withholds it from a Bash command', async () => {
       const { probe, skillProbe, authorizations, providerTest, runtimeProbe, bashRuntimeProbe } =
         await runScenario({});
@@ -196,17 +195,17 @@ describe.runIf(process.platform !== 'win32')(
       expect(runtimeProbe).toEqual({ withheld: true, identity: 'robota', unrelated: 'kept' });
       expect(providerTest).toMatch(/^Provider "openai" test (passed|failed: (?!.*missing))/);
       expect(providerTest).not.toContain('missing apiKey');
-    }, 150_000);
+    });
 
     it('passes the credential to commands when user settings opt it in', async () => {
       const { probe, skillProbe } = await runScenario({ commandEnvAllow: ['OPENAI_API_KEY'] });
       expect(probe).toBe(`${KEY}|kept`);
       expect(skillProbe).toBe(KEY);
-    }, 150_000);
+    });
 
     it('keeps runtime-owned values withheld even when provider credential opt-ins name them', async () => {
       const { runtimeProbe } = await runScenario({ commandEnvAllow: Object.keys(runtimeValues) });
       expect(runtimeProbe).toEqual({ withheld: true, identity: 'robota', unrelated: 'kept' });
-    }, 150_000);
+    });
   },
 );

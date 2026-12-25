@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { endSourceRuns, runSource } from './helpers/source-run.js';
+
 /**
  * The CLI mints a workspace authority through `@robota-sdk/agent-framework/node`; the bundled
  * `@robota-sdk/workflows` (the published release, not rebuilt here) imports only the framework's main
@@ -21,11 +23,10 @@ const FIXTURE = join(
   'fixtures',
   'workflows-dist-authority.mjs',
 );
-/** Each case starts a Node process that loads two built packages. */
-const SPAWN_TIMEOUT_MS = 60_000;
 
 const roots: string[] = [];
-afterEach(() => {
+afterEach(async () => {
+  await endSourceRuns();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -44,14 +45,15 @@ describe(
   () => {
     it.each(['esm', 'cjs'] as const)(
       'accepts an authority and a mutation minted through ./node (%s)',
-      (format) => {
+      async (format) => {
         const { root, store } = projectRoot();
-        const output = execFileSync(process.execPath, [FIXTURE, format, root, store], {
-          encoding: 'utf8',
+        const run = await runSource(process.execPath, [FIXTURE, format, root, store], {
+          cwd: root,
           // The trust store is the temporary one above; nothing is read from or written to the real HOME.
           env: { ...process.env, HOME: dirname(store) },
         });
-        const result = JSON.parse(output.trim().split('\n').at(-1) ?? '{}') as Record<
+        expect(run.status, run.stderr).toBe(0);
+        const result = JSON.parse(run.stdout.trim().split('\n').at(-1) ?? '{}') as Record<
           string,
           unknown
         >;
@@ -66,7 +68,6 @@ describe(
         expect(result['listing']).toEqual(expect.arrayContaining(['AGENTS.md', '.workflows']));
         if (process.platform === 'linux') expect(result['written']).toBe('{}');
       },
-      SPAWN_TIMEOUT_MS,
     );
   },
 );

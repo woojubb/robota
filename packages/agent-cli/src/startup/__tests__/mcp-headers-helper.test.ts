@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { holdProductTimers } from '../../__tests__/helpers/held-timers.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
  * The host side of MCP header helpers: the user-settings allowlist, the bounded runner, and the
@@ -141,12 +142,7 @@ describe('running a helper', () => {
   const signal = new AbortController().signal;
 
   // The helper's deadline is the test's: it passes only when a test advances the clock.
-  beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-  });
+  holdProductTimers();
 
   it('returns stdout, runs in the given cwd with exactly the given environment', async () => {
     const cwd = tempRoot('test-product-headers-helper-cwd-');
@@ -355,6 +351,9 @@ const REMOTE = {
 };
 
 describe('a header helper at startup', () => {
+  // The helper is a real process, and the connection waits for it.
+  holdProductTimers();
+
   it('authenticates an allowed, approved server with the helper, and runs it again once on 401', async () => {
     const stub = refusingFetch();
     const { mcp, messages } = await startWith(
@@ -439,6 +438,8 @@ async function trustedAccessFor(root: string): Promise<TWorkspaceProjectAccess> 
 }
 
 describe('a repository header helper in a trusted workspace', () => {
+  holdProductTimers();
+
   it.each([
     ['project', 'settings.json'],
     ['local', 'settings.local.json'],
@@ -514,7 +515,6 @@ describe('a repository header helper in a trusted workspace', () => {
       expect(headers.get('x-url')).toBe('https://${MCP_HOST}/mcp');
       expect(messages.join('\n')).not.toContain('ghp-secret');
     },
-    15_000,
   );
 });
 

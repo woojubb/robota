@@ -224,7 +224,7 @@ describe('opening the browser', () => {
     expectNothingToEndIt(spawnOptions);
     // `released` is written only by an opener still there when the test released it.
     expect(await report()).toBe('started\nreleased\n');
-  }, 20_000);
+  });
 
   it('resolves at once in secure mode too, and the opener is neither tracked nor ended', async () => {
     enableOwnChildSessions();
@@ -233,7 +233,7 @@ describe('opening the browser', () => {
     expect(exitListenersAdded).toBe(0);
     expectNothingToEndIt(spawnOptions);
     expect(await report()).toBe('started\nreleased\n');
-  }, 20_000);
+  });
 
   it('rejects when the opener cannot start (guard)', async () => {
     process.env.PATH = join(bin, 'empty');

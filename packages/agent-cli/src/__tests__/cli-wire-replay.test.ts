@@ -278,7 +278,7 @@ it('replays final-delta cache usage through the source CLI and /cost', async () 
       });
     },
   );
-}, 150_000);
+});
 
 it('approves a tool, cancels a stream, and follows up in terminal and print mode', async () => {
   const note = 'APPROVED_NOTE_CANARY';
@@ -378,4 +378,4 @@ it('approves a tool, cancels a stream, and follows up in terminal and print mode
     },
     ['Read'],
   );
-}, 150_000);
+});
