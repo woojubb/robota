@@ -1,8 +1,15 @@
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { text } from 'node:stream/consumers';
+import { fileURLToPath } from 'node:url';
 
-import { createScriptedProvider, createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
+import {
+  createScriptedProvider,
+  createTestArtifactSealer,
+  openChildBeacon,
+} from '@robota-sdk/agent-core/testing';
 import { createScheduledTaskRunner } from '@robota-sdk/agent-executor/node';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +32,12 @@ import type { SessionExecutionController } from '../interactive-session-executio
 const PARENT = 'parent';
 const CANARY = 'SENSITIVE-FORK-RESULT-CANARY';
 const updatedAt = '2026-01-01T00:00:00.000Z';
+
+/** A clock the test moves: no schedule comes due because the test happens to run at that hour. */
+function stopTheClock(): void {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(updatedAt));
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -105,8 +118,7 @@ describe('restored background tasks', () => {
   ] as const)(
     'closes a newly created schedule after $loss with $initial history',
     async ({ initial, loss }) => {
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      stopTheClock();
       const cwd = directory();
       const dir = directory();
       const store = new NodeSessionStore(dir, { sealing: 'plain' });
@@ -174,20 +186,13 @@ describe('restored background tasks', () => {
     },
   );
   it.runIf(process.platform !== 'win32')(
-    'attempts to stop an in-flight restored child when the claim is explicitly released',
+    'stops an in-flight restored child when the claim is explicitly released',
     async () => {
-      const realSetTimeout = setTimeout;
-      const wait = (ms: number) => new Promise<void>((resolve) => realSetTimeout(resolve, ms));
-      vi.useFakeTimers();
-      vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+      stopTheClock();
       const cwd = directory();
+      const beacon = await openChildBeacon();
       const scriptPath = join(cwd, 'child.cjs');
-      const started = join(cwd, 'started');
-      const finished = join(cwd, 'finished');
-      writeFileSync(
-        scriptPath,
-        `const fs = require('node:fs'); fs.writeFileSync(${JSON.stringify(started)}, 'started'); setTimeout(() => fs.writeFileSync(${JSON.stringify(finished)}, 'finished'), 800);`,
-      );
+      writeFileSync(scriptPath, beacon.program);
       const store = new NodeSessionStore(directory(), { sealing: 'plain' });
       const task = {
         id: 'scheduled_1',
@@ -220,22 +225,20 @@ describe('restored background tasks', () => {
       try {
         await session.whenInitialized();
         await vi.advanceTimersByTimeAsync(1000);
-        for (let count = 0; count < 100 && !existsSync(started); count += 1) await wait(20);
-        expect(existsSync(started)).toBe(true);
+        const child = await beacon.next();
         session.releaseSessionClaim();
-        await wait(1000);
-        expect(existsSync(finished)).toBe(false);
+        // Nothing else ends the child: it stays until it is killed.
+        await child.gone;
         expect(session.getBackgroundTask(task.id)).toMatchObject({ status: 'failed' });
       } finally {
+        await beacon.close();
         session.releaseSessionClaim();
         await session.shutdown().catch(() => undefined);
       }
     },
-    10_000,
   );
   it('closes restored timers before explicitly releasing the writer claim', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    stopTheClock();
     const cwd = directory();
     const store = new NodeSessionStore(directory(), { sealing: 'plain' });
     const task = {
@@ -283,6 +286,7 @@ describe('restored background tasks', () => {
   });
 
   it('does not execute a queued restored wake after its writer marker is replaced', async () => {
+    stopTheClock();
     const cwd = directory();
     const dir = directory();
     const store = new NodeSessionStore(dir, { sealing: 'plain' });
@@ -334,10 +338,15 @@ describe('restored background tasks', () => {
     for (const entry of readdirSync(claims))
       rmSync(join(claims, entry), { recursive: true, force: true });
     const next = new NodeSessionStore(dir, { sealing: 'plain' }).claim(PARENT);
+    const refused = new Promise<void>((resolve) => {
+      session.on('background_task_event', (event) => {
+        if (event.type === 'background_task_failed') resolve();
+      });
+    });
     try {
       release();
       await foreground;
-      for (let index = 0; index < 5; index += 1) await Promise.resolve();
+      await refused;
       expect(scripted.requests).toHaveLength(0);
       expect(ctrl.pending.contents).toHaveLength(0);
       expect(session.getBackgroundTask(task.id)).toMatchObject({ status: 'failed' });
@@ -348,8 +357,7 @@ describe('restored background tasks', () => {
     }
   });
   it('stops a restored wake after another writer takes the marker', async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    stopTheClock();
     const cwd = directory();
     const dir = directory();
     const store = new NodeSessionStore(dir, { sealing: 'plain' });
@@ -400,7 +408,7 @@ describe('restored background tasks', () => {
     }
   });
   it('does not activate a schedule when its writer marker is replaced during commit', async () => {
-    vi.useFakeTimers();
+    stopTheClock();
     const cwd = directory();
     const dir = directory();
     const store = new NodeSessionStore(dir, { sealing: 'plain' });
@@ -451,7 +459,7 @@ describe('restored background tasks', () => {
     }
   });
   it('does not activate a schedule if the claim is released during commit', async () => {
-    vi.useFakeTimers();
+    stopTheClock();
     const cwd = directory();
     const store = new NodeSessionStore(directory(), { sealing: 'plain' });
     const task = {
@@ -487,14 +495,18 @@ describe('restored background tasks', () => {
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
     session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
-    await expect(session.whenInitialized()).rejects.toThrow(/claim|ownership/i);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(store.load(PARENT)).toMatchObject({
-      status: 'valid',
-      record: { backgroundTasks: [expect.objectContaining({ id: task.id })] },
-    });
-    const next = store.claim(PARENT);
-    next.release();
+    try {
+      await expect(session.whenInitialized()).rejects.toThrow(/claim|ownership/i);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(store.load(PARENT)).toMatchObject({
+        status: 'valid',
+        record: { backgroundTasks: [expect.objectContaining({ id: task.id })] },
+      });
+      const next = store.claim(PARENT);
+      next.release();
+    } finally {
+      await session.shutdown().catch(() => undefined);
+    }
   });
   it.each(['plain', 'sealed'] as const)(
     'shows a restored completed fork and its saved result as read-only in a %s session',
@@ -596,13 +608,13 @@ describe('restored background tasks', () => {
         await runtime.createSession({ model: 'test-model', resumeSessionId: ${JSON.stringify(PARENT)} }).whenInitialized();
         process.exit(93);
       `;
-      const child = spawnSync(
+      // Sibling packages resolve as they do for this file, so both processes run one build of them.
+      const child = spawn(
         process.execPath,
-        ['--import', 'tsx', '--conditions=source', '--input-type=module', '-e', source],
+        ['--import', 'tsx', '--input-type=module', '-e', source],
         {
-          cwd: process.cwd(),
-          encoding: 'utf8',
-          timeout: 20_000,
+          cwd: fileURLToPath(new URL('../../../', import.meta.url)),
+          stdio: ['ignore', 'pipe', 'inherit'],
           env: {
             PATH: process.env.PATH,
             HOME: cwd,
@@ -615,8 +627,10 @@ describe('restored background tasks', () => {
           },
         },
       );
-      expect(child.stdout).toContain('REACHED_COMMIT_BOUNDARY');
-      expect(child.signal).toBe('SIGKILL');
+      const [output, [, signal]] = await Promise.all([text(child.stdout), once(child, 'close')]);
+      expect(output).toContain('REACHED_COMMIT_BOUNDARY');
+      expect(signal).toBe('SIGKILL');
+      stopTheClock();
       const store = new NodeSessionStore(dir, { sealing: 'plain' });
       expect(store.load(PARENT)).toMatchObject({
         status: 'valid',
@@ -640,7 +654,7 @@ describe('restored background tasks', () => {
   );
 
   it('does not activate a schedule after an uncertain committed sealed-store write', async () => {
-    vi.useFakeTimers();
+    stopTheClock();
     const cwd = directory();
     const sealer = createTestArtifactSealer();
     const store = new NodeSessionStore(directory(), { sealing: { sealer } });
@@ -676,19 +690,24 @@ describe('restored background tasks', () => {
       backgroundTaskRunners: [createScheduledTaskRunner()],
     });
     const session = runtime.createSession({ model: 'test-model', resumeSessionId: PARENT });
-    await expect(session.whenInitialized()).rejects.toThrow(/unknown/i);
-    expect(vi.getTimerCount()).toBe(0);
-    expect(store.load(PARENT)).toMatchObject({
-      status: 'valid',
-      record: { backgroundTasks: [expect.objectContaining({ id: task.id, status: 'sleeping' })] },
-    });
-    const claim = store.claim(PARENT);
-    claim.release();
+    try {
+      await expect(session.whenInitialized()).rejects.toThrow(/unknown/i);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(store.load(PARENT)).toMatchObject({
+        status: 'valid',
+        record: { backgroundTasks: [expect.objectContaining({ id: task.id, status: 'sleeping' })] },
+      });
+      const claim = store.claim(PARENT);
+      claim.release();
+    } finally {
+      await session.shutdown().catch(() => undefined);
+    }
   });
 
   it.each(['plain', 'sealed'] as const)(
     'restarts a saved schedule twice against the real %s store',
     async (mode) => {
+      stopTheClock();
       const cwd = directory();
       const dir = directory();
       const sealer = createTestArtifactSealer();
