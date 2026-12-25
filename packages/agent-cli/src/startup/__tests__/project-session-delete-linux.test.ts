@@ -6,26 +6,20 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { getWorkspaceProjectStateStorage } from '@robota-sdk/agent-framework';
 import { WorkspaceSessionLogSink, resolveSubagentLogDir } from '@robota-sdk/agent-framework/node';
-import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { openTestHome } from '../../__tests__/helpers/test-home.js';
 import { createBrokeredWorkspaceTrust } from '../workspace-root-broker-composition.js';
 import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
-
-const cleanups: Array<() => Promise<void>> = [];
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-});
 
 function files(directory: string): string[] {
   if (!existsSync(directory)) return [];
@@ -52,24 +46,13 @@ describe.skipIf(process.platform !== 'linux')('deleting a project session in the
     const home = join(parent, 'home');
     const root = join(parent, 'root');
     mkdirSync(home);
+    const runtime = createTestProductRuntime('test-product', { HOME: home });
+    await openTestHome(parent, runtime);
     mkdirSync(root);
     execFileSync('git', ['init', '--quiet', root]);
     writeFileSync(join(root, 'notes.txt'), 'before');
-    const runtime = createTestProductRuntime('test-product', { HOME: home });
-    const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-    mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-    const broker = await startTestBroker(
-      endpoint,
-      dirname(endpoint),
-      runtime.layout.userPaths.workspaceTrust,
-    );
     const service = await createBrokeredWorkspaceTrust(runtime);
-    cleanups.push(async () => {
-      service.close();
-      await broker.close();
-      rmSync(dirname(endpoint), { recursive: true, force: true });
-      rmSync(parent, { recursive: true, force: true });
-    });
+    onTestFinished(() => service.close());
     const access = await service.grant(root, await service.prepare(root));
     if (access.status !== 'trusted') throw new Error('expected a trusted workspace');
     const composition = createCliWorkspaceComposition({
