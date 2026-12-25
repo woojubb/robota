@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   statSync,
   writeFileSync,
   realpathSync,
@@ -47,6 +48,7 @@ beforeEach(() => {
 
 afterEach(() => {
   process.umask(previousUmask);
+  rmSync(root, { recursive: true, force: true });
 });
 
 const mode = (path: string): number => statSync(path).mode & 0o7777;

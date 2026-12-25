@@ -61,9 +61,8 @@ describe('a shell comment in a command line', () => {
   });
 
   it('reads a long run of comments in one pass', () => {
-    const command = `${"# it's\n".repeat(50_000)}touch ran`;
-    const startedAt = performance.now();
+    // So long that reading or copying the rest again for each comment outlasts the test's time limit.
+    const command = `${"# it's\n".repeat(500_000)}touch ran`;
     expect(splitCommandSegments(command)).toContain('touch ran');
-    expect(performance.now() - startedAt).toBeLessThan(5_000);
   });
 });
