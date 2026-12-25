@@ -133,6 +133,29 @@ it('rechecks consent after turn preparation and refuses the provider call when i
   expect(f.activation.close).toHaveBeenCalledOnce();
 });
 
+it('aborting while a lazy skill is loaded ends its turn as interrupted, without a model run', async () => {
+  const f = fixture();
+  const started = deferred<void>();
+  const loaded = deferred<typeof f.activation>();
+  f.acquire.mockImplementationOnce(async () => {
+    started.resolve();
+    return loaded.promise;
+  });
+  const interrupted = vi.fn();
+  const failed = vi.fn();
+  f.session.on('interrupted', interrupted);
+  f.session.on('error', failed);
+  const pending = f.session.runSkill(f.skill);
+  await started.promise;
+  f.session.abort();
+  loaded.resolve(f.activation);
+  await pending;
+  expect(interrupted).toHaveBeenCalledOnce();
+  expect(failed).not.toHaveBeenCalled();
+  expect(f.activation.close).toHaveBeenCalledOnce();
+  expect(f.run).not.toHaveBeenCalled();
+});
+
 it('aborting a pending lazy fork cancels its acquisition and closes the returned activation', async () => {
   const f = fixture();
   const started = deferred<AbortSignal>();

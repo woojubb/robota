@@ -406,9 +406,8 @@ export class SessionExecutionController {
     turnId: string,
     turnOptions: ITurnOptions = {},
   ): Promise<void> {
-    let input = submittedInput;
     // Claim synchronously before any await so a concurrent submit queues rather than also
-    // starting. The `finally` releases this claim even when context refresh or execution throws.
+    // starting.
     let executionClaim: IExecutionClaim;
     try {
       executionClaim = this.executionClaim.acquire('prompt');
@@ -416,13 +415,63 @@ export class SessionExecutionController {
       this.turns.fail(turnId, error instanceof Error ? error : new Error(String(error)));
       throw error;
     }
+    const stop = new AbortController();
+    this.turnStop = stop;
+    let released = false;
+    const release = (): void => {
+      if (released) return;
+      released = true;
+      this.turnStop = undefined;
+      this.activeDriverId = null; // Turn ended — events after this are not turn-authored
+      this.activePeerTurn = undefined;
+      // The wake for this task id is no longer in flight; allow future wakes to inject.
+      if (turnOptions.wakeTaskId !== undefined) this.wakeTaskIds.delete(turnOptions.wakeTaskId);
+      this.executionClaim.complete(executionClaim, () => this.drainPendingQueue(resumeQueuedTurn));
+    };
+    try {
+      await this.runPromptTurn(
+        submittedInput,
+        displayInput,
+        rawInput,
+        agentsFileEntries,
+        projectNotesFileEntries,
+        rebuildSystemMessage,
+        setEntries,
+        stop.signal,
+        release,
+        turnId,
+        turnOptions,
+      );
+    } catch (error) {
+      this.turns.fail(turnId, error instanceof Error ? error : new Error(String(error)));
+      throw error;
+    } finally {
+      // The turn releases the session itself as it ends. A listener that throws while the turn is
+      // finalized must not leave it held: whoever waits for the turn would wait for ever.
+      release();
+    }
+  }
+
+  /** Runs one turn on the claimed session, and calls `release` as the last thing it does. */
+  private async runPromptTurn(
+    submittedInput: string,
+    displayInput: string | undefined,
+    rawInput: string | undefined,
+    agentsFileEntries: IContextFileEntry[],
+    projectNotesFileEntries: IContextFileEntry[],
+    rebuildSystemMessage: ICreatedInteractiveSession['rebuildSystemMessage'] | null,
+    setEntries: (agents: IContextFileEntry[], claude: IContextFileEntry[]) => void,
+    stop: AbortSignal,
+    release: () => void,
+    turnId: string,
+    turnOptions: ITurnOptions,
+  ): Promise<void> {
+    let input = submittedInput;
     // Which submission this turn belongs to; the handle minted then settles here.
     // Capture the ACTIVE turn's driver so event/prompt emitters can attribute to it.
     this.activeDriverId = turnOptions.driverId ?? null;
     this.activePeerTurn = turnOptions.turnSource === 'peer' ? turnOptions.peer : undefined;
     this.runningTurnId = turnId;
-    const stop = new AbortController();
-    this.turnStop = stop;
     this.completedToolExecutions = [];
     // Stash the completed turn's result so post-turn capture can run in the `finally`
     // BEFORE persistSession() (awaiting inside `onComplete` would not order there — it is not awaited).
@@ -473,7 +522,9 @@ export class SessionExecutionController {
     try {
       this.skillRouter.beginTurnSkillActivation(turnId, turnOptions.signal);
       turnOptions.signal?.throwIfAborted();
-      if (turnOptions.preparePrompt) input = await turnOptions.preparePrompt();
+      if (turnOptions.preparePrompt) {
+        input = (await unlessStopped(turnOptions.preparePrompt(), stop)) ?? input;
+      }
       turnOptions.signal?.throwIfAborted();
       await checkAndRefreshContextIfStale(
         agentsFileEntries,
@@ -519,12 +570,7 @@ export class SessionExecutionController {
         spanId: randomOtelId(8),
       };
       const traceContext = this.promptTraceContext(promptRoot);
-      try {
-        await this.skillRouter.validateTurnSkillActivations(turnId);
-      } catch (error) {
-        // A stop ends the activations too; the turn it stopped ends below as interrupted.
-        if (!stop.signal.aborted) throw error;
-      }
+      await unlessStopped(this.skillRouter.validateTurnSkillActivations(turnId), stop);
       await executePromptTurn(input, displayInput, rawInput, {
         ...(turnOptions.textAttachments !== undefined && {
           textAttachments: turnOptions.textAttachments,
@@ -535,7 +581,7 @@ export class SessionExecutionController {
         ...(turnOptions.peer !== undefined ? { peer: turnOptions.peer } : {}),
         ...promptTurnAttribution(ephemeralSystemContext, turnOptions.driverId),
         ...(turnOptions.signal ? { signal: turnOptions.signal } : {}),
-        stop: stop.signal,
+        stop,
         ...(traceContext ? { traceContext } : {}),
         getSession: () => this.callbacks.getSessionOrThrow(),
         getCwd: () => this.callbacks.getCwd(),
@@ -813,12 +859,7 @@ export class SessionExecutionController {
       // answered by ITS turn, and a turn that threw where onError never saw still settles.
       if (terminalResult !== undefined) this.turns.settle(turnId, terminalResult);
       else this.turns.fail(turnId, turnError ?? new Error('the turn ended without a result'));
-      this.turnStop = undefined;
-      this.activeDriverId = null; // Turn ended — events after this are not turn-authored
-      this.activePeerTurn = undefined;
-      // The wake for this task id is no longer in flight; allow future wakes to inject.
-      if (turnOptions.wakeTaskId !== undefined) this.wakeTaskIds.delete(turnOptions.wakeTaskId);
-      this.executionClaim.complete(executionClaim, () => this.drainPendingQueue(resumeQueuedTurn));
+      release();
     }
   }
 
@@ -958,6 +999,19 @@ export class SessionExecutionController {
       () => this.flushStreaming(),
       () => this.clearStreaming(),
     );
+  }
+}
+
+/**
+ * A step that prepares a turn. A stop also ends what the step reads from, such as a skill's activation:
+ * how the step then fails says nothing, since the stopped turn ends as interrupted before its model run.
+ */
+async function unlessStopped<T>(step: Promise<T>, stop: AbortSignal): Promise<T | undefined> {
+  try {
+    return await step;
+  } catch (error) {
+    if (!stop.aborted) throw error;
+    return undefined;
   }
 }
 

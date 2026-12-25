@@ -10,6 +10,8 @@ import { InteractiveSession } from '../interactive-session.js';
 import { cleanUpSealedSessionFixtures, directory } from './helpers/sealed-session-fixtures.js';
 
 import type { IGoalCheckPort } from '../../goal/goal-check-port.js';
+import type { ICommandModule } from '../../command-api/index.js';
+import type { IMemoryStore, IStartupMemory } from '../../memory/types.js';
 import type { TScriptedTurn } from '@robota-sdk/agent-core/testing';
 
 const CHECKED = { requirements: { checks: ['check'] } };
@@ -18,6 +20,8 @@ const claimsToBeDone: readonly TScriptedTurn[] = [
   { text: 'reported' },
 ];
 
+const NO_STARTUP_MEMORY: IStartupMemory = { content: '', path: '', lineCount: 0, truncated: false };
+
 const sessions: InteractiveSession[] = [];
 
 afterEach(async () => {
@@ -25,7 +29,16 @@ afterEach(async () => {
   await cleanUpSealedSessionFixtures();
 });
 
-function start(turns: readonly TScriptedTurn[], runCheck?: IGoalCheckPort['runCheck']) {
+interface IStartOptions {
+  readonly runCheck?: IGoalCheckPort['runCheck'];
+  readonly memoryStore?: Pick<IMemoryStore, 'loadStartupMemory' | 'recall'>;
+  readonly commandModules?: readonly ICommandModule[];
+}
+
+function start(
+  turns: readonly TScriptedTurn[],
+  { runCheck, memoryStore, commandModules }: IStartOptions = {},
+) {
   const { provider, requests } = createScriptedProvider(turns);
   const session = new InteractiveSession({
     host: createTestFrameworkHost({
@@ -39,8 +52,14 @@ function start(turns: readonly TScriptedTurn[], runCheck?: IGoalCheckPort['runCh
     provider,
     model: 'test-model',
     contextMaxTokens: 200_000,
-    bare: true,
     permissionMode: 'bypassPermissions',
+    ...(commandModules === undefined ? {} : { commandModules }),
+    ...(memoryStore === undefined
+      ? { bare: true }
+      : {
+          memoryStore: memoryStore as IMemoryStore,
+          recallMemory: { budget: { maxTopics: 1, maxTopicChars: 100 } },
+        }),
   });
   sessions.push(session);
   return { session, requests };
@@ -103,12 +122,14 @@ describe('a shutdown while a turn is being finalized', () => {
     const running = deferred();
     const told = deferred();
     const release = deferred();
-    const { session } = start(claimsToBeDone, async (_command, signal) => {
-      signal.addEventListener('abort', told.resolve, { once: true });
-      running.resolve();
-      await release.promise;
-      order.push('check ended');
-      throw signal.reason;
+    const { session } = start(claimsToBeDone, {
+      runCheck: async (_command, signal) => {
+        signal.addEventListener('abort', told.resolve, { once: true });
+        running.resolve();
+        await release.promise;
+        order.push('check ended');
+        throw signal.reason;
+      },
     });
     session.on('interrupted', () => order.push('turn ended'));
     await session.setGoal('answer', CHECKED);
@@ -123,5 +144,72 @@ describe('a shutdown while a turn is being finalized', () => {
     await down;
 
     expect(order).toEqual(['another session shut down', 'check ended', 'turn ended', 'shut down']);
+  });
+});
+
+describe('a shutdown and a turn that cannot be waited for as usual', () => {
+  it('starts no accepted turn that reads its memory while the shutdown begins', async () => {
+    const reading = deferred();
+    const read = deferred();
+    const ending = deferred();
+    const end = deferred();
+    let hold = false;
+    const { session, requests } = start([{ text: 'an answer nobody waits for' }], {
+      memoryStore: {
+        loadStartupMemory: async () => {
+          if (hold) {
+            reading.resolve();
+            await read.promise;
+          }
+          return NO_STARTUP_MEMORY;
+        },
+        recall: () => Promise.resolve({ content: '', references: [], truncated: false }),
+      },
+      commandModules: [
+        {
+          name: 'slow-to-end',
+          shutdown: () => {
+            ending.resolve();
+            return end.promise;
+          },
+        },
+      ],
+    });
+    await session.whenInitialized();
+    hold = true;
+    const refused = expect(session.submit('hello')).rejects.toThrow('shutting down');
+    await reading.promise;
+    const down = session.shutdown();
+    // The shutdown has stopped what ran, and is not over.
+    await ending.promise;
+    read.resolve();
+    await refused;
+    expect(requests).toHaveLength(0);
+    end.resolve();
+    await down;
+  });
+
+  it('is over although a listener threw while the turn was finalized', async () => {
+    const { session } = start([{ text: 'an answer' }], {
+      memoryStore: {
+        loadStartupMemory: () => Promise.resolve(NO_STARTUP_MEMORY),
+        recall: () =>
+          Promise.resolve({
+            content: 'a fact',
+            references: [{ topic: 't', path: 't.md', score: 1, truncated: false }],
+            truncated: false,
+          }),
+      },
+    });
+    session.on('memory_event', () => {
+      throw new Error('a listener failed');
+    });
+    let turn: Promise<unknown> | undefined;
+    session.on('user_message', () => {
+      turn ??= session.shutdown();
+    });
+    await expect(session.submit('hello')).rejects.toThrow('a listener failed');
+    expect(session.isExecuting()).toBe(false);
+    await turn;
   });
 });

@@ -1517,6 +1517,13 @@ export class InteractiveSession
       const memory = await this.injectedMemoryStore.loadStartupMemory();
       this.rebuildLivePrompt({ memoryMd: memory.content });
     }
+    // The shutdown that began meanwhile found no turn to stop, and none starts after it.
+    if (this.execCtrl.shuttingDown) {
+      const error = new Error('Interactive session is shutting down.');
+      this.execCtrl.turns.fail(entry.turnId, error);
+      if (entry.options.wakeTaskId) this.execCtrl.wakeTaskIds.delete(entry.options.wakeTaskId);
+      throw error;
+    }
     if (!this.admitRestoredWake(entry)) return;
     await this.execCtrl.executePrompt(
       input,
