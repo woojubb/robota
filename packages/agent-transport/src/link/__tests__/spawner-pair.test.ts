@@ -21,10 +21,18 @@ import {
   SpawnerPairError,
   answerSpawnerPair,
   completeSpawnerPair,
-  openSpawnerLink,
   type ISpawnerPairIo,
 } from '../index.js';
-import { BINDING, connect, controlEndpoint, listen, recordingRuntime, type IListening } from './harness.js';
+import {
+  BINDING,
+  NEVER_MS,
+  connect,
+  controlEndpoint,
+  listen,
+  openSpawner,
+  recordingRuntime,
+  type IListening,
+} from './harness.js';
 
 const servers: IListening[] = [];
 afterEach(async () => {
@@ -102,7 +110,7 @@ describe('the runtime end of the spawner pair', () => {
     const runtime = recordingRuntime(identity);
     const server = await listen(controlEndpoint(identity, runtime.admit));
     servers.push(server);
-    const client = await openSpawnerLink(await connect(server.port), spawnerKey, instancePublicKey);
+    const client = await openSpawner(await connect(server.port), spawnerKey, instancePublicKey);
     expect(client.standing).toBe('spawner');
     expect(client.binding).toEqual(BINDING);
     client.close();
@@ -197,7 +205,7 @@ describe('the spawner end of the spawner pair', () => {
     const identity = createRuntimeIdentity();
     const { spawner, runtime } = connectedDuplexes();
 
-    const completing = completeSpawnerPair(spawner);
+    const completing = completeSpawnerPair(spawner, { timeoutMs: NEVER_MS });
     const message = await new Promise<Buffer>((resolve) => runtime.once('data', resolve));
     expect(message.length).toBe(SPAWNER_EXCHANGE_MESSAGE_BYTES);
     const pair = scriptedPair(message);
@@ -226,7 +234,7 @@ describe('the spawner end of the spawner pair', () => {
     ],
   ])('refuses %s, and closes its end', async (_name, answer) => {
     const { spawner, runtime } = connectedDuplexes();
-    const completing = completeSpawnerPair(spawner, { timeoutMs: 5_000 });
+    const completing = completeSpawnerPair(spawner, { timeoutMs: NEVER_MS });
     answer(runtime);
 
     await expect(completing).rejects.toBeInstanceOf(SpawnerPairError);

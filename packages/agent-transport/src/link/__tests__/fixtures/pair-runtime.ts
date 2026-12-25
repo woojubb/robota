@@ -13,14 +13,15 @@ import { SPAWNER_PAIR_FD, answerSpawnerPair, type ISpawnerPairIo } from '../../s
 import { controlEndpoint, listen, recordingRuntime } from '../harness.js';
 
 const startGrandchild = (): number | undefined =>
-  spawn(process.execPath, ['-e', 'setTimeout(() => undefined, 60000)'], { stdio: 'ignore' }).pid;
+  spawn(process.execPath, ['-e', 'setTimeout(() => undefined, 600_000)'], { stdio: 'ignore' }).pid;
 
 let grandchild: number | undefined;
 const identity = createRuntimeIdentity();
 
 if (process.argv.includes('--spawn-before-close')) {
   const io: ISpawnerPairIo = {
-    isHandedOverPair: (fd) => process.platform === 'win32' || fstatSync(fd, { bigint: true }).isSocket(),
+    isHandedOverPair: (fd) =>
+      process.platform === 'win32' || fstatSync(fd, { bigint: true }).isSocket(),
     read: (fd, buffer, offset, length) => readSync(fd, buffer, offset, length, null),
     write: (fd, buffer, offset, length) => writeSync(fd, buffer, offset, length),
     close: (fd) => {
