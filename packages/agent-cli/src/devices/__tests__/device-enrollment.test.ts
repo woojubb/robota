@@ -35,7 +35,7 @@ import {
 } from '@robota-sdk/agent-transport/webrtc';
 import { createDevicesCommandModule } from '@robota-sdk/agent-product/command';
 import { scriptedSession, type ScriptedSessionHarness } from '@robota-sdk/agent-framework/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFileCredentialStore } from '../../credentials/file-credential-store.js';
 import { ENROLLMENT_CODE_TTL_MS } from '../device-enrollment.js';
@@ -80,6 +80,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const endpoint of endpoints.splice(0)) endpoint.close();
   for (const session of sessions.splice(0)) await session.dispose();
   if (previousHome === undefined) delete process.env.HOME;
@@ -121,22 +122,12 @@ function portOf(
   });
 }
 
-/** A code lifetime the test ends itself. */
-function controlledExpiry() {
-  let arm!: (armed: { expire: () => void; delayMs: number }) => void;
-  const armed = new Promise<{ expire: () => void; delayMs: number }>((resolve) => (arm = resolve));
-  return {
-    scheduleExpiry: (expire: () => void, delayMs: number): (() => void) => {
-      arm({ expire, delayMs });
-      return () => {};
-    },
-    /** End the lifetime once the code waits for a device; resolves with that lifetime. */
-    expire: async (): Promise<number> => {
-      const { expire, delayMs } = await armed;
-      expire();
-      return delayMs;
-    },
-  };
+/**
+ * From here on `setTimeout` runs only as the test advances it, the code's lifetime with it. Nothing
+ * that connects two devices may follow before the real timers are back.
+ */
+function holdTimeouts(): void {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 }
 
 async function initialized(label: string, hub: IInMemoryMeshRelayHub): Promise<IHome> {
@@ -331,26 +322,33 @@ describe('/devices add and /devices join between two HOMEs', () => {
     }
   }, 60_000);
 
-  it('refuses a wrong code; the existing device keeps waiting until its code expires', async () => {
+  it('refuses a wrong code, and keeps its own until the lifetime ends', async () => {
     const hub = createInMemoryMeshRelayHub();
     const laptop = await initialized('laptop', hub);
     const desktop = makeHome('desktop');
     const before = snapshot(laptop);
-    const expiry = controlledExpiry();
-    const { added, joined } = await adding(
-      laptop,
-      portOf(laptop, hub, { scheduleExpiry: expiry.scheduleExpiry }),
-      async (code) => {
-        const wrong = code.startsWith('0') ? `1${code.slice(1)}` : `0${code.slice(1)}`;
-        operate(desktop, { code: () => wrong });
-        const refused = await portOf(desktop, hub).join({ name: 'desktop' });
-        // Refused while the code still works; only now does it run out.
-        await expiry.expire();
-        return refused;
-      },
-    );
-    expect(reason(joined)).toBe('code-not-accepted');
-    expect(reason(added)).toBe('enrollment-expired');
+    holdTimeouts();
+    let shown!: (code: string) => void;
+    const codeShown = new Promise<string>((resolve) => (shown = resolve));
+    operate(laptop, { onCodeShown: shown });
+    let ended: string | undefined;
+    const adding = portOf(laptop, hub)
+      .add()
+      .then((outcome) => (ended = reason(outcome)));
+    const code = await codeShown;
+    const wrong = code.startsWith('0') ? `1${code.slice(1)}` : `0${code.slice(1)}`;
+    operate(desktop, { code: () => wrong });
+    expect(reason(await portOf(desktop, hub).join({ name: 'desktop' }))).toBe('code-not-accepted');
+
+    await vi.advanceTimersByTimeAsync(ENROLLMENT_CODE_TTL_MS - 1);
+    expect(ended).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(ended).toBe('enrollment-expired');
+    await adding;
+
+    const late = makeHome('late');
+    operate(late, { code: () => code });
+    expect(reason(await portOf(late, hub).join({}))).toBe('code-not-accepted');
     expect(snapshot(laptop)).toBe(before);
     expect(
       readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
@@ -363,25 +361,9 @@ describe('/devices add and /devices join between two HOMEs', () => {
     ).toBeUndefined();
   }, 30_000);
 
-  it('refuses an expired code, and a code already used', async () => {
+  it('refuses a code already used', async () => {
     const hub = createInMemoryMeshRelayHub();
     const laptop = await initialized('laptop', hub);
-
-    let expiredCode = '';
-    const expiry = controlledExpiry();
-    const expired = await adding(
-      laptop,
-      portOf(laptop, hub, { scheduleExpiry: expiry.scheduleExpiry }),
-      async (code) => {
-        expiredCode = code;
-        return expiry.expire();
-      },
-    );
-    expect(expired.joined).toBe(ENROLLMENT_CODE_TTL_MS);
-    expect(reason(expired.added)).toBe('enrollment-expired');
-    const late = makeHome('late');
-    operate(late, { code: () => expiredCode });
-    expect(reason(await portOf(late, hub).join({}))).toBe('code-not-accepted');
 
     const desktop = makeHome('desktop');
     let usedCode = '';
@@ -633,7 +615,7 @@ describe('/devices add and /devices join between two HOMEs', () => {
     const code = generateEnrollmentCode();
     const material = await deriveEnrollmentMaterial(cryptoContext, code);
     const relay = hub.connect();
-    const afterRequest = new Promise<number>((resolve) => {
+    const afterRequest = new Promise<number>((resolve, reject) => {
       const listener = listenForEnrollment({
         relay,
         inbound: material.existingInbox,
@@ -649,7 +631,8 @@ describe('/devices add and /devices join between two HOMEs', () => {
               channel.send({ t: 'en-stored' });
               await closed;
               resolve(side.held());
-            });
+            })
+            .catch(reject);
         },
       });
     });
@@ -734,7 +717,10 @@ describe('/devices add and /devices join between two HOMEs', () => {
     // ctrl-C while waiting for the new device ends the enrollment and changes nothing.
     const before = snapshot(laptop);
     operate(laptop, { cancelWaiting: true });
+    holdTimeouts();
     expect(reason(await portOf(laptop, hub).add())).toBe('cancelled');
+    // Ended before its lifetime, the code leaves no timer behind.
+    expect(vi.getTimerCount()).toBe(0);
     expect(snapshot(laptop)).toBe(before);
     expect(
       readIdentityState(desktop.productRuntime.cryptoContext, desktop.directory),
