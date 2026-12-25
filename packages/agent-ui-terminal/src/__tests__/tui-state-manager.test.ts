@@ -3,8 +3,8 @@
  * Tests event → state transitions that must survive any refactoring.
  */
 
-import { describe, it, expect, vi } from 'vitest';
-import { TuiStateManager } from '../tui-state-manager.js';
+import { describe, it, expect, onTestFinished, vi } from 'vitest';
+import { STREAMING_DEBOUNCE_MS, TuiStateManager } from '../tui-state-manager.js';
 import type { IExecutionResult, IToolState } from '@robota-sdk/agent-interface/session';
 
 function makeResult(overrides?: Partial<IExecutionResult>): IExecutionResult {
@@ -286,7 +286,9 @@ describe('TuiStateManager', () => {
     expect(onChange).toHaveBeenCalledTimes(6);
   });
 
-  it('onTextDelta debounces notify calls', async () => {
+  it('onTextDelta debounces notify calls', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
     const mgr = new TuiStateManager();
     const onChange = vi.fn();
     mgr.onChange = onChange;
@@ -298,7 +300,11 @@ describe('TuiStateManager', () => {
     expect(onChange).toHaveBeenCalledTimes(0);
     expect(mgr.streamingText).toBe('abc');
 
-    await new Promise((r) => setTimeout(r, 400));
+    vi.advanceTimersByTime(STREAMING_DEBOUNCE_MS - 1);
+    expect(onChange).toHaveBeenCalledTimes(0);
+    vi.advanceTimersByTime(1);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(STREAMING_DEBOUNCE_MS);
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 

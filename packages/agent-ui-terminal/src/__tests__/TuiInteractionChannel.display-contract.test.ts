@@ -33,6 +33,7 @@ vi.mock('@robota-sdk/agent-framework', async () => {
         getName: vi.fn().mockReturnValue(undefined),
         getPermissionMode: vi.fn().mockReturnValue('default'),
         isInitialized: false,
+        whenInitialized: vi.fn().mockResolvedValue(undefined),
         on: vi.fn().mockImplementation((event: string, handler: (...args: unknown[]) => void) => {
           if (!handlers.has(event)) handlers.set(event, []);
           handlers.get(event)!.push(handler);
@@ -234,6 +235,29 @@ describe('Group D — display contract: history entries and active tools', () =>
     // error entry from getFullHistory must be visible
     const roles = channel.stateManager.history.map(entryRole);
     expect(roles).toContain('system');
+    await channel.stop();
+  });
+
+  it('interrupted keeps the partial answer in history, ahead of the next prompt', async () => {
+    const channel = makeChannel();
+    const mockSession = getMockSession(channel);
+    await channel.start();
+
+    emitSessionEvent(channel, 'user_message', 'write a story');
+    emitSessionEvent(channel, 'text_delta', 'Once upon a time');
+    // The session records the partial answer before it says that the turn was interrupted.
+    mockSession.getFullHistory.mockReturnValue([
+      messageToHistoryEntry(createUserMessage('write a story')),
+      messageToHistoryEntry(createAssistantMessage('Once upon a time')),
+      messageToHistoryEntry(createSystemMessage('Interrupted by user.')),
+    ]);
+    emitSessionEvent(channel, 'interrupted', makeResult({ response: 'Once upon a time' }));
+    emitSessionEvent(channel, 'user_message', 'go on');
+
+    expect(channel.stateManager.streamingText).toBe('');
+    expect(
+      channel.stateManager.history.map((entry) => (entry.data as { content: string }).content),
+    ).toEqual(['write a story', 'Once upon a time', 'Interrupted by user.', 'go on']);
     await channel.stop();
   });
 

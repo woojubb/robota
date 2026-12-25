@@ -1,19 +1,18 @@
 import { createPrivateKey, randomUUID, sign } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
-import { organizationCanonical, organizationSigningBytes } from '../../dist/node/index.js';
+import { organizationCanonical, organizationSigningBytes } from '../index.ts';
 
 let identity;
 let key;
-process.send({ kind: 'ready' });
+let now;
 process.on('message', (message) => {
   if (message.kind === 'initialize') {
     identity = message.grant;
     key = createPrivateKey(message.workerKey);
+    now = message.now;
     process.send({ kind: 'initialized' });
     return;
   }
-  if (message.kind !== 'apply') return;
-  const now = Date.now();
   const claims = {
     version: 1,
     grantId: identity.id,
@@ -23,11 +22,11 @@ process.on('message', (message) => {
     audience: identity.audience,
     epoch: identity.epoch,
     nonce: randomUUID(),
-    notBefore: Math.max(identity.notBefore, now - 100),
-    expiresAt: Math.min(identity.expiresAt, now + 20_000),
+    notBefore: now - 100,
+    expiresAt: now + 20_000,
     operation: {
-      idempotencyKey: message.idempotencyKey ?? randomUUID(),
-      resource: 'board',
+      idempotencyKey: message.idempotencyKey,
+      resource: identity.scopes[0].resource,
       operation: message.operation,
       environment: 'test',
       parameters: message.parameters,
@@ -38,11 +37,15 @@ process.on('message', (message) => {
       claims,
       signature: sign(null, organizationSigningBytes('request', claims), key).toString('base64url'),
     },
-    approval: null,
+    approval: message.approval,
   };
+  const answer = (status, body) => process.send({ kind: 'result', status, body, request: claims });
+  const lost = () => answer(503, { refused: 'transport-lost' });
   const request = httpRequest(
     message.endpoint + '/v1/apply',
     {
+      // A connection of its own: a server closes an idle one after a while, perhaps under a request.
+      agent: false,
       method: 'POST',
       headers: {
         host: new URL(identity.audience).host,
@@ -51,34 +54,14 @@ process.on('message', (message) => {
     },
     (response) => {
       const chunks = [];
-      response.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-      response.on('end', () => {
-        try {
-          process.send({
-            kind: 'result',
-            status: response.statusCode,
-            body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
-            request: claims,
-          });
-        } catch {
-          process.send({
-            kind: 'result',
-            status: 503,
-            body: { refused: 'fixture-response-error' },
-            request: claims,
-          });
-        }
-      });
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () =>
+        answer(response.statusCode, JSON.parse(Buffer.concat(chunks).toString('utf8'))),
+      );
+      response.once('error', lost);
     },
   );
-  request.setTimeout(5000, () => request.destroy());
-  request.once('error', () =>
-    process.send({
-      kind: 'result',
-      status: 503,
-      body: { refused: 'transport-lost' },
-      request: claims,
-    }),
-  );
+  request.once('error', lost);
   request.end(organizationCanonical(call));
 });
+process.send({ kind: 'ready' });

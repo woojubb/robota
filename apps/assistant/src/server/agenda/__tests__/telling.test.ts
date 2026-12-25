@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { LIMITS } from '../../../shared/contract';
+import { counted } from '../../__tests__/counted';
 import { HOUR, MINUTE, setting } from './setting';
 
 const papers = { kind: 'remind', title: 'Tax papers', date: '2026-12-20', time: '09:00' } as const;
@@ -369,17 +371,31 @@ describe('a full agenda', () => {
     expect(reads.filter((plan) => !plan.startsWith('SEARCH'))).toEqual([]);
   });
 
-  it('answers quickly', async () => {
-    const s = setting(english);
-    for (let i = 0; i < 300; i += 1)
-      await s.add({ ...vitamins, title: `Entry ${i}`, time: '09:00' });
-    const start = performance.now();
-    s.world.now = Date.parse('2026-12-20T00:00:00Z');
-    s.person.wake();
-    expect(s.items).toHaveLength(300);
-    expect(await s.list()).toHaveLength(300);
-    // Far above what it takes, and far below what going through all for each would.
-    expect(performance.now() - start).toBeLessThan(2 * 1_000);
+  it('costs no more for each that is due than a short one, and is listed at one reading', async () => {
+    /** What is asked to tell those that are due, and then to list these and the later ones. */
+    const work = async (due: number, later: number) => {
+      const s = setting(english);
+      for (let i = 0; i < due; i += 1) await s.add({ ...vitamins, title: `Entry ${i}` });
+      for (let i = 0; i < later; i += 1)
+        await s.add({ ...papers, title: `Later ${i}`, date: '2027-01-01' });
+      const asked = counted(s.sql);
+      s.world.now = Date.parse('2026-12-20T00:00:00Z');
+      s.person.wake();
+      const told = asked();
+      expect(s.items).toHaveLength(due);
+      expect(await s.list()).toHaveLength(due + later);
+      return { told, listed: asked() };
+    };
+    const one = await work(1, 0);
+    const two = await work(2, 0);
+    const more = LIMITS.entries - 1;
+    const full = await work(1 + more, 0);
+    for (const what of ['statements', 'rows'] as const)
+      expect(full.told[what]).toBeLessThanOrEqual(
+        one.told[what] + more * (two.told[what] - one.told[what]),
+      );
+    expect(full.listed).toEqual({ ...one.listed, rows: one.listed.rows + more });
+    expect((await work(1, more)).told).toEqual(one.told);
   });
 });
 

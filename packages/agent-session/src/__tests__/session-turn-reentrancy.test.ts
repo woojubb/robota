@@ -16,10 +16,9 @@ import { SessionBusyError, TurnClaim } from '../turn-claim.js';
  *
  * - Three of four cases used a SECOND session, so they exercised nothing about a shared claim and
  *   passed against the defect. Every case here uses ONE session; that is the whole subject.
- * - The one real case failed by TIMEOUT rather than by assertion, because against the defect the
- *   second `run()` does not reject — it proceeds and blocks. A timeout is an accidental red: raise
- *   the limit and the signal disappears. The refusal case now RACES the call against a short timer
- *   and asserts on the OUTCOME, so the failure has a message.
+ * - Against the defect the second `run()` does not reject — it waits behind the first, so a case that
+ *   awaits the refusal while the first is held open never ends. The refusal cases start the second
+ *   turn, let the first go and only then ask how the second ended: refused, or run after all.
  *
  * Red-proved by restoring the unguarded claim/release — see each case for what it proves. The cases
  * that are NOT defect-provers (the release path, the failed-turn path) say so at their own
@@ -75,30 +74,6 @@ function makeSession(provider: unknown) {
   });
 }
 
-/** Settle the promise or report that it did not — never hang the suite to make a point. */
-async function outcomeWithin<T>(
-  promise: Promise<T>,
-  ms = 250,
-): Promise<
-  { status: 'resolved'; value: T } | { status: 'rejected'; error: unknown } | { status: 'pending' }
-> {
-  let timer: ReturnType<typeof setTimeout>;
-  const pending = new Promise<{ status: 'pending' }>((resolve) => {
-    timer = setTimeout(() => resolve({ status: 'pending' }), ms);
-  });
-  try {
-    return await Promise.race([
-      promise.then(
-        (value) => ({ status: 'resolved' as const, value }),
-        (error) => ({ status: 'rejected' as const, error }),
-      ),
-      pending,
-    ]);
-  } finally {
-    clearTimeout(timer!);
-  }
-}
-
 describe('a session runs one turn at a time', () => {
   it('REFUSES a second concurrent turn instead of starting it alongside the first', async () => {
     const { provider, release, callCount } = blockingProvider();
@@ -108,14 +83,11 @@ describe('a session runs one turn at a time', () => {
     // The claim is taken synchronously, so this holds without awaiting anything.
     expect(session.isRunning()).toBe(true);
 
-    const second = await outcomeWithin(session.run('second'));
-    // Against the defect this is `'pending'` — the second turn started and blocked on the provider.
-    expect(second.status).toBe('rejected');
+    const second = session.run('second').catch((error: unknown) => error);
+    release();
     // By TYPE, not by message: the SPEC promises `run()` rejects with `SessionBusyError`, and a
     // message regex would still pass if the refusal were ever wrapped in something else.
-    expect((second as { error: unknown }).error).toBeInstanceOf(SessionBusyError);
-
-    release();
+    expect(await second).toBeInstanceOf(SessionBusyError);
     await expect(first).resolves.toBe('done');
     expect(session.isRunning()).toBe(false);
 
@@ -138,8 +110,7 @@ describe('a session runs one turn at a time', () => {
     expect(session.isRunning()).toBe(false);
 
     // The claim was released by the turn that owned it, so the same session runs again.
-    const second = await outcomeWithin(session.run('second'));
-    expect(second.status).toBe('resolved');
+    await expect(session.run('second')).resolves.toBe('done');
   });
 
   it('an ABORTED turn keeps the session claimed until it has actually unwound', async () => {
@@ -155,16 +126,14 @@ describe('a session runs one turn at a time', () => {
 
     // Still running: the signal has been sent, the turn has not yet finished with the session.
     expect(session.isRunning()).toBe(true);
-    const duringUnwind = await outcomeWithin(session.run('second'));
-    expect(duringUnwind.status).toBe('rejected');
-
+    const duringUnwind = session.run('second').catch((error: unknown) => error);
     release();
     await first.catch(() => undefined);
+    expect(await duringUnwind).toBeInstanceOf(SessionBusyError);
 
     // Released by the turn that owned it — and only now is the session free.
     expect(session.isRunning()).toBe(false);
-    const afterUnwind = await outcomeWithin(session.run('third'));
-    expect(afterUnwind.status).toBe('resolved');
+    await expect(session.run('third')).resolves.toBe('done');
   });
 
   // Also not a defect-prover — it passes against the unguarded version too. It guards the
@@ -188,11 +157,10 @@ describe('a session runs one turn at a time', () => {
     expect(session.isRunning()).toBe(false);
 
     // The same session still works.
-    const next = await outcomeWithin(session.run('second'));
-    expect(next.status).toBe('rejected');
-    expect(String((next as { error: unknown }).error)).toMatch(/provider exploded/);
+    const next: unknown = await session.run('second').catch((error: unknown) => error);
+    expect(String(next)).toMatch(/provider exploded/);
     // …refused for the PROVIDER's reason, not because a claim leaked.
-    expect(String((next as { error: unknown }).error)).not.toMatch(/already running a turn/i);
+    expect(next).not.toBeInstanceOf(SessionBusyError);
   });
 });
 

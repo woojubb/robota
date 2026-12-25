@@ -76,24 +76,22 @@ it('recovers a later answer on the Windows path after a temporary queue failure'
     expect((await answer(first.item.id)).status).toBe(200);
     await waiting;
     const next = await caps.cases.ask(opened.id, { question: 'Second?', options: ['Yes'] });
-    const failure = vi
-      .spyOn(caps.goals, 'enqueueCaseAnswer')
-      .mockRejectedValueOnce(new Error('temporary'));
+    const enqueue = caps.goals.enqueueCaseAnswer.bind(caps.goals);
+    const recovered = new Promise((resolve) => {
+      vi.spyOn(caps.goals, 'enqueueCaseAnswer')
+        .mockRejectedValueOnce(new Error('temporary'))
+        .mockImplementationOnce((input) => {
+          const queued = enqueue(input);
+          resolve(queued);
+          return queued;
+        });
+    });
     expect((await answer(next.item.id)).status).toBe(200);
-    for (let attempt = 0; failure.mock.calls.length < 2 && attempt < 200; attempt += 1)
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(failure.mock.calls.length).toBeGreaterThanOrEqual(2);
+    // The first turn is still held, so this is the agent recovering the answer while it runs.
+    await recovered;
     release();
-    const goal = (await caps.goals.list()).find((entry) => entry.caseId === opened.id)!;
-    for (
-      let attempt = 0;
-      (await caps.goals.runs(goal.id)).length < 2 && attempt < 200;
-      attempt += 1
-    ) {
-      await caps.runner()!.runDue();
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
     await caps.runner()!.settled();
+    const goal = (await caps.goals.list()).find((entry) => entry.caseId === opened.id)!;
     expect(await caps.goals.runs(goal.id)).toHaveLength(2);
   } finally {
     release();
@@ -167,8 +165,6 @@ it('recovers an accepted Windows-path answer after a normal restart', async () =
     await current.caps.dispose();
     await current.local.stop();
     current = await start();
-    for (let attempt = 0; model.requests.length === 0 && attempt < 200; attempt += 1)
-      await new Promise((resolve) => setTimeout(resolve, 10));
     await current.caps.runner()!.settled();
     const goal = (await current.caps.goals.list()).find((entry) => entry.caseId === opened.id)!;
     expect(

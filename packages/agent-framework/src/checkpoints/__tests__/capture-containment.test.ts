@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
   realpathSync,
@@ -11,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import { createWorkspaceProjectMutation } from '../../workspace-trust/index.js';
@@ -40,8 +41,16 @@ function leakedInto(dir: string): string[] {
   return found;
 }
 
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
+
 function scratch() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'checkpoint-containment-')));
+  directories.push(base);
   const sandbox = join(base, 'sandbox');
   const outside = join(base, 'outside');
   mkdirSync(sandbox, { recursive: true });

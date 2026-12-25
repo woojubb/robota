@@ -77,4 +77,4 @@ nonce; it receives neither remote credential. The window does not start a local 
 
 After building the page and shell, `test:e2e:remote` exercises the real Electron window, stock CLI worker,
 TLS pairing and native approval using synthetic credentials. On Linux run it under a virtual display.
-`PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE` can select an existing Electron binary for this test.
+`DESKTOP_NATIVE_E2E_EXECUTABLE` can select an existing Electron binary for this test.

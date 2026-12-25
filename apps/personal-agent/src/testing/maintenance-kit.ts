@@ -123,3 +123,20 @@ export function ended(socket: Socket): Promise<void> {
     socket.once('close', () => resolve());
   });
 }
+
+/**
+ * Resolves with the status the unit answered on a connection it goes on holding; rejects when the
+ * connection ends without a whole answer.
+ */
+export function answered(socket: Socket): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let text = '';
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => {
+      text += chunk;
+      const status = statusOf(text);
+      if (status !== undefined) resolve(status);
+    });
+    socket.once('close', () => reject(new Error(`The unit hung up after "${text}"`)));
+  });
+}

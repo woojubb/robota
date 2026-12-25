@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { signIn } from '../../testing/gui-page.js';
 import { loginClient, startHarness } from '../../testing/harness.js';
 import { startStandInConnector, virtualHostFetch } from '../../testing/stand-in-connector.js';
 
@@ -15,8 +16,6 @@ import type { ILaunchRecipe } from '../../tasks/launch/recipes.js';
 import type { IHarness } from '../../testing/harness.js';
 
 const chromium = findChromium();
-/** Runs in the page; passed as a function because the page's CSP refuses evaluated strings. */
-const bodyIncludes = (text: string): boolean => document.body.innerText.includes(text);
 
 const HOST = 'mail.stand-in.test';
 const TOKEN = ['static', 'token', 'gui', 'setup', '0001'].join('-');
@@ -66,10 +65,7 @@ async function startAgent(stateDir: string, mailPort: number): Promise<IHarness>
 }
 
 async function openBrowse(page: Page, started: IHarness): Promise<void> {
-  await page.goto(started.local.gui!.url);
-  await page.fill('input[name=code]', started.local.gui!.accessCode);
-  await page.click('button[type=submit]');
-  await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+  await signIn(page, started.local.gui!.url, started.local.gui!.accessCode);
   await page
     .getByRole('navigation', { name: 'Menu' })
     .getByRole('button', { name: 'Browse' })
@@ -111,7 +107,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         const card = page.getByRole('article', { name: MAIL });
         await card.getByRole('button', { name: 'Start when set up' }).dblclick();
         const status = card.getByLabel('Task status');
-        await status.getByText('Needs setup').waitFor({ timeout: 15_000 });
+        await status.getByText('Needs setup').waitFor();
         expect(await status.innerText()).toContain(`Reconnect Work mail (${connector})`);
         await page.screenshot({ path: join(stateDir, 'waiting.png') });
         // The double click made one request, and nothing started.
@@ -149,8 +145,8 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await openBrowse(page, second);
         const status = page.getByRole('article', { name: MAIL }).getByLabel('Task status');
         // Reading the request moved it on, once, and the page shows the goal's run, not a waiting request.
-        await status.waitFor({ timeout: 15_000 });
-        await status.getByText('Needs setup').waitFor({ state: 'detached', timeout: 15_000 });
+        await status.waitFor();
+        await status.getByText('Needs setup').waitFor({ state: 'detached' });
         await second.capabilities.runner()!.settled();
         for (let read = 0; read < 3; read += 1)
           expect((await after.send('GET', 'tasks/launches')).status).toBe(200);
@@ -167,7 +163,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       };
       expect(launch.launch).toMatchObject({ status: 'launched', goalId: goals[0]!.id });
       expect(second.model.requests).toHaveLength(1);
-    }, 90_000);
+    });
 
     it('asks for a look when the account that became ready was not named, and starts on exactly the access shown', async () => {
       const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-setup-'));
@@ -182,7 +178,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         const card = page.getByRole('article', { name: MAIL });
         await card.getByRole('button', { name: 'Start when set up' }).click();
         const status = card.getByLabel('Task status');
-        await status.getByText('Needs setup').waitFor({ timeout: 15_000 });
+        await status.getByText('Needs setup').waitFor();
         expect(await status.innerText()).toContain('Connect a mail service');
 
         // A service the request did not name is connected and signed in.
@@ -204,7 +200,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .getByRole('button', { name: 'Browse' })
           .click();
         const review = page.getByRole('article', { name: MAIL }).getByLabel('Task status');
-        await review.getByText('Needs your look').waitFor({ timeout: 15_000 });
+        await review.getByText('Needs your look').waitFor();
         const access = review.getByRole('list', { name: 'Access to confirm' });
         expect(await access.innerText()).toContain(BOUNDARY);
         expect(await access.innerText()).toContain(`account ${connector}`);
@@ -212,7 +208,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page.screenshot({ path: join(stateDir, 'review.png') });
 
         await review.getByRole('button', { name: 'Start with this access' }).click();
-        await review.getByText('Needs your look').waitFor({ state: 'detached', timeout: 15_000 });
+        await review.getByText('Needs your look').waitFor({ state: 'detached' });
         await agent.capabilities.runner()!.settled();
         const goals = ((await api.send('GET', 'goals')).body as { goals: unknown[] }).goals;
         expect(goals).toHaveLength(1);
@@ -220,6 +216,6 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       } finally {
         await browser.close();
       }
-    }, 90_000);
+    });
   },
 );

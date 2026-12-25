@@ -6,8 +6,13 @@
  * line. A cooldown coalesces bursts so chatty output does not flood the agent with wakes.
  */
 
+import { createLineCutter } from '../line-cutter.js';
+
 export interface ILineWakeMatcherOptions {
-  /** Regular-expression source matched against each complete output line. */
+  /**
+   * Regular-expression source matched against each complete output line. A line longer than one piece
+   * is matched piece by piece, as its pieces complete, so a match cannot reach across two of them.
+   */
   matchPattern: string;
   /** Instruction injected on a match; the matched line is appended as context. */
   agentInstruction: string;
@@ -30,22 +35,13 @@ export function createLineWakeMatcher(options: ILineWakeMatcherOptions): ILineWa
   const regex = new RegExp(options.matchPattern);
   const cooldownMs = options.cooldownMs ?? DEFAULT_COOLDOWN_MS;
   const now = options.now ?? ((): number => Date.now());
-  let buffer = '';
   let lastEmitAt = Number.NEGATIVE_INFINITY;
 
-  return {
-    push(chunk: string): void {
-      buffer += chunk;
-      const segments = buffer.split('\n');
-      // The last segment is an incomplete line (no trailing newline yet) — keep it buffered.
-      buffer = segments.pop() ?? '';
-      for (const line of segments) {
-        if (!regex.test(line)) continue;
-        const at = now();
-        if (at - lastEmitAt < cooldownMs) continue; // coalesce burst
-        lastEmitAt = at;
-        options.emit(`${options.agentInstruction}\n\nMatched output line: ${line.trim()}`);
-      }
-    },
-  };
+  return createLineCutter((line) => {
+    if (!regex.test(line)) return;
+    const at = now();
+    if (at - lastEmitAt < cooldownMs) return; // coalesce burst
+    lastEmitAt = at;
+    options.emit(`${options.agentInstruction}\n\nMatched output line: ${line.trim()}`);
+  });
 }

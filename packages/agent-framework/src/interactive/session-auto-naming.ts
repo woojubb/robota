@@ -55,7 +55,7 @@ export class SessionAutoNaming {
   private turnMessage: string | undefined;
   /** The session has a name: it was given one, or a title was written. */
   private named = false;
-  private generating = false;
+  private request: Promise<void> | undefined;
   private unnamedNoticeShown = false;
 
   constructor(private readonly port: ISessionAutoNamingPort) {
@@ -78,6 +78,14 @@ export class SessionAutoNaming {
     });
   }
 
+  /**
+   * The title request now running, which settles once its outcome is applied: the name written, or
+   * the next turn free to try again. `undefined` while none runs.
+   */
+  get generating(): Promise<void> | undefined {
+    return this.request;
+  }
+
   /** Replace the display text with the typed question before an attached turn finishes. */
   setAttachmentTitleInput(input: string): void {
     this.turnMessage = input;
@@ -86,7 +94,7 @@ export class SessionAutoNaming {
   private onTurnRan(): void {
     const message = this.turnMessage;
     this.turnMessage = undefined;
-    if (this.named || this.generating || message === undefined || message.trim() === '') return;
+    if (this.named || this.request || message === undefined || message.trim() === '') return;
     if (this.port.getName()) {
       this.named = true;
       return;
@@ -105,10 +113,9 @@ export class SessionAutoNaming {
       }
       provider = helper;
     }
-    this.generating = true;
-    void generateSessionName(this.port.sideCall, provider, message)
+    this.request = generateSessionName(this.port.sideCall, provider, message)
       .then((name) => {
-        this.generating = false;
+        this.request = undefined;
         if (!name) return;
         this.named = true;
         if (this.port.getName()) return;
@@ -118,7 +125,7 @@ export class SessionAutoNaming {
       // allow-fallback: a title is a convenience; a failed generation leaves the session unnamed
       // until the next turn tries again.
       .catch(() => {
-        this.generating = false;
+        this.request = undefined;
       });
   }
 }

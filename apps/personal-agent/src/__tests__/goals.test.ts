@@ -3,8 +3,10 @@ import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { findChromiumExecutable } from '../browser/node/playwright.js';
+import { nextWaitingGoal } from '../testing/approval-events.js';
 import { toolResults } from '../testing/scripted-model.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
+import { reachedBy } from '../testing/held-run.js';
 
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -73,17 +75,13 @@ async function api(harness: IHarness): Promise<IApi> {
   };
 }
 
-async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const value = await read();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
+/** Runs the goal as its page does, until it waits for an approval; the approval as the feed shows it. */
+async function runUntilAsked(target: IHarness, client: IApi, goalId: string): Promise<any> {
+  const asked = nextWaitingGoal(target.capabilities);
+  await client.post(`goals/${goalId}/run`);
+  const { id } = await reachedBy(target.capabilities.runner()!, asked);
+  return ((await client.get('feed')).items as any[]).find((item) => item.id === id);
 }
-
-const pendingApproval = (client: IApi) => async () =>
-  ((await client.get('feed')).items as any[]).find((item) => item.approval?.state === 'pending');
 
 let harness: IHarness | undefined;
 let shop: IShop | undefined;
@@ -143,9 +141,7 @@ describe.skipIf(findChromiumExecutable() === undefined)(
 
       scriptPurchase(harness, shop);
       const runStarted = harness.model.requests.length;
-      await client.post(`goals/${goalId}/run`);
-
-      const approval = await until(pendingApproval(client), 'the approval');
+      const approval = await runUntilAsked(harness, client, goalId);
       expect(approval.approval).toEqual({
         tool: 'BrowserSubmit',
         detail: `POST ${shop.origin}/buy`,
@@ -204,8 +200,7 @@ describe.skipIf(findChromiumExecutable() === undefined)(
         await client.post('goals', { title: 'Concert tickets', instructions: 'Buy two tickets.' })
       ).body.goal.id;
       scriptPurchase(harness, shop);
-      await client.post(`goals/${goalId}/run`);
-      const approval = await until(pendingApproval(client), 'the approval');
+      const approval = await runUntilAsked(harness, client, goalId);
       await client.post(`feed/${approval.id}/deny`);
       await harness.capabilities.runner()!.settled();
       expect(shop.orders).toEqual([]);

@@ -798,17 +798,10 @@ describe('OAuth refresh lock', () => {
     child.stderr!.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
     try {
       await new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(
-          () => reject(new Error(`holder did not start: ${stderr}`)),
-          5_000,
-        );
         child.stdout!.on('data', (chunk: Buffer) => {
-          if (!chunk.toString('utf8').includes('held')) return;
-          clearTimeout(timeout);
-          resolve();
+          if (chunk.toString('utf8').includes('held')) resolve();
         });
         child.once('exit', (code) => {
-          clearTimeout(timeout);
           reject(new Error(`holder exited before acquiring (${code}): ${stderr}`));
         });
       });
@@ -877,7 +870,7 @@ describe('OAuth refresh lock', () => {
     } finally {
       child.kill('SIGKILL');
     }
-  }, 15_000);
+  });
 
   it('takes the lock at once after the process that held it was killed', async () => {
     const directory = temporaryDirectory();
@@ -892,7 +885,7 @@ describe('OAuth refresh lock', () => {
     } finally {
       child.kill('SIGKILL');
     }
-  }, 15_000);
+  });
 
   it('waits out, and leaves in place, a lock of another machine and a file that is no marker', async () => {
     for (const leave of [

@@ -35,6 +35,7 @@ const PREINSTALLED_CHROMIUM = '/opt/pw-browsers/chromium';
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const DEFAULT_MAX_TEXT = 6000;
 const ACTION_SETTLE_MS = 1500;
+const REACTION_MS = 200;
 const RESOLVED_TTL_MS = 60_000;
 const NAVIGATION_TIMEOUT_MS = 20_000;
 const STOP_TIMEOUT_MS = 10_000;
@@ -162,15 +163,32 @@ interface IForward {
   readonly postData?: string;
 }
 
+/**
+ * How long a page gets to react to an action. Chromium does not say when a page has stopped reacting, so
+ * the default gives it a moment after its document has loaded.
+ */
+async function waitForReaction(current: Page): Promise<void> {
+  await current
+    .waitForLoadState('domcontentloaded', { timeout: ACTION_SETTLE_MS })
+    .catch(() => undefined);
+  await current.waitForTimeout(REACTION_MS);
+}
+
 export function createPlaywrightBrowser(
   options: IPlaywrightBrowserOptions,
   dependencies: {
     readonly launchContext?: TPlaywright['chromium']['launchPersistentContext'];
     readonly stopTimeoutMs?: number;
+    /**
+     * Resolves when the page has reacted to an action: a write it makes until then is held as the
+     * action's own, and one it makes later is dropped.
+     */
+    readonly settle?: (page: Page) => Promise<void>;
   } = {},
 ): IBrowserPort {
   const allowed = new Set(options.allowedHosts ?? []);
   const maxText = options.maxTextChars ?? DEFAULT_MAX_TEXT;
+  const settle = dependencies.settle ?? waitForReaction;
   let context: BrowserContext | undefined;
   let page: Page | undefined;
   let launching: Promise<Page> | undefined;
@@ -545,10 +563,7 @@ export function createPlaywrightBrowser(
     try {
       await action(current);
       check();
-      await current
-        .waitForLoadState('domcontentloaded', { timeout: ACTION_SETTLE_MS })
-        .catch(() => undefined);
-      await current.waitForTimeout(200);
+      await settle(current);
       check();
     } finally {
       acting = undefined;

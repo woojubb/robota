@@ -57,7 +57,7 @@ function runtimeSession(initial: IAIProvider): Record<string, unknown> {
   let provider = initial;
   const port = createSideCallPort();
   return {
-    sideCall: port.sideCall,
+    sideCall: vi.fn(port.sideCall),
     run: vi.fn().mockResolvedValue('answer'),
     abort: vi.fn(),
     assertInputAllowed: vi.fn(),
@@ -94,17 +94,36 @@ async function runTurn(session: InteractiveSession, input: string): Promise<void
   await handle.completed;
 }
 
+/** The next name the session gives itself. */
+function nextName(session: InteractiveSession): Promise<string> {
+  return new Promise((resolve) => {
+    session.on('session_renamed', ({ name }) => resolve(name));
+  });
+}
+
+/** Settles when the session's name is read next, which the naming does right before it writes one. */
+function nameRead(session: InteractiveSession): Promise<void> {
+  const getName = session.getName.bind(session);
+  return new Promise((resolve) => {
+    vi.spyOn(session, 'getName').mockImplementation(() => {
+      resolve();
+      return getName();
+    });
+  });
+}
+
 /**
  * A session built on a real `Session`, so a title request crosses the call path that observes it
  * and the usage it records is the session's own. The first request answers the turn; the second
- * is the title.
+ * is the title, and `titleAsked` settles when it arrives.
  */
 function realSession(
   title: Promise<TUniversalMessage> | TUniversalMessage,
   extra: Partial<ConstructorParameters<typeof InteractiveSession>[0]> = {},
   titleStatement?: IProviderCallStatement,
-): { session: InteractiveSession; provider: IFakeProvider; dispose: () => Promise<void> } {
+): { session: InteractiveSession; titleAsked: Promise<void>; dispose: () => Promise<void> } {
   const cwd = mkdtempSync(join(tmpdir(), 'robota-auto-name-'));
+  const asked = deferred<void>();
   const provider = {
     name: 'fake',
     version: '1',
@@ -112,6 +131,7 @@ function realSession(
       .fn()
       .mockImplementationOnce(async () => createAssistantMessage('answer'))
       .mockImplementationOnce(async (_messages: TUniversalMessage[], options?: IChatOptions) => {
+        asked.resolve();
         const reply = await title;
         if (titleStatement !== undefined) options?.onSettlement?.(titleStatement);
         return reply;
@@ -132,7 +152,7 @@ function realSession(
   } as never);
   return {
     session,
-    provider,
+    titleAsked: asked.promise,
     dispose: async () => {
       await session.shutdown();
       rmSync(cwd, { recursive: true, force: true });
@@ -143,64 +163,68 @@ function realSession(
 describe('InteractiveSession auto-naming', () => {
   it('names the session after its first turn', async () => {
     const provider = fakeProvider('refactor-auth-middleware');
-    const renamed = vi.fn();
+    const runtime = runtimeSession(provider);
     const session = new InteractiveSession({
       host: testHost,
-      session: runtimeSession(provider) as never,
+      session: runtime as never,
       cwd: '/tmp',
       autoName: true,
     });
-    session.on('session_renamed', renamed);
+    const named = nextName(session);
 
     await runTurn(session, 'Refactor the auth middleware');
 
-    await vi.waitFor(() => expect(session.getName()).toBe('refactor-auth-middleware'));
-    expect(renamed).toHaveBeenCalledWith({ name: 'refactor-auth-middleware' });
+    // A title is asked for as the turn ends: once the turn is over without a request, none comes.
+    expect(runtime['sideCall']).toHaveBeenCalledTimes(1);
+    expect(await named).toBe('refactor-auth-middleware');
+    expect(session.getName()).toBe('refactor-auth-middleware');
     expect(provider.chat).toHaveBeenCalledTimes(1);
     expect(sessionUsageRecords(session)).toEqual([]);
     // Naming never enables hosted tools: the title call disables tool use.
     expect(provider.chat.mock.calls[0]?.[1]).toMatchObject({ toolChoice: 'none' });
 
     await runTurn(session, 'Now the tests');
-    await Promise.resolve();
-    expect(provider.chat).toHaveBeenCalledTimes(1);
+    expect(runtime['sideCall']).toHaveBeenCalledTimes(1);
   });
 
   it('does not name a session unless the host turns it on', async () => {
-    const provider = fakeProvider('never-used');
+    const runtime = runtimeSession(fakeProvider('never-used'));
     const session = new InteractiveSession({
       host: testHost,
-      session: runtimeSession(provider) as never,
+      session: runtime as never,
       cwd: '/tmp',
     });
 
     await runTurn(session, 'Hello');
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(provider.chat).not.toHaveBeenCalled();
+    expect(runtime['sideCall']).not.toHaveBeenCalled();
     expect(session.getName()).toBeUndefined();
   });
 
   it('keeps a name the session already has', async () => {
-    const provider = fakeProvider('generated-title');
+    const runtime = runtimeSession(fakeProvider('generated-title'));
     const session = new InteractiveSession({
       host: testHost,
-      session: runtimeSession(provider) as never,
+      session: runtime as never,
       cwd: '/tmp',
       sessionName: 'given-name',
       autoName: true,
     });
 
     await runTurn(session, 'Hello');
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
-    expect(provider.chat).not.toHaveBeenCalled();
+    expect(runtime['sideCall']).not.toHaveBeenCalled();
     expect(session.getName()).toBe('given-name');
   });
 
   it('lets a rename made while the title is generated win', async () => {
     const title = deferred<string>();
-    const provider = fakeProvider(title.promise);
+    const asked = deferred<void>();
+    const provider = fakeProvider('unused');
+    provider.chat.mockImplementation(async () => {
+      asked.resolve();
+      return createAssistantMessage(await title.promise);
+    });
     const renamed = vi.fn();
     const session = new InteractiveSession({
       host: testHost,
@@ -211,10 +235,11 @@ describe('InteractiveSession auto-naming', () => {
     session.on('session_renamed', renamed);
 
     await runTurn(session, 'Hello');
-    await vi.waitFor(() => expect(provider.chat).toHaveBeenCalledTimes(1));
+    await asked.promise;
     session.setName('chosen-by-user');
+    const decided = Promise.race([nameRead(session), nextName(session)]);
     title.resolve('generated-title');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await decided;
 
     expect(session.getName()).toBe('chosen-by-user');
     expect(renamed).not.toHaveBeenCalled();
@@ -223,16 +248,25 @@ describe('InteractiveSession auto-naming', () => {
   it('persists the separately priced title request after a concurrent manual rename', async () => {
     const reply = deferred<TUniversalMessage>();
     let stored: IInteractiveSessionRecord | undefined;
+    // The title request is one observation: the route that answered, its usage and its cost.
+    const sideCalls = () =>
+      stored?.history?.filter(
+        (entry) =>
+          entry.type === 'usage-observation' &&
+          (entry.data as { source?: { scope?: string } }).source?.scope === 'side',
+      ) ?? [];
+    const sideCallSaved = deferred<void>();
     const sessionStore = withHoldReadClaim({
       load: (): TSessionLoadOutcome =>
         stored === undefined ? { status: 'missing' } : { status: 'valid', record: stored },
       save: (record: IInteractiveSessionRecord) => {
         stored = structuredClone(record);
+        if (sideCalls().length > 0) sideCallSaved.resolve();
       },
       list: () => [],
       delete: () => false,
     });
-    const { session, provider, dispose } = realSession(reply.promise, { sessionStore } as never, {
+    const { session, titleAsked, dispose } = realSession(reply.promise, { sessionStore } as never, {
       usage: {
         promptTokens: 100,
         completionTokens: 10,
@@ -245,7 +279,7 @@ describe('InteractiveSession auto-naming', () => {
 
     try {
       await runTurn(session, 'A private first prompt');
-      await vi.waitFor(() => expect(provider.chat).toHaveBeenCalledTimes(2));
+      await titleAsked;
       session.setName('owner-title');
       reply.resolve(
         createAssistantMessage('private-title-response', {
@@ -255,25 +289,17 @@ describe('InteractiveSession auto-naming', () => {
 
       const source = { scope: 'side', id: 'session-title', label: 'Session title' };
       const cost = { status: 'estimated', amountMicroUsd: 155 };
-      // The title request is one observation: the route that answered, its usage and its cost.
-      const sideCalls = () =>
-        stored?.history?.filter(
-          (entry) =>
-            entry.type === 'usage-observation' &&
-            (entry.data as { source?: { scope?: string } }).source?.scope === 'side',
-        );
-      await vi.waitFor(() =>
-        expect(sideCalls()).toEqual([
-          expect.objectContaining({
-            data: expect.objectContaining({
-              providerId: 'fake',
-              modelId: 'title-model',
-              source,
-              usage: expect.objectContaining({ cost }),
-            }),
+      await sideCallSaved.promise;
+      expect(sideCalls()).toEqual([
+        expect.objectContaining({
+          data: expect.objectContaining({
+            providerId: 'fake',
+            modelId: 'title-model',
+            source,
+            usage: expect.objectContaining({ cost }),
           }),
-        ]),
-      );
+        }),
+      ]);
       expect(stored?.name).toBe('owner-title');
       expect(sessionUsageRecords(session)).toEqual([
         expect.objectContaining({ promptTokens: 100, completionTokens: 10, cost, source }),
@@ -297,19 +323,20 @@ describe('InteractiveSession auto-naming', () => {
     );
 
     try {
+      // The request's usage is on record before its title is.
+      const named = nextName(session);
       await runTurn(session, 'Hello');
-      await vi.waitFor(() =>
-        expect(session.getFullHistory()).toContainEqual(
-          expect.objectContaining({
-            type: 'usage-observation',
-            data: expect.objectContaining({
-              usage: expect.objectContaining({
-                cost: { status: 'unknown', unpriced: 1 },
-                totalTokens: 5,
-              }),
+      expect(await named).toBe('generated-title');
+      expect(session.getFullHistory()).toContainEqual(
+        expect.objectContaining({
+          type: 'usage-observation',
+          data: expect.objectContaining({
+            usage: expect.objectContaining({
+              cost: { status: 'unknown', unpriced: 1 },
+              totalTokens: 5,
             }),
           }),
-        ),
+        }),
       );
       expect(sessionUsageRecords(session)[0]).toMatchObject({
         cost: { status: 'unknown', unpriced: 1 },
@@ -332,9 +359,10 @@ describe('InteractiveSession auto-naming', () => {
     });
 
     (runtime['swapProvider'] as (next: IAIProvider) => void)(second);
+    const named = nextName(session);
     await runTurn(session, 'Hello');
 
-    await vi.waitFor(() => expect(session.getName()).toBe('from-second'));
+    expect(await named).toBe('from-second');
     expect(first.chat).not.toHaveBeenCalled();
   });
 });
@@ -358,11 +386,12 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
     });
     const question = 'Summarize the selected notes';
     const display = `${question}\n\nAttached files: private-title-name.txt`;
+    const named = nextName(session);
     const turn = await session.submit(question, display, undefined, {
       textAttachments: [{ name: 'private-title-name.txt', text: 'provider-only-attachment-body' }],
     });
     await turn.completed;
-    await vi.waitFor(() => expect(session.getName()).toBe('summarize-the-selected-notes'));
+    expect(await named).toBe('summarize-the-selected-notes');
     expect(helper.chat).toHaveBeenCalledTimes(1);
     expect(helper.chat.mock.calls[0]?.[0].find((message) => message.role === 'user')?.content).toBe(
       question,
@@ -377,8 +406,7 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
   });
 
   it('does not ask a provider to name an attachment-only turn', async () => {
-    const provider = fakeProvider('unused');
-    const runtime = runtimeSession(provider);
+    const runtime = runtimeSession(fakeProvider('unused'));
     const session = new InteractiveSession({
       host: testHost,
       session: runtime as never,
@@ -389,7 +417,7 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
       textAttachments: [{ name: 'selected.txt', text: 'attachment-only-body' }],
     });
     await turn.completed;
-    expect(provider.chat).not.toHaveBeenCalled();
+    expect(runtime['sideCall']).not.toHaveBeenCalled();
     expect(session.getName()).toBeUndefined();
     expect(runtime.run).toHaveBeenCalledWith(
       expect.stringContaining('Review the attached files.'),
@@ -412,7 +440,6 @@ describe('InteractiveSession auto-naming under a managed provider', () => {
 
     await runTurn(session, 'First');
     await runTurn(session, 'Second');
-    await new Promise((resolve) => setTimeout(resolve, 0));
 
     const notices = session
       .getFullHistory()
@@ -442,7 +469,7 @@ describe('SessionAutoNaming', () => {
     const events = bus();
     const provider = fakeProvider('real-title');
     let name: string | undefined;
-    new SessionAutoNaming({
+    const naming = new SessionAutoNaming({
       on: events.on,
       getName: () => name,
       setName: (next) => {
@@ -461,13 +488,15 @@ describe('SessionAutoNaming', () => {
     events.emit('user_message', 'Fix the flaky test');
     events.emit('complete', {});
 
-    await vi.waitFor(() => expect(name).toBe('real-title'));
+    await naming.generating;
+    expect(name).toBe('real-title');
     expect(provider.chat).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(provider.chat.mock.calls[0])).toContain('Fix the flaky test');
     expect(JSON.stringify(provider.chat.mock.calls[0])).not.toContain('remote-control');
   });
 
   function namingFor(provider: IAIProvider): {
+    naming: SessionAutoNaming;
     events: ReturnType<typeof bus>;
     name: () => string | undefined;
     renamed: ReturnType<typeof vi.fn>;
@@ -475,7 +504,7 @@ describe('SessionAutoNaming', () => {
     const events = bus();
     const renamed = vi.fn();
     let name: string | undefined;
-    new SessionAutoNaming({
+    const naming = new SessionAutoNaming({
       on: events.on,
       getName: () => name,
       setName: (next) => {
@@ -487,7 +516,7 @@ describe('SessionAutoNaming', () => {
       sideCall: createSideCallPort().sideCall,
       notify: () => {},
     });
-    return { events, name: () => name, renamed };
+    return { naming, events, name: () => name, renamed };
   }
 
   function turn(events: ReturnType<typeof bus>, message: string, end: 'complete' | 'error'): void {
@@ -496,19 +525,17 @@ describe('SessionAutoNaming', () => {
     events.emit(end, end === 'error' ? new Error('turn failed') : {});
   }
 
-  const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-
   it('does not spend its attempt on a turn that failed: the next turn names the session', async () => {
     const provider = fakeProvider('second-title');
-    const { events, name } = namingFor(provider);
+    const { naming, events, name } = namingFor(provider);
 
     turn(events, 'First', 'error');
-    await settle();
-    expect(provider.chat).not.toHaveBeenCalled();
+    expect(naming.generating).toBeUndefined();
 
     turn(events, 'Second', 'complete');
 
-    await vi.waitFor(() => expect(name()).toBe('second-title'));
+    await naming.generating;
+    expect(name()).toBe('second-title');
     expect(provider.chat).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(provider.chat.mock.calls[0])).toContain('Second');
     expect(JSON.stringify(provider.chat.mock.calls[0])).not.toContain('First');
@@ -516,32 +543,34 @@ describe('SessionAutoNaming', () => {
 
   it('names from a turn that completed after a background error was reported during it', async () => {
     const provider = fakeProvider('the-title');
-    const { events, name } = namingFor(provider);
+    const { naming, events, name } = namingFor(provider);
 
     events.emit('turn_source', 'user');
     events.emit('user_message', 'Fix the build');
     events.emit('error', new Error('background failure'));
     events.emit('complete', {});
 
-    await vi.waitFor(() => expect(name()).toBe('the-title'));
+    await naming.generating;
+    expect(name()).toBe('the-title');
   });
 
   it('retries a failed title generation on the next turn, then never renames', async () => {
     const provider = fakeProvider('retried-title');
     provider.chat.mockRejectedValueOnce(new Error('provider down'));
-    const { events, name, renamed } = namingFor(provider);
+    const { naming, events, name, renamed } = namingFor(provider);
 
     turn(events, 'First', 'complete');
-    await settle();
+    await naming.generating;
     expect(provider.chat).toHaveBeenCalledTimes(1);
     expect(name()).toBeUndefined();
 
     turn(events, 'Second', 'complete');
-    await vi.waitFor(() => expect(name()).toBe('retried-title'));
+    await naming.generating;
+    expect(name()).toBe('retried-title');
     expect(provider.chat).toHaveBeenCalledTimes(2);
 
     turn(events, 'Third', 'complete');
-    await settle();
+    expect(naming.generating).toBeUndefined();
     expect(provider.chat).toHaveBeenCalledTimes(2);
     expect(renamed).toHaveBeenCalledTimes(1);
   });
@@ -549,13 +578,17 @@ describe('SessionAutoNaming', () => {
   it('starts one generation at a time: a turn ending while a title is generated does not start another', async () => {
     const title = deferred<string>();
     const provider = fakeProvider(title.promise);
-    const { events, name } = namingFor(provider);
+    const { naming, events, name } = namingFor(provider);
 
     turn(events, 'First', 'complete');
+    const first = naming.generating;
+    expect(first).toBeDefined();
     turn(events, 'Second', 'complete');
+    expect(naming.generating).toBe(first);
     title.resolve('first-title');
 
-    await vi.waitFor(() => expect(name()).toBe('first-title'));
+    await first;
+    expect(name()).toBe('first-title');
     expect(provider.chat).toHaveBeenCalledTimes(1);
   });
 
@@ -568,7 +601,7 @@ describe('SessionAutoNaming', () => {
       const events = bus();
       const notify = vi.fn();
       let name: string | undefined;
-      new SessionAutoNaming({
+      const naming = new SessionAutoNaming({
         on: events.on,
         getName: () => name,
         setName: (next) => {
@@ -580,24 +613,25 @@ describe('SessionAutoNaming', () => {
         sideCall: createSideCallPort().sideCall,
         notify,
       });
-      return { events, notify, name: () => name };
+      return { naming, events, notify, name: () => name };
     }
 
     it('names the session with the explicit helper', async () => {
       const helper = fakeProvider('helper-title');
-      const { events, notify, name } = managedNaming(helper);
+      const { naming, events, notify, name } = managedNaming(helper);
       turn(events, 'Hello', 'complete');
-      await vi.waitFor(() => expect(name()).toBe('helper-title'));
+      await naming.generating;
+      expect(name()).toBe('helper-title');
       expect(helper.chat).toHaveBeenCalledTimes(1);
       expect(notify).not.toHaveBeenCalled();
     });
 
     it('stays unnamed with exactly one notice across turns when there is no helper', async () => {
-      const { events, notify, name } = managedNaming(undefined);
+      const { naming, events, notify, name } = managedNaming(undefined);
       turn(events, 'First', 'complete');
       turn(events, 'Second', 'complete');
       turn(events, 'Third', 'complete');
-      await settle();
+      expect(naming.generating).toBeUndefined();
       expect(name()).toBeUndefined();
       expect(notify).toHaveBeenCalledTimes(1);
       expect(notify.mock.calls[0]?.[0]).toContain('helperProvider');

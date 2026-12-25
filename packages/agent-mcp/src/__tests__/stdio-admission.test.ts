@@ -1,13 +1,25 @@
-import { mkdtemp, mkdir, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createStdioAdapter } from '../node/stdio.js';
 import { definitionFingerprint, securityIdentity } from '../definition/identity.js';
 
 import type { IMCPActivationAdmission, IMCPActivationRequest } from '../mcp-activation.js';
 import type { IMCPServerDefinitionResolved, IMCPResolvedEntry } from '../definition/types.js';
+
+const directories: string[] = [];
+afterEach(async () => {
+  for (const directory of directories.splice(0))
+    await rm(directory, { recursive: true, force: true });
+});
+
+async function temporaryDirectory(prefix: string): Promise<string> {
+  const directory = await mkdtemp(join(tmpdir(), prefix));
+  directories.push(directory);
+  return directory;
+}
 
 function fixture(
   root: string,
@@ -62,7 +74,7 @@ describe('stdio authority admission', () => {
   }
 
   it('rejects an untrusted definition before reading host environment', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-'));
+    const root = await temporaryDirectory('mcp-stdio-');
     const input = fixture(root);
     const environment = Object.defineProperty({}, 'HOME', {
       enumerable: true,
@@ -93,10 +105,11 @@ describe('stdio authority admission', () => {
   });
 
   it('rejects traversal and symlink escape before transport construction', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-'));
-    const outside = await mkdtemp(join(tmpdir(), 'mcp-outside-'));
+    const root = await temporaryDirectory('mcp-stdio-');
+    const outside = await temporaryDirectory('mcp-outside-');
     await mkdir(join(root, 'inside'));
-    await symlink(outside, join(root, 'escape'));
+    // A junction needs no privilege on Windows; elsewhere the type is ignored.
+    await symlink(outside, join(root, 'escape'), 'junction');
     const admission = approvedAdmission();
     const adapter = createStdioAdapter({
       admission,
@@ -112,7 +125,7 @@ describe('stdio authority admission', () => {
   });
 
   it('rejects executable, argv, and environment authority violations', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-'));
+    const root = await temporaryDirectory('mcp-stdio-');
     const adapter = createStdioAdapter({
       admission: approvedAdmission(),
       authority: {
@@ -144,9 +157,9 @@ describe('stdio authority admission', () => {
   });
 
   it('accepts a symlinked host root by canonical identity and rejects invalid roots', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-'));
-    const link = join(await mkdtemp(join(tmpdir(), 'mcp-link-')), 'root');
-    await symlink(root, link);
+    const root = await temporaryDirectory('mcp-stdio-');
+    const link = join(await temporaryDirectory('mcp-link-'), 'root');
+    await symlink(root, link, 'junction');
     const accepted = createStdioAdapter({
       admission: approvedAdmission(),
       authority: {
@@ -168,7 +181,7 @@ describe('stdio authority admission', () => {
   });
 
   it('rejects unresolved cwd templates and NUL arguments', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-'));
+    const root = await temporaryDirectory('mcp-stdio-');
     const adapter = createStdioAdapter({
       admission: approvedAdmission(),
       authority: {

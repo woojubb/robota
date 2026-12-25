@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,6 +8,7 @@ import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 
 import { createQuery } from '../../query.js';
 import { createTestFrameworkHost } from '../framework-host.js';
+import { writeTextCommand } from '../shell-command-fixture.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -27,7 +28,7 @@ describe('createQuery canonical permission adapter', () => {
         toolCalls: [
           {
             name: 'Bash',
-            args: { command: 'printf allowed > allowed.txt' },
+            args: { command: writeTextCommand(markerPath, 'allowed') },
           },
         ],
       },
@@ -47,7 +48,7 @@ describe('createQuery canonical permission adapter', () => {
 
     expect(permissionHandler).toHaveBeenCalledTimes(1);
     expect(permissionHandler).toHaveBeenCalledWith('Bash', expect.any(Object));
-    expect(existsSync(markerPath)).toBe(true);
+    expect(readFileSync(markerPath, 'utf8')).toBe('allowed');
   });
 
   it('fails closed when the permission callback rejects', async () => {
@@ -59,7 +60,7 @@ describe('createQuery canonical permission adapter', () => {
         toolCalls: [
           {
             name: 'Bash',
-            args: { command: 'printf denied > denied.txt' },
+            args: { command: writeTextCommand(markerPath, 'denied') },
           },
         ],
       },

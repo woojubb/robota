@@ -6,20 +6,16 @@
  * deletion leaves a reader announcing what REMAINS, which is precisely not the information wanted.
  */
 
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import InputArea from '../InputArea.js';
 import { formatDeletionAnnouncement } from '../input-area-rules.js';
 import { ScreenReaderProvider } from '../screen-reader-context.js';
+import { mount, press, settle } from './helpers/ink-input.js';
 
-async function tick(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 20));
-}
-
-function renderInput(enabled: boolean): ReturnType<typeof render> {
-  return render(
+function renderInput(enabled: boolean): ReturnType<typeof mount> {
+  return mount(
     <ScreenReaderProvider enabled={enabled}>
       <InputArea onSubmit={vi.fn()} isDisabled={false} />
     </ScreenReaderProvider>,
@@ -28,8 +24,7 @@ function renderInput(enabled: boolean): ReturnType<typeof render> {
 
 describe('the input area chrome', () => {
   it('renders no rule line and no border in the mode', async () => {
-    const { lastFrame, unmount } = renderInput(true);
-    await tick();
+    const { lastFrame, unmount } = await renderInput(true);
     const frame = lastFrame() ?? '';
     unmount();
 
@@ -39,8 +34,7 @@ describe('the input area chrome', () => {
   });
 
   it('still renders the rules when the mode is off', async () => {
-    const { lastFrame, unmount } = renderInput(false);
-    await tick();
+    const { lastFrame, unmount } = await renderInput(false);
     const frame = lastFrame() ?? '';
     unmount();
 
@@ -50,16 +44,13 @@ describe('the input area chrome', () => {
 
 describe('the deletion announcement', () => {
   it('prints `[deleted: <word>]` exactly once after a word deletion', async () => {
-    const { stdin, lastFrame, unmount } = renderInput(true);
-    await tick();
+    const { stdin, lastFrame, unmount } = await renderInput(true);
 
-    for (const char of 'hello world') {
-      stdin.write(char);
-    }
-    await tick();
+    await settle(() => {
+      for (const char of 'hello world') stdin.write(char);
+    });
     // Ctrl+W — the word delete.
-    stdin.write('\x17');
-    await tick();
+    await press(stdin, '\x17');
 
     const frame = lastFrame() ?? '';
     unmount();
@@ -70,16 +61,13 @@ describe('the deletion announcement', () => {
   });
 
   it('announces the whole line for a line deletion', async () => {
-    const { stdin, lastFrame, unmount } = renderInput(true);
-    await tick();
+    const { stdin, lastFrame, unmount } = await renderInput(true);
 
-    for (const char of 'abc') {
-      stdin.write(char);
-    }
-    await tick();
+    await settle(() => {
+      for (const char of 'abc') stdin.write(char);
+    });
     // Ctrl+U — the line delete.
-    stdin.write('\x15');
-    await tick();
+    await press(stdin, '\x15');
 
     const frame = lastFrame() ?? '';
     unmount();
@@ -88,15 +76,12 @@ describe('the deletion announcement', () => {
   });
 
   it('announces nothing when the mode is off', async () => {
-    const { stdin, lastFrame, unmount } = renderInput(false);
-    await tick();
+    const { stdin, lastFrame, unmount } = await renderInput(false);
 
-    for (const char of 'hello world') {
-      stdin.write(char);
-    }
-    await tick();
-    stdin.write('\x17');
-    await tick();
+    await settle(() => {
+      for (const char of 'hello world') stdin.write(char);
+    });
+    await press(stdin, '\x17');
 
     const frame = lastFrame() ?? '';
     unmount();

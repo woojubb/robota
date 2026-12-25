@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { createUserSessionStore } from '@robota-sdk/agent-framework/node';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
-import { runSubagentWorkerMain } from '../../../dist/node/index.js';
+import { runSubagentWorkerMain } from '../../index.ts';
 
 if (!process.argv.includes('--__agent-subagent-worker')) {
   process.stderr.write('fork persistence fixture started without the worker-mode flag\n');

@@ -4,6 +4,7 @@ import { defaultAttention } from '../../connectors/attention.js';
 
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { chatConnected, signIn } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 import { startStandInConnector, virtualHostFetch } from '../../testing/stand-in-connector.js';
 
@@ -76,10 +77,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         await page
           .getByRole('navigation', { name: 'Menu' })
           .getByRole('button', { name: 'Connectors' })
@@ -87,7 +85,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
 
         // The words in force are the default for mail until the person writes their own.
         const words = page.getByLabel(WORDS_LABEL);
-        await words.waitFor({ timeout: 15_000 });
+        await words.waitFor();
         expect(await words.inputValue()).toBe(defaultAttention('mail'));
         expect(await page.getByRole('button', { name: 'Save' }).isDisabled()).toBe(true);
         await page.screenshot({ path: `${harness.stateDir}/attention-default.png` });
@@ -96,27 +94,23 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         const own = 'Ask me only about mail from my landlord, and about anything that is overdue.';
         await words.fill(own);
         await page.getByRole('button', { name: 'Save' }).click();
-        await page.waitForFunction(bodyIncludes, 'Saved. The next check uses these words.', {
-          timeout: 10_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'Saved. The next check uses these words.');
         expect(await stored()).toBe(own);
         await page.screenshot({ path: `${harness.stateDir}/attention-saved.png` });
         await page.reload();
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await chatConnected(page);
         await page
           .getByRole('navigation', { name: 'Menu' })
           .getByRole('button', { name: 'Connectors' })
           .click();
-        await words.waitFor({ timeout: 15_000 });
+        await words.waitFor();
         expect(await words.inputValue()).toBe(own);
         expect(await page.locator('body').innerText()).toContain('These are your own words.');
 
         // A secret value is refused where the person is typing, and nothing changes.
         await words.fill('Ask me when sk-proj-abcdefghijklmnopqrstuvwx1234567890 shows up');
         await page.getByRole('button', { name: 'Save' }).click();
-        await page.waitForFunction(bodyIncludes, 'contains a secret value', {
-          timeout: 10_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'contains a secret value');
         expect(await stored()).toBe(own);
         expect(await words.inputValue()).toContain('sk-proj-');
         await page.screenshot({ path: `${harness.stateDir}/attention-refused.png` });
@@ -139,14 +133,10 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
 
         // And back to the default with one click.
         await page.getByRole('button', { name: 'Use the default words for Work mail' }).click();
-        await page.waitForFunction(bodyIncludes, 'Back to the default words.', {
-          timeout: 10_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'Back to the default words.');
         expect(await stored()).toBeUndefined();
         expect(await words.inputValue()).toBe(defaultAttention('mail'));
-        await page.waitForFunction(bodyIncludes, 'These are the default words for mail', {
-          timeout: 10_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'These are the default words for mail');
       } finally {
         await browser.close();
       }

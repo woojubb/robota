@@ -1,10 +1,11 @@
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BundlePluginLoader } from '../bundle-plugin-loader.js';
 
 import { NodeFileSystem } from '../../adapters/node-file-system.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 
 const nodeFs = new NodeFileSystem();
 
@@ -110,7 +111,7 @@ describe('external bundle compatibility', () => {
     });
     const parent = join(pluginsDir, 'cache', 'market', 'external');
     mkdirSync(parent, { recursive: true });
-    symlinkSync(external, join(parent, 'source-abc'), 'dir');
+    linkDirectory(external, join(parent, 'source-abc'));
     const inspection = new BundlePluginLoader(pluginsDir, undefined, nodeFs).inspectPluginsSync();
     expect(inspection.loaded).toEqual([]);
     expect(inspection.skipped[0]!.reason).toBe('revision-unselected');
@@ -122,9 +123,13 @@ describe('external bundle compatibility', () => {
       version: 'fixture',
       description: 'fixture',
     });
-    const inspection = new BundlePluginLoader(pluginsDir, {
-      'external@market': false,
-    }, nodeFs).inspectPluginsSync();
+    const inspection = new BundlePluginLoader(
+      pluginsDir,
+      {
+        'external@market': false,
+      },
+      nodeFs,
+    ).inspectPluginsSync();
     expect(inspection.loaded).toEqual([]);
     expect(inspection.skipped[0]!.reason).toBe('disabled');
   });

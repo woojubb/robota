@@ -13,8 +13,11 @@ import { rmSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { expectGolden, startProbe } from '../../testing/api-probe.js';
+import { nextWaitingGoal } from '../../testing/approval-events.js';
 import { createFixtureWebRoot, startHarness } from '../../testing/harness.js';
+import { reachedBy } from '../../testing/held-run.js';
 
+import type { IFeedItem } from '../../goals/types.js';
 import type { IApiReply, IHarness } from '../../testing/harness.js';
 
 let harness: IHarness | undefined;
@@ -78,25 +81,18 @@ function note(probe: TProbe, label: string, value: unknown): void {
   (probe.results as Record<string, unknown>)[label] = value;
 }
 
-async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    const value = await read();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
-
 /** The model call a goal run asks for an approval with: no connector exists, so only the prompt matters. */
 const CONNECTOR_CALL = {
   tool: 'ConnectorAct',
   args: { connector: 'stand-in', tool: 'send', argumentsJson: '{}' },
 } as const;
 
-const pendingApproval = (started: IHarness) => () =>
-  started.capabilities.goals
-    .feed()
-    .then((items) => items.find((item) => item.approval?.state === 'pending'));
+/** Runs the goal through the API until it waits for an approval, which it returns. */
+async function runUntilAsked(started: IHarness, probe: TProbe, goalId: string): Promise<IFeedItem> {
+  const asked = nextWaitingGoal(started.capabilities);
+  await setup(probe, 'POST', `goals/${goalId}/run`);
+  return reachedBy(started.capabilities.runner()!, asked);
+}
 
 /** A reply the scripted model gives only when the test lets it, so a run stays in progress until then. */
 function gatedReply(text: string): { open: () => void; reply: () => Promise<{ text: string }> } {
@@ -339,8 +335,7 @@ describe('the personal API: the feed', () => {
     });
     const goalId = goal.goal.id as string;
     started.model.script(CONNECTOR_CALL, { text: 'The update went out.' });
-    await setup(probe, 'POST', `goals/${goalId}/run`);
-    const pending = await until(pendingApproval(started), 'the pending approval');
+    const pending = await runUntilAsked(started, probe, goalId);
 
     await probe.call('feed-with-pending-approval', 'GET', 'feed');
     note(probe, 'values-feed-with-pending-approval', await feedValues(probe));
@@ -371,8 +366,7 @@ describe('the personal API: the feed', () => {
     });
     const goalId = goal.goal.id as string;
     started.model.script(CONNECTOR_CALL, { text: 'I did not send it.' });
-    await setup(probe, 'POST', `goals/${goalId}/run`);
-    const pending = await until(pendingApproval(started), 'the pending approval');
+    const pending = await runUntilAsked(started, probe, goalId);
 
     await probe.call('deny', 'POST', `feed/${pending.id}/deny`);
     await started.capabilities.runner()!.settled();

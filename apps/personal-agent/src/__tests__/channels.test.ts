@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { findChromiumExecutable } from '../browser/node/playwright.js';
 import { toolResults } from '../testing/scripted-model.js';
 import { startHarness } from '../testing/harness.js';
+import { reachedBy } from '../testing/held-run.js';
 
 import type { AddressInfo } from 'node:net';
 import type { IHarness } from '../testing/harness.js';
@@ -17,15 +18,6 @@ afterEach(async () => {
   harness = undefined;
   for (const close of closers.splice(0)) await close();
 });
-
-async function until<T>(read: () => T | undefined, what: string): Promise<T> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const value = read();
-    if (value !== undefined) return value;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  throw new Error(`Timed out waiting for ${what}`);
-}
 
 describe('channels into the personal agent', () => {
   it('answers the owner in their conversation and gives anyone else nothing', async () => {
@@ -85,9 +77,10 @@ describe('channels into the personal agent', () => {
         title: 'Tickets',
         instructions: 'Buy two tickets.',
       });
-      await harness.capabilities.runner()!.runDue();
+      const runner = harness.capabilities.runner()!;
+      await runner.runDue();
 
-      const request = await until(() => channel.approvalRequests[0], 'the approval on the channel');
+      const request = await reachedBy(runner, channel.approvalRequested);
       expect(request).toEqual(
         expect.objectContaining({
           conversationId: 'dm',
@@ -100,7 +93,7 @@ describe('channels into the personal agent', () => {
       await channel.press(request.approvalId, true, 'stranger');
       expect(orders).toEqual([]);
       await channel.press(request.approvalId, true, 'owner-1');
-      await harness.capabilities.runner()!.settled();
+      await runner.settled();
       expect(orders).toEqual(['qty=2']);
       expect((await harness.capabilities.goals.get(goal.id))?.status).toBe('done');
       expect(channel.sent).toEqual([

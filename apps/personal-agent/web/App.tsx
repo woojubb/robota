@@ -127,6 +127,7 @@ function Shell({
   // Moving a tab is held until the saved order has loaded once, so a move never starts from a guess,
   // and a load that started before the person's latest move does not undo it.
   const [orderLoaded, setOrderLoaded] = useState(false);
+  const [orderPending, setOrderPending] = useState(true);
   const moves = useRef(0);
   const reloadTabs = useCallback(async () => {
     const movesAtStart = moves.current;
@@ -136,6 +137,7 @@ function Shell({
       setSavedOrder(nextOrder.value);
       setOrderLoaded(true);
     }
+    setOrderPending(false);
   }, [api]);
   useEffect(() => {
     void reloadTabs();
@@ -338,6 +340,7 @@ function Shell({
       >
         <Menu
           order={order}
+          loading={orderPending}
           spaces={spaces}
           current={view}
           sideChats={sideChats}

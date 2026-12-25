@@ -72,6 +72,7 @@ describe('checkPathWithinCwd — symlink containment', () => {
   let root: string;
   let workdir: string;
   let outside: string;
+  let fileLinkRefused = false;
 
   beforeAll(() => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'path-guard-')));
@@ -81,8 +82,15 @@ describe('checkPathWithinCwd — symlink containment', () => {
     mkdirSync(outside, { recursive: true });
     writeFileSync(join(outside, 'secret.txt'), 'top-secret');
     // an ordinary committed-symlink shape: a link inside the workdir escaping to a sibling tree
-    symlinkSync(outside, join(workdir, 'escape'));
-    symlinkSync(join(outside, 'secret.txt'), join(workdir, 'secret-link.txt'));
+    // (on Windows a junction, which unlike a symbolic link any account may create)
+    symlinkSync(outside, join(workdir, 'escape'), 'junction');
+    try {
+      symlinkSync(join(outside, 'secret.txt'), join(workdir, 'secret-link.txt'));
+    } catch (error) {
+      if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM')
+        throw error;
+      fileLinkRefused = true;
+    }
   });
   afterAll(() => {
     rmSync(root, { recursive: true, force: true });
@@ -94,7 +102,11 @@ describe('checkPathWithinCwd — symlink containment', () => {
     expect(JSON.parse(result!).success).toBe(false);
   });
 
-  it('blocks a symlinked FILE whose target is outside cwd', () => {
+  it('blocks a symlinked FILE whose target is outside cwd', ({ skip }) => {
+    skip(
+      fileLinkRefused,
+      'Windows lets only a privileged account link a file, and no junction can',
+    );
     const result = checkPathWithinCwd(join(workdir, 'secret-link.txt'), workdir);
     expect(result).not.toBeUndefined();
     expect(JSON.parse(result!).success).toBe(false);

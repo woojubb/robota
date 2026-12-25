@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { BundlePluginLoader } from '../bundle-plugin-loader.js';
 
 import { NodeFileSystem } from '../../adapters/node-file-system.js';
+import { canLinkFiles } from '../../testing/host-capabilities.js';
 
 const nodeFs = new NodeFileSystem();
 
@@ -73,17 +74,20 @@ describe('declared MCP contributions', () => {
       'remote',
     ]);
   });
-  it('refuses a declared symlink escaping its selected installed revision', () => {
-    const { root, source } = fixture('./escape.json');
-    writeFileSync(
-      join(root, 'outside.json'),
-      JSON.stringify({ secret: { command: 'outside-command' } }),
-    );
-    symlinkSync(join(root, 'outside.json'), join(source, 'escape.json'));
-    const inspection = new BundlePluginLoader(root, undefined, nodeFs).inspectPluginsSync();
-    expect(inspection.loaded).toEqual([]);
-    expect(inspection.skipped).toMatchObject([{ reason: 'load-failed' }]);
-  });
+  it.skipIf(!canLinkFiles())(
+    'refuses a declared symlink escaping its selected installed revision (where the host lets this account link a file)',
+    () => {
+      const { root, source } = fixture('./escape.json');
+      writeFileSync(
+        join(root, 'outside.json'),
+        JSON.stringify({ secret: { command: 'outside-command' } }),
+      );
+      symlinkSync(join(root, 'outside.json'), join(source, 'escape.json'));
+      const inspection = new BundlePluginLoader(root, undefined, nodeFs).inspectPluginsSync();
+      expect(inspection.loaded).toEqual([]);
+      expect(inspection.skipped).toMatchObject([{ reason: 'load-failed' }]);
+    },
+  );
 });
 
 it.each(['../outside.json', '/absolute.json', './server.mcpb', 17, null])(

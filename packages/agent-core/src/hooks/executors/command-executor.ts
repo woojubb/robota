@@ -35,13 +35,6 @@ const DEFAULT_TIMEOUT_SECONDS = 600;
 const MAX_HOOK_OUTPUT_BYTES = 1_000_000;
 
 /**
- * How a finished process maps onto an outcome — a pure function of what the process reported.
- *
- * Extracted from `execute` because it is the part that carries the contract: `execute` owns spawning
- * and settling exactly once, this owns what the result MEANS, and the two change for different
- * reasons.
- */
-/**
  * Attach the output collectors and feed the hook input to stdin.
  *
  * Separated from `execute` so the promise body reads as the three things that can settle it —
@@ -65,7 +58,14 @@ function wireChildIo(
   return { stdoutOutput, stderrOutput };
 }
 
-function outcomeOfExit(
+/**
+ * How a finished process maps onto an outcome — a pure function of what the process reported.
+ *
+ * Extracted from `execute` because it is the part that carries the contract: `execute` owns spawning
+ * and settling exactly once, this owns what the result MEANS, and the two change for different
+ * reasons.
+ */
+export function outcomeOfExit(
   code: number | null,
   signal: NodeJS.Signals | null,
   stdout: string,

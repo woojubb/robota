@@ -141,6 +141,9 @@ describe('createDefaultProviderDefinitions (golden)', () => {
     // is compared before the parent's credential is handed over. An undeclared one is a gap.
     for (const definition of createDefaultProviderDefinitions()) {
       expect(definition.destinationEnvironment, definition.type).toBeDefined();
+      // The shared vitest base removes them, so a gateway in the launching shell reaches no test.
+      for (const name of definition.destinationEnvironment ?? [])
+        expect(process.env[name], name).toBeUndefined();
     }
     const byType = Object.fromEntries(
       createDefaultProviderDefinitions().map((d) => [d.type, d.destinationEnvironment]),

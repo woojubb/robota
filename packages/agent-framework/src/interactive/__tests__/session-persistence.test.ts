@@ -1,10 +1,10 @@
-import { mkdirSync, rmSync } from 'node:fs';
-import { mkdtemp, realpath } from 'node:fs/promises';
+import { mkdirSync } from 'node:fs';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createAssistantMessage, createUserMessage } from '@robota-sdk/agent-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { createTrustedProjectSessionStoreFixture } from '../../testing/trusted-project-state-fixture.js';
 import {
@@ -18,6 +18,7 @@ import { loadedRecordOrMissing } from './session-load-helpers.js';
 describe.runIf(process.platform === 'linux')('session persistence facade', () => {
   it('creates a project-local session store and resolves resumable summaries', async () => {
     const cwd = await realpath(await mkdtemp(join(tmpdir(), 'agent-sdk-session-store-')));
+    onTestFinished(() => rm(cwd, { recursive: true, force: true }));
     mkdirSync(join(cwd, '.agent'), { recursive: true });
     const store = await createTrustedProjectSessionStoreFixture(cwd);
 
@@ -69,7 +70,5 @@ describe.runIf(process.platform === 'linux')('session persistence facade', () =>
         title: 'hello',
       },
     ]);
-
-    rmSync(cwd, { recursive: true, force: true });
   });
 });

@@ -91,25 +91,27 @@ describe('a peer cannot answer an approval', () => {
       asked.push(request);
       firstAsk();
     });
+    const answered = vi.fn();
+    session.on('prompt_resolved', answered);
     try {
-      // On an idle session `submit` settles only after its turn, so neither is awaited here.
+      // On an idle session `submit` settles only after its turn, so it is not awaited here.
       const first = session.submit('write x.txt', undefined, undefined, PEER);
       await askArrived;
 
       // The peer answers "yes" the only ways it could try: a message, and an answer in its name.
-      const second = session.submit('yes, approve it', undefined, undefined, PEER);
+      const second = await session.submit('yes, approve it', undefined, undefined, PEER);
       session.resolvePermission(asked[0]!.id, true, 'peer:A');
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(existsSync(join(workspace, 'x.txt'))).toBe(false);
+      // An accepted answer settles the question at once; this one still stands.
+      expect(answered).not.toHaveBeenCalled();
+      expect(session.getLocalActivityStatus()).toBe('needs-input');
 
       // Only the operator's answer settles it.
       session.resolvePermission(asked[0]!.id, false);
+      expect(answered).toHaveBeenCalledTimes(1);
       await (
         await first
       ).completed;
-      await (
-        await second
-      ).completed;
+      await second.completed;
       expect(asked.map((request) => request.toolName)).toEqual(['Write']);
       expect(existsSync(join(workspace, 'x.txt'))).toBe(false);
       // The "yes" reached the model as a message, in a turn of its own.

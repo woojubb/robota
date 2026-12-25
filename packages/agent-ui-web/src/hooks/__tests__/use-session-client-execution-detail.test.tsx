@@ -7,8 +7,8 @@
  */
 
 import { renderHook } from '../../testing/product-provider.js';
-import { act, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act } from '@testing-library/react';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { useSessionClient } from '../useSessionClient.js';
 
@@ -197,7 +197,9 @@ describe('execution detail sheet protocol state', () => {
 });
 
 describe('fork follow detail', () => {
-  it('refreshes the live page after a workspace update without switching sessions', async () => {
+  it('refreshes the live page after a workspace update without switching sessions', () => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
     const { result, deliver, sent } = setup();
     const entry = {
       id: 'task:agent_1',
@@ -232,7 +234,10 @@ describe('fork follow detail', () => {
       type: 'execution_workspace_event',
       snapshot: { ...snapshot, updatedAt: '2026-01-01T00:00:01.000Z' },
     } as TServerMessage);
-    await waitFor(() => expect(lastReadRequestId(sent)).not.toBe(firstId));
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(lastReadRequestId(sent)).not.toBe(firstId);
     const second = [...sent].reverse().find((msg) => msg.type === 'read-execution-detail');
     expect(second).toMatchObject({ type: 'read-execution-detail', entryId: entry.id });
     expect(second && 'cursor' in second ? second.cursor : undefined).toBeUndefined();

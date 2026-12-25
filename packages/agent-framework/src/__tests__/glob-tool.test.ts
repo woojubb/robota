@@ -2,9 +2,9 @@
  * Tests for GlobTool
  */
 
-import { mkdtemp, writeFile, mkdir, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, writeFile, mkdir, rm, realpath, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { createGlobTool } from '@robota-sdk/agent-tools/node';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -118,21 +118,24 @@ describe('GlobTool', () => {
   // --- P1: mtime sort order (most recent first) ---
 
   it('returns results sorted by modification time (most recent first)', async () => {
-    // Create files with controlled timing
-    const older = join(tmpDir, 'older.txt');
-    const newer = join(tmpDir, 'newer.txt');
-    await writeFile(older, 'old content');
-    // Small delay to ensure different mtime
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    await writeFile(newer, 'new content');
+    // Enough files, in an order of their own, that no directory lists them this way unsorted.
+    const newestFirst = ['d', 'a', 'g', 'b', 'h', 'e', 'c', 'f'].map((name) => `${name}.txt`);
+    const newest = 1_700_000_000;
+    for (const name of [...newestFirst].sort()) {
+      const file = join(tmpDir, name);
+      await writeFile(file, name);
+      const modified = newest - newestFirst.indexOf(name);
+      await utimes(file, modified, modified);
+    }
 
     const result = await run({ pattern: '*.txt', path: tmpDir });
     expect(result.success).toBe(true);
-    const files = result.output.split('\n').filter(Boolean);
-    const newerIdx = files.findIndex((f) => f.includes('newer.txt'));
-    const olderIdx = files.findIndex((f) => f.includes('older.txt'));
-    // newer should appear before older
-    expect(newerIdx).toBeLessThan(olderIdx);
+    expect(
+      result.output
+        .split('\n')
+        .filter(Boolean)
+        .map((file) => basename(file)),
+    ).toEqual(newestFirst);
   });
 
   // --- P1: non-existent path ---

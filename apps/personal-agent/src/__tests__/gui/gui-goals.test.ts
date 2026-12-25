@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
 import { toolResults } from '../../testing/scripted-model.js';
+import { signIn } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 
 import type { AddressInfo } from 'node:net';
@@ -61,10 +62,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         const menu = page.getByRole('navigation', { name: 'Menu' });
 
         await menu.getByRole('button', { name: 'Goals' }).click();
@@ -78,17 +76,15 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page.getByRole('button', { name: 'Run now' }).click();
 
         await menu.getByRole('button', { name: 'Feed' }).click();
-        await page.waitForFunction(bodyIncludes, `POST http://${host}/buy`, { timeout: 15_000 });
+        await page.waitForFunction(bodyIncludes, `POST http://${host}/buy`);
         expect(orders).toEqual([]);
         await page.getByRole('button', { name: 'Approve' }).click();
-        await page.waitForFunction(bodyIncludes, 'Bought two tickets. Order received.', {
-          timeout: 15_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'Bought two tickets. Order received.');
         expect(orders).toEqual(['qty=2']);
         await page.screenshot({ path: `${harness.stateDir}/feed.png` });
 
         await page.getByRole('button', { name: 'Open goal' }).first().click();
-        await page.waitForFunction(bodyIncludes, 'Done · Once', { timeout: 10_000 });
+        await page.waitForFunction(bodyIncludes, 'Done · Once');
         await page.getByText(/What your agent did/u).click();
         const runs = await page.getByRole('region', { name: 'Runs' }).innerText();
         expect(runs).toContain('BrowserSubmit · waiting-approval');
@@ -115,24 +111,19 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         await page.locator('textarea').fill('Any ideas for the spring?');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'I kept a picnic idea for you.', {
-          timeout: 15_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'I kept a picnic idea for you.');
 
         const menu = page.getByRole('navigation', { name: 'Menu' });
         await menu.getByRole('button', { name: 'Ideas' }).click();
-        await page.waitForFunction(bodyIncludes, 'Suggested by your agent', { timeout: 10_000 });
+        await page.waitForFunction(bodyIncludes, 'Suggested by your agent');
         expect(await page.locator('body').innerText()).toContain('#outdoors');
         // Nothing happens to a suggestion until the person takes it up.
         expect(await harness.capabilities.goals.list()).toEqual([]);
         await page.getByRole('button', { name: 'Make it a goal' }).click();
-        await page.waitForFunction(bodyIncludes, 'Run now', { timeout: 10_000 });
+        await page.waitForFunction(bodyIncludes, 'Run now');
         expect((await harness.capabilities.goals.list()).map((goal) => goal.title)).toEqual([
           'Plan a picnic at the river this spring',
         ]);

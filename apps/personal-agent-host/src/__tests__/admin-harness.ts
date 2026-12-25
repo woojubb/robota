@@ -6,6 +6,7 @@ import { Readable } from 'node:stream';
 import { adminPaths } from '../admin/paths.js';
 import { type ICliIo } from '../cli/io.js';
 import { main } from '../main.js';
+import type { Schedule } from '../reconcile.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import { type IRunningHost, startServe } from '../serve.js';
 import { BASE_DOMAIN, tempDir } from './harness.js';
@@ -20,6 +21,9 @@ export function hostEnv(dir: string, extra: Record<string, string> = {}): NodeJS
     ...extra,
   };
 }
+
+/** The interval of every host here, so only a test that fires it by hand sees a scheduled pass. */
+export const RECONCILE_MS = 3_600_000;
 
 const running: IRunningHost[] = [];
 
@@ -68,6 +72,7 @@ export async function runCli(
   signals?: ICliIo['signals'],
   stdoutIsTty = false,
   sleep?: ICliIo['sleep'],
+  onStderr?: (text: string) => void,
 ): Promise<ICliResult> {
   const written: Buffer[] = [];
   let err = '';
@@ -81,7 +86,12 @@ export async function runCli(
       write: (chunk) => written.push(Buffer.from(chunk)),
       ...(stdoutIsTty ? { isTTY: true } : {}),
     },
-    stderr: { write: (text) => (err += text) },
+    stderr: {
+      write: (text) => {
+        err += text;
+        onStderr?.(text);
+      },
+    },
     ...(signals ? { signals } : {}),
     ...(sleep ? { sleep } : {}),
   };
@@ -90,12 +100,28 @@ export async function runCli(
   return { code, out: bytes.toString('utf8'), bytes, err };
 }
 
+/**
+ * Runs `serve` through the real entry point. `serving` settles on the line that says it serves, and
+ * fails when the command ends without having said so; `done` is the command's own end.
+ */
+export function runServe(
+  env: NodeJS.ProcessEnv,
+  signals: ICliIo['signals'],
+): { serving: Promise<void>; done: Promise<ICliResult> } {
+  const { promise: serving, resolve, reject } = Promise.withResolvers<void>();
+  const done = runCli(env, ['serve'], '', signals, false, undefined, (text) => {
+    if (text.startsWith('serving ')) resolve();
+  });
+  done.then(({ code, err }) => reject(new Error(`serve ended with ${code}: ${err}`)), reject);
+  return { serving, done };
+}
+
 export async function startHost(
   options: {
     dir?: string;
     extra?: Record<string, string>;
     runtime?: FakeRuntime;
-    reconcileMs?: number;
+    schedule?: Schedule;
   } = {},
 ): Promise<ITestHost> {
   const dir = options.dir ?? (await tempDir());
@@ -104,7 +130,8 @@ export async function startHost(
   const host = await startServe(env, {
     log: () => undefined,
     runtime,
-    reconcileMs: options.reconcileMs ?? 3_600_000,
+    reconcileMs: RECONCILE_MS,
+    ...(options.schedule && { schedule: options.schedule }),
   });
   running.push(host);
   const seen: string[] = [];

@@ -4,17 +4,13 @@
  * plain mode it runs exactly as before, in this process's group.
  */
 
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { enableOwnChildSessions } from '../../node.js';
-import { resetChildSessionsForTesting } from '../../testing/index.js';
+import { openChildBeacon, resetChildSessionsForTesting } from '../../testing/index.js';
 import { CommandExecutor } from '../executors/command-executor.js';
 
+import type { IChildBeacon } from '../../testing/index.js';
 import type { IHookInput } from '../types.js';
 
 const input: IHookInput = {
@@ -22,83 +18,57 @@ const input: IHookInput = {
   cwd: process.cwd(),
   hook_event_name: 'SessionStart',
 };
-const strays: number[] = [];
 
-afterEach(() => {
-  resetChildSessionsForTesting();
-  for (const pid of strays.splice(0)) {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // already gone
-    }
-  }
+let beacon: IChildBeacon;
+
+beforeEach(async () => {
+  beacon = await openChildBeacon();
 });
 
-function processGroupOf(pid: number): number {
-  return Number(
-    execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim(),
-  );
-}
+afterEach(async () => {
+  vi.useRealTimers();
+  resetChildSessionsForTesting();
+  await beacon.close();
+});
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function goneWithin(pid: number, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline && alive(pid))
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  return !alive(pid);
-}
-
-/** The hook's own pid and process group, as the hook reports them. */
-async function hookGroup(): Promise<{ pid: number; group: number }> {
+/**
+ * Whether the hook leads a process group, as the hook says. A group's id is the pid of its leader, so
+ * a group of the hook's own number exists only if it does.
+ */
+async function hookLeadsGroup(): Promise<boolean> {
   const outcome = await new CommandExecutor('/bin/sh').execute(
-    { type: 'command', command: 'echo $$ $(ps -o pgid= -p $$)' },
+    { type: 'command', command: 'if kill -0 "-$$"; then echo yes; else echo no; fi 2>/dev/null' },
     input,
   );
   if (outcome.outcome !== 'allow') throw new Error(`hook did not run: ${JSON.stringify(outcome)}`);
-  const [pid, group] = outcome.stdout.trim().split(/\s+/u).map(Number);
-  return { pid: pid!, group: group! };
+  return outcome.stdout === 'yes\n';
 }
 
+// Process groups and sessions are POSIX: Windows has neither.
 describe.skipIf(process.platform === 'win32')('a command hook and the terminal session', () => {
   it('runs in this process group in plain mode, as before (guard)', async () => {
-    const { group } = await hookGroup();
-
-    expect(group).toBe(processGroupOf(process.pid));
+    expect(await hookLeadsGroup()).toBe(false);
   });
 
   it('leads its own session and group in secure mode', async () => {
     enableOwnChildSessions();
-    const { pid, group } = await hookGroup();
-
-    expect(group).toBe(pid);
+    expect(await hookLeadsGroup()).toBe(true);
   });
 
   it('ends what it started when its timeout fires in secure mode', async () => {
     enableOwnChildSessions();
-    const root = mkdtempSync(join(tmpdir(), 'hook-group-'));
-    try {
-      const pidFile = join(root, 'grandchild');
-      const outcome = await new CommandExecutor('/bin/sh').execute(
-        { type: 'command', command: `sleep 60 & echo $! > ${pidFile}; wait`, timeout: 1 },
-        input,
-      );
-      const grandchild = Number(readFileSync(pidFile, 'utf8').trim());
-      strays.push(grandchild);
+    // The hook's timeout runs on this clock, which only the test moves.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const outcome = new CommandExecutor('/bin/sh').execute(
+      { type: 'command', command: '"$NODE" -e "$PROGRAM" & wait', timeout: 1 },
+      { ...input, env: { NODE: process.execPath, PROGRAM: beacon.program } },
+    );
+    const started = await beacon.next();
 
-      expect(outcome.outcome === 'error' && outcome.kind).toBe('timeout');
-      expect(await goneWithin(grandchild, 3000)).toBe(true);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    vi.advanceTimersByTime(1000);
+
+    expect(await outcome).toMatchObject({ outcome: 'error', kind: 'timeout' });
+    await started.gone;
   });
 
   // Guard: without a controlling terminal (CI, this runner) the hook fails either way; agent-cli's pty

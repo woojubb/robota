@@ -1,22 +1,24 @@
 /**
- * `exit` is not ordered against a child's IPC channel: a `result` the worker had already written and
- * flushed can still be unread when the parent is told the worker exited. These cases deliver the
- * events in that order to the real result controller, so the order is not left to the host's
- * scheduling.
+ * `exit` is not ordered against a child's pipes: a `result` the worker had already written and flushed,
+ * or the last of its stderr, can still be unread when the parent is told the worker exited. These cases
+ * deliver the events in that order to the real result controller, so the order is not left to the
+ * host's scheduling.
  */
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createChildProcessSubagentResult } from '../child-process-subagent-runner-result.js';
 import { createSendChannel } from '../child-process-subagent-send.js';
+import { captureChildStderr } from '../child-process-subagent-transport.js';
 
 import type { ISubagentJobStart } from '@robota-sdk/agent-executor';
 import type { ChildProcess } from 'node:child_process';
 
 import type { ISubagentWorkerStartPayload } from '../child-process-subagent-ipc.js';
 
-/** Longer than the controller's wait for a channel to close after `exit`. */
+/** Longer than the controller's wait for a child's pipes to close after `exit`. */
 const PAST_THE_EXIT_WAIT_MS = 10_000;
 
 const job: ISubagentJobStart = {
@@ -37,6 +39,10 @@ const job: ISubagentJobStart = {
 class FakeChild extends EventEmitter {
   connected = true;
 
+  constructor(readonly stderr: PassThrough | null = null) {
+    super();
+  }
+
   send(_message: unknown, callback?: (error: Error | null) => void): boolean {
     callback?.(null);
     return true;
@@ -49,6 +55,7 @@ class FakeChild extends EventEmitter {
 }
 
 function startJob(child: FakeChild) {
+  captureChildStderr(child as unknown as ChildProcess);
   return createChildProcessSubagentResult({
     runtime: { job, child: child as unknown as ChildProcess, killGraceMs: 10 },
     payload: new Promise<ISubagentWorkerStartPayload>(() => undefined),
@@ -100,6 +107,51 @@ describe('a worker reported as exited before its result was read', () => {
     const failed = expect(result).rejects.toThrow('Subagent worker exited before result: signal');
 
     child.emit('exit', null, 'SIGKILL');
+    await vi.advanceTimersByTimeAsync(PAST_THE_EXIT_WAIT_MS);
+
+    await failed;
+  });
+});
+
+describe('a worker reported as exited before its stderr was read', () => {
+  it('names the cause it wrote last, delivered after the exit and the close of its channel', async () => {
+    const stderr = new PassThrough();
+    const child = new FakeChild(stderr);
+    const result = startJob(child);
+
+    child.emit('exit', 1, null);
+    child.closeChannel();
+    stderr.end('FATAL: the cause');
+
+    await expect(result).rejects.toThrow(
+      'Subagent worker exited before result: exit code 1: FATAL: the cause',
+    );
+  });
+
+  it('still delivers a result that arrives after its stderr has ended', async () => {
+    const stderr = new PassThrough();
+    const child = new FakeChild(stderr);
+    const result = startJob(child);
+
+    child.emit('exit', 0, null);
+    stderr.end('a warning');
+    await once(stderr, 'close');
+    child.emit('message', { type: 'result', output: 'done' });
+    child.closeChannel();
+
+    await expect(result).resolves.toEqual({ taskId: 'agent_1', output: 'done' });
+  });
+
+  it('names what it has read when a descendant keeps stderr open past the wait', async () => {
+    vi.useFakeTimers();
+    const stderr = new PassThrough();
+    const child = new FakeChild(stderr);
+    const result = startJob(child);
+    const failed = expect(result).rejects.toThrow('exit code 1: FATAL: the cause');
+
+    child.emit('exit', 1, null);
+    child.closeChannel();
+    stderr.write('FATAL: the cause');
     await vi.advanceTimersByTimeAsync(PAST_THE_EXIT_WAIT_MS);
 
     await failed;

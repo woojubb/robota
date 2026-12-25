@@ -44,7 +44,7 @@ it.each(['/desktop/', '/'])(
     const f = await hostedWorkerCliFixture();
     // No connection, request or authority check of the gateway runs out of time.
     const clock = { now: () => f.now, setTimeout: () => 0, clearTimeout: () => undefined };
-    const nativeApp = process.env.PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE;
+    const nativeApp = process.env.DESKTOP_NATIVE_E2E_EXECUTABLE;
     if (!nativeApp) {
       // Credentials last a minute. Their clock stands still, except beside the native app, which
       // compares them with the real one.

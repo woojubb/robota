@@ -10,6 +10,7 @@ import type {
   IPrepareProviderOperationInput,
 } from '../control-plane.js';
 import { errorMessage, HostError } from '../errors.js';
+import type { Schedule } from '../reconcile.js';
 import { HTTP_STATUS, type IAdminErrorBody, MAX_BODY_BYTES, TAR_TYPE } from './protocol.js';
 
 const ACTOR = 'operator';
@@ -494,7 +495,10 @@ function sendUnavailable(res: ServerResponse): void {
  * Every request that becomes a command is audited by the control plane; one that is rejected
  * before it becomes one is audited here, without the body.
  */
-export function createAdminServer(ready: Promise<IAdminServerDeps | undefined>): IAdminServer {
+export function createAdminServer(
+  ready: Promise<IAdminServerDeps | undefined>,
+  schedule: Schedule,
+): IAdminServer {
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const deps = await ready;
     if (res.destroyed) return;
@@ -565,11 +569,11 @@ export function createAdminServer(ready: Promise<IAdminServerDeps | undefined>):
     async drain(socketGraceMs) {
       accepting = false;
       server.closeIdleConnections();
-      const cut = setTimeout(() => server.closeAllConnections(), socketGraceMs);
+      const cancelCut = schedule(() => server.closeAllConnections(), socketGraceMs);
       try {
         await Promise.allSettled(pending);
       } finally {
-        clearTimeout(cut);
+        cancelCut();
       }
     },
   };

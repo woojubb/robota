@@ -25,7 +25,6 @@ const testHost = createTestFrameworkHost();
  */
 
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'agent-auto-capture-')));
-const ORIGINAL_HOME = process.env.HOME;
 
 function makeProject(): string {
   const dir = join(TMP_BASE, Math.random().toString(36).slice(2));
@@ -50,6 +49,23 @@ async function createMemoryStore(cwd: string): Promise<IMemoryStore> {
   return createWorkspaceMemoryStore(await createTrustedProjectStateFixture(cwd, 'memory'));
 }
 
+/** A memory store that only records what is written to it, so nothing written is visible anywhere. */
+function createRecordingStore() {
+  const append = vi.fn<IMemoryStore['append']>(async (input) => ({
+    topic: input.topic,
+    topicPath: `${input.topic}.md`,
+    indexPath: 'MEMORY.md',
+    deduplicated: false,
+  }));
+  const upsertPending = vi.fn<IMemoryStore['upsertPending']>(async () => undefined);
+  const store = {
+    loadStartupMemory: async () => ({ content: '', references: [] }),
+    append,
+    upsertPending,
+  } as unknown as IMemoryStore;
+  return { store, append, upsertPending };
+}
+
 const APPROVAL: IAutomaticMemoryConfig = { policy: 'approval_required' };
 const AUTO_SAVE: IAutomaticMemoryConfig = { policy: 'auto_save' };
 
@@ -58,11 +74,11 @@ const CUE = 'remember that this project uses pnpm for package scripts';
 beforeEach(() => {
   const home = join(TMP_BASE, 'home');
   mkdirSync(home, { recursive: true });
-  process.env.HOME = home;
+  vi.stubEnv('HOME', home);
 });
 
 afterEach(() => {
-  process.env.HOME = ORIGINAL_HOME;
+  vi.unstubAllEnvs();
   if (existsSync(TMP_BASE)) rmSync(TMP_BASE, { recursive: true, force: true });
 });
 
@@ -154,27 +170,38 @@ describe('adapter-gating: no automaticMemory ⇒ capture OFF', () => {
 describe('sensitive content is refused on the capture path', () => {
   it('auto_save: a cue containing a secret yields NO durable save and NO queued candidate', async () => {
     const cwd = makeProject();
+    const { store, append, upsertPending } = createRecordingStore();
     const session = new InteractiveSession({
       model: 'test-model',
       host: testHost,
       cwd,
       provider: createProvider('ok'),
       bare: true,
-      memoryStore: await createMemoryStore(cwd),
+      memoryStore: store,
       automaticMemory: AUTO_SAVE,
     });
+    const events: string[] = [];
+    session.on('memory_event', (event) => events.push(event.type));
 
+    // The same session writes an ordinary cue to this store,
+    await session.submit(CUE);
+    expect(append).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ text: expect.stringContaining('uses pnpm for package scripts') }),
+    );
+    expect(upsertPending).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'saved',
+      expect.anything(),
+    );
+    append.mockClear();
+    upsertPending.mockClear();
+    events.length = 0;
+
+    // and sees the secret one, but writes nothing of it.
     await session.submit('remember that my api_key is sk-live-super-secret-value');
-
-    expect(existsSync(join(cwd, '.agent', 'memory', 'MEMORY.md'))).toBe(false);
-    // the pending queue, if created, holds a 'skipped' record — never 'pending'/'saved' for this content
-    const pendingPath = join(cwd, '.agent', 'memory', 'pending.json');
-    if (existsSync(pendingPath)) {
-      const doc = JSON.parse(readFileSync(pendingPath, 'utf8')) as {
-        records: { status: string }[];
-      };
-      expect(doc.records.every((r) => r.status === 'skipped')).toBe(true);
-    }
+    expect(events).toEqual(['memory_candidate_extracted', 'memory_candidate_skipped']);
+    expect(append).not.toHaveBeenCalled();
+    expect(upsertPending).not.toHaveBeenCalled();
   });
 });
 

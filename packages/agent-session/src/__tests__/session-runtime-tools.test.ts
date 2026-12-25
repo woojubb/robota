@@ -145,15 +145,24 @@ describe('direct session runtime tools', () => {
     const held = new Promise<void>((resolve) => {
       finish = resolve;
     });
+    const order: string[] = [];
     let signal: AbortSignal | undefined;
     const { session } = fixture(
       async (context) => {
         signal = context?.signal;
         started();
         await held;
+        order.push('tool settled');
         return 'done';
       },
-      { permissions: { allow: ['Write'], deny: [] } },
+      {
+        permissions: { allow: ['Write'], deny: [] },
+        sessionLogger: {
+          log: (_sessionId, event) => {
+            if (event === 'session_shutdown') order.push('shutdown went on');
+          },
+        },
+      },
     );
     const caller = new AbortController();
     const first = session.invokeRuntimeTool('Write', {}, { signal: caller.signal });
@@ -164,16 +173,16 @@ describe('direct session runtime tools', () => {
     caller.abort();
     expect(signal?.aborted).toBe(true);
     expect(session.isRunning()).toBe(true);
-    let stopped = false;
-    const stopping = session.shutdown().then(() => {
-      stopped = true;
-    });
-    await Promise.resolve();
-    expect(stopped).toBe(false);
+    const stopping = session.shutdown();
+    // An idle session shuts down to the end meanwhile: a shutdown that did not wait for its tool,
+    // begun before it, would have gone on by then.
+    await fixture().session.shutdown();
+    expect(order).toEqual([]);
     await expect(session.invokeRuntimeTool('Write', {})).rejects.toThrow('shutting down');
     finish();
     await first;
     await stopping;
+    expect(order).toEqual(['tool settled', 'shutdown went on']);
     expect(session.isRunning()).toBe(false);
     await expect(session.listRuntimeTools()).rejects.toThrow('shutting down');
   });
@@ -226,7 +235,7 @@ describe('direct session runtime tools', () => {
     }
   });
 
-  it('labels the call\'s tool events with the id its caller names, and mints one otherwise', async () => {
+  it("labels the call's tool events with the id its caller names, and mints one otherwise", async () => {
     const onToolExecution = vi.fn();
     const { session } = fixture(async () => 'ran', {
       permissions: { allow: ['Write'], deny: [] },
@@ -287,11 +296,19 @@ describe('direct session runtime tools', () => {
     refusing.handler.mockResolvedValue(false);
     try {
       expect(
-        await allowing.session.invokeRuntimeTool('Write', {}, { permissionInteraction: 'interactive' }),
+        await allowing.session.invokeRuntimeTool(
+          'Write',
+          {},
+          { permissionInteraction: 'interactive' },
+        ),
       ).toMatchObject({ success: true });
       expect(allowing.handler).toHaveBeenCalledOnce();
       expect(
-        await refusing.session.invokeRuntimeTool('Write', {}, { permissionInteraction: 'interactive' }),
+        await refusing.session.invokeRuntimeTool(
+          'Write',
+          {},
+          { permissionInteraction: 'interactive' },
+        ),
       ).toMatchObject({ success: false });
       expect(refusing.handler).toHaveBeenCalledOnce();
       expect(execute).toHaveBeenCalledTimes(1);

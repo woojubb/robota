@@ -8,7 +8,7 @@
  */
 import { render } from 'ink-testing-library';
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ScreenReaderProvider } from '../screen-reader-context.js';
 
@@ -20,11 +20,13 @@ vi.mock('../terminal-capabilities.js', async (importOriginal) => ({
   isInteractiveColorTerminal: (): boolean => gateMock.value,
 }));
 
+beforeEach(driveClock);
 afterEach(() => {
   gateMock.value = true;
 });
 import { DARK_THEME, LIGHT_THEME, listBuiltInThemes } from '../theme/built-in-themes.js';
 import ThemePicker from '../ThemePicker.js';
+import { driveClock, mount, press } from './helpers/ink-input.js';
 
 import type { IAppThemePickerViewModel } from '../hooks/useAppThemeState.js';
 
@@ -48,10 +50,6 @@ function picker(overrides: Partial<IAppThemePickerViewModel> = {}): IAppThemePic
   };
 }
 
-async function tick(ms = 20): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 describe('the theme picker', () => {
   it('lists every theme with its appearance and source, and marks the active one', () => {
     const frame = render(<ThemePicker picker={picker()} />).lastFrame() ?? '';
@@ -63,11 +61,9 @@ describe('the theme picker', () => {
 
   it('starts focused on the ACTIVE theme, not on the first row', async () => {
     const view = picker({ activeThemeId: 'dark-daltonized' });
-    const { stdin } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { stdin } = await mount(<ThemePicker picker={view} />);
 
-    stdin.write(ARROW_DOWN);
-    await tick();
+    await press(stdin, ARROW_DOWN);
 
     // From `dark-daltonized` (index 2), down lands on `light-daltonized` — not on `light`.
     expect(view.preview).toHaveBeenCalledWith('light-daltonized');
@@ -75,11 +71,9 @@ describe('the theme picker', () => {
 
   it('previews on move, and does not select or cancel while moving', async () => {
     const view = picker();
-    const { stdin } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { stdin } = await mount(<ThemePicker picker={view} />);
 
-    stdin.write(ARROW_DOWN);
-    await tick();
+    await press(stdin, ARROW_DOWN);
 
     expect(view.preview).toHaveBeenCalledWith('light');
     expect(view.select).not.toHaveBeenCalled();
@@ -88,24 +82,19 @@ describe('the theme picker', () => {
 
   it('wraps at both ends rather than stopping', async () => {
     const view = picker();
-    const { stdin } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { stdin } = await mount(<ThemePicker picker={view} />);
 
-    stdin.write(ARROW_UP);
-    await tick();
+    await press(stdin, ARROW_UP);
 
     expect(view.preview).toHaveBeenCalledWith('light-daltonized');
   });
 
   it('selects the focused row, and selects the PREVIEWED one after moving', async () => {
     const view = picker();
-    const { stdin } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { stdin } = await mount(<ThemePicker picker={view} />);
 
-    stdin.write(ARROW_DOWN);
-    await tick();
-    stdin.write(ENTER);
-    await tick();
+    await press(stdin, ARROW_DOWN);
+    await press(stdin, ENTER);
 
     expect(view.select).toHaveBeenCalledWith('light', {
       syntaxHighlighting: true,
@@ -116,13 +105,10 @@ describe('the theme picker', () => {
 
   it('cancels on escape WITHOUT selecting — the persisted theme is what remains', async () => {
     const view = picker();
-    const { stdin } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { stdin } = await mount(<ThemePicker picker={view} />);
 
-    stdin.write(ARROW_DOWN);
-    await tick();
-    stdin.write(ESCAPE);
-    await tick();
+    await press(stdin, ARROW_DOWN);
+    await press(stdin, ESCAPE);
 
     expect(view.cancel).toHaveBeenCalledTimes(1);
     expect(view.select).not.toHaveBeenCalled();
@@ -130,20 +116,16 @@ describe('the theme picker', () => {
 
   it('toggles syntax and motion locally, and submits them WITH the theme as one patch', async () => {
     const view = picker();
-    const { stdin, lastFrame } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { stdin, lastFrame } = await mount(<ThemePicker picker={view} />);
 
     expect(lastFrame() ?? '').toContain('syntax on · motion on');
-    stdin.write('s');
-    await tick();
-    stdin.write('m');
-    await tick();
+    await press(stdin, 's');
+    await press(stdin, 'm');
     expect(lastFrame() ?? '').toContain('syntax off · motion off');
     // Nothing is written until select — a toggle is pending, like the previewed theme.
     expect(view.select).not.toHaveBeenCalled();
 
-    stdin.write(ENTER);
-    await tick();
+    await press(stdin, ENTER);
 
     expect(view.select).toHaveBeenCalledWith('dark', {
       syntaxHighlighting: false,
@@ -153,13 +135,10 @@ describe('the theme picker', () => {
 
   it('abandons pending toggles on escape, exactly as it abandons the preview', async () => {
     const view = picker();
-    const { stdin } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { stdin } = await mount(<ThemePicker picker={view} />);
 
-    stdin.write('s');
-    await tick();
-    stdin.write(ESCAPE);
-    await tick();
+    await press(stdin, 's');
+    await press(stdin, ESCAPE);
 
     expect(view.cancel).toHaveBeenCalledTimes(1);
     expect(view.select).not.toHaveBeenCalled();
@@ -167,8 +146,7 @@ describe('the theme picker', () => {
 
   it('seeds the toggles from what is PERSISTED, not from the defaults', async () => {
     const view = picker({ syntaxHighlighting: false, reducedMotion: true });
-    const { lastFrame } = render(<ThemePicker picker={view} />);
-    await tick();
+    const { lastFrame } = await mount(<ThemePicker picker={view} />);
 
     expect(lastFrame() ?? '').toContain('syntax off · motion off');
   });
@@ -221,16 +199,16 @@ describe('the theme picker', () => {
 });
 
 describe('the theme picker in screen-reader mode', () => {
-  function renderInMode(view: IAppThemePickerViewModel): ReturnType<typeof render> {
-    return render(
+  function renderInMode(view: IAppThemePickerViewModel): ReturnType<typeof mount> {
+    return mount(
       <ScreenReaderProvider enabled>
         <ThemePicker picker={view} />
       </ScreenReaderProvider>,
     );
   }
 
-  it('numbers the rows and prompts for a typed answer instead of drawing a highlight', () => {
-    const frame = renderInMode(picker()).lastFrame() ?? '';
+  it('numbers the rows and prompts for a typed answer instead of drawing a highlight', async () => {
+    const frame = (await renderInMode(picker())).lastFrame() ?? '';
 
     expect(frame).toContain('1.');
     expect(frame).toContain('4.');
@@ -240,13 +218,10 @@ describe('the theme picker in screen-reader mode', () => {
 
   it('applies on SELECT and never previews per keystroke — there is no highlight to hear', async () => {
     const view = picker();
-    const { stdin } = renderInMode(view);
-    await tick();
+    const { stdin } = await renderInMode(view);
 
-    stdin.write('2');
-    await tick();
-    stdin.write(ENTER);
-    await tick();
+    await press(stdin, '2');
+    await press(stdin, ENTER);
 
     expect(view.select).toHaveBeenCalledWith('light', {
       syntaxHighlighting: true,
@@ -257,11 +232,9 @@ describe('the theme picker in screen-reader mode', () => {
 
   it('cancels on the mode s own cancel path', async () => {
     const view = picker();
-    const { stdin } = renderInMode(view);
-    await tick();
+    const { stdin } = await renderInMode(view);
 
-    stdin.write(ESCAPE);
-    await tick();
+    await press(stdin, ESCAPE);
 
     expect(view.cancel).toHaveBeenCalledTimes(1);
     expect(view.select).not.toHaveBeenCalled();
@@ -275,7 +248,7 @@ describe('the theme picker over files it refused', () => {
 
   it('shows a refused file as a row that carries its reason and cannot be chosen', async () => {
     const view = picker({ skipped });
-    const { lastFrame, stdin } = render(<ThemePicker picker={view} />);
+    const { lastFrame, stdin } = await mount(<ThemePicker picker={view} />);
     const frame = lastFrame() ?? '';
 
     expect(frame).toContain('broken.json');
@@ -283,13 +256,10 @@ describe('the theme picker over files it refused', () => {
 
     // Walking past the end of the applicable rows wraps to the first one; it never lands on a file
     // the run has already refused, because selecting it could only fail.
-    await tick();
     for (let index = 0; index <= listBuiltInThemes().length; index += 1) {
-      stdin.write(ARROW_DOWN);
-      await tick();
+      await press(stdin, ARROW_DOWN);
     }
-    stdin.write(ENTER);
-    await tick();
+    await press(stdin, ENTER);
 
     expect(view.select).toHaveBeenCalledTimes(1);
     const [selectedId] = (view.select as ReturnType<typeof vi.fn>).mock.calls[0] ?? [];
@@ -302,7 +272,7 @@ describe('the theme picker over files it refused', () => {
 
   it('numbers only the applicable rows in screen-reader mode', async () => {
     const view = picker({ skipped });
-    const { lastFrame, stdin } = render(
+    const { lastFrame, stdin } = await mount(
       <ScreenReaderProvider enabled>
         <ThemePicker picker={view} />
       </ScreenReaderProvider>,
@@ -312,11 +282,8 @@ describe('the theme picker over files it refused', () => {
     expect(frame).toContain('broken.json');
     expect(frame).not.toMatch(/5\.\s*Skipped/u);
 
-    await tick();
-    stdin.write('5');
-    await tick();
-    stdin.write(ENTER);
-    await tick();
+    await press(stdin, '5');
+    await press(stdin, ENTER);
 
     expect(view.select).not.toHaveBeenCalled();
   });
