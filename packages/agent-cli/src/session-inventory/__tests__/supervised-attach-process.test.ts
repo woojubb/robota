@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { describe, expect, it } from 'vitest';
+import { createChildEnvironment } from '../../__tests__/helpers/real-runtime.js';
 import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 
@@ -34,13 +35,13 @@ async function withAttachedRuntime(
   let id: string | undefined;
   let child: ChildProcess | undefined;
   try {
-    id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+    ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
       deadline: noStartDeadline(),
       entrypoint: fixture,
       execArgs: ['--import', 'tsx', '--conditions=product-source'],
-      env: { PRODUCT_TEST_SUPERVISED_ROOT: root, ...env },
+      env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root, ...env }),
       onSpawn: (spawned) => { child = spawned; },
-    });
+    }));
     const generation = String((JSON.parse(readFileSync(join(root, id, 'state.json'), 'utf8')) as {
       generation?: unknown;
     }).generation);

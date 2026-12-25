@@ -1,12 +1,11 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { type ChildProcess } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it } from 'vitest';
+import { createChildEnvironment } from '../../__tests__/helpers/real-runtime.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/supervised-serve-fixture.ts', import.meta.url));
@@ -23,25 +22,25 @@ describe('supervised runtime inspector hardening', () => {
 
   it.skipIf(process.platform === 'win32' || !supported)(
     'passes --disable-sigusr1 to the Node child',
-    async () => {
-      const scratch = mkdtempSync(join(tmpdir(), 'rs-harden-'));
-      const root = join(scratch, 'supervised');
+    async ({ signal: deadline }) => {
+      const { scratch, root, remove } = createSupervisedTestRoot();
       let child: ChildProcess | undefined;
       let id: string | undefined;
       try {
-        id = await launchSupervisedSession(process.cwd(), {
+        ({ id } = await launchSupervisedSession(process.cwd(), {
           productRuntime: createTestProductRuntime(),
+          deadline,
           entrypoint: fixture,
           execArgs: ['--import', 'tsx', '--conditions=product-source'],
-          env: { PRODUCT_TEST_SUPERVISED_ROOT: root },
+          env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
           onSpawn: (spawned) => { child = spawned; },
-        });
+        }));
         expect(child?.spawnargs).toContain('--disable-sigusr1');
       } finally {
         if (id) {
           try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
         }
-        rmSync(scratch, { recursive: true, force: true });
+        remove();
       }
     },
     30_000,

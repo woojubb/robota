@@ -1,0 +1,44 @@
+/** What the tests share that start a supervised runtime as a process of its own. */
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+
+import { createTestBinaryEnvironment } from './product-runtime.js';
+
+import type { TConfigEnvironment } from '@robota-sdk/product-config';
+
+/**
+ * The whole environment of a process a test starts, with its home and its temporary files in the
+ * test's scratch directory. A process started without them falls back to the home of the account and
+ * to the temporary directory every other process shares.
+ */
+export function createChildEnvironment(
+  scratch: string,
+  overrides: TConfigEnvironment = {},
+): Record<string, string> {
+  const home = join(scratch, 'home');
+  const temporary = join(scratch, 'tmp');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(temporary, { recursive: true });
+  return createTestBinaryEnvironment(home, {
+    TMPDIR: temporary,
+    TMP: temporary,
+    TEMP: temporary,
+    ...overrides,
+  });
+}
+
+/** Stops a runtime and waits until it is gone, however long it takes: `deadline` is the test's own. */
+export async function stopRuntime(id: string, root: string, deadline: AbortSignal): Promise<void> {
+  await stopSupervisedSession(id, root, undefined, {
+    deadline,
+    clock: {
+      now: () => 0,
+      pause: (ms) => {
+        deadline.throwIfAborted();
+        return new Promise((resolve) => setTimeout(resolve, ms));
+      },
+    },
+  });
+}

@@ -6,5 +6,5 @@ export function noStartDeadline(): AbortSignal {
   return new AbortController().signal;
 }
 
-/** The same for a test that completes a runtime's pair itself: the exchange takes a number, so the longest there is. */
-export const NO_PAIR_DEADLINE = { timeoutMs: 2 ** 31 - 1 } as const;
+/** The same for a test that completes a runtime's pair or opens its link itself: those take a number, so the longest there is. */
+export const NO_TIMEOUT = { timeoutMs: 2 ** 31 - 1 } as const;

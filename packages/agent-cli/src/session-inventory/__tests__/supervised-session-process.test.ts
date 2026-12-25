@@ -1,14 +1,17 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { once } from 'node:events';
+import { readFileSync, realpathSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { describe, expect, it, vi } from 'vitest';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
+import { describe, expect, it } from 'vitest';
 
+import { createChildEnvironment, stopRuntime } from '../../__tests__/helpers/real-runtime.js';
 import {
   connectSupervisedDaemon, linkSupervisedPr, listSupervisedSessions, renameSupervisedSession, unlinkSupervisedPr,
 } from '../supervised-session-control.js';
@@ -23,213 +26,250 @@ const stderrSecretsFixture = fileURLToPath(
   new URL('./fixtures/supervised-stderr-secrets.mjs', import.meta.url),
 );
 const SECRET_MARKER = 'SUPERVISED_SECRET_MUST_NOT_APPEAR';
-/** Only what the runtime does ends these listings: never how long it takes to answer one. */
-const PATIENT = { deadline: new AbortController().signal };
+
+/**
+ * Lists until the listing is as expected: for a state that stays once it is reached, so no look can
+ * miss it. `deadline` is the test's own, and the last listing is what a test that ran out reports.
+ */
+async function untilListed(
+  list: () => ReturnType<typeof listSupervisedSessions>,
+  expected: unknown,
+  deadline: AbortSignal,
+): Promise<void> {
+  for (;;) {
+    const rows = await list();
+    try {
+      expect(rows).toEqual(expected);
+      return;
+    } catch (error) {
+      if (deadline.aborted) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 
 describe('detached supervised runtime', () => {
-  it.skipIf(process.platform === 'win32')('keeps a ready host alive when it writes a later error', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-stderr-'));
-    const root = join(scratch, 'supervised');
+  it.skipIf(process.platform === 'win32')('keeps a ready host alive when it writes a later error, with its launcher there or gone', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
+    // A runtime that outlived its write connects here; one that died of it never does.
+    const survivors = createServer((socket) => { socket.destroy(); });
+    const survived = join(scratch, 'survived.sock');
     let child: ChildProcess | undefined;
     let id: string | undefined;
     try {
-      id = await launchSupervisedSession(process.cwd(), {
+      survivors.listen(survived);
+      await once(survivors, 'listening', { signal: deadline });
+      ({ id } = await launchSupervisedSession(process.cwd(), {
         productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_LATE_STDERR: '1' },
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_LATE_STDERR: survived }),
         onSpawn: (spawned) => { child = spawned; },
+      }));
+      const runtime = child;
+      const stderr = runtime?.stderr;
+      if (!runtime || !stderr) throw new Error('the launcher did not report the process it started');
+      const died = once(runtime, 'exit', { signal: deadline }).then(() => {
+        throw new Error('The runtime died of a late write to stderr.');
       });
-      expect(await listSupervisedSessions(root, undefined, PATIENT)).toEqual([
-        expect.objectContaining({ id, liveness: 'alive', control: 'available' }),
-      ]);
-      child?.kill('SIGUSR2');
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      expect(await listSupervisedSessions(root, undefined, PATIENT)).toEqual([
+      const writeLate = async (): Promise<void> => {
+        const outlived = once(survivors, 'connection', { signal: deadline });
+        runtime.kill('SIGUSR2');
+        await Promise.race([outlived, died]);
+      };
+      // The launcher reads on for as long as it is there.
+      expect(stderr.destroyed).toBe(false);
+      const [[heard]] = await Promise.all([once(stderr, 'data', { signal: deadline }), writeLate()]);
+      expect(String(heard)).toBe('late fixture stderr\n');
+      // Once it is gone, the runtime's write fails.
+      stderr.destroy();
+      await writeLate();
+      expect(await listSupervisedSessions(root, undefined, { deadline })).toEqual([
         expect.objectContaining({ id, liveness: 'alive', control: 'available' }),
       ]);
     } finally {
       if (id) {
         try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
       }
-      rmSync(scratch, { recursive: true, force: true });
+      survivors.close();
+      remove();
     }
   }, 30_000);
 
-  it('forwards an explicit launch name from the owner without storing it in registration', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-np-'));
-    const root = join(scratch, 'supervised');
+  it('forwards an explicit launch name from the owner without storing it in registration', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     let id: string | undefined;
     try {
-      id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root },
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
         name: 'Morning review',
-      });
-      await vi.waitFor(async () => expect(await listSupervisedSessions(root, undefined, { includeName: true })).toEqual([{
+      }));
+      await untilListed(() => listSupervisedSessions(root, undefined, { deadline, includeName: true }), [{
         id, liveness: 'alive', control: 'available', activity: 'idle', name: 'Morning review',
-      }]), { timeout: 15_000, interval: 100 });
-      await renameSupervisedSession(id, 'Evening review', root);
-      expect(await listSupervisedSessions(root, undefined, { includeName: true })).toEqual([{
+      }], deadline);
+      await renameSupervisedSession(id, 'Evening review', root, undefined, { deadline });
+      expect(await listSupervisedSessions(root, undefined, { deadline, includeName: true })).toEqual([{
         id, liveness: 'alive', control: 'available', activity: 'idle', name: 'Evening review',
       }]);
-      expect(JSON.stringify(await listSupervisedSessions(root))).not.toContain('Evening review');
+      expect(JSON.stringify(await listSupervisedSessions(root, undefined, { deadline }))).not.toContain('Evening review');
       expect(readFileSync(join(root, id, 'state.json'), 'utf8')).not.toContain('Morning review');
       expect(readFileSync(join(root, id, 'state.json'), 'utf8')).not.toContain('Evening review');
       const url = 'https://github.com/team/repo/pull/123';
-      await linkSupervisedPr(id, url, root);
-      expect(await listSupervisedSessions(root, undefined, { includePr: true, pr: 123 })).toEqual([{
+      await linkSupervisedPr(id, url, root, undefined, { deadline });
+      expect(await listSupervisedSessions(root, undefined, { deadline, includePr: true, pr: 123 })).toEqual([{
         id, liveness: 'alive', control: 'available', activity: 'idle',
         pr: { url, host: 'github.com', number: 123, kind: 'pull' },
       }]);
-      expect(JSON.stringify(await listSupervisedSessions(root))).not.toContain(url);
+      expect(JSON.stringify(await listSupervisedSessions(root, undefined, { deadline }))).not.toContain(url);
       expect(readFileSync(join(root, id, 'state.json'), 'utf8')).not.toContain(url);
-      await unlinkSupervisedPr(id, root);
-      expect(await listSupervisedSessions(root, undefined, { includePr: true, pr: 123 })).toEqual([]);
-      await stopSupervisedSession(id, root);
+      await unlinkSupervisedPr(id, root, undefined, { deadline });
+      expect(await listSupervisedSessions(root, undefined, { deadline, includePr: true, pr: 123 })).toEqual([]);
+      await stopRuntime(id, root, deadline);
     } finally {
       if (id) {
         try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
       }
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   }, 60_000);
 
-  it('runs as a daemon that hands its owner the URL with the token piped to it, never its environment', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-daemon-'));
-    const root = join(scratch, 'supervised');
+  it('runs as a daemon that hands its owner the URL with the token piped to it, never its environment', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     const token = 'd'.repeat(64);
     let child: ChildProcess | undefined;
     let id: string | undefined;
     try {
-      id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
         // The launching CLI may itself hold a token under either name: neither reaches the daemon.
-        env: {
+        env: createChildEnvironment(scratch, {
           PRODUCT_TEST_SUPERVISED_ROOT: root,
           PRODUCT_WS_TOKEN: 'e'.repeat(64),
           TEST_PRODUCT_WS_TOKEN: 'f'.repeat(64),
-        },
+        }),
         transportToken: token,
         daemon: true,
         onSpawn: (spawned) => { child = spawned; },
-      });
+      }));
       expect(child?.spawnargs).toContain('--daemon');
       expect(child?.spawnargs).toContain('--supervised-transport-token-fd');
       expect(child?.spawnargs.join(' ')).not.toContain(token);
-      expect(await listSupervisedSessions(root, undefined, { ...PATIENT, includeDaemon: true })).toEqual([{
+      expect(await listSupervisedSessions(root, undefined, { deadline, includeDaemon: true })).toEqual([{
         id, liveness: 'alive', control: 'available',
         activity: expect.stringMatching(/^(unknown|idle)$/), daemon: true,
       }]);
       // The URL carries the piped token, and the daemon's own environment holds no token name.
-      expect(await connectSupervisedDaemon(id, root)).toBe(`ws://127.0.0.1:9?token=${token}&env=`);
-      await stopSupervisedSession(id, root);
+      expect(await connectSupervisedDaemon(id, root, undefined, { deadline })).toBe(`ws://127.0.0.1:9?token=${token}&env=`);
+      await stopRuntime(id, root, deadline);
     } finally {
       if (id) {
         try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
       }
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   }, 60_000);
 
-  it('refuses to start a daemon whose WebSocket transport has no endpoint', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-daemon-nows-'));
-    const root = join(scratch, 'supervised');
+  it('refuses to start a daemon whose WebSocket transport has no endpoint', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     let child: ChildProcess | undefined;
     try {
       await expect(launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_NO_WS_URL: '1' },
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_NO_WS_URL: '1' }),
         transportToken: 'd'.repeat(64),
         daemon: true,
         onSpawn: (spawned) => { child = spawned; },
       })).rejects.toThrow('The daemon has no WebSocket endpoint; enable the ws transport.');
       expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
-      expect(await listSupervisedSessions(root)).toEqual([]);
+      expect(await listSupervisedSessions(root, undefined, { deadline })).toEqual([]);
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   }, 60_000);
 
-  it('refuses to start under a directory too long for its control socket, naming the directory and the fix', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-long-'));
+  it('refuses to start under a directory too long for its control socket, naming the directory and the fix', async ({ signal: deadline }) => {
+    const { scratch, remove } = createSupervisedTestRoot();
     const root = join(scratch, 'x'.repeat(100), 'supervised');
     let child: ChildProcess | undefined;
     try {
       const start = launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root },
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
         onSpawn: (spawned) => { child = spawned; },
       });
       await expect(start).rejects.toThrow(`Supervised session control socket path is too long under ${root}`);
       await expect(start).rejects.toThrow('Set PRODUCT_USER_STATE_DIR to a shorter absolute path, or set XDG_RUNTIME_DIR to a short private directory');
       expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
     } finally {
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   }, 60_000);
 
-  it('remains available after its launcher disconnects, then shuts down by owned ID', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-process-'));
-    const root = join(scratch, 'supervised');
+  it('remains available after its launcher disconnects, then shuts down by owned ID', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     let child: ChildProcess | undefined;
     let id: string | undefined;
     try {
-      id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_SECRET_MARKER: SECRET_MARKER },
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root, PRODUCT_TEST_SECRET_MARKER: SECRET_MARKER }),
         onSpawn: (spawned) => { child = spawned; },
-      });
+      }));
       expect(child?.connected).toBe(false);
       expect(child?.exitCode).toBeNull();
-      const rows = await listSupervisedSessions(root, undefined, PATIENT);
+      const rows = await listSupervisedSessions(root, undefined, { deadline });
       expect(rows).toEqual([{
         id, liveness: 'alive', control: 'available',
         activity: expect.stringMatching(/^(unknown|idle)$/),
       }]);
-      expect(await listSupervisedSessions(root, undefined, { ...PATIENT, cwd: realpathSync(process.cwd()) })).toEqual([{
+      expect(await listSupervisedSessions(root, undefined, { deadline, cwd: realpathSync(process.cwd()) })).toEqual([{
         id, liveness: 'alive', control: 'available',
         activity: expect.stringMatching(/^(unknown|idle)$/),
       }]);
-      expect(await listSupervisedSessions(root, undefined, { cwd: realpathSync(scratch) })).toEqual([]);
+      expect(await listSupervisedSessions(root, undefined, { deadline, cwd: realpathSync(scratch) })).toEqual([]);
       expect(JSON.stringify(rows)).not.toContain(realpathSync(process.cwd()));
       expect(readFileSync(join(root, id, 'state.json'), 'utf8')).not.toContain(realpathSync(process.cwd()));
       // The launcher handshake proves the control process is alive, not that async session
       // initialization has finished. It may legitimately report unknown before becoming idle.
-      await vi.waitFor(async () => {
-        expect(await listSupervisedSessions(root)).toEqual([
-          { id, liveness: 'alive', control: 'available', activity: 'idle' },
-        ]);
-      }, { timeout: 15_000, interval: 100 });
+      await untilListed(() => listSupervisedSessions(root, undefined, { deadline }), [
+        { id, liveness: 'alive', control: 'available', activity: 'idle' },
+      ], deadline);
       expect(JSON.stringify(rows)).not.toContain(SECRET_MARKER);
       expect(readFileSync(join(root, id, 'state.json'), 'utf8')).not.toContain(SECRET_MARKER);
-      await stopSupervisedSession(id, root);
-      expect(await listSupervisedSessions(root)).toEqual([]);
+      await stopRuntime(id, root, deadline);
+      expect(await listSupervisedSessions(root, undefined, { deadline })).toEqual([]);
     } finally {
       if (id) {
         try { await stopSupervisedSession(id, root); } catch { /* already stopped or failed before registration */ }
       }
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   }, 60_000);
 
-  it('tells that no such session exists for the id of a runtime that has stopped, naming no path', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-gone-'));
-    const root = join(scratch, 'supervised');
+  it('tells that no such session exists for the id of a runtime that has stopped, naming no path', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     let id: string | undefined;
     try {
-      id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root },
-      });
-      await stopSupervisedSession(id, root);
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
+      }));
+      await stopRuntime(id, root, deadline);
       const sentence = `No supervised session ${id} exists.`;
       for (const control of [
         () => stopSupervisedSession(id!, root),
@@ -246,39 +286,40 @@ describe('detached supervised runtime', () => {
       if (id) {
         try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
       }
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   }, 60_000);
 
-  it('does not present a crashed supervisor as a controllable live session', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-crash-'));
-    const root = join(scratch, 'supervised');
+  it('does not present a crashed supervisor as a controllable live session', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     let child: ChildProcess | undefined;
     try {
-      const id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      const { id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root },
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
         onSpawn: (spawned) => { child = spawned; },
       });
       const stopped = new Promise<void>((resolve) => child?.once('exit', () => resolve()));
       child?.kill('SIGKILL');
       await stopped;
-      expect(await listSupervisedSessions(root)).toEqual([
+      expect(await listSupervisedSessions(root, undefined, { deadline })).toEqual([
         { id, liveness: 'dead', control: 'unavailable', activity: 'unknown' },
       ]);
-      expect(await listSupervisedSessions(root, undefined, { cwd: realpathSync(process.cwd()) })).toEqual([]);
+      expect(await listSupervisedSessions(root, undefined, { deadline, cwd: realpathSync(process.cwd()) })).toEqual([]);
       await expect(stopSupervisedSession(id, root)).rejects.toThrow(/not proven alive/i);
     } finally {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   }, 30_000);
 
-  it('a child that dies before readiness reports its benign stderr exactly', async () => {
+  it('a child that dies before readiness reports its benign stderr exactly', async ({ signal: deadline }) => {
     let child: ChildProcess | undefined;
     try {
       await expect(launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: stderrCrashFixture,
         execArgs: [],
         env: {},
@@ -289,14 +330,15 @@ describe('detached supervised runtime', () => {
     } finally {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     }
-  }, 10_000);
+  });
 
-  it('the reported stderr has no ANSI codes and no secret, env or pattern-matched', async () => {
+  it('the reported stderr has no ANSI codes and no secret, env or pattern-matched', async ({ signal: deadline }) => {
     const envSecret = 'sk-test-env-credential-abcdefgh12345';
     let child: ChildProcess | undefined;
     let message = '';
     try {
       await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: stderrSecretsFixture,
         execArgs: [],
         env: { SUPERVISED_TEST_API_KEY: envSecret },
@@ -317,12 +359,13 @@ describe('detached supervised runtime', () => {
     // The benign surrounding text — and that something WAS redacted, not silently dropped — survives.
     expect(message).toContain('FATAL: connection using key [REDACTED] failed');
     expect(message).toContain('Authorization: [REDACTED]');
-  }, 10_000);
+  });
 
-  it('reaps a detached runtime that refuses startup and ignores graceful termination', async () => {
+  it('reaps a detached runtime that refuses startup and ignores graceful termination', async ({ signal: deadline }) => {
     let child: ChildProcess | undefined;
     try {
       await expect(launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+        deadline,
         entrypoint: hungFixture,
         execArgs: [],
         env: {},
@@ -333,11 +376,10 @@ describe('detached supervised runtime', () => {
     } finally {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
     }
-  }, 10_000);
+  });
 
-  it('cleans up host and control when the launcher disconnects before acknowledging readiness', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-abandon-'));
-    const root = join(scratch, 'supervised');
+  it('cleans up host and control when the launcher disconnects before acknowledging readiness', async ({ signal: deadline }) => {
+    const { scratch, root, remove } = createSupervisedTestRoot();
     const id = randomUUID();
     const child = spawn(process.execPath, [
       '--import', 'tsx', '--conditions=product-source', fixture,
@@ -345,27 +387,21 @@ describe('detached supervised runtime', () => {
     ], {
       cwd: process.cwd(),
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-      env: { PRODUCT_TEST_SUPERVISED_ROOT: root },
+      env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
     });
     try {
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('fixture never became ready')), 5_000);
-        child.once('message', (message: unknown) => {
-          clearTimeout(timer);
-          if (typeof message === 'object' && message !== null && 'kind' in message && message.kind === 'ready') resolve();
-          else reject(new Error('fixture sent an unexpected readiness message'));
-        });
-        child.once('exit', () => reject(new Error('fixture exited before readiness')));
-      });
+      const exited = once(child, 'exit', { signal: deadline });
+      const [message] = await Promise.race([
+        once(child, 'message', { signal: deadline }),
+        exited.then(() => { throw new Error('fixture exited before readiness'); }),
+      ]);
+      expect(message).toEqual({ kind: 'ready', id });
       child.disconnect();
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('abandoned fixture did not exit')), 5_000);
-        child.once('exit', () => { clearTimeout(timer); resolve(); });
-      });
-      expect(await listSupervisedSessions(root)).toEqual([]);
+      await exited;
+      expect(await listSupervisedSessions(root, undefined, { deadline })).toEqual([]);
     } finally {
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
-  }, 15_000);
+  });
 });

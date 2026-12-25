@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { describe, expect, it, vi } from 'vitest';
 
+import { createChildEnvironment } from '../../__tests__/helpers/real-runtime.js';
 import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { runSessionAttachCommand, type ISessionAttachCommandOptions } from '../session-attach-command.js';
 import { listSupervisedSessions } from '../supervised-session-control.js';
@@ -23,12 +24,12 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     let id: string | undefined;
     try {
-      id = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
+      ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
         deadline: noStartDeadline(),
         entrypoint: fixture,
         execArgs: ['--import', 'tsx', '--conditions=product-source'],
-        env: { PRODUCT_TEST_SUPERVISED_ROOT: root },
-      });
+        env: createChildEnvironment(scratch, { PRODUCT_TEST_SUPERVISED_ROOT: root }),
+      }));
       const first: ISessionAttachCommandOptions['render'] = async ({ connection, driverId }) => {
         expect(driverId).toBe('attach:1');
         const frames: TServerMessage[] = [];

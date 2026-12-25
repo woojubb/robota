@@ -90,7 +90,7 @@ function createWorkspace() {
   /** Starts one runtime through the real composition, as `session start --background` does. */
   async function launch(): Promise<{ readonly id: string; readonly child: ChildProcess }> {
     let child: ChildProcess | undefined;
-    const id = await launchSupervisedSession(project, {
+    const { id } = await launchSupervisedSession(project, {
       productRuntime,
       deadline: noStartDeadline(),
       entrypoint: fixture,

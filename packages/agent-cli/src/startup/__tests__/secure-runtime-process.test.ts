@@ -13,7 +13,9 @@ import { createRuntimeIdentity, startSpawnerExchange } from '@robota-sdk/agent-k
 import { completeSpawnerPair, openSpawnerLink } from '@robota-sdk/agent-transport/link';
 import { afterEach, expect, it } from 'vitest';
 
-import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { createChildEnvironment } from '../../__tests__/helpers/real-runtime.js';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { connectSupervisedDaemon, listSupervisedSessions, resolveSupervisedDirectory } from '../../session-inventory/supervised-session-control.js';
 import { openSupervisedAttachSocket, windowsControlPipePath } from '@robota-sdk/agent-local-host';
 
@@ -29,14 +31,14 @@ afterEach(async () => {
       await once(child, 'exit');
     }
   }
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and admits its spawner on the control socket', async () => {
+it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and admits its spawner on the control socket', async ({ signal: deadline }) => {
   const temporaryRoot = process.platform === 'win32' ? tmpdir() : realpathSync('/tmp');
   const root = realpathSync(mkdtempSync(join(temporaryRoot, 'sa-')));
   roots.push(root);
-  const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
+  const env = createChildEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
   const id = randomUUID();
   const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--import', recorder, '--conditions=product-source', fixture, '--serve', '--safe-mode', '--supervised-session-id', id, '--supervised-spawner-pair'], {
@@ -57,14 +59,14 @@ it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and 
   });
   const pair = child.stdio[4];
   if (!(pair instanceof Duplex)) throw new Error('Missing spawner pair');
-  const [{ spawnerKey, instancePublicKey }] = await Promise.all([completeSpawnerPair(pair), ready]);
+  const [{ spawnerKey, instancePublicKey }] = await Promise.all([completeSpawnerPair(pair, NO_TIMEOUT), ready]);
   expect(stderr).toContain('TEST_SPAWNER_PAIR_CLOSED');
   const supervisedRoot = resolveSupervisedDirectory(runtime);
-  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true });
+  const rows = await listSupervisedSessions(supervisedRoot, undefined, { deadline, includeGeneration: true });
   const row = rows.find((candidate) => candidate.id === id);
   expect(row?.control).toBe('available');
   expect(row?.generation).toBeDefined();
-  await expect(connectSupervisedDaemon(id, supervisedRoot, row?.generation)).rejects.toThrow();
+  await expect(connectSupervisedDaemon(id, supervisedRoot, row?.generation, { deadline })).rejects.toThrow();
   await expect(openSupervisedAttachSocket(id, 'drive', supervisedRoot, row?.generation)).rejects.toThrow();
   const hash = createHash('sha256').update(id).digest('hex').slice(0, 16);
   const socketPath = process.platform === 'win32'
@@ -74,11 +76,11 @@ it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and 
   const other = otherExchange.complete(createRuntimeIdentity().answerSpawnerExchange(otherExchange.message));
   const impostor = createConnection(socketPath);
   await once(impostor, 'connect');
-  await expect(openSpawnerLink(impostor, other.spawnerKey, instancePublicKey)).rejects.toThrow();
+  await expect(openSpawnerLink(impostor, other.spawnerKey, instancePublicKey, NO_TIMEOUT)).rejects.toThrow();
   other.spawnerKey.wipe();
   const socket = createConnection(socketPath);
   await once(socket, 'connect');
-  const client = await openSpawnerLink(socket, spawnerKey, instancePublicKey);
+  const client = await openSpawnerLink(socket, spawnerKey, instancePublicKey, NO_TIMEOUT);
   expect(client.standing).toBe('spawner');
   await expect(client.control({ command: 'rename', fields: { name: 'Not the owner' } })).rejects.toThrow();
   await expect(client.question('another session')).rejects.toThrow();
@@ -91,7 +93,7 @@ it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and 
 it.runIf(process.platform === 'win32')('refuses secure conversation before starting a workspace broker', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'sa-')));
   roots.push(root);
-  const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
+  const env = createChildEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source', fixture], {
     cwd: root, env, stdio: ['ignore', 'ignore', 'pipe'],
   });
@@ -101,5 +103,5 @@ it.runIf(process.platform === 'win32')('refuses secure conversation before start
   const [code] = await once(child, 'exit');
   expect(code).toBe(1);
   expect(stderr).toContain('Secure conversations are unavailable on Windows');
-  expect(existsSync(join(root, '.test-product', 'root-broker'))).toBe(false);
+  expect(existsSync(join(root, 'home', '.test-product', 'root-broker'))).toBe(false);
 }, 30_000);
