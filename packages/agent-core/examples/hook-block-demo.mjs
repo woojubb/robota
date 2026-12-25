@@ -9,8 +9,8 @@
  * Usage: node packages/agent-core/examples/hook-block-demo.mjs
  */
 
-import { runHooks } from '../dist/index.js';
-import { CommandExecutor, HttpExecutor } from '../dist/node.js';
+import { runHooks } from '@robota-sdk/agent-core';
+import { CommandExecutor, HttpExecutor } from '@robota-sdk/agent-core/node';
 
 const executors = [new CommandExecutor(), new HttpExecutor()];
 
@@ -29,7 +29,6 @@ const hooksConfig = {
           // Prints reason to stderr, exits 2 to signal block. A node one-liner runs the same in sh
           // and in PowerShell, the shell command hooks use on Windows.
           command: `node -e "console.error('Bash tool blocked: dangerous command detected'); process.exit(2)"`,
-          timeout: 5,
         },
       ],
     },

@@ -13,8 +13,8 @@
  * Usage: node packages/agent-core/examples/hook-json-response-demo.mjs
  */
 
-import { runHooks } from '../dist/index.js';
-import { CommandExecutor, HttpExecutor } from '../dist/node.js';
+import { runHooks } from '@robota-sdk/agent-core';
+import { CommandExecutor, HttpExecutor } from '@robota-sdk/agent-core/node';
 
 const executors = [new CommandExecutor(), new HttpExecutor()];
 
@@ -40,7 +40,6 @@ const hooksStopAll = {
         {
           type: 'command',
           command: `echo '{"continue": false, "stopReason": "Security policy violation"}'`,
-          timeout: 5,
         },
       ],
     },
@@ -74,7 +73,6 @@ const hooksDenyJson = {
         {
           type: 'command',
           command: `echo '{"hookSpecificOutput": {"permissionDecision": "deny"}}'`,
-          timeout: 5,
         },
       ],
     },
@@ -109,7 +107,6 @@ const hooksSystemMsg = {
         {
           type: 'command',
           command: `echo '{"systemMessage": "User has elevated permissions today."}'`,
-          timeout: 5,
         },
       ],
     },

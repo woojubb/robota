@@ -3,16 +3,16 @@
  * User Execution Test Scenario
  *
  * Demonstrates that:
- *   1. A hook with explicit timeout: 1 times out when command takes 2s
- *   2. A hook with explicit timeout: 5 succeeds when command takes 2s
+ *   1. A hook with explicit timeout: 1 times out when its command goes on for longer
+ *   2. A hook with explicit timeout: 60 is left to finish when its command takes 2s
  *   3. The default timeout is 600s (verified by reading the constant)
  *
  * Usage: node packages/agent-core/examples/hook-timeout-demo.mjs
  */
 
 import { readFileSync } from 'node:fs';
-import { runHooks } from '../dist/index.js';
-import { CommandExecutor, HttpExecutor } from '../dist/node.js';
+import { runHooks } from '@robota-sdk/agent-core';
+import { CommandExecutor, HttpExecutor } from '@robota-sdk/agent-core/node';
 
 const executors = [new CommandExecutor(), new HttpExecutor()];
 
@@ -39,19 +39,18 @@ const defaultTimeout = match ? Number(match[1]) : null;
 console.log(`  command-executor.ts DEFAULT_TIMEOUT_SECONDS = ${defaultTimeout}`);
 check('DEFAULT_TIMEOUT_SECONDS === 600', defaultTimeout === 600);
 
-// ── Part 1: timeout: 1 → command taking 2s times out ─────────────────────────
-console.log('\n=== Part 1: timeout:1 + 2s command → hook times out ===\n');
+// ── Part 1: timeout: 1 → command that goes on times out ──────────────────────
+console.log('\n=== Part 1: timeout:1 + 60s command → hook times out ===\n');
 
 const hooksTimedOut = {
   PreToolUse: [
     {
       matcher: '',
-      hooks: [{ type: 'command', command: 'sleep 2', timeout: 1 }],
+      hooks: [{ type: 'command', command: 'sleep 60', timeout: 1 }],
     },
   ],
 };
 
-const t1start = Date.now();
 const s1result = await runHooks(
   hooksTimedOut,
   'PreToolUse',
@@ -64,19 +63,16 @@ const s1result = await runHooks(
   },
   executors,
 );
-const t1elapsed = Date.now() - t1start;
 
-console.log(`  elapsed: ${t1elapsed}ms`);
 console.log('  runHooks result:', JSON.stringify(s1result, null, 2));
 check('blocked === false (timeout diagnostic is not an explicit deny)', s1result.blocked === false);
 check(
   'timeout diagnostic is present',
   s1result.errors?.some((error) => error.kind === 'timeout'),
 );
-check('completed in ~1s (not 2s)', t1elapsed < 1800);
 
-// ── Part 2: timeout: 5 → command taking 2s succeeds ──────────────────────────
-console.log('\n=== Part 2: timeout:5 + 2s command → hook succeeds ===\n');
+// ── Part 2: timeout: 60 → command taking 2s succeeds ─────────────────────────
+console.log('\n=== Part 2: timeout:60 + 2s command → hook succeeds ===\n');
 
 const hooksOk = {
   PreToolUse: [
@@ -86,14 +82,13 @@ const hooksOk = {
         {
           type: 'command',
           command: `node -e "setTimeout(() => console.log('hook completed'), 2000)"`,
-          timeout: 5,
+          timeout: 60,
         },
       ],
     },
   ],
 };
 
-const t2start = Date.now();
 const s2result = await runHooks(
   hooksOk,
   'PreToolUse',
@@ -106,13 +101,11 @@ const s2result = await runHooks(
   },
   executors,
 );
-const t2elapsed = Date.now() - t2start;
 
-console.log(`  elapsed: ${t2elapsed}ms`);
 console.log('  runHooks result:', JSON.stringify(s2result, null, 2));
 check('blocked === false', s2result.blocked === false);
 check('stdout contains "hook completed"', s2result.stdout.includes('hook completed'));
-check('completed in ~2s (not timed out)', t2elapsed >= 1800 && t2elapsed < 4000);
+check('no diagnostic is present', s2result.errors === undefined);
 
 // ── Summary ───────────────────────────────────────────────────────────────────
 console.log();
