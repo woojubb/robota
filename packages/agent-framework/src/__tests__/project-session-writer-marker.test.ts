@@ -4,7 +4,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { linkDirectory } from '../testing/directory-link.js';
 import { createTrustedProjectSessionStoreFixture } from '../testing/trusted-project-state-fixture.js';
 
 let root: string;
@@ -88,7 +89,7 @@ describe('a project session claimed by one store instance', () => {
     mkdirSync(join(root, '.agent'), { recursive: true });
     const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'project-writer-elsewhere-')));
     try {
-      symlinkSync(elsewhere, join(root, '.agent', 'sessions'), 'dir');
+      linkDirectory(elsewhere, join(root, '.agent', 'sessions'));
       await expect(createTrustedProjectSessionStoreFixture(root)).rejects.toThrow(/link/);
     } finally {
       rmSync(elsewhere, { recursive: true, force: true });
@@ -118,8 +119,8 @@ describe('two real processes on one project session', () => {
       "  process.stdout.write(JSON.stringify({ claimed: true }) + '\\n');",
       '  setInterval(() => {}, 1000);',
       '} catch (error) {',
-      "  process.stdout.write(JSON.stringify({ claimed: false, reason: error.reason, holder: error.holder }) + '\\n');",
-      '  process.exit(0);',
+      '  const refusal = { claimed: false, reason: error.reason, holder: error.holder };',
+      "  process.stdout.write(JSON.stringify(refusal) + '\\n', () => process.exit(0));",
       '}',
     ].join('\n');
     const child = spawn(
@@ -134,8 +135,11 @@ describe('two real processes on one project session', () => {
         out += chunk.toString('utf8');
         if (out.includes('\n')) resolve(out.trim());
       });
-      child.once('exit', (code, signal) => {
-        if (!out.includes('\n')) reject(new Error(`child ended (${code}, ${signal})`));
+      child.once('error', reject);
+      // `close` follows the last of the child's output, which `exit` may come before; a line that
+      // was read has settled the promise by then.
+      child.once('close', (code, signal) => {
+        reject(new Error(`child ended without a line (${code}, ${signal})`));
       });
     });
     return { child, report: JSON.parse(line) as Record<string, unknown> };
