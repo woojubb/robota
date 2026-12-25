@@ -119,7 +119,7 @@ describe('SessionResumeBridge', () => {
     bridge.dispose();
   });
 
-  it('the Issue-A guard: seq is CONTINUOUS across detach/attach; gap output is captured + replayed on resume', () => {
+  it('seq is CONTINUOUS across detach/attach; gap output is captured + replayed on resume', () => {
     const { session, fire } = fakeSession();
     const bridge = new SessionResumeBridge({ session });
 
@@ -147,7 +147,7 @@ describe('SessionResumeBridge', () => {
     bridge.dispose();
   });
 
-  it('reconnect hold (Issue-B): a LIVE frame emitted between attach and resume does not leapfrog the gap', () => {
+  it('reconnect hold: a LIVE frame emitted between attach and resume does not leapfrog the gap', () => {
     const { session, fire } = fakeSession();
     const bridge = new SessionResumeBridge({ session });
     const s1 = sink();
@@ -251,7 +251,7 @@ describe('SessionResumeBridge', () => {
     bridge.dispose();
   });
 
-  it('regression: the WS createSessionMessageHandler path stamps NO seq', () => {
+  it('the WS createSessionMessageHandler path stamps NO seq', () => {
     const { session, fire } = fakeSession();
     const sent: unknown[] = [];
     const { cleanup } = createSessionMessageHandler({

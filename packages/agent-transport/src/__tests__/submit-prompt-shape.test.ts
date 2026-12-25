@@ -38,7 +38,7 @@ describe('a non-string submit prompt is refused at the ingress', () => {
     ['an array', []],
     ['a number', 42],
     ['a boolean', true],
-  ])('refuses %s — it is truthy, so the falsy guard passes it', (_label, prompt) => {
+  ])('refuses %s, which is truthy but not a string', (_label, prompt) => {
     const { submit, sent, onMessage } = setup();
 
     onMessage(JSON.stringify({ type: 'submit', prompt }));
@@ -49,7 +49,7 @@ describe('a non-string submit prompt is refused at the ingress', () => {
     expect(sent.some((msg) => msg.type === 'protocol_error')).toBe(true);
   });
 
-  it('still refuses an EMPTY prompt, which the falsy guard already caught', () => {
+  it('refuses an empty prompt', () => {
     // The control for the cases above: a check of the type alone would let `''` through, and none
     // of them would show it.
     const { submit, sent, onMessage } = setup();
@@ -60,7 +60,7 @@ describe('a non-string submit prompt is refused at the ingress', () => {
     expect(sent.some((msg) => msg.type === 'protocol_error')).toBe(true);
   });
 
-  it('still accepts a real string prompt, so the refusal is about shape and not about submitting', () => {
+  it('accepts a string prompt, so the refusal is about shape and not about submitting', () => {
     const { submit, onMessage } = setup();
 
     onMessage(JSON.stringify({ type: 'submit', prompt: 'hello' }));

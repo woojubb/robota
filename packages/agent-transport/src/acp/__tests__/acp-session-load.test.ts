@@ -49,7 +49,7 @@ const skill = (
   ...extra,
 });
 
-describe('published narrow session compatibility', () => {
+describe('a session without catalog or history capabilities', () => {
   function narrowSession(): IAcpTransportSession {
     const {
       submit,

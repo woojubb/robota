@@ -130,7 +130,7 @@ describe('the session is not exposed until a grant is presented and verified', (
     expect(sessionOnMessage).not.toHaveBeenCalled();
   });
 
-  it('with no grant configured the gate is unchanged — the handshake alone opens the session', async () => {
+  it('with no grant configured, the handshake alone opens the session', async () => {
     // The other direction. Without it every case above could be passing because the gate refuses
     // everything, and requiring a grant is opt-in precisely because an ordinary remote peer has
     // none to present.
