@@ -71,6 +71,8 @@ it('uses authenticated owner HTTP ports and detects deletion without disclosing 
       response.writeHead(error instanceof OrganizationAuditAppendConflict ? 409 : 503).end();
     }
   });
+  // Otherwise it closes an idle connection after five seconds, perhaps under the next request.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('no address');
