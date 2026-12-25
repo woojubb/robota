@@ -29,6 +29,7 @@ export {
   type IBaseBackgroundTaskRequest,
   type IBackgroundTaskError,
   type IBackgroundTaskHandle,
+  type IKeptTaskWorktree,
   type IBackgroundTaskInput,
   type IBackgroundTaskListFilter,
   type IBackgroundTaskLogCursor,

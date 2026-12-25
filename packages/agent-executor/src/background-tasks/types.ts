@@ -100,6 +100,16 @@ export type IBackgroundTaskStart<K extends TBackgroundTaskKind = TBackgroundTask
     ? IBaseBackgroundTaskStart & { request: Extract<TBackgroundTaskRequest, { kind: K }> }
     : never;
 
+/** A worktree kept for whoever asked for the task, in the fields the state of an agent task has for it. */
+export interface IKeptTaskWorktree {
+  readonly worktreePath: string;
+  readonly branchName: string;
+  readonly worktreeStatus: string;
+  readonly worktreeNextAction: string;
+  readonly worktreeBaseRevision?: string;
+  readonly parentWorktreeStatus?: string;
+}
+
 interface IBaseBackgroundTaskHandle {
   readonly taskId: string;
   readonly pid?: number;
@@ -107,6 +117,8 @@ interface IBaseBackgroundTaskHandle {
   readonly transcriptPath?: string;
   /** The transcript is sealed (see `ISubagentJobHandle.transcriptSealed`); the manager projects it into task state. */
   readonly transcriptSealed?: true;
+  /** See `ISubagentJobHandle.released`; the manager names the kept worktree on a task that does not name it yet. */
+  readonly released?: Promise<IKeptTaskWorktree | void>;
   cancel(reason?: string): Promise<void>;
   send?(input: IBackgroundTaskInput): Promise<void>;
   readLog?(cursor?: IBackgroundTaskLogCursor): Promise<IBackgroundTaskLogPage>;

@@ -7,6 +7,7 @@ import {
   type TBackgroundTaskRequest,
   type IBackgroundTaskResult,
   type IBackgroundTaskState,
+  type IKeptTaskWorktree,
   type IProcessBackgroundTaskState,
   type IScheduledBackgroundTaskState,
   type IToolInvocationBackgroundTaskState,
@@ -74,6 +75,25 @@ export function normalizeBackgroundTaskError(error: Error | string): IBackground
 
 export function toBackgroundTaskErrorMessage(error: Error | string): string {
   return error instanceof Error ? error.message : error;
+}
+
+/** Names a kept worktree on a task that names none yet; says whether it did. */
+export function applyKeptWorktreeToState(
+  state: IBackgroundTaskState,
+  kept: IKeptTaskWorktree,
+): boolean {
+  if (state.kind !== 'agent' || state.worktreePath !== undefined) return false;
+  state.worktreePath = kept.worktreePath;
+  state.branchName = kept.branchName;
+  state.worktreeStatus = kept.worktreeStatus;
+  state.worktreeNextAction = kept.worktreeNextAction;
+  if (kept.worktreeBaseRevision !== undefined) {
+    state.worktreeBaseRevision = kept.worktreeBaseRevision;
+  }
+  if (kept.parentWorktreeStatus !== undefined) {
+    state.parentWorktreeStatus = kept.parentWorktreeStatus;
+  }
+  return true;
 }
 
 export function applyBackgroundTaskResultMetadataToState(

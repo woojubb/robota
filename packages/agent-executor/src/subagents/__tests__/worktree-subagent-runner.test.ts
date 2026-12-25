@@ -485,11 +485,43 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
     await handle.result;
     clean = false;
     releaseInner();
-    await handle.released;
+    const kept = await handle.released;
 
     expect(adapter.removed).toEqual([]);
+    expect(kept).toEqual({
+      worktreePath: TEST_WORKTREE.worktreePath,
+      branchName: TEST_WORKTREE.branchName,
+      worktreeStatus: '?? dirty.txt',
+      worktreeNextAction: expect.stringContaining(`branch ${TEST_WORKTREE.branchName}`),
+    });
     expect(warnings).toEqual([expect.stringContaining(TEST_WORKTREE.worktreePath)]);
+    // Whoever reads only the log is told what to do with it as well.
+    expect(warnings[0]).toContain(kept!.worktreeNextAction);
   });
+
+  it.each(['answered', 'failed'])(
+    'keeps and names the worktree of a job that %s when what changed in it cannot be described',
+    async (outcome) => {
+      recordWarnings();
+      const adapter = createAdapter(false);
+      adapter.getStatus = () => {
+        throw new Error('git is gone');
+      };
+      const { handle, inner, releaseInner } = startReleasableJob(adapter);
+
+      if (outcome === 'answered') inner.resolve({ taskId: 'agent_1', output: 'done' });
+      else inner.reject(new Error('the job failed'));
+      releaseInner();
+
+      await expect(handle.released).resolves.toMatchObject({
+        worktreePath: TEST_WORKTREE.worktreePath,
+        worktreeStatus: '(changes or commits not described)',
+      });
+      if (outcome === 'answered')
+        await expect(handle.result).resolves.toMatchObject({ output: 'done' });
+      expect(adapter.removed).toEqual([]);
+    },
+  );
 
   it('lets the answer stand when its worktree cannot be removed, and says why', async () => {
     const warnings = recordWarnings();

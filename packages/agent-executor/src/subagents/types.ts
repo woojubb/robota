@@ -1,5 +1,6 @@
 import type {
   IBackgroundTaskManager,
+  IKeptTaskWorktree,
   IBackgroundTaskLogCursor,
   IBackgroundTaskLogPage,
   IBackgroundTaskRunner,
@@ -65,8 +66,11 @@ export interface ISubagentJobHandle {
    * worktree without changes) is let go. It settles after `result`, which a job can give while its
    * process is still leaving, and never rejects. Optional: a runner that holds nothing past `result`
    * leaves it out.
+   *
+   * It carries the worktree that is kept for the job, if there is one. A job that failed or was
+   * cancelled has no result to name it, and a change made after the answer is in no result either.
    */
-  readonly released?: Promise<void>;
+  readonly released?: Promise<IKeptTaskWorktree | void>;
   cancel(reason?: string): Promise<void>;
   /**
    * Hands the job a follow-up prompt, to run as its next turn after the one in flight. The job ends

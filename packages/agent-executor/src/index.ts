@@ -25,6 +25,7 @@ export type {
   IBackgroundTaskManagerOptions,
   IBackgroundTaskRunner,
   IBackgroundTaskStart,
+  IKeptTaskWorktree,
   IScheduleEditPatch,
   IScheduledFireTimeOptions,
   IToolInvocationAdopter,
