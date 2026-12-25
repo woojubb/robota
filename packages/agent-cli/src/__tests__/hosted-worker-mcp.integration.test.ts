@@ -32,7 +32,8 @@ function expectWorkerObservation(payload: unknown, text: string, origin: string)
   });
 }
 
-describe('operator-composed hosted worker MCP stdio', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('operator-composed hosted worker MCP stdio', () => {
   it.each([
     { approved: true, authority: true },
     { approved: true, authority: false },
@@ -157,7 +158,8 @@ startCli({environment:process.env,mcpApprovalStore:store,mcpStdioAuthorities:aut
   );
 });
 
-describe('operator-composed hosted worker MCP HTTP', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('operator-composed hosted worker MCP HTTP', () => {
   it.each(['denied', 'allowed', 'redirect'] as const)(
     'enforces the owner policy and refuses redirects: %s',
     async (mode) => {

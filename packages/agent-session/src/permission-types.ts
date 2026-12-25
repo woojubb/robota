@@ -5,7 +5,6 @@ import type { IPathProtectionPolicy, TResolveInWorkspace } from '@robota-sdk/age
  */
 
 import type { IPermissionClassifier } from './auto-mode-gate.js';
-import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { ISessionLogger } from './session-logger.js';
 import type { TPermissionMode, TSideCall, TToolArgs } from '@robota-sdk/agent-core';
 import type {
@@ -14,6 +13,7 @@ import type {
   ITerminalOutput,
   IToolResult,
   TBackgroundPermissionPolicy,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 import type {
   TPermissionRequester,

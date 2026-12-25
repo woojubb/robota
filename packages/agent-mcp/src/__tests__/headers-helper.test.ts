@@ -475,9 +475,12 @@ describe('concurrent refusals and shutdown', () => {
   });
 
   it('cancels a running helper when closed', async () => {
-    let runSignal: AbortSignal | undefined;
+    let runs!: (signal: AbortSignal) => void;
+    const running = new Promise<AbortSignal>((resolve) => {
+      runs = resolve;
+    });
     const auth = createHeadersHelperAuthenticator((signal) => {
-      runSignal = signal;
+      runs(signal);
       return new Promise<string>(() => {});
     });
     const pending = auth.authorize({
@@ -486,8 +489,9 @@ describe('concurrent refusals and shutdown', () => {
       url: new URL('https://mcp.example.test/mcp'),
     });
     pending.catch(() => undefined);
-    await vi.waitFor(() => expect(runSignal).toBeDefined());
+    const runSignal = await running;
+    expect(runSignal.aborted).toBe(false);
     auth.close();
-    expect(runSignal?.aborted).toBe(true);
+    expect(runSignal.aborted).toBe(true);
   });
 });

@@ -31,6 +31,8 @@ import type {
 
 /** Default timeout in seconds — matches Claude Code's 600s default */
 const DEFAULT_TIMEOUT_SECONDS = 600;
+/** How long a timed-out hook may take to end on SIGTERM before SIGKILL ends it. */
+const KILL_GRACE_MS = 2000;
 /** Most bytes retained per hook stream (stdout head, stderr tail). */
 const MAX_HOOK_OUTPUT_BYTES = 1_000_000;
 
@@ -131,6 +133,9 @@ export class CommandExecutor implements IHookTypeExecutor {
           // In its own session the hook leads a group; ending only the shell would leave what it
           // started with nothing to end it.
           signalChildGroup(child, 'SIGTERM');
+          const grace = setTimeout(() => signalChildGroup(child, 'SIGKILL'), KILL_GRACE_MS);
+          grace.unref();
+          child.once('exit', () => clearTimeout(grace));
           resolve({
             outcome: 'error',
             source: 'command',

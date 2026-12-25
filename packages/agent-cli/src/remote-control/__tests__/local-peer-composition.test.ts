@@ -32,18 +32,22 @@ afterEach(() => {
 });
 
 describe('directory → ledger → gate port', () => {
-  it('a verified directory yields a port that admits its own grant', () => {
-    const admission = ensureRendezvousDirectory(createTestRuntimeContext(scratch()));
-    expect(admission.admitted).toBe(true);
+  // A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+  it.skipIf(process.platform === 'win32')(
+    'a verified directory yields a port that admits its own grant',
+    () => {
+      const admission = ensureRendezvousDirectory(createTestRuntimeContext(scratch()));
+      expect(admission.admitted).toBe(true);
 
-    const rv = openLocalPeerRendezvous({
-      guardedDirectory: admission.binding?.guardedDirectory ?? '',
-    });
+      const rv = openLocalPeerRendezvous({
+        guardedDirectory: admission.binding?.guardedDirectory ?? '',
+      });
 
-    const result = rv.redeem(rv.issueGrant('session_a').nonce);
-    expect(result.admitted).toBe(true);
-    expect(result.trust).toBe('same-user-same-host');
-  });
+      const result = rv.redeem(rv.issueGrant('session_a').nonce);
+      expect(result.admitted).toBe(true);
+      expect(result.trust).toBe('same-user-same-host');
+    },
+  );
 
   it('the port satisfies the shape the gate asks for', () => {
     // The gate takes `{ redeem: (nonce: string) => IPeerAdmission }`. Asserting the SHAPE rather

@@ -19,6 +19,7 @@ import {
 } from './policy.js';
 import { OFFER_SOURCES_MAX, PENDING_DIGEST_MAX } from './stores.js';
 
+import type { TWait } from '../base/host/host.js';
 import type { IFeedItem } from '../goals/types.js';
 import type {
   IAskedQuestion,
@@ -83,8 +84,8 @@ export interface IQuestionDeliveryOptions {
   readonly now?: () => Date;
   /** The zone whose clock the person's times and the days of the count are read from, asked each time. */
   readonly zone: () => string;
-  /** How long a sink may take before its attempt is given up. */
-  readonly sinkTimeoutMs?: number;
+  /** How the time passes that a sink may take before its attempt is given up. */
+  readonly wait: TWait;
   /** Whether a held offer is still offered; one that is not is left out of the digest. */
   readonly offers?: { stillOffered(offerId: string): boolean | Promise<boolean> };
 }
@@ -102,7 +103,6 @@ export interface IOfferDeliveryInput {
 export class QuestionDelivery {
   private readonly options: IQuestionDeliveryOptions;
   private readonly now: () => Date;
-  private readonly sinkTimeoutMs: number;
   /** Decisions, pushes and digests go one at a time, so two questions cannot both pass the same limit. */
   private readonly deliveries = serial();
   private readonly changes = serial();
@@ -110,7 +110,6 @@ export class QuestionDelivery {
   constructor(options: IQuestionDeliveryOptions) {
     this.options = options;
     this.now = options.now ?? (() => new Date());
-    this.sinkTimeoutMs = options.sinkTimeoutMs ?? SINK_TIMEOUT_MS;
   }
 
   private async limits(): Promise<IDeliverySettings> {
@@ -130,16 +129,12 @@ export class QuestionDelivery {
   }
 
   private async attempt(sink: IDeliverySink, message: IDeliveryMessage): Promise<boolean> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    const over = new AbortController();
     try {
       await Promise.race([
         sink.deliver(message),
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(
-            () => reject(new Error('The sink did not answer in time')),
-            this.sinkTimeoutMs,
-          );
-          timer.unref();
+        this.options.wait(SINK_TIMEOUT_MS, over.signal).then((): never => {
+          throw new Error('The sink did not answer in time');
         }),
       ]);
       return true;
@@ -147,7 +142,7 @@ export class QuestionDelivery {
       // allow-fallback: one attempt only; the question is in the feed whether or not it was pushed.
       return false;
     } finally {
-      clearTimeout(timer);
+      over.abort();
     }
   }
 

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CallError } from '../../app/client';
@@ -12,6 +12,7 @@ import { PushCard, PushRow } from '..';
 import { standInCaches } from './caches';
 
 const KEY = 'AQID';
+const ASKING = /^When the browser asks/u;
 const bytes = (...values: number[]) => Uint8Array.from(values).buffer;
 
 /** A browser that can be notified: what it was asked, and the one subscription it holds. */
@@ -129,6 +130,37 @@ describe('notifications of this browser', () => {
     notification.permission = 'default';
     fireEvent.focus(window);
     expect(await said(/^While they are off/u)).toBeTruthy();
+  });
+
+  it('go on asking whatever a check of an earlier moment or of this one finds', async () => {
+    const { notification } = await browser();
+    row();
+    await said(/^While they are off/u);
+    let answerCheck: (nothing: undefined) => void = () => undefined;
+    vi.spyOn(navigator.serviceWorker, 'getRegistration').mockReturnValueOnce(
+      new Promise<undefined>((resolve) => {
+        answerCheck = resolve;
+      }),
+    );
+    fireEvent.focus(window);
+    let answerQuestion: (permission: NotificationPermission) => void = () => undefined;
+    notification.requestPermission = () =>
+      new Promise((resolve) => {
+        answerQuestion = resolve;
+      });
+    flip();
+    expect(await said(ASKING)).toBeTruthy();
+
+    // The check that was under way when the switch was pressed.
+    await act(async () => answerCheck(undefined));
+    expect(screen.queryByText(ASKING)).toBeTruthy();
+    // The window has the focus again while the question of the browser is still open.
+    await act(async () => fireEvent.focus(window));
+    expect(screen.queryByText(ASKING)).toBeTruthy();
+
+    notification.permission = 'granted';
+    await act(async () => answerQuestion('granted'));
+    expect(await said(/^On\./u)).toBeTruthy();
   });
 
   it('say so where they are not possible', async () => {

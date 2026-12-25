@@ -48,7 +48,8 @@ const repo = path.join(scratch, 'repo');
 const state = path.join(home, '.robota');
 const sessions = path.join(state, 'secure-v1', 'sessions');
 
-// `scripts/dev/agent` is a POSIX shell script, so no case here runs on Windows.
+// No case here runs on Windows: secure conversations are unavailable there, so every command these
+// runs name is refused, and `scripts/dev/agent` is a POSIX shell script.
 beforeAll(async () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(

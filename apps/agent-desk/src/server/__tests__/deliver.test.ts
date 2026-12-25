@@ -141,7 +141,7 @@ describe('the hostname the service had before', () => {
    * Whoever has the hostname, answering one thing after the other, the last one again and again. Without any
    * it hangs up on everybody.
    */
-  async function holder(...answers: [status: number, location?: string][]) {
+  async function holder(...answers: (readonly [status: number, location?: string])[]) {
     const asked: (string | undefined)[] = [];
     const server = createServer((request, response) => {
       asked.push(request.url);
@@ -167,7 +167,7 @@ describe('the hostname the service had before', () => {
   it('is kept as long as nobody leads from there to here, and the reason is said', async () => {
     // The service itself still answers there, or somebody who knows nothing of what was given out.
     for (const answer of [[200], [404], [301, 'https://elsewhere.example/embed.js']] as const) {
-      const { url } = await holder(answer as [number, string?]);
+      const { url } = await holder(answer);
       await expect(check(url)).rejects.toThrow(/nobody would answer there.*assistant first/u);
     }
     const { url } = await holder([200]);

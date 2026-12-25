@@ -1,4 +1,5 @@
 /** The app's own sentences: in the way the person wants to be spoken to, and true of what happened. */
+import type { IStage } from '@robota-sdk/agent-platform-robota/testing';
 import { describe, expect, it } from 'vitest';
 
 import { stage } from '../../__tests__/stage';
@@ -11,10 +12,9 @@ import thread from '../thread/ko.json';
 const letter = { to: 'minsu@example.com', subject: 'Friday', body: 'Friday at seven is fine.' };
 const write = { calls: [{ name: 'write_mail', arguments: letter }] };
 const add = { name: 'add_entry', arguments: { kind: 'todo', title: 'Tax' } };
-type TScript = ReturnType<ReturnType<typeof stage>['platform']['state']['script']>;
 
 /** What the assistant says last after a message that the model answers like this. */
-async function said(script: TScript, speech: 'polite' | 'casual' = 'polite', locale?: 'en') {
+async function said(script: IStage[], speech: 'polite' | 'casual' = 'polite', locale?: 'en') {
   const s = stage(locale ? { locale } : {});
   await s.request('PATCH /profile', { body: { speech } });
   // The stand-in takes the stages out of the list it is given.
@@ -28,8 +28,8 @@ async function said(script: TScript, speech: 'polite' | 'casual' = 'polite', loc
 
 describe('a turn that ends without words of the model', () => {
   it('does not say that something was done while only a card waits', async () => {
-    const silent = [write, { output: '' }];
-    const broken = [write, { fail: 'failed' }];
+    const silent: IStage[] = [write, { output: '' }];
+    const broken: IStage[] = [write, { fail: 'failed' }];
     for (const script of [silent, broken]) {
       expect((await said(script)).last()).toBe(thread.polite.waiting);
       expect((await said(script, 'casual')).last()).toBe(thread.casual.waiting);

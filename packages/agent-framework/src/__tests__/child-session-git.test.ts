@@ -10,12 +10,13 @@
 
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { enableOwnChildSessions } from '@robota-sdk/agent-core/node';
 import { resetChildSessionsForTesting } from '@robota-sdk/agent-core/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createGitProcess } from '../git/node-git-process.js';
 import { readNodeGitRemotes } from '../git/read-git-remotes.js';
@@ -72,6 +73,30 @@ describe.skipIf(!POSIX)('git and the terminal session', () => {
   it('runs the remote read in its own session in secure mode', async () => {
     enableOwnChildSessions();
     expect(await readNodeGitRemotes(bin)).toEqual(['leader']);
+  });
+
+  it('waits for the remotes of a git that takes its time, and tells a stopped read from an empty one', async () => {
+    // Opening the pipe to write succeeds once the stub has opened it to read: git is running then.
+    const gate = join(bin, 'gate');
+    execFileSync('mkfifo', [gate]);
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nread _ < '${gate}'\necho "origin url (fetch)"\n`);
+    enableOwnChildSessions();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+
+    const slow = readNodeGitRemotes(bin);
+    const release = await open(gate, 'w');
+    vi.advanceTimersByTime(24 * 60 * 60 * 1000);
+    await release.writeFile('go\n');
+    await release.close();
+    expect(await slow).toEqual(['url']);
+
+    const stop = new AbortController();
+    const stopped = readNodeGitRemotes(bin, stop.signal);
+    const running = await open(gate, 'w');
+    stop.abort();
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+    await running.close();
   });
 
   it('runs the trust check git with the options it always had in plain mode, and in its own session in secure mode', () => {

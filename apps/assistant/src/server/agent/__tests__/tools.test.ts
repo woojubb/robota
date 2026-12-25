@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 
 import { stage } from '../../__tests__/stage';
-import type { ICallContext } from '../../person/feature';
+import { refs } from '../../memory/__tests__/stand-ins';
 
 type TNode = Record<string, unknown>;
 
@@ -41,7 +41,15 @@ it('a preference is changed only by what the tool offers and the model gave a va
     .flatMap((part) => part.tools ?? [])
     .find(({ name }) => name === 'set_preference');
   const { profile } = s.person.ports;
-  const set = (args: TNode) => tool?.run(args, {} as ICallContext);
+  const call = {
+    run: 'run-1',
+    turn: 'turn-1',
+    call: 'call-1',
+    startedAt: s.world.now,
+    web: false,
+    refs: refs(),
+  };
+  const set = (args: TNode) => tool?.run(args, call);
   set({ callMe: 'Mina', speech: 'casual' });
   const before = profile.get();
   // A platform that hands on what the model wrote sends null and made-up fields as well.

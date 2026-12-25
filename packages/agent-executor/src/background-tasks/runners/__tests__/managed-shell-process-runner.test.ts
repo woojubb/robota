@@ -13,9 +13,6 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
-const TEST_PROCESS_TIMEOUT_MS = 30_000;
-const VITEST_PROCESS_TEST_TIMEOUT_MS = 20_000;
-
 function makeTask(command: string, env?: Record<string, string>): IBackgroundTaskStart<'process'> {
   return {
     taskId: 'process_1',
@@ -27,7 +24,6 @@ function makeTask(command: string, env?: Record<string, string>): IBackgroundTas
       depth: 0,
       cwd: process.cwd(),
       command,
-      timeoutMs: TEST_PROCESS_TIMEOUT_MS,
       env: { [NODE_BINARY_ENV]: process.execPath, ...env },
     },
   };
@@ -40,66 +36,54 @@ async function readLog(handle: IBackgroundTaskHandle): Promise<string[]> {
 }
 
 describe('createManagedShellProcessRunner', () => {
-  it(
-    'runs a shell command and exposes captured output as a process result',
-    async () => {
-      const runner = createManagedShellProcessRunner();
-      const command = nodeCommand(
-        "process.stdout.write('hello'); process.stderr.write('warn'); process.exit(0);",
-      );
+  it('runs a shell command and exposes captured output as a process result', async () => {
+    const runner = createManagedShellProcessRunner();
+    const command = nodeCommand(
+      "process.stdout.write('hello'); process.stderr.write('warn'); process.exit(0);",
+    );
 
-      const handle = runner.start(makeTask(command));
-      const result = await handle.result;
-      const lines = await readLog(handle);
+    const handle = runner.start(makeTask(command));
+    const result = await handle.result;
+    const lines = await readLog(handle);
 
-      expect(result).toMatchObject({
-        taskId: 'process_1',
-        kind: 'process',
-        exitCode: 0,
-      });
-      expect(result.output).toContain('hello');
-      expect(result.output).toContain('warn');
-      expect(lines.join('\n')).toContain('[stdout] hello');
-      expect(lines.join('\n')).toContain('[stderr] warn');
-    },
-    VITEST_PROCESS_TEST_TIMEOUT_MS,
-  );
+    expect(result).toMatchObject({
+      taskId: 'process_1',
+      kind: 'process',
+      exitCode: 0,
+    });
+    expect(result.output).toContain('hello');
+    expect(result.output).toContain('warn');
+    expect(lines.join('\n')).toContain('[stdout] hello');
+    expect(lines.join('\n')).toContain('[stderr] warn');
+  });
 
-  it(
-    'supports stdin writes for running processes',
-    async () => {
-      const runner = createManagedShellProcessRunner();
-      const command = nodeCommand('process.stdin.pipe(process.stdout);');
+  it('supports stdin writes for running processes', async () => {
+    const runner = createManagedShellProcessRunner();
+    const command = nodeCommand('process.stdin.pipe(process.stdout);');
 
-      const handle = runner.start(makeTask(command));
-      await handle.send?.({ stdin: 'from stdin' });
-      const result = await handle.result;
+    const handle = runner.start(makeTask(command));
+    await handle.send?.({ stdin: 'from stdin' });
+    const result = await handle.result;
 
-      expect(result.output).toContain('from stdin');
-    },
-    VITEST_PROCESS_TEST_TIMEOUT_MS,
-  );
+    expect(result.output).toContain('from stdin');
+  });
 
-  it(
-    'returns paged log lines with a next cursor',
-    async () => {
-      const runner = createManagedShellProcessRunner();
-      const command = nodeCommand(
-        "for (let i = 0; i < 205; i += 1) process.stdout.write('line-' + i + '\\n');",
-      );
+  it('returns paged log lines with a next cursor', async () => {
+    const runner = createManagedShellProcessRunner();
+    const command = nodeCommand(
+      "for (let i = 0; i < 205; i += 1) process.stdout.write('line-' + i + '\\n');",
+    );
 
-      const handle = runner.start(makeTask(command));
-      await handle.result;
-      if (!handle.readLog) throw new Error('readLog should be supported');
-      const firstPage = await handle.readLog({ offset: 0 });
-      const secondPage = await handle.readLog(firstPage.nextCursor);
+    const handle = runner.start(makeTask(command));
+    await handle.result;
+    if (!handle.readLog) throw new Error('readLog should be supported');
+    const firstPage = await handle.readLog({ offset: 0 });
+    const secondPage = await handle.readLog(firstPage.nextCursor);
 
-      expect(firstPage.lines).toHaveLength(200);
-      expect(firstPage.nextCursor).toEqual({ offset: 200 });
-      expect(secondPage.lines).toHaveLength(5);
-    },
-    VITEST_PROCESS_TEST_TIMEOUT_MS,
-  );
+    expect(firstPage.lines).toHaveLength(200);
+    expect(firstPage.nextCursor).toEqual({ offset: 200 });
+    expect(secondPage.lines).toHaveLength(5);
+  });
 });
 
 /**
@@ -129,21 +113,17 @@ describe.skipIf(process.platform === 'win32')(
       return dir;
     }
 
-    it(
-      'spawns an absolute shell path, not the bare name "sh"',
-      async () => {
-        vi.stubEnv('SHELL', '/bin/sh');
-        const runner = createManagedShellProcessRunner();
+    it('spawns an absolute shell path, not the bare name "sh"', async () => {
+      vi.stubEnv('SHELL', '/bin/sh');
+      const runner = createManagedShellProcessRunner();
 
-        const handle = runner.start(makeTask(nodeCommand("process.stdout.write('ok');")));
-        await handle.result;
+      const handle = runner.start(makeTask(nodeCommand("process.stdout.write('ok');")));
+      await handle.result;
 
-        const command = vi.mocked(spawnMock).mock.calls[0]?.[0];
-        expect(command).not.toBe('sh');
-        expect(typeof command === 'string' && path.isAbsolute(command)).toBe(true);
-      },
-      VITEST_PROCESS_TEST_TIMEOUT_MS,
-    );
+      const command = vi.mocked(spawnMock).mock.calls[0]?.[0];
+      expect(command).not.toBe('sh');
+      expect(typeof command === 'string' && path.isAbsolute(command)).toBe(true);
+    });
 
     it('uses a host-selected default below a request shell', async () => {
       vi.stubEnv('SHELL', '/opt/user/bash');
@@ -167,20 +147,16 @@ describe.skipIf(process.platform === 'win32')(
       expect(await startedShell('/opt/request/bash')).toBe('/opt/request/bash');
     });
 
-    it(
-      'a caller-supplied PATH cannot redirect which shell binary runs',
-      async () => {
-        vi.stubEnv('SHELL', '/bin/sh');
-        const runner = createManagedShellProcessRunner();
-        const command = nodeCommand("process.stdout.write('ok');");
+    it('a caller-supplied PATH cannot redirect which shell binary runs', async () => {
+      vi.stubEnv('SHELL', '/bin/sh');
+      const runner = createManagedShellProcessRunner();
+      const command = nodeCommand("process.stdout.write('ok');");
 
-        const handle = runner.start(makeTask(command, { PATH: hijackedShellDir() }));
-        const result = await handle.result;
+      const handle = runner.start(makeTask(command, { PATH: hijackedShellDir() }));
+      const result = await handle.result;
 
-        expect(result.output).not.toContain('HIJACKED');
-        expect(result.output).toContain('ok');
-      },
-      VITEST_PROCESS_TEST_TIMEOUT_MS,
-    );
+      expect(result.output).not.toContain('HIJACKED');
+      expect(result.output).toContain('ok');
+    });
   },
 );

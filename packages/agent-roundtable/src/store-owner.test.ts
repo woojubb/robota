@@ -1,8 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryConversationStore } from './memory-store';
 import { StoreOwner } from './store-owner';
 
-afterEach(() => vi.useRealTimers());
+// A lease is time: it passes here only when a case lets it.
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('conversation store ownership', () => {
   it('serializes parallel member commits against the latest store revision', async () => {
@@ -49,7 +51,6 @@ describe('conversation store ownership', () => {
   });
 
   it('renews a long-running claim and aborts execution immediately when renewal fails', async () => {
-    vi.useFakeTimers();
     const store = new MemoryConversationStore();
     await store.create('room', []);
     const renewal = vi.spyOn(store, 'renew');
@@ -66,7 +67,6 @@ describe('conversation store ownership', () => {
   });
 
   it('expires locally while a renewal request is stuck and never revives that owner', async () => {
-    vi.useFakeTimers();
     const store = new MemoryConversationStore();
     await store.create('room', []);
     const owner = await StoreOwner.acquire({ store, conversationId: 'room', leaseMs: 90 });
@@ -102,7 +102,6 @@ describe('conversation store ownership', () => {
   });
 
   it('releases expired ownership without waiting for an unresponsive renewal reply', async () => {
-    vi.useFakeTimers();
     const store = new MemoryConversationStore();
     await store.create('room', []);
     const owner = await StoreOwner.acquire({ store, conversationId: 'room', leaseMs: 90 });
@@ -134,7 +133,7 @@ describe('conversation store ownership', () => {
     await renewing;
     const closed = vi.fn();
     void owner.close().then(closed);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.advanceTimersByTimeAsync(0);
     expect(closed).toHaveBeenCalledOnce();
     expect(await commit).toMatchObject({ code: 'stale-claim' });
     expect(write).not.toHaveBeenCalled();

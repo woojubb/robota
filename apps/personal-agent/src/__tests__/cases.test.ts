@@ -696,9 +696,27 @@ describe('the person chooses a case connector', () => {
       ).status,
     ).toBe(400);
     const file = join(harness.stateDir, 'case-connector-bindings', `${opened.id}.json`);
-    expect(statSync(file).mode & 0o077).toBe(0);
     expect(readFileSync(file, 'utf8')).not.toContain(SIGN_IN.noticed);
     expect(harness.capabilities.tools.map((tool) => tool.getName())).not.toContain('CaseConnector');
+  });
+
+  it('keeps the connector chosen for a case private to the owner', async ({ skip }) => {
+    skip(process.platform === 'win32', 'Windows files carry no permission bits');
+    harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot() });
+    const api = await client(harness);
+    const added = await api.send('POST', 'connectors', {
+      title: 'Work notes',
+      kind: 'notes',
+      endpoint: 'https://notes.example/mcp',
+      auth: 'token',
+    });
+    const { case: opened } = await harness.capabilities.cases.open(SIGN_IN);
+    const path = `cases/${opened.id}/connector`;
+    const { revision } = (await api.get(path)).body.binding;
+    const chosen = await api.send('POST', path, { connectorId: added.body.connector.id, revision });
+    expect(chosen.status).toBe(200);
+    const file = join(harness.stateDir, 'case-connector-bindings', `${opened.id}.json`);
+    expect(statSync(file).mode & 0o077).toBe(0);
   });
 
   it('fails closed on damaged settings and makes an old recovery token unusable after repair', async () => {
@@ -968,7 +986,7 @@ describe('the person chooses a case connector', () => {
       spy.mockRestore();
       await other.close();
     }
-  }, 15_000);
+  });
 
   it('does not hold unrelated case writes while connector settings are busy', async () => {
     const waits = createLockWaits();
@@ -1005,7 +1023,7 @@ describe('the person chooses a case connector', () => {
       await closing;
       await other.close();
     }
-  }, 15_000);
+  });
 
   it('does not hold connector settings while a case write is busy', async () => {
     const waits = createLockWaits();
@@ -1040,7 +1058,7 @@ describe('the person chooses a case connector', () => {
       waits.release();
       await closing;
     }
-  }, 15_000);
+  });
 });
 
 describe('answering a question over the personal API', () => {

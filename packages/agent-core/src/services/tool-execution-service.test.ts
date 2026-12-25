@@ -507,11 +507,17 @@ describe('ToolExecutionService', () => {
       it('should limit active parallel tools by maxConcurrency', async () => {
         const startedToolNames: string[] = [];
         const resolvers = new Map<string, (value: string) => void>();
+        let announceStart = (): void => undefined;
+        const nextStart = (): Promise<void> =>
+          new Promise((resolve) => {
+            announceStart = resolve;
+          });
         const tools = createMockToolManager({
           executeTool: vi.fn().mockImplementation((toolName: string) => {
             startedToolNames.push(toolName);
             return new Promise<string>((resolve) => {
               resolvers.set(toolName, resolve);
+              announceStart();
             });
           }),
         });
@@ -533,17 +539,15 @@ describe('ToolExecutionService', () => {
 
         expect(startedToolNames).toEqual(['tool_1', 'tool_2']);
 
+        const third = nextStart();
         resolvers.get('tool_1')?.('result_tool_1');
+        await third;
+        expect(startedToolNames).toEqual(['tool_1', 'tool_2', 'tool_3']);
 
-        await vi.waitFor(() => {
-          expect(startedToolNames).toEqual(['tool_1', 'tool_2', 'tool_3']);
-        });
-
+        const fourth = nextStart();
         resolvers.get('tool_2')?.('result_tool_2');
-
-        await vi.waitFor(() => {
-          expect(startedToolNames).toEqual(['tool_1', 'tool_2', 'tool_3', 'tool_4']);
-        });
+        await fourth;
+        expect(startedToolNames).toEqual(['tool_1', 'tool_2', 'tool_3', 'tool_4']);
 
         resolvers.get('tool_3')?.('result_tool_3');
         resolvers.get('tool_4')?.('result_tool_4');

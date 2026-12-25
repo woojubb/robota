@@ -159,13 +159,9 @@ describe('desktop owner secret window', () => {
     mocks.onCreate = () => controller.abort();
     const result = openSecretWindow(parent, controller.signal);
     const window = activeWindow();
-    const outcome = await Promise.race([
-      result.then(() => 'cancelled'),
-      new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 25)),
-    ]);
-    if (!window.isDestroyed()) window.destroy();
-    await result;
-    expect(outcome).toBe('cancelled');
+    // Without the cancellation nothing here ends the prompt.
+    await expect(result).resolves.toBeUndefined();
+    expect(window.isDestroyed()).toBe(true);
     expect(window.loadFile).not.toHaveBeenCalled();
     expect([...mocks.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
   });
@@ -176,13 +172,9 @@ describe('desktop owner secret window', () => {
     mocks.onCreate = () => { closed = true; otherParent.emit('closed'); };
     const result = openSecretWindow(otherParent);
     const window = activeWindow();
-    const outcome = await Promise.race([
-      result.then(() => 'cancelled'),
-      new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 25)),
-    ]);
-    if (!window.isDestroyed()) window.destroy();
-    await result;
-    expect(outcome).toBe('cancelled');
+    // Without the cancellation nothing here ends the prompt.
+    await expect(result).resolves.toBeUndefined();
+    expect(window.isDestroyed()).toBe(true);
     expect(window.loadFile).not.toHaveBeenCalled();
     expect([...mocks.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
   });
@@ -202,13 +194,8 @@ describe('desktop owner secret window', () => {
     mocks.onCreate = (window) => window.destroy();
     const result = openSecretWindow(parent);
     const window = activeWindow();
-    const outcome = await Promise.race([
-      result.then(() => 'cancelled'),
-      new Promise<string>((resolve) => setTimeout(() => resolve('pending'), 25)),
-    ]);
-    if (outcome === 'pending') parent.emit('closed');
-    await result;
-    expect(outcome).toBe('cancelled');
+    // Its parent stays open and nobody cancels, so only the closed prompt itself ends the request.
+    await expect(result).resolves.toBeUndefined();
     expect(window.loadFile).not.toHaveBeenCalled();
     expect([...mocks.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
   });

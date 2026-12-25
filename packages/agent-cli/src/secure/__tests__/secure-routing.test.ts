@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 import { SECURE_USAGE } from '../secure-command.js';
@@ -16,9 +17,11 @@ beforeEach(() => {
   process.exitCode = undefined;
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   process.exitCode = exitCode;
+  // A command that is not this router's own goes on to the workspace, whose broker outlives it.
+  await stopTestWorkspaceBroker(createTestProductRuntime('test-product', { HOME: home }));
   rmSync(home, { recursive: true, force: true });
 });
 

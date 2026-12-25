@@ -31,6 +31,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { endChild } from '../../__tests__/helpers/real-runtime.js';
 import { runSecureCommand } from '../../secure/secure-command.js';
 import { writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import { sweepStaleEphemeralState } from '../../startup/ephemeral-state.js';
@@ -50,7 +51,6 @@ import {
 
 import type { ICliRuntimeContext } from '../runtime-context.js';
 
-const posixOnly = process.platform === 'win32';
 const OWNER_MARKER = '.owner.json';
 /** A record of another machine: nobody holds its lock here, and its lock would not be seen here. */
 const ANOTHER_MACHINE = { hostname: 'another-machine.example', bootId: 'another-boot' };
@@ -66,10 +66,10 @@ beforeEach(() => {
   runtime = createTestProductRuntime('test-product', { HOME: home });
 });
 
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   for (const held of heldElsewhere.splice(0)) held.abandon();
-  for (const child of children.splice(0)) child.kill('SIGKILL');
+  for (const child of children.splice(0)) await endChild(child);
   rmSync(home, { recursive: true, force: true });
 });
 
@@ -151,7 +151,7 @@ async function presenceOfRealProcess(
   return { child, path };
 }
 
-describe.skipIf(posixOnly)('presence at store construction', () => {
+describe('presence at store construction', () => {
   it('keeps secure mode on when another process still owns a conversation store', async () => {
     writeProductConversationMode(runtime.layout.userRoot, 'plain', 'preparing');
     writeProductConversationMode(runtime.layout.userRoot, 'preparing', 'secure');
@@ -336,7 +336,7 @@ describe.skipIf(posixOnly)('presence at store construction', () => {
   });
 });
 
-describe.skipIf(posixOnly)('a migration marker', () => {
+describe('a migration marker', () => {
   it('is written before anything is looked at, and lists every other process alive or unknown', () => {
     const live = holdPresence('process-', 'interactive');
     const otherMachine = leavePresence('process-', undefined, ANOTHER_MACHINE);

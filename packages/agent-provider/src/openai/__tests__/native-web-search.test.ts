@@ -7,7 +7,7 @@ import {
   ConversationAgent,
   PROVIDER_CONTINUATION_METADATA_KEY,
 } from '@robota-sdk/agent-core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { OpenAIProvider } from '../provider';
 import { createOpenAIProviderDefinition } from '../provider-definition';
@@ -82,10 +82,6 @@ async function sentRequest(
   await provider.chat(messages, chatOptions);
   return create.mock.calls[0]?.[0] as TRequest;
 }
-
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
 
 describe('hosted web search request', () => {
   it('adds the web_search tool after the function tools and keeps tool_choice auto', async () => {

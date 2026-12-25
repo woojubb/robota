@@ -42,7 +42,6 @@ describe('Anthropic native effort endpoint', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it('offers the verified table on the SDK default endpoint', () => {
-    vi.stubEnv('ANTHROPIC_BASE_URL', undefined);
     expect(new AnthropicProvider({ apiKey: 'test-key' }).effortTable()).toBe(
       ANTHROPIC_TABLES.effort,
     );

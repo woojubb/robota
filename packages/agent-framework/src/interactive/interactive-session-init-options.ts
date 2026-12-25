@@ -169,7 +169,11 @@ export interface IInitOptionsBase {
   /** Role projection resolved once from the selected executable commands. */
   commandSemanticRoles?: ISystemCommandSemanticRoles;
   /** Model command execution bridge. */
-  modelCommandExecutor?: (command: string, args: string) => Promise<ICommandResult | null>;
+  modelCommandExecutor?: (
+    command: string,
+    args: string,
+    signal?: AbortSignal,
+  ) => Promise<ICommandResult | null>;
   modelCommandToolPrefix?: string;
   subagentHookEnvironmentNames?: ICreateSessionOptions['subagentHookEnvironmentNames'];
   observerFailureWarningCode?: ICreateSessionOptions['observerFailureWarningCode'];

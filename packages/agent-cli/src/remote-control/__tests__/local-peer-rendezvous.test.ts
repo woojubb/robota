@@ -23,8 +23,6 @@ describe('configured peer rendezvous location', () => {
     const runtime = createTestRuntimeContext(root);
     const expected = join(root, 'run', 'test-agent', 'peers');
     expect(resolveRendezvousDirectory(runtime)).toBe(expected);
-    expect(ensureRendezvousDirectory(runtime).admitted).toBe(true);
-    expect(statSync(expected).mode & 0o777).toBe(0o700);
   });
 
   it('uses the configured user root when the captured runtime directory is absent', () => {
@@ -32,6 +30,14 @@ describe('configured peer rendezvous location', () => {
     const runtime = createTestRuntimeContext(root);
     const withoutRuntime = { ...runtime, environment: {} };
     expect(resolveRendezvousDirectory(withoutRuntime)).toBe(join(root, 'peers'));
-    expect(ensureRendezvousDirectory(withoutRuntime).admitted).toBe(true);
+  });
+
+  // A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+  it.skipIf(process.platform === 'win32')('admits the directory it makes, closed to others', () => {
+    const root = scratch();
+    const runtime = createTestRuntimeContext(root);
+    expect(ensureRendezvousDirectory(runtime).admitted).toBe(true);
+    expect(statSync(resolveRendezvousDirectory(runtime)).mode & 0o777).toBe(0o700);
+    expect(ensureRendezvousDirectory({ ...runtime, environment: {} }).admitted).toBe(true);
   });
 });

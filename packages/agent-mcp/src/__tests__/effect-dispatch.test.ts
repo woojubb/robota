@@ -65,7 +65,8 @@ describe('tool request dispatch admission', () => {
     const result = guard.run(
       async (dispatch) => {
         const response = dispatch();
-        await new Promise<void>((resolve) => setTimeout(resolve, 30));
+        // The request fails in this turn; a rejection nobody observes would be reported before the next.
+        await new Promise<void>((resolve) => setImmediate(resolve));
         return { response };
       },
       () => {

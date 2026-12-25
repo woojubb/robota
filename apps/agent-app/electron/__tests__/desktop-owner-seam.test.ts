@@ -1,14 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createDesktopOwnerCoordinator } from '../desktop-owner-seam.js';
+import { deferred, heldCall } from './held-call.js';
 
 import type { TClientMessage, TServerMessage } from '@robota-sdk/agent-transport';
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
 
 function setup() {
   const closed = deferred<void>();
@@ -78,7 +73,7 @@ describe('main-only desktop owner session boundary', () => {
     expect(s.link.lock).not.toHaveBeenCalled();
     expect(s.link.revokeToCleanup).toHaveBeenCalledOnce();
     expect(s.link.close).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(s.release).toHaveBeenCalledOnce());
+    expect(s.release).toHaveBeenCalledOnce();
   });
 
   it('accepts the binding authenticated by the provider after the secret is requested', async () => {
@@ -109,10 +104,11 @@ describe('main-only desktop owner session boundary', () => {
 
   it('refuses a binding that changes while authenticated status is pending', async () => {
     const s = setup();
-    const status = deferred<{ status: string; daemon: boolean; cwd: string }>();
-    s.link.control.mockReturnValueOnce(status.promise);
+    const status = heldCall<{ status: string; daemon: boolean; cwd: string }>();
+    s.link.control.mockImplementationOnce(status.call);
     const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.control).toHaveBeenCalledOnce());
+    await status.made;
+    expect(s.link.control).toHaveBeenCalledOnce();
     s.selected.generation = 'changed';
     s.link.binding.generation = 'changed';
     status.resolve({ status: 'running', daemon: true, cwd: '/synthetic/workspace' });
@@ -124,10 +120,11 @@ describe('main-only desktop owner session boundary', () => {
 
   it.each(['binding', 'standing', 'certification'] as const)('locks and refuses if %s changes during unlock', async (field) => {
     const s = setup();
-    const grant = deferred<'verified'>();
-    s.link.unlock.mockReturnValueOnce(grant.promise);
+    const grant = heldCall<'verified'>();
+    s.link.unlock.mockImplementationOnce(grant.call);
     const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.unlock).toHaveBeenCalledOnce());
+    await grant.made;
+    expect(s.link.unlock).toHaveBeenCalledOnce();
     if (field === 'binding') s.link.binding.generation = 'changed';
     if (field === 'standing') Object.assign(s.link, { standing: 'spawner' });
     if (field === 'certification') s.link.custody.certified = false;
@@ -141,12 +138,13 @@ describe('main-only desktop owner session boundary', () => {
 
   it.each(['binding', 'standing', 'certification'] as const)('locks and refuses if %s changes during attach', async (field) => {
     const s = setup();
-    const attached = deferred<Readonly<Record<string, unknown>>>();
+    const attached = heldCall<Readonly<Record<string, unknown>>>();
     s.link.control.mockImplementation(async (request) => request.command === 'status'
       ? { status: 'running', daemon: true, cwd: '/synthetic/workspace' }
-      : attached.promise);
+      : attached.call());
     const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.control).toHaveBeenCalledTimes(2));
+    await attached.made;
+    expect(s.link.control).toHaveBeenCalledTimes(2);
     if (field === 'binding') s.link.binding.generation = 'changed';
     if (field === 'standing') Object.assign(s.link, { standing: 'spawner' });
     if (field === 'certification') s.link.custody.certified = false;
@@ -165,11 +163,13 @@ describe('main-only desktop owner session boundary', () => {
     if (field === 'certification') s.link.custody.certified = false;
     s.openRelay.mock.calls[0][0].send({ type: 'get-messages' });
     s.receive({ type: 'error', message: 'must-not-arrive' });
-    await vi.waitFor(() => expect(s.release).toHaveBeenCalledOnce());
+    // Revoked, released and asked to lock within the call that finds the change, before any wait.
+    expect(s.release).toHaveBeenCalledOnce();
     expect(s.session.send).not.toHaveBeenCalled();
     expect(s.observed).toEqual([]);
     expect(s.link.lock).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(s.link.close).toHaveBeenCalledOnce());
+    await s.link.closed;
+    expect(s.link.close).toHaveBeenCalledOnce();
     expect(s.relayDispose).toHaveBeenCalledOnce();
   });
 
@@ -178,7 +178,7 @@ describe('main-only desktop owner session boundary', () => {
     expect((await s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true })).kind).toBe('open');
     s.link.binding.generation = 'changed';
     s.receive({ type: 'error', message: 'must-not-arrive' });
-    await vi.waitFor(() => expect(s.release).toHaveBeenCalledOnce());
+    expect(s.release).toHaveBeenCalledOnce();
     expect(s.observed).toEqual([]);
     expect(s.link.lock).toHaveBeenCalledOnce();
   });
@@ -192,18 +192,19 @@ describe('main-only desktop owner session boundary', () => {
     trusted = false;
     s.receive({ type: 'error', message: 'private response' });
     expect(s.observed).toEqual([]);
-    await vi.waitFor(() => expect(s.link.lock).toHaveBeenCalledExactlyOnceWith('fault'));
+    expect(s.link.lock).toHaveBeenCalledExactlyOnceWith('fault');
     expect(s.link.revokeToCleanup).toHaveBeenCalledOnce();
-    await vi.waitFor(() => expect(s.release).toHaveBeenCalledOnce());
+    expect(s.release).toHaveBeenCalledOnce();
   });
 
 
   it('does not admit a changed workspace supplied while status is pending', async () => {
     const s = setup();
-    const status = deferred<{ status: string; daemon: boolean; cwd: string }>();
-    s.link.control.mockReturnValueOnce(status.promise);
+    const status = heldCall<{ status: string; daemon: boolean; cwd: string }>();
+    s.link.control.mockImplementationOnce(status.call);
     const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.control).toHaveBeenCalledOnce());
+    await status.made;
+    expect(s.link.control).toHaveBeenCalledOnce();
     s.expected.workspace = '/different';
     status.resolve({ status: 'running', daemon: true, cwd: '/different' });
     expect((await pending).kind).toBe('refused');
@@ -223,14 +224,16 @@ describe('main-only desktop owner session boundary', () => {
 
   it('closes a late owner result after cancellation without granting it', async () => {
     const s = setup();
-    const late = deferred<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
-    s.openOwner.mockReturnValueOnce(late.promise);
+    const late = heldCall<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
+    s.openOwner.mockImplementationOnce(late.call);
     const result = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.openOwner).toHaveBeenCalledOnce());
+    await late.made;
+    expect(s.openOwner).toHaveBeenCalledOnce();
     s.controller.abort();
     expect((await result).kind).toBe('cancelled');
     late.resolve({ link: s.link, release: s.release, selected: s.selected });
-    await vi.waitFor(() => expect(s.link.close).toHaveBeenCalledOnce());
+    await s.link.closed;
+    expect(s.link.close).toHaveBeenCalledOnce();
     expect(s.release).toHaveBeenCalledOnce();
     expect(s.link.unlock).not.toHaveBeenCalled();
     expect(s.openRelay).not.toHaveBeenCalled();
@@ -238,33 +241,37 @@ describe('main-only desktop owner session boundary', () => {
 
   it('reports an uncertain lock and never opens a relay if cancelled during a grant', async () => {
     const s = setup();
-    const pending = deferred<'verified'>();
-    s.link.unlock.mockReturnValueOnce(pending.promise);
+    const pending = heldCall<'verified'>();
+    s.link.unlock.mockImplementationOnce(pending.call);
     const result = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.unlock).toHaveBeenCalledOnce());
+    await pending.made;
+    expect(s.link.unlock).toHaveBeenCalledOnce();
     s.controller.abort();
     expect((await result).kind).toBe('lock-unconfirmed');
     expect(s.link.lock).toHaveBeenCalledWith('fault');
     expect(s.link.close).toHaveBeenCalledOnce();
     expect(s.release).toHaveBeenCalledOnce();
     pending.resolve('verified');
-    await Promise.resolve();
+    // The late grant has only microtasks left to run, and they all run before the next macrotask.
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
     expect(s.openRelay).not.toHaveBeenCalled();
   });
 
   it('preserves a session frame arriving before attachment and disposes on lock', async () => {
     const s = setup();
-    const status = deferred<{ status: string; daemon: boolean; cwd: string }>();
-    s.link.control.mockReturnValueOnce(status.promise);
+    const status = heldCall<{ status: string; daemon: boolean; cwd: string }>();
+    s.link.control.mockImplementationOnce(status.call);
     const resultPromise = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.session.onMessage).toHaveBeenCalledOnce());
+    await status.made;
+    expect(s.session.onMessage).toHaveBeenCalledOnce();
     const frame: TServerMessage = { type: 'error', message: 'synthetic' };
     s.receive(frame);
     status.resolve({ status: 'running', daemon: true, cwd: '/synthetic/workspace' });
     expect((await resultPromise).kind).toBe('open');
     expect(s.observed).toEqual([frame]);
     s.custody({ certified: true, unlocked: false });
-    await vi.waitFor(() => expect(s.relayDispose).toHaveBeenCalledOnce());
+    await s.link.closed;
+    expect(s.relayDispose).toHaveBeenCalledOnce();
     expect(s.link.close).toHaveBeenCalledOnce();
     expect(s.release).toHaveBeenCalledOnce();
   });
@@ -282,22 +289,25 @@ describe('main-only desktop owner session boundary', () => {
       return Promise.resolve({ link: s.link, release: s.release, selected: s.selected });
     });
     expect((await s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true })).kind).toBe('cancelled');
-    await vi.waitFor(() => expect(s.link.close).toHaveBeenCalledOnce());
+    await s.link.closed;
+    expect(s.link.close).toHaveBeenCalledOnce();
     expect(s.release).toHaveBeenCalledOnce();
   });
 
   it('keeps the coordinator occupied until a cancelled opening releases its late owner', async () => {
     const s = setup();
-    const late = deferred<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
-    s.openOwner.mockReturnValueOnce(late.promise);
+    const late = heldCall<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
+    s.openOwner.mockImplementationOnce(late.call);
     const first = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.openOwner).toHaveBeenCalledOnce());
+    await late.made;
+    expect(s.openOwner).toHaveBeenCalledOnce();
     s.controller.abort();
     expect((await first).kind).toBe('cancelled');
     const next = new AbortController();
     expect((await s.coordinator.open({ signal: next.signal, isCurrent: () => true })).kind).toBe('busy');
     late.resolve({ link: s.link, release: s.release, selected: s.selected });
-    await vi.waitFor(() => expect(s.release).toHaveBeenCalledOnce());
+    await s.link.closed;
+    expect(s.release).toHaveBeenCalledOnce();
   });
 
   it('treats a rejected grant as unconfirmed even if a lock request succeeds', async () => {
@@ -338,10 +348,11 @@ describe('main-only desktop owner session boundary', () => {
 
   it('does not start another attempt after a grant could not be confirmed locked', async () => {
     const s = setup();
-    const pending = deferred<'verified'>();
-    s.link.unlock.mockReturnValueOnce(pending.promise);
+    const pending = heldCall<'verified'>();
+    s.link.unlock.mockImplementationOnce(pending.call);
     const first = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.unlock).toHaveBeenCalledOnce());
+    await pending.made;
+    expect(s.link.unlock).toHaveBeenCalledOnce();
     s.controller.abort();
     expect((await first).kind).toBe('lock-unconfirmed');
     pending.resolve('verified');
@@ -352,15 +363,18 @@ describe('main-only desktop owner session boundary', () => {
 
   it('releases the handover and remains unavailable if closing a late owner throws', async () => {
     const s = setup();
-    const late = deferred<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
-    s.openOwner.mockReturnValueOnce(late.promise);
+    const late = heldCall<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
+    s.openOwner.mockImplementationOnce(late.call);
     const first = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.openOwner).toHaveBeenCalledOnce());
+    await late.made;
+    expect(s.openOwner).toHaveBeenCalledOnce();
     s.controller.abort();
     expect((await first).kind).toBe('cancelled');
-    s.link.close.mockImplementationOnce(() => { throw new Error('close failed'); });
+    const closing = deferred<void>();
+    s.link.close.mockImplementationOnce(() => { closing.resolve(); throw new Error('close failed'); });
     late.resolve({ link: s.link, release: s.release, selected: s.selected });
-    await vi.waitFor(() => expect(s.release).toHaveBeenCalledOnce());
+    await closing.promise;
+    expect(s.release).toHaveBeenCalledOnce();
     const next = new AbortController();
     expect((await s.coordinator.open({ signal: next.signal, isCurrent: () => true })).kind).toBe('busy');
   });
@@ -377,8 +391,8 @@ describe('main-only desktop owner session boundary', () => {
 
   it('keeps early frames ordered when a listener synchronously receives another frame', async () => {
     const s = setup();
-    const status = deferred<{ status: string; daemon: boolean; cwd: string }>();
-    s.link.control.mockReturnValueOnce(status.promise);
+    const status = heldCall<{ status: string; daemon: boolean; cwd: string }>();
+    s.link.control.mockImplementationOnce(status.call);
     s.openRelay.mockImplementationOnce((channel) => {
       channel.onMessage((message) => {
         s.observed.push(message);
@@ -387,7 +401,8 @@ describe('main-only desktop owner session boundary', () => {
       return { dispose: s.relayDispose };
     });
     const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.session.onMessage).toHaveBeenCalledOnce());
+    await status.made;
+    expect(s.session.onMessage).toHaveBeenCalledOnce();
     s.receive({ type: 'error', message: 'a' });
     s.receive({ type: 'error', message: 'b' });
     status.resolve({ status: 'running', daemon: true, cwd: '/synthetic/workspace' });
@@ -398,10 +413,11 @@ describe('main-only desktop owner session boundary', () => {
 
   it('refuses a grant when certification is withdrawn during status', async () => {
     const s = setup();
-    const status = deferred<{ status: string; daemon: boolean; cwd: string }>();
-    s.link.control.mockReturnValueOnce(status.promise);
+    const status = heldCall<{ status: string; daemon: boolean; cwd: string }>();
+    s.link.control.mockImplementationOnce(status.call);
     const result = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.control).toHaveBeenCalledOnce());
+    await status.made;
+    expect(s.link.control).toHaveBeenCalledOnce();
     s.custody({ certified: false, unlocked: false });
     status.resolve({ status: 'running', daemon: true, cwd: '/synthetic/workspace' });
     expect((await result).kind).toBe('cancelled');
@@ -428,18 +444,16 @@ describe('main-only desktop owner session boundary', () => {
     vi.useFakeTimers();
     try {
       const s = setup();
-      const started = deferred<void>();
-      const late = deferred<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
-      s.openOwner.mockImplementationOnce(() => { started.resolve(); return late.promise; });
+      const late = heldCall<{ link: typeof s.link; release: typeof s.release; selected: typeof s.selected }>();
+      s.openOwner.mockImplementationOnce(late.call);
       const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-      await started.promise;
+      await late.made;
       await vi.advanceTimersByTimeAsync(10_000);
       expect((await pending).kind).toBe('timed-out');
       const next = new AbortController();
       expect((await s.coordinator.open({ signal: next.signal, isCurrent: () => true })).kind).toBe('busy');
       late.resolve({ link: s.link, release: s.release, selected: s.selected });
-      await Promise.resolve();
-      await Promise.resolve();
+      await s.link.closed;
       expect(s.link.close).toHaveBeenCalledOnce();
       expect(s.release).toHaveBeenCalledOnce();
     } finally { vi.useRealTimers(); }
@@ -449,11 +463,10 @@ describe('main-only desktop owner session boundary', () => {
     vi.useFakeTimers();
     try {
       const s = setup();
-      const started = deferred<void>();
-      const pendingGrant = deferred<'verified'>();
-      s.link.unlock.mockImplementationOnce(() => { started.resolve(); return pendingGrant.promise; });
+      const pendingGrant = heldCall<'verified'>();
+      s.link.unlock.mockImplementationOnce(pendingGrant.call);
       const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-      await started.promise;
+      await pendingGrant.made;
       await vi.advanceTimersByTimeAsync(10_000);
       expect((await pending).kind).toBe('lock-unconfirmed');
       expect(s.link.lock).toHaveBeenCalledOnce();
@@ -467,9 +480,13 @@ describe('main-only desktop owner session boundary', () => {
     const s = setup();
     const result = await s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
     expect(result.kind).toBe('open');
+    const released = deferred<void>();
+    s.release.mockImplementationOnce(() => { released.resolve(); });
     s.closeLink();
-    await vi.waitFor(() => expect(s.relayDispose).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(s.release).toHaveBeenCalledOnce());
+    // The relay goes first and the owner is released last.
+    await released.promise;
+    expect(s.relayDispose).toHaveBeenCalledOnce();
+    expect(s.release).toHaveBeenCalledOnce();
   });
 
   it('refuses a link without owner standing before granting', async () => {
@@ -483,10 +500,11 @@ describe('main-only desktop owner session boundary', () => {
 
   it('does not grant if the link closes while status is pending', async () => {
     const s = setup();
-    const status = deferred<{ status: string; daemon: boolean; cwd: string }>();
-    s.link.control.mockReturnValueOnce(status.promise);
+    const status = heldCall<{ status: string; daemon: boolean; cwd: string }>();
+    s.link.control.mockImplementationOnce(status.call);
     const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => true });
-    await vi.waitFor(() => expect(s.link.control).toHaveBeenCalledOnce());
+    await status.made;
+    expect(s.link.control).toHaveBeenCalledOnce();
     s.closeLink();
     status.resolve({ status: 'running', daemon: true, cwd: '/synthetic/workspace' });
     expect((await pending).kind).toBe('cancelled');
@@ -496,11 +514,12 @@ describe('main-only desktop owner session boundary', () => {
 
   it('does not grant if the selected runtime changes while status is pending', async () => {
     const s = setup();
-    const status = deferred<{ status: string; daemon: boolean; cwd: string }>();
-    s.link.control.mockReturnValueOnce(status.promise);
+    const status = heldCall<{ status: string; daemon: boolean; cwd: string }>();
+    s.link.control.mockImplementationOnce(status.call);
     let current = true;
     const pending = s.coordinator.open({ signal: s.controller.signal, isCurrent: () => current });
-    await vi.waitFor(() => expect(s.link.control).toHaveBeenCalledOnce());
+    await status.made;
+    expect(s.link.control).toHaveBeenCalledOnce();
     current = false;
     status.resolve({ status: 'running', daemon: true, cwd: '/synthetic/workspace' });
     expect((await pending).kind).toBe('cancelled');

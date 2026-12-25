@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { outputsOf } from '@robota-sdk/agent-platform-robota/testing';
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
 import { LIMITS } from '../../shared/contract';
@@ -180,11 +181,11 @@ describe('searches in one answer', () => {
     expect(done.body.steps.filter((step: TAny) => step.kind === 'search')).toHaveLength(
       MAX_SEARCHES,
     );
-    const results = h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? [];
+    const results = outputsOf(h.platform.runs.get(sent.body.id));
     expect(results).toHaveLength(MAX_SEARCHES + 2);
     const refused = results.slice(MAX_SEARCHES);
     expect(
-      refused.every((result) => result.isError && /No more searches/u.test(result.output ?? '')),
+      refused.every((result) => result.isError && /No more searches/u.test(result.output)),
     ).toBe(true);
   });
 

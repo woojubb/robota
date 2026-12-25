@@ -877,8 +877,11 @@ describe('WireTuiChannel history, read in pages', () => {
 describe('WireTuiChannel session state', () => {
   it("shows the host's status, and labels the session by its name or else its id", async () => {
     const { channel, link } = await attached();
-    const renames: string[] = [];
-    channel.getSessionUiEventPort().on('session_renamed', (event) => renames.push(event.name));
+    // What the App shows after each change the channel announces.
+    const shown = [channel.sessionName];
+    channel.subscribe(() => {
+      if (channel.sessionName !== shown.at(-1)) shown.push(channel.sessionName);
+    });
     expect(channel.getRuntimeStatusSnapshot('default')).toEqual({
       permissionMode: 'default',
       sessionId: '',
@@ -902,7 +905,7 @@ describe('WireTuiChannel session state', () => {
     expect(channel.getRuntimeStatusSnapshot('default').sessionId).toBe('');
     link.push({ type: 'session_status', status: status({ sessionId: 'session_fedcba987654' }) });
     expect(channel.sessionName).toBe('fedcba98');
-    expect(renames).toEqual(['01234567', 'auth work', 'fedcba98']);
+    expect(shown).toEqual(['daemon', '01234567', 'auth work', 'fedcba98']);
     await channel.stop();
   });
 

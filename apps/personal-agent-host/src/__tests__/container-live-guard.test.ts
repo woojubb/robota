@@ -30,7 +30,8 @@ const names: string[] = [];
 function docker(...args: string[]): string {
   return execFileSync('docker', args, {
     encoding: 'utf8',
-    timeout: 90_000,
+    // The runner cannot end a call that blocks it, so this one ends when a hanging case would.
+    timeout: 120_000,
     // The probes go to the same engine the backend is talking to.
     env: { ...process.env, DOCKER_HOST: ENDPOINT },
   }).trim();
@@ -86,6 +87,7 @@ function listener(name: string, network: string, port: number, ip?: string): voi
 }
 
 describe.skipIf(!LIVE)('the guard on the local engine', () => {
+  // The case runs over a dozen containers one after another, and each probe that has to be blocked waits it out.
   vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 });
   const pool = parseSubnetPool(POOL);
   if (typeof pool === 'string') throw new Error(pool);
@@ -125,7 +127,7 @@ describe.skipIf(!LIVE)('the guard on the local engine', () => {
         network: 'host',
         capAdd: ['NET_ADMIN'],
       },
-      30_000,
+      120_000,
     ).catch(() => undefined);
   });
 

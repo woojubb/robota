@@ -6,7 +6,7 @@
 import { createUserMessage } from '@robota-sdk/agent-core';
 import { describe, expect, it, vi } from 'vitest';
 
-import { BackgroundHooks } from '../background-hooks.js';
+import { BackgroundHooks } from '@robota-sdk/agent-core';
 import { CompactionOrchestrator } from '../compaction-orchestrator.js';
 import { directSideCall } from './direct-side-call.js';
 import { ContextWindowTracker } from '../context-window-tracker.js';

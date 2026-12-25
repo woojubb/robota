@@ -1,4 +1,5 @@
 import { PlatformApiError } from '@robota-sdk/agent-platform/client';
+import { outputsOf } from '@robota-sdk/agent-platform-robota/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LIMITS } from '../../shared/contract';
@@ -76,8 +77,7 @@ describe('a visitor turn', () => {
       steps: [{ kind: 'search', query: 'when do you open', titles: ['Opening hours'] }],
     });
     const run = h.platform.runs.get(sent.body.id);
-    const answer = run?.answered[0]?.toolResults[0];
-    expect(answer?.output).toContain('We open at eight');
+    expect(outputsOf(run)[0]?.output).toContain('We open at eight');
     expect((await read(sent.body.id)).body).toEqual(done.body);
   });
 
@@ -235,7 +235,7 @@ describe('a visitor turn', () => {
     ];
     const sent = await say('Book me a table');
     await read(sent.body.id);
-    const results = h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? [];
+    const results = outputsOf(h.platform.runs.get(sent.body.id));
     expect(results.map((result) => result.isError)).toEqual([true, true]);
   });
 });
@@ -538,10 +538,11 @@ describe('a message for the owner', () => {
     expect(decided.body).toMatchObject({ status: 'done', reply: 'I passed it on.' });
     expect(decided.body.steps.map((step: TAny) => step.kind)).toEqual(['search', 'message']);
     expect(decided.body.steps[1].sent).toBe(true);
-    const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
-    expect(answered).toHaveLength(1);
-    expect(answered[0]?.toolResults).toHaveLength(2);
-    expect(answered[0]?.toolResults.some((result) => result.output?.includes('sent'))).toBe(true);
+    const run = h.platform.runs.get(sent.body.id);
+    expect(run?.answered).toHaveLength(1);
+    const results = outputsOf(run);
+    expect(results).toHaveLength(2);
+    expect(results.some((result) => result.output.includes('sent'))).toBe(true);
     const stored = h.db.prepare('SELECT name, contact, note FROM left_messages').all();
     expect(stored).toEqual([{ name: 'Jo B', contact: 'jo@x.com', note: 'Edited <i>note</i>' }]);
     expect(h.mails).toHaveLength(1);
@@ -563,8 +564,8 @@ describe('a message for the owner', () => {
     expect((h.db.prepare('SELECT COUNT(*) AS n FROM left_messages').get() as { n: number }).n).toBe(
       0,
     );
-    const results = h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? [];
-    expect(results.some((result) => result.output?.includes('chose not to send'))).toBe(true);
+    const results = outputsOf(h.platform.runs.get(sent.body.id));
+    expect(results.some((result) => result.output.includes('chose not to send'))).toBe(true);
   });
 
   it('is stored and mailed once when the visitor decides twice at the same time', async () => {
@@ -689,7 +690,7 @@ describe('a message for the owner', () => {
     ];
     const sent = await say('hi');
     expect((await read(sent.body.id)).body.status).toBe('done');
-    expect(h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults[0]?.isError).toBe(true);
+    expect(outputsOf(h.platform.runs.get(sent.body.id))[0]?.isError).toBe(true);
   });
 
   it('is announced to the owner at most as often as a day allows, and always stored', async () => {

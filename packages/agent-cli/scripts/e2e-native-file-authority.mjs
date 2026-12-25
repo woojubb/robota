@@ -22,8 +22,14 @@ function run(command, arguments_, cwd, env) {
   return spawnSync(command, arguments_, { cwd, env, encoding: 'utf8' });
 }
 
+/** Arms the limit of one step and returns its cancel. */
+export function limitTimer(expire, ms) {
+  const timer = setTimeout(expire, ms);
+  return () => clearTimeout(timer);
+}
+
 /** The fixture answers the real terminal question; the product has no headless grant route. */
-export function approveOnTerminal(command, arguments_, cwd, env) {
+export function approveOnTerminal(command, arguments_, cwd, env, schedule = limitTimer) {
   const require = createRequire(import.meta.url);
   const pty = require('@homebridge/node-pty-prebuilt-multiarch');
   return new Promise((resolve, reject) => {
@@ -36,7 +42,7 @@ export function approveOnTerminal(command, arguments_, cwd, env) {
     }
     let output = '';
     let answered = false;
-    const timer = setTimeout(() => {
+    const cancelLimit = schedule(() => {
       terminal.kill();
       reject(new Error('The native trust question timed out.'));
     }, 30_000);
@@ -48,7 +54,7 @@ export function approveOnTerminal(command, arguments_, cwd, env) {
       }
     });
     terminal.onExit(({ exitCode }) => {
-      clearTimeout(timer);
+      cancelLimit();
       resolve({ status: exitCode, stdout: output, stderr: '' });
     });
   });

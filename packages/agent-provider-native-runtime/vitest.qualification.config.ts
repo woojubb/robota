@@ -9,7 +9,6 @@ export default mergeConfig(
     test: {
       include: ['src/qualification/**/*.qualify.ts'],
       environment: 'node',
-      fileParallelism: false,
     },
   }),
 );

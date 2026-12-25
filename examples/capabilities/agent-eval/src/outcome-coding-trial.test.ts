@@ -22,6 +22,7 @@ import {
 } from './outcome-coding-trial.js';
 import { observeTree, type ICodingObservation } from './outcome-coding-verify.js';
 import type { ICodingTask } from './outcome-coding-tasks.js';
+import { UNREACHED_DEADLINE_MS } from './outcome-live-testing.js';
 
 const exampleDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const endpoint = 'https://relay.invalid/v1/chat/completions';
@@ -121,7 +122,7 @@ test(
         },
         verify: observeOnly,
         baseDir: base,
-        deadlineMs: 90_000,
+        deadlineMs: UNREACHED_DEADLINE_MS,
         trialName: 'local',
       });
       assert.deepEqual(
@@ -154,7 +155,7 @@ test(
         launch: launchProcess(['--import', 'tsx', 'src/outcome-coding-worker.ts'], localPaths),
         verify: observeOnly,
         baseDir: base,
-        deadlineMs: 90_000,
+        deadlineMs: UNREACHED_DEADLINE_MS,
         policy: { allowedTools: BASELINE_SETTINGS.allowedTools.filter((name) => name !== 'Grep') },
         trialName: 'local-refusal',
       });
@@ -172,7 +173,7 @@ test(
   },
 );
 
-test('a worker line past the bound is dropped and the worker is stopped, never buffered', async () => {
+test('a worker line past the bound is dropped and the worker is stopped, never buffered', { timeout: 120_000 }, async () => {
   const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
   const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
   try {
@@ -187,7 +188,7 @@ test('a worker line past the bound is dropped and the worker is stopped, never b
       ),
       verify: observeOnly,
       baseDir: base,
-      deadlineMs: 30_000,
+      deadlineMs: UNREACHED_DEADLINE_MS,
       policy: { maxBodyBytes: 1_000 },
       trialName: 'local-long-line',
     });
@@ -200,7 +201,7 @@ test('a worker line past the bound is dropped and the worker is stopped, never b
   }
 });
 
-test('a worker that exits without a result ends the trial, its last output read', async () => {
+test('a worker that exits without a result ends the trial, its last output read', { timeout: 120_000 }, async () => {
   const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
   const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
   try {
@@ -212,7 +213,7 @@ test('a worker that exits without a result ends the trial, its last output read'
       launch: launchProcess(['-e', "process.stdout.write('last words');"], localPaths),
       verify: observeOnly,
       baseDir: base,
-      deadlineMs: 30_000,
+      deadlineMs: UNREACHED_DEADLINE_MS,
       trialName: 'local-early-exit',
     });
     assert.equal(record.result, undefined);
@@ -267,7 +268,7 @@ test(
           launch: launchProcess(['--import', 'tsx', 'src/outcome-coding-worker.ts'], localPaths),
           verify: observeOnly,
           baseDir: base,
-          deadlineMs: 90_000,
+          deadlineMs: UNREACHED_DEADLINE_MS,
           trialName: `local-retry-${status}`,
         });
         // The session's chat path reaches the provider directly: the conversation service that
@@ -283,7 +284,7 @@ test(
   },
 );
 
-test('a settlement still pending when the worker reports its result is in the trial record', async () => {
+test('a settlement still pending when the worker reports its result is in the trial record', { timeout: 120_000 }, async () => {
   const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
   const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
   let release: () => void = () => undefined;
@@ -366,7 +367,7 @@ test('a settlement still pending when the worker reports its result is in the tr
         return observeOnly(verified, tree);
       },
       baseDir: base,
-      deadlineMs: 30_000,
+      deadlineMs: UNREACHED_DEADLINE_MS,
       trialName: 'pending-settle',
     });
     assert.equal(record.stopReason, 'no record confirmed the call');

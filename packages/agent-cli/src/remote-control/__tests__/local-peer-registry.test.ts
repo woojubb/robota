@@ -61,7 +61,8 @@ describe('announcing and withdrawing', () => {
     expect(found?.liveness).toBe('alive');
   });
 
-  it('writes the entry owner-only', () => {
+  // The entry is closed to others by its mode, which Windows does not have.
+  it.skipIf(process.platform === 'win32')('writes the entry owner-only', () => {
     const guardedDirectory = scratch();
     const opts = { guardedDirectory, readStartTime: starts({ 100: 'T1' }) };
 

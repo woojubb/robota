@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { scriptedHostedBroker } from './helpers/hosted-scripted-broker.js';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 
-describe('public hosted CLI child execution', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('public hosted CLI child execution', () => {
   it.each([false, true])(
     'inherits the parent allowlist as a child effect ceiling: %s',
     async (allowEffects) => {

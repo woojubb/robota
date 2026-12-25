@@ -38,7 +38,6 @@ import type {
   ITerminalOutput,
   ISpinner,
 } from './permission-types.js';
-import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { IPermissionDenial } from './permission-denial-log.js';
 import type { ISessionLogger, TSessionLogData } from './session-logger.js';
 import type { TPreToolHookDecision } from './tool-hook-helpers.js';
@@ -51,6 +50,7 @@ import type {
   TToolParameters,
   THooksConfig,
   TResolveInWorkspace,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 
 export type { TPermissionHandler, TPermissionResult, ITerminalOutput, ISpinner };

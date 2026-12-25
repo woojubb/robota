@@ -11,7 +11,18 @@ import { readDeskManifest, type IDeskLocalService } from './desk-serve-manifest.
 const MAX_SCHEMA_BYTES = 6000;
 const MAX_OUTPUT_BYTES = 16 * 1024;
 const MAX_ENCODED_OUTPUT_BYTES = 15 * 1024;
-const CALL_TIMEOUT_MS = 15_000;
+
+/**
+ * How long the person's own MCP server may take: to start (two minutes at most, or it is refused), for one
+ * discovery request, for one call.
+ */
+export interface IDeskMcpLimits {
+  readonly startupMs: number;
+  readonly requestMs: number;
+  readonly callMs: number;
+}
+
+const DEFAULT_LIMITS: IDeskMcpLimits = { startupMs: 10_000, requestMs: 10_000, callMs: 15_000 };
 
 export interface IDeskReadTool {
   readonly name: string;
@@ -57,7 +68,7 @@ function selectedEnvironment(service: IDeskLocalService): Record<string, string>
 }
 
 async function withSession<T>(
-  service: IDeskLocalService, userRoot: string,
+  service: IDeskLocalService, userRoot: string, limits: IDeskMcpLimits,
   use: (session: Awaited<ReturnType<typeof openMcpSession>>) => Promise<T>,
 ): Promise<T> {
   if (!stillDeclared(userRoot, service)) throw new Error('The local MCP manifest changed.');
@@ -102,7 +113,7 @@ async function withSession<T>(
       environment: env,
       allowedEnvironmentKeys: process.platform === 'win32'
         ? [...service.environment, 'SystemRoot'] : service.environment,
-      startupMs: 10_000,
+      startupMs: limits.startupMs,
       cleanupMs: 6_000,
     },
   });
@@ -111,7 +122,7 @@ async function withSession<T>(
   const session = await openMcpSession({
     serverId: service.alias,
     transport: adapter.construct(admitted.admitted),
-    timeouts: { startupMs: 10_000, perCallMs: CALL_TIMEOUT_MS },
+    timeouts: { startupMs: limits.startupMs, perCallMs: limits.callMs },
   });
   try { return await use(session); }
   finally { await session.close(); }
@@ -143,26 +154,27 @@ function selectedTools(service: IDeskLocalService, discovery: IMCPDiscovery): ID
 }
 
 export async function discoverDeskLocalTools(
-  service: IDeskLocalService, userRoot: string,
+  service: IDeskLocalService, userRoot: string, limits: IDeskMcpLimits = DEFAULT_LIMITS,
 ): Promise<readonly IDeskReadTool[]> {
-  return withSession(service, userRoot, async (session) => selectedTools(service,
-    await session.discover({ maxPages: 2, perRequestTimeoutMs: 10_000 })));
+  return withSession(service, userRoot, limits, async (session) => selectedTools(service,
+    await session.discover({ maxPages: 2, perRequestTimeoutMs: limits.requestMs })));
 }
 
 /** The fixed output is safe to retry to Desk after a lost completion reply. */
 export async function callDeskLocalRead(
   service: IDeskLocalService, userRoot: string, tool: string, args: Record<string, unknown>,
+  limits: IDeskMcpLimits = DEFAULT_LIMITS,
 ): Promise<{ readonly output: string; readonly isError: boolean }> {
   try {
     if (!service.readOnlyTools.includes(tool)) throw new Error('Tool not declared');
-    const output = await withSession(service, userRoot, async (session) => {
+    const output = await withSession(service, userRoot, limits, async (session) => {
       const found = selectedTools(service,
-        await session.discover({ maxPages: 2, perRequestTimeoutMs: 10_000 }));
+        await session.discover({ maxPages: 2, perRequestTimeoutMs: limits.requestMs }));
       if (!found.some((candidate) => candidate.name === tool))
         throw new Error('Tool unavailable');
       if (!stillDeclared(userRoot, service)) throw new Error('The local MCP manifest changed.');
       const result = await session.callTool(tool, args as TToolParameters, {
-        timeoutMs: CALL_TIMEOUT_MS,
+        timeoutMs: limits.callMs,
       });
       if (result.isError) throw new Error('Local MCP tool returned an error');
       const output = result.content.flatMap((part) =>

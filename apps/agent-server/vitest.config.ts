@@ -9,8 +9,6 @@ export default mergeConfig(
       environment: 'node',
       include: ['src/**/*.test.ts', 'cloudflare/**/*.test.ts', 'scripts/**/*.test.ts'],
       exclude: ['node_modules', 'dist'],
-      pool: 'forks',
-      fileParallelism: false,
       server: { deps: { inline: [/@ai-sdk\/|\/ai\//] } },
     },
   }),

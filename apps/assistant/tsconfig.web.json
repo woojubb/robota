@@ -7,6 +7,5 @@
     "types": ["vite/client"],
     "resolveJsonModule": true
   },
-  "include": ["src/web", "src/shared"],
-  "exclude": ["src/**/*.test.tsx", "src/**/*.test.ts"]
+  "include": ["src/web", "src/shared"]
 }

@@ -147,9 +147,14 @@ export abstract class InteractiveSessionBase {
       };
     return this.skillRouter.executeCommand(name, args, source, originDriverId, locality, options);
   }
-  async executeModelCommand(name: string, args: string): Promise<ICommandResult | null> {
+  /** `signal` is the cancellation of the tool call the model ran the command with. */
+  async executeModelCommand(
+    name: string,
+    args: string,
+    signal?: AbortSignal,
+  ): Promise<ICommandResult | null> {
     await this.ensureInitialized();
-    return this.skillRouter.executeModelCommand(name, args);
+    return this.skillRouter.executeModelCommand(name, args, signal);
   }
   /**
    * One replay-validation path with no fallback branch. The reader is the host's
@@ -478,9 +483,11 @@ export abstract class InteractiveSessionBase {
     // monitor is never a way around a `Bash(...)` rule, and consent to monitoring one command is
     // never consent to another.
     if (this.getCommandInvocationSource() === 'model') {
-      const allowed = await this.getSessionOrThrow().checkToolPermission(MONITOR_SHELL_TOOL, {
-        command: input.command,
-      });
+      const allowed = await this.getSessionOrThrow().checkToolPermission(
+        MONITOR_SHELL_TOOL,
+        { command: input.command },
+        this.skillRouter.getCommandSignal(),
+      );
       if (!allowed) throw new MonitorCommandRefusedError();
     }
     return this.bgTracker.getManagerOrThrow().spawn({

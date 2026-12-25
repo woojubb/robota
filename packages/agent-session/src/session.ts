@@ -13,9 +13,9 @@ import {
   isUniversalValueEqual,
   requireCapability,
   resolveContextWindow,
+  BackgroundHooks,
 } from '@robota-sdk/agent-core';
 
-import { BackgroundHooks } from './background-hooks.js';
 import { SessionBase } from './session-base.js';
 import {
   createManagedRestartCheckpoint,
@@ -205,7 +205,7 @@ export class Session extends SessionBase {
     this.recoveryState = pending ? { kind: 'pending', pending, liveWaits } : { kind: 'ready' };
   }
   private shutdownPromise: Promise<void> | null = null;
-  private readonly backgroundHooks = new BackgroundHooks();
+  private readonly backgroundHooks: BackgroundHooks;
   /** Stdout collected from SessionStart hooks, injected on first run(). */
   private sessionStartStdout = '';
   /** Absolute path to the session transcript file, if file-backed storage is active. */
@@ -227,6 +227,7 @@ export class Session extends SessionBase {
     this.sessionLogger = options.sessionLogger;
     this.hooks = options.hooks;
     this.hookTypeExecutors = requireHookTypeExecutors(options.hookTypeExecutors, 'Session');
+    this.backgroundHooks = options.backgroundHooks ?? new BackgroundHooks();
     this.canonicalizePath = options.canonicalizePath ?? ((path) => path);
     this.onTextDeltaCallback = options.onTextDelta;
     this.onThinkingDeltaCallback = options.onThinkingDelta;
@@ -1037,8 +1038,8 @@ export class Session extends SessionBase {
   }
 
   /**
-   * Resolves once every hook this session fired without awaiting it has settled, one fired during
-   * the wait included. Never rejects: such a hook is informational, and its failure is only logged.
+   * Resolves once every hook fired for this session without being awaited has settled, one fired
+   * during the wait included. Never rejects: such a hook is informational, and its failure is only logged.
    * A hook's own executor must not await it, nor `shutdown()`: it would wait for itself.
    */
   whenBackgroundHooksSettled(): Promise<void> {

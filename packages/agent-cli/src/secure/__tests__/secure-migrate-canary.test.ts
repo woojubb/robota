@@ -322,6 +322,7 @@ async function unlockedSealer(): Promise<{ sealer: KeyHolderArtifactSealer; hold
   return { sealer: new KeyHolderArtifactSealer(holder), holder };
 }
 
+// Secure conversations are unavailable on Windows, so `secure migrate` refuses there.
 describe.skipIf(process.platform === 'win32')('secure migrate, end to end', () => {
   // Measured here: 0.8 s on macOS and 1.3 s on Linux, ~0.5 s of it three default-cost scrypt
   // derivations (the keyring has no cheaper cost to give a test); 6.4 s with the CPU limited to a

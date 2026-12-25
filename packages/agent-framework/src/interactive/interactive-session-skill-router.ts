@@ -40,10 +40,7 @@ import type { IContributionSource } from '../contributions/index.js';
 import type { ISkillRootDescriptor } from '../commands/skill-source.js';
 import type { TShellExecFn } from '../utils/skill-prompt.js';
 import type { TDriverId } from '@robota-sdk/agent-interface/session';
-import type {
-  ISkillContentActivation,
-  ISkillResource,
-} from '@robota-sdk/agent-interface/command';
+import type { ISkillContentActivation, ISkillResource } from '@robota-sdk/agent-interface/command';
 
 interface ISkillResourceWindow {
   readonly bindings: Map<string, ISkillContentActivation>;
@@ -411,7 +408,8 @@ export class SessionSkillRouter {
    * - a user or remote command starts only when nothing else runs;
    * - a model command starts when no user or remote command runs, or when that command has started
    *   its own turn and waits on it, which is when its model commands are the ones running. Model
-   *   commands all carry the same scope, so any number of them may overlap.
+   *   commands of one turn carry the same scope, down to the cancellation, which is the turn's, so any
+   *   number of them may overlap.
    */
   private admitCommand(source: TCommandInvocationSource): (() => void) | undefined {
     if (!this.singleFlight) return () => undefined;
@@ -485,12 +483,21 @@ export class SessionSkillRouter {
     });
   }
 
-  async executeModelCommand(name: string, args: string): Promise<ICommandResult | null> {
+  async executeModelCommand(
+    name: string,
+    args: string,
+    signal?: AbortSignal,
+  ): Promise<ICommandResult | null> {
     const leave = this.admitCommand('model');
     if (leave === undefined) return { ...COMMAND_ALREADY_RUNNING };
     try {
       return await this.commandScope.run(
-        { source: 'model', originDriverId: undefined, locality: undefined },
+        {
+          source: 'model',
+          originDriverId: undefined,
+          locality: undefined,
+          ...(signal !== undefined ? { signal } : {}),
+        },
         () => this.commandExecutor.executeModelInvocable(name, this.getSession(), args),
       );
     } finally {

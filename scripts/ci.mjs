@@ -342,7 +342,8 @@ async function main() {
   if (kind === 'host-cases') {
     for (const dir of ['packages/agent-cli', 'packages/agent-local-host']) {
       const files = hostCases(path.join(cwd, dir));
-      if (files.length) run('--filter', `./${dir}`, 'exec', 'vitest', 'run', '--no-file-parallelism', ...files);
+      if (!files.length) throw new Error(`${dir} has no case for ${process.platform}.`);
+      run('--filter', `./${dir}`, 'exec', 'vitest', 'run', ...files);
     }
     return;
   }
@@ -394,8 +395,7 @@ async function main() {
     if (kind === 'tests-cli-1' && plan.cliWireReplay && !plan.checks.includes('packages/agent-cli'))
       run('--filter', './packages/agent-cli', 'exec', 'vitest', 'run', 'src/__tests__/cli-wire-replay.test.ts');
     if (plan.checks.includes('packages/agent-cli'))
-      run('--filter', './packages/agent-cli', 'exec', 'vitest', 'run', '--passWithNoTests',
-        `--shard=${kind.at(-1)}/4`);
+      run('--filter', './packages/agent-cli', 'exec', 'vitest', 'run', `--shard=${kind.at(-1)}/4`);
     // Real-terminal suite on the compiled CLI. It runs the published agent-ui-terminal that agent-cli
     // depends on, not this workspace's copy, so an agent-ui-terminal change alone is not what it checks.
     if (kind === 'tests-cli-2' && plan.checks.includes('packages/agent-cli'))
@@ -409,8 +409,9 @@ async function main() {
     const here = { darwin: /^(?:packages|examples)\//u, win32: /^packages\//u }[process.platform];
     const remaining = plan.checks.filter((dir) => dir !== 'packages/agent-cli' && (!here || here.test(dir)))
       .filter((_, index) => index % 3 === shard);
+    // A suite that fails does not keep the others from reporting.
     if (remaining.length)
-      run('-r', ...filters(remaining), '--no-sort', '--workspace-concurrency=2',
+      run('-r', '--no-bail', ...filters(remaining), '--no-sort', '--workspace-concurrency=2',
         '--if-present', 'run', 'test');
     if (plan.full && shard === 0 && process.platform === 'linux') run('test:scripts');
   } else throw new Error(`Unknown CI job: ${kind}`);

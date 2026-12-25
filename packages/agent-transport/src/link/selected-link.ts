@@ -2,7 +2,7 @@ import { openOwnerLink, openSpawnerLink } from './open-runtime-link.js';
 
 import type { Duplex } from 'node:stream';
 import type { ILinkBinding, IOwnerHandover, SpawnerKey } from '@robota-sdk/agent-keyring';
-import type { IOwnerRuntimeLinkClient, IRuntimeLinkClient } from './open-runtime-link.js';
+import type { IOpenRuntimeLinkOptions, IOwnerRuntimeLinkClient, IRuntimeLinkClient } from './open-runtime-link.js';
 
 interface ISelectedCarrier {
   readonly binding: ILinkBinding;
@@ -10,11 +10,13 @@ interface ISelectedCarrier {
   readonly openStream: (signal?: AbortSignal) => Promise<Duplex>;
   /** Cancels opening only, not a link successfully returned to the caller. */
   readonly signal?: AbortSignal;
+  /** How long the runtime has to admit the client, from the connected stream on; the default is the one of `openOwnerLink`. */
+  readonly timeoutMs?: number;
 }
 
 async function openSelected<T extends IRuntimeLinkClient>(
   options: ISelectedCarrier,
-  open: (stream: Duplex, binding: ILinkBinding) => Promise<T>,
+  open: (stream: Duplex, limits: IOpenRuntimeLinkOptions) => Promise<T>,
 ): Promise<T> {
   const { signal, openStream } = options;
   const binding = { runtimeId: options.binding.runtimeId, generation: options.binding.generation };
@@ -34,7 +36,10 @@ async function openSelected<T extends IRuntimeLinkClient>(
     void carrier.then((late) => { if (signal?.aborted) late.destroy(); }, () => {});
     stream = await Promise.race([carrier, cancelled]);
     if (signal?.aborted) { stream.destroy(); throw new Error('The owner link was cancelled.'); }
-    const opening = open(stream, binding);
+    const opening = open(stream, {
+      expectedBinding: binding,
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    });
     void opening.then((late) => { if (signal?.aborted) late.close(); }, () => {});
     const link = await Promise.race([opening, cancelled]);
     if (signal?.aborted) { link.close(); throw new Error('The owner link was cancelled.'); }
@@ -53,10 +58,10 @@ async function openSelected<T extends IRuntimeLinkClient>(
 
 /** Authenticate an owner link against a selected runtime start on a trusted carrier. */
 export function openSelectedOwnerLink(options: ISelectedCarrier & { readonly handover: IOwnerHandover }): Promise<IOwnerRuntimeLinkClient> {
-  return openSelected(options, (stream, binding) => openOwnerLink(stream, options.handover, { expectedBinding: binding }));
+  return openSelected(options, (stream, limits) => openOwnerLink(stream, options.handover, limits));
 }
 
 /** Authenticate a spawner link against a selected runtime start on a trusted carrier. */
 export function openSelectedSpawnerLink(options: ISelectedCarrier & { readonly spawnerKey: SpawnerKey; readonly instancePublicKey: Uint8Array }): Promise<IRuntimeLinkClient> {
-  return openSelected(options, (stream, binding) => openSpawnerLink(stream, options.spawnerKey, options.instancePublicKey, { expectedBinding: binding }));
+  return openSelected(options, (stream, limits) => openSpawnerLink(stream, options.spawnerKey, options.instancePublicKey, limits));
 }

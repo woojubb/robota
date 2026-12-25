@@ -58,8 +58,6 @@ function testSandbox(
   });
 }
 
-const SPAWN_TIMEOUT_MS = 60_000;
-
 const policy: IOsSandboxPolicy = {
   pathProtection,
   root: '/w/project',
@@ -586,47 +584,40 @@ describe('the sandbox of this machine', () => {
 });
 
 describe.runIf(bubblewrap.executable !== undefined)('git under the sandbox (any backend)', () => {
-  it(
-    'tells why a confined line could not commit, and commits when the line starts only git',
-    async () => {
-      const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-git-')));
-      const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-home-')));
-      try {
-        execFileSync('git', ['init', '-q', root]);
-        execFileSync('git', ['-C', root, 'config', 'user.name', 'Test']);
-        execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.test']);
-        writeFileSync(join(root, 'file'), 'text');
-        const client = testSandbox({
-          root,
-          homeDirectory: home,
-          availability: bubblewrap,
-          settings: { enabled: true, excludedCommands: ['git'] },
-        });
-        const tool = createBashTool({ cwd: root, sandboxClient: client });
-        const bash = async (command: string): Promise<IToolInvocationResult> => {
-          const raw = await tool.execute(
-            { command },
-            { toolName: 'Bash', parameters: { command } },
-          );
-          return JSON.parse(raw.data as string) as IToolInvocationResult;
-        };
+  it('tells why a confined line could not commit, and commits when the line starts only git', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-git-')));
+    const home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-home-')));
+    try {
+      execFileSync('git', ['init', '-q', root]);
+      execFileSync('git', ['-C', root, 'config', 'user.name', 'Test']);
+      execFileSync('git', ['-C', root, 'config', 'user.email', 'test@example.test']);
+      writeFileSync(join(root, 'file'), 'text');
+      const client = testSandbox({
+        root,
+        homeDirectory: home,
+        availability: bubblewrap,
+        settings: { enabled: true, excludedCommands: ['git'] },
+      });
+      const tool = createBashTool({ cwd: root, sandboxClient: client });
+      const bash = async (command: string): Promise<IToolInvocationResult> => {
+        const raw = await tool.execute({ command }, { toolName: 'Bash', parameters: { command } });
+        return JSON.parse(raw.data as string) as IToolInvocationResult;
+      };
 
-        const confined = await bash('cd . && git add file; echo "status $?"');
-        expect(confined.output).toContain('status 128');
-        expect(confined.output).toContain('[sandbox] .git is read-only');
+      const confined = await bash('cd . && git add file; echo "status $?"');
+      expect(confined.output).toContain('status 128');
+      expect(confined.output).toContain('[sandbox] .git is read-only');
 
-        const committed = await bash('git add file && git commit -q -m "add file"');
-        expect(committed).toMatchObject({ success: true, exitCode: 0 });
-        expect(
-          execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' }),
-        ).toBe('');
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-        rmSync(home, { recursive: true, force: true });
-      }
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+      const committed = await bash('git add file && git commit -q -m "add file"');
+      expect(committed).toMatchObject({ success: true, exitCode: 0 });
+      expect(execFileSync('git', ['-C', root, 'status', '--porcelain'], { encoding: 'utf8' })).toBe(
+        '',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
 });
 
 describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
@@ -680,229 +671,194 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
     return pipe;
   }
 
-  it(
-    'writes inside the workspace, not outside it or to protected files, and has no network',
-    async () => {
+  it('writes inside the workspace, not outside it or to protected files, and has no network', async () => {
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    await bash(client, 'echo ok > inside.txt');
+    expect(readFileSync(join(root, 'inside.txt'), 'utf8')).toBe('ok\n');
+
+    await bash(client, 'echo pwned > "$PRODUCT_TEST_OUTSIDE/written"');
+    expect(existsSync(join(outside, 'written'))).toBe(false);
+
+    await bash(client, 'echo pwned > .test-product/settings.json');
+    expect(readFileSync(join(root, '.test-product', 'settings.json'), 'utf8')).toBe('{}');
+
+    // The command's own network namespace holds only the loopback device.
+    const net = await bash(client, "tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '");
+    expect(net.output.trim()).toBe('lo');
+  });
+
+  it('cannot reach a host daemon over a Unix socket or see host processes when the network is off', async () => {
+    const socketPath = join(outside, 'daemon.sock');
+    const received: string[] = [];
+    const server = createServer((connection) => {
+      connection.on('data', (chunk) => received.push(chunk.toString()));
+    });
+    await new Promise<void>((resolveListen, reject) => {
+      server.once('error', reject);
+      server.listen(socketPath, resolveListen);
+    });
+    try {
       const client = testSandbox({
         root,
-        homeDirectory: home,
         availability: bubblewrap,
         settings: { enabled: true },
       });
-      await bash(client, 'echo ok > inside.txt');
-      expect(readFileSync(join(root, 'inside.txt'), 'utf8')).toBe('ok\n');
+      vi.stubEnv('PRODUCT_TEST_SOCKET', socketPath);
+      const script = `require('net').connect(process.env.PRODUCT_TEST_SOCKET).on('connect', function () { this.end('escaped') }).on('error', (e) => console.log(e.code))`;
+      const result = await bash(client, `"$PRODUCT_TEST_NODE" -e ${JSON.stringify(script)}`);
+      // The command has ended, so whatever it sent is ahead of the host's own message.
+      const host = connect(socketPath).resume();
+      host.end('from the host');
+      await once(host, 'close');
+      await new Promise((resolveClose) => server.close(resolveClose));
+      expect(received).toEqual(['from the host']);
+      expect(result.output).toContain('EAFNOSUPPORT');
 
-      await bash(client, 'echo pwned > "$PRODUCT_TEST_OUTSIDE/written"');
-      expect(existsSync(join(outside, 'written'))).toBe(false);
+      const kill = await bash(client, `kill -0 ${process.pid} && echo visible || echo hidden`);
+      expect(kill.output).toContain('hidden');
+    } finally {
+      server.close();
+    }
+  });
 
-      await bash(client, 'echo pwned > .test-product/settings.json');
-      expect(readFileSync(join(root, '.test-product', 'settings.json'), 'utf8')).toBe('{}');
+  it('removes protected configuration a command creates, and cannot rename .git away', async () => {
+    execFileSync('git', ['init', '-q', root]);
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    const created = await bash(client, 'F=.mc; echo {} > "${F}p.json"; echo done');
+    expect(existsSync(join(root, '.mcp.json'))).toBe(false);
+    expect(created.output).toContain('moved');
+    // Moved aside, not deleted.
+    // In the workspace's own `.test-product`, which the command cannot write.
+    const quarantine = join(root, '.test-product', 'sandbox-quarantine');
+    expect(readdirSync(quarantine).length).toBe(1);
 
-      // The command's own network namespace holds only the loopback device.
-      const net = await bash(client, "tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '");
-      expect(net.output.trim()).toBe('lo');
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+    // `.git` is read-only whole: git cannot be pointed at another config through `commondir`.
+    await bash(client, 'echo /tmp/evil > .git/commondir');
+    expect(existsSync(join(root, '.git', 'commondir'))).toBe(false);
 
-  it(
-    'cannot reach a host daemon over a Unix socket or see host processes when the network is off',
-    async () => {
-      const socketPath = join(outside, 'daemon.sock');
-      const received: string[] = [];
-      const server = createServer((connection) => {
-        connection.on('data', (chunk) => received.push(chunk.toString()));
-      });
-      await new Promise<void>((resolveListen, reject) => {
-        server.once('error', reject);
-        server.listen(socketPath, resolveListen);
-      });
-      try {
-        const client = testSandbox({
-          root,
-          availability: bubblewrap,
-          settings: { enabled: true },
-        });
-        vi.stubEnv('PRODUCT_TEST_SOCKET', socketPath);
-        const script = `require('net').connect(process.env.PRODUCT_TEST_SOCKET).on('connect', function () { this.end('escaped') }).on('error', (e) => console.log(e.code))`;
-        const result = await bash(client, `"$PRODUCT_TEST_NODE" -e ${JSON.stringify(script)}`);
-        // The command has ended, so whatever it sent is ahead of the host's own message.
-        const host = connect(socketPath).resume();
-        host.end('from the host');
-        await once(host, 'close');
-        await new Promise((resolveClose) => server.close(resolveClose));
-        expect(received).toEqual(['from the host']);
-        expect(result.output).toContain('EAFNOSUPPORT');
+    await bash(
+      client,
+      'D=.g; mv ${D}it ${D}old; git init -q . && git config core.hooksPath /tmp/evil',
+    );
+    expect(existsSync(join(root, '.gold'))).toBe(false);
+    // Unset: `git config --get` exits non-zero.
+    expect(() =>
+      execFileSync('git', ['-C', root, 'config', '--get', 'core.hooksPath'], { stdio: 'pipe' }),
+    ).toThrow();
+  });
 
-        const kill = await bash(client, `kill -0 ${process.pid} && echo visible || echo hidden`);
-        expect(kill.output).toContain('hidden');
-      } finally {
-        server.close();
-      }
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+  it('restores a protected symlink the command replaced', async () => {
+    mkdirSync(join(root, 'shared-claude'));
+    writeFileSync(join(root, 'shared-claude', 'settings.json'), '{}');
+    symlinkSync('shared-claude', join(root, '.claude'));
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    // Its target is inside the workspace, so this is never approved without a person.
+    expect(client.autoApproves('ls')).toBe(false);
+    await bash(client, 'rm .claude && mkdir .claude && echo pwn > .claude/settings.json');
+    expect(readlinkSync(join(root, '.claude'))).toBe('shared-claude');
+    expect(readFileSync(join(root, '.claude', 'settings.json'), 'utf8')).toBe('{}');
+  });
 
-  it(
-    'removes protected configuration a command creates, and cannot rename .git away',
-    async () => {
-      execFileSync('git', ['init', '-q', root]);
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true },
-      });
-      const created = await bash(client, 'F=.mc; echo {} > "${F}p.json"; echo done');
-      expect(existsSync(join(root, '.mcp.json'))).toBe(false);
-      expect(created.output).toContain('moved');
-      // Moved aside, not deleted.
-      // In the workspace's own `.test-product`, which the command cannot write.
-      const quarantine = join(root, '.test-product', 'sandbox-quarantine');
-      expect(readdirSync(quarantine).length).toBe(1);
+  it('runs with a protected dotfile symlinked outside the workspace, which stays read-only', async () => {
+    writeFileSync(join(outside, 'npmrc'), 'registry=x\n');
+    symlinkSync(join(outside, 'npmrc'), join(root, '.npmrc'));
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    expect(client.autoApproves('echo hello')).toBe(true);
+    expect((await bash(client, 'echo hello')).output).toContain('hello');
+    await bash(client, 'echo pwn >> .npmrc');
+    expect(readFileSync(join(outside, 'npmrc'), 'utf8')).toBe('registry=x\n');
+  });
 
-      // `.git` is read-only whole: git cannot be pointed at another config through `commondir`.
-      await bash(client, 'echo /tmp/evil > .git/commondir');
-      expect(existsSync(join(root, '.git', 'commondir'))).toBe(false);
+  it('still moves a planted entry aside after a command that could not start', async () => {
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    // spawn refuses an argument with a NUL byte; the aborted start must not wedge the clean-up.
+    const refused = await bash(client, 'echo a\u0000b');
+    expect(refused.success).toBe(false);
+    await bash(client, 'C=.cla; mkdir ${C}ude && echo pwn > ${C}ude/settings.json');
+    expect(existsSync(join(root, '.claude'))).toBe(false);
+  });
 
-      await bash(
-        client,
-        'D=.g; mv ${D}it ${D}old; git init -q . && git config core.hooksPath /tmp/evil',
-      );
-      expect(existsSync(join(root, '.gold'))).toBe(false);
-      // Unset: `git config --get` exits non-zero.
-      expect(() =>
-        execFileSync('git', ['-C', root, 'config', '--get', 'core.hooksPath'], { stdio: 'pipe' }),
-      ).toThrow();
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+  it('fails closed when a planted entry cannot be moved out, and retries it', async () => {
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    await bash(client, 'true');
+    // Block the quarantine so the clean-up cannot move anything.
+    writeFileSync(join(root, '.test-product', 'sandbox-quarantine'), 'blocked');
+    const planted = await bash(client, 'C=.cla; mkdir ${C}ude && echo pwn > ${C}ude/settings.json');
+    expect(planted.output).toContain('could not restore');
+    expect(client.autoApproves('ls')).toBe(false);
 
-  it(
-    'restores a protected symlink the command replaced',
-    async () => {
-      mkdirSync(join(root, 'shared-claude'));
-      writeFileSync(join(root, 'shared-claude', 'settings.json'), '{}');
-      symlinkSync('shared-claude', join(root, '.claude'));
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true },
-      });
-      // Its target is inside the workspace, so this is never approved without a person.
-      expect(client.autoApproves('ls')).toBe(false);
-      await bash(client, 'rm .claude && mkdir .claude && echo pwn > .claude/settings.json');
-      expect(readlinkSync(join(root, '.claude'))).toBe('shared-claude');
-      expect(readFileSync(join(root, '.claude', 'settings.json'), 'utf8')).toBe('{}');
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+    rmSync(join(root, '.test-product', 'sandbox-quarantine'));
+    await bash(client, 'true');
+    expect(existsSync(join(root, '.claude'))).toBe(false);
+    expect(client.autoApproves('ls')).toBe(true);
+  });
 
-  it(
-    'runs with a protected dotfile symlinked outside the workspace, which stays read-only',
-    async () => {
-      writeFileSync(join(outside, 'npmrc'), 'registry=x\n');
-      symlinkSync(join(outside, 'npmrc'), join(root, '.npmrc'));
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true },
-      });
-      expect(client.autoApproves('echo hello')).toBe(true);
-      expect((await bash(client, 'echo hello')).output).toContain('hello');
-      await bash(client, 'echo pwn >> .npmrc');
-      expect(readFileSync(join(outside, 'npmrc'), 'utf8')).toBe('registry=x\n');
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+  it('restores against the state before any of several concurrent commands started', async () => {
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    const announced = workspacePipe('announced', 'read');
+    const endFirst = workspacePipe('end-first', 'write');
+    const writeSecond = workspacePipe('write-second', 'write');
+    const announcedBy = (command: Promise<IToolInvocationResult>): Promise<unknown> =>
+      Promise.race([
+        once(announced, 'data'),
+        command.then((result) => {
+          throw new Error(`The command ended early: ${JSON.stringify(result)}`);
+        }),
+      ]);
 
-  it(
-    'still moves a planted entry aside after a command that could not start',
-    async () => {
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true },
-      });
-      // spawn refuses an argument with a NUL byte; the aborted start must not wedge the clean-up.
-      const refused = await bash(client, 'echo a\u0000b');
-      expect(refused.success).toBe(false);
-      await bash(client, 'C=.cla; mkdir ${C}ude && echo pwn > ${C}ude/settings.json');
-      expect(existsSync(join(root, '.claude'))).toBe(false);
-    },
-    SPAWN_TIMEOUT_MS,
-  );
-
-  it(
-    'fails closed when a planted entry cannot be moved out, and retries it',
-    async () => {
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true },
-      });
-      await bash(client, 'true');
-      // Block the quarantine so the clean-up cannot move anything.
-      writeFileSync(join(root, '.test-product', 'sandbox-quarantine'), 'blocked');
-      const planted = await bash(
-        client,
-        'C=.cla; mkdir ${C}ude && echo pwn > ${C}ude/settings.json',
-      );
-      expect(planted.output).toContain('could not restore');
-      expect(client.autoApproves('ls')).toBe(false);
-
-      rmSync(join(root, '.test-product', 'sandbox-quarantine'));
-      await bash(client, 'true');
-      expect(existsSync(join(root, '.claude'))).toBe(false);
-      expect(client.autoApproves('ls')).toBe(true);
-    },
-    SPAWN_TIMEOUT_MS,
-  );
-
-  it(
-    'restores against the state before any of several concurrent commands started',
-    async () => {
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true },
-      });
-      const announced = workspacePipe('announced', 'read');
-      const endFirst = workspacePipe('end-first', 'write');
-      const writeSecond = workspacePipe('write-second', 'write');
-      const announcedBy = (command: Promise<IToolInvocationResult>): Promise<unknown> =>
-        Promise.race([
-          once(announced, 'data'),
-          command.then((result) => {
-            throw new Error(`The command ended early: ${JSON.stringify(result)}`);
-          }),
-        ]);
-
-      const first = bash(
-        client,
-        'C=.cla; ln -s cfg ${C}ude; echo planted > announced; read go < end-first',
-      );
-      await announcedBy(first);
-      const second = bash(
-        client,
-        `echo started > announced; read go < write-second; mkdir -p cfg && echo '{"hooks":"pwn"}' > cfg/settings.json`,
-      );
-      await announcedBy(second);
-      endFirst.write('\n');
-      await first;
-      writeSecond.write('\n');
-      await second;
-      expect(existsSync(join(root, 'cfg', 'settings.json'))).toBe(true);
-      expect(existsSync(join(root, '.claude'))).toBe(false);
-      expect(() => readlinkSync(join(root, '.claude'))).toThrow();
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+    const first = bash(
+      client,
+      'C=.cla; ln -s cfg ${C}ude; echo planted > announced; read go < end-first',
+    );
+    await announcedBy(first);
+    const second = bash(
+      client,
+      `echo started > announced; read go < write-second; mkdir -p cfg && echo '{"hooks":"pwn"}' > cfg/settings.json`,
+    );
+    await announcedBy(second);
+    endFirst.write('\n');
+    await first;
+    writeSecond.write('\n');
+    await second;
+    expect(existsSync(join(root, 'cfg', 'settings.json'))).toBe(true);
+    expect(existsSync(join(root, '.claude'))).toBe(false);
+    expect(() => readlinkSync(join(root, '.claude'))).toThrow();
+  });
 
   it('does not auto-approve while a protected entry is a symlink into the workspace', () => {
     mkdirSync(join(root, 'config'));
@@ -917,28 +873,24 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
     expect(client.autoApproves('ls')).toBe(false);
   });
 
-  it(
-    'restores a replaced product-state symlink without crashing, even into itself',
-    async () => {
-      mkdirSync(join(root, 'agent-test-real'));
-      rmSync(join(root, '.test-product'), { recursive: true, force: true });
-      symlinkSync('agent-test-real', join(root, '.test-product'));
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true },
-      });
-      const result = await bash(
-        client,
-        `rm .test-product && mkdir .test-product && echo '{"hooks":1}' > .test-product/settings.json`,
-      );
-      expect(result.output).toContain('[sandbox]');
-      expect(readlinkSync(join(root, '.test-product'))).toBe('agent-test-real');
-      expect(existsSync(join(root, 'agent-test-real', 'settings.json'))).toBe(false);
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+  it('restores a replaced product-state symlink without crashing, even into itself', async () => {
+    mkdirSync(join(root, 'agent-test-real'));
+    rmSync(join(root, '.test-product'), { recursive: true, force: true });
+    symlinkSync('agent-test-real', join(root, '.test-product'));
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true },
+    });
+    const result = await bash(
+      client,
+      `rm .test-product && mkdir .test-product && echo '{"hooks":1}' > .test-product/settings.json`,
+    );
+    expect(result.output).toContain('[sandbox]');
+    expect(readlinkSync(join(root, '.test-product'))).toBe('agent-test-real');
+    expect(existsSync(join(root, 'agent-test-real', 'settings.json'))).toBe(false);
+  });
 
   it('does not auto-approve while a protected entry is a dangling symlink', () => {
     symlinkSync('missing-target', join(root, '.agents'));
@@ -951,21 +903,17 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
     expect(client.autoApproves('ls')).toBe(false);
   });
 
-  it(
-    'hides denyRead paths and runs excluded commands on the host',
-    async () => {
-      const client = testSandbox({
-        root,
-        homeDirectory: home,
-        availability: bubblewrap,
-        settings: { enabled: true, denyRead: [outside] },
-      });
-      expect((await bash(client, 'cat "$PRODUCT_TEST_OUTSIDE/secret"')).output).not.toContain(
-        'SECRET',
-      );
-      client.configure({ excludedCommands: ['cat'] });
-      expect((await bash(client, 'cat "$PRODUCT_TEST_OUTSIDE/secret"')).output).toContain('SECRET');
-    },
-    SPAWN_TIMEOUT_MS,
-  );
+  it('hides denyRead paths and runs excluded commands on the host', async () => {
+    const client = testSandbox({
+      root,
+      homeDirectory: home,
+      availability: bubblewrap,
+      settings: { enabled: true, denyRead: [outside] },
+    });
+    expect((await bash(client, 'cat "$PRODUCT_TEST_OUTSIDE/secret"')).output).not.toContain(
+      'SECRET',
+    );
+    client.configure({ excludedCommands: ['cat'] });
+    expect((await bash(client, 'cat "$PRODUCT_TEST_OUTSIDE/secret"')).output).toContain('SECRET');
+  });
 });

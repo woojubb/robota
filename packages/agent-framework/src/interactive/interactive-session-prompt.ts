@@ -14,6 +14,7 @@ import {
 import { OWNER_DRIVER_ID } from '@robota-sdk/agent-interface/session';
 
 import {
+  INTERRUPTED_NOTICE,
   isAbortError,
   buildResult,
   buildInterruptedResult,
@@ -255,7 +256,7 @@ export async function executePromptTurn(
         history.push(messageToHistoryEntry(createAssistantMessage(result.response)));
       // Spans before the interrupt belong to this (final) turn, which its usage observation closes.
       for (const spanEntry of spanCollector.entries) history.push(spanEntry);
-      history.push(messageToHistoryEntry(createSystemMessage('Interrupted by user.')));
+      history.push(messageToHistoryEntry(createSystemMessage(INTERRUPTED_NOTICE)));
       ctx.onInterrupted(result);
     } else {
       pushToolSummaryToHistory({ activeTools: ctx.getActiveTools(), history });

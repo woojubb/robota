@@ -20,6 +20,8 @@ export interface IStandInWebhook {
   readonly port: number;
   /** Every request it received, in order. */
   readonly received: IReceivedNotification[];
+  /** Resolves once it has received one more request. */
+  nextReceived(): Promise<void>;
   /** Answer the following requests with this status (and headers, and body), until told otherwise. */
   answer(status: number, headers?: Record<string, string>, body?: string): void;
   /** Take the following requests and never answer them, as a service that is down does. */
@@ -29,6 +31,7 @@ export interface IStandInWebhook {
 
 export async function startStandInWebhook(): Promise<IStandInWebhook> {
   const received: IReceivedNotification[] = [];
+  const waiting: (() => void)[] = [];
   let behaviour: { status: number; headers: Record<string, string>; body: string } | 'hang' = {
     status: 200,
     headers: {},
@@ -40,6 +43,7 @@ export async function startStandInWebhook(): Promise<IStandInWebhook> {
     req.on('data', (chunk: string) => (body += chunk));
     req.on('end', () => {
       received.push({ method: req.method ?? '', path: req.url ?? '', headers: req.headers, body });
+      for (const tell of waiting.splice(0)) tell();
       if (behaviour === 'hang') return;
       res.writeHead(behaviour.status, { 'content-type': 'text/plain', ...behaviour.headers });
       res.end(behaviour.body);
@@ -49,6 +53,7 @@ export async function startStandInWebhook(): Promise<IStandInWebhook> {
   return {
     port: (server.address() as AddressInfo).port,
     received,
+    nextReceived: () => new Promise((resolve) => void waiting.push(resolve)),
     answer: (status, headers = {}, body = 'ok') => {
       behaviour = { status, headers, body };
     },

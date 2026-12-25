@@ -14,6 +14,7 @@ import {
   type IApiReply,
   type IHarness,
 } from '../../testing/harness.js';
+import { programArgs } from '../../testing/program.js';
 import {
   startStandInConnector,
   virtualHostFetch,
@@ -375,7 +376,7 @@ it('recovers the pending operation after the installing process exits during dis
       await agent.close();
     }
   `;
-  const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', program], {
+  const child = spawn(process.execPath, programArgs(program), {
     env: { ...process.env, HOME: w.stateDir, PRODUCT_USER_STATE_DIR: w.stateDir },
     stdio: ['pipe', 'pipe', 'pipe'],
   });

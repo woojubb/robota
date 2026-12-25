@@ -21,7 +21,6 @@ import {
   truncateToolResult,
 } from './tool-hook-helpers.js';
 
-import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { TPreToolHookDecision } from './tool-hook-helpers.js';
 import type { IPermissionEnforcerOptions, IPermissionRefusal } from './permission-types.js';
 import type { TSessionLogData } from './session-logger.js';
@@ -36,6 +35,7 @@ import type {
   TToolArgs,
   TToolParameters,
   TToolEffectAdmission,
+  TTrackBackgroundHook,
 } from '@robota-sdk/agent-core';
 
 const logger = createLogger('ToolBodyTrace');

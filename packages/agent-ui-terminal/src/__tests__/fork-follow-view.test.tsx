@@ -17,6 +17,7 @@ import { FOLLOW_ROW_TAIL_CHARACTERS, formatFollowRows } from '../execution-works
 import { ScreenReaderProvider } from '../screen-reader-context.js';
 import { KeybindingsProvider } from '../keybindings/keybindings-context.js';
 import { parseKeybindingsDocument } from '../keybindings/keybinding-registry.js';
+import { mount, press } from './helpers/ink-input.js';
 
 import type {
   IExecutionDetailPage,
@@ -231,7 +232,7 @@ describe('what the switcher says `a` will do', () => {
     async (status) => {
       const entry = forkEntry({ status, controls: ['select', 'attach'] });
       const onAttach = vi.fn();
-      const view = render(
+      const view = await mount(
         <ScreenReaderProvider enabled>
           <ExecutionWorkspaceSwitcher
             snapshot={snapshotOf(entry)}
@@ -243,9 +244,8 @@ describe('what the switcher says `a` will do', () => {
         </ScreenReaderProvider>,
       );
       expect(words(view.lastFrame())).toMatch(/press ctrl\+a/i);
-      view.stdin.write('\x01');
-      await vi.waitFor(() => expect(onAttach).toHaveBeenCalledWith(entry));
-      view.unmount();
+      await press(view.stdin, '\x01');
+      expect(onAttach).toHaveBeenCalledExactlyOnceWith(entry);
     },
   );
 
@@ -268,7 +268,7 @@ describe('what the switcher says `a` will do', () => {
     const second = forkEntry({ id: 'task:second', sourceId: 'second', title: 'second' });
     const onAttach = vi.fn();
     const onSelect = vi.fn();
-    const view = render(
+    const view = await mount(
       <KeybindingsProvider source={source}>
         <ScreenReaderProvider enabled>
           <ExecutionWorkspaceSwitcher
@@ -281,10 +281,9 @@ describe('what the switcher says `a` will do', () => {
         </ScreenReaderProvider>
       </KeybindingsProvider>,
     );
-    view.stdin.write('2');
-    view.stdin.write('\r');
-    await vi.waitFor(() => expect(onSelect).toHaveBeenCalledWith(second.id));
+    await press(view.stdin, '2');
+    await press(view.stdin, '\r');
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(second.id);
     expect(onAttach).not.toHaveBeenCalled();
-    view.unmount();
   });
 });

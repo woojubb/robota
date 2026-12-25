@@ -58,7 +58,8 @@ function answeringIngress(
   };
 }
 
-describe('peer conversation', () => {
+// A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+describe.skipIf(process.platform === 'win32')('peer conversation', () => {
   it('threads a reply to the message it answers', async () => {
     const seenByA: IPeerMessageIngress[] = [];
     let arrived: () => void = () => undefined;

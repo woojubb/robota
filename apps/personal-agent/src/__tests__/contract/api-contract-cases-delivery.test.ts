@@ -415,7 +415,6 @@ describe('the answer to a question in the feed', () => {
   });
 
   it('reports a conflict when a retry differs from the answer that was saved before the feed card failed', async () => {
-    if (process.platform === 'win32') return;
     const { started, probe, values } = await world();
     const { call } = probe;
     const { goals } = started.capabilities;

@@ -36,6 +36,9 @@ import { LiveQueueSummary } from './interactive-session-queue-summary.js';
 
 export { createUsageObservationEntry } from './interactive-session-usage-observation.js';
 
+/** What the conversation shows where a turn or a forked skill was stopped. */
+export const INTERRUPTED_NOTICE = 'Interrupted by user.';
+
 /** Detect an abort/cancel. A substring heuristic would report a provider
  * failure as the user's own cancellation; `isAbortFailure` owns the decision and says why. */
 export function isAbortError(err: unknown): boolean {

@@ -32,7 +32,9 @@ import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 const CANARY = 'CANARY-27fa-left-behind';
 const DAY_MS = 24 * 60 * 60 * 1000;
-const posixOnly = process.platform === 'win32';
+// Only `secure enable` and `secure migrate` look for these, and both refuse on Windows, where secure
+// conversations are unavailable.
+const describeMigration = describe.skipIf(process.platform === 'win32');
 
 let home: string;
 let temporary: string;
@@ -70,7 +72,7 @@ const handoffDirectory = (sender: string): string =>
 const sweep = (apply: boolean) =>
   sweepMigrationLeftovers(runtime, { apply, temporaryDirectory: temporary });
 
-describe.skipIf(posixOnly)('inspectLegacyManagedJournals', () => {
+describeMigration('inspectLegacyManagedJournals', () => {
   const session = () => join(runtime.layout.userPaths.sessions, 'journals', 'native-session');
 
   it('accepts empty owned scaffolding and refuses a link to an empty directory deep inside it', () => {
@@ -116,7 +118,7 @@ describe.skipIf(posixOnly)('inspectLegacyManagedJournals', () => {
   });
 });
 
-describe.skipIf(posixOnly)('sweepMigrationLeftovers', () => {
+describeMigration('sweepMigrationLeftovers', () => {
   it('removes kept-aside hand-offs and partial transfers, nothing else beside them', () => {
     mkdirSync(handoffDirectory('device_1'), { recursive: true });
     writeFileSync(join(handoffDirectory('device_1'), 'h-1.json'), CANARY);

@@ -44,6 +44,7 @@ export {
   completeSpawnerPair,
 } from './spawner-pair.js';
 export type {
+  IAnswerSpawnerPairOptions,
   ICompleteSpawnerPairOptions,
   ISpawnerPairIo,
   ISpawnerPairResult,

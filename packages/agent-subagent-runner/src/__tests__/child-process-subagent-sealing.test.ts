@@ -54,7 +54,6 @@ const testHost = createTestFrameworkHost();
 /** A session record, typed from the store port this package resumes through. */
 type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
 
-const TEST_TIMEOUT_MS = 30_000;
 const ECHO_WORKER = {
   execPath: process.execPath,
   args: [fileURLToPath(new URL('./fixtures/subagent-worker-fixture.mjs', import.meta.url))],
@@ -266,63 +265,55 @@ describe('the transcript the parent reads is the one the child wrote', () => {
     return { cwd, logsDir, resumeSessionId, store };
   }
 
-  it(
-    'for a fork job run in the parent checkout',
-    async () => {
-      const { cwd, logsDir, resumeSessionId, store } = forkSetup();
-      const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
-        logSealing: 'plain',
-        workerEntry: FORK_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir,
-      });
+  it('for a fork job run in the parent checkout', async () => {
+    const { cwd, logsDir, resumeSessionId, store } = forkSetup();
+    const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
+      logSealing: 'plain',
+      workerEntry: FORK_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir,
+    });
 
-      const handle = runner.start(job(cwd, { resumeSessionId }));
-      await handle.result;
-      const page = await handle.readLog?.({ offset: 0 });
+    const handle = runner.start(job(cwd, { resumeSessionId }));
+    await handle.result;
+    const page = await handle.readLog?.({ offset: 0 });
 
-      expect(handle.transcriptPath).toBe(
-        join(logsDir, 'session_parent', 'subagents', `${resumeSessionId}.jsonl`),
-      );
-      expect(page?.lines.length).toBeGreaterThan(0);
-      expect(page?.lines.join('\n')).toContain('Continue the forked record.');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(handle.transcriptPath).toBe(
+      join(logsDir, 'session_parent', 'subagents', `${resumeSessionId}.jsonl`),
+    );
+    expect(page?.lines.length).toBeGreaterThan(0);
+    expect(page?.lines.join('\n')).toContain('Continue the forked record.');
+  });
 
-  it(
-    'for a fork job isolated in a worktree, the default for /fork',
-    async () => {
-      const { cwd, logsDir, resumeSessionId, store } = forkSetup();
-      const worktrees: ISubagentWorktreeAdapter = {
-        prepare: ({ taskId }) => ({
-          repoRoot: cwd,
-          worktreePath: temporaryDirectory(`sealing-worktree-${taskId}-`),
-          branchName: `agent/${taskId}`,
-        }),
-        isClean: () => true,
-        remove: () => {},
-      };
-      const runner = createChildProcessSubagentRunnerFactory({
-        logSealing: 'plain',
-        workerEntry: FORK_WORKER,
-        worktreeAdapter: worktrees,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir,
-      })(createDeps({ resumeSessionStore: store }));
+  it('for a fork job isolated in a worktree, the default for /fork', async () => {
+    const { cwd, logsDir, resumeSessionId, store } = forkSetup();
+    const worktrees: ISubagentWorktreeAdapter = {
+      prepare: ({ taskId }) => ({
+        repoRoot: cwd,
+        worktreePath: temporaryDirectory(`sealing-worktree-${taskId}-`),
+        branchName: `agent/${taskId}`,
+      }),
+      isClean: () => true,
+      remove: () => {},
+    };
+    const runner = createChildProcessSubagentRunnerFactory({
+      logSealing: 'plain',
+      workerEntry: FORK_WORKER,
+      worktreeAdapter: worktrees,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir,
+    })(createDeps({ resumeSessionStore: store }));
 
-      const handle = runner.start(job(cwd, { resumeSessionId, isolation: 'worktree' }));
-      await handle.result;
-      const page = await handle.readLog?.({ offset: 0 });
+    const handle = runner.start(job(cwd, { resumeSessionId, isolation: 'worktree' }));
+    await handle.result;
+    const page = await handle.readLog?.({ offset: 0 });
 
-      expect(handle.transcriptPath).toBe(
-        join(logsDir, 'session_parent', 'subagents', `${resumeSessionId}.jsonl`),
-      );
-      expect(page?.lines.join('\n')).toContain('Continue the forked record.');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(handle.transcriptPath).toBe(
+      join(logsDir, 'session_parent', 'subagents', `${resumeSessionId}.jsonl`),
+    );
+    expect(page?.lines.join('\n')).toContain('Continue the forked record.');
+  });
 });
 
 /**
@@ -347,53 +338,49 @@ function pagePre3b(
 }
 
 describe('a plain transcript pages by its display lines', () => {
-  it(
-    'offset for offset, past the end, negative and not a number, and with no transcript at all',
-    async () => {
-      const cwd = temporaryDirectory('plain-pages-');
-      const logsDir = temporaryDirectory('plain-pages-logs-');
-      const transcript = join(logsDir, 'session_parent', 'subagents', 'agent_1.jsonl');
-      mkdirSync(join(logsDir, 'session_parent', 'subagents'), { recursive: true });
-      const records = Array.from(
-        { length: 450 },
-        (_, index) =>
-          `{"event":"e${index}"}${index % 7 === 0 ? '\r\n' : '\n'}${index % 50 === 0 ? '\n' : ''}`,
-      );
-      writeFileSync(transcript, records.join(''));
-      const runner = new ChildProcessSubagentRunner(createDeps(), {
-        logSealing: 'plain',
-        workerEntry: ECHO_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir,
-      });
-      const handle = runner.start(job(cwd));
-      await handle.result;
-      const length = readFileSync(transcript, 'utf8').split(/\r?\n/).filter(Boolean).length;
-      expect(length).toBe(450);
+  it('offset for offset, past the end, negative and not a number, and with no transcript at all', async () => {
+    const cwd = temporaryDirectory('plain-pages-');
+    const logsDir = temporaryDirectory('plain-pages-logs-');
+    const transcript = join(logsDir, 'session_parent', 'subagents', 'agent_1.jsonl');
+    mkdirSync(join(logsDir, 'session_parent', 'subagents'), { recursive: true });
+    const records = Array.from(
+      { length: 450 },
+      (_, index) =>
+        `{"event":"e${index}"}${index % 7 === 0 ? '\r\n' : '\n'}${index % 50 === 0 ? '\n' : ''}`,
+    );
+    writeFileSync(transcript, records.join(''));
+    const runner = new ChildProcessSubagentRunner(createDeps(), {
+      logSealing: 'plain',
+      workerEntry: ECHO_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir,
+    });
+    const handle = runner.start(job(cwd));
+    await handle.result;
+    const length = readFileSync(transcript, 'utf8').split(/\r?\n/).filter(Boolean).length;
+    expect(length).toBe(450);
 
-      for (const offset of [0, 1, 199, 200, length - 1, length, length + 5, -5, Number.NaN]) {
-        const cursor = { offset };
-        expect(await handle.readLog?.(cursor), `offset ${offset}`).toStrictEqual(
-          pagePre3b('agent_1', transcript, cursor),
-        );
-      }
-      expect(await handle.readLog?.()).toStrictEqual(pagePre3b('agent_1', transcript));
-
-      const missing = new ChildProcessSubagentRunner(createDeps(), {
-        logSealing: 'plain',
-        workerEntry: ECHO_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir: temporaryDirectory('plain-pages-none-'),
-      }).start(job(cwd));
-      await missing.result;
-      expect(await missing.readLog?.({ offset: 0 })).toStrictEqual(
-        pagePre3b('agent_1', join(logsDir, 'nowhere.jsonl'), { offset: 0 }),
+    for (const offset of [0, 1, 199, 200, length - 1, length, length + 5, -5, Number.NaN]) {
+      const cursor = { offset };
+      expect(await handle.readLog?.(cursor), `offset ${offset}`).toStrictEqual(
+        pagePre3b('agent_1', transcript, cursor),
       );
-    },
-    TEST_TIMEOUT_MS,
-  );
+    }
+    expect(await handle.readLog?.()).toStrictEqual(pagePre3b('agent_1', transcript));
+
+    const missing = new ChildProcessSubagentRunner(createDeps(), {
+      logSealing: 'plain',
+      workerEntry: ECHO_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir: temporaryDirectory('plain-pages-none-'),
+    }).start(job(cwd));
+    await missing.result;
+    expect(await missing.readLog?.({ offset: 0 })).toStrictEqual(
+      pagePre3b('agent_1', join(logsDir, 'nowhere.jsonl'), { offset: 0 }),
+    );
+  });
 });
 
 describe('a sealing parent’s fork job', () => {
@@ -405,56 +392,52 @@ describe('a sealing parent’s fork job', () => {
     return { cwd, sealer, store };
   }
 
-  it(
-    'carries the record only as top-level resumeHeld — never on the request, task state, events or result',
-    async () => {
-      const { cwd, sealer, store } = lockedSealingParent();
-      const payloadPath = join(cwd, 'payload.json');
-      const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
-        workerEntry: ECHO_WORKER,
-        env: { AGENT_FIXTURE_MODE: 'record-payload', AGENT_FIXTURE_PAYLOAD_PATH: payloadPath },
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logSealing: { sealer },
-        resumeStore: { scope: 'project', repositoryKey: 'fixture-repo', worktreeRoot: cwd },
-      });
-      const manager = new SubagentManager({ runner });
-      const events: TBackgroundTaskEvent[] = [];
-      manager.getBackgroundTaskManager().subscribe((event) => events.push(event));
+  it('carries the record only as top-level resumeHeld — never on the request, task state, events or result', async () => {
+    const { cwd, sealer, store } = lockedSealingParent();
+    const payloadPath = join(cwd, 'payload.json');
+    const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
+      workerEntry: ECHO_WORKER,
+      env: { AGENT_FIXTURE_MODE: 'record-payload', AGENT_FIXTURE_PAYLOAD_PATH: payloadPath },
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logSealing: { sealer },
+      resumeStore: { scope: 'project', repositoryKey: 'fixture-repo', worktreeRoot: cwd },
+    });
+    const manager = new SubagentManager({ runner });
+    const events: TBackgroundTaskEvent[] = [];
+    manager.getBackgroundTaskManager().subscribe((event) => events.push(event));
 
-      const state = await manager.spawn({
-        ...job(cwd).request,
-        resumeSessionId: 'session_fork_held',
-      });
-      const result = await manager.wait(state.id);
-      const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as Record<string, unknown>;
+    const state = await manager.spawn({
+      ...job(cwd).request,
+      resumeSessionId: 'session_fork_held',
+    });
+    const result = await manager.wait(state.id);
+    const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as Record<string, unknown>;
 
-      expect(payload.resumeStore).toEqual({
-        scope: 'project',
-        repositoryKey: 'fixture-repo',
-        worktreeRoot: cwd,
-      });
+    expect(payload.resumeStore).toEqual({
+      scope: 'project',
+      repositoryKey: 'fixture-repo',
+      worktreeRoot: cwd,
+    });
 
-      const held = payload.resumeHeld as string;
-      expect(Buffer.from(held.split('.')[3] as string, 'base64url').toString('utf8')).toContain(
-        CANARY,
-      );
-      const elsewhere = JSON.stringify({
-        payload: { ...payload, resumeHeld: undefined },
-        events,
-        tasks: manager.getBackgroundTaskManager().list(),
-        result,
-      });
-      const encoded = [0, 1, 2].map((shift) =>
-        Buffer.from(`${'x'.repeat(shift)}${CANARY}`)
-          .toString('base64url')
-          .slice(4, -4),
-      );
-      for (const form of [CANARY, ...encoded]) expect(elsewhere).not.toContain(form);
-      expect(elsewhere).not.toContain(held.slice(0, 40));
-    },
-    TEST_TIMEOUT_MS,
-  );
+    const held = payload.resumeHeld as string;
+    expect(Buffer.from(held.split('.')[3] as string, 'base64url').toString('utf8')).toContain(
+      CANARY,
+    );
+    const elsewhere = JSON.stringify({
+      payload: { ...payload, resumeHeld: undefined },
+      events,
+      tasks: manager.getBackgroundTaskManager().list(),
+      result,
+    });
+    const encoded = [0, 1, 2].map((shift) =>
+      Buffer.from(`${'x'.repeat(shift)}${CANARY}`)
+        .toString('base64url')
+        .slice(4, -4),
+    );
+    for (const form of [CANARY, ...encoded]) expect(elsewhere).not.toContain(form);
+    expect(elsewhere).not.toContain(held.slice(0, 40));
+  });
 
   it('fails before preparing a worktree or spawning when the keys are locked and nothing is left to hand over', () => {
     const { cwd, sealer, store } = lockedSealingParent();
@@ -566,145 +549,129 @@ describe('a sealing parent’s fork job', () => {
     expect(spawnedChildren()).toHaveLength(0);
   });
 
-  it(
-    'leaves the record to hand over when preparing the worktree fails, so a retry resumes it',
-    async () => {
-      const { cwd, sealer, store } = lockedSealingParent();
-      const payloadPath = join(cwd, 'payload.json');
-      const { runner, prepare } = isolatedRunner(createDeps({ resumeSessionStore: store }), {
-        workerEntry: ECHO_WORKER,
-        env: { AGENT_FIXTURE_MODE: 'record-payload', AGENT_FIXTURE_PAYLOAD_PATH: payloadPath },
-        logSealing: { sealer },
-      });
-      const forkJob = job(cwd, { resumeSessionId: 'session_fork_held', isolation: 'worktree' });
-      prepare.mockImplementationOnce(() => {
-        throw new Error('git worktree add failed');
-      });
+  it('leaves the record to hand over when preparing the worktree fails, so a retry resumes it', async () => {
+    const { cwd, sealer, store } = lockedSealingParent();
+    const payloadPath = join(cwd, 'payload.json');
+    const { runner, prepare } = isolatedRunner(createDeps({ resumeSessionStore: store }), {
+      workerEntry: ECHO_WORKER,
+      env: { AGENT_FIXTURE_MODE: 'record-payload', AGENT_FIXTURE_PAYLOAD_PATH: payloadPath },
+      logSealing: { sealer },
+    });
+    const forkJob = job(cwd, { resumeSessionId: 'session_fork_held', isolation: 'worktree' });
+    prepare.mockImplementationOnce(() => {
+      throw new Error('git worktree add failed');
+    });
 
-      expect(() => runner.start(forkJob)).toThrow('git worktree add failed');
-      expect(spawnedChildren()).toHaveLength(0);
-      await runner.start(forkJob).result;
+    expect(() => runner.start(forkJob)).toThrow('git worktree add failed');
+    expect(spawnedChildren()).toHaveLength(0);
+    await runner.start(forkJob).result;
 
-      const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as { resumeHeld?: string };
-      expect(heldText(payload.resumeHeld as string)).toContain(CANARY);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as { resumeHeld?: string };
+    expect(heldText(payload.resumeHeld as string)).toContain(CANARY);
+  });
 
-  it(
-    'leaves the record to hand over when the connection check refuses the job, so a retry resumes it',
-    async () => {
-      const { cwd, sealer, store } = lockedSealingParent();
-      const payloadPath = join(cwd, 'payload.json');
-      const expectedEnvironment: NodeJS.ProcessEnv = {
-        ...process.env,
-        SEALING_FIXTURE_DESTINATION: 'https://elsewhere.example',
-      };
-      const { runner, prepare } = isolatedRunner(createDeps({ resumeSessionStore: store }), {
-        workerEntry: ECHO_WORKER,
-        env: {
-          AGENT_FIXTURE_MODE: 'record-payload',
-          AGENT_FIXTURE_PAYLOAD_PATH: payloadPath,
-          SEALING_FIXTURE_DESTINATION: 'https://here.example',
+  it('leaves the record to hand over when the connection check refuses the job, so a retry resumes it', async () => {
+    const { cwd, sealer, store } = lockedSealingParent();
+    const payloadPath = join(cwd, 'payload.json');
+    const expectedEnvironment: NodeJS.ProcessEnv = {
+      ...process.env,
+      SEALING_FIXTURE_DESTINATION: 'https://elsewhere.example',
+    };
+    const { runner, prepare } = isolatedRunner(createDeps({ resumeSessionStore: store }), {
+      workerEntry: ECHO_WORKER,
+      env: {
+        AGENT_FIXTURE_MODE: 'record-payload',
+        AGENT_FIXTURE_PAYLOAD_PATH: payloadPath,
+        SEALING_FIXTURE_DESTINATION: 'https://here.example',
+      },
+      expectedEnvironment,
+      providerDefinitions: [
+        {
+          type: 'openai',
+          destinationEnvironment: ['SEALING_FIXTURE_DESTINATION'],
+          createProvider: () => ({}) as never,
         },
-        expectedEnvironment,
-        providerDefinitions: [
-          {
-            type: 'openai',
-            destinationEnvironment: ['SEALING_FIXTURE_DESTINATION'],
-            createProvider: () => ({}) as never,
-          },
-        ],
-        logSealing: { sealer },
-      });
-      const forkJob = job(cwd, { resumeSessionId: 'session_fork_held', isolation: 'worktree' });
+      ],
+      logSealing: { sealer },
+    });
+    const forkJob = job(cwd, { resumeSessionId: 'session_fork_held', isolation: 'worktree' });
 
-      expect(() => runner.start(forkJob)).toThrow(
-        /sets SEALING_FIXTURE_DESTINATION differently from this session/,
-      );
-      expect(spawnedChildren()).toHaveLength(0);
-      expectedEnvironment.SEALING_FIXTURE_DESTINATION = 'https://here.example';
-      await runner.start(forkJob).result;
+    expect(() => runner.start(forkJob)).toThrow(
+      /sets SEALING_FIXTURE_DESTINATION differently from this session/,
+    );
+    expect(spawnedChildren()).toHaveLength(0);
+    expectedEnvironment.SEALING_FIXTURE_DESTINATION = 'https://here.example';
+    await runner.start(forkJob).result;
 
-      expect(prepare).toHaveBeenCalledTimes(2);
-      const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as { resumeHeld?: string };
-      expect(heldText(payload.resumeHeld as string)).toContain(CANARY);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(prepare).toHaveBeenCalledTimes(2);
+    const payload = JSON.parse(readFileSync(payloadPath, 'utf8')) as { resumeHeld?: string };
+    expect(heldText(payload.resumeHeld as string)).toContain(CANARY);
+  });
 
-  it(
-    'resumes the handed-over record in the child and saves the child’s turn sealed',
-    async () => {
-      const cwd = temporaryDirectory('sealing-handoff-');
-      const logsDir = temporaryDirectory('sealing-handoff-logs-');
-      const parent = fixtureParentSealer('key-a');
-      parent.lock();
-      const store = createUserSessionStore(join(cwd, 'sessions'), {
-        sealing: { sealer: parent.sealer },
-      });
-      // `/fork` writes the copy from the live session, as the owner's.
-      store.save(forkRecord('session_fork_child', cwd), { handoff: true, provenance: 'owner' });
-      const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
-        workerEntry: SEALING_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir,
-        logSealing: { sealer: parent.sealer },
-      });
+  it('resumes the handed-over record in the child and saves the child’s turn sealed', async () => {
+    const cwd = temporaryDirectory('sealing-handoff-');
+    const logsDir = temporaryDirectory('sealing-handoff-logs-');
+    const parent = fixtureParentSealer('key-a');
+    parent.lock();
+    const store = createUserSessionStore(join(cwd, 'sessions'), {
+      sealing: { sealer: parent.sealer },
+    });
+    // `/fork` writes the copy from the live session, as the owner's.
+    store.save(forkRecord('session_fork_child', cwd), { handoff: true, provenance: 'owner' });
+    const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
+      workerEntry: SEALING_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir,
+      logSealing: { sealer: parent.sealer },
+    });
 
-      const handle = runner.start(job(cwd, { resumeSessionId: 'session_fork_child' }));
-      const result = await handle.result;
-      const lockedPage = await handle.readLog?.({ offset: 0 });
-      parent.unlock();
-      const reread = store.load('session_fork_child');
-      const page = await handle.readLog?.({ offset: 0 });
+    const handle = runner.start(job(cwd, { resumeSessionId: 'session_fork_child' }));
+    const result = await handle.result;
+    const lockedPage = await handle.readLog?.({ offset: 0 });
+    parent.unlock();
+    const reread = store.load('session_fork_child');
+    const page = await handle.readLog?.({ offset: 0 });
 
-      expect(result.output).toBe('the child process answers');
-      expect(handle.transcriptSealed).toBe(true);
-      expect(reread.status).toBe('valid');
-      if (reread.status === 'valid') {
-        const text = JSON.stringify(reread.record.messages);
-        expect(text).toContain(CANARY);
-        expect(text).toContain('the child process answers');
-      }
-      expect(readFileSync(join(cwd, 'sessions', 'session_fork_child.json'), 'utf8')).not.toContain(
-        'the child process answers',
-      );
-      expect(lockedPage?.lines).toHaveLength(1);
-      expect(lockedPage?.lines[0]).toMatch(/^\[\d+ sealed log records?; the keys are locked\]$/);
-      expect(lockedPage?.unreadable?.locked).toBeGreaterThan(0);
-      expect(page?.unreadable).toBeUndefined();
-      expect(page?.lines.join('\n')).toContain('Continue the forked record.');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(result.output).toBe('the child process answers');
+    expect(handle.transcriptSealed).toBe(true);
+    expect(reread.status).toBe('valid');
+    if (reread.status === 'valid') {
+      const text = JSON.stringify(reread.record.messages);
+      expect(text).toContain(CANARY);
+      expect(text).toContain('the child process answers');
+    }
+    expect(readFileSync(join(cwd, 'sessions', 'session_fork_child.json'), 'utf8')).not.toContain(
+      'the child process answers',
+    );
+    expect(lockedPage?.lines).toHaveLength(1);
+    expect(lockedPage?.lines[0]).toMatch(/^\[\d+ sealed log records?; the keys are locked\]$/);
+    expect(lockedPage?.unreadable?.locked).toBeGreaterThan(0);
+    expect(page?.unreadable).toBeUndefined();
+    expect(page?.lines.join('\n')).toContain('Continue the forked record.');
+  });
 });
 
 describe('a child whose parent seals', () => {
-  it(
-    'fails before anything is built when its composition cannot seal — never plain',
-    async () => {
-      const cwd = temporaryDirectory('sealing-unbound-');
-      const runner = new ChildProcessSubagentRunner(createDeps(), {
-        workerEntry: SEALING_WORKER,
-        env: { SEALING_FIXTURE_BIND: 'none' },
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir: temporaryDirectory('sealing-unbound-logs-'),
-        logSealing: { sealer: fixtureParentSealer('key-a').sealer },
-      });
+  it('fails before anything is built when its composition cannot seal — never plain', async () => {
+    const cwd = temporaryDirectory('sealing-unbound-');
+    const runner = new ChildProcessSubagentRunner(createDeps(), {
+      workerEntry: SEALING_WORKER,
+      env: { SEALING_FIXTURE_BIND: 'none' },
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir: temporaryDirectory('sealing-unbound-logs-'),
+      logSealing: { sealer: fixtureParentSealer('key-a').sealer },
+    });
 
-      const fixture = followFixtureSteps();
-      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+    const fixture = followFixtureSteps();
+    const handle = runner.start({ ...job(cwd), emit: fixture.emit });
 
-      await expect(handle.result).rejects.toThrow(
-        /must seal what it writes, but this composition cannot seal/,
-      );
-      expect(fixture.steps).toEqual([{ received: 'start', grant: 'fixture-grant:key-a' }]);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    await expect(handle.result).rejects.toThrow(
+      /must seal what it writes, but this composition cannot seal/,
+    );
+    expect(fixture.steps).toEqual([{ received: 'start', grant: 'fixture-grant:key-a' }]);
+  });
 
   it.each([
     ['binds plain', 'plain'],
@@ -730,268 +697,240 @@ describe('a child whose parent seals', () => {
       );
       expect(built(fixture.steps)).toEqual([{ bind: 'fixture-grant:key-a' }]);
     },
-    TEST_TIMEOUT_MS,
   );
 
-  it(
-    'stops with fixed text when it cannot follow a newer grant',
-    async () => {
-      const cwd = temporaryDirectory('sealing-stale-');
-      const marker = join(cwd, 'release');
-      const parent = fixtureParentSealer('key-before-unlock');
-      const listeners = new Set<() => void>();
-      const runner = new ChildProcessSubagentRunner(createDeps(), {
-        workerEntry: SEALING_WORKER,
-        env: {
-          SEALING_FIXTURE_BIND: 'stale',
-          SEALING_FIXTURE_HOLD_UNTIL: marker,
-        },
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir: temporaryDirectory('sealing-stale-logs-'),
-        logSealing: { sealer: parent.sealer },
-        watchSealingKey: (listener) => {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-      });
+  it('stops with fixed text when it cannot follow a newer grant', async () => {
+    const cwd = temporaryDirectory('sealing-stale-');
+    const marker = join(cwd, 'release');
+    const parent = fixtureParentSealer('key-before-unlock');
+    const listeners = new Set<() => void>();
+    const runner = new ChildProcessSubagentRunner(createDeps(), {
+      workerEntry: SEALING_WORKER,
+      env: {
+        SEALING_FIXTURE_BIND: 'stale',
+        SEALING_FIXTURE_HOLD_UNTIL: marker,
+      },
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir: temporaryDirectory('sealing-stale-logs-'),
+      logSealing: { sealer: parent.sealer },
+      watchSealingKey: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    });
 
-      const fixture = followFixtureSteps();
-      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
-      await fixture.reached({ chat: true });
+    const fixture = followFixtureSteps();
+    const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+    await fixture.reached({ chat: true });
+    parent.rotate('key-verified');
+    for (const listener of listeners) listener();
+    await fixture.reached({ bind: 'fixture-grant:key-verified' });
+    writeFileSync(marker, '');
+
+    await expect(handle.result).rejects.toThrow(
+      'subagent worker: the parent now seals to another key and this subagent could not seal ' +
+        'to it, so it stopped rather than go on sealing to the key its parent replaced.',
+    );
+  });
+
+  it('is started with the key the parent verified after it was spawned, and is sent no grant ahead of its payload', async () => {
+    const cwd = temporaryDirectory('sealing-early-key-');
+    const logsDir = temporaryDirectory('sealing-early-key-logs-');
+    const parent = fixtureParentSealer('key-before-unlock');
+    const listeners = new Set<() => void>();
+    const runner = new ChildProcessSubagentRunner(createDeps(), {
+      workerEntry: SEALING_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir,
+      logSealing: { sealer: parent.sealer },
+      watchSealingKey: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    });
+
+    const fixture = followFixtureSteps();
+    const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+    // The parent's first unlock verifies another key once the child is spawned and before it is
+    // sent its payload.
+    spawnedChildren()[0]?.once('spawn', () => {
       parent.rotate('key-verified');
       for (const listener of listeners) listener();
-      await fixture.reached({ bind: 'fixture-grant:key-verified' });
-      writeFileSync(marker, '');
+    });
+    await handle.result;
 
-      await expect(handle.result).rejects.toThrow(
-        'subagent worker: the parent now seals to another key and this subagent could not seal ' +
-          'to it, so it stopped rather than go on sealing to the key its parent replaced.',
-      );
-    },
-    TEST_TIMEOUT_MS,
-  );
+    const received = fixture.steps.filter((step) => 'received' in step);
+    expect(received[0]).toEqual({ received: 'start', grant: 'fixture-grant:key-verified' });
+    expect(received.filter((step) => step.received === 'sealing_key')).toEqual([]);
+    expect(binds(fixture.steps)).toEqual([{ bind: 'fixture-grant:key-verified' }]);
+    const keys = readFileSync(handle.transcriptPath as string, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map(keyOfLine);
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.every((key) => key === 'key-verified')).toBe(true);
+  });
 
-  it(
-    'is started with the key the parent verified after it was spawned, and is sent no grant ahead of its payload',
-    async () => {
-      const cwd = temporaryDirectory('sealing-early-key-');
-      const logsDir = temporaryDirectory('sealing-early-key-logs-');
-      const parent = fixtureParentSealer('key-before-unlock');
-      const listeners = new Set<() => void>();
-      const runner = new ChildProcessSubagentRunner(createDeps(), {
-        workerEntry: SEALING_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir,
-        logSealing: { sealer: parent.sealer },
-        watchSealingKey: (listener) => {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
-      });
+  it('says a handed-over record that changed since cannot be resumed, and to /fork again — never to unlock', async () => {
+    const cwd = temporaryDirectory('sealing-changed-');
+    const parent = fixtureParentSealer('key-a');
+    parent.lock();
+    const store = createUserSessionStore(join(cwd, 'sessions'), {
+      sealing: { sealer: parent.sealer },
+    });
+    store.save(forkRecord('session_fork_changed', cwd), { handoff: true });
+    const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
+      workerEntry: SEALING_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logSealing: { sealer: parent.sealer },
+    });
 
-      const fixture = followFixtureSteps();
-      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
-      // The parent's first unlock verifies another key once the child is spawned and before it is
-      // sent its payload.
-      spawnedChildren()[0]?.once('spawn', () => {
-        parent.rotate('key-verified');
-        for (const listener of listeners) listener();
-      });
-      await handle.result;
-
-      const received = fixture.steps.filter((step) => 'received' in step);
-      expect(received[0]).toEqual({ received: 'start', grant: 'fixture-grant:key-verified' });
-      expect(received.filter((step) => step.received === 'sealing_key')).toEqual([]);
-      expect(binds(fixture.steps)).toEqual([{ bind: 'fixture-grant:key-verified' }]);
-      const keys = readFileSync(handle.transcriptPath as string, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(keyOfLine);
-      expect(keys.length).toBeGreaterThan(0);
-      expect(keys.every((key) => key === 'key-verified')).toBe(true);
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    'says a handed-over record that changed since cannot be resumed, and to /fork again — never to unlock',
-    async () => {
-      const cwd = temporaryDirectory('sealing-changed-');
-      const parent = fixtureParentSealer('key-a');
-      parent.lock();
-      const store = createUserSessionStore(join(cwd, 'sessions'), {
-        sealing: { sealer: parent.sealer },
-      });
-      store.save(forkRecord('session_fork_changed', cwd), { handoff: true });
-      const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: store }), {
-        workerEntry: SEALING_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logSealing: { sealer: parent.sealer },
-      });
-
-      const handle = runner.start(job(cwd, { resumeSessionId: 'session_fork_changed' }));
-      // Another writer replaces the record after it was handed over and before the child reads it.
-      writeFileSync(
-        join(cwd, 'sessions', 'session_fork_changed.json'),
-        parent.sealer.sealBytes(
-          Buffer.from(
-            JSON.stringify({
-              schemaVersion: 2,
-              record: forkRecord('session_fork_changed', join(cwd, 'elsewhere')),
-            }),
-          ),
-          { kind: 'session-record', id: 'session_fork_changed' },
+    const handle = runner.start(job(cwd, { resumeSessionId: 'session_fork_changed' }));
+    // Another writer replaces the record after it was handed over and before the child reads it.
+    writeFileSync(
+      join(cwd, 'sessions', 'session_fork_changed.json'),
+      parent.sealer.sealBytes(
+        Buffer.from(
+          JSON.stringify({
+            schemaVersion: 2,
+            record: forkRecord('session_fork_changed', join(cwd, 'elsewhere')),
+          }),
         ),
-      );
-      const failure = await handle.result.then(
+        { kind: 'session-record', id: 'session_fork_changed' },
+      ),
+    );
+    const failure = await handle.result.then(
+      () => undefined,
+      (error: Error) => error,
+    );
+
+    expect(failure?.message).toBe(
+      'subagent worker: job agent_1 cannot resume session session_fork_changed: its record ' +
+        'changed after the parent handed it over, so the copy this job holds is not what is ' +
+        'saved. Run /fork again from the parent session.',
+    );
+  });
+
+  it('seals to the verified key once the parent’s key changes while it runs', async () => {
+    const cwd = temporaryDirectory('sealing-rotate-');
+    const logsDir = temporaryDirectory('sealing-rotate-logs-');
+    const marker = join(cwd, 'release');
+    const parent = fixtureParentSealer('key-before-unlock');
+    const listeners = new Set<() => void>();
+    const runner = new ChildProcessSubagentRunner(createDeps(), {
+      workerEntry: SEALING_WORKER,
+      env: { SEALING_FIXTURE_HOLD_UNTIL: marker },
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logsDir,
+      logSealing: { sealer: parent.sealer },
+      watchSealingKey: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    });
+
+    const fixture = followFixtureSteps();
+    const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+    await fixture.reached({ chat: true });
+    // The parent's first unlock verified a key other than the one the child was started with.
+    parent.rotate('key-verified');
+    for (const listener of listeners) listener();
+    await fixture.reached({ bind: 'fixture-grant:key-verified' });
+    writeFileSync(marker, '');
+    await handle.result;
+
+    const keys = readFileSync(handle.transcriptPath as string, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map(keyOfLine);
+    expect(keys).not.toContain(undefined);
+    expect(keys[0]).toBe('key-before-unlock');
+    const firstVerified = keys.indexOf('key-verified');
+    expect(firstVerified).toBeGreaterThan(0);
+    expect(keys.slice(firstVerified).every((key) => key === 'key-verified')).toBe(true);
+    expect(binds(fixture.steps)).toEqual([
+      { bind: 'fixture-grant:key-before-unlock' },
+      { bind: 'fixture-grant:key-verified' },
+    ]);
+    // The child is gone, so nothing is left watching the parent's key.
+    await handle.released;
+    expect(listeners.size).toBe(0);
+  });
+
+  it('says a fork record it cannot open was not handed to it, never to unlock', async () => {
+    const cwd = temporaryDirectory('sealing-no-handoff-');
+    const sealedElsewhere = fixtureParentSealer('key-a');
+    createUserSessionStore(join(cwd, 'sessions'), {
+      sealing: { sealer: sealedElsewhere.sealer },
+    }).save(forkRecord('session_fork_unhanded', cwd));
+    // A plain parent's store over the same files: it lends the record, which it cannot open.
+    const parentStore = createUserSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
+    const runner = new ChildProcessSubagentRunner(createDeps({ resumeSessionStore: parentStore }), {
+      logSealing: 'plain',
+      workerEntry: SEALING_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+    });
+
+    const failure = await runner
+      .start(job(cwd, { resumeSessionId: 'session_fork_unhanded' }))
+      .result.then(
         () => undefined,
         (error: Error) => error,
       );
 
-      expect(failure?.message).toBe(
-        'subagent worker: job agent_1 cannot resume session session_fork_changed: its record ' +
-          'changed after the parent handed it over, so the copy this job holds is not what is ' +
-          'saved. Run /fork again from the parent session.',
-      );
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(failure?.message).toMatch(/record is sealed and was not handed to this job/);
+    expect(failure?.message).not.toMatch(/unlock/i);
+  });
 
-  it(
-    'seals to the verified key once the parent’s key changes while it runs',
-    async () => {
-      const cwd = temporaryDirectory('sealing-rotate-');
-      const logsDir = temporaryDirectory('sealing-rotate-logs-');
-      const marker = join(cwd, 'release');
-      const parent = fixtureParentSealer('key-before-unlock');
-      const listeners = new Set<() => void>();
-      const runner = new ChildProcessSubagentRunner(createDeps(), {
+  it('stops before its run starts when a newer grant it cannot follow arrives while it is being built', async () => {
+    const cwd = temporaryDirectory('sealing-early-stale-');
+    const marker = join(cwd, 'release');
+    const parent = fixtureParentSealer('key-before-unlock');
+    const listeners = new Set<() => void>();
+    const snapshotting = { snapshot: async () => 'snap-1' } as never;
+    const runner = new ChildProcessSubagentRunner(
+      createDeps({ sandboxClient: snapshotting, sandboxType: 'fixture' }),
+      {
         workerEntry: SEALING_WORKER,
-        env: { SEALING_FIXTURE_HOLD_UNTIL: marker },
+        env: {
+          SEALING_FIXTURE_BIND: 'stale',
+          SEALING_FIXTURE_RESTORE_UNTIL: marker,
+        },
         worktreeAdapter: NO_WORKTREES,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logsDir,
+        logsDir: temporaryDirectory('sealing-early-stale-logs-'),
         logSealing: { sealer: parent.sealer },
         watchSealingKey: (listener) => {
           listeners.add(listener);
           return () => listeners.delete(listener);
         },
-      });
+      },
+    );
 
-      const fixture = followFixtureSteps();
-      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
-      await fixture.reached({ chat: true });
-      // The parent's first unlock verified a key other than the one the child was started with.
-      parent.rotate('key-verified');
-      for (const listener of listeners) listener();
-      await fixture.reached({ bind: 'fixture-grant:key-verified' });
-      writeFileSync(marker, '');
-      await handle.result;
+    const fixture = followFixtureSteps();
+    const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+    // The parent's key changes while the child is still restoring its sandbox.
+    await fixture.reached({ restore: 'snap-1' });
+    parent.rotate('key-verified');
+    for (const listener of listeners) listener();
+    await fixture.reached({ bind: 'fixture-grant:key-verified' });
+    writeFileSync(marker, '');
 
-      const keys = readFileSync(handle.transcriptPath as string, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map(keyOfLine);
-      expect(keys).not.toContain(undefined);
-      expect(keys[0]).toBe('key-before-unlock');
-      const firstVerified = keys.indexOf('key-verified');
-      expect(firstVerified).toBeGreaterThan(0);
-      expect(keys.slice(firstVerified).every((key) => key === 'key-verified')).toBe(true);
-      expect(binds(fixture.steps)).toEqual([
-        { bind: 'fixture-grant:key-before-unlock' },
-        { bind: 'fixture-grant:key-verified' },
-      ]);
-      // The child is gone, so nothing is left watching the parent's key.
-      await handle.released;
-      expect(listeners.size).toBe(0);
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    'says a fork record it cannot open was not handed to it, never to unlock',
-    async () => {
-      const cwd = temporaryDirectory('sealing-no-handoff-');
-      const sealedElsewhere = fixtureParentSealer('key-a');
-      createUserSessionStore(join(cwd, 'sessions'), {
-        sealing: { sealer: sealedElsewhere.sealer },
-      }).save(forkRecord('session_fork_unhanded', cwd));
-      // A plain parent's store over the same files: it lends the record, which it cannot open.
-      const parentStore = createUserSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
-      const runner = new ChildProcessSubagentRunner(
-        createDeps({ resumeSessionStore: parentStore }),
-        {
-          logSealing: 'plain',
-          workerEntry: SEALING_WORKER,
-          worktreeAdapter: NO_WORKTREES,
-          providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        },
-      );
-
-      const failure = await runner
-        .start(job(cwd, { resumeSessionId: 'session_fork_unhanded' }))
-        .result.then(
-          () => undefined,
-          (error: Error) => error,
-        );
-
-      expect(failure?.message).toMatch(/record is sealed and was not handed to this job/);
-      expect(failure?.message).not.toMatch(/unlock/i);
-    },
-    TEST_TIMEOUT_MS,
-  );
-
-  it(
-    'stops before its run starts when a newer grant it cannot follow arrives while it is being built',
-    async () => {
-      const cwd = temporaryDirectory('sealing-early-stale-');
-      const marker = join(cwd, 'release');
-      const parent = fixtureParentSealer('key-before-unlock');
-      const listeners = new Set<() => void>();
-      const snapshotting = { snapshot: async () => 'snap-1' } as never;
-      const runner = new ChildProcessSubagentRunner(
-        createDeps({ sandboxClient: snapshotting, sandboxType: 'fixture' }),
-        {
-          workerEntry: SEALING_WORKER,
-          env: {
-            SEALING_FIXTURE_BIND: 'stale',
-            SEALING_FIXTURE_RESTORE_UNTIL: marker,
-          },
-          worktreeAdapter: NO_WORKTREES,
-          providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-          logsDir: temporaryDirectory('sealing-early-stale-logs-'),
-          logSealing: { sealer: parent.sealer },
-          watchSealingKey: (listener) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
-          },
-        },
-      );
-
-      const fixture = followFixtureSteps();
-      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
-      // The parent's key changes while the child is still restoring its sandbox.
-      await fixture.reached({ restore: 'snap-1' });
-      parent.rotate('key-verified');
-      for (const listener of listeners) listener();
-      await fixture.reached({ bind: 'fixture-grant:key-verified' });
-      writeFileSync(marker, '');
-
-      await expect(handle.result).rejects.toThrow(
-        'subagent worker: the parent now seals to another key and this subagent could not seal ' +
-          'to it, so it stopped rather than go on sealing to the key its parent replaced.',
-      );
-      const asked = built(fixture.steps);
-      expect(asked).not.toContainEqual({ createProvider: true });
-      expect(asked).not.toContainEqual({ chat: true });
-      const transcript = handle.transcriptPath as string;
-      expect(existsSync(transcript) ? readFileSync(transcript, 'utf8') : '').toBe('');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    await expect(handle.result).rejects.toThrow(
+      'subagent worker: the parent now seals to another key and this subagent could not seal ' +
+        'to it, so it stopped rather than go on sealing to the key its parent replaced.',
+    );
+    const asked = built(fixture.steps);
+    expect(asked).not.toContainEqual({ createProvider: true });
+    expect(asked).not.toContainEqual({ chat: true });
+    const transcript = handle.transcriptPath as string;
+    expect(existsSync(transcript) ? readFileSync(transcript, 'utf8') : '').toBe('');
+  });
 });
 
 /**
@@ -999,37 +938,33 @@ describe('a child whose parent seals', () => {
  * a `start` that never comes, so it is cancelled before the job rejects rather than left running.
  */
 describe('a job whose start cannot be sent', () => {
-  it(
-    'cancels its child before rejecting when the grant cannot be read as start is sent',
-    async () => {
-      const cwd = temporaryDirectory('sealing-grant-at-send-');
-      const parent = fixtureParentSealer('key-a');
-      let unreadable = false;
-      const sealer: IArtifactSealer = {
-        ...parent.sealer,
-        writeGrant: () => {
-          if (unreadable) throw new Error('The sealing public key could not be read.');
-          return parent.sealer.writeGrant?.() as string;
-        },
-      };
-      const runner = new ChildProcessSubagentRunner(createDeps(), {
-        workerEntry: ECHO_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        killGraceMs: 200,
-        logSealing: { sealer },
-      });
+  it('cancels its child before rejecting when the grant cannot be read as start is sent', async () => {
+    const cwd = temporaryDirectory('sealing-grant-at-send-');
+    const parent = fixtureParentSealer('key-a');
+    let unreadable = false;
+    const sealer: IArtifactSealer = {
+      ...parent.sealer,
+      writeGrant: () => {
+        if (unreadable) throw new Error('The sealing public key could not be read.');
+        return parent.sealer.writeGrant?.() as string;
+      },
+    };
+    const runner = new ChildProcessSubagentRunner(createDeps(), {
+      workerEntry: ECHO_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      killGraceMs: 200,
+      logSealing: { sealer },
+    });
 
-      const handle = runner.start(job(cwd));
-      // Spawned and not yet sent `start`, which reads the grant again.
-      spawnedChildren()[0]?.once('spawn', () => {
-        unreadable = true;
-      });
+    const handle = runner.start(job(cwd));
+    // Spawned and not yet sent `start`, which reads the grant again.
+    spawnedChildren()[0]?.once('spawn', () => {
+      unreadable = true;
+    });
 
-      await expect(handle.result).rejects.toThrow('The sealing public key could not be read.');
-      expect(spawnedChildren()).toHaveLength(1);
-      expect(exited(spawnedChildren()[0])).toBe(true);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    await expect(handle.result).rejects.toThrow('The sealing public key could not be read.');
+    expect(spawnedChildren()).toHaveLength(1);
+    expect(exited(spawnedChildren()[0])).toBe(true);
+  });
 });

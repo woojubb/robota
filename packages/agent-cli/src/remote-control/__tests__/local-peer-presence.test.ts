@@ -31,7 +31,9 @@ afterAll(() => {
 });
 
 function guardedDirectory(): string {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'peer-presence-')));
+  // The native resolution spells the path as git prints it, also where the temporary directory
+  // is named by a short alias.
+  const dir = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'peer-presence-')));
   scratch.push(dir);
   return dir;
 }
