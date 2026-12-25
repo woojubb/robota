@@ -176,10 +176,12 @@ false`; every `DEFAULT_INHERITED_ENV_VARS` key is explicitly shadowed rather tha
 - **Connection state carries its own failure classification.** Only `transient` failures retry,
   under bounded backoff; other classes surface for the caller to act on rather than looping
   silently. A stale catalog from a failed `list_changed` refresh is kept (marked `stale`) rather
-  than emptied. A retained catalog is bound to an explicit identity (server id, negotiated protocol
-  version, server version); a reconnect whose identity differs invalidates it. Runtime tools retain
-  the catalog's source attribution so an observation can be traced to its contributing definition
-  and declared version without treating that declaration as authority or verification of bytes.
+  than emptied, and since no caller awaits such a refresh, an idle close or a scheduled reconnect,
+  their failures are state a host can wait for, never a rejection. A retained catalog is bound to
+  an explicit identity (server id, negotiated protocol version, server version); a reconnect whose
+  identity differs invalidates it. Runtime tools retain the catalog's source attribution so an
+  observation can be traced to its contributing definition and declared version without treating
+  that declaration as authority or verification of bytes.
 - **Protocol selection is explicit and never grants authority**: the default retains legacy
   negotiation, while the explicit revision pins the same client to the stateless era — never
   falling back to a handshake — and sends self-contained requests through the same admitted
