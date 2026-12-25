@@ -414,7 +414,8 @@ daemon; it is not published to npm. See [The GUI and the Desktop App](../../cont
 ### Let other apps and services use the agent
 
 `robota --serve --http-port <port>` also serves the agent over HTTP on `127.0.0.1:<port>`, so another
-application or service can use it without a Robota client library. Every request presents the
+application or service can use it without a Robota client library. With port `0` the system picks a free
+port, and stderr names the bound address. Every request presents the
 bearer you choose in `ROBOTA_HTTP_TOKEN` (at least 32 characters); the runtime removes it from its
 environment, so the commands it runs do not inherit it. A command running as the same OS user can
 still read the server's launch environment unless the OS sandbox confines it (or the server runs
@@ -461,7 +462,8 @@ would. See [Editors](../../content/guide/cli.md#editors-agent-client-protocol).
 `?token=` or as the WebSocket subprotocol, as on the driver listener. The token and the port must
 differ from the driver listener's and from `ROBOTA_HTTP_TOKEN` and `--http-port`: a shared
 credential would let the holder of the read-only token drive through the other listener. A busy
-port fails the start instead of moving to the next one.
+port fails the start instead of moving to the next one. With port `0` the system picks a free port,
+which that line names.
 
 ```bash
 ROBOTA_OBSERVER_TOKEN="$(openssl rand -hex 32)" robota --serve --observer-port 7171

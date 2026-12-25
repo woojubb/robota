@@ -1,12 +1,23 @@
 import { spawn } from '@homebridge/node-pty-prebuilt-multiarch';
 import { stripVTControlCharacters } from 'node:util';
 
-/** One process on a pseudo-terminal, read as the text a person would see. */
+import { onTestFinished } from 'vitest';
+
+const plain = (raw: string): string => stripVTControlCharacters(raw).replace(/\r/gu, '');
+/** Without any white space: the composer wraps and indents what it shows. */
+const unspaced = (text: string): string => text.replace(/\s/gu, '');
+
+/**
+ * One process on a pseudo-terminal, read as the text a person would see. A wait follows what the
+ * process shows and ends when the process does; only the test's own limit bounds it.
+ */
 export class TestTerminal {
   readonly pty: ReturnType<typeof spawn>;
   private output = '';
   private mark = 0;
   exited: { exitCode: number; signal?: number } | undefined;
+  private readonly ended: Promise<void>;
+  private readonly watchers = new Set<() => void>();
 
   constructor(
     command: string,
@@ -18,9 +29,20 @@ export class TestTerminal {
     this.pty = spawn(command, [...args], { cwd, env, cols: 120, rows: 40 });
     this.pty.onData((chunk) => {
       this.output += chunk;
+      for (const watcher of this.watchers) watcher();
     });
-    this.pty.onExit((event) => {
-      this.exited = event;
+    this.ended = new Promise((resolve) => {
+      // The exit event follows the last output.
+      this.pty.onExit((event) => {
+        this.exited = event;
+        resolve();
+      });
+    });
+    onTestFinished(() => {
+      if (this.exited !== undefined) return;
+      // A wait still open now never got what it waited for: show what there was instead.
+      if (this.watchers.size > 0) process.stderr.write(`still waiting; shown:\n${this.tail()}\n`);
+      this.pty.kill('SIGKILL');
     });
   }
 
@@ -30,11 +52,11 @@ export class TestTerminal {
 
   /** Everything shown since the last wait matched, as text. */
   fresh(): string {
-    return stripVTControlCharacters(this.output.slice(this.mark)).replace(/\r/gu, '');
+    return plain(this.output.slice(this.mark));
   }
 
   all(): string {
-    return stripVTControlCharacters(this.output).replace(/\r/gu, '');
+    return plain(this.output);
   }
 
   captured(value: string): boolean {
@@ -45,31 +67,64 @@ export class TestTerminal {
     return this.redact(this.all()).slice(-length);
   }
 
-  async waitFor(pattern: RegExp, timeoutMs = 60_000): Promise<string> {
-    const deadline = Date.now() + timeoutMs;
-    while (!pattern.test(this.fresh())) {
-      if (this.exited !== undefined || Date.now() > deadline) {
-        throw new Error(`no ${String(pattern)} in time; shown:\n${this.diagnosticTail(1500)}`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
+  private tail(): string {
+    return this.diagnosticTail(1500);
+  }
+
+  /** `event`, unless the process ends before it. */
+  async during<T>(event: Promise<T>, what: string): Promise<T> {
+    return Promise.race([
+      event,
+      this.ended.then(() => {
+        const { exitCode, signal } = this.exited!;
+        throw new Error(
+          `the process ended (code ${exitCode}, signal ${signal}) before ${what}; shown:\n${this.tail()}`,
+        );
+      }),
+    ]);
+  }
+
+  private async shows(done: () => boolean, what: string): Promise<void> {
+    let watcher = (): void => undefined;
+    const shown = new Promise<void>((resolve) => {
+      watcher = () => {
+        if (done()) resolve();
+      };
+      this.watchers.add(watcher);
+      watcher();
+    });
+    try {
+      await this.during(shown, what);
+    } finally {
+      this.watchers.delete(watcher);
     }
+  }
+
+  async waitFor(pattern: RegExp): Promise<string> {
+    await this.shows(() => pattern.test(this.fresh()), String(pattern));
     const matched = this.fresh();
     this.mark = this.output.length;
     return this.redact(matched);
   }
 
-  /** Types `text` and presses Enter a moment later, so the composer reads typing and a submit. */
+  /**
+   * Types `text` and presses Enter once the composer shows it. Text and Enter that reach the
+   * composer in one read are a paste, not a submit.
+   */
   async type(text: string): Promise<void> {
+    const from = this.output.length;
+    const composed = unspaced(`> ${text}`);
     this.pty.write(text);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // What later waits look through is left as it is.
+    await this.shows(
+      () => unspaced(plain(this.output.slice(from))).includes(composed),
+      `the composer showed ${JSON.stringify(text)}`,
+    );
     this.pty.write('\r');
   }
 
+  /** The end of the process. */
   async exit(): Promise<void> {
-    const deadline = Date.now() + 30_000;
-    while (this.exited === undefined && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-    if (this.exited === undefined) this.pty.kill();
+    await this.ended;
   }
 }
