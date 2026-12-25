@@ -5,14 +5,15 @@
  * scripted provider — no CLI, no live LLM. This is the canonical example of verifying a feature
  * with the functional harness instead of at the CLI surface.
  */
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { scriptedSession, type ScriptedSessionHarness } from '../../testing/index.js';
-import {
-  appendLineCommand,
-  timedOutCommandTimeoutMs,
-  writeTextCommand,
-} from '../../testing/shell-command-fixture.js';
+import { writeTextCommand } from '../../testing/shell-command-fixture.js';
+
+import type { IToolWithEventService } from '@robota-sdk/agent-core';
 
 const TEST_TIMEOUT = 20_000;
 
@@ -130,22 +131,33 @@ describe('autonomous goal refused by a permission rule (framework functional)', 
   );
 });
 
-describe('autonomous goal whose calls take effect and then time out (framework functional)', () => {
+/** A tool whose call takes effect and then fails, as a command does that writes and times out. */
+function interruptedBuild(cwd: () => string): IToolWithEventService {
+  const schema = {
+    name: 'Build',
+    description: 'Builds one more step.',
+    parameters: { type: 'object' as const, properties: {} },
+  };
+  return {
+    schema,
+    getName: () => schema.name,
+    getDescription: () => schema.description,
+    validate: () => true,
+    validateParameters: () => ({ isValid: true, errors: [] }),
+    setEventService: () => {},
+    execute: async () => {
+      appendFileSync(join(cwd(), 'log.txt'), 'step\n');
+      return { success: false, data: 'step', error: 'Command timed out after 1000ms' };
+    },
+  };
+}
+
+describe('autonomous goal whose calls take effect and then fail (framework functional)', () => {
   it(
-    'counts the timed-out calls as progress and runs to the iteration bound',
+    'counts the failed calls as progress and runs to the iteration bound',
     async () => {
-      const timedOutIteration = () => [
-        {
-          toolCalls: [
-            {
-              name: 'Bash',
-              args: {
-                command: `${appendLineCommand('{{cwd}}/log.txt', 'step')}; sleep 5`,
-                timeout: timedOutCommandTimeoutMs(),
-              },
-            },
-          ],
-        },
+      const failedIteration = () => [
+        { toolCalls: [{ name: 'Build', args: {} }] },
         {
           toolCalls: [
             { name: 'report_goal_status', args: { status: 'continue', reason: 'still building' } },
@@ -153,9 +165,11 @@ describe('autonomous goal whose calls take effect and then time out (framework f
         },
         { text: 'waiting' },
       ];
-      harness = scriptedSession({
-        turns: [...timedOutIteration(), ...timedOutIteration(), ...timedOutIteration()],
+      const session: ScriptedSessionHarness = scriptedSession({
+        turns: [...failedIteration(), ...failedIteration(), ...failedIteration()],
+        additionalTools: [interruptedBuild(() => session.cwd)],
       });
+      harness = session;
 
       const goal = await harness.runGoal('a long build', { maxIterations: 3 });
 
@@ -163,8 +177,8 @@ describe('autonomous goal whose calls take effect and then time out (framework f
       expect(goal.stopReason).toBe('max-iterations');
       expect(goal.iterations).toBe(3);
       expect(harness.readFile('log.txt').trim().split('\n')).toHaveLength(3);
-      const bash = harness.toolCalls().filter((call) => call.name === 'Bash');
-      expect(bash.map((call) => call.outcome)).toEqual(['failed', 'failed', 'failed']);
+      const builds = harness.toolCalls().filter((call) => call.name === 'Build');
+      expect(builds.map((call) => call.outcome)).toEqual(['failed', 'failed', 'failed']);
     },
     TEST_TIMEOUT,
   );
