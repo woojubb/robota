@@ -998,7 +998,13 @@ describe('the agent takes a turn on a case once its question is answered', () =>
 
     const [goal, ...others] = await goals.list();
     expect(others).toEqual([]);
-    expect((await goals.runs(goal!.id)).map((run) => run.outcome)).toEqual(['done', 'failed']);
+    // Told apart by what they reported: the goal ended on the turn that the new answer started.
+    const runs = await goals.runs(goal!.id);
+    expect(Object.fromEntries(runs.map((run) => [run.report, run.outcome]))).toEqual({
+      'The run failed: the model was unreachable': 'failed',
+      'Closed it.': 'done',
+    });
+    expect(goal!.status).toBe('done');
     expect((await cases.get(opened.id))!.state).toBe('closed');
     // Only the second turn reached the model, and the failed one was reported.
     expect(harness.model.requests).toHaveLength(2);
