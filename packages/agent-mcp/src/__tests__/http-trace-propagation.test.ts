@@ -12,6 +12,7 @@ import { createServer } from 'node:http';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { holdClock } from './fixtures/held-clock.js';
 import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { fixtureTimeouts } from './supervisor-test-helpers.js';
 import { buildCatalog } from '../catalog/build.js';
@@ -160,12 +161,12 @@ interface IReportingCarrier {
 }
 
 /** Carries every request to the real server and watches the client read the answers. */
-function reportingCarrier(): IReportingCarrier {
+function reportingCarrier(fetch: typeof globalThis.fetch): IReportingCarrier {
   const read: RequestInit[] = [];
   const waiters: Array<() => void> = [];
   return {
     fetch: async (input, init = {}) => {
-      const response = await globalThis.fetch(input, init);
+      const response = await fetch(input, init);
       const reader = response.body?.getReader();
       if (!reader) return response;
       const body = new ReadableStream<Uint8Array>(
@@ -192,15 +193,17 @@ function reportingCarrier(): IReportingCarrier {
 
 const ADMISSION_HEADERS = { 'x-tenant': 'acme' } as const;
 /** Passes only when a test advances the clock, after the request it bounds has arrived. */
-const CALL_DEADLINE_MS = 1_000;
+const CALL_DEADLINE_MS = 5_000;
+/** How long the SDK waits before it reopens a dropped stream for the first time. */
+const FIRST_RECONNECT_MS = 1_000;
 
-async function admitted(server: IFakeServer, carrier?: IReportingCarrier) {
+async function admitted(server: IFakeServer, fetch?: typeof globalThis.fetch) {
   const admission = await admitHttpEndpoint(
     { url: server.url, headers: ADMISSION_HEADERS },
     {
       egress: createNodeHttpEgress({
         policy: { allowedHosts: ['127.0.0.1'] },
-        ...(carrier ? { fetch: carrier.fetch } : {}),
+        ...(fetch ? { fetch } : {}),
       }),
     },
   );
@@ -210,9 +213,9 @@ async function admitted(server: IFakeServer, carrier?: IReportingCarrier) {
 
 async function openSession(
   server: IFakeServer,
-  carrier?: IReportingCarrier,
+  fetch?: typeof globalThis.fetch,
 ): Promise<{ session: IMCPSession; transport: Transport; registry: MCPCallRequests }> {
-  const endpoint = await admitted(server, carrier);
+  const endpoint = await admitted(server, fetch);
   const transport = constructStreamableHttpTransport(endpoint);
   const session = await openMcpSession({
     serverId: 'traced',
@@ -249,13 +252,8 @@ describe('traceparent on MCP HTTP tool calls', () => {
     return server;
   }
 
-  /** The deadlines of the client stand still until the test advances them; its sockets do not. */
-  function holdDeadlines(): void {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  }
-
-  async function sessionFor(server: IFakeServer, carrier?: IReportingCarrier) {
-    const opened = await openSession(server, carrier);
+  async function sessionFor(server: IFakeServer, fetch?: typeof globalThis.fetch) {
+    const opened = await openSession(server, fetch);
     cleanups.push(() => opened.session.close());
     return opened;
   }
@@ -263,7 +261,7 @@ describe('traceparent on MCP HTTP tool calls', () => {
   it.each(['abort', 'timeout'] as const)(
     'withdraws the request of a call cancelled by %s on a legacy connection while an independent call stays live',
     async (mode) => {
-      holdDeadlines();
+      const fetch = mode === 'timeout' ? holdClock() : undefined;
       let withdrawn!: () => void;
       const withdrawal = new Promise<void>((resolve) => {
         withdrawn = resolve;
@@ -274,7 +272,7 @@ describe('traceparent on MCP HTTP tool calls', () => {
         held.set(text, { rpc, res });
         if (text === 'cancel') res.once('close', withdrawn);
       });
-      const { session, registry } = await sessionFor(server);
+      const { session, registry } = await sessionFor(server, fetch);
       const controller = new AbortController();
       const cancelled = session.callTool(
         'echo',
@@ -449,14 +447,13 @@ describe('traceparent on MCP HTTP tool calls', () => {
   ] as const)(
     'repeats the header on the %s of a call whose stream ended unanswered (%s)',
     async (mode, shape) => {
-      holdDeadlines();
+      const carrier = reportingCarrier(holdClock());
       const server = await serve((_rpc, res) => {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         if (shape.startsWith('a priming')) res.write('id: e1\ndata: \n\n');
         res.end();
       });
-      const carrier = reportingCarrier();
-      const { session, registry } = await sessionFor(server, carrier);
+      const { session, registry } = await sessionFor(server, carrier.fetch);
       const controller = new AbortController();
 
       const pending = session.callTool(
@@ -472,7 +469,7 @@ describe('traceparent on MCP HTTP tool calls', () => {
       const [call] = await server.received('tools/call');
       await carrier.answerRead((request) => String(request.body).includes('"tools/call"'));
       if (shape.startsWith('a priming')) {
-        vi.advanceTimersToNextTimer(); // the reconnect the priming event asks for
+        vi.advanceTimersByTime(FIRST_RECONNECT_MS); // the priming event asks for a reconnect
         await carrier.answerRead(
           (request) => new Headers(request.headers).get('last-event-id') === 'e1',
         );
@@ -502,9 +499,9 @@ describe('traceparent on MCP HTTP tool calls', () => {
   });
 
   it("sends the call's header on the cancellation a timeout issues", async () => {
-    holdDeadlines();
+    const fetch = holdClock();
     const server = await serve(() => undefined);
-    const { session, registry } = await sessionFor(server);
+    const { session, registry } = await sessionFor(server, fetch);
 
     const timedOut = expect(
       session.callTool(

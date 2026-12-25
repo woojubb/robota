@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { holdClock } from './fixtures/held-clock.js';
 import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { openMcpSession, type IMCPSession } from '../client/session.js';
 import { admitHttpEndpoint, constructStreamableHttpTransport } from '../client/transport.js';
@@ -33,6 +34,7 @@ async function openModern(
     result: Record<string, unknown>,
   ) => Record<string, unknown> | Promise<Record<string, unknown>> = (_method, result) => result,
   elicitation = false,
+  fetch?: typeof globalThis.fetch,
 ) {
   listener = createServer(async (request, response) => {
     let body = '';
@@ -117,7 +119,12 @@ async function openModern(
   if (!address || typeof address === 'string') throw new Error('Missing listener');
   const admitted = await admitHttpEndpoint(
     { url: `http://127.0.0.1:${address.port}` },
-    { egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }) },
+    {
+      egress: createNodeHttpEgress({
+        policy: { allowedHosts: ['127.0.0.1'] },
+        ...(fetch ? { fetch } : {}),
+      }),
+    },
   );
   if (!admitted.ok) throw new Error(admitted.reason);
   const options = {
@@ -578,19 +585,22 @@ describe('explicit stateless MCP session', () => {
   });
 
   it('closes after a deadline with unknown effects and never replays the call', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const fetch = holdClock();
     let release: (() => void) | undefined;
     let arrived!: () => void;
     const arrival = new Promise<void>((resolve) => {
       arrived = resolve;
     });
-    const client = await openModern((method, result) =>
-      method === 'tools/call'
-        ? new Promise((resolve) => {
-            release = () => resolve(result);
-            arrived();
-          })
-        : result,
+    const client = await openModern(
+      (method, result) =>
+        method === 'tools/call'
+          ? new Promise((resolve) => {
+              release = () => resolve(result);
+              arrived();
+            })
+          : result,
+      false,
+      fetch,
     );
     try {
       const timedOut = expect(
