@@ -169,7 +169,8 @@ same escalation pattern independently rather than sharing the implementation.
 
 `killProcessTree(child, options)` returns a promise that resolves once the process, and with
 `processGroup` on POSIX every member of its group including those that outlive it or ignore the
-first signal, has actually exited or been force-killed, following this escalation:
+first signal, or on Windows every process of its tree, has actually exited or been force-killed,
+following this escalation:
 
 1. An already-exited process is not signalled again; with `processGroup` on POSIX its remaining
    group members are still ended, otherwise the promise resolves immediately.
@@ -182,8 +183,10 @@ first signal, has actually exited or been force-killed, following this escalatio
 4. If the process has not exited after the grace window, it is force-killed (`SIGKILL` on POSIX,
    `taskkill /T /F` on Windows).
 5. The promise settles on the real `exit` event — never synchronously, and never on the
-   `child.killed` flag, which is misleading. This lets dependent cleanup (e.g. temp-dir removal)
-   safely follow.
+   `child.killed` flag, which is misleading — and then on the end of the rest of the group or tree.
+   This lets dependent cleanup (e.g. temp-dir removal) safely follow: Windows refuses to remove a
+   directory while any process still ending has it as its working directory, and the direct child is
+   often only a launcher of the one that does.
 
 It never rejects for a process that will not die — SIGKILL to a process group is the terminal
 action. Signalling an already-dead process (`ESRCH`) is caught and ignored. It rejects only when

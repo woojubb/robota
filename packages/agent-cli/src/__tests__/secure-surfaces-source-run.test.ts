@@ -33,13 +33,12 @@ import {
 } from './helpers/product-runtime.js';
 import { enableSecureConversations } from './helpers/secure-product-state.js';
 import { endSourceRuns, runSource, spawnSourceRun } from './helpers/source-run.js';
+import { NO_REQUEST_TIMEOUT } from './helpers/start-deadline.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const replayLog = fileURLToPath(new URL('./e2e/fixtures/cross-fidelity.jsonl', import.meta.url));
 const ANSWER = 'CROSS_FIDELITY_OK';
-// The SDK's own request limit is shorter than a slow start from source; the test's limit bounds it.
-const NO_REQUEST_DEADLINE = { timeout: 2 ** 31 - 1 };
 const PROMPT = 'PROMPT-CANARY-secure-source-run-4d2a';
 
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-run-')));
@@ -176,8 +175,8 @@ describe.runIf(process.platform !== 'win32')(
       const transport = new StdioServerTransport(run.child.stdout, run.child.stdin);
       const mcp = new Client({ name: 'secure-source-run', version: '1' });
       try {
-        await run.whileRunning(mcp.connect(transport, NO_REQUEST_DEADLINE));
-        const listed = await run.whileRunning(mcp.listTools(undefined, NO_REQUEST_DEADLINE));
+        await run.whileRunning(mcp.connect(transport, NO_REQUEST_TIMEOUT));
+        const listed = await run.whileRunning(mcp.listTools(undefined, NO_REQUEST_TIMEOUT));
         expect(listed.tools.map((tool) => tool.name)).toContain('robota_submit');
       } finally {
         run.child.stdin.end();

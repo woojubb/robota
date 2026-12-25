@@ -179,7 +179,7 @@ function startProcess(argv: readonly string[]): Promise<IStarted> {
         resolve({ pid: child.pid, applied: ready[1] ?? '' });
     });
     child.on('error', reject);
-    child.on('exit', (code) =>
+    child.on('close', (code) =>
       reject(new Error(`entry exited with ${code} before it was ready: ${errors}`)),
     );
   });
@@ -240,7 +240,7 @@ describe.skipIf(skipReason !== undefined)(suite, () => {
     expect(readProcFile(control.pid, 'environ')).toBe('readable');
     expect(hardened.applied).toBe('true');
     expect(readProcFile(hardened.pid, 'environ')).toBe('EACCES');
-  }, 60_000);
+  });
 
   it('leaves what other tools read to find a process alive and identify it', async () => {
     const hardened = await startEntry('harden');
@@ -250,7 +250,7 @@ describe.skipIf(skipReason !== undefined)(suite, () => {
       expect(readProcFile(hardened.pid, name)).toBe('readable');
     }
     expect(() => process.kill(hardened.pid, 0)).not.toThrow();
-  }, 60_000);
+  });
 
   it('still reads through the Read tool and writes trusted project state once hardened', async () => {
     const output = await new Promise<string>((resolve, reject) => {
@@ -261,7 +261,8 @@ describe.skipIf(skipReason !== undefined)(suite, () => {
       child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
       child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));
       child.on('error', reject);
-      child.on('exit', (code) => (code === 0 ? resolve(stdout) : reject(new Error(stderr))));
+      // The end of the process can precede the last of its output, not the end of its pipes.
+      child.on('close', (code) => (code === 0 ? resolve(stdout) : reject(new Error(stderr))));
     });
     const result = JSON.parse(/^result (.+)$/mu.exec(output)?.[1] ?? '{}') as Record<
       string,
@@ -284,13 +285,13 @@ describe.skipIf(skipReason !== undefined)(suite, () => {
       readInside: true,
       readEscape: false,
     });
-  }, 120_000);
+  });
 
   it('opens no inspector on SIGUSR1 in a process the product entry hardened', async () => {
     expect(await signalInspector([...TSX, entry, 'product'])).toEqual(CLOSED_AND_UNREADABLE);
-  }, 60_000);
+  });
 
   it('is applied by the executable wrapper before the module graph it loads', async () => {
     expect(await signalInspector([wrapper])).toEqual(CLOSED_AND_UNREADABLE);
-  }, 60_000);
+  });
 });

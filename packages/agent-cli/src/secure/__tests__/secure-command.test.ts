@@ -27,6 +27,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { createKeyringFileStore, writeProductConversationMode } from '@robota-sdk/agent-local-host';
@@ -451,6 +452,14 @@ describe('the commands that seal conversations, on Windows', () => {
 
 // Secure conversations are unavailable on Windows, where the command refuses before it asks for anything.
 describe.skipIf(isWindows)('secure enable', () => {
+  let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>>;
+
+  // It asks the workspace broker of its state: this one, in place of a start of its own that has a limit.
+  beforeEach(async () => {
+    broker = await startTestRuntimeBroker(runtime());
+  });
+  afterEach(() => broker.close());
+
   it('turns on secure conversations only after the owner confirms an empty-state plan', async () => {
     await installFixtureKeyring();
     const plain = runtime();

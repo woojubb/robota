@@ -1,4 +1,6 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import { expect, it, vi } from 'vitest';
 import { organizationGatewayFixture } from './organization-gateway-fixture.js';
 
@@ -61,6 +63,43 @@ hostedIt('rejects malformed model requests before consulting hosted inventory', 
     expect(response.status).toBe(403);
     expect(f.inventoryListCount()).toBe(0);
     expect(f.upstreamCalls).toHaveLength(0);
+  } finally { await f.close(); }
+});
+
+hostedIt('sweeps once in each policy interval until it is closed', async () => {
+  const f = await organizationGatewayFixture();
+  const sweep = vi.spyOn(f.control, 'sweep');
+  try {
+    f.advance(99); expect(sweep).not.toHaveBeenCalled();
+    f.advance(1); expect(sweep).toHaveBeenCalledTimes(1);
+    f.advance(200); expect(sweep).toHaveBeenCalledTimes(3);
+  } finally { await f.close(); }
+  sweep.mockClear();
+  f.advance(1000); expect(sweep).not.toHaveBeenCalled();
+});
+
+hostedIt('gives a provider ten seconds to list its workers', async () => {
+  const f = await organizationGatewayFixture({ blockInventory: true });
+  try {
+    const admission = f.control.admit({ resource: f.config.worker.resource, grantId: f.owner.grant.id, identity: f.config.identity, epoch: f.config.epoch });
+    let ended = false;
+    const refused = expect(admission.finally(() => { ended = true; })).rejects.toThrow('timed out');
+    await f.inventoryStart;
+    f.advance(9_999); await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(ended).toBe(false);
+    f.advance(1); await refused;
+  } finally { f.releaseInventory(); await f.close(); }
+});
+
+hostedIt('drops a request whose body does not arrive in thirty seconds', async () => {
+  const f = await organizationGatewayFixture();
+  try {
+    const request = httpRequest(`${f.origin}/worker`, { method: 'POST', headers: { 'content-type': 'application/json', expect: '100-continue' } });
+    request.flushHeaders();
+    // The gateway holds the request by the time its server says to go on.
+    await once(request, 'continue');
+    const dropped = once(request, 'error');
+    f.advance(30_000); await dropped;
   } finally { await f.close(); }
 });
 

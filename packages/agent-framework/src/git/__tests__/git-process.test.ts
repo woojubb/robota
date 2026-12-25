@@ -325,11 +325,18 @@ describe('a run that is stopped', () => {
     }
   }
 
+  /**
+   * Once the stop has begun: its grace stays on the clock that has stopped, so it never ends a git, and
+   * the look at what is left of the group or tree goes on.
+   */
+  const resumeTime = (): void => void vi.useRealTimers();
+
   const spawned = (): ChildProcess => vi.mocked(spawn).mock.results.at(-1)!.value as ChildProcess;
 
   it('reports an abort as failed: aborted, once git has ended', async () => {
     const { outcome, holder, abort } = await startProgram();
     abort();
+    resumeTime();
     expect(await outcome).toMatchObject({ kind: 'failed', reason: 'aborted' });
     expect(exists(holder.pid)).toBe(false);
   });
@@ -337,6 +344,7 @@ describe('a run that is stopped', () => {
   it('reports a timeout as failed: timeout, once git has ended', async () => {
     const { outcome, holder } = await startProgram();
     vi.advanceTimersByTime(TIMEOUT_MS);
+    resumeTime();
     expect(await outcome).toMatchObject({ kind: 'failed', reason: 'timeout' });
     expect(exists(holder.pid)).toBe(false);
   });
@@ -344,6 +352,7 @@ describe('a run that is stopped', () => {
   it('commits nothing when it is stopped during a hook', async () => {
     const { outcome, abort, commits } = await startCommit();
     abort();
+    resumeTime();
     expect(await outcome).toMatchObject({ kind: 'failed', reason: 'aborted' });
     expect(commits()).toBe(1);
   });
@@ -398,8 +407,7 @@ describe('a run that is stopped', () => {
       enableOwnChildSessions();
       const { outcome, holder, abort } = await startCommit();
       abort();
-      // The look at what is left of the group goes on in real time.
-      vi.useRealTimers();
+      resumeTime();
       expect(await outcome).toMatchObject({ kind: 'failed', reason: 'aborted' });
       expect(exists(holder.pid)).toBe(false);
     });
@@ -436,6 +444,7 @@ describe('a run that is stopped', () => {
   it.runIf(process.platform === 'win32')('ends the hook with git on Windows', async () => {
     const { outcome, holder, abort } = await startCommit();
     abort();
+    resumeTime();
     expect(await outcome).toMatchObject({ kind: 'failed', reason: 'aborted' });
     await holder.gone;
   });
