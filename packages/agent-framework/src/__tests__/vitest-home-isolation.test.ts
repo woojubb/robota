@@ -67,6 +67,11 @@ describe('vitest home isolation', () => {
     expect(homedir()).not.toBe(userInfo().homedir);
   });
 
+  it('hands on no product selection of the launching shell', () => {
+    // CI exports a complete fixture product into the job, so this fails there if the removal is lost.
+    expect(Object.keys(process.env).filter((name) => name.startsWith('PRODUCT_'))).toEqual([]);
+  });
+
   describe('the isolation is enforced, not merely declared', () => {
     let plantedHome: string;
 
