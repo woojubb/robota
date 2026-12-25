@@ -42,8 +42,8 @@ export interface IHostedOrganizationControlOptions {
   readonly scheduler?: IOrganizationScheduler;
 }
 
-/** Node's timers, which keep no process alive: a control that only waits must not. */
-const timers: IOrganizationScheduler = {
+/** Node's timers, which keep no process alive: a control that only sweeps must not. */
+const unheldTimers: IOrganizationScheduler = {
   monotonicNow: () => performance.now(),
   schedule: (callback, delayMs) => {
     const timer = setTimeout(callback, delayMs);
@@ -54,7 +54,9 @@ const timers: IOrganizationScheduler = {
 
 /** Owner-side company composition. No administrator operations are exposed to workers or model tools. */
 export class HostedOrganizationControl {
-  readonly scheduler: IOrganizationScheduler;
+  /** The composed scheduler, for the gateway in front; without one everything runs on Node's timers. */
+  readonly scheduler?: IOrganizationScheduler;
+  private readonly timers: IOrganizationScheduler;
   private readonly ledger: OrganizationLedger;
   private readonly audit: OrganizationAudit;
   private readonly broker: OrganizationBroker;
@@ -82,18 +84,19 @@ export class HostedOrganizationControl {
       })) throw new OrganizationRefused('invalid-schema');
     this.inventory = Object.freeze({ list: options.inventory.list.bind(options.inventory), terminate: options.inventory.terminate.bind(options.inventory) });
     this.incidents = Object.freeze({ ...options.incidentOwners, report: options.incidentOwners.report.bind(options.incidentOwners) });
-    this.scheduler = options.scheduler ?? timers;
+    this.scheduler = options.scheduler;
+    this.timers = options.scheduler ?? unheldTimers;
     const sweep = (): void => {
-      this.cancelSweep = this.scheduler.schedule(sweep, interval);
+      this.cancelSweep = this.timers.schedule(sweep, interval);
       void this.sweep().catch(() => undefined);
     };
-    this.cancelSweep = this.scheduler.schedule(sweep, interval);
+    this.cancelSweep = this.timers.schedule(sweep, interval);
   }
 
   /** `work` with a signal that aborts once a provider has had its time, and with `outer`. */
   private async bounded<T>(work: (signal: AbortSignal) => Promise<T>, outer?: AbortSignal): Promise<T> {
     const limit = new AbortController();
-    const cancel = this.scheduler.schedule(() => limit.abort(new DOMException('The provider timed out.', 'TimeoutError')), this.timeout);
+    const cancel = this.timers.schedule(() => limit.abort(new DOMException('The provider timed out.', 'TimeoutError')), this.timeout);
     try { return await work(outer === undefined ? limit.signal : AbortSignal.any([outer, limit.signal])); }
     finally { cancel(); }
   }
