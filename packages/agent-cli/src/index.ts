@@ -43,6 +43,7 @@ export type { IHostedWorkerAccess } from './hosted/hosted-worker-execution-confi
 export type {
   IHostedAdmission,
   IHostedAdmissionProof,
+  IHostedRuntimeClock,
   IHostedRuntimeConfig,
   IHostedRuntimeUsage,
   IHostedRuntimeControl,

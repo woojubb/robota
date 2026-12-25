@@ -3,7 +3,7 @@ import { sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { z } from 'zod';
 import { createAgentSystemCommand } from '@robota-sdk/agent-product/command';
 import { createProviderSafeModelCommandToolName } from '@robota-sdk/agent-framework';
@@ -84,6 +84,9 @@ it('accounts a public child process and its parent under the inherited hosted mo
     },
     { taskToken: token },
   );
+  // The company side of this test runs here and signs for the runtime: both read the same instant.
+  vi.setSystemTime(fixture.now);
+  onTestFinished(() => void vi.useRealTimers());
   const custody = mkdtempSync(join(tmpdir(), 'public-child-anchor-'));
   const content = mkdtempSync(join(tmpdir(), 'public-child-payload-'));
   const target = join(fixture.worker, 'public-child.txt');

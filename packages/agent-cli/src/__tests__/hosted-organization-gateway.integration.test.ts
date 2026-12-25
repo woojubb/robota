@@ -3,7 +3,7 @@ import { sign } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 import { organizationOwnerAuditFixture, organizationOwnerFixture } from '../hosted/__tests__/organization-owner-fixture.js';
@@ -18,6 +18,9 @@ it.each(['chat-completions', 'responses'] as const)('runs the stock hosted worke
   const fixture = await hostedWorkerCliFixture({ providers: { openai: {
     type: 'openai', model: 'gpt-test', apiKey: '$ENV:OPENAI_API_KEY', options: { durableOperations: true, apiSurface },
   } } }, { taskToken: token });
+  // The company side of this test runs here and signs for the runtime: both read the same instant.
+  vi.setSystemTime(fixture.now);
+  onTestFinished(() => void vi.useRealTimers());
   const custody = mkdtempSync(join(tmpdir(), 'company-anchor-'));
   const content = mkdtempSync(join(tmpdir(), 'company-payload-'));
   const config = fixture.f.config;
