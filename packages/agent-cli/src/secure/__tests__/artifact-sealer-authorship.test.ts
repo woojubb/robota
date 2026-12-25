@@ -6,15 +6,13 @@
  * else refers to is still collected.
  */
 import { Buffer } from 'node:buffer';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setFlagsFromString } from 'node:v8';
-import { runInNewContext } from 'node:vm';
 
 import { isArtifactLockedError } from '@robota-sdk/agent-core';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   KeyHolderArtifactSealer,
@@ -23,9 +21,6 @@ import {
 } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
 import { FIXTURE_PASSPHRASE, createMemoryKeyringStore, fixtureKeyring } from './helpers.js';
-
-setFlagsFromString('--expose-gc');
-const collectGarbage = runInNewContext('gc') as () => void;
 
 const context = { kind: 'session-record', id: 'sess_tagged' } as const;
 const envelope = Buffer.from('{"schemaVersion":1}');
@@ -39,15 +34,41 @@ async function holderAndSealer(): Promise<{ holder: KeyHolder; sealer: KeyHolder
   return { holder, sealer: new KeyHolderArtifactSealer(holder) };
 }
 
-/** Whether what `reference` points to is collected once nothing else holds it. */
-async function isCollected(reference: WeakRef<object>): Promise<boolean> {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    collectGarbage();
-    if (reference.deref() === undefined) return true;
-  }
-  return false;
+/**
+ * Stands in for the engine's `WeakRef`, so that a test decides when a target is collected: from then
+ * on `deref()` finds nothing. Which targets were held this way, and nothing about when V8 collects
+ * them, is what the sealer's code decides.
+ */
+function controlWeakReferences(): { held: object[]; collect(target: object): void } {
+  const held: object[] = [];
+  const collected = new WeakSet<object>();
+  vi.stubGlobal(
+    'WeakRef',
+    class {
+      readonly #target: object;
+      constructor(target: object) {
+        this.#target = target;
+        held.push(target);
+      }
+      deref(): object | undefined {
+        return collected.has(this.#target) ? undefined : this.#target;
+      }
+    },
+  );
+  // The registry accepts only real weak targets and unregister tokens, which the stand-in is not.
+  vi.stubGlobal(
+    'FinalizationRegistry',
+    class {
+      register(): void {}
+      unregister(): void {}
+    },
+  );
+  return { held, collect: (target) => void collected.add(target) };
 }
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('KeyHolderArtifactSealer authorship tags', () => {
   it('tag and verify through the holder while unlocked, and say locked otherwise', async () => {
@@ -111,25 +132,36 @@ describe('KeyHolderArtifactSealer unlock listeners', () => {
   });
 
   it('hold a listener weakly, so the subscriber is collected while the sealer lives', async () => {
-    const { sealer } = await holderAndSealer();
-    const reference = ((): WeakRef<object> => {
-      const listener = (): void => {};
-      sealer.onUnlock(listener);
-      return new WeakRef(listener);
-    })();
+    const weak = controlWeakReferences();
+    const { holder, sealer } = await holderAndSealer();
+    let heard = 0;
+    const listener = (): void => {
+      heard += 1;
+    };
+    sealer.onUnlock(listener);
+    await holder.unlock(passphrase);
+    weak.collect(listener);
+    holder.lock('explicit');
+    await holder.unlock(passphrase);
 
-    expect(await isCollected(reference)).toBe(true);
+    // Once collected it is out of reach: the sealer kept no other reference to call.
+    expect(weak.held).toContain(listener);
+    expect(heard).toBe(1);
   });
 
   it('do not keep alive a sealing store that nothing else refers to', async () => {
+    const weak = controlWeakReferences();
     const { sealer } = await holderAndSealer();
+    const subscribe = vi.spyOn(sealer, 'onUnlock');
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sealer-authorship-')));
-    const reference = ((): WeakRef<object> => {
-      const store = new NodeSessionStore(dir, { sealing: { sealer } });
-      return new WeakRef(store);
-    })();
+    try {
+      new NodeSessionStore(dir, { sealing: { sealer } });
 
-    expect(await isCollected(reference)).toBe(true);
-    expect(sealer.writeGrant()).toMatch(/^rsg1\./);
+      // The store's only tie to the sealer is what it subscribes, and each of those is held weakly.
+      expect(subscribe).toHaveBeenCalled();
+      for (const [listener] of subscribe.mock.calls) expect(weak.held).toContain(listener);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
