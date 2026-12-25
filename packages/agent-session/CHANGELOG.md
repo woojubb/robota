@@ -20,7 +20,7 @@
 - Updated dependencies [22591e6]
 - Updated dependencies [d135313]
   - @robota-sdk/agent-core@3.6.0
-  - @robota-sdk/agent-interface@3.5.2
+  - @robota-sdk/agent-interface@3.6.0
   - @robota-sdk/agent-os@3.4.0
 
 ## 3.5.1

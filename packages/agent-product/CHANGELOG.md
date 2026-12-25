@@ -15,7 +15,7 @@
 - Updated dependencies [d135313]
   - @robota-sdk/agent-framework@3.7.0
   - @robota-sdk/agent-core@3.6.0
-  - @robota-sdk/agent-interface@3.5.2
+  - @robota-sdk/agent-interface@3.6.0
   - @robota-sdk/agent-session@3.6.0
 
 ## 4.0.0
