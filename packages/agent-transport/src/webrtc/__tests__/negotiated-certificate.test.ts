@@ -16,19 +16,11 @@ async function connectedPair(tamperAnswer: (sdp: string) => string = (sdp) => sd
   const host = new RtcPeer();
   const remote = new RtcPeer();
   host.createDataChannel('agent-session');
-  const toRemote: { candidate: string; mid: string }[] = [];
-  const toHost: { candidate: string; mid: string }[] = [];
-  host.onLocalCandidate((c) => toRemote.push(c));
-  remote.onLocalCandidate((c) => toHost.push(c));
+  host.onLocalCandidate((candidate) => remote.addRemoteCandidate(candidate));
+  remote.onLocalCandidate((candidate) => host.addRemoteCandidate(candidate));
   const offer = await host.createOffer();
   const answer = await remote.acceptOffer(offer);
   host.acceptAnswer(tamperAnswer(answer));
-  // Candidates keep arriving after the descriptions; deliver them for a while.
-  const deliver = setInterval(() => {
-    for (const c of toRemote.splice(0)) remote.addRemoteCandidate(c);
-    for (const c of toHost.splice(0)) host.addRemoteCandidate(c);
-  }, 20);
-  setTimeout(() => clearInterval(deliver), 5_000).unref();
   return { host, remote, offer, answer };
 }
 
@@ -45,7 +37,7 @@ describe('negotiated certificate fingerprint', () => {
     await expect(verified(remote)).resolves.toBe(extractDtlsFingerprint(offer));
     host.close();
     remote.close();
-  }, 15_000);
+  });
 
   it('gives every connection a certificate of its own', async () => {
     const first = await connectedPair();
@@ -55,14 +47,14 @@ describe('negotiated certificate fingerprint', () => {
     );
     expect(fingerprints.size).toBe(4);
     for (const peer of [first.host, first.remote, second.host, second.remote]) peer.close();
-  }, 15_000);
+  });
 
   it('fails when the certificate was checked with another algorithm than the description names', async () => {
     const { host, remote } = await connectedPair();
     await expect(verified(host, 'sha-384')).rejects.toThrow(/checked with sha-256, not sha-384/);
     host.close();
     remote.close();
-  }, 15_000);
+  });
 
   it('reports a DTLS handshake that fails because the description names another certificate', async () => {
     const bogus = Array.from({ length: 32 }, () => 'AA').join(':');
@@ -72,5 +64,5 @@ describe('negotiated certificate fingerprint', () => {
     await expect(verified(host)).rejects.toThrow(/ended (failed|closed)/);
     host.close();
     remote.close();
-  }, 30_000);
+  });
 });

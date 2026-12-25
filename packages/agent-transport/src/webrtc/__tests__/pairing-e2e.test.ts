@@ -3,11 +3,14 @@ const testIdentity = createIdentityContext('test-product');
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
 import { extractDtlsFingerprint, startPairingHandshake } from '@robota-sdk/agent-remote-pairing';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PairingGate } from '../pairing-gate.js';
 import { WebRtcTransport } from '../webrtc-transport.js';
 import { RtcPeer } from '../rtc-peer.js';
 import { createInMemorySignalingPair, type ISignalingClient } from '../signaling.js';
+
+import { admissionOutcome } from './admission-outcome.js';
 
 import type { TPairingFrame } from '@robota-sdk/agent-remote-pairing';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
@@ -89,7 +92,6 @@ function connectRemotePaired(signaling: ISignalingClient, secret: string): IRemo
           /* channel closing */
         }
       },
-      timeoutMs: 8000,
     });
     controller.result.then(
       () => {
@@ -116,11 +118,39 @@ function connectRemotePaired(signaling: ISignalingClient, secret: string): IRemo
   return { session, paired, close: () => remoteChannel?.close() };
 }
 
+/** Resolves once the host's gate has taken the history request a paired device sends. */
+function historyRequestAtGate(): Promise<void> {
+  const onInbound = PairingGate.prototype.onInbound;
+  return new Promise<void>((resolve) => {
+    vi.spyOn(PairingGate.prototype, 'onInbound').mockImplementation(function (
+      this: PairingGate,
+      data,
+    ) {
+      onInbound.call(this, data);
+      if (data.includes('get-messages')) resolve();
+    });
+  });
+}
+
+// The handshake's own deadline never comes: only what the two peers say to each other ends a case.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
 describe('WebRtc pairing end-to-end', () => {
   it('matching secrets: both peers pair, the session is exposed, and get-messages round-trips', async () => {
     const secret = 'shared-secret-256bit-base64url-xyz';
     const [hostSig, remoteSig] = createInMemorySignalingPair();
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,  signaling: hostSig, secret });
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
+      signaling: hostSig,
+      secret,
+    });
     transport.attach(createStubSession());
 
     const remote = connectRemotePaired(remoteSig, secret);
@@ -130,34 +160,49 @@ describe('WebRtc pairing end-to-end', () => {
     const reply = await remote.session;
     expect(reply.type).toBe('messages');
     await transport.stop();
-  }, 20000);
+  });
 
   it('mismatched secrets: both reject, the session is never exposed (fail closed)', async () => {
     const [hostSig, remoteSig] = createInMemorySignalingPair();
     const session = createStubSession();
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,  signaling: hostSig, secret: 'host-secret' });
+    const { outcome, onAccept, onReject } = admissionOutcome();
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
+      signaling: hostSig,
+      secret: 'host-secret',
+      onPaired: onAccept,
+      onPairingFailed: onReject,
+    });
     transport.attach(session);
 
     const remote = connectRemotePaired(remoteSig, 'different-secret');
     await transport.start();
 
     await expect(remote.paired).resolves.toBe(false);
+    await expect(outcome).resolves.toBe('refused');
     // The host never built the session bridge → getMessages was never invoked over the channel.
     expect(session.getMessages as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
     await transport.stop();
-  }, 20000);
+  });
 
   it('a driving connection the host operator does not approve never reaches the session', async () => {
     const secret = 'shared-secret-256bit-base64url-xyz';
     const [hostSig, remoteSig] = createInMemorySignalingPair();
     const session = createStubSession();
-    const approve = vi.fn(async () => false);
-    const onPaired = vi.fn();
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,
+    const { outcome, onAccept, onReject } = admissionOutcome();
+    const requested = historyRequestAtGate();
+    // Declined only once the device's request waits at the gate, so there is something to leak.
+    const approve = vi.fn(async () => {
+      await requested;
+      return false;
+    });
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
       signaling: hostSig,
       secret,
       connectionApproval: { approve },
-      onPaired,
+      onPaired: onAccept,
+      onPairingFailed: onReject,
     });
     transport.attach(session);
 
@@ -166,59 +211,66 @@ describe('WebRtc pairing end-to-end', () => {
 
     // The handshake itself succeeds — the device is who it says — and the operator still decides.
     await expect(remote.paired).resolves.toBe(true);
-    await vi.waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await expect(outcome).resolves.toBe('refused');
+    expect(approve).toHaveBeenCalledTimes(1);
     expect(session.getMessages as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
-    expect(onPaired).not.toHaveBeenCalled();
+    expect(onAccept).not.toHaveBeenCalled();
     await transport.stop();
-  }, 20000);
+  });
 
   it('a device that goes away while the operator decides withdraws the question and is never admitted', async () => {
     const secret = 'shared-secret-256bit-base64url-xyz';
     const [hostSig, remoteSig] = createInMemorySignalingPair();
-    let signal: AbortSignal | undefined;
-    let answer!: (value: boolean) => void;
-    const approve = vi.fn((context: { signal: AbortSignal }) => {
-      signal = context.signal;
-      return new Promise<boolean>((resolve) => (answer = resolve));
-    });
-    const onPaired = vi.fn();
-    const onPairingFailed = vi.fn();
+    const question = Promise.withResolvers<AbortSignal>();
+    const answer = Promise.withResolvers<boolean>();
+    const approve = (context: { signal: AbortSignal }): Promise<boolean> => {
+      question.resolve(context.signal);
+      return answer.promise;
+    };
+    const { outcome, onAccept, onReject } = admissionOutcome();
+    const requested = historyRequestAtGate();
     const session = createStubSession();
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
       signaling: hostSig,
       secret,
       connectionApproval: { approve },
-      onPaired,
-      onPairingFailed,
+      onPaired: onAccept,
+      onPairingFailed: onReject,
     });
     transport.attach(session);
 
     const remote = connectRemotePaired(remoteSig, secret);
     await transport.start();
     await expect(remote.paired).resolves.toBe(true);
-    await vi.waitFor(() => expect(approve).toHaveBeenCalledTimes(1));
+    const signal = await question.promise;
+    await requested;
 
     remote.close();
-    await vi.waitFor(() => expect(signal?.aborted).toBe(true), { timeout: 5000 });
-    expect(onPairingFailed).toHaveBeenCalledTimes(1);
-    answer(true);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(onPaired).not.toHaveBeenCalled();
+    vi.runOnlyPendingTimers(); // a channel's close leaves after a grace period
+    await expect(outcome).resolves.toBe('refused');
+    expect(signal.aborted).toBe(true);
+    expect(onReject).toHaveBeenCalledTimes(1);
+    answer.resolve(true);
+    // The gate takes the answer on the microtask queue, which is empty by the next turn.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(onAccept).not.toHaveBeenCalled();
     expect(session.getMessages as ReturnType<typeof vi.fn>).not.toHaveBeenCalled();
     await transport.stop();
-  }, 20000);
+  });
 
   it('a driving connection the host operator approves reaches the session', async () => {
     const secret = 'shared-secret-256bit-base64url-xyz';
     const [hostSig, remoteSig] = createInMemorySignalingPair();
-    // The operator takes a moment: the device, already paired on its side, asks for the history
-    // meanwhile, and gets its answer once the operator says yes.
+    const requested = historyRequestAtGate();
+    // The device, already paired on its side, asks for the history while the operator decides, and
+    // gets its answer once the operator says yes.
     const approve = vi.fn(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await requested;
       return true;
     });
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
       signaling: hostSig,
       secret,
       connectionApproval: { approve },
@@ -233,5 +285,5 @@ describe('WebRtc pairing end-to-end', () => {
     expect(reply.type).toBe('messages');
     expect(approve).toHaveBeenCalledTimes(1);
     await transport.stop();
-  }, 20000);
+  });
 });
