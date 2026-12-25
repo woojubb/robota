@@ -20,7 +20,10 @@ import { AgentActivityPanel } from '../AgentActivityPanel.js';
 import type { IBackgroundTaskState, IExecutionWorkspaceEntry } from '@robota-sdk/agent-interface/execution';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 function createEntry(overrides: Partial<IExecutionWorkspaceEntry> = {}): IExecutionWorkspaceEntry {
   return {
@@ -181,10 +184,9 @@ describe('AgentActivityPanel — Scheduled group', () => {
   });
 
   it('shows what it runs, a plain next-run time (never an ISO string or a cron expression), and status', () => {
-    // Same clock time, one calendar day forward — always exactly "Tomorrow" regardless of the hour
-    // the test happens to run at.
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
+    // Local noon, and the same time one local calendar day later.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 4, 1, 12) });
+    const tomorrow = new Date(2026, 4, 2, 12);
     render(
       <AgentActivityPanel
         tasks={[]}

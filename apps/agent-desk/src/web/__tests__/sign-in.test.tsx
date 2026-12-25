@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import en from '../messages/en.json';
@@ -69,11 +69,14 @@ describe('SignIn', () => {
   beforeEach(() => {
     sessionStorage.clear();
     // The clock stands still, so a countdown reads the same however slow the machine is.
-    vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval'],
+      now: new Date('2026-12-19T01:00:00Z'),
+    });
   });
   afterEach(() => {
     cleanup();
-    vi.restoreAllMocks();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -136,11 +139,13 @@ describe('SignIn', () => {
     await codeBox();
     expect(screen.getByText(/another code in 60 s/u)).toBeTruthy();
     expect(screen.queryByRole('button', { name: en.signIn.resend })).toBeNull();
-    const start = Date.now();
-    vi.mocked(Date.now).mockReturnValue(start + 48_000);
-    await screen.findByText(/another code in 12 s/u, undefined, { timeout: 5_000 });
-    vi.mocked(Date.now).mockReturnValue(start + MINUTE);
-    await screen.findByRole('button', { name: en.signIn.resend }, { timeout: 5_000 });
+    const pass = (seconds: number) => act(() => void vi.advanceTimersByTime(seconds * 1_000));
+    pass(1);
+    expect(screen.getByText(/another code in 59 s/u)).toBeTruthy();
+    pass(58);
+    expect(screen.getByText(/another code in 1 s/u)).toBeTruthy();
+    pass(1);
+    expect(screen.getByRole('button', { name: en.signIn.resend })).toBeTruthy();
   });
 
   it('uses the newest request after sending another code', async () => {

@@ -160,8 +160,10 @@ silently degrades.
   before a tool body chooses the host or the sandbox — and the execution root is the file tools'
   containment boundary but only the shell's default directory, never a boundary for commands. A
   shared client that confines a host process in place only rewrites the invocation, so the shell
-  tool keeps its own timeouts, cancellation, output limits and process-group kill; foreground host
-  shell groups also terminate after their owner dies, including when the owner cannot handle a signal.
+  tool keeps its own timeouts, cancellation, output limits and process-group kill; a call that times
+  out or is aborted settles only once its process group has ended, so a settled call has nothing left
+  that writes to the workspace. Foreground host shell groups also terminate after their owner dies,
+  including when the owner cannot handle a signal.
 - `IEditorFileAccess` lets an editor adapter with stable rooted path authority carry `Read`, `Write`
   and `Edit` on the host, so the agent reads what the editor shows and its writes land in the editor.
   A pathname-only adapter cannot claim that authority and the tools use their stable disk access.
