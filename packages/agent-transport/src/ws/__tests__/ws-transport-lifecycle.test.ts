@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { connect } from 'node:net';
 
 import { runTransportLifecycleConformance } from '@robota-sdk/agent-interface/transport/testing';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
@@ -70,6 +71,30 @@ describe('WsTransport lifecycle', () => {
     await t.stop();
 
     // 1001 is the server's close frame; a socket cut at the terminate deadline reads 1006.
+    expect((await client.closed).code).toBe(1001);
+  });
+
+  it('stop() resolves although a connection never becomes a WebSocket, and still tells the clients', async () => {
+    const t = new WsTransport({
+      port: 0,
+      open: true,
+      openReason: 'this case is about the stop() lifecycle, not admission',
+    });
+    t.attach(mockSession());
+    await t.start();
+    started.push(t);
+    const client = openWsClient(t.boundPort);
+    await client.opened;
+    const socket = connect(t.boundPort!, '127.0.0.1');
+    const answer = new Promise((resolve) => socket.once('data', (data) => resolve(String(data))));
+    const ended = new Promise((resolve) => socket.once('close', resolve));
+    // The answer to the first request shows that the server holds this connection, and has read the
+    // start of a second request that never ends.
+    socket.write('GET / HTTP/1.1\r\nHost: peer\r\n\r\nGET /');
+    await expect(answer).resolves.toMatch(/^HTTP\/1\.1 400 /);
+
+    await t.stop();
+    await ended;
     expect((await client.closed).code).toBe(1001);
   });
 
