@@ -51,11 +51,13 @@ export interface ISourceRun {
   stderr(): string;
   /** A reply from the child, refused with its stderr when the child fails it or ends without it. */
   whileRunning<T>(reply: Promise<T>): Promise<T>;
+  /** The first match of `pattern` in its stderr, refused when the child ends without one. */
+  said(pattern: RegExp): Promise<RegExpExecArray>;
 }
 
 interface ISourceRunOptions {
   cwd: string;
-  env: Record<string, string>;
+  env: NodeJS.ProcessEnv;
   /** Start the child as the leader of its own process group. */
   detached?: boolean;
 }
@@ -88,6 +90,19 @@ export function spawnSourceRun(
         throw new Error(`${(error as Error).message}\n${stderr}`, { cause: error });
       }
     },
+    said: (pattern) =>
+      run.whileRunning(
+        new Promise((resolve) => {
+          const look = (): void => {
+            const match = pattern.exec(stderr);
+            if (match === null) return;
+            child.stderr.off('data', look);
+            resolve(match);
+          };
+          child.stderr.on('data', look);
+          look();
+        }),
+      ),
   };
   running.add(run);
   const forget = (): void => void running.delete(run);

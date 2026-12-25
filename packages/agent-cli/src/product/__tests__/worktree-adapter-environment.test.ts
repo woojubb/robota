@@ -83,5 +83,5 @@ describe('the isolated-subagent worktree adapter', () => {
     createProductWorktreeAdapter(runtime).prepare({ taskId: 'agent_1', cwd: repo });
 
     expect(readFileSync(probe, 'utf8')).toBe('absent');
-  }, 20_000);
+  });
 });

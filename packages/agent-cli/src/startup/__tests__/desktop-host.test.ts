@@ -181,5 +181,5 @@ describe('the default approval of a trust answer', () => {
       await broker.close();
       rmSync(parent, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 });

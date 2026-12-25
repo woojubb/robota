@@ -4,7 +4,7 @@
  * plain HTTP client drives it the way another application or service would.
  */
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -15,7 +15,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, wireReceipts, type WireRequest } from './helpers/provider-wire-fixture.js';
 import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
 import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
-import { SOURCE_CLI } from './helpers/source-run.js';
+import {
+  SOURCE_CLI,
+  endSourceRuns,
+  spawnSourceRun,
+  type ISourceRun,
+} from './helpers/source-run.js';
 import { removeTestHome } from './helpers/test-home.js';
 
 const TOKEN = 'serve-http-api-test-bearer-0123456789abcdef';
@@ -38,12 +43,10 @@ const namingAnswered = new Promise<void>((resolve) => {
   answerNaming = resolve;
 });
 let provider: Server;
-let serve: ChildProcess;
+let serve: ISourceRun;
 let apiUrl = '';
-let serveExit: Promise<number | null>;
-let serveStderr = '';
 
-function baseEnvironment(): Record<string, string> {
+function baseEnvironment(): Record<string, string> & { HOME: string } {
   const environment = Object.fromEntries(
     ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL'].flatMap(
       (key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]]),
@@ -61,17 +64,6 @@ function isNamingRequest(wire: WireRequest): boolean {
   return wire.messages.some(
     (message) => message.role === 'system' && String(message.content).includes('session titles'),
   );
-}
-
-function waitUntilSessionNamed(): Promise<void> {
-  return Promise.race([
-    namingAnswered,
-    serveExit.then((code) => {
-      throw new Error(
-        `serve exited ${code} before the served session completed its naming request:\n${serveStderr}`,
-      );
-    }),
-  ]);
 }
 
 function listen(server: Server): Promise<number> {
@@ -165,38 +157,21 @@ async function startServedCli(): Promise<void> {
   );
   expect(trust.status, trust.stderr).toBe(0);
 
-  serve = spawn(
+  serve = spawnSourceRun(
     process.execPath,
     [...SOURCE_CLI, '--serve', '--http-port', '0', '--permission-mode', 'bypassPermissions'],
-    {
-      cwd: workspace,
-      env: { ...environment, PRODUCT_HTTP_TOKEN: TOKEN },
-      stdio: ['ignore', 'ignore', 'pipe'],
-    },
+    { cwd: workspace, env: { ...environment, PRODUCT_HTTP_TOKEN: TOKEN } },
   );
-  serveExit = new Promise((resolve) => serve.once('close', (code) => resolve(code)));
-  apiUrl = await new Promise<string>((resolve, reject) => {
-    serve.stderr!.on('data', (chunk: Buffer) => {
-      serveStderr += chunk.toString();
-      const served = /HTTP API served at (http:\/\/127\.0\.0\.1:\d+)\n/.exec(serveStderr);
-      if (served) {
-        resolve(served[1]!);
-      }
-    });
-    serve.once('error', reject);
-    serve.once('close', (code) => {
-      reject(new Error(`serve exited ${code} before serving:\n${serveStderr}`));
-    });
-  });
+  serve.child.stdin.end();
+  apiUrl = (await serve.said(/HTTP API served at (http:\/\/127\.0\.0\.1:\d+)\n/))[1]!;
 }
 
 async function stopEverything(): Promise<void> {
   try {
-    // A start the hook's own limit cut short keeps its reason.
-    if (apiUrl === '') process.stderr.write(`serve never said it listens:\n${serveStderr}\n`);
-    if (serve && serve.exitCode === null) serve.kill('SIGKILL');
+    // A start that never said so keeps its reason.
+    if (apiUrl === '') process.stderr.write(`serve never said it listens:\n${serve?.stderr()}\n`);
     // It runs in the workspace, which Windows removes only once the process is gone.
-    await serveExit;
+    await endSourceRuns();
     provider?.closeAllConnections();
     await new Promise<void>((resolve) => (provider ? provider.close(() => resolve()) : resolve()));
   } finally {
@@ -206,12 +181,8 @@ async function stopEverything(): Promise<void> {
 }
 
 describe('--serve --http-port', () => {
-  beforeAll(startServedCli, 180_000);
+  beforeAll(startServedCli);
   afterAll(stopEverything);
-
-  it('never prints the bearer', () => {
-    expect(serveStderr).not.toContain(TOKEN);
-  });
 
   it('refuses a request without the bearer, or with a wrong one', async () => {
     expect((await api('/executing', {}, null)).status).toBe(401);
@@ -226,7 +197,7 @@ describe('--serve --http-port', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('text/event-stream');
     const stream = await response.text();
-    expect(stream, `${stream}\n${serveStderr}`).toContain('event: complete');
+    expect(stream, `${stream}\n${serve.stderr()}`).toContain('event: complete');
     expect(stream).toContain('SERVE_HTTP_OK');
     // The turn's usage record names the HTTP surface the host assigned, not the session default.
     expect(stream).toContain('"surface":"remote"');
@@ -244,11 +215,11 @@ describe('--serve --http-port', () => {
           String(message.content).includes('Verify the HTTP API prompt.'),
       ),
     ).toBe(true);
-  }, 90_000);
+  });
 
   it('runs a slash command without calling the model', async () => {
     // The first turn's naming request is asynchronous; count only once it has been answered (only when a real turn has run).
-    if (requests.some((wire) => !isNamingRequest(wire))) await waitUntilSessionNamed();
+    if (requests.some((wire) => !isNamingRequest(wire))) await serve.whileRunning(namingAnswered);
     const count = requests.length;
     const response = await api('/command', {
       method: 'POST',
@@ -257,7 +228,7 @@ describe('--serve --http-port', () => {
     expect(response.status).toBe(200);
     expect(JSON.stringify(await response.json())).toContain('help');
     expect(requests).toHaveLength(count);
-  }, 60_000);
+  });
 
   it('keeps the bearer out of the environment of the commands a turn runs', async () => {
     const response = await api('/submit', {
@@ -265,11 +236,11 @@ describe('--serve --http-port', () => {
       body: JSON.stringify({ prompt: ENV_PROBE }),
     });
     const stream = await response.text();
-    expect(stream, `${stream}\n${serveStderr}`).toContain('PROBE_DONE');
+    expect(stream, `${stream}\n${serve.stderr()}`).toContain('PROBE_DONE');
     const receipts = requests.flatMap((request) => wireReceipts('openai', request));
     expect(receipts.map((receipt) => String(receipt.content)).join('\n')).toContain('token=[]');
     expect(JSON.stringify(receipts)).not.toContain(TOKEN);
-  }, 90_000);
+  });
 
   it('answers abort and execution state once the turn is over', async () => {
     expect(await (await api('/abort', { method: 'POST' })).json()).toEqual({ ok: true });
@@ -280,10 +251,17 @@ describe('--serve --http-port', () => {
   it.skipIf(process.platform === 'win32')(
     'stops serving and exits cleanly on SIGTERM',
     async () => {
-      serve.kill('SIGTERM');
-      expect(await serveExit).toBe(0);
+      serve.child.kill('SIGTERM');
+      expect((await serve.ended).status).toBe(0);
       await expect(api('/executing')).rejects.toThrow();
     },
-    60_000,
   );
+
+  it('never printed the bearer', async () => {
+    // Ended here, so that everything it printed has been read.
+    serve.child.kill();
+    const { stdout, stderr } = await serve.ended;
+    expect(stderr).toContain(apiUrl);
+    expect(`${stdout}${stderr}`).not.toContain(TOKEN);
+  });
 });

@@ -4,7 +4,6 @@
  * prompt root, a hook outside any prompt sees nothing, and every spawner that inherits the
  * process environment sees nothing either.
  */
-import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,9 +21,11 @@ import { createStdioAdapter } from '@robota-sdk/agent-mcp/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
-import type { ChildProcess } from 'node:child_process';
+import { followChildren } from './helpers/followed-children.js';
+
 import type { TSubprocessTraceClass } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
+import type { IFollowedChildren } from './helpers/followed-children.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -46,25 +47,11 @@ function printTo(...names: readonly string[]): string {
   return `node print.cjs ${names.join(' ')}`;
 }
 
-/**
- * The processes this process has started and that still run. A hook the session does not await is one
- * of them, so the session's own end does not say that every child has written.
- */
-const running = new Set<Promise<void>>();
-function follow(message: unknown): void {
-  const { process: child } = message as { process: ChildProcess };
-  const ended = new Promise<void>((resolve) => child.once('close', () => resolve()));
-  running.add(ended);
-  void ended.then(() => running.delete(ended));
-}
-
-async function childrenEnded(): Promise<void> {
-  while (running.size > 0) await Promise.all(running);
-}
-
 describe('subprocess trace propagation through a real session', () => {
   let home: string;
   let out: string;
+  /** A hook the session does not await is one of them: the session's end does not say that all have written. */
+  let children: IFollowedChildren;
 
   beforeEach(() => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-subprocess-traceparent-')));
@@ -72,7 +59,7 @@ describe('subprocess trace propagation through a real session', () => {
     mkdirSync(out);
     mkdirSync(join(home, '.test-product'));
     writeFileSync(join(home, 'print.cjs'), PRINT_SCRIPT);
-    subscribe('child_process', follow);
+    children = followChildren();
     vi.stubEnv('HOME', home);
     vi.stubEnv('TRACEPARENT', AMBIENT);
     vi.stubEnv('TRACESTATE', 'vendor=ambient');
@@ -94,8 +81,7 @@ describe('subprocess trace propagation through a real session', () => {
 
   afterEach(async () => {
     vi.unstubAllEnvs();
-    await childrenEnded();
-    unsubscribe('child_process', follow);
+    await children.end();
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -214,7 +200,7 @@ describe('subprocess trace propagation through a real session', () => {
       await handle.completed;
     } finally {
       await session.shutdown();
-      await childrenEnded();
+      await children.ended();
     }
     expect(enqueue).toHaveBeenCalledOnce();
     return enqueue.mock.calls[0]![0] as ILivePromptTraceBatch;

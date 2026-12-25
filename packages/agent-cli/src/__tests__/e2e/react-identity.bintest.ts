@@ -8,7 +8,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
-import { approveTestWorkspaceCommand } from '../helpers/approve-test-workspace.js';
+import {
+  approveTestWorkspaceCommand,
+  stopTestWorkspaceBroker,
+} from '../helpers/approve-test-workspace.js';
 import { TestTerminal } from '../helpers/terminal.js';
 
 /**
@@ -41,6 +44,13 @@ it.for(['19.2.7', '19.3.1'])(
     const run = promisify(execFile);
     try {
       for (const dir of [candidate, consumer, home, workspace]) mkdirSync(dir);
+      const env = {
+        ...createBuiltInBinaryEnvironment(home),
+        HOME: home,
+        USERPROFILE: home,
+        TERM: 'xterm-256color',
+        TEST_OPENAI_KEY: 'fixture-only',
+      };
       cpSync(join(packageRoot, 'dist'), join(candidate, 'dist'), { recursive: true });
       cpSync(join(packageRoot, 'bin'), join(candidate, 'bin'), { recursive: true });
       const manifest = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8'));
@@ -50,7 +60,7 @@ it.for(['19.2.7', '19.3.1'])(
         await run(
           'npm',
           ['pack', candidate, '--pack-destination', temp, '--ignore-scripts', '--silent'],
-          { signal },
+          { env, signal },
         )
       ).stdout.trim();
       writeFileSync(
@@ -65,13 +75,6 @@ it.for(['19.2.7', '19.3.1'])(
           },
         }),
       );
-      const env = {
-        ...createBuiltInBinaryEnvironment(home),
-        HOME: home,
-        USERPROFILE: home,
-        TERM: 'xterm-256color',
-        TEST_OPENAI_KEY: 'fixture-only',
-      };
       await run('npm', ['install', '--no-audit', '--no-fund'], { env, cwd: consumer, signal });
       await run('npm', ['ci', '--no-audit', '--no-fund'], { env, cwd: consumer, signal });
       const cliRequire = createRequire(
@@ -141,6 +144,7 @@ it.for(['19.2.7', '19.3.1'])(
       if (terminal?.exited === undefined) terminal?.pty.kill();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await stopTestWorkspaceBroker(join(home, '.robota'));
       rmSync(temp, { recursive: true, force: true });
     }
   },
