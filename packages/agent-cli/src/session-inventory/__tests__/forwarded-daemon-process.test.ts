@@ -21,7 +21,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
-import { askTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { askTestBroker, startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
@@ -72,12 +72,13 @@ async function trustWorkspace(runtime: ReturnType<typeof createTestProductRuntim
   if (approved.status !== 'trusted') throw new Error('Workspace trust could not be approved.');
 }
 afterEach(async () => {
-  for (const broker of brokers.splice(0)) await broker.close();
-  for (const server of servers.splice(0)) await new Promise<void>((resolve) => server.close(() => resolve()));
+  // A child that finds no broker starts one of the product's, so the children end first.
   for (const { child, closed } of children.splice(0)) {
     child.kill();
     await closed;
   }
+  for (const broker of brokers.splice(0)) await broker.close();
+  for (const server of servers.splice(0)) await new Promise<void>((resolve) => server.close(() => resolve()));
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -169,6 +170,10 @@ secureIt.for([false, true])('forwards the pair with project-local provider overr
   const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((candidate) => candidate.id === reply.id);
   if (!row?.generation) throw new Error('Forwarded runtime is missing');
+  // This link has ten seconds to open, whatever the test allows: the `agent-transport` release that
+  // `agent-local-host` is pinned to takes no limit. Once the pin takes one, `openRegisteredSpawnerLink` must
+  // pass it on, `serve-mode.ts` must take one for the runtime's side of the handshake, and the test must give
+  // its own.
   const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: reply.id, generation: row.generation, ...pair });
   expect(link.standing).toBe('spawner');
   await link.control({ command: 'attach', fields: { mode: 'drive' } });
@@ -227,6 +232,7 @@ secureIt('refuses untrusted project startup after forwarding without granting tr
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
   const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
+  brokers.push(await startTestRuntimeBroker(runtime));
   const child = spawn(process.execPath, ['--import', tsx, '--import', recorder, '--conditions=product-source', fixture, 'daemon', 'start', '--spawner-fd=4', '--json'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
   const closed = follow(child);
   let stdout = '';
@@ -247,6 +253,32 @@ secureIt('refuses untrusted project startup after forwarding without granting tr
   expect(stderr).toMatch(/trust/i);
   expect(stdout.trim()).toBe('');
   const rows = await listSupervisedSessions(resolveSupervisedDirectory(runtime), undefined, { deadline: signal });
+  expect(rows).toEqual([]);
+});
+
+secureIt('ends a forwarded start at the deadline of the host that runs the command', async ({ signal }) => {
+  const root = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'forward-late-')));
+  roots.push(root);
+  expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
+  const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0', TEST_FORWARDED_START: 'out-of-time' });
+  const runtime = createTestProductRuntime('test-product', env);
+  await trustWorkspace(runtime, root);
+  const child = spawn(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, 'daemon', 'start', '--spawner-fd', '4', '--json'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
+  const closed = follow(child);
+  let stderr = '';
+  child.stdout?.resume();
+  child.stderr?.on('data', (part: Buffer) => { stderr += part.toString(); });
+  const pipe = child.stdio[4];
+  if (!(pipe instanceof Duplex)) throw new Error('Missing desktop spawner pair');
+  // The runtime is ended before or while it answers the exchange, which ends this wait too.
+  const pair = completeSpawnerPair(pipe, NO_TIMEOUT).catch(() => undefined);
+  const [code] = await closed;
+  (await pair)?.spawnerKey.wipe();
+  const supervisedRoot = resolveSupervisedDirectory(runtime);
+  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
+  for (const row of rows) await stopSupervisedSession(row.id, supervisedRoot, row.generation, { deadline: signal });
+  expect(code).toBe(1);
+  expect(stderr).toMatch(/did not become ready in time/i);
   expect(rows).toEqual([]);
 });
 

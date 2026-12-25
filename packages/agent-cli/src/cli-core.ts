@@ -273,7 +273,7 @@ export async function startCliCore(
     copyProductSecureMode(initialRuntime, productRuntime);
   }
   if (earlyForwardedDaemon) {
-    await runEarlyForwardedDaemon(productRuntime, startProviderDefinitions(initialOptions, productRuntime), process.argv);
+    await runEarlyForwardedDaemon(productRuntime, startProviderDefinitions(initialOptions, productRuntime), process.argv, initialOptions.forwardedStartDeadline);
     return;
   }
   // The pair and the secure mode of this state root must agree, before the process listens on anything.

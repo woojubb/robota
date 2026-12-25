@@ -22,6 +22,10 @@ import { resolveSupervisedDirectory } from '../supervised-session-control.js';
 import * as supervisedControl from '../supervised-session-control.js';
 
 // Secure conversations are unavailable on Windows, so there is no secure runtime to attach to.
+// Every link this case opens, itself or through the launch and the attaches, has ten seconds to open, whatever
+// the test allows: the `agent-transport` release that `agent-local-host` is pinned to takes no limit. Once the
+// pin takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass it on, `serve-mode.ts`
+// must take one for the runtime's side of the handshake, and the test must give its own.
 it.skipIf(process.platform === 'win32')('attaches an owner over the verified link and unlocks before detaching', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sat-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
