@@ -3,6 +3,8 @@ import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import { gitEnvironment } from './outcome-coding-image.js';
+
 /**
  * Where a paid run may keep its ledger and evidence. A ledger or an observation inside the
  * repository could be committed by accident, and one inside the system temporary directory can
@@ -37,7 +39,10 @@ export function isInside(outer: string, inner: string): boolean {
 }
 
 function git(directory: string, args: string[]): string | undefined {
-  const result = spawnSync('git', ['-C', directory, ...args], { encoding: 'utf8' });
+  const result = spawnSync('git', ['-C', directory, ...args], {
+    encoding: 'utf8',
+    env: gitEnvironment(),
+  });
   return result.status === 0 ? result.stdout.trim() : undefined;
 }
 
@@ -75,6 +80,10 @@ export interface IPathPolicy {
   readonly exampleDir: string;
   /** A real run refuses the system temporary directory; a dry run and tests may allow it. */
   readonly allowTemporary: boolean;
+  /** Resolved work trees that count as the repository; default the example's own. */
+  readonly repositoryRoots?: readonly string[];
+  /** Resolved directories that count as temporary; default the system's. */
+  readonly temporaryRoots?: readonly string[];
 }
 
 export class PathGuardError extends Error {
@@ -91,13 +100,13 @@ export class PathGuardError extends Error {
 export function assertEvidencePath(path: string, label: string, policy: IPathPolicy): string {
   if (path.trim() === '') throw new PathGuardError(`The ${label} path is empty`);
   const resolved = resolveThroughLinks(path);
-  for (const root of repositoryRoots(policy.exampleDir)) {
+  for (const root of policy.repositoryRoots ?? repositoryRoots(policy.exampleDir)) {
     if (isInside(root, resolved)) {
       throw new PathGuardError(`The ${label} must be outside the repository`);
     }
   }
   if (!policy.allowTemporary) {
-    for (const root of temporaryRoots()) {
+    for (const root of policy.temporaryRoots ?? temporaryRoots()) {
       if (isInside(root, resolved)) {
         throw new PathGuardError(
           `The ${label} must not be inside the system temporary directory for a real run`,
@@ -111,7 +120,7 @@ export function assertEvidencePath(path: string, label: string, policy: IPathPol
 /** A credential file inside the repository is refused too: it would be one commit from public. */
 export function assertCredentialPath(path: string, policy: IPathPolicy): string {
   const resolved = resolveThroughLinks(path);
-  for (const root of repositoryRoots(policy.exampleDir)) {
+  for (const root of policy.repositoryRoots ?? repositoryRoots(policy.exampleDir)) {
     if (isInside(root, resolved)) {
       throw new PathGuardError('The credential file must be outside the repository');
     }

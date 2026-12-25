@@ -15,7 +15,7 @@ import {
   TASK_MARKERS,
 } from './outcome-coding-image.js';
 import { CODING_TASKS, serializeCodingTasks } from './outcome-coding-tasks.js';
-import { commitFixture } from './outcome-git-fixture.js';
+import { commitFixture, withForeignGitDir } from './outcome-git-fixture.js';
 
 const EXAMPLE = 'examples/capabilities/agent-eval';
 
@@ -103,25 +103,16 @@ test('the image context is an exported tree without solutions, verifiers, the ea
 
 test('the image context comes from the given source, not from the repository the environment names', async () => {
   const { root } = fixtureRepository();
-  const other = mkdtempSync(join(tmpdir(), 'coding-image-other-'));
   const directory = mkdtempSync(join(tmpdir(), 'coding-image-context-'));
-  const ambient = process.env.GIT_DIR;
   try {
-    put(other, 'other.txt', 'x\n');
-    commitFixture(other);
-    process.env.GIT_DIR = join(other, '.git');
-    const context = await assembleImageContext({
-      source: root,
-      revision: 'HEAD',
-      directory,
-      nodeImage: 'base-image',
-    });
+    const context = await withForeignGitDir(() =>
+      assembleImageContext({ source: root, revision: 'HEAD', directory, nodeImage: 'base-image' }),
+    );
     assert.equal(existsSync(join(context.tree, 'packages/runtime/index.ts')), true);
     assert.equal(existsSync(join(context.tree, 'other.txt')), false);
   } finally {
-    if (ambient === undefined) delete process.env.GIT_DIR;
-    else process.env.GIT_DIR = ambient;
-    for (const path of [root, other, directory]) rmSync(path, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true });
+    rmSync(directory, { recursive: true, force: true });
   }
 });
 
