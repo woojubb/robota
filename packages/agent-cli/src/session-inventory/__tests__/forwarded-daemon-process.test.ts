@@ -1,4 +1,4 @@
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, type Server } from 'node:http';
@@ -9,7 +9,6 @@ import { serializeKeyring } from '@robota-sdk/agent-keyring';
 import { fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { Duplex } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
 
 import {
   openRegisteredSpawnerLink,
@@ -33,7 +32,6 @@ import type { IRuntimeLinkClient } from '@robota-sdk/agent-transport/link';
 const fixture = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
 const recorder = new URL('../../testing/forward-spawn-recorder.mjs', import.meta.url).href;
 const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
-const execFileAsync = promisify(execFile);
 const roots: string[] = [];
 const children: Array<{ child: ChildProcess; closed: Promise<unknown[]> }> = [];
 const servers: Server[] = [];
@@ -87,14 +85,16 @@ afterEach(async () => {
 // cases start refuses there before it reads one.
 const secureIt = it.skipIf(process.platform === 'win32');
 
-secureIt.each([false, true])('forwards the pair with project-local provider override: %s', async (projectOverride) => {
+secureIt.for([false, true])('forwards the pair with project-local provider override: %s', async (projectOverride, { signal }) => {
   const root = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'forward-daemon-')));
   roots.push(root);
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
   const bin = join(root, 'bin');
   mkdirSync(bin);
   const git = join(bin, 'git');
-  writeFileSync(git, '#!/bin/sh\nif [ "${PRODUCT_SYNTHETIC_CREDENTIAL+x}" = x ]; then echo "$PPID present" >> "$HOME/git-env-audit"; else echo "$PPID absent" >> "$HOME/git-env-audit"; fi\nexec /usr/bin/git "$@"\n');
+  // Git where this machine has it, asked before the shim is on the path.
+  const machineGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(git, '#!/bin/sh\nif [ "${PRODUCT_SYNTHETIC_CREDENTIAL+x}" = x ]; then echo "$PPID present" >> "$HOME/git-env-audit"; else echo "$PPID absent" >> "$HOME/git-env-audit"; fi\nexec "' + machineGit + '" "$@"\n');
   chmodSync(git, 0o700);
   const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '1', PRODUCT_TELEMETRY_TRACES: 'otlp', PRODUCT_TELEMETRY_OTLP_PROTOCOL: 'http/protobuf', PRODUCT_SYNTHETIC_CREDENTIAL: 'owner-provider-key', FALLBACK_PROVIDER_REF: 'fallback-key', UNSELECTED_PROVIDER_REF: 'unused-fixture', PATH: `${bin}:${process.env.PATH ?? ''}` });
   delete env.MISSING_PROVIDER_REF;
@@ -166,7 +166,7 @@ secureIt.each([false, true])('forwards the pair with project-local provider over
   const reply = JSON.parse(stdout);
   expect(reply).toEqual({ id: expect.any(String) });
   const supervisedRoot = resolveSupervisedDirectory(runtime);
-  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true });
+  const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((candidate) => candidate.id === reply.id);
   if (!row?.generation) throw new Error('Forwarded runtime is missing');
   const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: reply.id, generation: row.generation, ...pair });
@@ -215,16 +215,13 @@ secureIt.each([false, true])('forwards the pair with project-local provider over
   expect(launcherGit.length).toBeGreaterThan(0);
   expect(launcherGit).not.toContain(`${child.pid} present`);
   expect(runtimeGit).not.toContain(`${registration.pid} present`);
-  const stop = execFileAsync(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, 'session', 'stop', reply.id],
-    { cwd: root, env });
-  void follow(stop.child);
-  await stop;
+  await stopSupervisedSession(reply.id, supervisedRoot, row.generation, { deadline: signal });
   expect(telemetryRequests).toBe(0);
   link.close();
   pair.spawnerKey.wipe();
-}, 60_000);
+});
 
-secureIt('refuses untrusted project startup after forwarding without granting trust', async () => {
+secureIt('refuses untrusted project startup after forwarding without granting trust', async ({ signal }) => {
   const root = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'forward-untrusted-')));
   roots.push(root);
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
@@ -249,9 +246,9 @@ secureIt('refuses untrusted project startup after forwarding without granting tr
   expect(stderr).not.toContain('TEST_PRE_FORWARD_SPAWN');
   expect(stderr).toMatch(/trust/i);
   expect(stdout.trim()).toBe('');
-  const rows = await listSupervisedSessions(resolveSupervisedDirectory(runtime));
+  const rows = await listSupervisedSessions(resolveSupervisedDirectory(runtime), undefined, { deadline: signal });
   expect(rows).toEqual([]);
-}, 60_000);
+});
 
 it('refuses the spawner flag in plain mode before starting any child', async () => {
   const root = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'forward-plain-')));
@@ -266,9 +263,9 @@ it('refuses the spawner flag in plain mode before starting any child', async () 
   expect(code).not.toBe(0);
   expect(stderr).toMatch(/only in secure mode/i);
   expect(stderr).not.toContain('TEST_PRE_FORWARD_SPAWN');
-}, 30_000);
+});
 
-secureIt('refuses forwarded local startup for valid and invalid hosted posture before spawning', async () => {
+secureIt('refuses forwarded local startup for valid and invalid hosted posture before spawning', async ({ signal }) => {
   const root = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'forward-hosted-')));
   roots.push(root);
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
@@ -292,12 +289,12 @@ secureIt('refuses forwarded local startup for valid and invalid hosted posture b
       (await pair)?.spawnerKey.wipe();
       if (code === 0) {
         const result = JSON.parse(stdout) as { id: string };
-        const rows = await listSupervisedSessions(resolveSupervisedDirectory(runtime), undefined, { includeGeneration: true });
-        await stopSupervisedSession(result.id, resolveSupervisedDirectory(runtime), rows.find((row) => row.id === result.id)?.generation);
+        const rows = await listSupervisedSessions(resolveSupervisedDirectory(runtime), undefined, { includeGeneration: true, deadline: signal });
+        await stopSupervisedSession(result.id, resolveSupervisedDirectory(runtime), rows.find((row) => row.id === result.id)?.generation, { deadline: signal });
       }
       expect(code).not.toBe(0);
       expect(stderr).toMatch(/hosted runtime admission refused/i);
       expect(stderr).not.toContain('TEST_FORWARD_FD_CLOSED');
     }
   } finally { await hosted.close(); }
-}, 60_000);
+});

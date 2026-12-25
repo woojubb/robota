@@ -29,7 +29,7 @@ it('exposes a registration-validated carrier to both CLI and desktop hosts', asy
     await server.close();
     remove();
   }
-}, 10_000);
+});
 
 
 it('refuses a linked registration in the shared carrier', async () => {
@@ -48,4 +48,4 @@ it('refuses a linked registration in the shared carrier', async () => {
     await server.close();
     remove();
   }
-}, 10_000);
+});

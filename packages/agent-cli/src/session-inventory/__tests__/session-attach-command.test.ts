@@ -10,6 +10,7 @@ import {
   type renderAttachedApp,
 } from '@robota-sdk/agent-ui-terminal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 
 import { createAttachedAppRender, type IAttachedAppPresentation } from '../../startup/attached-app-render.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
@@ -98,9 +99,8 @@ interface ITarget {
   listeners: (event: string) => number;
 }
 
-async function withTarget(prefix: string, run: (target: ITarget) => Promise<void>): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), prefix));
-  const root = join(scratch, 'supervised');
+async function withTarget(run: (target: ITarget) => Promise<void>): Promise<void> {
+  const { root, remove } = createSupervisedTestRoot();
   const session = new InteractiveSession({ host: testHost, session: runtime() as never, cwd: '/tmp' });
   const start = (): Promise<ISupervisedControl> => startSupervisedControl({
     id: ID,
@@ -126,7 +126,7 @@ async function withTarget(prefix: string, run: (target: ITarget) => Promise<void
     });
   } finally {
     await control.close();
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   }
 }
 
@@ -213,7 +213,7 @@ describe('test-product session attach', () => {
   });
 
   it('confirms on the attaching terminal and connects nothing when the user declines', async () => {
-    await withTarget('rs-c1-', async ({ root, listeners }) => {
+    await withTarget(async ({ root, listeners }) => {
       const io = output();
       const confirm = vi.fn(async () => false);
       const render = vi.fn();
@@ -229,7 +229,7 @@ describe('test-product session attach', () => {
   });
 
   it('refuses when the session restarted while the user was answering', async () => {
-    await withTarget('rs-c2-', async ({ root, restart, listeners }) => {
+    await withTarget(async ({ root, restart, listeners }) => {
       const io = output();
       const render = vi.fn();
       try {
@@ -248,7 +248,7 @@ describe('test-product session attach', () => {
   });
 
   it('drives the session, then detaches and leaves it running', async () => {
-    await withTarget('rs-c3-', async ({ root, session, listeners }) => {
+    await withTarget(async ({ root, session, listeners }) => {
       const io = output();
       try {
         const render: ISessionAttachCommandOptions['render'] = async (options) => {
@@ -275,7 +275,7 @@ describe('test-product session attach', () => {
   });
 
   it('passes the screen-reader flag to the attached terminal UI', async () => {
-    await withTarget('rs-c7-', async ({ root }) => {
+    await withTarget(async ({ root }) => {
       const io = output();
       try {
         const render = vi.fn(async () => 'user' as const);
@@ -290,7 +290,7 @@ describe('test-product session attach', () => {
   });
 
   it('renders the full terminal UI read-only with --observe', async () => {
-    await withTarget('rs-c8-', async ({ root }) => {
+    await withTarget(async ({ root }) => {
       const home = mkdtempSync(join(tmpdir(), 'rs-c8-home-'));
       // The renderer reads this user's settings, keybindings and themes: a home of the test's own.
       vi.stubEnv('HOME', home);
@@ -350,7 +350,7 @@ describe('test-product session attach', () => {
   });
 
   it('reports a session that closed the connection', async () => {
-    await withTarget('rs-c4-', async ({ root }) => {
+    await withTarget(async ({ root }) => {
       const io = output();
       try {
         const render: ISessionAttachCommandOptions['render'] = async () => 'closed';

@@ -1,4 +1,4 @@
-import { createKeyringFileStore, openRegisteredOwnerLink } from '@robota-sdk/agent-local-host';
+import { createKeyringFileStore, openRegisteredOwnerLink, withinDeadline } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from './supervised-session-control.js';
@@ -16,10 +16,12 @@ export async function secureOwnerControl(options: {
   readonly command: 'status' | 'rename' | 'link-pr' | 'unlink-pr';
   readonly fields: Readonly<Record<string, string>>;
   readonly openOwner?: () => Promise<IOwnerHandover | undefined>;
+  /** Ends the wait for the runtime's registration and for its answer, in place of two and ten seconds. */
+  readonly deadline?: AbortSignal;
 }): Promise<TOwnerControlResult> {
-  const runtime = options.productRuntime;
+  const { productRuntime: runtime, deadline } = options;
   const root = options.root ?? resolveSupervisedDirectory(runtime);
-  const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true });
+  const rows = await listSupervisedSessions(root, undefined, { includeGeneration: true, deadline });
   const row = rows.find((candidate) => candidate.id === options.id && candidate.liveness === 'alive' && candidate.control === 'available');
   if (row?.generation === undefined || (options.generation !== undefined && options.generation !== row.generation)) {
     throw new Error('The selected secure runtime is unavailable or changed.');
@@ -37,13 +39,9 @@ export async function secureOwnerControl(options: {
   }
   try {
     const link = await openRegisteredOwnerLink({ root, id: options.id, generation: row.generation, handover: owner });
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([link.control({ command: options.command, fields: options.fields }),
-        new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('Secure runtime control timed out.')), 10_000); })]);
-    } finally {
-      if (timer !== undefined) clearTimeout(timer);
-      link.close();
-    }
+      return await withinDeadline(link.control({ command: options.command, fields: options.fields }),
+        { deadline, defaultMs: 10_000, expired: 'Secure runtime control timed out.' });
+    } finally { link.close(); }
   } finally { owner.dispose(); }
 }

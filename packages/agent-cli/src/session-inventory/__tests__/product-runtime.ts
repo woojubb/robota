@@ -1,18 +1,23 @@
-import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+
+import {
+  createSupervisedTestRoot,
+  type ISupervisedTestRoot,
+} from '@robota-sdk/agent-local-host/testing';
 import { afterEach } from 'vitest';
+
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 
-let root: string | undefined;
+let state: ISupervisedTestRoot | undefined;
 afterEach(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
-  root = undefined;
+  state?.remove();
+  state = undefined;
 });
 
 /** One explicit, disposable product state root per test; no shared durable user state. */
 export function createInventoryRuntime() {
-  root ??= mkdtempSync(join(tmpdir(), 'iv-'));
+  state ??= createSupervisedTestRoot();
+  const root = state.scratch;
   return createTestProductRuntime('test-product', {
     PRODUCT_USER_STATE_DIR: root,
     PRODUCT_CACHE_DIR: join(root, 'cache'),

@@ -1,9 +1,11 @@
 import { openSelectedOwnerLink, openSelectedSpawnerLink } from '@robota-sdk/agent-transport/link';
 
 import { openRegisteredControlStream } from './supervised-control-carrier.js';
+import { withinDeadline } from './within-deadline.js';
 
 import type { IOwnerHandover, SpawnerKey } from '@robota-sdk/agent-keyring';
 import type { IOwnerRuntimeLinkClient, IRuntimeLinkClient } from '@robota-sdk/agent-transport/link';
+import type { ISupervisedControlDeadline } from './supervised-control-client.js';
 
 interface IRegistration {
   readonly root: string;
@@ -21,20 +23,17 @@ export async function openRegisteredOwnerLink(options: IRegistration & { readonl
     ...(signal ? { signal } : {}) });
 }
 
-/** A new owner either joins a live client set or retires every grant from a previous owner epoch. */
-export async function openPreparedOwnerLink(options: IRegistration & { readonly handover: IOwnerHandover }): Promise<{
+/**
+ * A new owner either joins a live client set or retires every grant from a previous owner epoch. Each
+ * step of that has five seconds, or until the caller's deadline.
+ */
+export async function openPreparedOwnerLink(options: IRegistration & ISupervisedControlDeadline & { readonly handover: IOwnerHandover }): Promise<{
   readonly link: IOwnerRuntimeLinkClient;
   readonly grantNeeded: boolean;
 }> {
   const first = await openRegisteredOwnerLink(options);
-  const within = async <T>(operation: Promise<T>): Promise<T> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      return await Promise.race([operation, new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('Secure owner barrier timed out.')), 5_000);
-      })]);
-    } finally { if (timer !== undefined) clearTimeout(timer); }
-  };
+  const within = <T>(step: Promise<T>): Promise<T> =>
+    withinDeadline(step, { deadline: options.deadline, defaultMs: 5_000, expired: 'Secure owner barrier timed out.' });
   try {
     const membership = await within(first.control({ command: 'custody-membership', fields: {} }));
     if (membership.status !== 'membership' || typeof membership.unlocked !== 'boolean' ||

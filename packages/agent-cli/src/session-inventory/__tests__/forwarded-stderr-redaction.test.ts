@@ -31,4 +31,4 @@ it('redacts forwarded reference values from a failing child startup message', as
       await closed;
     } finally { child.kill(); await closed; }
   } finally { rmSync(root, { recursive: true, force: true }); }
-}, 30_000);
+});
