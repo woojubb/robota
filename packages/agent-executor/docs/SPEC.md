@@ -160,10 +160,10 @@ refuses leaves no worktree and fires no hook; prepare a worktree through an inje
 worktree path/branch on the job envelope rather than rewriting the request (the request's working
 directory stays the parent checkout; a single execution-root helper is the sole reader of which
 directory a job actually runs in); remove a clean worktree exactly once, whether the job completed,
-failed, was refused at its start or was cancelled; preserve a dirty worktree instead of removing it,
-and surface enough metadata (path, branch, status, next action) for a caller to act on it; and
-propagate adapter-provided base-revision/parent-status metadata when available without discarding
-existing result metadata.
+failed, was refused at its start or was cancelled; preserve a worktree with work in it, whether the
+job committed that work or not, instead of removing it, and surface enough metadata (path, branch,
+status, next action) for a caller to act on it; and propagate adapter-provided
+base-revision/parent-status metadata when available without discarding existing result metadata.
 
 The job's process works in the worktree until it is gone, which can be after its answer: the hooks of
 its session may still run there, and Windows removes no directory a process is in. So the result says

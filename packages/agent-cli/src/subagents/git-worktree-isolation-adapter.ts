@@ -13,6 +13,7 @@ import {
 
 const GIT_ENCODING = 'utf8';
 const SHORT_ID_LENGTH = 8;
+const SHORT_REVISION_LENGTH = 12;
 const DEFAULT_MAX_CREATE_ATTEMPTS = 5;
 const COLLISION_ERROR_PATTERN =
   /already exists|is already checked out|missing but already registered/i;
@@ -63,7 +64,8 @@ export class GitWorktreeIsolationAdapter implements ISubagentWorktreeAdapter {
       const branchName = `${this.branchPrefix}/${taskId}-${shortId}`;
       const worktreePath = join(worktreeRoot, `${taskId}-${shortId}`);
       try {
-        runGit(repoRoot, ['worktree', 'add', '-b', branchName, worktreePath, 'HEAD'], this.environment);
+        // The recorded revision, not `HEAD`: the parent may have moved on since it was read.
+        runGit(repoRoot, ['worktree', 'add', '-b', branchName, worktreePath, baseRevision], this.environment);
         return { repoRoot, worktreePath, branchName, baseRevision, parentStatus };
       } catch (error) {
         lastError = toError(error);
@@ -82,7 +84,24 @@ export class GitWorktreeIsolationAdapter implements ISubagentWorktreeAdapter {
   }
 
   getStatus(worktree: IPreparedSubagentWorktree): string {
-    return runGit(worktree.worktreePath, ['status', '--porcelain'], this.environment);
+    const changes = runGit(worktree.worktreePath, ['status', '--porcelain'], this.environment);
+    return this.describeCommits(worktree) + changes;
+  }
+
+  /**
+   * What `git status` leaves out once the work is committed. `remove` drops the worktree's `HEAD` and
+   * its branch, so this is a line as soon as either is not the base revision, and empty otherwise.
+   */
+  private describeCommits(worktree: IPreparedSubagentWorktree): string {
+    const { worktreePath, branchName, baseRevision = '' } = worktree;
+    // Prints no line for a branch the job renamed or deleted: `remove` has none to drop then.
+    const tips = runGit(worktreePath, ['show-ref', '--head', `refs/heads/${branchName}`], this.environment)
+      .trim()
+      .split('\n')
+      .map((line) => line.split(' ', 1)[0] ?? '');
+    if (tips.every((revision) => revision === baseRevision)) return '';
+    const count = runGit(worktreePath, ['rev-list', '--count', ...tips, '--not', baseRevision], this.environment);
+    return `No longer at base ${baseRevision.slice(0, SHORT_REVISION_LENGTH)}; commits since: ${count.trim()}\n`;
   }
 
   remove(worktree: IPreparedSubagentWorktree): void {

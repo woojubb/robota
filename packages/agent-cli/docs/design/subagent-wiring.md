@@ -105,7 +105,7 @@ These are agent-subagent-runner's responsibilities, listed so the wiring above m
 
 - prepares a worktree through the adapter and runs the worker in it;
 - removes a clean worktree once, whether the job succeeded, failed, failed to start or was cancelled;
-- keeps a dirty worktree and returns `worktreePath`, `branchName`, `worktreeStatus`,
+- keeps a worktree with work in it and returns `worktreePath`, `branchName`, `worktreeStatus`,
   `worktreeNextAction`, `worktreeBaseRevision` and `parentWorktreeStatus` in the result metadata;
 - fires the `WorktreeCreate` and `WorktreeRemove` hooks when configured. They are notifications, not
   vetoes: a failing hook is logged and does not stop the job.
@@ -119,8 +119,9 @@ Git and filesystem work:
   works on a detached `HEAD`, and retries with a new short id on a branch or path collision;
 - records the base revision and the parent's `git status --porcelain`, so a dirty parent checkout is
   allowed and reported;
-- reports whether the worktree has local changes (`git status --porcelain`), and removes it with its
-  branch when it is clean;
+- reports the worktree as clean only when removing it with its branch loses nothing: no local changes,
+  and neither `HEAD` nor the branch has moved off the base revision. A committed worktree has an empty
+  `git status`, so its reported status says how many commits it has;
 - runs Git without inherited `GIT_*` variables, so a Git hook's environment cannot redirect it.
 
 ### Commands and rendering
