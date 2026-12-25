@@ -1038,6 +1038,7 @@ export async function acknowledgeSupervisedStartup(
   if (signal.aborted) throw new Error('Supervised runtime stopped before readiness.');
   await new Promise<void>((resolve, reject) => {
     let done = false;
+    let acknowledged = false;
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;
@@ -1062,6 +1063,7 @@ export async function acknowledgeSupervisedStartup(
         finish(() => reject(new Error('Supervised startup acknowledgement was invalid.')));
         return;
       }
+      acknowledged = true;
       channel.send({ kind: 'acknowledged', id }, (error) => {
         if (signal.aborted || error)
           finish(() => reject(new Error('Supervised startup acknowledgement could not be sent.')));
@@ -1070,8 +1072,13 @@ export async function acknowledgeSupervisedStartup(
     };
     const onAbort = (): void =>
       finish(() => reject(new Error('Supervised runtime stopped during readiness.')));
+    // A launcher that has acknowledged lets go as soon as it hears this runtime's answer, and on Windows
+    // that can be told here before the send of the answer is.
     const onDisconnect = (): void =>
-      finish(() => reject(new Error('Supervised launcher closed before acknowledgement.')));
+      finish(() => {
+        if (acknowledged) resolve();
+        else reject(new Error('Supervised launcher closed before acknowledgement.'));
+      });
     channel.onMessage(onMessage);
     channel.onDisconnect(onDisconnect);
     signal.addEventListener('abort', onAbort, { once: true });
