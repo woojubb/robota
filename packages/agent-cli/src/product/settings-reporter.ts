@@ -313,15 +313,16 @@ async function applyPatch(
   const { commandHostAdapters } = options;
   switch (patch.field) {
     case 'language': {
-      const settings = commandHostAdapters.settings;
+      const { settings, process: realProcess } = commandHostAdapters;
       if (!settings) return failure('not_available', 'Language is not available on this host.');
-      const realProcess = commandHostAdapters.process;
+      // A served host wires its process adapter once it has started, and a client may connect before.
+      // Run then, `/language` could find the adapter by the time it asks for its restart, with nothing
+      // swapped out, so nothing runs and nothing is written.
       if (!realProcess) {
-        // No process adapter to suppress a restart through — `/language`'s host action would fail
-        // outright here (it requires one), so fall back to the settings document directly. Every
-        // served mode wires a process adapter, so this is a defensive fallback, not the live path.
-        settings.write({ ...settings.read(), language: patch.language });
-        return succeed(session, options, locality);
+        return failure(
+          'not_available',
+          'The language cannot be changed before this session has started. Try again in a moment.',
+        );
       }
       // Routes through its slash command, like the other fields that have one, so an optional
       // `remoteCommandPolicy` gates a Settings-screen language change identically to a typed
@@ -329,10 +330,10 @@ async function applyPatch(
       // always requests afterward (the language is baked into the system prompt at startup): a
       // Settings-screen change must never restart the shared process, since that would drop every
       // connected window. `requestRestart` is swapped for a no-op on the shared adapters object for
-      // the duration of this one call and restored in `finally`. Safe: given a non-empty language
-      // (always true here — the Settings screen never sends an empty patch), `/language` resolves
-      // synchronously with no interactive ask and no real I/O between the swap and the restore, so
-      // no concurrently-running command on this process can observe the stub.
+      // the duration of this one call and restored in `finally`. Given a non-empty language (always
+      // true here — the Settings screen never sends an empty patch), `/language` has no interactive
+      // ask and no real I/O between the swap and the restore. All it can wait for is the session's
+      // own initialization, so only a restart asked for in that wait could meet the stub.
       commandHostAdapters.process = { ...realProcess, requestRestart: () => {} };
       try {
         const result = await session.executeCommand('language', patch.language, 'remote');
