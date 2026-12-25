@@ -232,8 +232,7 @@ describe('E2E: Skill lifecycle', () => {
 // Scenario 2: Hook configuration and execution
 // ===========================================================================
 
-// The first PowerShell a Windows runner starts takes seconds, and the default is five.
-describe('E2E: Hook configuration to execution', { timeout: 30_000 }, () => {
+describe('E2E: Hook configuration to execution', () => {
   const originalHome = process.env.HOME;
 
   afterEach(() => {

@@ -104,5 +104,4 @@ it.runIf(process.platform === 'linux')(
     expect(lease?.holds()).toBe(true);
     lease?.release();
   },
-  30_000,
 );

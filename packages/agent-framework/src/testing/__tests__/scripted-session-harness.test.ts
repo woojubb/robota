@@ -10,9 +10,6 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { makeCanonicalTempDir } from '../canonical-temp-dir.js';
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 import { writeTextCommand } from '../shell-command-fixture.js';
-
-const TEST_TIMEOUT = 20_000;
-
 let harness: ScriptedSessionHarness | undefined;
 let harness2: ScriptedSessionHarness | undefined;
 
@@ -24,88 +21,72 @@ afterEach(async () => {
 });
 
 describe('ScriptedSessionHarness', () => {
-  it(
-    'drives a real multi-turn loop: a Bash tool call writes a file, then text ends the turn',
-    async () => {
-      harness = scriptedSession({
-        turns: [
-          {
-            toolCalls: [
-              {
-                name: 'Bash',
-                args: { command: writeTextCommand('{{cwd}}/out.txt', 'functional') },
-              },
-            ],
-          },
-          { text: 'created the file' },
-        ],
-      });
+  it('drives a real multi-turn loop: a Bash tool call writes a file, then text ends the turn', async () => {
+    harness = scriptedSession({
+      turns: [
+        {
+          toolCalls: [
+            {
+              name: 'Bash',
+              args: { command: writeTextCommand('{{cwd}}/out.txt', 'functional') },
+            },
+          ],
+        },
+        { text: 'created the file' },
+      ],
+    });
 
-      const result = await harness.submit('please create the file');
+    const result = await harness.submit('please create the file');
 
-      // The turn completed with the scripted final text...
-      expect(result.response).toContain('created the file');
-      // ...the real Bash tool ran in the isolated workspace and wrote a real file...
-      expect(harness.exists('out.txt')).toBe(true);
-      expect(harness.readFile('out.txt').trim()).toBe('functional');
-      // ...the tool call is observable...
-      expect(harness.toolCalls().some((call) => call.name === 'Bash')).toBe(true);
-      // ...and the conversation history reflects the user + assistant turns.
-      expect(harness.history().some((message) => message.role === 'assistant')).toBe(true);
-    },
-    TEST_TIMEOUT,
-  );
+    // The turn completed with the scripted final text...
+    expect(result.response).toContain('created the file');
+    // ...the real Bash tool ran in the isolated workspace and wrote a real file...
+    expect(harness.exists('out.txt')).toBe(true);
+    expect(harness.readFile('out.txt').trim()).toBe('functional');
+    // ...the tool call is observable...
+    expect(harness.toolCalls().some((call) => call.name === 'Bash')).toBe(true);
+    // ...and the conversation history reflects the user + assistant turns.
+    expect(harness.history().some((message) => message.role === 'assistant')).toBe(true);
+  });
 
-  it(
-    'persists a session record when persistence is enabled',
-    async () => {
-      harness = scriptedSession({
-        turns: [{ text: 'noted' }],
-        persistence: true,
-      });
-      await harness.submit('remember this');
-      const record = harness.sessionRecord();
-      expect(record).toBeDefined();
-      expect(record?.messages.length ?? 0).toBeGreaterThan(0);
-    },
-    TEST_TIMEOUT,
-  );
+  it('persists a session record when persistence is enabled', async () => {
+    harness = scriptedSession({
+      turns: [{ text: 'noted' }],
+      persistence: true,
+    });
+    await harness.submit('remember this');
+    const record = harness.sessionRecord();
+    expect(record).toBeDefined();
+    expect(record?.messages.length ?? 0).toBeGreaterThan(0);
+  });
 
-  it(
-    'isolates workspace state between harnesses',
-    async () => {
-      harness = scriptedSession({
-        turns: [
-          {
-            toolCalls: [
-              { name: 'Bash', args: { command: writeTextCommand('{{cwd}}/only-in-a.txt', 'a') } },
-            ],
-          },
-          { text: 'a' },
-        ],
-      });
-      harness2 = scriptedSession({ turns: [{ text: 'b' }] });
+  it('isolates workspace state between harnesses', async () => {
+    harness = scriptedSession({
+      turns: [
+        {
+          toolCalls: [
+            { name: 'Bash', args: { command: writeTextCommand('{{cwd}}/only-in-a.txt', 'a') } },
+          ],
+        },
+        { text: 'a' },
+      ],
+    });
+    harness2 = scriptedSession({ turns: [{ text: 'b' }] });
 
-      await harness.submit('write a');
+    await harness.submit('write a');
 
-      expect(harness.cwd).not.toBe(harness2.cwd);
-      expect(harness.exists('only-in-a.txt')).toBe(true);
-      expect(harness2.exists('only-in-a.txt')).toBe(false);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(harness.cwd).not.toBe(harness2.cwd);
+    expect(harness.exists('only-in-a.txt')).toBe(true);
+    expect(harness2.exists('only-in-a.txt')).toBe(false);
+  });
 
-  it(
-    'exposes recorded provider requests for assertion',
-    async () => {
-      harness = scriptedSession({ turns: [{ text: 'ok' }] });
-      await harness.submit('hello there');
-      const firstRequest = harness.requests[0] ?? [];
-      const contents = firstRequest.map((message) => String(message.content));
-      expect(contents.some((content) => content.includes('hello there'))).toBe(true);
-    },
-    TEST_TIMEOUT,
-  );
+  it('exposes recorded provider requests for assertion', async () => {
+    harness = scriptedSession({ turns: [{ text: 'ok' }] });
+    await harness.submit('hello there');
+    const firstRequest = harness.requests[0] ?? [];
+    const contents = firstRequest.map((message) => String(message.content));
+    expect(contents.some((content) => content.includes('hello there'))).toBe(true);
+  });
 
   it.each([
     ['names no source of turns', {}, 'exactly one of'],

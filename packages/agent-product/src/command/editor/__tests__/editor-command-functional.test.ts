@@ -25,9 +25,6 @@ import { createEditorCommandModule } from '../editor-command-module.js';
 
 import type { IResolvedEditor } from '../resolve-editor.js';
 import type { ITerminalHandoff } from '@robota-sdk/agent-interface/session';
-
-const TEST_TIMEOUT = 20_000;
-
 function fakeHandoff(canHandoff: boolean): ITerminalHandoff {
   return {
     canHandoffTerminal: canHandoff,
@@ -64,59 +61,47 @@ afterEach(async () => {
 });
 
 describe('/editor command (framework functional)', () => {
-  it(
-    'opens the editor via the handoff and returns the saved text',
-    async () => {
-      const { editor } = installFakeEditor('composed in editor');
-      h = scriptedSession({
-        turns: [{ text: 'unused' }],
-        terminalHandoff: fakeHandoff(true),
-        commandModules: [createEditorCommandModule(undefined, undefined, editor)],
-      });
+  it('opens the editor via the handoff and returns the saved text', async () => {
+    const { editor } = installFakeEditor('composed in editor');
+    h = scriptedSession({
+      turns: [{ text: 'unused' }],
+      terminalHandoff: fakeHandoff(true),
+      commandModules: [createEditorCommandModule(undefined, undefined, editor)],
+    });
 
-      const result = await h.command('editor', '');
+    const result = await h.command('editor', '');
 
-      expect(result?.success).toBe(true);
-      expect(result?.message).toBe('composed in editor');
-      expect((result?.data as { content: string }).content).toBe('composed in editor');
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result?.success).toBe(true);
+    expect(result?.message).toBe('composed in editor');
+    expect((result?.data as { content: string }).content).toBe('composed in editor');
+  });
 
-  it(
-    'uses a neutral temporary directory and removes it after editing',
-    async () => {
-      const { editor, openedPath } = installFakeEditor('neutral draft');
-      h = scriptedSession({
-        turns: [{ text: 'unused' }],
-        terminalHandoff: fakeHandoff(true),
-        commandModules: [createEditorCommandModule(undefined, undefined, editor)],
-      });
+  it('uses a neutral temporary directory and removes it after editing', async () => {
+    const { editor, openedPath } = installFakeEditor('neutral draft');
+    h = scriptedSession({
+      turns: [{ text: 'unused' }],
+      terminalHandoff: fakeHandoff(true),
+      commandModules: [createEditorCommandModule(undefined, undefined, editor)],
+    });
 
-      const result = await h.command('editor', '');
+    const result = await h.command('editor', '');
 
-      expect(result?.message).toBe('neutral draft');
-      expect(basename(dirname(openedPath()))).toMatch(/^agent-editor-/);
-      expect(existsSync(dirname(openedPath()))).toBe(false);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result?.message).toBe('neutral draft');
+    expect(basename(dirname(openedPath()))).toMatch(/^agent-editor-/);
+    expect(existsSync(dirname(openedPath()))).toBe(false);
+  });
 
-  it(
-    'is unavailable when there is no interactive terminal',
-    async () => {
-      h = scriptedSession({
-        turns: [{ text: 'unused' }],
-        commandModules: [
-          createEditorCommandModule(undefined, undefined, { command: 'never-started', args: [] }),
-        ],
-      });
+  it('is unavailable when there is no interactive terminal', async () => {
+    h = scriptedSession({
+      turns: [{ text: 'unused' }],
+      commandModules: [
+        createEditorCommandModule(undefined, undefined, { command: 'never-started', args: [] }),
+      ],
+    });
 
-      const result = await h.command('editor', '');
+    const result = await h.command('editor', '');
 
-      expect(result?.success).toBe(false);
-      expect(result?.message).toMatch(/unavailable/i);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result?.success).toBe(false);
+    expect(result?.message).toMatch(/unavailable/i);
+  });
 });
