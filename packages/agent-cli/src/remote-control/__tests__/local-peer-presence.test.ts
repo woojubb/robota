@@ -6,7 +6,6 @@
  * clean exit removes it, and that a refused rendezvous is not quietly announced anyway.
  */
 
-import { execFileSync } from 'node:child_process';
 import {
   mkdtempSync,
   readFileSync,
@@ -18,10 +17,13 @@ import {
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { announceLocalPeerPresence } from '../local-peer-presence.js';
 import { createTestRuntimeContext } from '../../devices/__tests__/runtime-context-fixture.js';
+import { git, testGit } from './local-git-fixture.js';
+
+import type { TRunGit } from '../local-peer-workspace.js';
 
 const scratch: string[] = [];
 afterAll(() => {
@@ -33,7 +35,6 @@ function guardedDirectory(): string {
   scratch.push(dir);
   return dir;
 }
-
 
 function runtimeContext() {
   return createTestRuntimeContext(guardedDirectory());
@@ -61,6 +62,9 @@ function exitBus() {
 
 const ALIVE = () => 'start-time-fixed';
 
+/** For the cases that are not about workspaces: git answers at once that there is no repository. */
+const noRepository: TRunGit = async () => ({ code: 128, stdout: '' });
+
 describe('announcing makes this session discoverable', () => {
   it('publishes only fixed activity metadata, refreshes it, and clears on switch', () => {
     vi.useFakeTimers();
@@ -69,6 +73,7 @@ describe('announcing makes this session discoverable', () => {
       const bus = exitBus();
       const presence = announceLocalPeerPresence({
         productRuntime: runtimeContext(),
+        git: noRepository,
         sessionId: 'session-one',
         guardedDirectory: guardedDirectory(),
         registry: { readStartTime: ALIVE, now: () => Date.now() },
@@ -93,7 +98,8 @@ describe('announcing makes this session discoverable', () => {
     const dir = guardedDirectory();
     const bus = exitBus();
     const one = announceLocalPeerPresence({
-        productRuntime: runtimeContext(),
+      productRuntime: runtimeContext(),
+      git: noRepository,
       sessionId: 'session-one',
       name: 'first',
       guardedDirectory: dir,
@@ -102,7 +108,8 @@ describe('announcing makes this session discoverable', () => {
       off: bus.off,
     });
     const two = announceLocalPeerPresence({
-        productRuntime: runtimeContext(),
+      productRuntime: runtimeContext(),
+      git: noRepository,
       sessionId: 'session-two',
       guardedDirectory: dir,
       registry: { readStartTime: ALIVE },
@@ -131,7 +138,8 @@ describe('announcing makes this session discoverable', () => {
     const dir = guardedDirectory();
     const bus = exitBus();
     const presence = announceLocalPeerPresence({
-        productRuntime: runtimeContext(),
+      productRuntime: runtimeContext(),
+      git: noRepository,
       sessionId: 'session-one',
       guardedDirectory: dir,
       // A host that cannot answer. `unknown` must survive to the surface — rounding it to `alive`
@@ -152,6 +160,7 @@ describe('announcing makes this session discoverable', () => {
       const bus = exitBus();
       const presence = announceLocalPeerPresence({
         productRuntime: runtimeContext(),
+        git: noRepository,
         sessionId: 'session-one',
         guardedDirectory: guardedDirectory(),
         registry: {
@@ -182,6 +191,7 @@ describe('announcing makes this session discoverable', () => {
       const bus = exitBus();
       const presence = announceLocalPeerPresence({
         productRuntime: runtimeContext(),
+        git: noRepository,
         sessionId: 'session-one',
         guardedDirectory: dir,
         registry: {
@@ -210,6 +220,7 @@ describe('announcing makes this session discoverable', () => {
       const bus = exitBus();
       const presence = announceLocalPeerPresence({
         productRuntime: runtimeContext(),
+        git: noRepository,
         sessionId: 'session-one',
         guardedDirectory: guardedDirectory(),
         registry: {
@@ -244,6 +255,7 @@ describe('announcing makes this session discoverable', () => {
       const bus = exitBus();
       const presence = announceLocalPeerPresence({
         productRuntime: runtimeContext(),
+        git: noRepository,
         sessionId: 'session-one',
         guardedDirectory: dir,
         registry: {
@@ -278,7 +290,8 @@ describe('withdrawal is bound to the process ending', () => {
     const dir = guardedDirectory();
     const bus = exitBus();
     announceLocalPeerPresence({
-        productRuntime: runtimeContext(),
+      productRuntime: runtimeContext(),
+      git: noRepository,
       sessionId: 'session-one',
       guardedDirectory: dir,
       registry: { readStartTime: ALIVE },
@@ -299,7 +312,8 @@ describe('withdrawal is bound to the process ending', () => {
     const dir = guardedDirectory();
     const bus = exitBus();
     const presence = announceLocalPeerPresence({
-        productRuntime: runtimeContext(),
+      productRuntime: runtimeContext(),
+      git: noRepository,
       sessionId: 'session-one',
       guardedDirectory: dir,
       registry: { readStartTime: ALIVE },
@@ -321,24 +335,6 @@ describe('withdrawal is bound to the process ending', () => {
 });
 
 describe('the workspace claim', () => {
-  const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
-  );
-  const git = (cwd: string, ...args: string[]): void => {
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=t',
-        '-c',
-        'user.email=t@example.invalid',
-        '-c',
-        'commit.gpgsign=false',
-      ].concat(args),
-      { cwd, env, stdio: 'ignore' },
-    );
-  };
-
   function repository(commit = true): string {
     const dir = guardedDirectory();
     git(dir, 'init', '-q');
@@ -347,14 +343,23 @@ describe('the workspace claim', () => {
     return dir;
   }
 
-  async function announce(dir: string, sessionId: string, workspaceDirectory: string) {
+  // Distinct announcement times without waiting for the wall clock to move.
+  let announcements = 0;
+
+  async function announce(
+    dir: string,
+    sessionId: string,
+    workspaceDirectory: string,
+    runGit: TRunGit = testGit,
+  ) {
     const bus = exitBus();
     const presence = announceLocalPeerPresence({
-        productRuntime: runtimeContext(),
+      productRuntime: runtimeContext(),
       sessionId,
       guardedDirectory: dir,
       workspaceDirectory,
-      registry: { readStartTime: ALIVE },
+      git: runGit,
+      registry: { readStartTime: ALIVE, now: () => ++announcements },
       on: bus.on,
       off: bus.off,
     });
@@ -392,6 +397,12 @@ describe('the workspace claim', () => {
     const one = await announce(dir, 'session-one', shared);
     await announce(dir, 'session-two', shared);
     expect(one.list().every((row) => row.workspaceRelation === undefined)).toBe(true);
+  });
+
+  it('publishes no claim when git gives no answer', async () => {
+    const dir = guardedDirectory();
+    await announce(dir, 'session-one', repository(), async () => undefined);
+    expect(read(dir, 'session-one').workspace).toBeUndefined();
   });
 
   it('reports a tampered claim as mismatched and does not believe it', async () => {
@@ -433,7 +444,6 @@ describe('the workspace claim', () => {
 
     // The claimed path stops reading back as claimed; the next announcement is judged afresh.
     rmSync(path.join(theirs, '.git'), { recursive: true, force: true });
-    await new Promise((resolve) => setTimeout(resolve, 5));
     two.publishStatus('idle');
     expect((await one.relate('session-two'))?.claim).toBe('mismatched');
   });
