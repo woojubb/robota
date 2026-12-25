@@ -1,8 +1,10 @@
 import { Box, render, Text, useInput } from 'ink';
 import React from 'react';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { FakeTtyStdin, FakeTtyStdout } from '../../__tests__/helpers/fake-tty.js';
+import { settle } from '../../__tests__/helpers/ink-input.js';
+import { TerminalHandoffController } from '../../terminal-handoff-controller.js';
 import { useTerminalHandoffSuspension } from '../useTerminalHandoffSuspension.js';
 
 import type { ITuiSuspendHooks } from '../../terminal-handoff-controller.js';
@@ -58,17 +60,35 @@ describe('the suspension of the App for a terminal handoff', () => {
     expect(await atResolution).toEqual({ reader: false, raw: false });
   });
 
-  it('is at once done when the App is suspended already, and waits again after it resumed', async () => {
+  it('suspends again after the App resumed', async () => {
     const { stdin, hooks } = await mountedApp();
     await hooks.suspend();
-    await hooks.suspend();
-
-    const attached = new Promise<void>((resolve) => {
-      stdin.on('newListener', (event) => event === 'readable' && resolve());
-    });
-    hooks.resume();
-    await attached;
+    await settle(() => hooks.resume());
+    expect(stdin.held).toEqual({ reader: true, raw: true });
     expect(await hooks.suspend().then(() => stdin.held)).toEqual({ reader: false, raw: false });
+  });
+
+  it.each([
+    ['at once', () => undefined],
+    ['a microtask later', () => Promise.resolve()],
+  ])('is not undone by a resume before it, when asked again %s', async (_when, moment) => {
+    const { stdin, hooks } = await mountedApp();
+    await hooks.suspend();
+    let again: Promise<void> | undefined;
+    await settle(async () => {
+      hooks.resume();
+      await moment();
+      again = hooks.suspend();
+    });
+    await again;
+    expect(stdin.held).toEqual({ reader: false, raw: false });
+  });
+
+  it('answers a second request while it is suspended', async () => {
+    const { stdin, hooks } = await mountedApp();
+    await Promise.all([hooks.suspend(), hooks.suspend()]);
+    await hooks.suspend();
+    expect(stdin.held).toEqual({ reader: false, raw: false });
   });
 
   it('settles when the App goes away meanwhile', async () => {
@@ -77,5 +97,54 @@ describe('the suspension of the App for a terminal handoff', () => {
     instance.unmount();
     await suspended;
     expect(stdin.held.reader).toBe(false);
+  });
+});
+
+describe('a handoff while a frame is held back by the frame rate', () => {
+  it('writes that frame before the child runs, and nothing while it runs', async () => {
+    // Ink holds a frame that follows another too closely on a timer; here it fires only when told to.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    for (const stream of [process.stdin, process.stdout]) {
+      const own = Object.getOwnPropertyDescriptor(stream, 'isTTY');
+      Object.defineProperty(stream, 'isTTY', { value: true, configurable: true });
+      onTestFinished(() => {
+        if (own) Object.defineProperty(stream, 'isTTY', own);
+        else Reflect.deleteProperty(stream, 'isTTY');
+      });
+    }
+    const controller = new TerminalHandoffController();
+    function App({ lines }: { lines: number }): React.ReactElement {
+      if (useTerminalHandoffSuspension(controller)) return <Box />;
+      return (
+        <Box flexDirection="column">
+          <InputCapture />
+          {Array.from({ length: lines }, (_, line) => (
+            <Text key={line}>line {line}</Text>
+          ))}
+        </Box>
+      );
+    }
+    const stdout = new FakeTtyStdout();
+    const stdin = new RecordingStdin();
+    const instance = render(<App lines={1} />, {
+      stdin: stdin.asInkStdin(),
+      stdout: stdout.asInkStdout(),
+      interactive: true,
+      exitOnCtrlC: false,
+      patchConsole: false,
+    });
+    onTestFinished(() => instance.unmount());
+    controller.setInkInstance(instance);
+    await stdin.listening;
+
+    instance.rerender(<App lines={5} />);
+    expect(stdout.stream()).not.toContain('line 4');
+    const duringChild = await controller.runWithTerminal(async () => {
+      const before = stdout.writes.length;
+      await vi.advanceTimersByTimeAsync(1_000);
+      return stdout.writes.slice(before);
+    });
+    expect(duringChild).toEqual([]);
   });
 });
