@@ -12,7 +12,13 @@ import { observeTree, type ICodingObservation } from './outcome-coding-verify.js
 import { planDelegationTrial } from './outcome-delegation-scripts.js';
 import { planRoundtableTrial } from './outcome-roundtable-scripts.js';
 import { runDriver, type IDriverDeps, type IRuntime } from './outcome-live-driver.js';
-import { makeHarness, SECOND_ROUTE, SECRET, type IHarness } from './outcome-live-testing.js';
+import {
+  makeHarness,
+  SECOND_ROUTE,
+  SECRET,
+  UNREACHED_DEADLINE_MS,
+  type IHarness,
+} from './outcome-live-testing.js';
 
 const exampleDir = join(import.meta.dirname, '..');
 const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
@@ -96,7 +102,7 @@ test(
     const harness = await makeHarness();
     try {
       const result = await runDriver(
-        harness.config({ dryRun: true, decisionRuleUrl: undefined, deadlineMs: 90_000 }),
+        harness.config({ dryRun: true, decisionRuleUrl: undefined, deadlineMs: UNREACHED_DEADLINE_MS }),
         dryDeps(harness),
       );
       const { summary } = result;
@@ -155,7 +161,7 @@ test(
           tasks: ['bug-repair'],
           dryRun: true,
           decisionRuleUrl: undefined,
-          deadlineMs: 90_000,
+          deadlineMs: UNREACHED_DEADLINE_MS,
         }),
         dryDeps(harness),
       );
@@ -220,7 +226,7 @@ test(
           },
           dryRun: true,
           decisionRuleUrl: undefined,
-          deadlineMs: 90_000,
+          deadlineMs: UNREACHED_DEADLINE_MS,
         }),
         dryDeps(harness),
       );
@@ -275,7 +281,7 @@ test(
           ? { kind: 'receipt', generation: { provider_name: 'some-other-route' } }
           : { kind: 'receipt' };
       const result = await runDriver(
-        harness.config({ dryRun: true, decisionRuleUrl: undefined, deadlineMs: 90_000 }),
+        harness.config({ dryRun: true, decisionRuleUrl: undefined, deadlineMs: UNREACHED_DEADLINE_MS }),
         dryDeps(harness),
       );
       assert.equal(result.exitCode, 1);
