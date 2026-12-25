@@ -35,6 +35,7 @@ import { createConnectorRoutes } from '../connectors/routes.js';
 import type { IConnectorRoutesOptions } from '../connectors/routes.js';
 import { createRouter } from '../base/server/router.js';
 import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
+import { reachedBy } from '../testing/held-run.js';
 import { testUnit } from '../testing/unit-kit.js';
 import { offeredTools, toolResults } from '../testing/scripted-model.js';
 import {
@@ -45,6 +46,8 @@ import {
 } from '../testing/stand-in-connector.js';
 
 import type { IHarness } from '../testing/harness.js';
+import type { IConnectorProtocol } from '../connectors/types.js';
+import type { IFeedItem } from '../goals/types.js';
 import type { IConnectorCatalog } from '../connectors/catalog-source.js';
 import type {
   IStandInAuthorizationOptions,
@@ -127,6 +130,7 @@ interface IWorld {
     id: string,
     extra?: Record<string, unknown>,
   ): Promise<{ authorizationUrl: string; redirectUri: string }>;
+  /** The connector once every sign-in of it is over, which has to have left it in that state. */
   waitForState(id: string, state: string): Promise<any>;
 }
 
@@ -143,6 +147,10 @@ async function world(
     readonly registryUrl?: string | null;
     readonly notesTools?: readonly IStandInTool[];
     readonly activity?: import('../base/unit/activity.js').IUnitActivity;
+    readonly connectorClock?: () => number;
+    readonly haltWait?: () => Promise<void>;
+    /** Stands between the agent and the services: what it returns is answered instead of the service. */
+    readonly intercept?: (url: URL) => Promise<Response> | undefined;
   } = {},
 ): Promise<IWorld> {
   const auth = withTokenCheck(
@@ -168,12 +176,19 @@ async function world(
   const harness = await startHarness({
     gui: true,
     webRoot: createFixtureWebRoot(),
-    connectorNetwork: { fetch: fetchVirtual, lookup: async () => ['203.0.113.10'] },
+    connectorNetwork: {
+      fetch: (input, init) =>
+        app.intercept?.(new URL(input instanceof Request ? input.url : input)) ??
+        fetchVirtual(input, init),
+      lookup: async () => ['203.0.113.10'],
+    },
     ...(app.clientMetadataUrl !== undefined && {
       connectorClientMetadataUrl: app.clientMetadataUrl,
     }),
     ...(app.registryUrl !== undefined && { connectorRegistryUrl: app.registryUrl }),
     ...(app.activity !== undefined && { activity: app.activity }),
+    connectorClock: app.connectorClock,
+    haltWait: app.haltWait,
   });
   closers.push(() => harness.close());
   const origin = new URL(harness.local.gui!.url).origin;
@@ -192,17 +207,12 @@ async function world(
     return { status: answer.status, body: answer.body as any };
   };
   const waitForState: IWorld['waitForState'] = async (id, state) => {
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      const view = (await call('GET', ['connectors', id])).body.connector;
-      if (
-        view.status.state === state &&
-        (state !== 'connected' ||
-          (view.caseActionScopeError !== true && view.caseActionSigningIn !== true))
-      )
-        return view;
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    throw new Error(`the connector never reached ${state}`);
+    await harness.capabilities.connectors.settled(id);
+    const view = (await call('GET', ['connectors', id])).body.connector;
+    expect(view.status.state).toBe(state);
+    expect(view.caseActionScopeError).toBeUndefined();
+    expect(view.caseActionSigningIn).toBeUndefined();
+    return view;
   };
   return {
     harness,
@@ -239,6 +249,11 @@ async function world(
       return fetch(redirect.headers.get('location')!);
     },
   };
+}
+
+/** The next approval a run asks the person for. Ask for it before the run can start. */
+function nextApproval({ harness }: IWorld): Promise<IFeedItem> {
+  return new Promise((resolve) => harness.capabilities.approvals.onRegistered(resolve));
 }
 
 /** Every file under a directory, as text. */
@@ -294,7 +309,7 @@ describe('connecting', () => {
     // The return that completes it is let in while the unit is paused: it ends what was in progress.
     expect((await w.consent(started.authorizationUrl)).status).toBe(200);
     await w.waitForState(id, 'connected');
-    await vi.waitFor(async () => expect(await unit.activity.idle()).toBe(true));
+    expect(await unit.activity.idle()).toBe(true);
     expect(unit.activity.stats().pending).toMatchObject({
       'consent flows': 0,
       'connector sign-ins': 0,
@@ -363,8 +378,10 @@ describe('connecting', () => {
 });
 
 describe('using a connected service', () => {
-  async function connected(notesTools?: readonly IStandInTool[]): Promise<IWorld & { id: string }> {
-    const w = await world({}, {}, notesTools === undefined ? {} : { notesTools });
+  async function connected(
+    app: Parameters<typeof world>[2] = {},
+  ): Promise<IWorld & { id: string }> {
+    const w = await world({}, {}, app);
     const id = await w.add('Notes', 'notes', NOTES_HOST);
     await w.consent((await w.connect(id)).authorizationUrl);
     await w.waitForState(id, 'connected');
@@ -425,17 +442,13 @@ describe('using a connected service', () => {
         },
         { text: 'Finished the case turn.' },
       );
+      const asked = nextApproval(w);
       expect((await w.call('POST', ['feed', item.id, 'answer'], { choice: 'Yes' })).status).toBe(
         200,
       );
-      const { goals } = w.harness.capabilities;
       const runner = w.harness.capabilities.runner()!;
-      let approval = (await goals.feed()).find((entry) => entry.approval?.state === 'pending');
-      for (let attempt = 0; approval === undefined && attempt < 200; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        approval = (await goals.feed()).find((entry) => entry.approval?.state === 'pending');
-      }
-      expect(approval?.approval?.detail).toContain('approved note');
+      const approval = await reachedBy(runner, asked);
+      expect(approval.approval?.detail).toContain('approved note');
       expect(w.notes.calls).toEqual([]);
       if (scenario === 'revoke' || scenario === 'regrant') {
         const revoked = await w.call('POST', scopePath, {
@@ -498,7 +511,7 @@ describe('using a connected service', () => {
           return act(...args);
         });
         try {
-          await runner.answer(approval!.id, true);
+          await runner.answer(approval.id, true);
           await starting;
           expect(
             (
@@ -514,7 +527,7 @@ describe('using a connected service', () => {
           spy.mockRestore();
         }
       } else {
-        await runner.answer(approval!.id, scenario !== 'deny');
+        await runner.answer(approval.id, scenario !== 'deny');
       }
       await runner.settled();
       expect(w.notes.calls).toEqual(
@@ -531,7 +544,7 @@ describe('using a connected service', () => {
           answerId: item.id,
           call: { connector: w.id, tool: 'create_note', argumentsJson: '{"text":"approved note"}' },
           approval: {
-            id: approval!.id,
+            id: approval.id,
             state: 'approved',
             detail: expect.stringContaining('approved note'),
           },
@@ -568,12 +581,6 @@ describe('using a connected service', () => {
         })
       ).status,
     ).toBe(200);
-    const { goals } = w.harness.capabilities;
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      const goal = (await goals.list()).find((entry) => entry.caseId === opened.id);
-      if (goal?.status === 'done' || goal?.status === 'failed') break;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
     await w.harness.capabilities.runner()!.settled();
     expect(w.harness.model.requests.length).toBeGreaterThan(0);
     expect(offeredTools(w.harness.model.requests[0]!)).not.toContain('ConnectorAct');
@@ -630,8 +637,6 @@ describe('using a connected service', () => {
         body: { choice: 'Yes' },
       });
       expect(result.status).toBe(200);
-      for (let attempt = 0; other.model.requests.length === 0 && attempt < 200; attempt += 1)
-        await new Promise((resolve) => setTimeout(resolve, 25));
       await other.capabilities.runner()!.settled();
       expect(offeredTools(other.model.requests[0]!)).toContain('ConnectorAct');
       expect(w.notes.calls).toEqual([]);
@@ -649,25 +654,29 @@ describe('using a connected service', () => {
     const { goals } = w.harness.capabilities;
     const goal = await goals.create({ title: 'A note', instructions: 'Create a note.' });
     const runner = w.harness.capabilities.runner()!;
+    const asked = nextApproval(w);
+    // The goal is marked as waiting only after its approval is announced.
+    const setWaiting = goals.setWaiting.bind(goals);
+    const marked = new Promise<void>((resolve) => {
+      vi.spyOn(goals, 'setWaiting').mockImplementation(async (...args) => {
+        await setWaiting(...args);
+        resolve();
+      });
+    });
     await runner.runDue();
-    let approval = (await goals.feed()).find((entry) => entry.approval?.state === 'pending');
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      approval = (await goals.feed()).find((entry) => entry.approval?.state === 'pending');
-      if (approval !== undefined && (await goals.get(goal.id))?.status === 'waiting') break;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    expect(approval).toBeDefined();
+    await reachedBy(runner, marked);
+    const approval = await asked;
     expect((await goals.get(goal.id))?.status).toBe('waiting');
     const other = await startHarness({ stateDir: w.harness.stateDir });
     try {
-      expect((await goals.feedItem(approval!.id))?.approval?.state).toBe('pending');
+      expect((await goals.feedItem(approval.id))?.approval?.state).toBe('pending');
       expect((await goals.get(goal.id))?.status).toBe('waiting');
       expect(await other.capabilities.runner()!.runDue()).toBe(0);
-      await expect(other.capabilities.runner()!.answer(approval!.id, true)).rejects.toThrow(
+      await expect(other.capabilities.runner()!.answer(approval.id, true)).rejects.toThrow(
         /another agent/u,
       );
-      expect((await goals.feedItem(approval!.id))?.approval?.state).toBe('pending');
-      await runner.answer(approval!.id, false);
+      expect((await goals.feedItem(approval.id))?.approval?.state).toBe('pending');
+      await runner.answer(approval.id, false);
       await runner.settled();
       expect(w.notes.calls).toEqual([]);
     } finally {
@@ -676,7 +685,16 @@ describe('using a connected service', () => {
   });
 
   it('stops a sync run whose claim is saved before its session starts', async () => {
-    const w = await connected();
+    let stopping!: () => void;
+    const toldToStop = new Promise<void>((resolve) => {
+      stopping = resolve;
+    });
+    const w = await connected({
+      haltWait: () => {
+        stopping();
+        return new Promise<void>(() => undefined);
+      },
+    });
     expect((await w.call('POST', ['connectors', w.id, 'sync'], { everyMinutes: 60 })).status).toBe(
       200,
     );
@@ -702,11 +720,13 @@ describe('using a connected service', () => {
     try {
       await waiting;
       disabling = w.call('POST', ['connectors', w.id, 'sync'], { everyMinutes: null });
-      const early = await Promise.race([
-        disabling.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
+      await Promise.race([
+        toldToStop,
+        disabling.then((): never => {
+          throw new Error('The sync was turned off without waiting for its run');
+        }),
       ]);
-      expect(early).toBe(false);
+      expect(await goals.get(goal.id)).toBeDefined();
       release();
       expect((await disabling).status).toBe(200);
       expect(await starting).toBe(0);
@@ -720,10 +740,12 @@ describe('using a connected service', () => {
   });
 
   it('allows and revokes exact dot tool names through the authenticated HTTP API', async () => {
-    const w = await connected([
-      { name: '.', run: () => 'done' },
-      { name: '..', run: () => 'done' },
-    ]);
+    const w = await connected({
+      notesTools: [
+        { name: '.', run: () => 'done' },
+        { name: '..', run: () => 'done' },
+      ],
+    });
     const gui = w.harness.local.gui!;
     const login = await fetch(new URL('/__monitor_login', gui.url), {
       method: 'POST',
@@ -814,45 +836,47 @@ describe('using a connected service', () => {
     }
   });
 
-  it('refuses a delayed allow after disconnect even when the transition directory is unwritable', async () => {
-    if (process.platform === 'win32') return;
-    const w = await connected();
-    const path = ['connectors', w.id, 'case-actions'];
-    const revision = await scopeRevision(w);
-    const transitions = join(w.harness.stateDir, '.case-action-scope-transitions');
-    const registry = w.harness.capabilities.connectors;
-    const original = registry.view.bind(registry);
-    let release!: () => void;
-    let observed!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const discovered = new Promise<void>((resolve) => {
-      observed = resolve;
-    });
-    const spy = vi.spyOn(registry, 'view').mockImplementation(async (...args) => {
-      const view = await original(...args);
-      observed();
-      await gate;
-      return view;
-    });
-    try {
-      const allow = w.call('POST', path, { tool: 'create_note', allowed: true, revision });
-      await discovered;
-      chmodSync(transitions, 0o500);
-      const disconnected = await w.call('POST', ['connectors', w.id, 'disconnect'], {});
-      expect(disconnected.status).toBe(500);
-      expect(w.auth.revoked.length).toBeGreaterThan(0);
-      chmodSync(transitions, 0o700);
-      release();
-      expect((await allow).status).toBe(400);
-      expect((await w.call('GET', path)).body.connector.caseActionTools).toEqual([]);
-    } finally {
-      chmodSync(transitions, 0o700);
-      release();
-      spy.mockRestore();
-    }
-  });
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'refuses a delayed allow after disconnect even when the transition directory is unwritable',
+    async () => {
+      const w = await connected();
+      const path = ['connectors', w.id, 'case-actions'];
+      const revision = await scopeRevision(w);
+      const transitions = join(w.harness.stateDir, '.case-action-scope-transitions');
+      const registry = w.harness.capabilities.connectors;
+      const original = registry.view.bind(registry);
+      let release!: () => void;
+      let observed!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const discovered = new Promise<void>((resolve) => {
+        observed = resolve;
+      });
+      const spy = vi.spyOn(registry, 'view').mockImplementation(async (...args) => {
+        const view = await original(...args);
+        observed();
+        await gate;
+        return view;
+      });
+      try {
+        const allow = w.call('POST', path, { tool: 'create_note', allowed: true, revision });
+        await discovered;
+        chmodSync(transitions, 0o500);
+        const disconnected = await w.call('POST', ['connectors', w.id, 'disconnect'], {});
+        expect(disconnected.status).toBe(500);
+        expect(w.auth.revoked.length).toBeGreaterThan(0);
+        chmodSync(transitions, 0o700);
+        release();
+        expect((await allow).status).toBe(400);
+        expect((await w.call('GET', path)).body.connector.caseActionTools).toEqual([]);
+      } finally {
+        chmodSync(transitions, 0o700);
+        release();
+        spy.mockRestore();
+      }
+    },
+  );
 
   it('invalidates earlier authority when a disconnect could not mark its transition', async () => {
     const w = await connected();
@@ -1033,13 +1057,8 @@ describe('using a connected service', () => {
       .spyOn(w.harness.capabilities.connectors, 'view')
       .mockImplementation(() => new Promise(() => undefined));
     try {
-      const open = w.call('POST', ['connectors', 'case-actions', 'fence'], {});
-      const opened = await Promise.race([
-        open,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
-      ]);
-      expect(opened).not.toBeNull();
-      const summary = opened!.body.connectors.find((item: { id: string }) => item.id === w.id);
+      const opened = await w.call('POST', ['connectors', 'case-actions', 'fence'], {});
+      const summary = opened.body.connectors.find((item: { id: string }) => item.id === w.id);
       expect(summary.caseActionTools).toEqual(['create_note']);
       const inventory = await w.call('GET', ['connectors', 'case-actions', 'summary']);
       expect(
@@ -1049,17 +1068,12 @@ describe('using a connected service', () => {
         caseActionRevision: summary.caseActionRevision,
         status: { state: 'checking' },
       });
-      const revoke = w.call('POST', path, {
+      const revoked = await w.call('POST', path, {
         tool: 'create_note',
         allowed: false,
         revision: summary.caseActionRevision,
       });
-      const revoked = await Promise.race([
-        revoke,
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
-      ]);
-      expect(revoked).not.toBeNull();
-      expect(revoked!.body.connector.caseActionTools).toEqual([]);
+      expect(revoked.body.connector.caseActionTools).toEqual([]);
       expect(spy).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
@@ -1321,23 +1335,17 @@ describe('using a connected service', () => {
       allowed: true,
       revision,
     });
-    let block: ReturnType<IWorld['call']> | undefined;
     try {
       await seen;
-      block = w.call('POST', ['connectors', calendar, 'tools', 'add_event'], {
+      const block = await w.call('POST', ['connectors', calendar, 'tools', 'add_event'], {
         decision: 'blocked',
       });
-      const completed = await Promise.race([
-        block.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
-      ]);
-      expect(completed).toBe(true);
-      expect((await block).status).toBe(200);
+      expect(block.status).toBe(200);
       release();
       expect((await allow).status).toBe(200);
     } finally {
       release();
-      await Promise.allSettled([allow, ...(block === undefined ? [] : [block])]);
+      await Promise.allSettled([allow]);
       spy.mockRestore();
     }
   });
@@ -1380,15 +1388,10 @@ describe('using a connected service', () => {
         caseActionRevision: revision,
         caseActionTools: [],
       });
-      const block = w.call('POST', ['connectors', calendar, 'tools', 'add_event'], {
+      const block = await w.call('POST', ['connectors', calendar, 'tools', 'add_event'], {
         decision: 'blocked',
       });
-      const completed = await Promise.race([
-        block.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 500)),
-      ]);
-      expect(completed).toBe(true);
-      expect((await block).status).toBe(200);
+      expect(block.status).toBe(200);
       release();
       expect((await allow).status).toBe(200);
     } finally {
@@ -1815,15 +1818,12 @@ describe('using a connected service', () => {
     const { goals } = w.harness.capabilities;
     const runner = w.harness.capabilities.runner()!;
     await goals.create({ title: 'Note', instructions: 'Create a note.' });
+    const asked = nextApproval(w);
     await runner.runDue();
-    let approval = (await goals.feed()).find((item) => item.approval?.state === 'pending');
-    for (let attempt = 0; approval === undefined && attempt < 100; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      approval = (await goals.feed()).find((item) => item.approval?.state === 'pending');
-    }
-    expect(approval?.approval?.detail).toContain(recipient);
+    const approval = await reachedBy(runner, asked);
+    expect(approval.approval?.detail).toContain(recipient);
     expect(w.notes.calls).toEqual([]);
-    await runner.answer(approval!.id, true);
+    await runner.answer(approval.id, true);
     await runner.settled();
     expect(w.notes.calls).toEqual([`create_note ${JSON.stringify({ to: recipient })}`]);
   });
@@ -1956,6 +1956,64 @@ describe('disconnecting', () => {
     expect(late.status).toBe(400);
   });
 
+  it.each(['disconnect', 'remove', 'stop'] as const)(
+    'does not wait for a service that never answers a sign-in: %s',
+    async (leaving) => {
+      let ask!: () => void;
+      const asked = new Promise<void>((resolve) => {
+        ask = resolve;
+      });
+      // The exchange of the consent for a credential gets no answer, and does not hear that it is given up.
+      const w = await world(
+        {},
+        {},
+        {
+          intercept: (url) => {
+            if (url.pathname !== '/token') return undefined;
+            ask();
+            return new Promise<Response>(() => undefined);
+          },
+        },
+      );
+      const id = await w.add('Notes', 'notes', NOTES_HOST);
+      expect((await w.consent((await w.connect(id)).authorizationUrl)).status).toBe(200);
+      await asked;
+      const settled = w.harness.capabilities.connectors.settled(id);
+      const scope = createCaseActionScope(
+        createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
+      );
+      expect(scope.transitioning(id)).toBe(true);
+      if (leaving === 'stop') await w.harness.capabilities.dispose();
+      else expect((await w.call('POST', ['connectors', id, leaving], {})).status).toBe(200);
+      await settled;
+      // The change the sign-in had begun is over too, so nothing is left for the person to recover.
+      expect(scope.transitioning(id)).toBe(false);
+      const credentials = join(w.harness.stateDir, 'connector-credentials');
+      expect(existsSync(credentials) ? filesUnder(credentials) : []).toEqual([]);
+    },
+  );
+
+  it('does not wait for a sign-in the person starts again while they disconnect', async () => {
+    const w = await world();
+    const id = await w.add('Notes', 'notes', NOTES_HOST);
+    await w.connect(id);
+    const { connectors } = w.harness.capabilities;
+    const disconnect = connectors.disconnect.bind(connectors);
+    let again: Promise<unknown> | undefined;
+    const spy = vi.spyOn(connectors, 'disconnect').mockImplementation(async (...args) => {
+      const left = await disconnect(...args);
+      again = connectors.signIn(id, { origin: w.origin });
+      await again;
+      return left;
+    });
+    try {
+      expect((await w.call('POST', ['connectors', id, 'disconnect'], {})).status).toBe(200);
+      expect((await connectors.status(id)).state).toBe('connecting');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('removes a connector with its credential', async () => {
     const w = await connectedWorld();
     const answer = await w.call('POST', ['connectors', w.id, 'remove']);
@@ -1970,6 +2028,23 @@ describe('a service that gives a client you registered a secret', () => {
 
   async function secretWorld(): Promise<IWorld> {
     return world({ requiredClientSecret: SECRET, refreshOnlyWhenOfflineRequested: true });
+  }
+
+  /** The same service on one clock with the agent, which a test moves past the life of an access token. */
+  async function lapsingWorld(app: Parameters<typeof world>[2] = {}) {
+    let now = Date.UTC(2026, 0, 1);
+    const clock = (): number => now;
+    const w = await world(
+      { requiredClientSecret: SECRET, refreshOnlyWhenOfflineRequested: true, now: clock },
+      {},
+      { ...app, connectorClock: clock },
+    );
+    return {
+      ...w,
+      letTokensLapse: (): void => {
+        now += 3_601_000;
+      },
+    };
   }
 
   it('signs in with the secret typed at Connect and the sign-in options, and keeps the secret only in the owner-only credential', async () => {
@@ -2034,11 +2109,7 @@ describe('a service that gives a client you registered a secret', () => {
   });
 
   it('refreshes a long-lasting sign-in with the stored secret, and has none to refresh without the option', async () => {
-    const withOption = await world({
-      requiredClientSecret: SECRET,
-      refreshOnlyWhenOfflineRequested: true,
-      accessTokenSeconds: 1,
-    });
+    const withOption = await lapsingWorld();
     const id = await withOption.add('Notes', 'notes', NOTES_HOST, {
       clientId: 'registered-client',
       authorizationParams: { access_type: 'offline' },
@@ -2047,7 +2118,8 @@ describe('a service that gives a client you registered a secret', () => {
       (await withOption.connect(id, { clientSecret: SECRET })).authorizationUrl,
     );
     await withOption.waitForState(id, 'connected');
-    await new Promise((resolve) => setTimeout(resolve, 1_300));
+    expect(withOption.auth.refreshes()).toBe(0);
+    withOption.letTokensLapse();
     const read = await withOption.harness.capabilities.api({
       method: 'GET',
       path: `/connectors/${id}`,
@@ -2059,11 +2131,7 @@ describe('a service that gives a client you registered a secret', () => {
     expect(withOption.auth.refreshes()).toBeGreaterThan(0);
     expect(withOption.auth.secretRefusals()).toBe(0);
 
-    const without = await world({
-      requiredClientSecret: SECRET,
-      refreshOnlyWhenOfflineRequested: true,
-      accessTokenSeconds: 1,
-    });
+    const without = await lapsingWorld();
     const other = await without.add('Notes', 'notes', NOTES_HOST, {
       clientId: 'registered-client',
     });
@@ -2071,7 +2139,7 @@ describe('a service that gives a client you registered a secret', () => {
       (await without.connect(other, { clientSecret: SECRET })).authorizationUrl,
     );
     await without.waitForState(other, 'connected');
-    await new Promise((resolve) => setTimeout(resolve, 1_300));
+    without.letTokensLapse();
     // No refresh token was issued, so once the access token lapses the person has to sign in again.
     const stale = await without.call('GET', ['connectors', other]);
     expect(stale.body.connector.status.state).not.toBe('connected');
@@ -2079,22 +2147,14 @@ describe('a service that gives a client you registered a secret', () => {
 
   it('asks the service to refresh nothing once the unit is sealed, and refreshes as before when it is not', async () => {
     const unit = testUnit();
-    const w = await world(
-      {
-        requiredClientSecret: SECRET,
-        refreshOnlyWhenOfflineRequested: true,
-        accessTokenSeconds: 1,
-      },
-      {},
-      { activity: unit.activity },
-    );
+    const w = await lapsingWorld({ activity: unit.activity });
     const id = await w.add('Notes', 'notes', NOTES_HOST, {
       clientId: 'registered-client',
       authorizationParams: { access_type: 'offline' },
     });
     await w.consent((await w.connect(id, { clientSecret: SECRET })).authorizationUrl);
     await w.waitForState(id, 'connected');
-    await new Promise((resolve) => setTimeout(resolve, 1_300));
+    w.letTokensLapse();
 
     // A read that finds the access token lapsed would replace it for good with a refreshed one: a
     // sealed unit never begins that, since what it wrote could not be flushed.
@@ -2403,16 +2463,11 @@ describe('a service that signs in with a token, or not at all', () => {
         },
         { text: 'Finished.' },
       );
+      const asked = nextApproval(w);
       expect((await w.call('POST', ['feed', item.id, 'answer'], { choice: 'Yes' })).status).toBe(
         200,
       );
-      const goals = w.harness.capabilities.goals;
-      let approval = (await goals.feed()).find((entry) => entry.approval?.state === 'pending');
-      for (let attempt = 0; approval === undefined && attempt < 200; attempt += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 25));
-        approval = (await goals.feed()).find((entry) => entry.approval?.state === 'pending');
-      }
-      expect(approval).toBeDefined();
+      const approval = await reachedBy(w.harness.capabilities.runner()!, asked);
       const scope = createCaseActionScope(
         createStateFiles(join(w.harness.stateDir, 'case-action-scope')),
       );
@@ -2447,7 +2502,7 @@ describe('a service that signs in with a token, or not at all', () => {
         mkdirSync(transitions, { recursive: true });
         renameSync(transitions, parked);
         writeFileSync(transitions, 'unavailable');
-        await w.harness.capabilities.runner()!.answer(approval!.id, true);
+        await w.harness.capabilities.runner()!.answer(approval.id, true);
         const segments = ['connectors', id, mode === 'token' ? 'disconnect' : 'remove'];
         stopping = other.capabilities.api({
           method: 'POST',
@@ -2737,11 +2792,29 @@ describe('a service that signs in with a token, or not at all', () => {
     await w.call('POST', ['connectors', id, 'connect'], { token: TOKEN });
     expect(tokenFiles(w)).toHaveLength(1);
 
-    // The service answers slowly, so the wrong token is still being tried when the person disconnects.
-    tokened.setLatency(250);
+    const { connectors } = w.harness.capabilities;
+    const protocol = (
+      connectors as unknown as { protocols: Map<string, IConnectorProtocol> }
+    ).protocols.get('mcp')!;
+    /** Resolves once the protocol is asked to sign out, which is where it falls in behind the trial. */
+    const askedToSignOut = (): Promise<void> =>
+      new Promise((resolve) => {
+        const signOut = protocol.signOut.bind(protocol);
+        vi.spyOn(protocol, 'signOut').mockImplementationOnce((connector) => {
+          const leaving = signOut(connector);
+          resolve();
+          return leaving;
+        });
+      });
+
+    // The service has the wrong token and has not answered yet when the person disconnects.
+    const slow = tokened.hold();
     const trying = w.call('POST', ['connectors', id, 'connect'], { token: 'a-wrong-token' });
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await slow.received;
+    const disconnecting = askedToSignOut();
     const leaving = w.call('POST', ['connectors', id, 'disconnect'], {});
+    await disconnecting;
+    slow.release();
     const [tried, left] = await Promise.all([trying, leaving]);
     expect(tried.body.status.state).toBe('failed');
     expect(left.status).toBe(200);
@@ -2752,12 +2825,14 @@ describe('a service that signs in with a token, or not at all', () => {
     );
 
     // The same holds for a removal.
-    tokened.setLatency(0);
     await w.call('POST', ['connectors', id, 'connect'], { token: TOKEN });
-    tokened.setLatency(250);
+    const slowAgain = tokened.hold();
     const again = w.call('POST', ['connectors', id, 'connect'], { token: 'a-wrong-token' });
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    await slowAgain.received;
+    const detaching = askedToSignOut();
     const removing = w.call('POST', ['connectors', id, 'remove'], {});
+    await detaching;
+    slowAgain.release();
     await Promise.all([again, removing]);
     expect(tokenFiles(w)).toEqual([]);
   });

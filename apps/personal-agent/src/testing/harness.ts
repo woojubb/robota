@@ -100,6 +100,8 @@ export async function startHarness(
     /** Exact hostnames the owner names as reachable although they are loopback or private. */
     connectorAllowedHosts?: readonly string[];
     connectorClientMetadataUrl?: string;
+    /** The clock the connectors read a credential's lifetime against. */
+    connectorClock?: () => number;
     /** Where the add form looks for services; none unless a test names one. */
     connectorRegistryUrl?: string | null;
     server?: import('../base/server/local-mode.js').IServerExposure;
@@ -121,6 +123,8 @@ export async function startHarness(
     deliveryTickMs?: number;
     /** How a wait for a state lock passes; in real time unless a test decides it. */
     lockSleep?: TSleep;
+    /** How long turning a sync off waits for its run; asked for once the run has been told to stop. */
+    haltWait?: () => Promise<void>;
   } = {},
 ): Promise<IHarness> {
   const stateDir = options.stateDir ?? mkdtempSync(join(tmpdir(), 'personal-agent-'));
@@ -164,6 +168,8 @@ export async function startHarness(
       browserAllowedHosts: options.browserAllowedHosts,
     }),
     lockSleep: options.lockSleep,
+    haltWait: options.haltWait,
+    connectorClock: options.connectorClock,
     // A case's answer gets the authority it is due however slow the machine is.
     captureWait: () => new Promise<void>(() => undefined),
     connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },

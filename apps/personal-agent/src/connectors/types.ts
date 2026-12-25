@@ -132,6 +132,18 @@ export interface ISignInContext {
   readonly clientSecret?: string;
 }
 
+/** A sign-in that has begun. */
+export interface ISignIn {
+  /** What the person is told now: where their browser goes, or how it went when it is over already. */
+  readonly status: IConnectorStatus;
+  /**
+   * How the sign-in ended; it never rejects. One that is cut short by `signOut`, `forget` or `close` ends
+   * at that moment, whatever it was waiting for, and one that nobody comes back to ends by a time limit:
+   * whoever waits for this before going on is never held up for good.
+   */
+  readonly ended: Promise<IConnectorStatus>;
+}
+
 export type TRevocation = 'revoked' | 'partial' | 'unsupported' | 'failed' | 'not-attempted';
 
 export interface IDisconnectOutcome {
@@ -193,9 +205,10 @@ export interface IConnectorProtocol {
   status(connector: IConnector): Promise<IConnectorStatus>;
   /**
    * Start the person's sign-in. Returns at once with where their browser goes; the sign-in finishes
-   * on its own when the browser comes back, and `status` then says `connected` or `failed`.
+   * on its own when the browser comes back, and `status` then says `connected` or `failed`. A second one
+   * while the first still waits is the first.
    */
-  signIn(connector: IConnector, context: ISignInContext): Promise<IConnectorStatus>;
+  signIn(connector: IConnector, context: ISignInContext): Promise<ISignIn>;
   /** Delete the credential first, then ask the service to revoke it. */
   signOut(connector: IConnector): Promise<IDisconnectOutcome>;
   /**

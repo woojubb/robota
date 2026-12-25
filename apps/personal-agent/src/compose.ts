@@ -207,6 +207,8 @@ export interface IPersonalCapabilityOptions {
   readonly deliveryClock?: () => Date;
   /** Exact hostnames the connectors may reach although they are loopback or private; the owner names them. */
   readonly connectorAllowedHosts?: readonly string[];
+  /** The clock the connectors read a credential's lifetime and the age of a tool list against; the machine's own when absent. */
+  readonly connectorClock?: () => number;
   /** The `https` address of this agent's client metadata document, for services that take one instead of a registration. */
   readonly connectorClientMetadataUrl?: string;
   /** Whether the agent's own browser can run on this machine; found by looking for a Chromium when absent. */
@@ -239,6 +241,8 @@ export interface IPersonalCapabilityOptions {
   readonly activity?: IUnitActivity;
   /** How the time between two tries for a state lock that another agent holds passes; real time when absent. */
   readonly lockSleep?: TSleep;
+  /** How long turning a sync off waits for its run to end before it goes on; half a minute when absent. */
+  readonly haltWait?: () => Promise<void>;
   /** How long an answer to a case waits for the authority it is given; a second when absent. */
   readonly captureWait?: ICaseRoutesOptions['captureWait'];
 }
@@ -250,6 +254,8 @@ const DEFAULT_GOAL_TICK_MS = 30_000;
 const DEFAULT_DELIVERY_TICK_MS = 60_000;
 /** How long taking a connector's access away waits for its sync run to end before going on. */
 const HALT_WAIT_MS = 30_000;
+const haltWaitInRealTime = (): Promise<void> =>
+  new Promise((resolve) => void setTimeout(resolve, HALT_WAIT_MS).unref());
 
 /** The tool names the features give the session base: which tools a run of their own may have. */
 export const PERSONAL_CONTRIBUTIONS: IPersonalContributions = {
@@ -339,6 +345,7 @@ export function createPersonalCapabilities(
     stateDir: options.stateDir,
     broker: consent,
     activity,
+    now: options.connectorClock,
     ...(options.connectorAllowedHosts !== undefined && {
       allowedHosts: options.connectorAllowedHosts,
     }),
@@ -355,6 +362,7 @@ export function createPersonalCapabilities(
   const connectors = new ConnectorRegistry({
     book: connectorBook,
     protocols: [mcp],
+    now: options.connectorClock,
     admitProvisionedRead: ({ connectorId, validatePolicy, dispatch }) =>
       caseActions.exclusive(async () => {
         await validatePolicy();
@@ -402,15 +410,13 @@ export function createPersonalCapabilities(
   const runs = createRunList();
   // A goal cannot be removed while it runs: turning a sync off first ends the run in progress.
   const syncProgress = createFileSyncProgress(host.files('connector-sync'));
+  const haltWait = options.haltWait ?? haltWaitInRealTime;
   const connectorSync = new ConnectorSync(
     goals,
     async (goalId) => {
       runs.interrupt(goalId);
       // A run that does not end on being interrupted must not hold up taking the access away.
-      await Promise.race([
-        runs.settled(goalId),
-        new Promise<void>((resolve) => setTimeout(resolve, HALT_WAIT_MS).unref()),
-      ]);
+      await Promise.race([runs.settled(goalId), haltWait()]);
     },
     // What a sync confirmed it read goes with the sync, on turning it off and on removing the connector.
     (connectorId) => syncProgress.forget(connectorId),
