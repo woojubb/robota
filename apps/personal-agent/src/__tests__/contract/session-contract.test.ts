@@ -49,14 +49,6 @@ function start(options: Parameters<typeof startHarness>[0] = {}): Promise<IHarne
   return startHarness({ browserAvailable: () => false, ...options });
 }
 
-async function until(check: () => Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-
 /** The text of a message whose content is plain text, or the JSON of one that is made of parts. */
 function textOf(content: unknown): string {
   return typeof content === 'string' ? content : JSON.stringify(content);
@@ -80,11 +72,6 @@ function recorded(started: IHarness, minted: readonly string[] = [], request = 0
       .filter((message) => message.role !== 'system')
       .map((message) => ({ role: message.role, content: lines(textOf(message.content)) })),
   };
-}
-
-/** Wait until the one request a session makes has arrived. */
-async function firstRequest(started: IHarness): Promise<void> {
-  await until(async () => started.model.requests.length > 0, 'the first model request');
 }
 
 async function runGoal(
@@ -125,21 +112,6 @@ async function answer(started: IHarness, feedItemId: string, choice: string): Pr
     body: { choice },
   });
   expect(reply.status).toBe(200);
-}
-
-/** Wait until the case's goal has run once and that run is over and reported. */
-async function turnEnded(started: IHarness, caseId: string): Promise<void> {
-  const { goals } = started.capabilities;
-  const find = async () => (await goals.list()).find((goal) => goal.caseId === caseId);
-  await until(async () => {
-    const goal = await find();
-    return (
-      goal !== undefined &&
-      (goal.status === 'done' || goal.status === 'failed') &&
-      (await goals.runs(goal.id)).length >= 1
-    );
-  }, `the turn on ${caseId}`);
-  await started.capabilities.runner()!.settled();
 }
 
 /**
@@ -211,7 +183,7 @@ describe('what the model is given in each kind of session', () => {
     const { opened, item } = await asked(harness);
     harness.model.script({ text: 'Noted your answer.' });
     await answer(harness, item.id, 'No');
-    await turnEnded(harness, opened.id);
+    await harness.capabilities.runner()!.settled();
     const goal = (await harness.capabilities.goals.list()).find(
       (entry) => entry.caseId === opened.id,
     )!;
@@ -227,7 +199,7 @@ describe('what the model is given in each kind of session', () => {
     await allowCaseAction(harness, opened.id);
     harness.model.script({ text: 'Noted your answer.' });
     await answer(harness, item.id, 'No');
-    await turnEnded(harness, opened.id);
+    await harness.capabilities.runner()!.settled();
     const goal = (await harness.capabilities.goals.list()).find(
       (entry) => entry.caseId === opened.id,
     )!;
@@ -299,8 +271,7 @@ describe('what the model is given in each kind of session', () => {
     expect(started.status).toBe(201);
     const { goalId, launch } = started.body as { goalId: string; launch: { id: string } };
     // The goal is run by the runner as soon as the start made it, not by this test.
-    await firstRequest(harness);
-    await harness.capabilities.runner()!.settled(goalId);
+    await harness.capabilities.runner()!.settled();
     const goal = (await harness.capabilities.goals.get(goalId))!;
     expect(goal).toMatchObject({ status: 'done', readOnly: true });
     await expectGolden(recorded(harness, [goalId, launch.id]), 'sessions-task-launch');
@@ -313,7 +284,6 @@ describe('what the model is given in each kind of session', () => {
     harness.model.script({ text: 'Dinner is at seven.' });
     await channel.deliver('chat-1', 'owner-1', 'When is dinner?');
     expect(channel.sent).toEqual([{ conversationId: 'chat-1', text: 'Dinner is at seven.' }]);
-    await firstRequest(harness);
     await expectGolden(recorded(harness), 'sessions-channel');
   });
 });

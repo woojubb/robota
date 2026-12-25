@@ -96,14 +96,6 @@ async function askInChat(
 
 const status = (started: IHarness) => started.capabilities.delivery.status();
 
-async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-
 /** The personal API, called the way the GUI server calls it once the person is let in. */
 const call = (started: IHarness, method: string, segments: string[], body?: unknown) =>
   started.capabilities.api({
@@ -140,19 +132,12 @@ async function takeCaseTurn(
   expect((await call(started, 'POST', ['feed', item.id, 'answer'], { choice: 'No' })).status).toBe(
     200,
   );
-  const caseGoal = async () => (await goals.list()).find((goal) => goal.caseId === opened.id);
-  await until(async () => {
-    const goal = await caseGoal();
-    return (
-      goal !== undefined &&
-      (goal.status === 'done' || goal.status === 'failed') &&
-      (await goals.runs(goal.id)).length >= 1
-    );
-  }, 'the turn on the case');
   await started.capabilities.runner()!.settled();
   await started.capabilities.delivery.idle();
   await flush();
-  return { caseId: opened.id, goalId: (await caseGoal())!.id };
+  const goal = (await goals.list()).find((entry) => entry.caseId === opened.id)!;
+  expect(await goals.runs(goal.id)).toHaveLength(1);
+  return { caseId: opened.id, goalId: goal.id };
 }
 
 describe('a question the agent marks as needing the person now', () => {
