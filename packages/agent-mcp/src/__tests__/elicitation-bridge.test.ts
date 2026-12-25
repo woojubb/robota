@@ -11,7 +11,12 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { Server as LegacyServer } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { acceptedContent, createMcpHandler, inputRequired, Server } from '@modelcontextprotocol/server';
+import {
+  acceptedContent,
+  createMcpHandler,
+  inputRequired,
+  Server,
+} from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createDiscoveredTool } from '../catalog/discovered-tool.js';
@@ -193,7 +198,10 @@ function startHost(era: TEra): Promise<string> {
 }
 
 async function open(url: string, era: TEra, elicitation: boolean): Promise<IMCPSession> {
-  const admitted = await admitHttpEndpoint({ url }, { egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }) });
+  const admitted = await admitHttpEndpoint(
+    { url },
+    { egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }) },
+  );
   if (!admitted.ok) throw new Error(admitted.reason);
   session = await openMcpSession({
     serverId: 'eliciting',
@@ -331,7 +339,8 @@ describe.each(ERAS)('elicitation bridge on the %s era', (era) => {
     }
     const declared = declaredClientCapabilities();
     expect(declared.length).toBeGreaterThan(0);
-    for (const capabilities of declared) expect(capabilities).toEqual({ elicitation: { form: {} } });
+    for (const capabilities of declared)
+      expect(capabilities).toEqual({ elicitation: { form: {} } });
     if (era === PINNED) {
       // The protocol's own continuation of the call: the second leg carries the answers and the
       // server's state; nothing else was sent twice.
@@ -432,7 +441,12 @@ describe('a prompt lives only as long as its call', () => {
   it('survives a sibling call finishing first, and the answer still reaches the server', async () => {
     const client = await open(await startLegacyHost(), 'legacy', true);
     const { ask, seen, abortedBeforeFallback } = waitingAsk(1_500);
-    const answers: TActionResponse[] = [answer('respond'), answer('yes'), typed('later'), answer('r')];
+    const answers: TActionResponse[] = [
+      answer('respond'),
+      answer('yes'),
+      typed('later'),
+      answer('r'),
+    ];
     let prompted: (() => void) | undefined;
     const firstSeen = new Promise<void>((resolve) => {
       prompted = resolve;
@@ -487,7 +501,10 @@ describe('elicitation outside a tool call', () => {
     let listAnswer: unknown;
     const url = await startLegacyHost(async (server) => {
       listAnswer = await server
-        .elicitInput({ message: 'Who are you?', requestedSchema: { type: 'object', properties: {} } })
+        .elicitInput({
+          message: 'Who are you?',
+          requestedSchema: { type: 'object', properties: {} },
+        })
         .catch((error: Error) => `failed:${error.message}`);
     });
     await open(url, 'legacy', true);

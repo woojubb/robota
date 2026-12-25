@@ -22,16 +22,32 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     let authorizations = 0;
     const rejected = vi.fn(async () => 'retry' as const);
     const lookup = vi.fn(async () => ['127.0.0.1']);
-    const adapter = createStreamableHttpAdapter({ egress: createNodeHttpEgress({ policy: { allowedHosts: [url.hostname] }, lookup }) });
-    const admission = await adapter.admit({ url: url.href, authentication: {
-      serverId: 'fixture', securityIdentity: 'fixture-only', authenticator: {
-        authorize: async () => ({ Authorization: `fixture-${++authorizations}` }), onRejected: rejected,
+    const adapter = createStreamableHttpAdapter({
+      egress: createNodeHttpEgress({ policy: { allowedHosts: [url.hostname] }, lookup }),
+    });
+    const admission = await adapter.admit({
+      url: url.href,
+      authentication: {
+        serverId: 'fixture',
+        securityIdentity: 'fixture-only',
+        authenticator: {
+          authorize: async () => ({ Authorization: `fixture-${++authorizations}` }),
+          onRejected: rejected,
+        },
       },
-    } });
+    });
     if (!admission.ok) throw new Error('Fixture endpoint was not admitted');
-    const session = await openMcpSession({ serverId: 'fixture', transport: adapter.construct(admission.admitted), timeouts: { startupMs: 1000, perCallMs: 1000 } });
+    const session = await openMcpSession({
+      serverId: 'fixture',
+      transport: adapter.construct(admission.admitted),
+      timeouts: { startupMs: 1000, perCallMs: 1000 },
+    });
     cleanups.unshift(() => session.close());
-    expect(server.requests.filter((request) => request.method === 'POST').map((request) => request.headers.authorization)).toEqual(['fixture-1', 'fixture-2', 'fixture-3']);
+    expect(
+      server.requests
+        .filter((request) => request.method === 'POST')
+        .map((request) => request.headers.authorization),
+    ).toEqual(['fixture-1', 'fixture-2', 'fixture-3']);
     expect(server.requests.every((request) => request.headers.host === url.host)).toBe(true);
     expect(rejected).toHaveBeenCalledTimes(1);
     expect(lookup.mock.calls.length).toBeGreaterThanOrEqual(3);
@@ -40,19 +56,33 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
   it('does not dispatch a late owner authorization or request another credential after transport close', async () => {
     let resolveAuthorization!: (headers: Readonly<Record<string, string>>) => void;
     let started!: () => void;
-    const authorizing = new Promise<void>((resolve) => { started = resolve; });
+    const authorizing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const authorize = vi.fn(() => {
       started();
-      return new Promise<Readonly<Record<string, string>>>((resolve) => { resolveAuthorization = resolve; });
+      return new Promise<Readonly<Record<string, string>>>((resolve) => {
+        resolveAuthorization = resolve;
+      });
     });
     const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 202 }));
-    const adapter = createStreamableHttpAdapter({ egress: createNodeHttpEgress({ lookup: async () => ['8.8.8.8'], fetch }) });
-    const admission = await adapter.admit({ url: 'https://mcp-fixture.invalid/mcp', authentication: {
-      serverId: 'fixture', securityIdentity: 'fixture-only', authenticator: { authorize, onRejected: async () => 'fail' },
-    } });
+    const adapter = createStreamableHttpAdapter({
+      egress: createNodeHttpEgress({ lookup: async () => ['8.8.8.8'], fetch }),
+    });
+    const admission = await adapter.admit({
+      url: 'https://mcp-fixture.invalid/mcp',
+      authentication: {
+        serverId: 'fixture',
+        securityIdentity: 'fixture-only',
+        authenticator: { authorize, onRejected: async () => 'fail' },
+      },
+    });
     if (!admission.ok) throw new Error('Fixture endpoint was not admitted');
     const transport = adapter.construct(admission.admitted);
-    cleanups.unshift(async () => { resolveAuthorization?.({ Authorization: 'fixture-only' }); await transport.close(); });
+    cleanups.unshift(async () => {
+      resolveAuthorization?.({ Authorization: 'fixture-only' });
+      await transport.close();
+    });
     const pending = transport.send({ jsonrpc: '2.0', id: 1, method: 'ping' });
     const rejected = expect(pending).rejects.toThrow();
     await authorizing;
@@ -70,10 +100,12 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     const url = new URL(server.url);
     url.hostname = 'pinned-mcp-fixture.invalid';
     const lookup = vi.fn(async () => ['127.0.0.1']);
-    const adapter = createStreamableHttpAdapter({ egress: createNodeHttpEgress({
-      policy: { allowedHosts: [url.hostname] },
-      lookup,
-    }) });
+    const adapter = createStreamableHttpAdapter({
+      egress: createNodeHttpEgress({
+        policy: { allowedHosts: [url.hostname] },
+        lookup,
+      }),
+    });
     const admission = await adapter.admit({ url: url.href });
     if (!admission.ok) throw new Error('Fixture endpoint was not admitted');
     const session = await openMcpSession({
@@ -100,12 +132,26 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
       const chunks: Buffer[] = [];
       request.on('data', (chunk: Buffer) => chunks.push(chunk));
       request.on('end', () => {
-        const message = JSON.parse(Buffer.concat(chunks).toString()) as { id?: number; method?: string };
+        const message = JSON.parse(Buffer.concat(chunks).toString()) as {
+          id?: number;
+          method?: string;
+        };
         if (message.method === 'initialize') {
-          response.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'fixture-session' });
-          response.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {
-            protocolVersion: '2025-03-26', capabilities: {}, serverInfo: { name: 'fixture', version: '1' },
-          } }));
+          response.writeHead(200, {
+            'content-type': 'application/json',
+            'mcp-session-id': 'fixture-session',
+          });
+          response.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                protocolVersion: '2025-03-26',
+                capabilities: {},
+                serverInfo: { name: 'fixture', version: '1' },
+              },
+            }),
+          );
         } else response.writeHead(202).end();
       });
     });
@@ -120,17 +166,25 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('Fixture listener unavailable');
-    const adapter = createStreamableHttpAdapter({ egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }) });
+    const adapter = createStreamableHttpAdapter({
+      egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }),
+    });
     const admission = await adapter.admit({ url: `http://127.0.0.1:${address.port}/mcp` });
     if (!admission.ok) throw new Error('Fixture endpoint was not admitted');
-    const session = await openMcpSession({ serverId: 'fixture', transport: adapter.construct(admission.admitted), timeouts: { startupMs: 1000, perCallMs: 1000 } });
+    const session = await openMcpSession({
+      serverId: 'fixture',
+      transport: adapter.construct(admission.admitted),
+      timeouts: { startupMs: 1000, perCallMs: 1000 },
+    });
     cleanups.unshift(() => session.close());
     const streamDeadline = Date.now() + 500;
-    while (streams === 0 && Date.now() < streamDeadline) await new Promise((resolve) => setTimeout(resolve, 5));
+    while (streams === 0 && Date.now() < streamDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 5));
     expect(streams).toBe(1);
     await session.close();
     const closeDeadline = Date.now() + 500;
-    while (sockets.size > 0 && Date.now() < closeDeadline) await new Promise((resolve) => setTimeout(resolve, 5));
+    while (sockets.size > 0 && Date.now() < closeDeadline)
+      await new Promise((resolve) => setTimeout(resolve, 5));
     expect(sockets.size).toBe(0);
   });
 
@@ -138,15 +192,25 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     const server = await startMockMcpServer({ capabilities: {} });
     cleanups.push(() => server.close());
     const lookup = vi.fn().mockResolvedValueOnce(['8.8.8.8']).mockResolvedValue(['127.0.0.1']);
-    const carrier = vi.fn<typeof globalThis.fetch>((_input, init) => globalThis.fetch(server.url, init));
-    const adapter = createStreamableHttpAdapter({ egress: createNodeHttpEgress({ lookup, fetch: carrier }) });
+    const carrier = vi.fn<typeof globalThis.fetch>((_input, init) =>
+      globalThis.fetch(server.url, init),
+    );
+    const adapter = createStreamableHttpAdapter({
+      egress: createNodeHttpEgress({ lookup, fetch: carrier }),
+    });
     const admission = await adapter.admit({ url: 'http://pinned-mcp-fixture.invalid/mcp' });
     if (!admission.ok) throw new Error('Public initial answer was not admitted');
     let failure: unknown;
     try {
-      const session = await openMcpSession({ serverId: 'fixture', transport: adapter.construct(admission.admitted), timeouts: { startupMs: 1000, perCallMs: 1000 } });
+      const session = await openMcpSession({
+        serverId: 'fixture',
+        transport: adapter.construct(admission.admitted),
+        timeouts: { startupMs: 1000, perCallMs: 1000 },
+      });
       cleanups.unshift(() => session.close());
-    } catch (error) { failure = error; }
+    } catch (error) {
+      failure = error;
+    }
     expect(failure).toBeInstanceOf(MCPTransportEgressRefusedError);
     expect(failure).toMatchObject({ reason: 'private_destination' });
     expect(classifyMcpFailure(failure)).toBe('config');
@@ -164,19 +228,36 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
         streams += 1;
         resumed.push(request.headers['last-event-id'] as string | undefined);
         response.writeHead(200, { 'content-type': 'text/event-stream' });
-        if (streams === 1) response.end('retry: 10\nid: fixture-resumption\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n');
+        if (streams === 1)
+          response.end(
+            'retry: 10\nid: fixture-resumption\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
+          );
         else response.write(': fixture\n\n');
         return;
       }
       const chunks: Buffer[] = [];
       request.on('data', (chunk: Buffer) => chunks.push(chunk));
       request.on('end', () => {
-        const message = JSON.parse(Buffer.concat(chunks).toString()) as { id?: number; method?: string };
+        const message = JSON.parse(Buffer.concat(chunks).toString()) as {
+          id?: number;
+          method?: string;
+        };
         if (message.method === 'initialize') {
-          response.writeHead(200, { 'content-type': 'application/json', 'mcp-session-id': 'fixture-session' });
-          response.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {
-            protocolVersion: '2025-03-26', capabilities: {}, serverInfo: { name: 'fixture', version: '1' },
-          } }));
+          response.writeHead(200, {
+            'content-type': 'application/json',
+            'mcp-session-id': 'fixture-session',
+          });
+          response.end(
+            JSON.stringify({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: {
+                protocolVersion: '2025-03-26',
+                capabilities: {},
+                serverInfo: { name: 'fixture', version: '1' },
+              },
+            }),
+          );
         } else response.writeHead(202).end();
       });
     });
@@ -189,13 +270,20 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     if (!address || typeof address === 'string') throw new Error('Fixture listener unavailable');
     const endpoint = new URL(`http://reconnect-mcp-fixture.invalid:${address.port}/mcp`);
     const lookup = vi.fn(async () => ['127.0.0.1']);
-    const adapter = createStreamableHttpAdapter({ egress: createNodeHttpEgress({ policy: { allowedHosts: [endpoint.hostname] }, lookup }) });
+    const adapter = createStreamableHttpAdapter({
+      egress: createNodeHttpEgress({ policy: { allowedHosts: [endpoint.hostname] }, lookup }),
+    });
     const admission = await adapter.admit({ url: endpoint.href });
     if (!admission.ok) throw new Error('Fixture endpoint was not admitted');
-    const session = await openMcpSession({ serverId: 'fixture', transport: adapter.construct(admission.admitted), timeouts: { startupMs: 1000, perCallMs: 1000 } });
+    const session = await openMcpSession({
+      serverId: 'fixture',
+      transport: adapter.construct(admission.admitted),
+      timeouts: { startupMs: 1000, perCallMs: 1000 },
+    });
     cleanups.unshift(() => session.close());
     const deadline = Date.now() + 1000;
-    while (streams < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 5));
+    while (streams < 2 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 5));
     expect(streams).toBe(2);
     expect(resumed).toEqual([undefined, 'fixture-resumption']);
     expect(hosts.every((host) => host === endpoint.host)).toBe(true);
