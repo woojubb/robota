@@ -650,10 +650,10 @@ describe('summarizePersonalUsage', () => {
     });
 
     /**
-     * `/cost` and this report read the same recorded per-turn costs, so for a period holding only one
-     * session they must total the same. The main turn's cost and the priced advisor call's add up; the
-     * advisor call that could not be priced is counted and left out of the sum, never priced at the
-     * main model's rate. The `/cost` side is held in
+     * `/cost` and this report read the same recorded per-turn costs, so for a period holding only
+     * one session they must total the same. The main turn's cost and the priced advisor call's add
+     * up; the advisor call that could not be priced is counted and left out of the sum, never
+     * priced at the main model's rate. The `/cost` side is held in
      * `packages/agent-product/src/command/session/__tests__/session-command-module.test.ts`.
      */
     it('matches what /cost reports for the same session (built from the same per-turn records)', () => {
