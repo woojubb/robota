@@ -48,7 +48,10 @@ describe('the CLI runs its own binary as the workspace-root broker', () => {
         state: 'identity-unavailable',
         workspace: root,
       });
-      expect(await prepareRestrictedRoot(runtime.layout.userRoot, root)).toMatch(/^[0-9a-f]{8}-/u);
+      const candidate = await prepareRestrictedRoot(runtime.layout.userRoot, root, {
+        timeoutMs: runtime.brokerTimeoutMs,
+      });
+      expect(candidate).toMatch(/^[0-9a-f]{8}-/u);
     } finally {
       vi.useRealTimers();
       write.mockRestore();

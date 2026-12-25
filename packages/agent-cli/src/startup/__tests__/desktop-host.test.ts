@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
+import { TEST_BROKER_TIMEOUT_MS, startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -156,6 +156,7 @@ describe('the default approval of a trust answer', () => {
     const controller = createDesktopCliController({
       artifact,
       environment: { HOME: home },
+      brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS,
       chooseTrust: async () => 'trust',
       execute: async (args) => {
         if (args[0] !== 'trust') {
