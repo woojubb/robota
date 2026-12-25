@@ -2,31 +2,19 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { openGui } from '../../testing/gui-page.js';
 import { loginClient, startHarness } from '../../testing/harness.js';
 import { startStandInSite } from '../../testing/stand-in-site.js';
 
-import type { Page } from 'playwright';
 import type { IHarness } from '../../testing/harness.js';
 
 const chromium = findChromium();
-/** Runs in the page; passed as a function because the page's CSP refuses evaluated strings. */
-const bodyIncludes = (text: string): boolean => document.body.innerText.includes(text);
 
 let harness: IHarness | undefined;
 afterEach(async () => {
   await harness?.close();
   harness = undefined;
 });
-
-async function open(target: IHarness): Promise<{ page: Page; close: () => Promise<void> }> {
-  const browser = await chromium!.launch();
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
-  await page.goto(target.local.gui!.url);
-  await page.fill('input[name=code]', target.local.gui!.accessCode);
-  await page.click('button[type=submit]');
-  await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
-  return { page, close: () => browser.close() };
-}
 
 interface IPreferencesBody {
   preferences: {
@@ -81,7 +69,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         });
         await suggest('prepare-my-week', 'week-plan', PLANNING, { days: '7' });
 
-        const { page, close } = await open(harness);
+        const { page, close } = await openGui(chromium!, harness, { width: 1400, height: 900 });
         try {
           const menu = page.getByRole('navigation', { name: 'Menu' });
           const main = page.getByRole('main');
@@ -94,7 +82,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
 
           // Muting the topic takes only that card away, and the agent holds the mute.
           await research.getByRole('button', { name: 'Mute topic Research' }).click();
-          await research.waitFor({ state: 'detached', timeout: 15_000 });
+          await research.waitFor({ state: 'detached' });
           await planning.waitFor();
           const held = (await api.send('GET', 'tasks/offer-preferences')).body as IPreferencesBody;
           expect(held.preferences.mutedTopics).toEqual(['research']);
