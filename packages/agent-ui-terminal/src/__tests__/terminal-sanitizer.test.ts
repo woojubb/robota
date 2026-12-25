@@ -9,20 +9,19 @@ import {
 /**
  * Untrusted text may not act on the terminal.
  *
- * Model output, tool output, file contents and plugin text reach Ink `<Text>`, and Ink passes control
- * sequences through. These assert the property rather than the implementation: after sanitization the
- * string contains no byte a terminal interprets as a command, and ordinary content is untouched.
+ * Model output, tool output, file contents and plugin text reach Ink `<Text>`, and Ink passes some
+ * control sequences through. These assert the property rather than the implementation: after
+ * sanitization the string contains no byte a terminal interprets as a command, and ordinary content
+ * is untouched.
  */
 const ESC = String.fromCharCode(27);
 const BEL = String.fromCharCode(7);
 
-// Each entry is a real attack from the issue's impact list, not a synthetic control character, and
-// each carries the EXACT output expected from `'before' + payload + 'after'`.
+// Each entry carries the EXACT output expected from `'before' + payload + 'after'`.
 //
-// The exact string is the point. The first version of this table asserted only that no control byte
-// survived and that `before` was still there, and both held for a sanitizer that stripped a DCS
-// introducer and left `q#0;2;0;0;0` standing as visible text — a defect review found.
-// An assertion that a buggy implementation also satisfies is not a regression test.
+// The exact string is the point. "No control byte survives" and "`before` is still there" both hold
+// for a sanitizer that strips a DCS introducer and leaves `q#0;2;0;0;0` standing as visible text,
+// and an assertion that a buggy implementation also satisfies is not a regression test.
 const C1 = (code: number): string => String.fromCharCode(code);
 const ATTACKS: Array<[string, string, string]> = [
   ['OSC 52 clipboard write', ESC + ']52;c;aGVsbG8=' + BEL, 'beforeafter'],
@@ -102,29 +101,22 @@ describe('a control sequence in untrusted text is neutralized', () => {
     expect(out).toBe('before');
   });
 
-  // The two cases below repeat rows of the table above under literal titles ON PURPOSE.
-  //
-  // `it.each` builds each case's title from a printf placeholder (`'removes %s'`), and the
-  // accidental-green floor reads added case titles out of the diff — where the only text present is
-  // `removes %s`, which matches no runtime title. Every `it.each` case is therefore invisible to it,
-  // so a suite built entirely from tables can supply no red proof at all. Measured on this branch:
-  // reversing the fix turned 5 `it.each` cases red and the floor still reported accidental-green.
-  //
-  // These two are the named proof for that defect, and they are the cases
-  // that must go red if anyone restores the introducer-only behaviour.
+  // The three cases below repeat what the table above covers under titles of their own ON PURPOSE:
+  // a failure then names the defect, a sanitizer that removes a sequence's introducer and leaves
+  // the rest standing as text.
 
   it('removes the whole DCS sequence, not only its two-character introducer', () => {
-    // The lazy-quantifier bug left this as 'beforeq#0;2;0;0;0after' while every "no control byte
-    // survives" assertion in the file stayed green.
+    // A lazy quantifier leaves this as 'beforeq#0;2;0;0;0after', and a "no control byte survives"
+    // assertion stays green on that.
     const out = sanitizeTerminalText('before' + ESC + 'Pq#0;2;0;0;0' + ESC + '\\' + 'after');
     expect(out).toBe('beforeafter');
     expect(out).not.toContain('q#0');
   });
 
   it('removes a CSI carrying any ECMA-48 parameter byte, not only digits and ? and ;', () => {
-    // The shorter parameter class left `38:2:255:0:0m` and `<0;10;20M` standing as text: neither
-    // matched the CSI alternative, the two-character-escape alternative does not accept `[` as its
-    // second character, and the lone-control fallback took only the ESC.
+    // A shorter parameter class leaves `38:2:255:0:0m` and `<0;10;20M` standing as text: neither
+    // matches the CSI alternative, the two-character-escape alternative does not accept `[` as its
+    // second character, and the lone-control fallback takes only the ESC.
     for (const body of ['38:2:255:0:0m', '<0;10;20M', '>c', '=1h', ':::x']) {
       expect(sanitizeTerminalText(`before${ESC}[${body}after`)).toBe('beforeafter');
     }
@@ -150,7 +142,7 @@ describe('a control sequence in untrusted text is neutralized', () => {
     // Measured against a real terminal stream: Ink strips OSC 52 and CSI on its way out, and passes
     // a bare `\r` through intact. `safe text\rEVIL` therefore prints EVIL over what the transcript
     // said — the same "what you read is not what happened" attack as a deceptive hyperlink, with no
-    // escape sequence in it at all. The first version of this module kept CR as content.
+    // escape sequence in it at all.
     expect(sanitizeTerminalText('safe text\rEVIL')).toBe('safe textEVIL');
     expect(sanitizeTerminalText('a\r\nb\r\nc')).toBe('a\nb\nc');
     expect(sanitizeTerminalText('trailing\r')).toBe('trailing');
@@ -195,7 +187,7 @@ describe('a control sequence in untrusted text is neutralized', () => {
 describe('a sequence split across streaming chunks is still removed', () => {
   const PAYLOAD = 'A' + ESC + ']52;c;aGVsbG8=' + BEL + 'B';
 
-  // EVERY split point, not a sampled one: the issue asks for exactly this.
+  // EVERY split point, not a sampled one: a delta can end at any byte.
   const SPLITS = Array.from({ length: PAYLOAD.length - 1 }, (_, i) => i + 1);
 
   it.each(SPLITS)('split at %i', (at) => {
@@ -233,9 +225,8 @@ describe('a sequence split across streaming chunks is still removed', () => {
 
   // A sequence that ENDED inside the chunk is not an incomplete tail, and treating it as one is a
   // stall rather than a leak: `push` returns the text before it and holds everything after, so the
-  // trailing content does not appear until the next chunk or the flush. Review found it
-  // — the streaming table above splits an OSC and never puts a COMPLETE sequence mid-chunk, so it
-  // could not see this.
+  // trailing content does not appear until the next chunk or the flush. The split tables above add
+  // the flush to the output, so they cannot see this.
 
   it('emits text that follows a DCS sequence already terminated inside the chunk', () => {
     const s = createStreamingTerminalSanitizer();

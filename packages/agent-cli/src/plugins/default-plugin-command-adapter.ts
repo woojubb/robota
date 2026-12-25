@@ -10,8 +10,8 @@ import {
 } from '@robota-sdk/agent-framework';
 import { NodeFileSystem } from '@robota-sdk/agent-framework/node';
 
-// `BundlePluginLoader` is now a TYPE here and nothing more: this module names it in
-// `IPluginServices` but no longer constructs one — the composition root does.
+// `BundlePluginLoader` is a TYPE here and nothing more: this module names it in `IPluginServices`,
+// and `createHostBundlePluginLoader` constructs it.
 import type { BundlePluginLoader, IMarketplaceManifest } from '@robota-sdk/agent-framework';
 import type {
   ICommandAvailablePlugin,

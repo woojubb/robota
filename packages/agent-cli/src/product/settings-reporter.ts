@@ -322,14 +322,13 @@ async function applyPatch(
         settings.write({ ...settings.read(), language: patch.language });
         return succeed(session, options, locality);
       }
-      // Routes through the SAME command path as every other field (unlike the rest of this
-      // function's doc comment implied before this fix), so an optional `remoteCommandPolicy`
-      // gates a Settings-screen language change identically to a typed `/language` — the one
-      // thing still special-cased is the restart `/language`'s host action always requests
-      // afterward (the language is baked into the system prompt at startup): a Settings-screen
-      // change must never restart the shared process, since that would drop every connected
-      // window. `requestRestart` is swapped for a no-op on the shared adapters object for the
-      // duration of this one call and restored in `finally`. Safe: given a non-empty language
+      // Routes through the SAME command path as every other field, so an optional
+      // `remoteCommandPolicy` gates a Settings-screen language change identically to a typed
+      // `/language` — the one thing still special-cased is the restart `/language`'s host action
+      // always requests afterward (the language is baked into the system prompt at startup): a
+      // Settings-screen change must never restart the shared process, since that would drop every
+      // connected window. `requestRestart` is swapped for a no-op on the shared adapters object for
+      // the duration of this one call and restored in `finally`. Safe: given a non-empty language
       // (always true here — the Settings screen never sends an empty patch), `/language` resolves
       // synchronously with no interactive ask and no real I/O between the swap and the restore, so
       // no concurrently-running command on this process can observe the stub.

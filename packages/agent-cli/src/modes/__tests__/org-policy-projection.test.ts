@@ -1,21 +1,15 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 /**
- * The org policy reaches the session through EVERY projection.
+ * The org policy reaches a served session through the serve projection.
  *
- * `loadOrgPolicy()` had one caller and a refactor removed it (`92596bc6f`, two days after
- * `48ebec353` added it), so four implemented enforcement sites have been unreachable since
- * 2026-05-25. The type system never objected: the field is optional, and an optional parameter
- * deleted from a producer is invisible to a consumer that reads absence as "no policy configured".
+ * The type system does not object when a projection drops it: the field is optional, and a consumer
+ * reads its absence as "no policy configured", so the enforcement behind it goes unreachable in
+ * silence.
  *
- * These sit at the PROJECTIONS rather than over a shared helper, and the reason is written above
- * `buildServeSessionOptions` in the file this tests:
- *
- *   > a field can be declared on the projection, forwarded by two shells and dropped by the third,
- *   > and nothing would have said so. A test of the helper is green in that state; a test of this
- *   > is not.
- *
- * That was recorded for a different field and `orgPolicy` was never added to it. One test covering
- * both projections would leave a half-wiring green, which reads as "the policy is loaded now".
+ * This sits at the PROJECTION rather than over a shared helper, for the reason written above
+ * `buildServeSessionOptions` in the file it tests: one shell can drop a field the others forward,
+ * and a test of a helper is green in that state. Print mode and the terminal UI have a test of
+ * their own for the same reason.
  */
 
 import { describe, expect, it } from 'vitest';

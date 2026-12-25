@@ -5,11 +5,10 @@
  * finished. Terminals that implement the protocol turn those into jump-to-previous-prompt
  * navigation, which is how a reader reviews a long session without scrolling line by line.
  *
- * Written OUTSIDE Ink, following the `use-terminal-title.ts` carve-out: `sanitize-terminal-text.ts`
- * strips OSC from untrusted text and the `tui-safe-text-boundary` scan permits only `SafeText` to
- * import Ink's `Text`, so an escape sequence this package writes deliberately cannot go through a
- * component. Unlike the title writer there is no interpolated payload here at all — the four
- * sequences are constants — so nothing needs sanitizing.
+ * Written OUTSIDE Ink, following the `use-terminal-title.ts` carve-out: every string this package
+ * renders goes through `SafeText`, which strips OSC, so an escape sequence the package writes
+ * deliberately cannot go through a component. Unlike the title writer there is no interpolated
+ * payload here at all — the four sequences are constants — so nothing needs sanitizing.
  *
  * A terminal that does not implement OSC 133 discards the unknown sequence silently, so emission is
  * safe wherever it is on; `supportsTurnMarks()` (terminal-capabilities.ts) carries the documented

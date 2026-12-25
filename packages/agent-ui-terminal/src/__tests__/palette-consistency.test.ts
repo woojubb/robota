@@ -41,16 +41,12 @@ const HEX_LITERAL = /#[0-9a-fA-F]{6}\b/g;
  * barrel re-export the data straight past the floor, which is exactly the route every migrated
  * component already imports through.
  *
- * Recorded limit: the package now EXPORTS `listBuiltInThemes`,
+ * Recorded limit: the package EXPORTS `listBuiltInThemes`,
  * so a caller can obtain a built-in's colour values through the accessor without naming a constant
  * or the data module — the floor does not see that, exactly as it does not see a colour-name string
  * returned by a pure helper. The accessor exists for one composition root, which puts the built-ins
  * in a registry; reading a colour off it is the case this floor cannot catch, and it is written down
  * rather than claimed away.
- *
- * Recorded limit: a bare word matches anywhere, so PROSE naming a theme constant in a comment
- * outside `src/theme/` fails the floor too. That is the strict direction — it fails loudly and is
- * rewritten in a sentence, rather than passing silently — so it is left as is.
  */
 const BUILT_IN_THEME_IMPORT =
   /\b(?:BUILT_IN_THEMES|DARK_THEME|LIGHT_THEME|DARK_DALTONIZED_THEME|LIGHT_DALTONIZED_THEME)\b|from\s+'[^']*built-in-themes\.js'/g;
@@ -83,11 +79,9 @@ function collectSourceFiles(dir: string): string[] {
  * Blank out comment CONTENT before scanning, keeping every newline and every character position so
  * a finding's line number still points at the real line.
  *
- * The floor is about CODE. Matching a bare symbol anywhere was recorded as a known limit when these
- * ratchets were written — "it fails loudly rather than passing silently, so leave it" — and then it
- * failed on a comment that correctly EXPLAINS the rule it was named in (`useMotion()` in a docblock
- * about the motion gate). A guard that fires on correct work is how a guard stops being read, so
- * the limit is closed rather than re-recorded.
+ * The floor is about CODE. Matching a bare symbol anywhere would also fail a comment that correctly
+ * EXPLAINS the rule it is named in (`useMotion()` in a docblock about the motion gate), and a guard
+ * that fires on correct work is how a guard stops being read.
  */
 function blankComments(source: string): string {
   const blank = (match: string): string => match.replace(/[^\n]/gu, ' ');
@@ -176,14 +170,13 @@ describe('palette consistency floor', () => {
    * The provider's three inputs must all be WIRED, and every markdown render site must
    * READ the one that is not a colour.
    *
-   * `/theme syntax off` shipped in this package's first draft persisting a setting that reached no
-   * render site — the command reported success for a no-op, and every context-level test still
-   * passed, because the context was fine; it was the one line feeding it that was missing.
+   * A setting that reaches no render site makes `/theme syntax off` report success for a no-op, and
+   * every context-level test still passes, because the context is fine: it is the one line feeding
+   * it that is missing.
    *
-   * The first version of this floor was itself half-real: it matched `prop={viewModel.theme.` on the
-   * RAW file, so a commented-out provider stayed green and so did moving all three props onto a
-   * different element. Both halves below are anchored and comment-blind, and the fixture test at the
-   * end proves each one fires.
+   * Matched on the RAW file, `prop={viewModel.theme.` would accept a commented-out provider, and
+   * all three props on a different element. Both halves below are anchored and comment-blind, and
+   * the fixture test at the end proves each one fires.
    */
   const themeProviderElement = (source: string): string =>
     /<ThemeProvider\b[\s\S]*?>/u.exec(blankComments(source))?.[0] ?? '';
@@ -191,16 +184,13 @@ describe('palette consistency floor', () => {
   /**
    * The consumer end, as a PROPERTY rather than a proxy for one.
    *
-   * `/theme syntax off` shipped persisting a setting no render site passed, so the command reported
-   * success and changed nothing. Four guards were written for it, and each measured something
-   * standing in for "every call site passes the setting" — the prop appears in the file, the file
-   * matched the regex, the identifier occurs N times. Each held for exactly one review round,
-   * because a closer proxy is still a proxy.
+   * A check that every call site passes the setting can only measure something standing in for that
+   * — the prop appears in the file, the file matches a regex, the identifier occurs N times — and a
+   * closer proxy is still a proxy.
    *
-   * So the obligation is gone instead: `useRenderMarkdown()` binds the theme, the setting and
-   * screen-reader mode, and there is no per-call-site argument left to forget. What remains to
-   * check is that nothing goes around it — the single-consumer shape the motion gate already uses
-   * below.
+   * So no call site has the obligation: `useRenderMarkdown()` binds the theme, the setting and
+   * screen-reader mode, and there is no per-call-site argument to forget. What remains to check is
+   * that nothing goes around it — the single-consumer shape the motion gate uses above.
    */
   const RENDER_MARKDOWN_OWNER = 'hooks/useRenderMarkdown.ts';
   const RAW_RENDERER_SPECIFIER = /(?:from|import\()\s*'[^']*render-markdown\.js'/u;

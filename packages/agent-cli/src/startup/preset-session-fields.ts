@@ -10,16 +10,15 @@ export interface IPresetSessionFields {
 }
 
 /**
- * The subset of the preset surface every shell forwards verbatim.
+ * The subset of the preset surface that `-p` and `--serve` forward verbatim.
  *
- * One function because review found the failure it prevents: both `-p` and `--serve` took
- * `IPresetSurfaceOptions` and read `parseToolList(args.…)` anyway, so a preset's tool lists applied
- * in the TUI and were silently ignored in the other two — the half-applied divergence this
- * function exists to close.
+ * Both modes also hold the raw flags. A mode that read `parseToolList(args.…)` instead of the
+ * surface would silently ignore a preset's tool lists that the TUI applies, so both take these
+ * fields from here.
  *
- * The projection test could not catch that: it asserts the mode surfaces ACCEPT every field, which
- * is a compile-time property. Accepting a field and reading it are different claims, and only the
- * first was ever checked. This function is the second one made assertable.
+ * The projection test cannot catch that: it asserts the mode surfaces ACCEPT every field, which is
+ * a compile-time property. Accepting a field and reading it are different claims, and this function
+ * is the second one made assertable.
  *
  * `appendSystemPrompt` rides here too because it reaches the session by the same route and for the
  * same reason — the CLI-sourced text, composed once at the projection.

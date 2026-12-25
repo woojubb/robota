@@ -10,16 +10,14 @@
  * ## This is where a tool label is made safe, not at each render site
  *
  * A tool name and its first argument come from the model, from an MCP server's manifest, or from a
- * plugin — all untrusted — and they are put on the terminal as text. Sanitizing at the render sites
- * was tried and failed within one review round: `MessageList` has two branches that show a tool name
- * and only one of them got the call, so a name carrying OSC 52 still reached `<Text>` whenever the
- * tool's content happened to parse as a structured summary. Three more sites had the same gap
- * (`StreamingIndicator`, and the label `tool-summary-status` composes for the history view).
+ * plugin — all untrusted — and they are put on the terminal as text. Several render sites show
+ * them: both branches of `MessageList` that name a tool, `StreamingIndicator`, and the label
+ * `tool-summary-status` composes for the history view. Sanitizing at each of them would leave every
+ * new one to remember it.
  *
- * The defect is not that a call was forgotten. It is that "make this displayable" and "make this
- * safe to display" were two separate steps, so every new render site had to remember the second one.
- * They are one step here, and a fifth caller is covered because it cannot obtain the display text
- * without going through the function that sanitizes it.
+ * So "make this displayable" and "make this safe to display" are one step here: a render site
+ * cannot get the display name of a projected command without going through the function that
+ * sanitizes it.
  */
 import { MODEL_COMMAND_TOOL_PREFIX } from '@robota-sdk/agent-framework';
 

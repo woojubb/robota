@@ -3,8 +3,7 @@
  *
  * Model output, tool output, file contents and plugin text all reach Ink `<Text>`, and from there a
  * terminal. What that terminal actually receives was MEASURED against a real stream rather than
- * assumed, because the first version of this module assumed Ink passed everything through and that
- * is not true:
+ * assumed, because Ink neither passes everything through nor removes everything:
  *
  *   stripped by Ink   OSC 52 (clipboard), OSC 0 (title), CSI erase/cursor/alt-screen, DCS, APC,
  *                     8-bit CSI
@@ -47,13 +46,11 @@
  */
 
 /**
- * Tab and newline are content. Carriage return is NOT, and that is a correction.
+ * Tab and newline are content. Carriage return is NOT.
  *
  * A bare `\r` returns the cursor to column zero, so `safe text\rEVIL` prints `EVIL` over what the
  * transcript said — the same "what you read is not what happened" attack as a deceptive hyperlink,
- * with no escape sequence involved. It was kept here as content in the first version of this module
- * on the assumption that CR is a line ending; measurement against a real terminal stream showed a
- * bare CR reaching it intact.
+ * with no escape sequence involved. Ink passes a bare CR on to the terminal intact.
  *
  * `\r\n` IS a line ending, and is normalized to `\n` before the control filter runs, so a document
  * written on Windows keeps its line structure and loses only the overwrite primitive.
@@ -83,10 +80,10 @@ const CRLF = /\r\n/g;
  *    body is `[^\x07\x1b]*`, which is greedy and cannot cross its own terminator, so an optional
  *    terminator costs nothing. A DCS body is `[\s\S]*?`, which is lazy - and a lazy quantifier
  *    followed by an OPTIONAL group prefers the empty match at every position, so the alternative
- *    would consume the two-character introducer and nothing else, leaving `q#0;2;0;0;0` from a Sixel
- *    sequence standing as visible text. A review found it, and it is the reason every case in
- *    the test table now asserts the exact output rather than "no control byte survives" - the weaker
- *    assertion holds for a sanitizer that strips only introducers.
+ *    would consume the two-character introducer and nothing else, leaving `q#0;2;0;0;0` from a
+ *    Sixel sequence standing as visible text. This is why every case in the test table asserts the
+ *    exact output rather than "no control byte survives": the weaker assertion holds for a
+ *    sanitizer that strips only introducers.
  *  - `\x1b[P^_X][\s\S]*$`  the same, unterminated at the end of the input. Written as its own
  *    alternative rather than an optional terminator, for the reason directly above.
  *  - `[\x90\x98\x9e\x9f][\s\S]*?(?:\x9c|\x1b\\|\x07)` and `[\x90\x98\x9e\x9f][\s\S]*$`
@@ -126,7 +123,8 @@ const INCOMPLETE_TAIL =
   /(?:\x1b(?:\][^\x07\x1b]*|[P^_X](?:(?!\x1b\\|\x07)[\s\S])*|\[[0-?]*[ -/]*|)?|\x9d[^\x07\x1b\x9c]*|[\x90\x98\x9e\x9f](?:(?!\x9c|\x1b\\|\x07)[\s\S])*|\x9b[0-?]*[ -/]*)$/;
 
 /**
- * `text` with every terminal control sequence removed, and tab/newline/carriage return preserved.
+ * `text` with every terminal control sequence removed. Tab and newline stay, `\r\n` becomes `\n`,
+ * and a carriage return on its own goes.
  *
  * Ordinary Unicode - including characters far outside ASCII - is untouched: the goal is to remove
  * what the TERMINAL acts on, not to restrict what a document may say.

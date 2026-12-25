@@ -1,17 +1,16 @@
 /**
  * Process survival boundary for the interactive TUI.
  *
- * On Node 20+ an unhandled rejection terminates the process, and the previous
- * `uncaughtException` guard re-threw everything non-IME — any async path outside the turn
- * boundary (background tasks, catalog refresh, persistence) hitting a transient network
- * error could kill the whole TUI. In interactive mode the product installs these
- * last-resort guards: the error is routed into the live session (humanized, styled error
- * block, session log) and the process stays alive. Headless/print mode installs nothing
- * and keeps its fail-fast exit-code contract.
+ * On Node an unhandled rejection or an uncaught exception terminates the process, so any async path
+ * outside the turn boundary (background tasks, catalog refresh, persistence) hitting a transient
+ * network error could kill the whole TUI. In interactive mode the product installs these
+ * last-resort guards: the error is routed into the live session (humanized, styled error block,
+ * session log) and the process stays alive. Headless/print mode installs nothing and keeps its
+ * fail-fast exit-code contract.
  *
- * This is deliberately product-owned (agent-cli), not library-owned — see the Library
- * Neutrality Rule in .agents/project-structure.md. Each async subsystem should still
- * terminate its own promises; this boundary is the last resort, not the primary handler.
+ * This is deliberately product-owned (agent-cli), not library-owned: a neutral library does not
+ * decide what its host process does with an error. Each async subsystem should still terminate its
+ * own promises; this boundary is the last resort, not the primary handler.
  */
 
 /** The surface the guards need from the live TUI channel. */

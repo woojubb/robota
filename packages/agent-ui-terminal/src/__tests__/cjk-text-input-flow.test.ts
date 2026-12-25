@@ -110,13 +110,13 @@ describe('cjk text input flow', () => {
 });
 
 /**
- * `Ctrl+W` and `Ctrl+U` are NEW BINDINGS, and they are unconditional.
+ * `Ctrl+W` and `Ctrl+U` are bound unconditionally.
  *
- * Ink reports `Ctrl+W` as `input: 'w'` with `ctrl: true`, so before this change the keystroke fell
- * through to the printable path and typed a literal `w` into the buffer. That is a defect on the
- * default path, not only in screen-reader mode, so the fix is not gated on the mode — which makes it
- * a change to today's behaviour, and these cases are where that change is pinned. What the mode adds
- * is only the announcement, which is `InputArea`'s to render from `deleted` / `deletedScope`.
+ * Ink reports `Ctrl+W` as `input: 'w'` with `ctrl: true`, so without a binding the keystroke falls
+ * through to the printable path and types a literal `w` into the buffer. That would be wrong on the
+ * default path as much as in screen-reader mode, so the bindings are not gated on the mode. What
+ * the mode adds is only the announcement, which is `InputArea`'s to render from `deleted` /
+ * `deletedScope`.
  */
 describe('word and line deletion are default bindings, not mode-gated ones', () => {
   it('Given Ctrl+W When applied Then the word before the cursor is deleted, not a "w" typed', () => {

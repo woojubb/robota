@@ -19,19 +19,15 @@ import type { IResolvedPresetOptions } from '@robota-sdk/agent-product/preset';
 /**
  * What every shell surface forwards, projected once.
  *
- * This literal was written out three times inside `cli.ts` alone — once for print mode,
- * once for serve mode, once for the interactive renderer — and the three were kept in step by
- * memory. That is the item's cause in miniature: a field added to the resolved preset arrives at
- * whichever surfaces someone remembered, and is silently absent from the rest. `effort` was the
- * measured instance — three of the four built-in presets set it, and at startup it reached none of
- * the three surfaces while `/preset` applied it mid-session.
+ * Print mode, serve mode and the interactive renderer all start a session from the resolved preset.
+ * A copy of this shape for each is kept in step by memory: a field added to the resolved preset
+ * arrives at whichever surfaces someone remembered, and is silently absent from the rest while
+ * `/preset` applies it mid-session.
  *
- * Adding a field here now reaches every surface at once, which is the only property that makes this
- * worth extracting. Without it `print-mode.ts` and `serve-mode.ts` would each
- * re-declare their own copy, the three would drift on `model`, and the projection scan's
- * configured surfaces would see two of the three. The mode surfaces take `Partial<IPresetSurfaceOptions>`
- * now, so there is one declaration and nothing to keep in step. `scan-option-reachability` covers the hop below this one — from these options
- * into `createSession` — so the two together span the chain.
+ * Adding a field here puts it in front of every surface at once, which is the only property that
+ * makes this worth extracting. The mode surfaces take `Partial<IPresetSurfaceOptions>`, so there is
+ * one declaration and nothing to keep in step. It does not cover the hop below this one: each mode
+ * still has to hand the field on to its session.
  */
 export interface IPresetSurfaceOptions {
   pathProtection?: ICreateSessionOptions['pathProtection'];
@@ -61,9 +57,9 @@ export interface IPresetSurfaceOptions {
   selfVerification?: boolean;
   effort?: ICreateSessionOptions['effort'];
   /**
-   * The model group's other two dials. The live `/preset` path has always applied both
-   * through `applyModelOptions`; startup applied neither, so one session held two answers for the
-   * same preset depending on when it was chosen — what `effort` did before it was projected at startup.
+   * The model group's other two dials. The live `/preset` path applies both through
+   * `applyModelOptions`, so startup has to apply them too, or one session holds two answers for the
+   * same preset depending on when it was chosen.
    */
   temperature?: number;
   maxOutputTokens?: number;
@@ -89,11 +85,9 @@ export interface IPresetSurfaceOptions {
   /**
    * The preset's tool lists.
    *
-   * Declared on BOTH surfaces and shipped together. Wiring startup alone was written once and
-   * reverted, because it CREATES the divergence `scan-preset-projection` exists to measure: starting
-   * with a preset would apply its tool lists and switching to the same preset mid-session would
-   * silently not. Half-applied is worse than absent — the operator gets two answers for one preset
-   * and no way to tell which they have.
+   * Applied at startup AND by the live `/preset` path. With one of the two alone, starting with a
+   * preset and switching to it mid-session would give different tools. Half-applied is worse than
+   * absent — the operator gets two answers for one preset and no way to tell which they have.
    */
   allowedTools?: readonly string[];
   deniedTools?: readonly string[];
@@ -103,17 +97,13 @@ export interface IPresetSurfaceOptions {
    *
    * Not a preset field, and it rides here for the same reason `activePresetId` does: this is the one
    * shape all three shells already read, and that is the property the projection exists to provide.
-   * It moved here because it was composed at ONE shell — `buildAppendSystemPrompt` had a single
-   * caller, print mode, so in interactive and serve the three flags were parsed, validated and then
-   * dropped while `cli-args.ts` advertised them with no hint that two surfaces ignore them.
-   * Calling the helper from two more places would have been a third copy of the same call,
-   * which is the shape this file removes.
+   * Composed by a shell for itself, the three flags would be parsed, validated and then dropped by
+   * any shell that does not, while `cli-args.ts` advertises them with no hint of that.
    *
    * **Named `cliAppendSystemPrompt`, deliberately.** A preset has its own `appendSystemPrompt`
-   * (`IPresetOptions`), still unprojected and still listed as `pendingProjection`. Putting the CLI
-   * text on that name would have silently decided the merge order between the two — CLI wins, preset
-   * dropped — and that decision belongs to a later change, which cannot make it until the CLI text
-   * reaches all three surfaces, so this must not pre-empt it. Two origins, two names, and the merge stays expressible.
+   * (`IPresetOptions`), which this projection does not carry. Putting the CLI text on that name
+   * would silently decide the merge order between the two — CLI wins, preset dropped — and that is
+   * not decided. Two origins, two names, and the merge stays expressible.
    */
   cliAppendSystemPrompt?: string;
   /**
@@ -197,10 +187,10 @@ export function buildPresetSurfaceOptions(
  * The projection as SESSION OPTIONS — one member renamed on the way.
  *
  * The surface declares `systemPrompt`, because that is what the field is called on
- * `IResolvedPresetOptions` and the projection scan matches by name. The SESSION has two options one
- * letter apart: `systemPrompt` REPLACES the composed prompt, and `presetSystemPrompt` SEEDS it. A
- * bare `...presetSurface` therefore lands a preset's prompt on the replacing one and silently drops
- * the AGENTS.md and capability sections — the opposite of the decision, and invisible.
+ * `IResolvedPresetOptions`. The SESSION has two options one letter apart: `systemPrompt` REPLACES
+ * the composed prompt, and `presetSystemPrompt` SEEDS it. A bare `...presetSurface` therefore lands
+ * a preset's prompt on the replacing one and silently drops the AGENTS.md and capability sections —
+ * the opposite of seeding it, and invisible.
  *
  * Renamed here rather than at each shell, so the shells cannot disagree about which option a preset
  * means. That is the same reason `buildPresetSurfaceOptions` exists at all.

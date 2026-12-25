@@ -1,9 +1,8 @@
 /**
  * Real-store channel factory integration.
  *
- * The official CI equivalent of real-resume-verify-v3.mjs: build the channel
- * exactly the way render.tsx does (toChannelOptions + TuiInteractionChannel)
- * over a REAL project session store with a persisted conversation, and assert
+ * Builds the channel exactly the way render.tsx does (toChannelOptions + TuiInteractionChannel)
+ * over a REAL project session store with a persisted conversation, and asserts
  * the restored model context is non-empty. No store/session mocks.
  */
 
@@ -100,8 +99,8 @@ describe('channel factory restores persisted context', () => {
     await channel.start();
     await channel.whenSessionReady();
 
-    // The persisted messages were injected into the model context — the exact
-    // signal that was 0 in the 2026-05-31 bug. (getFullHistory() is the display
+    // The persisted messages were injected into the model context: a channel that
+    // drops them starts at 0 here. (getFullHistory() is the display
     // log restored from record.history, which this record intentionally omits.)
     expect(channel.getSession().getContextState().usedTokens).toBeGreaterThan(0);
   });

@@ -13,26 +13,21 @@ import type { IResolvedPresetOptions } from '@robota-sdk/agent-product/preset';
 /**
  * The projection is declared ONCE.
  *
- * `IPresetSurfaceOptions` claimed that "adding a field here now reaches every surface at once, which
- * is the only property that makes this worth extracting". It did not hold: `print-mode.ts` and
- * `serve-mode.ts` each declared their own copy, and the three had already drifted — `model` was on
- * print mode's copy and on neither of the others. That is the same drift,
- * surviving the extraction meant to end it.
+ * `IPresetSurfaceOptions` puts a field in front of every surface at once only while no mode
+ * declares a copy of its own: with one, a field can be on print mode's copy and on neither of the
+ * others.
  *
- * WHERE THE ENFORCEMENT ACTUALLY IS, stated because the first draft of this file implied otherwise:
- * the single-declaration property is enforced by the TYPECHECK, not by this runner. Vitest does not
- * typecheck, so the assignment case below passes whether or not a mode re-declares its own copy —
- * measured, not assumed: re-declaring `IPrintModePresetOptions` produces 12 `tsgo` errors and 3
- * green vitest cases.
+ * WHERE THE ENFORCEMENT ACTUALLY IS: the single-declaration property is enforced by the TYPECHECK,
+ * not by this runner. Vitest does not typecheck, so the assignment case below passes whether or not
+ * a mode re-declares its own copy.
  *
- * `pnpm typecheck` owns that repository-wide check; it is simply not this file. The assignment case
- * is kept because it FAILS THE BUILD at the point a copy reappears, and because it names the property
- * in the place someone editing these types will look — but it is documentation of a compile-time
- * contract, not a runtime assertion, and calling it the latter would be the "case that cannot fail on
- * the condition it names" defect this repository scans for.
+ * `pnpm typecheck` owns that check. The assignment case is kept because it FAILS THE BUILD at the
+ * point a copy without all the fields appears, and because it names the property in the place
+ * someone editing these types will look. It is documentation of a compile-time contract, not a
+ * runtime assertion.
  *
- * The two `model` cases below are ordinary runtime assertions and do fail on their condition:
- * dropping the projection turns the first red.
+ * The other cases are ordinary runtime assertions: dropping a field from the projection turns the
+ * case that names it red.
  */
 const CORE_SECTIONS = [{ id: CORE_HARNESS_SECTION_ID, content: CORE_HARNESS_PROMPT }];
 
@@ -77,18 +72,16 @@ describe('the preset surface projection is declared once', () => {
   });
 
   it('projects `model` from the resolved preset', () => {
-    // The field that measured the drift. It reaches the shared projection now, so it arrives at all
-    // three surfaces rather than at the one someone remembered.
+    // On the shared projection, so it arrives at all three surfaces rather than at one of them.
     const resolved = { model: 'preset-model', agentName: 'acme-bot' } as IResolvedPresetOptions;
     expect(buildPresetSurfaceOptions(createTestProductRuntime(), resolved, 'acme', 'default').model).toBe('preset-model');
   });
 
   it('projects the model group’s other two dials', () => {
-    // `temperature` and `maxOutputTokens` were applied by the live `/preset` path through
-    // `applyModelOptions` and by NOTHING at startup — one session holding two answers for the same
-    // preset depending on when it was chosen, which is exactly what `effort` did before it was
-    // projected at startup. They reach the session's agent config at construction now, on the same two channels
-    // `applyModelOptions` writes, so the two answers are one answer.
+    // The live `/preset` path applies `temperature` and `maxOutputTokens` through
+    // `applyModelOptions`. Without them here one session would hold two answers for the same preset
+    // depending on when it was chosen. They reach the session's agent config at construction, on
+    // the same two channels `applyModelOptions` writes, so the two answers are one answer.
     const resolved = { temperature: 0.2, maxOutputTokens: 4096 } as IResolvedPresetOptions;
     const surface = buildPresetSurfaceOptions(createTestProductRuntime(), resolved, 'acme', 'default');
     expect(surface.temperature).toBe(0.2);
@@ -119,8 +112,8 @@ describe('the preset surface projection is declared once', () => {
   it('renames the seed onto the SESSION key that seeds, never the one that replaces', () => {
     // The session has two options one letter apart: `systemPrompt` REPLACES the composed prompt and
     // `presetSystemPrompt` SEEDS it. A bare `...presetSurface` would land a preset's text on the
-    // replacing one and silently drop the AGENTS.md and capability sections — the opposite of the
-    // decision, and invisible. Renamed in ONE place so the three shells cannot disagree.
+    // replacing one and silently drop the AGENTS.md and capability sections — the opposite of
+    // seeding it, and invisible. Renamed in ONE place so the three shells cannot disagree.
     const surface = buildPresetSurfaceOptions(
       createTestProductRuntime(), { systemPrompt: 'seed text' } as IResolvedPresetOptions,
       'acme',

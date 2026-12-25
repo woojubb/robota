@@ -59,9 +59,8 @@ export interface IPrintModeSessionResolution {
 
 /** Preset-resolved identity/persona the thin-shell CLI forwards into the headless session. */
 /**
- * ONE declaration. This used to be a hand-written copy of `IPresetSurfaceOptions`, and the
- * two had already drifted — `model` was declared here and on neither of the other two surfaces,
- * which is the drift one shared declaration prevents.
+ * ONE declaration, shared by every surface. A hand-written copy here could declare a field the
+ * other surfaces lack, or lack one they have.
  *
  * `Partial` because a caller may supply none of it; the shared type states which fields exist, this
  * states only that they are all optional here.

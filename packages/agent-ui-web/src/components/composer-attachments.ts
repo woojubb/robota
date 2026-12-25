@@ -3,13 +3,13 @@
  * `Composer.tsx` so it is testable without React or a DOM.
  *
  * The runtime resolves `@relative/path` references already (`prompt-file-reference-resolver.ts` in
- * agent-framework): inside the workspace only, 64 KiB per file, 256 KiB total per prompt, 8 references
- * per prompt, and (as of this change) refuses a binary file outright rather than mangling it. This
- * module mirrors those same limits client-side so a file the runtime would refuse is never even
- * attached: the running size and count totals, and a MIME/extension heuristic that refuses a
- * likely-binary file (images included) up front, before it ever becomes a chip. It does not (and
- * cannot) reuse the resolver's code directly: that package is Node-only, and this one ships to a plain
- * browser tab too (agent-ui-web SPEC: no dependency on agent-framework).
+ * agent-framework): inside the workspace only, 64 KiB per file, 256 KiB total per prompt, 8
+ * references per prompt, and it refuses a binary file outright rather than mangling it. This module
+ * mirrors those same limits client-side so a file the runtime would refuse is never even attached:
+ * the running size and count totals, and a MIME/extension heuristic that refuses a likely-binary
+ * file (images included) up front, before it ever becomes a chip. It does not (and cannot) reuse
+ * the resolver's code directly: that package is Node-only, and this one ships to a plain browser
+ * tab too (agent-ui-web SPEC: no dependency on agent-framework).
  */
 
 /** Mirrors `DEFAULT_MAX_FILE_BYTES` in `packages/agent-framework/src/context/prompt-file-reference-resolver.ts`. */
@@ -26,7 +26,7 @@ export const MAX_ATTACHMENT_TOTAL_BYTES = 256 * 1024;
  */
 export const MAX_ATTACHMENT_COUNT = 8;
 
-/** Shown whenever a file cannot be resolved to a path inside the workspace — rule 3. */
+/** Shown whenever a file cannot be resolved to a path inside the workspace. */
 export const ATTACHMENT_NO_PATH_NOTICE = 'Only files inside this project folder can be attached.';
 
 /** Shown once the running count of attachments would pass `MAX_ATTACHMENT_COUNT`. */
@@ -228,7 +228,7 @@ export function evaluateCandidateFile(
 }
 
 /**
- * Inserts each chip as the runtime's existing `@relative/path` reference syntax — rule 2.
+ * Inserts each chip as the runtime's existing `@relative/path` reference syntax.
  * Always prefixed with `./`: the parser's `isPathLikeReference` only treats a token as a file
  * reference when it has a `.` somewhere or an explicit relative-path prefix, so a dotless name like
  * `Makefile`, `Dockerfile` or `LICENSE` — common, useful, and never refused for lacking one — would

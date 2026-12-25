@@ -120,11 +120,10 @@ export interface IRenderOptionsBase {
    * The org policy, forwarded to the session so `blockedCommands` is
    * enforced on the direct CLI path as well as under `--serve`.
    *
-   * DECLARED, not merely spread through. The shell forwards this with
-   * `...(orgPolicy === null ? {} : { orgPolicy })`, and a spread bypasses TypeScript's
-   * excess-property check — so before this field existed the value compiled, arrived, and was
-   * dropped by `toChannelOptions` below, which copies field by field. The idiom that looked safest
-   * is what disabled the one check that would have caught the missing declaration.
+   * DECLARED, not merely spread through: `toChannelOptions` below copies field by field, so it
+   * drops a field this type does not have. A shell that forwards the policy with a conditional
+   * spread would not hear of that, because a spread bypasses TypeScript's excess-property check;
+   * written plainly, a missing declaration does not compile.
    */
   orgPolicy?: IOrgPolicy | undefined;
   /**

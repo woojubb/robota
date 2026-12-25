@@ -43,10 +43,9 @@ type TProductPack = ReturnType<typeof createProductCapabilityPacks>[number];
 /**
  * The product's answer to "what does this product compose", for a child-process subagent.
  *
- * **The single source.** `bin.ts`'s worker branch and `cli.ts`'s parent composition both resolve
- * through here, so there is one expression of the product's tool surface rather than two. Two hand-written
- * expressions would be an SSOT defect one layer over — and a test
- * turns any drift between them into a failing test rather than a third finding at this line.
+ * **The single source.** The worker entries (`cli.ts`, `headless-composition.ts`) and the parent's
+ * composition (`cli-core.ts`) all resolve through here, so there is one expression of the product's
+ * tool surface rather than two that can drift. A test compares the parent's tools with the child's.
  *
  * The child is the product's own binary, so it can build the product's surface locally from the
  * same packs the parent used; nothing live crosses the process boundary.
@@ -85,11 +84,10 @@ export const OS_SANDBOX_TYPE = 'os';
 export function nonReproducibleCapabilities(context: IProductPackContext): readonly string[] {
   // A sandbox is non-reproducible only while nothing can REBUILD it in the child.
   //
-  // The projection seam changed what this question means. A live client still cannot cross a process
-  // boundary, but `(type, snapshotId)` can, and `ISubagentWorkerComposition.sandboxFactories` is
-  // where a composition root registers the constructor for a type — the same shape, and the same
-  // reason, as `providerDefinitions`. So a sandbox the root can project is reproducible, and one it
-  // cannot is not.
+  // A live client cannot cross a process boundary, but `(type, snapshotId)` can, and
+  // `ISubagentWorkerComposition.sandboxFactories` is where a composition root registers the
+  // constructor for a type — the same shape, and the same reason, as `providerDefinitions`. So a
+  // sandbox the root can project is reproducible, and one it cannot is not.
   //
   // Both halves are required and this checks both: `snapshot()` is optional on `ISandboxClient`, so a
   // client that cannot produce a reference is unprojectable however many factories are registered,
@@ -112,12 +110,8 @@ export function nonReproducibleCapabilities(context: IProductPackContext): reado
  * time, so the effect is that the product refuses to START rather than refusing an individual spawn. That
  * is the safe direction and the message says so.
  *
- * Two earlier wordings of this paragraph were wrong, which is why it now names its own call site: the
- * first described a spawn refusal that does not exist, and the second claimed to run inside `startCli`
- * while nothing called this function at all.
- *
- * The product supplies no sandbox client today, so this is correct-by-construction now and binds the
- * moment a sandbox input is added. That second reason is why it is worth having.
+ * The product supplies the OS sandbox, which the child rebuilds from settings, so nothing it
+ * composes is refused. The guard binds the moment another kind of sandbox client is supplied.
  */
 export function assertChildProcessSubagentsCanReproduce(context: IProductPackContext): void {
   const missing = nonReproducibleCapabilities(context);
@@ -394,10 +388,10 @@ export function watchParentSandboxSettingsOf(
  * child-process runner selection read. Built here rather than at the call site so the two do not
  * drift into reading different values.
  *
- * Stated precisely, because the earlier wording overclaimed: `createProductChildProcessSubagentRunner`
- * takes a free-standing context, so a future call site COULD hand it one the packs were not built
- * from. Today there is exactly one construction site and one consumer; that is convention, not
- * construction. Tightening it means passing this whole result rather than a bare context.
+ * Stated precisely: `createProductChildProcessSubagentRunner` takes a free-standing context, so a
+ * future call site COULD hand it one the packs were not built from. Today there is exactly one
+ * construction site and one consumer; that is convention, not construction. Tightening it means
+ * passing this whole result rather than a bare context.
  */
 export function createProductPackSet(
   cwd: string,
@@ -408,26 +402,15 @@ export function createProductPackSet(
   readonly packs: readonly TProductPack[];
   readonly packCommandModules: readonly string[];
 } {
-  // The capabilities are a PARAMETER, not a hard-coded `{ cwd }`.
-  //
-  // This is why the guard below was inert. The signature took only `cwd`, so `packContext` could
-  // never carry a `sandboxClient` and `nonReproducibleCapabilities()` returned `[]` by construction —
-  // not because the product supplies no sandbox, but because this function had no way to receive one. A
-  // guard whose input cannot vary is a guard that cannot fire, and the unit tests missed it because
-  // they built the context themselves and called the guard directly.
-  //
-  // `the product` still passes nothing today, so its behaviour is unchanged. What changed is that the
-  // guard is now reachable: a composition root that DOES supply a sandbox gets the refusal instead of
-  // silently spawning children that cannot reproduce it.
+  // The capabilities are a PARAMETER, not a hard-coded `{ cwd }`. With `cwd` alone, `packContext`
+  // could never carry a `sandboxClient` and `nonReproducibleCapabilities()` would return `[]` by
+  // construction: a guard whose input cannot vary is a guard that cannot fire.
   const packContext: IProductPackContext = { cwd, ...capabilities };
   // The fail-closed guard runs HERE, on the same context the packs are built from.
   //
-  // It was previously exported, unit-tested, and called by nothing — a fail-closed guard that never
-  // runs is not fail-closed, it is decoration. Its own docblock claimed "this runs at composition
-  // time inside `startCli`", which was false: `cli.ts` imports `createProductPackSet` and
-  // `createProductChildProcessSubagentRunner` from this module and never the guard. Wiring it into the
-  // one function the real path already calls is what makes the claim true, and puts the check on the
-  // exact value the packs were composed with rather than on a re-derived one.
+  // A fail-closed guard that never runs is not fail-closed, it is decoration. This is the one
+  // function `startCli` has to call for its packs, so the check cannot be left out, and it sees the
+  // exact value the packs were composed with rather than a re-derived one.
   assertChildProcessSubagentsCanReproduce(packContext);
   // Scoped to the cwd they are built with.
   const packs = createProductCapabilityPacks(packContext, productRuntime);

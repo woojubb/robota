@@ -3,14 +3,12 @@ import { setGlobalLoggerSink } from '@robota-sdk/agent-core';
 /**
  * The runtime's diagnostics have a destination in this product.
  *
- * `agent-core` defaults to a silent sink and nothing in the repository installed one, so every
- * diagnostic it emits went nowhere — including "no metadata registered for model X, using another
- * vendor's default". Adding the WARNING without connecting a sink would have left the defect exactly
- * where it was while claiming it was fixed.
+ * `agent-core` defaults to a silent sink, so without one installed here every diagnostic a library
+ * emits goes nowhere, and the user never learns what it warned about.
  *
  * STDERR, not stdout: the TUI owns stdout, and this process already writes its own errors to stderr.
  * The global level defaults to `warn`, so this carries warnings and errors and stays out of the way
- * of normal output — the same 30 warn and 23 error sites that were unreachable a moment ago.
+ * of normal output.
  */
 export function installCliDiagnostics(cliName: string): void {
   setGlobalLoggerSink({

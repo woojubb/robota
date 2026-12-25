@@ -1,15 +1,13 @@
 /**
  * The org policy survives the TUI projection.
  *
- * `toChannelOptions` builds the channel's options field by field. `orgPolicy` was not among them, so
- * a policy forwarded from the shell arrived here and was dropped, and `blockedCommands` enforcement
- * stayed dead on the plain `agent` path — the most common one — after two rounds of wiring it.
+ * `toChannelOptions` builds the channel's options field by field. Without `orgPolicy` among them a
+ * policy the shell forwards arrives here and is dropped, and `blockedCommands` enforcement is dead
+ * in the terminal UI — the most common way to run the CLI — without a word.
  *
- * The reason it was silent is worth keeping: the shell forwards with
- * `...(orgPolicy === null ? {} : { orgPolicy })`, and a SPREAD BYPASSES TypeScript's excess-property
- * check. Written as `orgPolicy,` it would not have compiled against an `IRenderOptions` that lacks
- * the field. The idiom chosen to be safe about optionality disabled the check that would have caught
- * the missing declaration.
+ * The type system says so only when the shell writes `orgPolicy,`. A conditional spread such as
+ * `...(orgPolicy === null ? {} : { orgPolicy })` BYPASSES TypeScript's excess-property check, so it
+ * compiles against an `IRenderOptions` that lacks the field.
  */
 
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';

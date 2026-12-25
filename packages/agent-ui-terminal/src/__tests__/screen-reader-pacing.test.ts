@@ -5,10 +5,9 @@
  * how a session appears to hang forever, and a silently-swallowed value is how it appears to have no
  * effect at all. Every rejection and every clamp is REPORTED, and this asserts the report.
  *
- * The last case is the one the review added: "any keypress ends the wait" is only true if something
- * puts a TTY stdin into raw mode first, because a canonical-mode terminal delivers nothing until
- * Enter. Asserting it against a synthetic source alone would have proved a behaviour the product
- * does not have.
+ * The raw-mode case is there because "any keypress ends the wait" is only true if something puts a
+ * TTY stdin into raw mode first: a canonical-mode terminal delivers nothing until Enter. A
+ * synthetic source alone would prove a behaviour the product might not have.
  */
 
 import { describe, expect, it, vi } from 'vitest';

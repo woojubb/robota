@@ -232,9 +232,9 @@ describe('themes through the real binary', () => {
     await session.waitForSince(secondMark, thenIdle(/SNIPPET_DONE/));
 
     // The same source, rendered again. Asserting only that the TEXT is there would pass whether
-    // or not `/theme syntax off` reached a render site — which is the defect this package has
-    // already shipped once — so the assertion is on the line's own SGR: the second render of the
-    // same line carries strictly fewer distinct sequences than the highlighted first.
+    // or not `/theme syntax off` reached a render site, so the assertion is on the line's own SGR:
+    // the second render of the same line carries strictly fewer distinct sequences than the
+    // highlighted first.
     const plain = session.raw().slice(secondRawMark);
     expect(session.snapshotSince(secondMark)).toContain('const answer = 42;');
     // Both lines must actually be there. Without this the comparison is asymmetric toward green:

@@ -320,10 +320,10 @@ describe('print mode session resume integration', () => {
 /**
  * The CLI-sourced prompt flags must reach the surface, not just the helper.
  *
- * `buildAppendSystemPrompt` had exactly one caller, so `--append-system-prompt`, `--task-file` and
- * `--json-schema` were parsed, validated and then dropped in interactive and serve mode. A test of
- * the helper passes in that state, which is why these assert what the PROVIDER received: the system
- * message is the only place the flags' effect is observable, and it is where the defect showed.
+ * A mode that does not forward them parses `--append-system-prompt`, `--task-file` and
+ * `--json-schema`, validates them and then drops them. A test of the helper passes in that state,
+ * which is why the print case asserts what the PROVIDER received: the system message is the only
+ * place the flags' effect is observable.
  */
 describe('CLI-sourced prompt flags reach the session', () => {
   let cwd: string;
@@ -392,8 +392,8 @@ describe('CLI-sourced prompt flags reach the session', () => {
   });
 
   it('the shared mapper takes the tool lists from the PRESET SURFACE', () => {
-    // The claim the projection test could not make. It asserts the mode surfaces ACCEPT every field
-    // — a compile-time property — and both modes accepted `allowedTools` while reading
+    // The claim the projection test cannot make. It asserts the mode surfaces ACCEPT every field —
+    // a compile-time property — and a mode can accept `allowedTools` while reading
     // `parseToolList(args.…)` instead. Accepting a field and reading it are different claims.
     expect(
       presetSessionFields({
@@ -415,11 +415,10 @@ describe('CLI-sourced prompt flags reach the session', () => {
   });
 
   it('serve mode reads the RESOLVED tool lists, not the raw flags', () => {
-    // The review finding this pins: both modes took `IPresetSurfaceOptions` and read
-    // `parseToolList(args.…)` anyway, so a preset's lists were applied in the TUI and silently
-    // ignored under `-p` and `--serve` — the half-applied divergence the item exists to close,
-    // reintroduced at two of three shells. The projection test above cannot catch it: it asserts the
-    // surfaces ACCEPT the field, which is a compile-time property, not that they READ it.
+    // A served session has the raw flags at hand as well as the preset surface. Reading
+    // `parseToolList(args.…)` here would apply a preset's lists in the TUI and silently ignore them
+    // under `--serve`. A test that the surface ACCEPTS the field cannot catch that, since accepting
+    // it is a compile-time property; this one asserts that it is READ.
     const options = buildServeSessionOptions({ providerOptions: { provider: {} as never }, host: testHost,productRuntime: createTestProductRuntime(),
       cwd,
       args: makeArgs({ allowedTools: 'FromFlag', deniedTools: 'FromFlag' }),
@@ -431,8 +430,9 @@ describe('CLI-sourced prompt flags reach the session', () => {
   });
 
   it('the projection carries what the three flags compose, so every surface reads one value', () => {
-    // Composed BY the projection, from the raw flags — not handed in already composed. That is the
-    // hop the defect was at: the helper worked, and one shell of three called it.
+    // Composed BY the projection, from the raw flags — not handed in already composed. A helper
+    // that each shell has to call for itself works and still leaves out the shell that does not
+    // call it.
     const surface = buildPresetSurfaceOptions(createTestProductRuntime(), {} as never, 'acme', 'default', {
       cwd,
       args: makeArgs({ appendSystemPrompt: 'FROM-FLAG' }),

@@ -1,24 +1,19 @@
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 /**
- * The EQUIVALENCE bar for collapsing `cli.ts`'s hand-wired composition root into
- * `assembleProduct(createSelectedProductProfile(…))`.
+ * The EQUIVALENCE bar for `assembleProduct(createSelectedProductProfile(…))`.
  *
- * Every literal below was captured from the PRE-CHANGE assembly (commit `378c585e9` on
- * develop) by running the old hand-wired path and dumping its resolved values. The assertions then re-derive
- * the same values through the NEW profile-driven assembly. A drift in the assembled runtime — a lost command
- * module, a changed provider surface, a different preset resolution, a missing subagent — fails here.
+ * Every literal below is a recorded baseline of what the product composes, written out rather than
+ * computed, and the assertions derive the same values through the profile-driven assembly. A drift
+ * in the assembled runtime — a lost command module, a changed provider surface, a different preset
+ * resolution, a missing subagent — fails here.
  *
- * The bar is the SET of assembled materials, as the spec states ("same provider, same command-module set,
- * same preset resolution, same transport registry"). Module ORDER shifts by design: the coding modules
- * (`/shell`, `/editor`) now arrive from `agent-product/coding` and so are appended after the base instead of sitting
- * mid-list.
+ * The bar is the SET of assembled materials, not their order. The coding modules (`/shell`,
+ * `/editor`, `/git`) arrive from `agent-product/coding` and so are appended after the base.
  *
- * That order IS user-visible, and the delta is ACCEPTED, not absent: `CommandRegistry.getCommands()`
- * concatenates per source with no sort, and `SystemCommandExecutor.listCommands()` returns Map values in
- * insertion order — so `/shell` and `/editor` move to the END of `/help` output and of the slash-command
- * autocomplete popup. Content identical, position changed. Restoring the old position would mean teaching
- * the neutral merger about one product's preferred ordering, which is exactly what the composition-
- * neutrality guards forbid — so the ordering delta is accepted and recorded here instead.
+ * That order IS user-visible: `CommandRegistry.getCommands()` concatenates per source with no sort,
+ * and `SystemCommandExecutor.listCommands()` returns Map values in insertion order, so `/help` and
+ * the slash-command autocomplete popup list them after the base commands. Placing them elsewhere
+ * would mean teaching the neutral merger about one product's preferred ordering.
  */
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -55,7 +50,7 @@ const testHost = createTestFrameworkHost();
 const PRODUCT_DEFAULT_AGENT_NAME = productDefaultAgentName(createTestProductRuntime());
 
 
-/* ── PRE-CHANGE BASELINE (captured from the hand-wired root before the collapse) ──────────────────── */
+/* ── BASELINE ────────────────────────────────────────────────────────────────────────────────── */
 
 /**
  * The full command-module set `startCli` assembled with no preset delta: defaults + `/workflows`.
@@ -204,9 +199,9 @@ function assembleProductFixture(
     PRODUCT_PACK_COMMAND_MODULE_NAMES,
   );
 
-  // The SHIPPED shell resolution — one per-call registry, one resolve, handed whole to the
-  // profile. Re-deriving it here (a fresh `createPresetRegistry` + a hand-built context) is exactly the
-  // hole that let a mutation pass 247 tests, so this calls `resolveShellPreset` instead.
+  // The SHIPPED shell resolution — one per-call registry, one resolve, handed whole to the profile.
+  // Re-deriving it here (a fresh `createPresetRegistry` + a hand-built context) would leave the
+  // shipped resolution untested, so this calls `resolveShellPreset` instead.
   const preset = resolveShellPreset(
     overrides.externalPresets ?? [],
     args,
@@ -231,9 +226,9 @@ function assembleProductFixture(
   );
 
   // Call the SHIPPED helpers, never a re-implementation of them. An inline copy of
-  // `selectCommandModules(...) + fixedCommandModules` here left the production path uncovered: deleting
-  // `...fixedCommandModules` from `selectProductCommandModules` — which drops `/workflows` and every
-  // caller-injected module from the real CLI — kept the whole agent-cli suite green.
+  // `selectCommandModules(...) + fixedCommandModules` here would leave the production path
+  // uncovered: deleting `...fixedCommandModules` from `selectProductCommandModules` drops
+  // `/workflows` and every caller-injected module from the real CLI, and no test would say so.
   const moduleNameSuperset = mergedCommandModuleNames(
     baseCommandModules,
     PRODUCT_PACK_COMMAND_MODULE_NAMES,
@@ -247,15 +242,13 @@ function assembleProductFixture(
   };
 }
 
-describe('the assembled test-product runtime matches the pre-change baseline', () => {
+describe('the assembled test-product runtime matches the recorded baseline', () => {
   it('supplies test-product Agent provider recovery guidance through the product profile', () => {
     const { product } = assembleProductFixture();
     const options = product.buildRuntimeOptions({ session: { host: testHost, cwd: process.cwd(), session: {} as never } });
 
     expect(options.providerErrorGuidance?.authentication).toContain('/provider');
     expect(options.providerErrorGuidance?.authentication).toContain(join(EQUIVALENCE_CWD, '.test-product', 'settings.json'));
-    // The rate-limit guidance used to name a `/model` command that was never
-    // registered — the real command is `/provider`.
     expect(options.providerErrorGuidance?.rateLimit).toContain('/provider');
     expect(options.providerErrorGuidance?.rateLimit).not.toContain('/model');
     expect(options.providerErrorGuidance?.modelUnavailable).toContain('/provider');
@@ -270,9 +263,9 @@ describe('the assembled test-product runtime matches the pre-change baseline', (
   });
 
   it('composes /mode alongside /permissions in the default set', () => {
-    // The agent-cli SPEC once said the default CLI does NOT compose `/mode` while the code did; the
-    // set-equality above would catch a silent loss, but only through a baseline a reader must diff.
-    // This pins the product decision by name so a future "tidy /mode away" reads as a decision.
+    // The set-equality above would catch a silent loss, but only through a baseline a reader must
+    // diff. This pins the product decision by name so a future "tidy /mode away" reads as a
+    // decision.
     const names = assembleProductFixture().commandModules.map((m) => m.name);
 
     expect(names).toContain('agent-command-mode');
@@ -326,7 +319,7 @@ describe('the assembled test-product runtime matches the pre-change baseline', (
     });
     expect(commandModules.map((m) => m.name)).not.toContain('agent-command-editor');
     expect(commandModules.map((m) => m.name)).toContain('agent-command-shell');
-    // `/workflows` is a FIXED module — the delta never filters it (unchanged pre-existing behavior).
+    // `/workflows` is a FIXED module — the delta never filters it.
     expect(commandModules.map((m) => m.name)).toContain('agent-command-workflows');
   });
 
@@ -356,7 +349,7 @@ describe('the assembled test-product runtime matches the pre-change baseline', (
     );
   });
 
-  it('constructs the provider in-kernel from resolved settings (owner Decision 1)', () => {
+  it('constructs the provider in-kernel from resolved settings', () => {
     const { providerDefinitions } = buildCommandSetup(
       EQUIVALENCE_CWD,
       MINIMAL_ARGS,
@@ -380,12 +373,11 @@ describe('the assembled test-product runtime matches the pre-change baseline', (
       }),
     );
 
-    // The same provider the pre-change `createProviderFromSettings(cwd, model, {providerDefinitions})`
-    // would have produced for these settings — built by the kernel now, from the shell's resolved data.
+    // Built by the kernel, from the settings the shell resolved.
     expect(product.provider).toBeDefined();
   });
 
-  it('exposes the same subagent roster through the runtime seam (owner Decision 2)', () => {
+  it('exposes the same subagent roster through the runtime seam', () => {
     const { product } = assembleProductFixture();
 
     expect(product.subagents.map((a) => a.name)).toEqual(BASELINE_SUBAGENT_NAMES);
@@ -436,9 +428,8 @@ describe('the assembled test-product runtime matches the pre-change baseline', (
 
   it('resolves presets identically (built-ins reachable through the instance registry)', () => {
     const { product } = assembleProductFixture();
-    // The comparison partner used to be agent-product/preset's module-global resolver. It is now a
-    // registry constructed with no external presets, which is the same built-ins by construction —
-    // and the registry a host that supplies none gets.
+    // The comparison partner is a registry constructed with no external presets: the built-ins by
+    // construction, and the registry a host that supplies none gets.
     const builtIns = createPresetRegistry();
 
     expect(builtIns.resolvePreset('default')).toEqual(BASELINE_DEFAULT_PRESET_OPTIONS);
@@ -512,7 +503,7 @@ describe('test-product resolves presets through the kernel’s per-call registry
     expect(product.presets.listPresets().map((p) => p.id)).toContain(EXTERNAL_PRESET.id);
   });
 
-  it('keeps two assembleProduct calls in one process from contaminating each other (R8)', () => {
+  it('keeps two assembleProduct calls in one process from contaminating each other', () => {
     const withExternal = assembleProductFixture({}, { externalPresets: [EXTERNAL_PRESET] }).product;
     const withoutExternal = assembleProductFixture().product;
 
@@ -535,13 +526,9 @@ describe('test-product resolves presets through the kernel’s per-call registry
   });
 
   it('resolves test-product’s startup preset from the shell’s list, by VALUE not by id', () => {
-    // A spelling like "same id in a module-global registry and in the shell's list; a resolution
-    // that read the global returns FROM-THE-GLOBAL" cannot fail now that no global exists, which is
-    // the defect class this repository scans for.
-    //
-    // What survives is the half that can still fail: the VALUE comes from the list the shell handed
-    // over. Asserting the value rather than "something resolved" is what makes a wrong source visible;
-    // an "unknown id throws" assertion would pass no matter which list answered.
+    // The VALUE has to come from the list the shell handed over. Asserting the value rather than
+    // "something resolved" is what makes a wrong source visible; an "unknown id throws" assertion
+    // would pass no matter which list answered.
     const id = 'dual-preset';
     const { product, preset } = assembleProductFixture(
       {},

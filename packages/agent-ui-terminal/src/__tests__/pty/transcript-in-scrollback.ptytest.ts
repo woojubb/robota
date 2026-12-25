@@ -1,12 +1,11 @@
 /**
- * The transcript decision's evidence, on the real binary.
+ * The terminal's own scrollback holds the whole transcript, on the real binary.
  *
- * The item asked for a way to "search prompt history and conversation transcripts"; the spec ships
- * prompt-history search and REJECTS an in-app transcript viewer because the terminal's own scrollback
- * already holds the whole transcript (`<Static>` commits every message, and nothing ever switches to
- * the alternate screen, which has no scrollback). That reason is only as good as its proof: resume a
- * persisted session of more than 100 messages in a small viewport and assert every message text is
- * in the captured output without a single key pressed — and that `ESC [ ? 1049 h` never appears.
+ * That is why the app searches prompt history and has no transcript viewer of its own: `<Static>`
+ * commits every message, and nothing ever switches to the alternate screen, which has no
+ * scrollback. The reason is only as good as its proof: resume a persisted session of more than 100
+ * messages in a small viewport and assert every message text is in the captured output without a
+ * single key pressed — and that `ESC [ ? 1049 h` never appears.
  */
 
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';

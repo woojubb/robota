@@ -2,10 +2,9 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
 /**
  * The composition step, and what it does when a capability cannot be assembled.
  *
- * The unit cases underneath prove the presence leaf and the command. This one proves they are
- * REACHED, which is the half that was missing: the rendezvous directory and the registry both landed
- * and, measured on this tree before this change, no source outside their own modules and tests called
- * either one. Layers passing separately is not the same as the path working.
+ * The unit cases underneath prove the presence leaf and the command, and they pass for a module
+ * nothing else calls. This one proves they are REACHED: layers passing separately is not the same
+ * as the path working.
  */
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';

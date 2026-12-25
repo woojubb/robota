@@ -247,9 +247,9 @@ export interface IMcpClientCompositionDeps {
   readonly createSupervisor?: (options: IMCPConnectionSupervisorOptions) => IMcpServerConnection;
   /**
    * Every admission refusal, transport-policy refusal, catalog rejection, unenforceable-schema
-   * report and discovery failure is surfaced here — never swallowed
-   * (`enforcement-architecture.md`, "Silence is not success"). The CLI's existing diagnostics
-   * sink (whatever the host uses for user-visible warnings) is the intended target.
+   * report and discovery failure is surfaced here — never swallowed, because a refusal nobody hears
+   * of reads as success. The CLI's existing diagnostics sink (whatever the host uses for
+   * user-visible warnings) is the intended target.
    */
   readonly reportDiagnostic: (message: string) => void;
   /**
@@ -1040,7 +1040,7 @@ export function createMcpClientComposition(deps: IMcpClientCompositionDeps): IMc
    * sign-in is: `/mcp reload` runs inline (unblocked by the mid-turn gate) and an `update-settings`
    * write is fire-and-forget, so a second `reload()` can start before the first's token is
    * acknowledged, and an ack naming the wrong token must never clear or corrupt the other's
-   * provenance (caught in review — the untokened first version let exactly this happen).
+   * provenance.
    */
   let pendingReload:
     | {
@@ -1288,8 +1288,7 @@ export function createMcpClientComposition(deps: IMcpClientCompositionDeps): IMc
    * its provenance still unacknowledged — joins it and gets its exact result, rather than starting
    * a second connection pass (which could connect the same not-yet-connected server twice, and race
    * the first pass on the shared `connectedByServerId`/`openConnections`/`connectionFailures` maps)
-   * or overwriting `pendingReload` before `reloadToolsAdded` reads it (review finding on the first,
-   * untokened version of this staging).
+   * or overwriting `pendingReload` before `reloadToolsAdded` reads it.
    */
   function reloadServers(): Promise<{
     readonly tools: readonly IToolWithEventService[];

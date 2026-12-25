@@ -77,18 +77,17 @@ export function nonReproducibleProviderComposition(
  * merely that the returned runner is the in-process one, but that no live provider config was
  * assembled to be carried across a boundary.
  *
- * **This selects; it does not refuse, and the first draft of this change did refuse.** A composition-
- * time throw on caller-supplied definitions broke 20 existing tests that drive the CLI through
- * `startCli({ providerDefinitions })` — which is not an abuse, it is the supported way to embed the
- * product with your own providers, and none of those sessions spawn a subagent at all. Refusing
- * there was a false positive against working software. The defect is that a child would resolve a
- * DIFFERENT provider; running the subagent in-process removes it rather than reporting it, and keeps
- * every legitimate caller working. What is genuinely given up is process isolation, so that is said
- * out loud rather than inferred.
+ * **This selects; it does not refuse.** `startCli({ providerDefinitions })` is the supported way to
+ * embed the product with your own providers, and such a session need not spawn a subagent at all,
+ * so a throw at composition time would be a false positive against working software. The defect to
+ * avoid is a child that resolves a DIFFERENT provider; running the subagent in-process removes it
+ * rather than reporting it, and keeps every legitimate caller working. What is given up is process
+ * isolation.
  *
- * The capability guard above still throws, and the asymmetry is deliberate: an unreproducible SANDBOX
- * is a containment property, where the safe direction is to stop. An unreproducible PROVIDER has a
- * correct fallback, and stopping would be the unsafe direction for the user's session.
+ * The capability guard next door (`assertChildProcessSubagentsCanReproduce`) does throw, and the
+ * asymmetry is deliberate: an unreproducible SANDBOX is a containment property, where the safe
+ * direction is to stop. An unreproducible PROVIDER has a correct fallback, and stopping would be
+ * the unsafe direction for the user's session.
  */
 export function selectProductSubagentRunner(options: {
   readonly reproduction: IProviderReproduction;
@@ -105,7 +104,6 @@ export function selectProductSubagentRunner(options: {
   // `providerDefinitions` is a composition an embedding PROGRAM made — writing to its stderr on
   // every startup is noise it cannot act on (the product exposes no paired worker entry to fix it with)
   // and it is a contract break for the print and JSON modes, where stderr is part of the output.
-  // Measured: four existing tests assert an empty stderr for exactly those runs.
   if (options.reproduction.replayProvider) {
     options.notice(
       `Subagents will run in-process: this session composed ${missing.join(' and ')}, which a child ` +

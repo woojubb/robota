@@ -3,11 +3,10 @@
  *
  * ## The oracle, and why it is not `lastFrame()`
  *
- * The first version of this file asserted against `ink-testing-library`'s `lastFrame()`. That is not
- * what the terminal receives. Ink strips most control sequences on its way out — a side effect of
- * slicing text for layout, not a documented guarantee — so a frame assertion is green whether the
- * code sanitizes or not, for every sequence Ink happens to remove. Mutation exposed it: removing the
- * sanitization from three call sites left every frame-based case passing.
+ * `ink-testing-library`'s `lastFrame()` is not what the terminal receives. Ink strips most control
+ * sequences on its way out — a side effect of slicing text for layout, not a documented guarantee —
+ * so a frame assertion is green whether the code sanitizes or not, for every sequence Ink happens
+ * to remove.
  *
  * So these tests render through REAL Ink into a fake TTY and read the bytes it writes.
  *
@@ -101,7 +100,7 @@ describe('the terminal stream carries no payload from poisoned session data', ()
     expect(carriesPayload(stream), JSON.stringify(stream)).toBe(true);
   });
 
-  it('MessageList: structured tool summary branch (the branch review found unguarded)', async () => {
+  it('MessageList: structured tool summary branch', async () => {
     const stream = await streamOf(
       <MessageList history={[toolEntry(JSON.stringify([{ line: 'read ok' }]))]} />,
     );

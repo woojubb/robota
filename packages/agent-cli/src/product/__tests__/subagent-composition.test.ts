@@ -62,7 +62,7 @@ describe('test-product composes its own child-process subagents', () => {
   });
 
   it('dropping a pack drops its tools from the child (in the child too)', () => {
-    // The invariant that was true in the parent and false in the child. With imported defaults the
+    // The invariant has to hold in the child, not only in the parent. With imported defaults the
     // child's surface is independent of the pack set, so an empty pack list would still yield tools.
     const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions(), () => []);
 
@@ -133,13 +133,12 @@ describe('test-product composes its own child-process subagents', () => {
 
 describe('the guard runs on the real composition path, not just in its own test', () => {
   it('refuses to compose a pack set when a capability the child cannot reproduce is present', () => {
-    // The reason this case exists: `assertChildProcessSubagentsCanReproduce` was exported,
-    // unit-tested and called by NOTHING. Calling it directly (as the cases above do) proves the
+    // Calling `assertChildProcessSubagentsCanReproduce` directly (as the cases above do) proves the
     // function works; it does not prove the product ever asks. This asserts through
-    // `createProductPackSet`, which is what `cli.ts` actually calls, so deleting the guard's call site
+    // `createProductPackSet`, which is what `cli-core.ts` calls, so deleting the guard's call site
     // turns this red while the direct-call cases above stay green.
     // A minimal stand-in rather than a real client: the guard asks whether the capability is
-    // PRESENT, never what it does, and `agent-cli` takes no dependency on `agent-tools`.
+    // PRESENT, never what it does.
     const sandboxClient = {
       run: async () => ({ stdout: '', stderr: '', exitCode: 0 }),
       readFile: async () => '',
@@ -154,7 +153,7 @@ describe('the guard runs on the real composition path, not just in its own test'
   });
 });
 
-describe('a projectable sandbox is no longer a refusal', () => {
+describe('a projectable sandbox is not a refusal', () => {
   /** A client that can produce a snapshot reference — the half the parent contributes. */
   const projectableClient = {
     run: async () => ({ stdout: '', stderr: '', exitCode: 0 }),
@@ -172,9 +171,8 @@ describe('a projectable sandbox is no longer a refusal', () => {
   } as IProductPackContext['sandboxClient'];
 
   it('composes when the sandbox can be snapshotted AND its type is named', () => {
-    // This is the item's whole point: the refusal was never about sandboxes being forbidden, it was
-    // about the child having no way to rebuild one. Give it both halves and there is nothing to
-    // refuse.
+    // A refusal is not about sandboxes being forbidden, it is about the child having no way to
+    // rebuild one. Give it both halves and there is nothing to refuse.
     expect(() =>
       createProductPackSet(CWD, createTestProductRuntime(), { sandboxClient: projectableClient, sandboxType: 'e2b' }),
     ).not.toThrow();
@@ -198,10 +196,11 @@ describe('a projectable sandbox is no longer a refusal', () => {
 
 describe('the runner choice is packaging, not capability', () => {
   it('gives a child-process subagent the goal tool when the parent session had it', () => {
-    // In-process subagents receive the parent's fully ASSEMBLED surface, which includes the goal tool
-    // when `includeGoalTool` is set. The child rebuilds the product's set at its own root, and the
-    // goal tool is added by session assembly rather than by any pack — so before this it was missing
-    // from one runner and present in the other, silently, because both paths succeed.
+    // In-process subagents receive the parent's fully ASSEMBLED surface, which includes the goal
+    // tool when `includeGoalTool` is set. The child rebuilds the product's set at its own root, and
+    // the goal tool is added by session assembly rather than by any pack — so a child that is not
+    // told of the tier lacks the tool its in-process sibling has, silently, because both paths
+    // succeed.
     const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions());
 
     const withTier = composition

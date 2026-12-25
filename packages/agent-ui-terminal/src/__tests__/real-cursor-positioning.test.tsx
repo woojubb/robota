@@ -7,7 +7,7 @@
  * the hardware cursor must be
  * shown ON the input row at the composition column, track CJK width growth, disappear when the
  * input is unfocused (I4), propagate `undefined` on unmount (I4), and the production code must
- * write NOTHING to the real process streams (the PoC row-accounting lesson, I3).
+ * write NOTHING to the real process streams (I3).
  *
  * The host override opts the capability gate in explicitly — the vitest process has no TTY,
  * so the default gate would (correctly) refuse.
@@ -139,7 +139,7 @@ describe('real cursor positioning (interactive ink render)', () => {
     // cursor and the inverse block must never coexist.
     expect(stdout.stream().slice(showEvents[0]!.offset)).not.toContain('\u001b[7m');
 
-    // I3/PoC lesson: the production path never moves the cursor of the real process streams.
+    // I3: the production path never moves the cursor of the real process streams.
     expect(cursorWrites(stdoutSpy)).toEqual([]);
     expect(cursorWrites(stderrSpy)).toEqual([]);
 
