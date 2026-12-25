@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { LIMITS } from '../../../shared/contract';
+import { counted } from '../../__tests__/counted';
 import korean from './__fixtures__/korean.json';
 import { entry, remembering } from './stand-ins';
 
@@ -113,18 +114,27 @@ describe('recall', () => {
     );
   });
 
-  it('stays quick over as many memories as there may be and 10,000 messages', () => {
-    const s = knowing();
-    for (let n = s.texts().length; n < LIMITS.memories; n += 1)
-      s.tool('remember').run({ about: 'other', text: `${korean.common} ${n}` }, s.call());
-    s.talk.say('person', korean.rare, 'old');
-    for (let n = 1; n < 10_000; n += 1) s.talk.say('person', `${korean.common} ${n}`, `turn-${n}`);
-    const from = performance.now();
-    const { output } = s.tool('recall').run({ query: korean.rareQuery }, s.call());
-    s.ports.memory.forRun(korean.rareQuery, 4_500);
-    // Some ten milliseconds; the bound is for a machine that does much else.
-    expect(performance.now() - from).toBeLessThan(1_000);
-    expect(output).toContain(korean.rare);
+  it('asks the same of the database however many memories and messages there are', () => {
+    /** What a recall and the choice for a run ask of the database. */
+    const work = (memories: number, messages: number) => {
+      const s = remembering();
+      for (let n = 0; n < memories; n += 1)
+        s.tool('remember').run({ about: 'other', text: `Tea ${n}` }, s.call());
+      // In another life the object knows nothing yet, and has the conversation of the database.
+      s.restart();
+      const say = (text: string, turn: string) =>
+        s.ports.thread.add({ who: 'person', cause: 'said', text, turn });
+      say(korean.rare, 'old');
+      for (let n = 1; n < messages; n += 1) say(`${korean.common} ${n}`, `turn-${n}`);
+      const asked = counted(s.sql);
+      const query = `${korean.rareQuery} ${korean.common}`;
+      expect(s.tool('recall').run({ query }, s.call()).output).toContain(korean.rare);
+      expect(s.ports.memory.forRun(query, 4_500)).not.toEqual([]);
+      return asked();
+    };
+    const few = work(10, 100);
+    expect(work(10, 1_000)).toEqual(few);
+    expect(work(LIMITS.memories, 100)).toEqual(few);
   });
 
   it('gives at most 4,000 characters, and the part of a long message that matters', () => {
