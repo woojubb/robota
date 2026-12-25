@@ -21,6 +21,7 @@ import { join, posix } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import {
   WorkspaceAuthorityRequiredError,
@@ -34,6 +35,8 @@ import {
 
 const CANARY = 'PRIVATE-CONVERSATION-CANARY-7f3a';
 const mode = (path: string): number => statSync(path).mode & 0o7777;
+/** For cases that assert mode bits: Windows keeps none, and `stat` there makes them up. */
+const itWithModeBits = it.skipIf(process.platform === 'win32');
 
 let base: string;
 let previousUmask: number;
@@ -80,14 +83,13 @@ async function storeKeepingStateIn(
 }
 
 describe('createDirectoryEditCheckpointState', () => {
-  it('keeps everything it writes owner-only: directories 0700, files 0600', () => {
+  itWithModeBits('keeps everything it writes owner-only: directories 0700, files 0600', () => {
     const root = join(base, 'state');
     const state = createDirectoryEditCheckpointState(root);
 
     state.writeText('session_1/turn-0001/manifest.json', '{}', 'persist checkpoint manifest');
     state.writeBytes('session_1/turn-0001/files/000001.content', Buffer.from('bytes'), 'pre-image');
 
-    if (process.platform === 'win32') return;
     for (const directory of [
       root,
       join(root, 'session_1'),
@@ -126,7 +128,7 @@ describe('createDirectoryEditCheckpointState', () => {
     expect(existsSync(join(base, 'escape.txt'))).toBe(false);
   });
 
-  it('replaces a file whole, owner-only, leaving nothing beside it', () => {
+  it('replaces a file whole, leaving nothing beside it', () => {
     const root = join(base, 'state');
     const state = createDirectoryEditCheckpointState(root);
     state.writeText(
@@ -141,9 +143,19 @@ describe('createDirectoryEditCheckpointState', () => {
     expect(readFileSync(join(root, 's/turn-0001/manifest.json'), 'utf8')).toBe('new');
     expect(readFileSync(join(root, 's/turn-0002/manifest.json'), 'utf8')).toBe('first');
     expect(filesUnder(root)).toEqual(['s/turn-0001/manifest.json', 's/turn-0002/manifest.json']);
-    if (process.platform === 'win32') return;
+  });
+
+  itWithModeBits('keeps a file it replaces or first makes that way owner-only', () => {
+    const root = join(base, 'state');
+    const state = createDirectoryEditCheckpointState(root);
+    state.writeText('s/turn-0001/manifest.json', 'what was there', 't');
+
+    state.replaceBytes('s/turn-0001/manifest.json', Buffer.from('new'), 't');
+    state.replaceBytes('s/turn-0002/manifest.json', Buffer.from('first'), 't');
+
     expect(mode(join(root, 's/turn-0001/manifest.json'))).toBe(0o600);
     expect(mode(join(root, 's/turn-0002'))).toBe(0o700);
+    expect(mode(join(root, 's/turn-0002/manifest.json'))).toBe(0o600);
   });
 
   it('refuses to read a directory as a file, as the project reader refuses one', () => {
@@ -153,6 +165,8 @@ describe('createDirectoryEditCheckpointState', () => {
     expect(() => state.readBytes('a/sub', 'test')).toThrow(WorkspaceAuthorityRequiredError);
   });
 
+  // The store refuses a file link through `O_NOFOLLOW`, which Windows does not have, and an ordinary
+  // Windows account cannot make one.
   it.skipIf(process.platform === 'win32')(
     'does not follow a link planted in the directory to read or write outside it',
     () => {
@@ -179,7 +193,7 @@ describe('atomic checkpoint directory claims', () => {
     mkdirSync(outside);
     const state = createDirectoryEditCheckpointState(root);
     mkdirSync(join(root, 'session_1'));
-    symlinkSync(outside, join(root, 'session_1', 'turn-0001'));
+    linkDirectory(outside, join(root, 'session_1', 'turn-0001'));
     writeFileSync(join(root, 'session_1', 'turn-0002'), 'existing file');
     expect(() => state.claimDirectory?.('session_1/turn-0001', 'test')).toThrow();
     expect(() => state.claimDirectory?.('session_1/turn-0002', 'test')).toThrow();

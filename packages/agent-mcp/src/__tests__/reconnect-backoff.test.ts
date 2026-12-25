@@ -45,9 +45,9 @@ describe('MCPConnectionSupervisor — reconnect backoff', () => {
     expect(clock.pendingCount).toBe(1);
     expect(backoffDelaysOf(clock)).toEqual([100]);
 
-    // The armed timer fires attempt 2 on its own — no foreground polling, no external await needed
-    // beyond advancing the fake clock.
-    await clock.advance(100);
+    // The armed timer fires attempt 2 on its own — no foreground polling, and no caller awaits it.
+    clock.advance(100);
+    await supervisor.whenBackgroundSettled();
     expect(openCount).toBe(2);
     expect(supervisor.getState()).toMatchObject({
       kind: 'failed',
@@ -59,7 +59,8 @@ describe('MCPConnectionSupervisor — reconnect backoff', () => {
     expect(backoffDelaysOf(clock)).toEqual([100, 200]);
 
     // Attempt 3 hits the bound (maxAttempts=3): manual-retry, no further timer.
-    await clock.advance(200);
+    clock.advance(200);
+    await supervisor.whenBackgroundSettled();
     expect(openCount).toBe(3);
     expect(supervisor.getState()).toMatchObject({
       kind: 'failed',
@@ -71,7 +72,8 @@ describe('MCPConnectionSupervisor — reconnect backoff', () => {
     expect(backoffDelaysOf(clock)).toEqual([100, 200]);
 
     // Time passing further does not resurrect a fourth attempt: the bound is reached, not looped.
-    await clock.advance(10_000);
+    clock.advance(10_000);
+    await supervisor.whenBackgroundSettled();
     expect(openCount).toBe(3);
   });
 
@@ -90,7 +92,8 @@ describe('MCPConnectionSupervisor — reconnect backoff', () => {
     await expect(supervisor.ensureConnected()).rejects.toThrow();
     expect(backoffDelaysOf(clock)).toEqual([1_000]);
 
-    await clock.advance(1_000);
+    clock.advance(1_000);
+    await supervisor.whenBackgroundSettled();
     // Uncapped this would be 10_000; the policy caps it at maxMs=2_000.
     expect(backoffDelaysOf(clock)).toEqual([1_000, 2_000]);
   });
