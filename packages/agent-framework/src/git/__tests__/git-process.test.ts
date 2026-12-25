@@ -349,21 +349,29 @@ describe('a run that is stopped', () => {
   });
 
   it('does not wait for what holds the output of a git that has ended', async () => {
-    // Starts the program with its own output and ends without it.
-    const { outcome, abort } = await started(
+    // Starts the program with its own output and ends without it. Detached, since Windows would end
+    // it together with the Node process that started it.
+    const { outcome, holder, abort, isSettled } = await started(
       process.execPath,
       [
         '-e',
         `require('node:child_process').spawn(process.execPath, ['-e', process.argv[1]], {
+          detached: true,
           stdio: ['ignore', 'inherit', 'inherit'],
+          windowsHide: true,
         }).unref();`,
         beacon.program,
       ],
       tmpdir(),
       process.env,
     );
+    const ended = spawned();
+    if (ended.exitCode === null) await once(ended, 'exit');
+    await holder.answers();
+    expect(isSettled()).toBe(false);
     abort();
     expect(await outcome).toMatchObject({ kind: 'failed', reason: 'aborted' });
+    await holder.answers();
   });
 
   // Windows ends the whole tree by force: there is no signal to handle.
