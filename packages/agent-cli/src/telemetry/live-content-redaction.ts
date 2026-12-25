@@ -118,7 +118,7 @@ function maskCutEdge(text: string, maxBytes: number): string {
 export interface ILiveContentRedactionContext {
   /** Re-read for every batch, so a provider switched mid-session is masked from its first turn. */
   readonly getSecrets: () => Iterable<string>;
-  /** Workspace paths masked to `<workspace>`: the working directory and the project root. */
+  /** Workspace paths masked to `<workspace>`, as given and as resolved: the working directory and the project root. */
   readonly cwd: string;
   readonly projectRoot?: string;
   /** Masked to `~` after the workspace paths. */

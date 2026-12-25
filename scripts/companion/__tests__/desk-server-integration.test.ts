@@ -17,7 +17,9 @@ import { HANG_BOUND_MS } from '../../../vitest.hang-bound';
 const fixture = fileURLToPath(new URL('../../../packages/agent-cli/src/desk/__tests__/fixtures/desk-read-stdio.mjs', import.meta.url));
 
 /** Limits that come after the case's own, which began earlier: a server that never answers is left to that one. */
-const HANG_BOUND_LIMITS = { startupMs: HANG_BOUND_MS, requestMs: HANG_BOUND_MS, callMs: HANG_BOUND_MS };
+const HANG_BOUND_LIMITS = {
+  startupMs: HANG_BOUND_MS, requestMs: HANG_BOUND_MS, callMs: HANG_BOUND_MS, cleanupMs: HANG_BOUND_MS,
+};
 
 it('reads through a real local stdio MCP process and the person-owned job API', async () => {
   const home = mkdtempSync(join(tmpdir(), 'desk-local-read-'));

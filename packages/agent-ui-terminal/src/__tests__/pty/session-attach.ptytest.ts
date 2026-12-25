@@ -176,7 +176,8 @@ describe('the CLI session attach command on the built binary', () => {
   });
 
   // On Windows the start runs out of its 20 seconds: for a trusted repository the SDK the CLI is pinned
-  // to starts git some 200 times, and there each one opens a console of its own.
+  // to starts git some 200 times, and there each one opens a console of its own. The skip goes when that pin
+  // moves to a release that asks git once for an identity.
   it.skipIf(process.platform === 'win32')(
     'starts in a repository that was trusted on the terminal',
     async () => {

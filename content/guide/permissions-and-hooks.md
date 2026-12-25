@@ -348,7 +348,8 @@ this to give the model instructions or context. A `UserPromptSubmit` hook cannot
 ```
 
 An empty matcher matches every tool. Each hook can set `timeout` in seconds; without one, a
-`command` hook may run for 600 seconds, an `agent` hook for 60 and an `http` hook for 10.
+`command` hook may run for 600 seconds, an `agent` hook for 60 and an `http` hook for 10. A `command`
+hook that runs out of time is asked to end and killed two seconds later if it has not.
 
 ## Plugin Hooks
 

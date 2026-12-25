@@ -50,6 +50,7 @@ import {
   type IHandoffHostAdapterDeps,
 } from '../handoff-host-adapter.js';
 import { pushHandoff, type IPushHandoffOptions } from '../handoff-push.js';
+import { LAST_WORD_MS } from '../handoff-receive.js';
 import { createHandoffReceiver } from '../handoff-receiving.js';
 import { openHandoffWire } from '../handoff-wire.js';
 
@@ -355,8 +356,8 @@ function loseAck(): boolean {
   return false;
 }
 
-/** Hold the hand-off's idle timers still; `loseAck` is then the only thing that moves them. */
-function holdIdleTimers(): void {
+/** Hold the hand-off's timers still; only the test then moves them. */
+function holdTimers(): void {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 }
 
@@ -498,11 +499,14 @@ posixDescribe('where the payload waits until it is saved', () => {
     const { a, saved, firstOutcome } = await sessions({
       approver: operator(true),
       receiverRuntime: await sealingRuntime(),
-      // The verified payload is committed, then telling the source so fails.
+      // The verified payload is committed, then the connection is gone before the source is told.
       receiverChannel: (channel) => ({
         ...channel,
         send: (frame) => {
-          if (frame.includes('"t":"file-done"')) throw new Error('the connection closed');
+          if (frame.includes('"t":"file-done"')) {
+            channel.close();
+            throw new Error('the connection closed');
+          }
           channel.send(frame);
         },
       }),
@@ -577,7 +581,7 @@ posixDescribe('the acknowledgement is lost after the destination saved it', () =
       },
     });
     let lost: unknown;
-    holdIdleTimers();
+    holdTimers();
     const first = push(a, {
       idleMs: ACK_WAIT_MS,
       openChannel: () =>
@@ -727,13 +731,15 @@ posixDescribe('every way the destination does not take it leaves the source in c
 posixDescribe('push-only', () => {
   it('refuses a destination asking for the session, and sends it nothing', async () => {
     const { b, firstOutcome } = await sessions({ approver: operator(true) });
+    holdTimers();
     // B, a confirmed session of this user, opens a hand-off channel to A and asks for A's session.
     const wire = openHandoffWire(await b.openHandoffChannel('A'));
     wire.send({ t: 'handoff-pull' });
     const answer = await wire.next(NO_IDLE_LIMIT_MS);
     expect(answer).toMatchObject({ t: 'handoff-refuse', reason: 'push-only' });
     expect(answer.t === 'handoff-refuse' && answer.detail).toContain('/handoff');
-    // Nothing else comes: the channel ends with no session on it.
+    // Nothing else comes: A gives B the time to close first, then ends the channel with no session on it.
+    vi.advanceTimersByTime(LAST_WORD_MS);
     await expect(wire.next(NO_IDLE_LIMIT_MS)).rejects.toThrow(/ended/);
     wire.close();
     expect(await firstOutcome).toMatchObject({ received: false, reason: 'push-only' });
@@ -880,7 +886,7 @@ posixDescribe('the /handoff adapter over the peer channel', () => {
           in: (frame) => (dropAck && frame.includes('"t":"handoff-ack"') ? loseAck() : true),
         }),
     });
-    holdIdleTimers();
+    holdTimers();
     const first = await handoff.transfer('B');
     expect(first.stillMine).toBe(true);
     expect(first.reason).toContain('may already have saved');
@@ -922,7 +928,7 @@ posixDescribe('the /handoff adapter over the peer channel', () => {
           in: (frame) => (dropAck && frame.includes('"t":"handoff-ack"') ? loseAck() : true),
         }),
     });
-    holdIdleTimers();
+    holdTimers();
     expect((await handoff.transfer('B')).stillMine).toBe(true);
     dropAck = false;
     return {

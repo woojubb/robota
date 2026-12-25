@@ -72,7 +72,7 @@ describe.skipIf(process.platform === 'win32')('a command hook and the terminal s
   });
 
   it.each(['plain', 'secure'])(
-    'ends a hook that ignores the polite signal once the grace has passed, in %s mode',
+    'answers for a hook that ignores the polite signal only once it is killed after the grace, in %s mode',
     async (mode) => {
       if (mode === 'secure') enableOwnChildSessions();
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -81,14 +81,16 @@ describe.skipIf(process.platform === 'win32')('a command hook and the terminal s
         { type: 'command', command: 'exec "$NODE" -e "$PROGRAM"', timeout: 1 },
         { ...input, env: { NODE: process.execPath, PROGRAM: program } },
       );
+      const settled = vi.fn();
+      void outcome.then(settled);
       const started = await beacon.next();
 
-      vi.advanceTimersByTime(1000);
-      expect(await outcome).toMatchObject({ outcome: 'error', kind: 'timeout' });
-
-      vi.advanceTimersByTime(1999);
+      vi.advanceTimersByTime(1000 + 1999);
       await started.answers();
+      expect(settled).not.toHaveBeenCalled();
+
       vi.advanceTimersByTime(1);
+      expect(await outcome).toMatchObject({ outcome: 'error', kind: 'timeout' });
       await started.gone;
     },
   );

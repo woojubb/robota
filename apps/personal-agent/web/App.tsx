@@ -130,7 +130,10 @@ function Shell({
   const [orderLoaded, setOrderLoaded] = useState(false);
   const [orderPending, setOrderPending] = useState(true);
   const moves = useRef(0);
-  const orders = useMemo(() => savesInTurn((next: TTab[]) => api.saveTabs(next)), [api]);
+  const orders = useMemo(
+    () => savesInTurn((next: TTab[], signal) => api.saveTabs(next, signal)),
+    [api],
+  );
   const reloadTabs = useCallback(async () => {
     const movesAtStart = moves.current;
     const stored = !orders.underWay();

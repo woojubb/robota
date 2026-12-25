@@ -541,7 +541,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     expect(capturedSignal?.aborted).toBe(true);
   });
 
-  it('an approver that throws denies the call rather than hanging it, and is counted separately (review item 2)', async () => {
+  it('an approver that throws denies the call rather than hanging it, and is counted separately', async () => {
     const deps: IInProcessSubagentRunnerDeps = {
       ...createDeps(),
       permissionHandler: async () => {
@@ -572,7 +572,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     });
   });
 
-  it('a request still pending when the child reports its result is counted before the result is built (review item 3)', async () => {
+  it('a request still pending when the child reports its result is counted before the result is built', async () => {
     let requestSeen: (() => void) | undefined;
     const seenPromise = new Promise<void>((resolve) => {
       requestSeen = resolve;
