@@ -382,6 +382,62 @@ describe('WorktreeSubagentRunner keeps the transcript of the handle it wraps', (
     expect(Object.keys(handle).sort()).toEqual(['cancel', 'result', 'send', 'taskId']);
   });
 
+  /** A started isolated job whose wrapped handle the test settles, and the order it settles in. */
+  function startReleasableJob() {
+    const inner = createDeferredResult();
+    let releaseInner: () => void = () => undefined;
+    const innerReleased = new Promise<void>((resolve) => {
+      releaseInner = resolve;
+    });
+    const handle = new WorktreeSubagentRunner({
+      runner: {
+        start: (job: ISubagentJobStart): ISubagentJobHandle => ({
+          taskId: job.taskId,
+          result: inner.promise,
+          released: innerReleased,
+          cancel: () => Promise.resolve(),
+          send: () => Promise.resolve(),
+        }),
+      },
+      worktreeAdapter: createAdapter(true),
+      hookTypeExecutors: [],
+    }).start(createJob('worktree'));
+    const order: string[] = [];
+    const settled = (): unknown => order.push('result');
+    const result = handle.result.then(settled, settled);
+    const released = handle.released?.then(() => order.push('released'));
+    return { inner, releaseInner, result, released, order };
+  }
+
+  it('says the job is released only once the job it wraps is', async () => {
+    const { inner, releaseInner, result, released, order } = startReleasableJob();
+
+    inner.resolve({ taskId: 'agent_1', output: 'done' });
+    await result;
+    // By the next macrotask every promise that could settle has settled.
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(order).toEqual(['result']);
+
+    releaseInner();
+    await released;
+
+    expect(order).toEqual(['result', 'released']);
+  });
+
+  it.each(['completed', 'failed'])(
+    'says a %s job is released after its own result, which comes after the wrapped one',
+    async (outcome) => {
+      const { inner, releaseInner, released, order } = startReleasableJob();
+
+      if (outcome === 'failed') inner.reject(new Error('the job failed'));
+      else inner.resolve({ taskId: 'agent_1', output: 'done' });
+      releaseInner();
+      await released;
+
+      expect(order).toEqual(['result', 'released']);
+    },
+  );
+
   it('hands a follow-up prompt to the job it wraps, as it was sent', async () => {
     const sent: string[] = [];
     const runner = new WorktreeSubagentRunner({

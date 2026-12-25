@@ -43,6 +43,7 @@ import {
   dialEnrollment,
   listenForEnrollment,
   type IEnrollmentChannel,
+  type IEnrollmentRendezvous,
   type IIceServer,
   type IMeshRelay,
 } from '@robota-sdk/agent-transport/webrtc';
@@ -95,8 +96,8 @@ export interface IEnrollmentEnvironment {
   readonly relayFailed?: AbortSignal;
   readonly iceServers?: readonly IIceServer[];
   readonly now: () => number;
-  /** From the first signal of a connection attempt to its open channel. */
-  readonly connectTimeoutMs?: number;
+  /** The WebRTC implementation; the transport's own when absent. */
+  readonly loadDataChannel?: IEnrollmentRendezvous['loadDataChannel'];
 }
 
 type TOutcome<T> = TDevicesOutcome<T>;
@@ -310,7 +311,6 @@ export interface IOfferEnrollmentOptions extends IEnrollmentEnvironment {
   /** The state read when the operator asked, and the signing key it names. */
   readonly before: IDeviceIdentityState;
   readonly signingKey: ISigningKey;
-  readonly ttlMs?: number;
   readonly maxFailedAttempts?: number;
   /** Show the code to the operator, and only to the operator. */
   readonly showCode: (code: string, expiresAt: number) => void;
@@ -350,10 +350,7 @@ function awaitProvenDevice(
         if (typeof value !== 'object' || channel !== value.channel) channel.close();
       resolve(value);
     };
-    const timer = setTimeout(
-      () => settle('enrollment-expired'),
-      options.ttlMs ?? ENROLLMENT_CODE_TTL_MS,
-    );
+    const timer = setTimeout(() => settle('enrollment-expired'), ENROLLMENT_CODE_TTL_MS);
     const onCancel = (): void => settle('cancelled');
     const onRelayFailed = (): void => settle('enrollment-failed');
     const listener = listenForEnrollment({
@@ -361,8 +358,8 @@ function awaitProvenDevice(
       inbound: material.existingInbox,
       outbound: material.joinerInbox,
       ...(options.iceServers !== undefined ? { iceServers: options.iceServers } : {}),
-      ...(options.connectTimeoutMs !== undefined
-        ? { connectTimeoutMs: options.connectTimeoutMs }
+      ...(options.loadDataChannel !== undefined
+        ? { loadDataChannel: options.loadDataChannel }
         : {}),
       onChannel: (channel) => {
         proving.add(channel);
@@ -396,7 +393,7 @@ export async function offerEnrollment(
   const material = await deriveEnrollmentMaterial(options.productRuntime.cryptoContext, code);
   // Linking a device opens WebRTC peers of its own, outside the mesh host, under the mesh's row.
   const proven = await startListener(SECURE_SURFACES['device-mesh'], productSecureMode(options.productRuntime), () => {
-    options.showCode(code, options.now() + (options.ttlMs ?? ENROLLMENT_CODE_TTL_MS));
+    options.showCode(code, options.now() + ENROLLMENT_CODE_TTL_MS);
     return awaitProvenDevice(options, material);
   });
   // Nobody can use the code any more: the listener is gone, and so is the relay presence with it.
@@ -566,8 +563,8 @@ export async function joinEnrollment(
       inbound: options.material.joinerInbox,
       outbound: options.material.existingInbox,
       ...(options.iceServers !== undefined ? { iceServers: options.iceServers } : {}),
-      ...(options.connectTimeoutMs !== undefined
-        ? { connectTimeoutMs: options.connectTimeoutMs }
+      ...(options.loadDataChannel !== undefined
+        ? { loadDataChannel: options.loadDataChannel }
         : {}),
     }),
   );

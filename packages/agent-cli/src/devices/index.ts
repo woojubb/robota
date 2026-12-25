@@ -11,7 +11,10 @@ import { createHostCredentialStore } from '../credentials/select-credential-stor
 import { userLocalStorageRoot } from '../product/user-paths.js';
 import { parseIceServers } from '../remote-control/ice-config.js';
 import { readWebrtcOption, readWebrtcRawOption } from '../remote-control/webrtc-settings.js';
-import { createDeviceIdentityService } from './device-identity-service.js';
+import {
+  createDeviceIdentityService,
+  type IDeviceIdentityServiceOptions,
+} from './device-identity-service.js';
 import { scheduleListReissue } from './device-list-reissue.js';
 import { openSecretTerminal, type ISecretTerminalSession } from './secret-terminal.js';
 
@@ -39,12 +42,8 @@ export interface IDevicesCommandPortOptions {
    * recover), so the running session's mesh opens for a new identity or pushes the new lists.
    */
   readonly onIdentityChanged?: () => void;
-  /** Test seams for enrollment timing. */
-  readonly enrollment?: {
-    readonly ttlMs?: number;
-    readonly maxFailedAttempts?: number;
-    readonly connectTimeoutMs?: number;
-  };
+  /** Test seams of an enrollment: see {@link IDeviceIdentityServiceOptions}. */
+  readonly enrollment?: IDeviceIdentityServiceOptions['enrollment'];
 }
 
 /** A client of the configured signaling relay, or `undefined` when none is configured. */
@@ -137,7 +136,9 @@ export function startDeviceListReissue(options: IDeviceListReissueStartOptions):
     directory: join(root, 'devices'),
     withinRoot: root,
     store: credentials.store,
-    ...(options.onReissued !== undefined ? { onReissued: options.onReissued } : {}),
+    onChecked: (outcome) => {
+      if (outcome === 'reissued') options.onReissued?.();
+    },
     // allow-fallback: the next hourly check retries, and an expiring list shows in `/devices list`
     onError: () => undefined,
   });

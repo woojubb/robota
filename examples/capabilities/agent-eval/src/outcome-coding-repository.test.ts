@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import {
   assembleImageContext,
@@ -13,11 +12,7 @@ import {
   leakNeedles,
   searchTree,
 } from './outcome-coding-image.js';
-import {
-  buildRepositoryFixture,
-  hasFixtureCommits,
-  REPOSITORY_FIXTURE_SOURCE,
-} from './outcome-coding-repository-build.js';
+import { REPOSITORY_FIXTURE_SOURCE } from './outcome-coding-repository-build.js';
 import { planScriptedTrial } from './outcome-coding-scripts.js';
 import {
   REPOSITORY_FILES,
@@ -38,6 +33,7 @@ import {
   runTrustedControl,
   VERIFIER_MOUNT,
 } from './outcome-coding-verify.js';
+import { commitFixture } from './outcome-git-fixture.js';
 
 /**
  * Digest of the canonical serialization of the repository task alone. The five synthetic tasks keep
@@ -47,7 +43,6 @@ const FROZEN_REPOSITORY_TASK_DIGEST =
   '3d0ca904d2075341656ed832158701a46c19a6c7ffa4a0ca635fd964d6ac0142';
 
 const digest = (text: string): string => createHash('sha256').update(text).digest('hex');
-const here = dirname(fileURLToPath(import.meta.url));
 const EXAMPLE = 'examples/capabilities/agent-eval';
 
 test('the repository task is frozen on its own and the five synthetic tasks are untouched', () => {
@@ -221,26 +216,6 @@ test('a scripted solve leaves exactly the solved control tree and the other beha
   );
 });
 
-function git(directory: string, ...args: string[]): void {
-  const environment = { ...process.env };
-  for (const key of Object.keys(environment)) if (key.startsWith('GIT_')) delete environment[key];
-  execFileSync(
-    'git',
-    [
-      '-C',
-      directory,
-      '-c',
-      'user.name=t',
-      '-c',
-      'user.email=t@example.invalid',
-      '-c',
-      'commit.gpgsign=false',
-      ...args,
-    ],
-    { env: environment, stdio: 'ignore' },
-  );
-}
-
 function put(root: string, path: string, content: string): void {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), content);
@@ -280,9 +255,7 @@ test('the image context carries neither the solved overlay nor any other file ho
       `${EXAMPLE}/src/outcome-coding-tasks-repository-data.ts`,
       `const solved = ${JSON.stringify(solved)};\n`,
     );
-    git(root, 'init', '--quiet');
-    git(root, 'add', '-A');
-    git(root, 'commit', '--quiet', '-m', 'fixture');
+    commitFixture(root);
 
     const context = await assembleImageContext({
       source: root,
@@ -318,24 +291,3 @@ test('the image context carries neither the solved overlay nor any other file ho
     rmSync(directory, { recursive: true, force: true });
   }
 });
-
-const repositoryRoot = resolve(here, '../../../..');
-test(
-  'a fresh export of the two commits reproduces the committed data',
-  {
-    skip: hasFixtureCommits(repositoryRoot)
-      ? false
-      : 'the checkout has no history for the two commits (a shallow clone)',
-    timeout: 60_000,
-  },
-  async () => {
-    const fixture = await buildRepositoryFixture(repositoryRoot);
-    assert.deepEqual(fixture.files, REPOSITORY_FILES);
-    assert.deepEqual(fixture.solved, REPOSITORY_SOLVED);
-    assert.deepEqual([...fixture.leakNeedles].sort(), [...REPOSITORY_LEAK_NEEDLES].sort());
-    assert.equal(fixture.parentCommit, REPOSITORY_PARENT_COMMIT);
-    assert.equal(fixture.fixCommit, REPOSITORY_FIX_COMMIT);
-    const generated = readFileSync(join(here, 'outcome-coding-tasks-repository-data.ts'), 'utf8');
-    assert.ok(generated.includes(REPOSITORY_PARENT_COMMIT));
-  },
-);

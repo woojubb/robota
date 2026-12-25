@@ -95,15 +95,15 @@ export async function reissueDueLists(
 }
 
 /**
- * Check now and then hourly while the host runs. The timer never holds the process open. A failed
- * check is retried on the next tick; `onError` hears about it. `onReissued` hears of new lists, for
- * a running mesh to push them.
+ * Check now and then hourly while the host runs. The timer never holds the process open. Each check
+ * ends in one of two calls: `onChecked` with what it found (`reissued` means new lists, for a running
+ * mesh to push), or `onError` when it failed, which the next tick retries.
  */
 export function scheduleListReissue(
   options: IDeviceListReissueOptions & {
     readonly intervalMs?: number;
     readonly onError?: (error: unknown) => void;
-    readonly onReissued?: () => void;
+    readonly onChecked?: (outcome: TListReissueOutcome) => void;
   },
 ): () => void {
   let running = false;
@@ -111,9 +111,7 @@ export function scheduleListReissue(
     if (running) return;
     running = true;
     reissueDueLists(options)
-      .then((outcome) => {
-        if (outcome === 'reissued') options.onReissued?.();
-      })
+      .then((outcome) => options.onChecked?.(outcome))
       .catch((error: unknown) => options.onError?.(error))
       .finally(() => {
         running = false;

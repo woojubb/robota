@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream';
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   SESSION_STILL_CLOSING_MESSAGE,
@@ -9,6 +9,7 @@ import {
 import { SessionClaimedError } from '@robota-sdk/agent-session';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 
 const mock = vi.hoisted(() => ({
   start: vi.fn(),
@@ -103,6 +104,22 @@ function storeWith(
   };
 }
 
+// The hoisted mocks and what they captured outlive a test: each case sees only its own calls.
+beforeEach(() => {
+  for (const value of Object.values(mock)) if (vi.isMockFunction(value)) value.mockReset();
+  mock.options = undefined;
+});
+
+/** Resolves when the mode starts the carrier: by then it is wired and watching for signals. */
+function carrierStarted(starting: () => Promise<void>): Promise<void> {
+  return new Promise<void>((resolve) => {
+    mock.start.mockImplementation(() => {
+      resolve();
+      return starting();
+    });
+  });
+}
+
 function setup(
   sessionOptions: Partial<TInteractiveSessionOptions> = {},
   extra: Partial<Parameters<typeof runAcpMode>[0]> = {},
@@ -110,9 +127,6 @@ function setup(
   mock.session = { ...fakeSession('started-1'), shutdown: mock.shutdown };
   mock.next = [];
   mock.built = [];
-  mock.attach.mockClear();
-  mock.shutdown.mockClear();
-  mock.stop.mockClear();
   mock.stop.mockResolvedValue(undefined);
   mock.shutdown.mockResolvedValue(undefined);
   const input = new PassThrough();
@@ -208,12 +222,12 @@ describe('ACP mode', () => {
   });
 
   it('tears down on SIGTERM even if the transport has not finished starting', async () => {
-    mock.start.mockImplementation(() => new Promise<void>(() => {}));
+    const started = carrierStarted(() => new Promise<void>(() => {}));
     mock.waitForClose.mockImplementation(() => new Promise<void>(() => {}));
     const { run } = setup();
     const previous = new Set(process.listeners('SIGTERM'));
     const running = run();
-    await vi.waitFor(() => expect(mock.start).toHaveBeenCalled());
+    await unlessEnded(started, running);
     const listener = process.listeners('SIGTERM').find((entry) => !previous.has(entry));
     expect(listener).toBeDefined();
     listener?.('SIGTERM');
@@ -228,7 +242,6 @@ describe('ACP mode', () => {
     mock.waitForClose.mockResolvedValue(undefined);
     const { run } = setup();
     mock.stop.mockRejectedValue(new Error('stop failed'));
-    mock.shutdown.mockClear();
     await expect(run()).rejects.toThrow('stop failed');
     expect(mock.shutdown).toHaveBeenCalledOnce();
   });
@@ -244,11 +257,12 @@ describe('ACP mode', () => {
   /** Serve until `close()`; the load runs while the transport is up, as an editor's does. */
   async function serving(sessionOptions: Partial<TInteractiveSessionOptions>) {
     let close!: () => void;
-    mock.start.mockResolvedValue(undefined);
+    const started = carrierStarted(() => Promise.resolve());
     mock.waitForClose.mockReturnValue(new Promise<void>((resolve) => (close = resolve)));
     const { run } = setup(sessionOptions);
     const running = run();
-    await vi.waitFor(() => expect(mock.options).toHaveProperty('loadSession'));
+    await unlessEnded(started, running);
+    expect(mock.options).toHaveProperty('loadSession');
     const slot = mock.attach.mock.calls[0]![0] as {
       current: unknown;
       executeCommand: (...args: unknown[]) => unknown;
@@ -584,14 +598,23 @@ describe('ACP mode', () => {
   it('shuts a session that finishes loading after the editor left, and the served one', async () => {
     const served = await serving({ sessionStore: storeWith({ id: 'stored-1' }) as never });
     let started!: () => void;
+    let asked!: () => void;
+    const startAwaited = new Promise<void>((resolve) => (asked = resolve));
     const late = fakeSession('stored-1');
-    late.whenInitialized.mockReturnValue(new Promise<void>((resolve) => (started = resolve)));
+    late.whenInitialized.mockImplementation(() => {
+      asked();
+      return new Promise<void>((resolve) => (started = resolve));
+    });
     mock.next = [late];
     const loading = served.load('stored-1');
-    await vi.waitFor(() => expect(mock.built).toHaveLength(2));
+    await unlessEnded(startAwaited, loading);
+    expect(mock.built).toHaveLength(2);
     // The editor leaves while the stored session is still starting.
+    const stopped = new Promise<void>((resolve) => {
+      mock.stop.mockImplementation(async () => resolve());
+    });
     const stopping = served.stop();
-    await vi.waitFor(() => expect(mock.stop).toHaveBeenCalled());
+    await unlessEnded(stopped, stopping);
     started();
     await expect(loading).resolves.toMatchObject({ loaded: false });
     await stopping;

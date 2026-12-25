@@ -1,11 +1,21 @@
 import { createHash } from 'node:crypto';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { connect } from 'node:net';
 
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { acquireOpenRouterKey, OpenRouterOAuthError } from '../openrouter-oauth.js';
 import koreanText from '../../hosted/__tests__/__fixtures__/korean-text.json';
+
+// The real server, kept so a test can ask it whether it still listens.
+vi.mock('node:http', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:http')>();
+  return { ...actual, createServer: vi.fn(actual.createServer) };
+});
+
+beforeEach(() => {
+  vi.mocked(createServer).mockClear();
+});
 
 function callback(authorization: URL, code = 'synthetic-authorization-code'): URL {
   const url = new URL(authorization.searchParams.get('callback_url') ?? '');
@@ -49,8 +59,10 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-async function expectClosed(authorization: URL): Promise<void> {
-  await expect(visit(callback(authorization))).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+/** Every callback listener the attempts of this test created has stopped listening. */
+function expectClosed(attempts = 1): void {
+  const listening = vi.mocked(createServer).mock.results.map((created) => created.value.listening);
+  expect(listening).toEqual(Array<boolean>(attempts).fill(false));
 }
 
 describe('OpenRouter browser key acquisition', () => {
@@ -94,7 +106,7 @@ describe('OpenRouter browser key acquisition', () => {
     await expect(result).resolves.toBe('synthetic-openrouter-key');
     expect(exchange).toHaveBeenCalledTimes(1);
     expect(progress).toEqual(['waiting-for-browser', 'exchanging-code']);
-    await expectClosed(authorization);
+    expectClosed();
   });
 
   it('ignores wrong path, method, state, and duplicate fields without consuming the attempt', async () => {
@@ -120,7 +132,7 @@ describe('OpenRouter browser key acquisition', () => {
     expect(exchange).not.toHaveBeenCalled();
     expect((await visit(callback(authorization))).status).toBe(200);
     await expect(result).resolves.toBe('synthetic-key');
-    await expectClosed(authorization);
+    expectClosed();
   });
 
   it('rejects a replay while the first code exchange is still pending', async () => {
@@ -143,7 +155,7 @@ describe('OpenRouter browser key acquisition', () => {
     expect(exchange).toHaveBeenCalledTimes(1);
     release();
     await expect(result).resolves.toBe('synthetic-key');
-    await expectClosed(authorization);
+    expectClosed();
   });
 
   it('accepts documented denial without state only on its opaque attempt path', async () => {
@@ -169,22 +181,29 @@ describe('OpenRouter browser key acquisition', () => {
     expect(response.text).not.toContain('synthetic-sensitive-server-description');
     await rejected;
     expect(exchange).not.toHaveBeenCalled();
-    await expectClosed(authorization);
+    expectClosed();
   });
 
   it('times out and closes the callback even when a browser opener never settles', async () => {
-    const launched = browser();
-    const result = acquireOpenRouterKey({
-      timeoutMs: 50,
-      openBrowser: async (url) => {
-        await launched.openBrowser(url);
-        await new Promise<void>(() => undefined);
-      },
-    });
-    const rejected = expect(result).rejects.toMatchObject({ reason: 'timeout' });
-    const authorization = await launched.authorization;
-    await rejected;
-    await expectClosed(authorization);
+    // The attempt expires only when the test says so, after the browser has been reached.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const launched = browser();
+      const result = acquireOpenRouterKey({
+        timeoutMs: 50,
+        openBrowser: async (url) => {
+          await launched.openBrowser(url);
+          await new Promise<void>(() => undefined);
+        },
+      });
+      const rejected = expect(result).rejects.toMatchObject({ reason: 'timeout' });
+      await launched.authorization;
+      vi.advanceTimersByTime(50);
+      await rejected;
+      expectClosed();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('cancels an active attempt and closes the callback while the browser stays open', async () => {
@@ -195,7 +214,7 @@ describe('OpenRouter browser key acquisition', () => {
     const authorization = await launched.authorization;
     controller.abort(new Error('synthetic-sensitive-abort-reason'));
     await rejected;
-    await expectClosed(authorization);
+    expectClosed();
   });
 
   it('does not launch or fetch when already cancelled', async () => {
@@ -237,7 +256,7 @@ describe('OpenRouter browser key acquisition', () => {
     controller.abort();
     await rejected;
     await closed;
-    await expectClosed(authorization);
+    expectClosed();
   });
 
   it('discards a late key after cancellation even when injected fetch ignores abort', async () => {
@@ -270,7 +289,7 @@ describe('OpenRouter browser key acquisition', () => {
     controller.abort();
     await rejected;
     expect(networkSignal?.aborted).toBe(true);
-    await expectClosed(authorization);
+    expectClosed();
     release();
   });
 
@@ -286,7 +305,7 @@ describe('OpenRouter browser key acquisition', () => {
       reason: 'browser-failed',
       message: 'The browser could not be opened. Choose API key to connect OpenRouter.',
     });
-    await expectClosed(authorization);
+    expectClosed();
   });
 
   it.each(['http-error', 'network-error', 'invalid-json', 'missing-key', 'unsafe-key'] as const)(
@@ -314,7 +333,7 @@ describe('OpenRouter browser key acquisition', () => {
       await visit(callback(authorization));
       await rejected;
       expect(exchange).toHaveBeenCalledTimes(1);
-      await expectClosed(authorization);
+      expectClosed();
     },
   );
 
@@ -352,7 +371,7 @@ describe('OpenRouter browser key acquisition', () => {
     await expect(first).resolves.toBe('synthetic-key-first');
     await expect(second).resolves.toBe('synthetic-key-second');
     expect(exchange).toHaveBeenCalledTimes(2);
-    await Promise.all([expectClosed(firstAuth), expectClosed(secondAuth)]);
+    expectClosed(2);
   });
 
   it('rejects unsafe authentication endpoint configuration without launching the browser', async () => {

@@ -29,11 +29,13 @@ interface IWorkerSealing {
   readonly listeners: Set<() => void>;
 }
 
+type TConversationModeHolder = Pick<ICliRuntimeContext, 'conversationMode'>;
+
 /** Explicit per-runtime overrides used by isolated tests. */
-const secureModeOverrides = new WeakMap<ICliRuntimeContext, boolean>();
+const secureModeOverrides = new WeakMap<TConversationModeHolder, boolean>();
 
 /** The one secure-mode decision used by store, worker, and command admission. */
-export function productSecureMode(runtime: ICliRuntimeContext): boolean {
+export function productSecureMode(runtime: TConversationModeHolder): boolean {
   return secureModeOverrides.get(runtime) ?? runtime.conversationMode === 'secure';
 }
 
