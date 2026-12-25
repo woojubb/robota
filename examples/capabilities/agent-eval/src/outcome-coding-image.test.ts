@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,32 +15,9 @@ import {
   TASK_MARKERS,
 } from './outcome-coding-image.js';
 import { CODING_TASKS, serializeCodingTasks } from './outcome-coding-tasks.js';
+import { commitFixture } from './outcome-git-fixture.js';
 
 const EXAMPLE = 'examples/capabilities/agent-eval';
-
-function gitEnvironment(): NodeJS.ProcessEnv {
-  const environment = { ...process.env };
-  for (const key of Object.keys(environment)) if (key.startsWith('GIT_')) delete environment[key];
-  return environment;
-}
-
-function git(directory: string, ...args: string[]): void {
-  execFileSync(
-    'git',
-    [
-      '-C',
-      directory,
-      '-c',
-      'user.name=t',
-      '-c',
-      'user.email=t@example.invalid',
-      '-c',
-      'commit.gpgsign=false',
-      ...args,
-    ],
-    { env: gitEnvironment(), stdio: 'ignore' },
-  );
-}
 
 function put(root: string, path: string, content: string): void {
   mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -77,9 +53,7 @@ function fixtureRepository(): { root: string; solution: string } {
     'research/delegation-topology/baseline/harness/tasks.py',
     `SOLVED = ${JSON.stringify(solution)}\n`,
   );
-  git(root, 'init', '--quiet');
-  git(root, 'add', '-A');
-  git(root, 'commit', '--quiet', '-m', 'fixture');
+  commitFixture(root);
   return { root, solution };
 }
 
