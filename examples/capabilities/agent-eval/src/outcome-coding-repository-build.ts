@@ -15,7 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-import { exportTree } from './outcome-coding-image.js';
+import { exportTree, gitEnvironment } from './outcome-coding-image.js';
 
 export const REPOSITORY_FIXTURE_SOURCE = Object.freeze({
   /** The commit the task tree is exported from: the parent of the fix. */
@@ -51,7 +51,7 @@ function git(source: string, args: readonly string[]): string {
   return execFileSync('git', ['-C', source, ...args], {
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
-    env: Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    env: gitEnvironment(),
   });
 }
 

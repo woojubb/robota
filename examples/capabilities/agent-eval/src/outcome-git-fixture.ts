@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 
+import { gitEnvironment } from './outcome-coding-image.js';
+
 /** Makes `root` a repository with one commit of all its files, reading no git setup of the host. */
 export function commitFixture(root: string): void {
-  const inherited = Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'));
   const env = {
-    ...Object.fromEntries(inherited),
+    ...gitEnvironment(),
     HOME: root,
     XDG_CONFIG_HOME: root,
     GIT_CONFIG_NOSYSTEM: '1',
