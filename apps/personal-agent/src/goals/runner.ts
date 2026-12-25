@@ -118,7 +118,10 @@ export interface IGoalRunner {
   isRunning(goalId: string): boolean;
   /** Answer an approval waiting in the feed. */
   answer(feedId: string, approve: boolean): Promise<IFeedItem>;
-  /** Resolves when every run started so far has ended, or when the given goal's run has. */
+  /**
+   * Resolves when no run is left, nor what the run kinds go on with after one; or, with a goal, when
+   * that goal's run has ended, whatever goes on after it.
+   */
   settled(goalId?: string): Promise<void>;
   /** End the turns of the runs in progress (of one goal when given), as a person's Stop does; later runs still start. */
   interrupt(goalId?: string): void;

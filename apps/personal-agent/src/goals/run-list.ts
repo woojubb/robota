@@ -33,6 +33,7 @@ export function createRunList() {
   const scheduling = new Set<ITickActivity>();
   const recovering = new Map<string, Set<Promise<unknown>>>();
   const claiming = new Map<string, IRunClaim>();
+  const kept = new Set<Promise<unknown>>();
   /** The runs' sessions, with the goal each belongs to. */
   const sessions = new Map<TRunSession, string>();
   let start: (() => Promise<number>) | undefined;
@@ -54,7 +55,17 @@ export function createRunList() {
      * starts, and what is due stays due.
      */
     wake: (): Promise<number> => start?.() ?? Promise.resolve(0),
-    /** Resolves when every run started so far has ended, or when the given goal's run has. */
+    /** What a run kind goes on with once its run has ended, which may start another run. */
+    keep(work: Promise<unknown>): void {
+      kept.add(work);
+      const done = (): boolean => kept.delete(work);
+      void work.then(done, done);
+    },
+    /**
+     * Resolves when nothing is left: no look for due goals, no run and no work kept after one. With a
+     * goal it resolves when that goal's run has ended, whatever is kept after it, because kept work
+     * itself waits for that before it looks for due goals again.
+     */
     async settled(goalId?: string): Promise<void> {
       if (goalId !== undefined) {
         while (recovering.has(goalId))
@@ -63,11 +74,12 @@ export function createRunList() {
         await running.get(goalId);
         return;
       }
-      while (scheduling.size > 0 || claiming.size > 0 || running.size > 0)
+      while (scheduling.size > 0 || claiming.size > 0 || running.size > 0 || kept.size > 0)
         await Promise.allSettled([
           ...[...scheduling].map((activity) => activity.done),
           ...[...claiming.values()].map((claim) => claim.completed),
           ...running.values(),
+          ...kept,
         ]);
     },
     /** End the turns of the runs in progress (of one goal when given), as a person's Stop does; later runs still start. */

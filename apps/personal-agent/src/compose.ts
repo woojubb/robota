@@ -673,6 +673,8 @@ export function createPersonalCapabilities(
     );
     return task;
   };
+  /** Work a run kind goes on with after its run: a shutdown finishes it, and the runs settle with it. */
+  const keep = (work: Promise<unknown>): void => runs.keep(track(work));
   /** Every route: each feature declares its own, and the router only dispatches. */
   const table = createRouter(CONTRACT, {
     knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
@@ -835,12 +837,12 @@ export function createPersonalCapabilities(
         runs,
         // A started task, a turn on a case and a connector's sync each have only the tools of their own.
         kinds: [
-          createLaunchRunKind(launches, (work) => void track(work)),
+          createLaunchRunKind(launches, keep),
           createCaseRunKind({
             turns: caseTurns,
             answerPending: answering.pending,
             runs,
-            keep: (work) => void track(work),
+            keep,
           }),
           syncRuns,
         ],
