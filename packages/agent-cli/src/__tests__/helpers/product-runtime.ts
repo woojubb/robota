@@ -82,7 +82,8 @@ export function createTestBinaryEnvironment(home: string, overrides: TConfigEnvi
 /** Built-in binary identity with disposable state; only compiled artifact tests use this. */
 export function createBuiltInBinaryEnvironment(home: string, overrides: TConfigEnvironment = {}): Record<string, string> {
   const inherited: Record<string, string | undefined> = {};
-  for (const key of ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL']) {
+  // Without PATHEXT the shell of Windows finds no program by its bare name, such as `node` in a hook.
+  for (const key of ['PATH', 'PATHEXT', 'SystemRoot', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL']) {
     if (process.env[key] !== undefined) inherited[key] = process.env[key];
   }
   return Object.fromEntries(

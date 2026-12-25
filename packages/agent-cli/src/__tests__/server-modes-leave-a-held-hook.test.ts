@@ -39,6 +39,15 @@ const HELD_SHUTDOWN_CLI = [
   ...WORKSPACE_SDK_CLI.slice(0, -1),
   fileURLToPath(new URL('./helpers/held-shutdown-cli.ts', import.meta.url)),
 ];
+/**
+ * A hook runs in the workspace, which Windows does not remove while a process works in it. The hook
+ * and the shell around it, whose end nobody announces, have left it when the test hears of the hook.
+ */
+const HOOK_COMMAND =
+  process.platform === 'win32'
+    ? "[Environment]::CurrentDirectory = '\\'; node hook.cjs"
+    : 'node hook.cjs';
+const LEAVE_THE_WORKSPACE = "process.chdir('/');\n";
 const replayLog = fileURLToPath(new URL('./e2e/fixtures/tool-call.jsonl', import.meta.url));
 
 interface IJsonRpcAnswer {
@@ -67,12 +76,11 @@ async function serveWithHeldHook(
       currentProvider: 'anthropic',
       // Boots the CLI; --session-log swaps in the replay provider so the key is never used.
       providers: { anthropic: { type: 'anthropic', model: 'claude-test-model', apiKey: 'unused' } },
-      // A hook runs in the workspace, so this reads the same in the shell of every platform.
-      hooks: { [event]: [{ matcher: '', hooks: [{ type: 'command', command: 'node hook.cjs' }] }] },
+      hooks: { [event]: [{ matcher: '', hooks: [{ type: 'command', command: HOOK_COMMAND }] }] },
     }),
   );
   execFileSync('git', ['init', '--quiet', workspace]);
-  writeFileSync(join(workspace, 'hook.cjs'), beacon.program);
+  writeFileSync(join(workspace, 'hook.cjs'), LEAVE_THE_WORKSPACE + beacon.program);
   await startTestHomeBroker(home, runtime);
 
   const child = spawn(
