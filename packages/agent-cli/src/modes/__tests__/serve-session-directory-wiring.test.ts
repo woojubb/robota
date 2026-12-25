@@ -10,11 +10,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { createServeSessionDirectory } from '@robota-sdk/agent-framework';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
+
+import { processAdapterInstalled } from '../../__tests__/helpers/serve-startup.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IServeModeOptions } from '../serve-mode.js';
@@ -87,7 +89,10 @@ interface ISupervisedCall {
   readonly daemon: unknown;
   readonly proceed: () => void;
 }
-let supervised: ISupervisedCall | undefined;
+let controlStarted: (call: ISupervisedCall) => void = () => undefined;
+/** Resolves with what the next supervised start hands its control endpoint. */
+const nextSupervisedControl = (): Promise<ISupervisedCall> =>
+  new Promise<ISupervisedCall>((resolve) => (controlStarted = resolve));
 const grantBind = vi.fn(async () => undefined);
 
 vi.mock('../../session-inventory/supervised-session-control.js', () => ({
@@ -107,7 +112,7 @@ vi.mock('../../session-inventory/supervised-session-control.js', () => ({
     const getActivity = observe?.activity as () => string | undefined;
     const getNextLoopAt = observe?.nextLoopAt as () => string | undefined;
     await new Promise<void>((proceed) => {
-      supervised = { onStop, getActivity, getNextLoopAt, attachTarget, daemon, proceed };
+      controlStarted({ onStop, getActivity, getNextLoopAt, attachTarget, daemon, proceed });
     });
     return { close: async () => undefined };
   },
@@ -122,7 +127,10 @@ vi.mock('../../external-events/tui-external-event-grants.js', () => ({
   }),
 }));
 vi.mock('../../external-events/external-event-http-host.js', () => ({
-  createExternalEventHttpHost: () => ({ start: async () => undefined, stop: async () => undefined }),
+  createExternalEventHttpHost: () => ({
+    start: async () => undefined,
+    stop: async () => undefined,
+  }),
 }));
 vi.mock('../../external-events/external-event-audit-ring.js', () => ({
   createExternalEventAuditRing: () => () => undefined,
@@ -130,10 +138,9 @@ vi.mock('../../external-events/external-event-audit-ring.js', () => ({
 
 const { runServeMode } = await import('../serve-mode.js');
 
-afterEach(() => {
+beforeEach(() => {
   built.length = 0;
   sessions.length = 0;
-  supervised = undefined;
   grantBind.mockClear();
 });
 
@@ -142,7 +149,9 @@ function serveOptions(
   bindTransports = vi.fn(),
   overrides: { cwd?: string; args?: Record<string, unknown> } = {},
 ): IServeModeOptions {
-  return { host: testHost,productRuntime: createTestProductRuntime(),
+  return {
+    host: testHost,
+    productRuntime: createTestProductRuntime(),
     cwd: overrides.cwd ?? '/work/project',
     args: {
       forkSession: true,
@@ -203,24 +212,41 @@ describe('serve mode session pool wiring', () => {
   it('passes the accepted digest and cancellation to the served builder and rechecks the claimed workspace', async () => {
     const digest = 'a'.repeat(64);
     const record = {
-      id: 'stored', cwd: '/work/project', createdAt: '2026-09-01T00:00:00Z',
-      updatedAt: '2026-09-01T00:00:00Z', messages: [],
+      id: 'stored',
+      cwd: '/work/project',
+      createdAt: '2026-09-01T00:00:00Z',
+      updatedAt: '2026-09-01T00:00:00Z',
+      messages: [],
     };
     const outcome = { status: 'valid' as const, record, authorship: 'unverified' as const, digest };
-    const directory = createServeSessionDirectory<InteractiveSession, SessionSlot<InteractiveSession>>();
+    const directory = createServeSessionDirectory<
+      InteractiveSession,
+      SessionSlot<InteractiveSession>
+    >();
     const bindTransports = vi.fn();
     const base = serveOptions(directory, bindTransports);
     const options: IServeModeOptions = {
       ...base,
-      sessionStore: { ...base.sessionStore!, load: () => outcome, list: () => [{ id: record.id, outcome }] },
+      sessionStore: {
+        ...base.sessionStore!,
+        load: () => outcome,
+        list: () => [{ id: record.id, outcome }],
+      },
     };
+    const started = processAdapterInstalled(options.commandHostAdapters);
     const run = runServeMode(options);
-    await vi.waitFor(() => expect(bindTransports).toHaveBeenCalled());
+    await started;
+    expect(bindTransports).toHaveBeenCalled();
     const owner = directory.bindOwner('drive');
     const question = await owner.ownerDirectory.question('stored');
     expect(question).toMatchObject({ kind: 'accept', digest });
     if (question.kind !== 'accept') throw new Error('Expected owner question');
-    await owner.ownerDirectory.openAccepted('stored', digest, question.questionId, new AbortController().signal);
+    await owner.ownerDirectory.openAccepted(
+      'stored',
+      digest,
+      question.questionId,
+      new AbortController().signal,
+    );
     const created = built.at(-1)!;
     expect(created['acceptedDigest']).toBe(digest);
     expect(created['resumeAdmissionSignal']).toBeInstanceOf(AbortSignal);
@@ -233,14 +259,19 @@ describe('serve mode session pool wiring', () => {
   });
 
   it('attaches the directory before binding transports and moves only the client that switched', async () => {
-    const directory = createServeSessionDirectory<InteractiveSession, SessionSlot<InteractiveSession>>();
+    const directory = createServeSessionDirectory<
+      InteractiveSession,
+      SessionSlot<InteractiveSession>
+    >();
     let listedAtBind: string | undefined;
     const bindTransports = vi.fn(() => {
       listedAtBind = directory.listSessions().currentSessionId;
     });
     const options = serveOptions(directory, bindTransports);
+    const started = processAdapterInstalled(options.commandHostAdapters);
     const run = runServeMode(options);
-    await vi.waitFor(() => expect(bindTransports).toHaveBeenCalled());
+    await started;
+    expect(bindTransports).toHaveBeenCalled();
 
     expect(listedAtBind).toBe('initial');
     const client = directory.bind('drive');
@@ -259,10 +290,18 @@ describe('serve mode session pool wiring', () => {
     await client.directory.newSession();
     expect(built.at(-1)!['resumeSessionId']).toBeUndefined();
 
+    // Holding the primary session's shutdown keeps the runtime in the middle of stopping.
+    let shutdownAsked!: () => void;
+    let releaseShutdown!: () => void;
+    const stopping = new Promise<void>((resolve) => (shutdownAsked = resolve));
+    byId('initial').shutdown.mockImplementationOnce(() => {
+      shutdownAsked();
+      return new Promise<void>((resolve) => (releaseShutdown = resolve));
+    });
     options.commandHostAdapters.process?.requestExit('other');
-    await vi.waitFor(() =>
-      expect(client.directory.newSession()).rejects.toThrow('This runtime is stopping.'),
-    );
+    await stopping;
+    await expect(client.directory.newSession()).rejects.toThrow('This runtime is stopping.');
+    releaseShutdown();
     await run;
     // Stopping drains the pool: every live session is shut down, not only the runtime's own.
     for (const id of ['initial', 'stored', 'fresh']) {
@@ -276,7 +315,11 @@ describe('serve mode session pool wiring', () => {
     const originalSend = process.send;
     process.send = send as unknown as typeof process.send;
     try {
-      const directory = createServeSessionDirectory<InteractiveSession, SessionSlot<InteractiveSession>>();
+      const directory = createServeSessionDirectory<
+        InteractiveSession,
+        SessionSlot<InteractiveSession>
+      >();
+      const controlled = nextSupervisedControl();
       const run = runServeMode(
         serveOptions(directory, vi.fn(), {
           cwd,
@@ -290,8 +333,7 @@ describe('serve mode session pool wiring', () => {
         () => undefined,
         (error: unknown) => error,
       );
-      await vi.waitFor(() => expect(supervised).toBeDefined());
-      const control = supervised!;
+      const control = await controlled;
 
       expect(grantBind).toHaveBeenCalledTimes(1);
       expect(grantBind).toHaveBeenCalledWith(byId('initial'));
@@ -334,33 +376,40 @@ describe('serve mode session pool wiring', () => {
   it('tells its owner whether the daemon runs Restricted', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'serve-daemon-'));
     for (const restricted of [true, false]) {
-      const directory = createServeSessionDirectory<InteractiveSession, SessionSlot<InteractiveSession>>();
+      const directory = createServeSessionDirectory<
+        InteractiveSession,
+        SessionSlot<InteractiveSession>
+      >();
       const options: IServeModeOptions = {
         ...serveOptions(directory, vi.fn(), {
           cwd,
           args: { supervisedSessionId: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4', daemon: true },
         }),
         getMonitorWsUrl: () => 'ws://127.0.0.1:1?token=t',
-        ...(restricted ? { projectAccess: { status: 'restricted' } as IServeModeOptions['projectAccess'] } : {}),
+        ...(restricted
+          ? { projectAccess: { status: 'restricted' } as IServeModeOptions['projectAccess'] }
+          : {}),
       };
+      const controlled = nextSupervisedControl();
       const settled = runServeMode(options).then(
         () => undefined,
         (error: unknown) => error,
       );
-      await vi.waitFor(() => expect(supervised).toBeDefined());
-      const control = supervised!;
+      const control = await controlled;
       expect(control.daemon).toMatchObject({ restricted });
       control.onStop();
       control.proceed();
       await settled;
-      supervised = undefined;
     }
     rmSync(cwd, { recursive: true, force: true });
   });
 
   it('builds each session it switches to with an edit checkpoint store of its own', async () => {
     const stores: object[] = [];
-    const directory = createServeSessionDirectory<InteractiveSession, SessionSlot<InteractiveSession>>();
+    const directory = createServeSessionDirectory<
+      InteractiveSession,
+      SessionSlot<InteractiveSession>
+    >();
     const bindTransports = vi.fn();
     const options: IServeModeOptions = {
       ...serveOptions(directory, bindTransports),
@@ -370,8 +419,9 @@ describe('serve mode session pool wiring', () => {
         return store as never;
       },
     };
+    const started = processAdapterInstalled(options.commandHostAdapters);
     const run = runServeMode(options);
-    await vi.waitFor(() => expect(bindTransports).toHaveBeenCalled());
+    await started;
 
     const client = directory.bind('drive');
     await client.directory.switchSession('stored');
