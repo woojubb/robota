@@ -116,7 +116,7 @@ describe('provider definitions reach a served session', () => {
           usedPercentage: 0,
           remainingPercentage: 100,
         }),
-        getSessionId: () => 'sess-3282',
+        getSessionId: () => 'sess-served',
         getMessageCount: () => 0,
         getSystemMessage: vi.fn().mockReturnValue('system'),
         getToolSchemas: vi.fn().mockReturnValue([]),

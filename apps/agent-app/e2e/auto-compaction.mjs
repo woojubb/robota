@@ -44,7 +44,7 @@ const shellQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 const oldMarker = 'OLD_TRANSCRIPT_PAYLOAD_7F1C';
 const retained = 'RETAINED_DECISION_6B93';
 const firstPrompt = `Remember ${retained}. ${oldMarker} ${'A verbose intermediate measurement can be summarized. '.repeat(2400)}`;
-const followPrompt = 'CONTINUE_AFTER_COMPACTION_194A';
+const followPrompt = 'CONTINUE_AFTER_COMPACTION';
 const requests = [];
 const wireEvents = [];
 const checks = [];

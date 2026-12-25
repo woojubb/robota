@@ -221,7 +221,7 @@ describe('App session-switch channel ownership', () => {
   let initialStartIntent: boolean;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), 'agent-b11-'));
+    cwd = mkdtempSync(join(tmpdir(), 'agent-switch-'));
     created = [];
     initialStartError = undefined;
     initialStartIntent = false;

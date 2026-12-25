@@ -22,12 +22,12 @@ import { endSourceRuns, runSource } from './helpers/source-run.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
-const KEY = 'fixture-credential-value-3429';
+const KEY = 'fixture-credential-value';
 const runtimeValues = {
-  PRODUCT_HTTP_TOKEN: 'fixture-http-token-3452-0123456789abcdef',
-  ROBOTA_HTTP_TOKEN: 'fixture-http-alias-3452-0123456789abcdef',
-  PRODUCT_WS_TOKEN: 'fixture-ws-token-3452-0123456789abcdef',
-  ROBOTA_WS_TOKEN: 'fixture-ws-alias-3452-0123456789abcdef',
+  PRODUCT_HTTP_TOKEN: 'fixture-http-token-0123456789abcdef',
+  ROBOTA_HTTP_TOKEN: 'fixture-http-alias-0123456789abcdef',
+  PRODUCT_WS_TOKEN: 'fixture-ws-token-0123456789abcdef',
+  ROBOTA_WS_TOKEN: 'fixture-ws-alias-0123456789abcdef',
   PRODUCT_OBSERVER_TOKEN: 'fixture-observer-token-0123456789abcdef',
   ROBOTA_OBSERVER_TOKEN: 'fixture-observer-alias-0123456789abcdef',
   PRODUCT_TELEMETRY_ENABLED: '0',

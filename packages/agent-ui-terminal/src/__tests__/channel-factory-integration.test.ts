@@ -71,7 +71,7 @@ describe('channel factory restores persisted context', () => {
   let channel: TuiInteractionChannel | undefined;
 
   beforeEach(() => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-b11-int-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-channel-')));
   });
 
   afterEach(async () => {
@@ -82,7 +82,7 @@ describe('channel factory restores persisted context', () => {
 
   it('createChannel(sessionId) over a real FileSessionStore yields usedTokens > 0', async () => {
     const store = createNodeHostSessionStore(join(cwd, 'state', 'sessions'), { sealing: 'plain' });
-    const sessionId = 'b11-restore-session';
+    const sessionId = 'restored-session';
     persistConversation(store, sessionId, cwd);
 
     // Exactly the render.tsx factory: toChannelOptions(options, resumeSessionId).
@@ -107,7 +107,7 @@ describe('channel factory restores persisted context', () => {
 
   it('a channel created WITHOUT resumeSessionId starts with an empty context (control)', async () => {
     const store = createNodeHostSessionStore(join(cwd, 'state', 'sessions'), { sealing: 'plain' });
-    persistConversation(store, 'b11-other-session', cwd);
+    persistConversation(store, 'other-session', cwd);
 
     const scripted = createScriptedProvider([{ text: 'unused' }]);
     const options: IRenderOptions = {

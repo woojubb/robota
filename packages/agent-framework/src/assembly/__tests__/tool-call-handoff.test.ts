@@ -183,7 +183,7 @@ describe('spawned request/state carries provenance and the informational budget'
     const deps: IToolCallHandoffDeps = {
       manager,
       runner,
-      sessionId: 'session-9',
+      sessionId: 'session-spawned',
       cwd: '/workspace',
       thresholdMs: 1000,
       budgetMs: 5000,
@@ -222,7 +222,7 @@ describe('spawned request/state carries provenance and the informational budget'
     const deps: IToolCallHandoffDeps = {
       manager,
       runner,
-      sessionId: 'session-9b',
+      sessionId: 'session-timed-out',
       cwd: '/workspace',
       thresholdMs: 1000,
       budgetMs: 5000,
@@ -391,7 +391,7 @@ describe('turn-claim abort — before threshold, after successful spawn, after a
     const deps: IToolCallHandoffDeps = {
       manager,
       runner,
-      sessionId: 'session-21c',
+      sessionId: 'session-spawn-refused',
       cwd: '/workspace',
       thresholdMs: 1000,
       budgetMs: 5000,
@@ -435,7 +435,7 @@ describe('the one declared fallback — spawn refuses after the threshold fired'
     const deps: IToolCallHandoffDeps = {
       manager,
       runner,
-      sessionId: 'session-23',
+      sessionId: 'session-token-released',
       cwd: '/workspace',
       thresholdMs: 1000,
       budgetMs: 5000,
@@ -479,7 +479,7 @@ describe('the one declared fallback — spawn refuses after the threshold fired'
     const deps: IToolCallHandoffDeps = {
       manager,
       runner,
-      sessionId: 'session-23b',
+      sessionId: 'session-plain-value',
       cwd: '/workspace',
       thresholdMs: 1000,
       budgetMs: 5000,
@@ -544,7 +544,7 @@ describe('exactly-one delivery across a settle × spawn-latency sweep (real mana
           const deps: IToolCallHandoffDeps = {
             manager,
             runner,
-            sessionId: 'session-04',
+            sessionId: 'session-settle-race',
             cwd: '/workspace',
             thresholdMs,
             budgetMs: 60_000,
