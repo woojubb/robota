@@ -394,8 +394,9 @@ async function main() {
       run('--filter', './packages/agent-cli', 'run', 'test:bin');
   } else if (/^tests-rest-[123]$/.test(kind)) {
     const shard = Number(kind.at(-1)) - 1;
-    const remaining = plan.checks.filter((dir) => dir !== 'packages/agent-cli' &&
-      (process.platform === 'linux' || dir.startsWith('packages/')))
+    // The daily platform runs take the workspaces that hold cases for them.
+    const here = { darwin: /^(?:packages|examples)\//u, win32: /^packages\//u }[process.platform];
+    const remaining = plan.checks.filter((dir) => dir !== 'packages/agent-cli' && (!here || here.test(dir)))
       .filter((_, index) => index % 3 === shard);
     if (remaining.length)
       run('-r', ...filters(remaining), '--no-sort', '--workspace-concurrency=2',
