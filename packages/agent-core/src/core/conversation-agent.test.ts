@@ -1001,8 +1001,8 @@ describe('ConversationAgent Core', () => {
     });
 
     it('runStream(): updateSystemPrompt still wins over config.systemMessage', async () => {
-      // The regression this fix risks: initializeConversationStore runs setSystemPrompt, so a
-      // mis-ordered implementation could revert a live-updated head or append a second one.
+      // initializeConversationStore runs setSystemPrompt, so a mis-ordered implementation could
+      // revert a live-updated head or append a second one.
       const provider = new TrackingProvider();
       const agent = new ConversationAgent(
         createConfig({ aiProviders: [provider], systemMessage: 'ALPHA' }),

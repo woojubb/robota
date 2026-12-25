@@ -3,8 +3,8 @@
  *
  * Split out of `provider.ts` because the two answers here are about different granularities:
  * `DEEPSEEK_PROVIDER_CAPABILITIES` speaks for the VENDOR, while
- * the per-MODEL answer lives in `model-catalog.ts` — and the whole defect this item fixed was those
- * two disagreeing with only the vendor-level one being read.
+ * the per-MODEL answer lives in `capability-table.ts`. A model can lack what the vendor supports,
+ * so neither stands in for the other.
  */
 
 import type { IProviderCapabilities } from '@robota-sdk/agent-core';
@@ -12,7 +12,7 @@ import type { IProviderCapabilities } from '@robota-sdk/agent-core';
 const NOT_NATIVE_WEB_REASON_PREFIX =
   'DeepSeek OpenAI-compatible Chat Completions supports declared function tools, not provider-native';
 
-/** Vendor-level capabilities. The per-MODEL answer is `DEEPSEEK_MODEL_CATALOG`. */
+/** Vendor-level capabilities. The per-MODEL answer is `DEEPSEEK_CAPABILITY_TABLE`. */
 export const DEEPSEEK_PROVIDER_CAPABILITIES: IProviderCapabilities = {
   functionCalling: { supported: true },
   nativeWebTools: {

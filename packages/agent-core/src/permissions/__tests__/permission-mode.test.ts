@@ -13,9 +13,9 @@ import type { TPermissionMode } from '../types';
 /**
  * What a permission MODE decides about each kind of action.
  *
- * That the web tools are auto in every mode, say, is a fact about those TOOLS: each tool declares
- * its own risk class, and the mode policy is keyed by class, not by tool name. Which class a tool
- * belongs to is asserted where the tool is defined
+ * That the web tools are auto in every mode, say, is a fact about those TOOLS: a tool's owner
+ * declares its risk class, and the mode policy is keyed by class, not by tool name. Which class a
+ * tool belongs to is asserted where the tool is defined
  * (`packages/agent-tools/src/__tests__/tool-permission-profiles.test.ts`); what belongs here is the
  * policy those classes are decided by.
  */
@@ -89,9 +89,9 @@ describe('permission mode policy', () => {
     expect(UNCLASSIFIED_TOOL_FALLBACK.acceptEdits).toBe('approve');
   });
 
-  it('names no product tool', () => {
-    // Asserted mechanically: this package cannot know a product's tool
-    // inventory, and every attempt to hold one drifted from the tools actually produced.
+  it('is keyed by the three risk classes, and names no product tool', () => {
+    // The policy is keyed by risk class: a name here would have nothing coupling it to the tool it
+    // means.
     const policyKeys = new Set(Object.values(RISK_CLASS_POLICY).flatMap((row) => Object.keys(row)));
     expect([...policyKeys].sort()).toEqual(['execute', 'inspect', 'modify']);
   });

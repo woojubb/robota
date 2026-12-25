@@ -4,9 +4,6 @@
  * A vendor default plus verified deviations. Qwen is the clearest example of why that shape is the
  * right one: `qwen-plus` and `qwen-max` share the vendor's full set, and only `qwen-flash` differs —
  * one line instead of three near-identical rows that drift apart the first time one is edited.
- *
- * Lifted from this package's own model catalog; the claims and the date are the ones this repository
- * already made.
  */
 
 import type { IProviderCapabilityTable } from '@robota-sdk/agent-core';

@@ -7,23 +7,19 @@ import { DeepSeekProvider } from '../provider';
 import type { IChatOptions } from '@robota-sdk/agent-core';
 
 /**
- * The self-contradiction this provider carried.
+ * What the vendor supports and what one model supports are two questions.
  *
- * `supportsTools()` returned an unconditional `true` while this package's own model catalog said
- * `deepseek-reasoner` has no `tools`. Two answers to the same question, and the only one anything
- * read was the wrong one — so a reasoning model was offered the whole toolset.
- *
- * They are no longer two answers to one question. The boolean answers for the VENDOR, which is the
- * only thing a provider-granular flag can honestly say; the catalog answers for the MODEL, and the
- * execution seam asks it before offering tools.
+ * `supportsTools()` answers for the VENDOR, which is the only thing a provider-granular flag can
+ * honestly say. The capability table answers for the MODEL, and the execution seam asks it before
+ * offering tools: read alone, the flag would have a reasoning model offered the whole toolset.
  */
 
-describe('deepseek stops contradicting its own catalog', () => {
+describe('deepseek answers for the vendor and for each model', () => {
   const provider = new DeepSeekProvider({ apiKey: 'test-key-not-used' });
 
   it('surfaces its capability table, so the per-model answer is reachable at call time', () => {
-    // The claims existed before — in the model catalog on `provider-definition.ts`, which the
-    // running provider never holds. Written down somewhere nothing reads is how the two drifted.
+    // The running provider does not hold `provider-definition.ts`, so a claim that stood only there
+    // would be read by nothing at call time.
     expect(provider.capabilityTable()).toBe(DEEPSEEK_CAPABILITY_TABLE);
   });
 

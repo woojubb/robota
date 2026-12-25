@@ -9,8 +9,8 @@
  *
  * The mutation block stays the existing `plan` permission mode (single enforcement point) — this
  * controller only decides WHEN to flip modes: on approval `plan → acceptEdits` (edits auto-apply,
- * shell/Bash stay per-call confirmed per `MODE_POLICY.acceptEdits`), and back to `plan` on revert
- * or completion.
+ * shell/Bash stay per-call confirmed per `RISK_CLASS_POLICY.acceptEdits`), and back to `plan` on
+ * revert or completion.
  */
 
 import type { TPermissionMode } from '@robota-sdk/agent-core';

@@ -78,8 +78,7 @@ describe('an approval prompt observes the turn abort', () => {
   });
 
   it('a prompt that IS answered still decides normally', async () => {
-    // The signal must not turn every approval into a denial — that would be a different bug wearing
-    // this fix's clothes.
+    // The signal must not turn every approval into a denial.
     const controller = new AbortController();
     const enforcer = makeEnforcer({
       permissionHandler: vi.fn<TPermissionHandler>().mockResolvedValue(true),

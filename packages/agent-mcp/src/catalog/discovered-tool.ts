@@ -4,12 +4,9 @@
  * `IMCPCatalogToolEntry` is data — a name, a narrowed schema, a source name. This turns it into
  * something the runtime can actually call: an {@link IToolWithEventService}, the SAME generic
  * dynamic-tool contract every other tool in this repo satisfies. Nothing MCP-specific is added to
- * that contract — `agent-framework` is untouched by this unit.
+ * that contract.
  *
- * Deliberately does NOT extend `AbstractTool`: `agent-mcp` sits below `agent-framework` in the
- * dependency graph, and `AbstractTool` lives in `agent-core` alongside types that pull the
- * framework back in, which is the circular-dependency rule `mcp-tool.ts` and `relay-mcp-tool.ts`
- * already avoid the same way.
+ * It implements the contract directly and does not extend `AbstractTool`.
  */
 
 import { admitToolResult, settleAgainstJsonSchema } from '@robota-sdk/agent-core';

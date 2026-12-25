@@ -132,7 +132,7 @@ describe('convertToAnthropicFormat', () => {
       expect(toolUse?.input).toEqual({ q: 'x' });
     });
 
-    // This is the scenario the MUST finding described: agent-core already reported the batch as
+    // The second round after a malformed call: agent-core has reported the batch as
     // isolated per-call results (a decode-error tool message for the malformed call, a real result
     // for the valid one) and the round continues — so the SECOND provider request has to build from
     // an assistant message that still carries the original malformed `function.arguments` alongside

@@ -226,7 +226,7 @@ describe('projectHistoryForDisplay: pairing by id', () => {
   });
 });
 
-describe('projectHistoryForDisplay: MUST-1 parity — a historical diff never reads the file system', () => {
+describe('projectHistoryForDisplay: a historical diff never reads the file system', () => {
   let tmpDir: string | undefined;
 
   afterEach(() => {

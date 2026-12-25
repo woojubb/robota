@@ -312,7 +312,7 @@ export class SignalingRelay {
     const rendezvous = this.peerRendezvous.get(peer.id);
     this.peerRendezvous.delete(peer.id);
     // Evict the per-connection message bucket so the map is bounded by LIVE connections,
-    // not by every peer id ever admitted — the unbounded-growth class this stage exists to close.
+    // not by every peer id ever admitted.
     this.messageLimiter.evict(peer.id);
     this.presence.withdraw(peer);
     if (rendezvous) {

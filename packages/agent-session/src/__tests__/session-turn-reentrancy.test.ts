@@ -136,12 +136,10 @@ describe('a session runs one turn at a time', () => {
     await expect(session.run('third')).resolves.toBe('done');
   });
 
-  // This one passes without the claim too. It guards the direction with the worst failure: a leaked
-  // claim is permanent.
+  // This one passes without the claim too. It guards the direction with the worst failure.
   it('a turn that REJECTS releases the claim — a failed turn must not brick the session', async () => {
-    // The highest-consequence direction of this change: a leaked claim is permanent. Every later
-    // `run()` on that session would be refused forever, and the session would look busy while
-    // nothing was running at all.
+    // A leaked claim is permanent. Every later `run()` on that session would be refused forever,
+    // and the session would look busy while nothing was running at all.
     const failing = {
       name: 'failing-provider',
       version: '1.0.0',
@@ -174,8 +172,7 @@ describe('TurnClaim', () => {
     const claim = new TurnClaim();
     claim.claim();
     // `instanceof`, not a message regex: a consumer that has to pattern-match a string to tell
-    // "busy, retry later" from a provider failure still needs its own busy flag, which is the thing
-    // this change exists to remove.
+    // "busy, retry later" from a provider failure still needs its own busy flag.
     expect(() => claim.claim()).toThrow(SessionBusyError);
     expect(claim.isRunning()).toBe(true);
   });

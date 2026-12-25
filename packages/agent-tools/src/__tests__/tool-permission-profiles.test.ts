@@ -84,7 +84,7 @@ describe('this package classifies every tool it defines', () => {
   });
 
   it('every declared profile says at least one useful thing', () => {
-    // An entry with neither half is a name in a list, which is what this change removed.
+    // An entry with neither half is only a name in a list.
     for (const [tool, profile] of Object.entries(AGENT_TOOL_PERMISSION_PROFILES)) {
       expect(
         profile.riskClass !== undefined || profile.argument?.key !== undefined,

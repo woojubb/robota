@@ -1,12 +1,9 @@
 /**
  * What Gemini's models can do.
  *
- * A vendor default with no deviations. The catalog declared one entry carrying this exact list; as a
- * default it now answers for every Gemini model rather than only the one that happened to be
- * enumerated — which is the behaviour a per-model gate needs, since a model absent from a catalog was
- * previously indistinguishable from a model that declares nothing.
- *
- * The claim and the date are the ones this repository already made.
+ * A vendor default with no deviations, so it answers for every Gemini model and not only for one
+ * that is enumerated. A per-model gate needs that: a model absent from an enumeration would be
+ * indistinguishable from a model that declares nothing.
  */
 
 import { GEMINI_MODELS } from './models.js';
