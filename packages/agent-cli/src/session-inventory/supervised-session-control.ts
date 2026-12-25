@@ -180,7 +180,7 @@ function readRequestLine(
   return new Promise((resolve, reject) => {
     let received = Buffer.alloc(0);
     let done = false;
-    const unwatch = watchControlDeadline(deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
+    const unwatch = watchControlDeadline(socket, deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;

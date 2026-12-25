@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): a control is a socket or a pipe, each read in its own way.
 /**
  * What a plain control socket answers to every command it knows and to everything it does not: the
  * table's plain column in action, one request at a time over a real socket. The endpoint's whole
@@ -246,8 +247,7 @@ describe('the plain control socket', () => {
     }
   });
 
-  // A Windows pipe looks at its I/O from a timer, so what arrived since its last look can be missed.
-  it.skipIf(process.platform === 'win32')('answers a request line that arrived in time although it was too busy to read it', async () => {
+  it('answers a request line that arrived in time although it was too busy to read it', async () => {
     const deadline = new AbortController();
     let accepted = (): void => undefined;
     const accepting = new Promise<void>((resolve) => { accepted = resolve; });
@@ -259,6 +259,9 @@ describe('the plain control socket', () => {
     });
     const client = await connectToControl(root, ID);
     await accepting;
+    // The endpoint reads from the turn of the event loop that follows; a line that is there before is
+    // found by its first look.
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
     const replied = once(client.setEncoding('utf8'), 'data');
 
     client.write(`${JSON.stringify({ command: 'status', id: ID, generation })}\n`);

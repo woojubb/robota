@@ -32,17 +32,24 @@ export interface ISupervisedControlDeadline {
 }
 
 /**
- * Calls `expired` once the peer of a control connection is out of time: the client's for the
- * connection and for the reply, the endpoint's for the request line. Returns the way to stop.
+ * Calls `expired` once the peer of the control connection `channel` is out of time: the client's for
+ * the connection and for the reply, the endpoint's for the request line. Returns the way to stop.
  */
-export function watchControlDeadline(deadline: AbortSignal | undefined, expired: () => void): () => void {
+export function watchControlDeadline(
+  channel: IControlChannel,
+  deadline: AbortSignal | undefined,
+  expired: () => void,
+): () => void {
   let judging: NodeJS.Immediate | undefined;
   // What has already arrived is read before the deadline is judged: a process that was too busy to
   // look must not take its own delay for its peer's. A socket is certain to have been looked at only
-  // between two immediates, wherever in the event loop the deadline ended. A Windows pipe looks at
-  // its I/O from a timer of 10 ms, so what arrived there since its last look can still be missed.
+  // between two immediates, wherever in the event loop the deadline ended; a channel that looks at
+  // times of its own is told to look there.
   const judge = (): void => {
-    judging = setImmediate(() => { judging = setImmediate(expired); });
+    judging = setImmediate(() => {
+      judging = setImmediate(expired);
+      channel.readArrived?.();
+    });
   };
   const timer = deadline === undefined ? setTimeout(judge, CONTROL_REQUEST_TIMEOUT_MS) : undefined;
   if (deadline?.aborted) judge();
@@ -89,7 +96,7 @@ function isRegisteredLinuxZombie(pid: number, startedAt: string): boolean {
 
 function waitForConnection(socket: IControlChannel, deadline: AbortSignal | undefined): Promise<void> {
   return new Promise((resolve, reject) => {
-    const unwatch = watchControlDeadline(deadline, () => reject(new SupervisedControlTimeoutError()));
+    const unwatch = watchControlDeadline(socket, deadline, () => reject(new SupervisedControlTimeoutError()));
     socket.once('connect', () => {
       unwatch();
       resolve();
@@ -111,7 +118,7 @@ function readLine(
   return new Promise((resolve, reject) => {
     let received = '';
     let done = false;
-    const unwatch = watchControlDeadline(deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
+    const unwatch = watchControlDeadline(socket, deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;
