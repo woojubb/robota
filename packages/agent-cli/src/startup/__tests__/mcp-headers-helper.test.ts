@@ -40,6 +40,8 @@ import type { IMCPConnectionSupervisorOptions, IMCPResolvedEntry } from '@robota
 const PRODUCT_PROJECT_SETTINGS = productProjectSettings(createTestProductRuntime());
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/headers-helper.mjs', import.meta.url));
+// Where a helper that gets killed runs: Windows removes no directory in which a process is still ending.
+const helperDirectory = dirname(FIXTURE);
 const helperFor = (...args: string[]) => ({ command: process.execPath, args: [FIXTURE, ...args] });
 
 const roots: string[] = [];
@@ -172,7 +174,7 @@ describe('running a helper', () => {
 
   it('refuses output over 64 KiB', async () => {
     const error = await failureOf(
-      runHeadersHelper({ helper: helperFor('large'), cwd: home, env: {}, signal }),
+      runHeadersHelper({ helper: helperFor('large'), cwd: helperDirectory, env: {}, signal }),
     );
     expect(error.reason).toBe('output-too-large');
   });
@@ -188,9 +190,6 @@ describe('running a helper', () => {
     );
     expect(error.reason).toBe('spawn-failed');
   });
-
-  // Where a hanging helper runs: Windows removes no directory in which a process is still ending.
-  const helperDirectory = dirname(FIXTURE);
 
   let endTree: (() => Promise<void>) | undefined;
   afterEach(async () => {
