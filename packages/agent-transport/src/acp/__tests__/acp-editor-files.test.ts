@@ -217,20 +217,20 @@ describe('the editor file system', () => {
   });
 
   it("cancels the editor's request when the tool's signal aborts", async () => {
-    let editorSignal: AbortSignal | undefined;
+    const asked = Promise.withResolvers<AbortSignal>();
     const fixture = await start({
       read: (_params, signal) =>
         new Promise((_resolve, reject) => {
-          editorSignal = signal;
+          asked.resolve(signal);
           signal.addEventListener('abort', () => reject(RequestError.requestCancelled()));
         }),
     });
     await openSession(fixture.agent, BOTH);
     const controller = new AbortController();
     const reading = fixture.offered[0]!.readTextFile!(`${WORKSPACE}/a.txt`, controller.signal);
-    await expect.poll(() => editorSignal).toBeDefined();
+    const editorSignal = await asked.promise;
     controller.abort();
     await expect(reading).rejects.toThrow('Request cancelled');
-    expect(editorSignal?.aborted).toBe(true);
+    expect(editorSignal.aborted).toBe(true);
   });
 });
