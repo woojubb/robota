@@ -28,7 +28,7 @@ describe('daemon proof owner lifetime', () => {
     const attempt = proveWorkspaceDaemon({ root: '/fixture', workspace: '/fixture', candidates: [row], handover, timeoutMs: 20 });
     const disposed = attempt.finally(dispose);
     void disposed.catch(() => {});
-    await vi.waitFor(() => expect(opener.open).toHaveBeenCalled());
+    expect(opener.open).toHaveBeenCalled();
     await timedOut.promise;
     expect(dispose).not.toHaveBeenCalled();
     const close = vi.fn();
@@ -52,9 +52,11 @@ describe('daemon proof owner lifetime', () => {
     const disposed = attempt.finally(dispose);
     void disposed.catch(() => {});
     await timedOut.promise;
-    const close = vi.fn();
+    const closing = deferred<void>();
+    const close = vi.fn(() => closing.resolve());
     late.resolve({ close, closed: closed.promise } as unknown as IOwnerRuntimeLinkClient);
-    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+    await closing.promise;
+    expect(close).toHaveBeenCalledOnce();
     expect(dispose).not.toHaveBeenCalled();
     closed.resolve();
     await expect(disposed).rejects.toThrow(/timed out/i);

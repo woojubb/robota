@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { request } from 'node:http';
+import { request, Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { LOOPBACK_GUI_API_HEADER, startLoopbackGuiServer } from '../index.js';
 
@@ -162,12 +162,18 @@ describe('loopback GUI server', () => {
     });
 
     it('keeps the cookie without Secure over plain http, binds a fixed port, and refuses a short kept code', async () => {
-      const probe = await start();
-      const port = Number(new URL(probe.url).port);
-      await probe.close();
-      cleanup.pop();
-      const server = await start({ publicOrigin: 'http://agent.test', port });
-      expect(new URL(server.url).port).toBe(String(port));
+      // The port the server asks to listen on is the claim; it binds one of the OS's choosing, which is free.
+      const listen = Server.prototype.listen as (this: Server, ...args: unknown[]) => Server;
+      const asked: unknown[] = [];
+      const spy = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server, ...args: unknown[]) {
+        asked.push(args[0]);
+        return listen.call(this, 0, ...args.slice(1));
+      });
+      let server: ILoopbackGuiServer;
+      try {
+        server = await start({ publicOrigin: 'http://agent.test', port: 47_123 });
+      } finally { spy.mockRestore(); }
+      expect(asked).toEqual([47_123]);
       const login = await asHost(server, 'agent.test', { method: 'POST', path: '/__monitor_login', body: new URLSearchParams({ code: server.accessCode }).toString() });
       expect(String(login.headers['set-cookie'])).not.toContain('Secure');
       await expect(start({ accessCode: 'short' })).rejects.toThrow(/at least 32/u);
