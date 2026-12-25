@@ -5,7 +5,6 @@
  * launch token, and the settings `/transport` lists. Secure mode refuses it before anything binds.
  */
 import { request } from 'node:http';
-import { createServer } from 'node:net';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
@@ -31,24 +30,11 @@ afterEach(() => {
 /** The transport reads a session only once a client is admitted; these cases admit none. */
 const session = {} as IInteractiveSession;
 
-/** A loopback port free right now, so the case never meets a running TUI on the default port. */
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const probe = createServer();
-    probe.once('error', reject);
-    probe.listen(0, '127.0.0.1', () => {
-      const address = probe.address();
-      probe.close(() =>
-        resolve(typeof address === 'object' && address !== null ? address.port : 0),
-      );
-    });
-  });
-}
-
 async function transports() {
   vi.stubEnv('PRODUCT_WS_TOKEN', undefined);
   const runtime = createTestProductRuntime('test-product', {
-    PRODUCT_WS_PORT: String(await freePort()),
+    // Any free port, so a case never meets a running TUI on the default one.
+    PRODUCT_WS_PORT: '0',
   });
   const wiring = createCliUsageTransportRegistry(
     runtime,
@@ -87,7 +73,8 @@ describe('the WebSocket transport in plain mode', () => {
     await registry.startAll();
     try {
       const port = wsTransport.boundPort;
-      expect(port).toBeGreaterThan(0);
+      // Above the default port and every port it would walk to: the environment's choice was read.
+      expect(port).toBeGreaterThan(7_080);
       expect(await plainGet(port ?? 0)).toEqual({ status: 400, body: 'WebSocket endpoint' });
       expect(await closeCode(`ws://127.0.0.1:${port}`)).toBe(1008);
       expect(wsTransport.resolvedToken).toMatch(/\S{32,}/);
