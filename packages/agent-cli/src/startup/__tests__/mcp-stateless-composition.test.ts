@@ -72,7 +72,6 @@ it('connects the selected stateless peer through product composition with bounde
     resolvedEntries: entries,
     approvalStore: store,
     transport: { policy: { allowedHosts: ['127.0.0.1'] } },
-    timeouts: { startupMs: 1000, perCallMs: 1000, globalDefaultMs: 1000, toolCallMs: 1000, idleMs: 10000 },
     authenticatorFor: () => ({
       authorize: async () => ({ Authorization: `Bearer ${fresh ? 'renewed' : 'initial'}-fixture` }),
       onRejected: async () => { fresh = true; rejected++; return 'retry'; },
@@ -103,7 +102,6 @@ it('declares form-mode elicitation on every pinned request once the host can ans
     resolvedEntries: entries,
     approvalStore: store,
     transport: { policy: { allowedHosts: ['127.0.0.1'] } },
-    timeouts: { startupMs: 1000, perCallMs: 1000, globalDefaultMs: 1000, toolCallMs: 1000, idleMs: 10000 },
     authenticatorFor: () => ({ authorize: async () => ({ Authorization: 'Bearer renewed-fixture' }), onRejected: async () => 'fail' }),
     elicitation: true,
     reportDiagnostic: (message) => diagnostics.push(message),
