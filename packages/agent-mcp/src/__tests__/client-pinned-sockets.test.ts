@@ -1,15 +1,16 @@
 import { createServer } from 'node:http';
-import type { Socket } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createStreamableHttpAdapter } from '../client/transport.js';
 import { openMcpSession } from '../client/session.js';
 import { MCPTransportEgressRefusedError } from '../client/http-egress.js';
 import { classifyMcpFailure } from '../supervisor/connection.js';
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { startMockMcpServer } from './mock-mcp-server.js';
 import { createNodeHttpEgress } from '../node/http-egress.js';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.useRealTimers();
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
@@ -40,7 +41,7 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     const session = await openMcpSession({
       serverId: 'fixture',
       transport: adapter.construct(admission.admitted),
-      timeouts: { startupMs: 1000, perCallMs: 1000 },
+      timeouts: HANG_ONLY_TIMEOUTS,
     });
     cleanups.unshift(() => session.close());
     expect(
@@ -111,7 +112,7 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     const session = await openMcpSession({
       serverId: 'fixture',
       transport: adapter.construct(admission.admitted),
-      timeouts: { startupMs: 1000, perCallMs: 1000 },
+      timeouts: HANG_ONLY_TIMEOUTS,
     });
     cleanups.unshift(() => session.close());
     expect(server.requests.filter((request) => request.method === 'POST')).toHaveLength(2);
@@ -120,13 +121,16 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
   });
 
   it('closes its actual persistent SSE stream and completed request connections on session close', async () => {
-    const sockets = new Set<Socket>();
-    let streams = 0;
+    const connectionsClosed: Promise<void>[] = [];
+    let opened!: () => void;
+    const streamOpened = new Promise<void>((resolve) => {
+      opened = resolve;
+    });
     const server = createServer((request, response) => {
       if (request.method === 'GET') {
-        streams += 1;
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         response.write(': fixture\n\n');
+        opened();
         return;
       }
       const chunks: Buffer[] = [];
@@ -156,8 +160,7 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
       });
     });
     server.on('connection', (socket) => {
-      sockets.add(socket);
-      socket.once('close', () => sockets.delete(socket));
+      connectionsClosed.push(new Promise((resolve) => socket.once('close', () => resolve())));
     });
     cleanups.push(async () => {
       server.closeAllConnections();
@@ -174,18 +177,12 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     const session = await openMcpSession({
       serverId: 'fixture',
       transport: adapter.construct(admission.admitted),
-      timeouts: { startupMs: 1000, perCallMs: 1000 },
+      timeouts: HANG_ONLY_TIMEOUTS,
     });
     cleanups.unshift(() => session.close());
-    const streamDeadline = Date.now() + 500;
-    while (streams === 0 && Date.now() < streamDeadline)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(streams).toBe(1);
+    await streamOpened;
     await session.close();
-    const closeDeadline = Date.now() + 500;
-    while (sockets.size > 0 && Date.now() < closeDeadline)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(sockets.size).toBe(0);
+    await Promise.all(connectionsClosed);
   });
 
   it('rechecks DNS after admission before a trusted test carrier can contact a healthy private server', async () => {
@@ -205,7 +202,7 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
       const session = await openMcpSession({
         serverId: 'fixture',
         transport: adapter.construct(admission.admitted),
-        timeouts: { startupMs: 1000, perCallMs: 1000 },
+        timeouts: HANG_ONLY_TIMEOUTS,
       });
       cleanups.unshift(() => session.close());
     } catch (error) {
@@ -221,18 +218,23 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
   it('resolves every actual SSE reconnect and preserves its resumption token', async () => {
     const hosts: (string | undefined)[] = [];
     const resumed: (string | undefined)[] = [];
-    let streams = 0;
+    let reconnected!: () => void;
+    const reconnect = new Promise<void>((resolve) => {
+      reconnected = resolve;
+    });
     const server = createServer((request, response) => {
       hosts.push(request.headers.host);
       if (request.method === 'GET') {
-        streams += 1;
         resumed.push(request.headers['last-event-id'] as string | undefined);
         response.writeHead(200, { 'content-type': 'text/event-stream' });
-        if (streams === 1)
+        if (resumed.length === 1)
           response.end(
             'retry: 10\nid: fixture-resumption\ndata: {"jsonrpc":"2.0","method":"notifications/tools/list_changed"}\n\n',
           );
-        else response.write(': fixture\n\n');
+        else {
+          response.write(': fixture\n\n');
+          reconnected();
+        }
         return;
       }
       const chunks: Buffer[] = [];
@@ -278,20 +280,68 @@ describe('actual MCP pinned HTTP requests and stream lifetime', () => {
     const session = await openMcpSession({
       serverId: 'fixture',
       transport: adapter.construct(admission.admitted),
-      timeouts: { startupMs: 1000, perCallMs: 1000 },
+      timeouts: HANG_ONLY_TIMEOUTS,
     });
     cleanups.unshift(() => session.close());
-    const deadline = Date.now() + 1000;
-    while (streams < 2 && Date.now() < deadline)
-      await new Promise((resolve) => setTimeout(resolve, 5));
-    expect(streams).toBe(2);
+    await reconnect;
     expect(resumed).toEqual([undefined, 'fixture-resumption']);
     expect(hosts.every((host) => host === endpoint.host)).toBe(true);
     // This fixture's explicit hostname allowlist skips admission DNS; every actual request resolves.
     expect(hosts).toHaveLength(4);
     expect(lookup).toHaveBeenCalledTimes(4);
-    await session.close();
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(streams).toBe(2);
   });
+
+  it.each(['its stream is open', 'a reconnect is due'] as const)(
+    'dispatches nothing after a close while %s',
+    async (moment) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      // Between a timer or a stream's end and the carrier there are promises only.
+      const promisesSettled = () => new Promise<void>((resolve) => setImmediate(resolve));
+      let start!: (stream: ReadableStreamDefaultController<Uint8Array>) => void;
+      const streamOpened = new Promise<ReadableStreamDefaultController<Uint8Array>>((resolve) => {
+        start = resolve;
+      });
+      const carrier = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
+        if (init?.method === 'GET')
+          return new Response(new ReadableStream<Uint8Array>({ start }), {
+            headers: { 'content-type': 'text/event-stream' },
+          });
+        const message = JSON.parse(String(init?.body)) as { id?: number; method: string };
+        if (message.method !== 'initialize') return new Response(null, { status: 202 });
+        return Response.json({
+          jsonrpc: '2.0',
+          id: message.id,
+          result: {
+            protocolVersion: '2025-03-26',
+            capabilities: {},
+            serverInfo: { name: 'fixture', version: '1' },
+          },
+        });
+      });
+      const adapter = createStreamableHttpAdapter({
+        egress: createNodeHttpEgress({ lookup: async () => ['8.8.8.8'], fetch: carrier }),
+      });
+      const admission = await adapter.admit({ url: 'https://mcp-fixture.invalid/mcp' });
+      if (!admission.ok) throw new Error('Fixture endpoint was not admitted');
+      const session = await openMcpSession({
+        serverId: 'fixture',
+        transport: adapter.construct(admission.admitted),
+        timeouts: HANG_ONLY_TIMEOUTS,
+      });
+      cleanups.unshift(() => session.close());
+      const stream = await streamOpened;
+      stream.enqueue(new TextEncoder().encode('retry: 10\nid: fixture-resumption\ndata: \n\n'));
+      if (moment === 'a reconnect is due') stream.close();
+      await promisesSettled();
+      expect(vi.getTimerCount()).toBe(moment === 'a reconnect is due' ? 1 : 0);
+      const dispatched = carrier.mock.calls.length;
+
+      await session.close();
+      await promisesSettled();
+      vi.advanceTimersByTime(HANG_ONLY_MS);
+      await promisesSettled();
+
+      expect(carrier).toHaveBeenCalledTimes(dispatched);
+    },
+  );
 });

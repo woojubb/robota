@@ -10,6 +10,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { createMcpHandler, Server } from '@modelcontextprotocol/server';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { MCPAuthenticationError } from '../client/authentication.js';
 import { MCPSessionError, openMcpSession } from '../client/session.js';
 import {
@@ -43,6 +44,20 @@ interface IWireRequest {
 let listener: ReturnType<typeof createServer> | undefined;
 let session: IMCPSession | undefined;
 const wire: IWireRequest[] = [];
+const dispatched: string[] = [];
+
+/** Carries to the real host and records what the client dispatched, arrived or not. */
+const recordingCarrier: typeof globalThis.fetch = (input, init) => {
+  if (typeof init?.body === 'string')
+    dispatched.push((JSON.parse(init.body) as { method: string }).method);
+  return globalThis.fetch(input, init);
+};
+
+/** Tool calls that left the client; one still on its way to the carrier is held up by promises only. */
+async function toolCallsDispatched(): Promise<number> {
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  return dispatched.filter((method) => method === 'tools/call').length;
+}
 
 type TCallHandler = (request: {
   readonly params: { readonly name: string; readonly arguments?: Record<string, unknown> };
@@ -114,17 +129,23 @@ async function open(
   url: string,
   protocolVersion?: string,
   endpoint: Omit<IMCPHttpEndpoint, 'url'> = {},
+  carrier?: typeof globalThis.fetch,
 ): Promise<IMCPSession> {
   const admitted = await admitHttpEndpoint(
     { url, ...endpoint },
-    { egress: createNodeHttpEgress({ policy: { allowedHosts: ['127.0.0.1'] } }) },
+    {
+      egress: createNodeHttpEgress({
+        policy: { allowedHosts: ['127.0.0.1'] },
+        ...(carrier ? { fetch: carrier } : {}),
+      }),
+    },
   );
   if (!admitted.ok) throw new Error(admitted.reason);
   session = await openMcpSession({
     serverId: 'dual-era',
     ...(protocolVersion === undefined ? {} : { protocolVersion }),
     transport: constructStreamableHttpTransport(admitted.admitted),
-    timeouts: { startupMs: 3_000, perCallMs: 3_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   });
   return session;
 }
@@ -135,6 +156,7 @@ afterEach(async () => {
   await new Promise<void>((resolve) => (listener ? listener.close(() => resolve()) : resolve()));
   listener = undefined;
   wire.length = 0;
+  dispatched.length = 0;
 });
 
 describe('one client for both protocol eras', () => {
@@ -161,7 +183,7 @@ describe('one client for both protocol eras', () => {
         }),
         version,
       );
-      await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+      await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       try {
         const call = client.callTool(
           'echo',
@@ -189,8 +211,8 @@ describe('one client for both protocol eras', () => {
   it.each([undefined, '2026-07-28'])(
     'does not send a refused or late dispatch (%s)',
     async (version) => {
-      const client = await open(await startHost(), version);
-      await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+      const client = await open(await startHost(), version, {}, recordingCarrier);
+      await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       await expect(
         client.callTool(
           'echo',
@@ -216,7 +238,7 @@ describe('one client for both protocol eras', () => {
         ),
       ).rejects.toThrow(/not admitted/u);
       expect(() => delayed()).toThrow(/already dispatched/u);
-      expect(wire.filter((item) => item.method === 'tools/call')).toHaveLength(0);
+      expect(await toolCallsDispatched()).toBe(0);
     },
   );
 
@@ -235,7 +257,7 @@ describe('one client for both protocol eras', () => {
         })),
         version,
       );
-      await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+      await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       await expect(
         client.callTool(
           'typed',
@@ -257,8 +279,8 @@ describe('one client for both protocol eras', () => {
         name: 'typed',
         outputSchema: { type: 'object', properties: { text: { type: 'string', pattern: '[' } } },
       } as Tool;
-      const client = await open(await startHost([typed]), version);
-      await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+      const client = await open(await startHost([typed]), version, {}, recordingCarrier);
+      await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       await expect(
         client.callTool(
           'typed',
@@ -268,15 +290,15 @@ describe('one client for both protocol eras', () => {
           },
         ),
       ).rejects.toThrow(/invalid output schema/u);
-      expect(wire.filter((item) => item.method === 'tools/call')).toHaveLength(0);
+      expect(await toolCallsDispatched()).toBe(0);
     },
   );
 
   it.each([undefined, '2026-07-28'])(
     'does not send an admitted call cancelled while it waits (%s)',
     async (version) => {
-      const client = await open(await startHost(), version);
-      await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+      const client = await open(await startHost(), version, {}, recordingCarrier);
+      await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       const abort = new AbortController();
       let release!: () => void;
       let entered!: () => void;
@@ -286,6 +308,10 @@ describe('one client for both protocol eras', () => {
       const waiting = new Promise<void>((resolve) => {
         entered = resolve;
       });
+      let settleLate!: (outcome: 'sent' | 'refused') => void;
+      const lateDispatch = new Promise<'sent' | 'refused'>((resolve) => {
+        settleLate = resolve;
+      });
       const call = client.callTool(
         'echo',
         {},
@@ -294,7 +320,14 @@ describe('one client for both protocol eras', () => {
           admitDispatch: async (dispatch) => {
             entered();
             await gate;
-            return { response: dispatch() };
+            try {
+              const response = dispatch();
+              settleLate('sent');
+              return { response };
+            } catch (error) {
+              settleLate('refused');
+              throw error;
+            }
           },
         },
       );
@@ -303,8 +336,8 @@ describe('one client for both protocol eras', () => {
         abort.abort();
         await expect(call).rejects.toThrow();
         release();
-        await new Promise<void>((resolve) => setTimeout(resolve, 25));
-        expect(wire.filter((item) => item.method === 'tools/call')).toHaveLength(0);
+        expect(await lateDispatch).toBe('refused');
+        expect(await toolCallsDispatched()).toBe(0);
       } finally {
         release();
       }
@@ -313,7 +346,7 @@ describe('one client for both protocol eras', () => {
 
   it('keeps a legacy session usable after an admitted call was already cancelled', async () => {
     const client = await open(await startHost());
-    await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+    await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     const abort = new AbortController();
     abort.abort();
     await expect(
@@ -354,10 +387,13 @@ describe('one client for both protocol eras', () => {
         },
         onRejected: async () => 'fail' as const,
       };
-      const client = await open(await startHost(), version, {
-        authentication: { serverId: 'fixture', securityIdentity: 'fixture', authenticator },
-      });
-      await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+      const client = await open(
+        await startHost(),
+        version,
+        { authentication: { serverId: 'fixture', securityIdentity: 'fixture', authenticator } },
+        recordingCarrier,
+      );
+      await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       let allowed = true;
       pause = true;
       const call = client.callTool(
@@ -375,7 +411,7 @@ describe('one client for both protocol eras', () => {
         allowed = false;
         release();
         await expect(call).rejects.toThrow(/authority revoked/u);
-        expect(wire.filter((item) => item.method === 'tools/call')).toHaveLength(0);
+        expect(await toolCallsDispatched()).toBe(0);
       } finally {
         release();
       }
@@ -404,10 +440,13 @@ describe('one client for both protocol eras', () => {
         },
         onRejected: async () => 'fail' as const,
       };
-      const client = await open(await startHost(), version, {
-        authentication: { serverId: 'fixture', securityIdentity: 'fixture', authenticator },
-      });
-      await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+      const client = await open(
+        await startHost(),
+        version,
+        { authentication: { serverId: 'fixture', securityIdentity: 'fixture', authenticator } },
+        recordingCarrier,
+      );
+      await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
       const args = { value: 'forbidden' };
       let seen: unknown;
       pause = true;
@@ -424,7 +463,7 @@ describe('one client for both protocol eras', () => {
         release();
         await expect(call).rejects.toThrow(/refused input/u);
         expect(seen).toEqual({ tool: 'echo', argumentsJson: '{"value":"forbidden"}' });
-        expect(wire.filter((item) => item.method === 'tools/call')).toHaveLength(0);
+        expect(await toolCallsDispatched()).toBe(0);
       } finally {
         release();
       }
@@ -439,7 +478,7 @@ describe('one client for both protocol eras', () => {
       protocolVersion: '2025-11-25',
     });
     expect(
-      (await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 })).tools.items,
+      (await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS })).tools.items,
     ).toEqual([expect.objectContaining({ name: 'echo' })]);
     expect(await client.callTool('echo', { value: 'legacy' })).toMatchObject({
       content: [{ type: 'text', text: 'echo:legacy' }],
@@ -468,7 +507,7 @@ describe('one client for both protocol eras', () => {
         : echoCall(request),
     );
     const client = await open(url);
-    await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 });
+    await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     expect(await client.callTool('typed', { n: 1 })).toMatchObject({
       structuredContent: { n: 1 },
       isError: false,
@@ -490,7 +529,7 @@ describe('one client for both protocol eras', () => {
       catalogGeneration: expect.any(String),
     });
     expect(
-      (await client.discover({ maxPages: 2, perRequestTimeoutMs: 3_000 })).tools.items,
+      (await client.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS })).tools.items,
     ).toEqual([expect.objectContaining({ name: 'echo' })]);
     expect(await client.callTool('echo', { value: 'modern' })).toMatchObject({
       content: [{ type: 'text', text: 'echo:modern' }],
@@ -597,13 +636,13 @@ describe('one client for both protocol eras', () => {
   });
 
   it('keeps an unreachable pinned server transient rather than reading it as an unsupported revision', async () => {
-    listener = createServer();
-    await new Promise<void>((resolve) => listener!.listen(0, '127.0.0.1', resolve));
-    const address = listener.address();
-    if (!address || typeof address === 'string') throw new Error('Missing listener');
-    await new Promise<void>((resolve) => listener!.close(() => resolve()));
-    listener = undefined;
-    const error = await open(`http://127.0.0.1:${address.port}`, '2026-07-28').catch(
+    // What `fetch` throws when the connection is refused; no port is sure to stay unused.
+    const refused = async () => {
+      throw new TypeError('fetch failed', {
+        cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
+      });
+    };
+    const error = await open('http://127.0.0.1:9', '2026-07-28', {}, refused).catch(
       (failure: unknown) => failure,
     );
     expect(error).toBeInstanceOf(Error);
