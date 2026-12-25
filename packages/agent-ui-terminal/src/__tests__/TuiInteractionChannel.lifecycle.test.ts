@@ -94,6 +94,7 @@ type MockSession = {
   submit: ReturnType<typeof vi.fn>;
   getPendingPrompt: ReturnType<typeof vi.fn>;
   abort: ReturnType<typeof vi.fn>;
+  cancelQueue: ReturnType<typeof vi.fn>;
   executeCommand: ReturnType<typeof vi.fn>;
   on: ReturnType<typeof vi.fn>;
   off: ReturnType<typeof vi.fn>;
@@ -532,12 +533,32 @@ describe('Group D — teardown hygiene', () => {
     expect(channel.getSnapshot().pendingPrompt).toBe('old prompt');
 
     channel.abort();
+    expect(session.abort).toHaveBeenCalledOnce();
     expect(channel.getSnapshot()).toMatchObject({ isAborting: true, pendingPrompt: null });
 
     session.getPendingPrompt.mockReturnValue('follow up');
     await channel.handleInput('follow up');
     expect(session.submit).toHaveBeenCalledWith('follow up');
     expect(channel.getSnapshot().pendingPrompt).toBe('follow up');
+  });
+
+  it('drops the queued prompt on cancel and leaves the running turn alone', async () => {
+    const channel = makeChannel();
+    await channel.start();
+    const session = getMockSession(channel);
+    channel.setBusy(true);
+    session.getPendingPrompt.mockReturnValue('queued prompt');
+    await channel.handleInput('queued prompt');
+    expect(channel.getSnapshot().pendingPrompt).toBe('queued prompt');
+
+    channel.cancelQueue();
+    expect(session.cancelQueue).toHaveBeenCalledOnce();
+    expect(session.abort).not.toHaveBeenCalled();
+    expect(channel.getSnapshot()).toMatchObject({
+      isThinking: true,
+      isAborting: false,
+      pendingPrompt: null,
+    });
   });
 
   it('D7: shutdown() resolves even if the session shutdown hangs (timeout-bounded)', async () => {
