@@ -13,22 +13,20 @@ import {
   readdirSync,
   rmSync,
   writeFileSync,
-  mkdtempSync,
-  realpathSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startCli } from '../../cli.js';
+import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
 import { createTrustedWorkspaceProjectAccess } from '../helpers/trusted-workspace-project-access.js';
 
 import type { IScriptedProvider, TScriptedTurn } from '@robota-sdk/agent-core/testing';
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 
-const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-scripted-e2e-')));
+const TMP_BASE = makeCanonicalTempDir('test-product-scripted-e2e-');
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
 

@@ -138,6 +138,7 @@ function setup(
       sessionOptions: sessionOptions as TInteractiveSessionOptions,
       version: '9.9.9',
       cwd: '/workspace',
+      startedIn: '/started-in',
       input,
       output,
       admitWorkspace,
@@ -164,7 +165,8 @@ describe('ACP mode', () => {
     expect(mock.options).toMatchObject({
       input,
       output,
-      cwd: '/workspace',
+      // As the editor spelled it; the records of the sessions it may load name the other one.
+      cwd: '/started-in',
       admitWorkspace,
       agentInfo: { name: 'test-product', version: '9.9.9' },
     });

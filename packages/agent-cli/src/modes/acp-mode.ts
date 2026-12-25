@@ -32,8 +32,13 @@ export interface IAcpModeOptions {
   readonly productRuntime: ICliRuntimeContext;
   readonly sessionOptions: TInteractiveSessionOptions;
   readonly version: string;
-  /** The directory the session is rooted at; the editor's `session/new` must name it. */
+  /** The directory the session is rooted at, as its records name it. */
   readonly cwd: string;
+  /**
+   * The same directory as the editor that started this process spelled it. Its `session/new` must name
+   * it, and an editor names it as it did at the start: on Windows perhaps by an 8.3 short name.
+   */
+  readonly startedIn: string;
   /** The process input, and the protocol-only output reserved before startup could print to stdout. */
   readonly input: Readable;
   readonly output: Writable;
@@ -214,7 +219,7 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
       name: options.productRuntime.config.identity.cliName,
       version: options.version,
     },
-    cwd: options.cwd,
+    cwd: options.startedIn,
     admitWorkspace: options.admitWorkspace,
     executeCommand: (text, signal) => runAcpSlashCommand(slot, text, signal),
     ...(loader !== undefined ? { loadSession: loader.load } : {}),

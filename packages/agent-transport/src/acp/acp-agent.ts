@@ -48,10 +48,11 @@ interface ISessionRequest {
   readonly additionalDirectories?: readonly string[] | null;
 }
 
+/** Compared as the file system spells them: on Windows either side may carry an 8.3 short name. */
 function sameDirectory(requested: string, served: string): boolean {
   if (resolve(requested) === resolve(served)) return true;
   try {
-    return realpathSync(requested) === realpathSync(served);
+    return realpathSync.native(requested) === realpathSync.native(served);
   } catch {
     // allow-fallback: a path that cannot be resolved is not the served directory, and the caller refuses it.
     return false;
