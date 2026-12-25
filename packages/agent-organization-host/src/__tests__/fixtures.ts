@@ -27,8 +27,8 @@ import { manualScheduler } from './manual-scheduler.js';
 export function reached<T>(event: Promise<T>, run: Promise<unknown>): Promise<T> {
   return Promise.race([
     event,
-    run.then((): never => {
-      throw new Error('ended without reaching the awaited event');
+    run.then((value): never => {
+      throw new Error(`ended without reaching the awaited event: ${JSON.stringify(value)}`);
     }),
   ]);
 }

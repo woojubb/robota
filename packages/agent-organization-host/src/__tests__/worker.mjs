@@ -1,24 +1,24 @@
 import { appendFileSync } from 'node:fs';
-import { OrganizationLedger } from '../../dist/node/index.js';
+import { OrganizationLedger, OrganizationRefused } from '../index.ts';
 
-process.send({ kind: 'ready' });
 process.on('message', (message) => {
-  if (message.kind !== 'reserve') return;
-  let ledger;
+  const ledger = new OrganizationLedger({ ...message.options, now: () => message.now });
+  let result;
   try {
-    ledger = new OrganizationLedger(message.options);
-    const result = ledger.reserve(
+    result = ledger.reserve(
       message.call.request,
       message.reservation,
       message.call.approval,
       false,
-    );
-    if (message.effectPath !== undefined && result.kind === 'reserved')
+    ).kind;
+    if (message.effectPath !== undefined && result === 'reserved')
       appendFileSync(message.effectPath, 'external-effect\n');
-    process.send({ kind: 'result', result: result.kind });
   } catch (error) {
-    process.send({ kind: 'result', result: error.reason ?? 'unexpected' });
+    if (!(error instanceof OrganizationRefused)) throw error;
+    result = error.reason;
   } finally {
-    ledger?.close();
+    ledger.close();
   }
+  process.send({ kind: 'result', result });
 });
+process.send({ kind: 'ready' });

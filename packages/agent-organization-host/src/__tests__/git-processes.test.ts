@@ -1,12 +1,10 @@
-import { fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import { OrganizationLedger } from '../index.js';
 import type { IOrganizationRequest, TOrganizationJson } from '../index.js';
-import { gitExecutable, gitFixture } from './git-fixtures.js';
+import { fixtureProcess, killFixtureProcesses } from './fixture-process.js';
+import { reached } from './fixtures.js';
+import { gitFixture } from './git-fixtures.js';
 
 interface IMessage {
   readonly kind: string;
@@ -25,102 +23,31 @@ interface IMessage {
   };
 }
 const fixtures: ReturnType<typeof gitFixture>[] = [];
-const children: ChildProcess[] = [];
 const reopened: OrganizationLedger[] = [];
-const wrapperPids: number[] = [];
 
-function message(child: ChildProcess, kind: string): Promise<IMessage> {
-  return new Promise((resolve, reject) => {
-    const cleanup = (): void => {
-      child.off('message', receive);
-      child.off('error', failed);
-      child.off('exit', failed);
-    };
-    const failed = (): void => {
-      cleanup();
-      reject(new Error('Git fixture child failed'));
-    };
-    const receive = (data: unknown): void => {
-      const value = data as IMessage;
-      if (value.kind === 'fixture-error') failed();
-      else if (value.kind === kind) {
-        cleanup();
-        resolve(value);
-      }
-    };
-    child.on('message', receive);
-    child.once('error', failed);
-    child.once('exit', failed);
-  });
-}
 async function launch(script: string, directory: string, options: object) {
-  const child = fork(fileURLToPath(new URL(script, import.meta.url)), [], {
-    cwd: mkdtempSync(join(directory, 'child-')),
-    env: {},
-    stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-  });
-  children.push(child);
-  await message(child, 'ready');
-  const initialized = message(child, 'initialized');
-  child.send({ kind: 'initialize', ...options });
-  return { child, initialized: await initialized };
-}
-async function kill(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await new Promise<void>((resolve) => {
-    child.once('exit', () => resolve());
-    child.kill('SIGKILL');
-  });
+  const child = await fixtureProcess<IMessage>(script, directory);
+  return { child, initialized: await child.ask({ kind: 'initialize', ...options }, 'initialized') };
 }
 afterEach(async () => {
-  for (const pid of wrapperPids.splice(0)) {
-    try {
-      process.kill(pid, 'SIGKILL');
-      wrapperPids.splice(wrapperPids.indexOf(pid), 1);
-    } catch {
-      /* already gone */
-    }
-  }
-  await Promise.all(children.splice(0).map(kill));
+  await killFixtureProcesses();
   for (const ledger of reopened.splice(0)) ledger.close();
   for (const f of fixtures.splice(0)) f.cleanup();
 });
 
-async function setup(crash?: 'before' | 'after') {
+async function setup(hold?: 'before' | 'after') {
   const f = gitFixture();
   fixtures.push(f);
-  const git = gitExecutable();
-  let gitPath = git;
-  const marker = join(f.directory, 'git-barrier-pid');
-  let pause: { point: 'before' | 'after'; marker: string } | undefined;
-  if (crash && process.platform === 'win32') {
-    // Windows starts a program, never a script, as the owner's Git executable, so the pause cannot sit in
-    // a wrapper there. The replica pauses at the same call instead, inside its open ledger transaction.
-    pause = { point: crash, marker };
-  } else if (crash) {
-    gitPath = join(f.directory, 'git-fixture-wrapper');
-    const barrier = `printf '%s' "$$" > '${marker}'\nkill -STOP "$$"\n`;
-    // Pause in the owner executable, exactly before/after the real update-ref. Parent explicitly reaps it.
-    writeFileSync(
-      gitPath,
-      `#!/bin/sh\nfixture_update=0\nfor fixture_arg in "$@"; do\n  if [ "$fixture_arg" = update-ref ]; then fixture_update=1; fi\ndone\n${crash === 'before' ? `if [ "$fixture_update" = 1 ]; then\n${barrier}fi\n` : ''}${git} "$@"\nfixture_status=$?\n${crash === 'after' ? `if [ "$fixture_update" = 1 ] && [ "$fixture_status" = 0 ]; then\n${barrier}fi\n` : ''}exit "$fixture_status"\n`,
-      { mode: 0o700 },
-    );
-  }
-  const options = f.ledgerOptions;
-  const asset = { path: f.path, ref: 'refs/heads/work', gitPath };
-  const replicaOptions = { options, asset, pause };
+  const { path, ref, gitPath } = f.assetOptions;
+  const replica = { options: f.ledgerOptions, now: f.now(), asset: { path, ref, gitPath } };
   const replicas = await Promise.all([
-    launch('./git-replica.mjs', f.directory, replicaOptions),
-    launch('./git-replica.mjs', f.directory, {
-      ...replicaOptions,
-      asset: { ...replicaOptions.asset, gitPath: git },
-      pause: undefined,
-    }),
+    launch('./git-replica.mjs', f.directory, { ...replica, hold }),
+    launch('./git-replica.mjs', f.directory, replica),
   ]);
   const workers = await Promise.all(
     f.actors.map((key, index) =>
-      launch('./git-worker.mjs', f.directory, {
+      launch('./signed-worker.mjs', f.directory, {
+        now: f.now(),
         grant: f.grants[index],
         workerKey: key.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString(),
       }),
@@ -133,39 +60,24 @@ async function setup(crash?: 'before' | 'after') {
     parameters: TOrganizationJson,
     idempotencyKey = randomUUID(),
   ) {
-    const worker = workers[actor]!.child;
-    const response = message(worker, 'result');
     const req = f.request(actor, operation, parameters);
     const approval =
       operation === 'git.publish'
         ? f.approval({ ...req, operation: { ...req.operation, idempotencyKey } })
         : null;
-    worker.send({
-      kind: 'apply',
-      endpoint: replicas[replica]!.initialized.endpoint,
-      operation,
-      parameters,
-      idempotencyKey,
-      approval,
-    });
-    return response;
+    return workers[actor]!.child.ask(
+      {
+        kind: 'apply',
+        endpoint: replicas[replica]!.initialized.endpoint,
+        operation,
+        parameters,
+        idempotencyKey,
+        approval,
+      },
+      'result',
+    );
   }
-  return { ...f, options, replicas, workers, marker, apply };
-}
-
-async function barrier(path: string, replicaPid: number | undefined): Promise<number> {
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline) {
-    // Creation and printf are separate syscalls; do not mistake a momentarily empty file for a PID.
-    const pid = existsSync(path) ? Number(readFileSync(path, 'utf8')) : 0;
-    if (Number.isSafeInteger(pid) && pid > 1) {
-      // Only a wrapper outlives the replica it paused; a paused replica is the process the test kills.
-      if (pid !== replicaPid) wrapperPids.push(pid);
-      return pid;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
-  throw new Error('Git publication barrier not reached');
+  return { ...f, replicas, workers, apply };
 }
 
 describe('real worker/broker Git races and cross-store crash recovery', () => {
@@ -209,18 +121,15 @@ describe('real worker/broker Git races and cross-store crash recovery', () => {
         candidateOid: f.first,
       };
       const id = randomUUID();
-      const pending = f.apply(0, 0, 'git.publish', parameters, id);
       const replica = f.replicas[0]!.child;
-      const pid = await barrier(f.marker, replica.pid);
-      await kill(replica);
-      if (pid !== replica.pid) {
-        process.kill(pid, 'SIGKILL');
-        wrapperPids.splice(wrapperPids.indexOf(pid), 1);
-      }
+      const held = replica.next('held');
+      const pending = f.apply(0, 0, 'git.publish', parameters, id);
+      await reached(held, pending);
+      await replica.kill();
       const lost = await pending;
       expect(lost.status).toBe(503);
       f.ledger.close();
-      const owner = new OrganizationLedger(f.options);
+      const owner = new OrganizationLedger(f.ledgerOptions);
       reopened.push(owner);
       expect(owner.budgetState('global').held.timeMs).toBe(5000);
       expect((await f.apply(0, 1, 'git.publish', parameters, id)).body!.refused).toBe(
