@@ -29,22 +29,29 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
 });
 
 /** The page with its tabs loaded, and the saves it sends, which stay under way until the test ends them. */
 async function openPage() {
-  const saves: { readonly tabs: readonly string[]; succeed(): void; fail(): void }[] = [];
+  const saves: {
+    readonly tabs: readonly string[];
+    readonly signal: AbortSignal;
+    succeed(): void;
+    fail(): void;
+  }[] = [];
   let arrived = (): void => undefined;
   const space = { id: 'space-garden', name: 'Garden' };
   const api = {
     spaces: async () => [{ ...space }],
     tabs: async () => [],
-    saveTabs: (tabs: readonly string[]) =>
+    saveTabs: (tabs: readonly string[], signal: AbortSignal) =>
       new Promise((resolve, reject) => {
         saves.push({
           tabs,
+          signal,
           succeed: () => resolve({ tabs }),
           fail: () => reject(new Error('The agent did not answer')),
         });
@@ -87,6 +94,21 @@ it.each(['succeed', 'fail'] as const)(
     expect(saves.map(({ tabs }) => tabs.indexOf('chat'))).toEqual([1, 3, 4]);
   },
 );
+
+it('gives up a save that gets no answer in time, and sends the last order', async () => {
+  const { saves, moveChatDown } = await openPage();
+  vi.useFakeTimers();
+  moveChatDown();
+  moveChatDown();
+  moveChatDown();
+  await vi.advanceTimersByTimeAsync(14_999);
+  expect(saves).toHaveLength(1);
+  expect(saves[0]!.signal.aborted).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(1);
+  expect(saves[0]!.signal.aborted).toBe(true);
+  expect(saves.map(({ tabs }) => tabs.indexOf('chat'))).toEqual([1, 3]);
+});
 
 it('keeps the order the person made when the tabs are loaded again before it is stored', async () => {
   const { space, saves, moveChatDown } = await openPage();
