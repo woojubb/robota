@@ -5,7 +5,7 @@ const fixtureImage =
  *
  * No MCP-specific runtime branch is added anywhere: `createDiscoveredTool` returns an ordinary
  * `IToolWithEventService`, the same slot `MCPTool` and `RelayMcpTool` already fill and that
- * `tool-006-registrable.test.ts` exercises. This file mirrors that test's assertions against the
+ * `tool-is-registrable.test.ts` exercises. This file mirrors that test's assertions against the
  * catalog's own tool wrapper instead, so the registration contract is proven for BOTH producers of
  * that slot without either one needing an MCP-specific runtime branch.
  */
