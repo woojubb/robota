@@ -17,7 +17,7 @@ import type {
 } from '@robota-sdk/agent-interface/session';
 
 /** Debounce interval for streaming text notify (limits renderMarkdown frequency) */
-const STREAMING_DEBOUNCE_MS = 300;
+export const STREAMING_DEBOUNCE_MS = 300;
 /** With no provider activity for this long while thinking, hint that the
  * connection may be stalled (well under the 120s provider idle timeout). */
 const STALL_HINT_MS = 15_000;

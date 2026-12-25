@@ -3,8 +3,7 @@ import { render } from 'ink-testing-library';
 import { describe, it, expect } from 'vitest';
 import MenuSelect from '../MenuSelect.js';
 import { formatKeyHints } from '../key-hint-footer.js';
-
-const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
+import { driveClock, mount, press } from './helpers/ink-input.js';
 
 describe('MenuSelect', () => {
   const items = [
@@ -69,8 +68,9 @@ describe('MenuSelect', () => {
   });
 
   it('calls onBack on Escape', async () => {
+    driveClock();
     let backed = false;
-    const { stdin } = render(
+    const { stdin } = await mount(
       <MenuSelect
         title="Test"
         items={items}
@@ -80,8 +80,7 @@ describe('MenuSelect', () => {
         }}
       />,
     );
-    stdin.write('\x1B');
-    await delay(50);
+    await press(stdin, '\x1B');
     expect(backed).toBe(true);
   });
 
