@@ -1,5 +1,4 @@
 /** @jest-environment node */
-import { waitFor } from '../../test-support/wait-for';
 import { createIdentityContext } from '@robota-sdk/agent-remote-pairing';
 const testIdentity = createIdentityContext('test-product');
 import {
@@ -62,11 +61,9 @@ async function deviceIdentity(
 describe('ResponderGate first-pair enrollment', () => {
   it('after the pairing handshake accepts, pins the host key, advertises the device key, and exposes the session', async () => {
     const identity = await deviceIdentity();
-    const onAccept = jest.fn();
-    const fakeHandshake = (() => ({
-      result: Promise.resolve({ sessionKey: 'k' }),
-      onFrame: () => {},
-    })) as never;
+    const accepted = Promise.withResolvers<void>();
+    const paired = Promise.resolve({ sessionKey: 'k' });
+    const fakeHandshake = (() => ({ result: paired, onFrame: () => {} })) as never;
     const { channel, sent } = stubChannel();
 
     const gate = new ResponderGate({cryptoContext: testIdentity,
@@ -74,26 +71,42 @@ describe('ResponderGate first-pair enrollment', () => {
       secret: 's',
       ...FP,
       onMessage: jest.fn(),
-      onAccept,
+      onAccept: accepted.resolve,
       deviceIdentity: identity,
       startHandshake: fakeHandshake,
     });
 
-    // Drive the pairing handshake to accept (fake handshake already resolved) then the host
+    // Drive the pairing handshake to accept (the gate waits on the same resolved result) then the host
     // advertises its key.
     gate.onInbound(JSON.stringify({ t: 'pair-nonce', nonce: 'n' }));
-    await Promise.resolve();
+    await paired;
     const hostKey = await generateIdentityKeyPair(true);
     const hostSpki = await exportPublicKey(hostKey.publicKey);
     gate.onInbound(JSON.stringify({ t: 'enroll-key', spki: hostSpki }));
 
-    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    await accepted.promise;
     expect(identity.onEnrollHost).toHaveBeenCalledWith(hostSpki, expect.anything()); // (hostSpki, sessionKey)
     expect(sent.some((f) => (f as { t?: string }).t === 'enroll-key')).toBe(true);
   });
 });
 
+const EVERY_TIMER_BUT_TIMEOUTS = [
+  'Date',
+  'hrtime',
+  'nextTick',
+  'performance',
+  'queueMicrotask',
+  'setImmediate',
+  'clearImmediate',
+  'setInterval',
+  'clearInterval',
+] as const;
+
 describe('ResponderGate reconnect', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('verifies the host and exposes the session against a matching host reconnect controller', async () => {
     const hostKey = await generateIdentityKeyPair(true);
     const hostSpki = await exportPublicKey(hostKey.publicKey);
@@ -112,21 +125,20 @@ describe('ResponderGate reconnect', () => {
       hostPrivateKey: hostKey.privateKey,
       resolveDevicePublicKey: async (id) => (id === identity.deviceId ? devicePub : undefined),
       send: (frame) => gate.onInbound(JSON.stringify(frame)),
-      timeoutMs: 1000,
     });
     const { channel } = stubChannel((frame) => hostCtrl.onFrame(frame as TReconnectFrame));
-    const onAccept = jest.fn();
+    const accepted = Promise.withResolvers<void>();
     gate = new ResponderGate({cryptoContext: testIdentity,
       channel,
       secret: 's',
       ...FP,
       onMessage: jest.fn(),
-      onAccept,
+      onAccept: accepted.resolve,
       deviceIdentity: identity,
     });
 
     await hostCtrl.result;
-    await waitFor(() => expect(onAccept).toHaveBeenCalledTimes(1));
+    await accepted.promise;
   });
 
   it('fail-closed: a rogue host (wrong pinned key) → the device rejects and closes', async () => {
@@ -144,6 +156,8 @@ describe('ResponderGate reconnect', () => {
     const devicePub = await importPublicKey(identity.devicePublicSpki);
 
     let gate!: ResponderGate;
+    // Only the timeouts are held: the handshake's own steps are promises.
+    jest.useFakeTimers({ doNotFake: [...EVERY_TIMER_BUT_TIMEOUTS] });
     const hostCtrl = startHostReconnect(testIdentity, {
       hostIdentityId,
       localFingerprint: FP.remoteFingerprint,
@@ -155,18 +169,20 @@ describe('ResponderGate reconnect', () => {
     });
     const hostRejection = expect(hostCtrl.result).rejects.toThrow('reconnect handshake timed out');
     const { channel, closed } = stubChannel((frame) => hostCtrl.onFrame(frame as TReconnectFrame));
-    const onReject = jest.fn();
+    const rejected = Promise.withResolvers<void>();
     gate = new ResponderGate({cryptoContext: testIdentity,
       channel,
       secret: 's',
       ...FP,
       onMessage: jest.fn(),
-      onReject,
+      onReject: rejected.resolve,
       deviceIdentity: identity,
     });
 
-    await waitFor(() => expect(onReject).toHaveBeenCalledTimes(1));
+    await rejected.promise;
     expect(closed()).toBe(true);
+    // The host never hears back and gives up on its own deadline.
+    jest.advanceTimersByTime(1000);
     await hostRejection;
   });
 });
