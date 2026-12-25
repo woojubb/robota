@@ -214,8 +214,9 @@ describe('killProcessTree', () => {
     const IGNORE_TERM = "process.on('SIGTERM', () => {});";
 
     /**
-     * Spawns a detached leader that runs `leaderSource` and starts a grandchild in its own group. The grandchild reports its pid on the shared stdout once its own setup has
-     * run, so no signal can reach it before its signal handling is installed.
+     * Spawns a detached leader that runs `leaderSource` and starts a grandchild in its own group.
+     * The grandchild reports its pid on the shared stdout once its own setup has run, so no signal
+     * can reach it before its signal handling is installed.
      */
     async function spawnGroup(
       grandchildSource: string,

@@ -7,6 +7,7 @@ import {
   renameSync,
   openSync,
   rmSync,
+  statfsSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -69,6 +70,15 @@ function expectCode(operation: () => unknown, code: TStableFileAuthorityErrorCod
   throw new Error(`Expected StableFileAuthorityError ${code}.`);
 }
 
+/** The magic numbers of the Linux file systems this package accepts. */
+const ACCEPTED_LINUX_FILE_SYSTEMS = [
+  ['ext2/3/4', 0xef53],
+  ['XFS', 0x58465342],
+  ['Btrfs', 0x9123683e],
+  ['F2FS', 0xf2f52010],
+  ['tmpfs', 0x01021994],
+] as const;
+
 /** An `fstatfs` result as Linux fills it: the file system's magic number first. */
 function linuxStatfs(type: number): Buffer {
   const buffer = Buffer.alloc(4096);
@@ -86,11 +96,9 @@ function darwinStatfs(name: string, local: boolean): Buffer {
 
 describe('the verdict on a root file system', () => {
   it.each([
-    ['linux', 'ext2/3/4', linuxStatfs(0xef53), true],
-    ['linux', 'XFS', linuxStatfs(0x58465342), true],
-    ['linux', 'Btrfs', linuxStatfs(0x9123683e), true],
-    ['linux', 'F2FS', linuxStatfs(0xf2f52010), true],
-    ['linux', 'tmpfs', linuxStatfs(0x01021994), true],
+    ...ACCEPTED_LINUX_FILE_SYSTEMS.map(
+      ([name, type]) => ['linux', name, linuxStatfs(type), true] as const,
+    ),
     ['linux', 'overlayfs', linuxStatfs(0x794c7630), false],
     ['linux', 'ZFS', linuxStatfs(0x2fc12fc1), false],
     ['linux', 'NFS', linuxStatfs(0x6969), false],
@@ -206,6 +214,22 @@ describe('stable rooted file reader', () => {
       const second = track(createStableRootedFileReader(pseudoRoot));
 
       expectCode(() => assertSameStableRoot(first, second), 'UNSUPPORTED_BACKEND');
+    },
+  );
+
+  it.runIf(process.platform === 'linux')(
+    'agrees with statfs on the fixture file system (Linux: Node states the magic number too)',
+    () => {
+      const { root } = fixture();
+      const first = track(createStableRootedFileReader(root));
+      const second = track(createStableRootedFileReader(root));
+      const { type } = statfsSync(root);
+
+      if (ACCEPTED_LINUX_FILE_SYSTEMS.some(([, accepted]) => accepted === type)) {
+        expect(() => assertSameStableRoot(first, second)).not.toThrow();
+      } else {
+        expectCode(() => assertSameStableRoot(first, second), 'UNSUPPORTED_BACKEND');
+      }
     },
   );
 
