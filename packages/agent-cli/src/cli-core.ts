@@ -172,7 +172,7 @@ import {
   argvCarryingSafeMode,
   createWorkspaceMoveAdapter,
 } from './startup/workspace-move-adapter.js';
-import { runPrintMode } from './modes/print-mode.js';
+import { exitAfterFlush, runPrintMode } from './modes/print-mode.js';
 import { buildServeSessionOptions, runServeMode } from './modes/serve-mode.js';
 import { runAcpMode } from './modes/acp-mode.js';
 import { runMcpServeMode } from './modes/mcp-serve-mode.js';
@@ -1337,6 +1337,9 @@ async function runCliCore(
             ? { createEditCheckpointStore: workspaceComposition.createEditCheckpointStore }
             : {}),
           ...(editorFiles !== undefined ? { editorFiles } : {}),
+          ...(options.sessionShutdownTimer !== undefined
+            ? { shutdownTimer: options.sessionShutdownTimer }
+            : {}),
           admitWorkspace: () =>
             admitAcpWorkspace({
               access: workspaceComposition.projectAccess,
@@ -1354,12 +1357,16 @@ async function runCliCore(
           protocolStdout,
           mcpHttp,
           mcpAskClient,
+          options.sessionShutdownTimer,
         );
       }
     } finally {
       await scope.close();
     }
-    return;
+    // The mode is over, whatever a session it left still runs: a hook's process would otherwise
+    // keep this one until it ends. What the client has not been given yet is in the protocol's own
+    // stream.
+    return await exitAfterFlush(0, [protocolStdout, process.stderr]);
   }
 
   // The headless runtime host. `apps/agent-app` (GUI) spawns `the product --serve` instead of the ink
