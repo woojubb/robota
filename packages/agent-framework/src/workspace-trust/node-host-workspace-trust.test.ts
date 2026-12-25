@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ownerOnlyGuarantee } from '@robota-sdk/agent-core/node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { WorkspaceTrustService } from './index.js';
 import {
@@ -26,6 +26,11 @@ import { createNodeWorkspaceProjectFiles } from './node-project-files.js';
 import { linkDirectory } from '../testing/directory-link.js';
 
 import type { IRepositoryKeySource } from './node-host-workspace-trust.js';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFileSync: vi.fn(actual.execFileSync) };
+});
 
 const roots: string[] = [];
 
@@ -117,6 +122,44 @@ describe('Node host workspace trust', () => {
       identity,
     });
   });
+
+  it('asks git once for an identity', () => {
+    const root = tempRoot('agent-workspace-one-git-');
+    gitInit(root);
+    vi.mocked(execFileSync).mockClear();
+    expect(createNodeWorkspaceIdentityResolver().resolve(root).worktreeRoot).toBe(root);
+    expect(execFileSync).toHaveBeenCalledOnce();
+  });
+
+  // Windows drops a space at the end of a name.
+  it.skipIf(process.platform === 'win32')(
+    'does not take a folder whose name ends in a space for the one beside it',
+    () => {
+      const root = tempRoot('agent-workspace-space-');
+      for (const name of ['one', 'one ']) {
+        mkdirSync(join(root, name));
+        gitInit(join(root, name));
+      }
+      const resolver = createNodeWorkspaceIdentityResolver();
+      expect(resolver.resolve(join(root, 'one ')).worktreeRoot).toBe(join(root, 'one '));
+      expect(resolver.resolve(join(root, 'one ')).repositoryKey).not.toBe(
+        resolver.resolve(join(root, 'one')).repositoryKey,
+      );
+    },
+  );
+
+  // Windows has no name with a line break.
+  it.skipIf(process.platform === 'win32')(
+    'names no identity for a path with a line break, whose end git does not tell',
+    () => {
+      const root = join(tempRoot('agent-workspace-line-break-'), 'one\ntwo');
+      mkdirSync(root);
+      gitInit(root);
+      expect(() => createNodeWorkspaceIdentityResolver().resolve(root)).toThrow(
+        /Git workspace identity is unavailable/u,
+      );
+    },
+  );
 
   it('resolves the same repository identity from a nested working directory', () => {
     const root = tempRoot('agent-workspace-nested-cwd-');
