@@ -1,19 +1,18 @@
 import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../helpers/product-runtime.js';
 import { endSourceRuns, spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
 import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
+import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
 import { removeTestHome } from '../helpers/test-home.js';
 import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -115,8 +114,8 @@ describe('built-in mcp serve loopback HTTP binary', () => {
 });
 
 function prepareHome(prefix: string): { cwd: string; home: string } {
-  const cwd = mkdtempSync(join(tmpdir(), `${prefix}-cwd-`));
-  const home = mkdtempSync(join(tmpdir(), `${prefix}-home-`));
+  const cwd = makeCanonicalTempDir(`${prefix}-cwd-`);
+  const home = makeCanonicalTempDir(`${prefix}-home-`);
   mkdirSync(join(home, '.robota'));
   writeFileSync(
     join(home, '.robota', 'settings.json'),
