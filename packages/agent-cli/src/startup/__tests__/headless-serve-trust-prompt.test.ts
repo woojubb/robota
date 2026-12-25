@@ -58,9 +58,9 @@ function stubTty(stdin: boolean, stdout: boolean): () => void {
   };
 }
 
-/** A Git workspace nobody was asked about yet. */
+/** A Git workspace nobody was asked about yet, spelled as its identity is: with long names on Windows. */
 function untrustedRepository(): string {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-serve-open-trust-')));
+  const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'test-product-serve-open-trust-')));
   scratches.push(scratch);
   const repo = join(scratch, 'repo');
   execFileSync('git', ['init', '--quiet', repo]);

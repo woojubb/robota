@@ -1012,7 +1012,11 @@ it.each(['disable', 'uninstall', 'update'] as const)(
           }),
         );
       } else if (change === 'uninstall') {
-        rmSync(source, { recursive: true });
+        // The bundle's directory is where its server runs, and Windows removes no process's directory:
+        // there an uninstall under a running server takes what makes it a bundle and leaves it empty.
+        rmSync(process.platform === 'win32' ? join(source, '.claude-plugin') : source, {
+          recursive: true,
+        });
       } else {
         const next = join(pluginsDir, 'cache', 'market', 'fixture', 'updated');
         writeManifest(next);

@@ -57,9 +57,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** A Git workspace nobody was asked about yet. */
+/** A Git workspace nobody was asked about yet, spelled as its identity is: with long names on Windows. */
 function untrustedRepository(): string {
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-trust-prompt-')));
+  const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'test-product-trust-prompt-')));
   scratches.push(scratch);
   const repo = join(scratch, 'repo');
   execFileSync('git', ['init', '--quiet', repo]);

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createRestrictedWorkspaceProjectAccess, createWorkspaceProjectSettingsSources, getWorkspaceProjectReader } from '@robota-sdk/agent-framework';
 import { createNodeWorkspaceTrustService } from '@robota-sdk/agent-framework/node';
@@ -19,8 +19,8 @@ it('uses the last currentProvider declaration and the known fallback only when n
   const user = source('/user/settings.json', () => '{"currentProvider":"a"}');
   const compatibility = source('/user/compat.json', () => '{"currentProvider":"b"}');
   const other = source('/user/other.json', () => '{"language":"en"}');
-  expect(providerSelectionSettingsPath('/workspace', [user, compatibility, other], user)).toBe('/user/compat.json');
-  expect(providerSelectionSettingsPath('/workspace', [other], user)).toBe('/user/settings.json');
+  expect(providerSelectionSettingsPath('/workspace', [user, compatibility, other], user)).toBe(resolve('/user/compat.json'));
+  expect(providerSelectionSettingsPath('/workspace', [other], user)).toBe(resolve('/user/settings.json'));
 });
 
 it('does not guess a file when any source is unreadable, malformed or lacks a file path', () => {
@@ -34,7 +34,8 @@ it('does not guess a file when any source is unreadable, malformed or lacks a fi
 });
 
 it('resolves project sources from their trusted worktree root and requires an authority', async () => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'provider-root-')));
+  // Spelled as the trusted worktree root is: with long names on Windows.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'provider-root-')));
   try {
     mkdirSync(join(root, 'nested'));
     execFileSync('git', ['init', '-q', root]);
