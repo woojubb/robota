@@ -766,6 +766,7 @@ posixDescribe('the /handoff adapter over the peer channel', () => {
       openChannel: () => (target) => a.openHandoffChannel(target),
       onHandedOff,
       uncommittedChanges: async () => true,
+      idleMs: NO_IDLE_LIMIT_MS,
       ...overrides,
     };
     return { handoff: createHandoffHostAdapter(deps), onHandedOff };

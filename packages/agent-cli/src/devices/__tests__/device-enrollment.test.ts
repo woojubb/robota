@@ -317,6 +317,8 @@ describe('/devices add and /devices join between two HOMEs', () => {
         store: home.store,
         relay: hub.connect(),
         loadDataChannel: loopbackDataChannel,
+        connectTimeoutMs: NEVER_MS,
+        handshakeTimeoutMs: NEVER_MS,
       });
       endpoints.push(endpoint);
       return endpoint.node;
