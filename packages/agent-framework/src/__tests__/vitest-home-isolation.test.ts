@@ -61,6 +61,14 @@ describe('vitest home isolation', () => {
     expect(statSync(process.env[ISOLATED_HOME_ENV]!).isDirectory()).toBe(true);
   });
 
+  // Neither Windows nor a root user is held by a directory's mode.
+  it.skipIf(process.platform === 'win32' || userInfo().uid === 0)(
+    'refuses a write, because every file of the run shares it',
+    () => {
+      expect(() => writeFileSync(join(homedir(), 'left-behind'), '')).toThrow(/EACCES/);
+    },
+  );
+
   it('is not the machine’s real home', () => {
     // `userInfo()` reads the password database, so it reports the REAL home no matter what `HOME`
     // says. Without this, the two assertions above would also pass if `HOME` were left untouched.
