@@ -7,15 +7,13 @@ import { join } from 'node:path';
 import { createDefaultProviderDefinitions } from '@robota-sdk/agent-provider/builtin';
 import { createProviderCommandModule } from '@robota-sdk/agent-product/command';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
-import {
-  InteractiveSession,
-  readProviderSettings,
-} from '@robota-sdk/agent-framework';
+import { InteractiveSession, readProviderSettings } from '@robota-sdk/agent-framework';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 import { createOutboundDelivery, createSessionMessageHandler } from '@robota-sdk/agent-transport';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
+import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { createProductSubagentRunnerFactory } from '../../product/subagent-composition.js';
 import { PrintTerminal } from '../../print-terminal.js';
@@ -128,22 +126,31 @@ async function fixture(
       JSON.stringify({ data: { label: 'Synthetic Robota connection', usage: 0 } }),
     );
   });
+  let reportOpened!: (authorization: URL) => void;
+  const browserOpened = new Promise<URL>((resolve) => (reportOpened = resolve));
   const openBrowser = vi.fn(async (authorization: URL) => {
     operations.push('browser');
     opened.push(authorization);
+    reportOpened(authorization);
     if (options.approveBrowser === false) return;
     const callback = new URL(authorization.searchParams.get('callback_url') ?? '');
     callback.searchParams.set('state', authorization.searchParams.get('state') ?? '');
     callback.searchParams.set('code', AUTHORIZATION_CODE);
     expect(await visit(callback)).toBe(200);
   });
+  /** Each sign-in as the host started it; one settles only after its callback listener closed. */
+  const signIns: Promise<string>[] = [];
   const connectionHost = createOpenRouterConnectionHost({
     root: state,
     serviceNamespace: 'synthetic.app',
     store,
     fetch: network,
     openBrowser,
-    acquireKey: acquireOpenRouterKey,
+    acquireKey: (request) => {
+      const signIn = acquireOpenRouterKey(request);
+      signIns.push(signIn);
+      return signIn;
+    },
   });
   const definition = createDefaultProviderDefinitions().find(
     (candidate) => candidate.type === 'openrouter',
@@ -218,15 +225,13 @@ async function fixture(
     providerEnvironment: {},
     session: runtimeSession,
   } as never);
-  const frames: TServerMessage[] = [];
+  const log = createFrameLog<TServerMessage>();
+  const { frames } = log;
   const handler = createSessionMessageHandler({
     session,
-    deliver: createOutboundDelivery(
-      (frame) => frames.push(frame),
-      (error) => {
-        throw error;
-      },
-    ),
+    deliver: createOutboundDelivery(log.record, (error) => {
+      throw error;
+    }),
     driverId: 'synthetic-desktop-openrouter',
   });
   const answer = (frame: TAskFrame, response: TActionResponse): void => {
@@ -237,33 +242,21 @@ async function fixture(
     handler.onMessage(JSON.stringify({ type: 'command', name: 'provider', args }));
     return seen;
   };
+  const resultAfter = (seen: number) =>
+    frames.slice(seen).find((frame) => frame.type === 'command_result');
   const waitForResult = async (seen: number): Promise<void> => {
-    await vi.waitFor(
-      () => {
-        expect(frames.slice(seen).find((frame) => frame.type === 'command_result')).toMatchObject({
-          type: 'command_result',
-          success: true,
-        });
-      },
-      { timeout: 5_000, interval: 10 },
-    );
+    const result = await log.until(() => resultAfter(seen));
+    expect(result).toMatchObject({ type: 'command_result', success: true });
   };
-  const waitForAsk = async (id: string, seen = 0): Promise<TAskFrame> => {
-    let found: TAskFrame | undefined;
-    await vi.waitFor(
-      () => {
-        found = frames
-          .slice(seen)
-          .find(
-            (frame): frame is TAskFrame =>
-              frame.type === 'ask_request' && frame.event.request.id.startsWith(id),
-          );
-        expect(found).toBeDefined();
-      },
-      { timeout: 5_000, interval: 10 },
+  const waitForAsk = (id: string, seen = 0): Promise<TAskFrame> =>
+    log.until(() =>
+      frames
+        .slice(seen)
+        .find(
+          (frame): frame is TAskFrame =>
+            frame.type === 'ask_request' && frame.event.request.id.startsWith(id),
+        ),
     );
-    return found!;
-  };
 
   return {
     directory,
@@ -275,6 +268,8 @@ async function fixture(
     secrets,
     store,
     opened,
+    browserOpened,
+    signIns,
     network,
     openBrowser,
     operations,
@@ -288,30 +283,26 @@ async function fixture(
     async command(args: string, answers: Readonly<Record<string, string>> = {}) {
       const seen = begin(args);
       const answered = new Set<string>();
-      await vi.waitFor(
-        () => {
-          for (const frame of frames.slice(seen)) {
-            if (
-              frame.type !== 'ask_request' ||
-              answered.has(frame.event.id) ||
-              frame.event.request.id.startsWith('provider-connection-progress-')
-            )
-              continue;
-            const request = frame.event.request;
-            const value = answers[request.id] ?? request.default?.text ?? '';
-            answered.add(frame.event.id);
-            answer(frame, {
-              type: 'answer',
-              values: request.options?.some((option) => option.value === value) ? [value] : [],
-              ...(request.options === undefined ? { text: value } : {}),
-            });
-          }
-          expect(frames.slice(seen).find((frame) => frame.type === 'command_result')).toMatchObject(
-            { type: 'command_result', success: true },
-          );
-        },
-        { timeout: 5_000, interval: 10 },
-      );
+      const result = await log.until(() => {
+        for (const frame of frames.slice(seen)) {
+          if (
+            frame.type !== 'ask_request' ||
+            answered.has(frame.event.id) ||
+            frame.event.request.id.startsWith('provider-connection-progress-')
+          )
+            continue;
+          const request = frame.event.request;
+          const value = answers[request.id] ?? request.default?.text ?? '';
+          answered.add(frame.event.id);
+          answer(frame, {
+            type: 'answer',
+            values: request.options?.some((option) => option.value === value) ? [value] : [],
+            ...(request.options === undefined ? { text: value } : {}),
+          });
+        }
+        return resultAfter(seen);
+      });
+      expect(result).toMatchObject({ type: 'command_result', success: true });
       expect(frames.slice(seen).filter((frame) => frame.type === 'protocol_error')).toEqual([]);
       return frames.slice(seen).filter((frame): frame is TAskFrame => frame.type === 'ask_request');
     },
@@ -533,12 +524,8 @@ describe('OpenRouter connection through the App session protocol', () => {
         const seen = f.begin('reconnect router');
         const method = await f.waitForAsk('provider-connection-method', seen);
         f.answer(method, { type: 'answer', values: ['browser'] });
-        await vi.waitFor(
-          () => {
-            expect(f.opened).toHaveLength(1);
-          },
-          { interval: 10 },
-        );
+        const authorization = await f.browserOpened;
+        expect(f.opened).toHaveLength(1);
         const progress = await f.waitForAsk('provider-connection-progress-', seen);
         if (how === 'detach') {
           f.detach();
@@ -549,13 +536,9 @@ describe('OpenRouter connection through the App session protocol', () => {
           f.answer(retry, { type: 'cancelled' });
           await f.waitForResult(seen);
         }
-        const callback = new URL(f.opened[0]!.searchParams.get('callback_url')!);
-        await vi.waitFor(
-          async () => {
-            await expect(visit(callback)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
-          },
-          { interval: 10 },
-        );
+        await expect(f.signIns[0]).rejects.toMatchObject({ reason: 'cancelled' });
+        const callback = new URL(authorization.searchParams.get('callback_url')!);
+        await expect(visit(callback)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
         expect(f.readSettings()).toEqual(initial);
         expect(f.secrets).toEqual(new Map([[storeKey(OLD_REFERENCE), OLD_KEY]]));
         expect(f.network).not.toHaveBeenCalled();
