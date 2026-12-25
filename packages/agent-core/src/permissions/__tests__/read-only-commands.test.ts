@@ -79,7 +79,8 @@ describe('isReadOnlyCommandLine', () => {
     ['$CMD', 'expanded command name'],
     ['echo "unterminated', 'unbalanced quote'],
     ['', 'nothing to run'],
-    // Each of these runs a command or writes a file in bash, or reads outside.
+    // In at least one shell the tool may run, each of these can run a command, write a file or read
+    // outside.
     ['echo hi >&out.txt', 'a descriptor duplication naming a file writes it'],
     ['echo hi 1>&2file', 'same, with a descriptor number'],
     ["echo x #'\ntouch pwned #'", 'a quote inside a comment hides a second command'],
@@ -124,7 +125,7 @@ describe('isReadOnlyCommandLine', () => {
     ['cat C:secret', 'another drive'],
     ['echo /etc/*', 'echo lists another directory'],
     ['echo %PATH%', 'cmd.exe expansion'],
-    // Operands the resolver does not see.
+    // Operands a resolver could miss: option values, globs, directory contents, words after --.
     ['diff a b', 'diff reads through symlinks inside directory operands'],
     ['git blame --contents=a/f t.txt', 'git reads a file option'],
     ['git blame t.txt', 'blame is not in the set'],
