@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { canLinkFiles } from '../../testing/host-capabilities.js';
 import {
   SessionPromptRegistry,
   type ISessionPromptRegistryDeps,
@@ -417,27 +418,34 @@ describe('a diff preview never reads a file outside the workspace', () => {
     await pending;
   });
 
-  it('an Edit through a symlink that escapes the workspace gets no file content in the diff', async () => {
-    outsideDir = realpathSync(mkdtempSync(join(tmpdir(), 'prompt-registry-outside-')));
-    const outsideFile = join(outsideDir, 'secret.md');
-    writeFileSync(outsideFile, 'SECRET_OUTSIDE_LINE_1\nold line\nSECRET_OUTSIDE_LINE_2\n', 'utf8');
-    tmpDir = realpathSync(mkdtempSync(join(tmpdir(), 'prompt-registry-workspace-')));
-    const linkPath = join(tmpDir, 'link.md');
-    symlinkSync(outsideFile, linkPath);
+  it.skipIf(!canLinkFiles())(
+    'an Edit through a symlink that escapes the workspace gets no file content in the diff (where the host lets this account link a file)',
+    async () => {
+      outsideDir = realpathSync(mkdtempSync(join(tmpdir(), 'prompt-registry-outside-')));
+      const outsideFile = join(outsideDir, 'secret.md');
+      writeFileSync(
+        outsideFile,
+        'SECRET_OUTSIDE_LINE_1\nold line\nSECRET_OUTSIDE_LINE_2\n',
+        'utf8',
+      );
+      tmpDir = realpathSync(mkdtempSync(join(tmpdir(), 'prompt-registry-workspace-')));
+      const linkPath = join(tmpDir, 'link.md');
+      symlinkSync(outsideFile, linkPath);
 
-    const h = harness(undefined, tmpDir);
-    const pending = h.registry.requestPermission('Edit', {
-      filePath: linkPath,
-      oldString: 'old line',
-      newString: 'new line',
-    });
-    const event = h.permissionEvents[0]!;
-    const text = (event.diffLines ?? []).map((l) => l.text).join('\n');
-    expect(text).not.toContain('SECRET_OUTSIDE_LINE');
-    expect((event.diffLines ?? []).some((l) => l.type === 'context')).toBe(false);
-    h.registry.resolvePermission(event.id, false);
-    await pending;
-  });
+      const h = harness(undefined, tmpDir);
+      const pending = h.registry.requestPermission('Edit', {
+        filePath: linkPath,
+        oldString: 'old line',
+        newString: 'new line',
+      });
+      const event = h.permissionEvents[0]!;
+      const text = (event.diffLines ?? []).map((l) => l.text).join('\n');
+      expect(text).not.toContain('SECRET_OUTSIDE_LINE');
+      expect((event.diffLines ?? []).some((l) => l.type === 'context')).toBe(false);
+      h.registry.resolvePermission(event.id, false);
+      await pending;
+    },
+  );
 
   it('an in-workspace Edit still gets context lines from the file', async () => {
     tmpDir = realpathSync(mkdtempSync(join(tmpdir(), 'prompt-registry-workspace-')));

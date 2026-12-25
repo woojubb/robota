@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { linkDirectory } from '../testing/directory-link.js';
 import { createNodeWorkspaceIdentityResolver } from './node-host-workspace-trust.js';
 import { inspectPreTrustProjectPaths } from './pretrust-contribution-inspector.js';
 
@@ -28,8 +29,8 @@ describe('pre-trust project contribution inspection', () => {
     mkdirSync(join(project, '.agent'), { recursive: true });
     writeFileSync(join(project, '.agent', 'settings.json'), '{ private content');
     mkdirSync(join(outside, 'agents'), { recursive: true });
-    symlinkSync(join(outside, 'agents'), join(project, '.agents'));
-    symlinkSync(join(outside, 'agents'), join(project, '.agent', 'plugins'));
+    linkDirectory(join(outside, 'agents'), join(project, '.agents'));
+    linkDirectory(join(outside, 'agents'), join(project, '.agent', 'plugins'));
     const identity = createNodeWorkspaceIdentityResolver().resolve(project);
 
     expect(

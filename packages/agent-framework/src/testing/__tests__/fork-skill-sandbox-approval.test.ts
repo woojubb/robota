@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { makeCanonicalTempDir } from '../canonical-temp-dir.js';
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 import { createNodeHostContributionSourcesFixture } from '../contribution-source-fixture.js';
+import { writeTextCommand } from '../shell-command-fixture.js';
 import { createTrustedProjectAccessFixture } from '../trusted-project-state-fixture.js';
 
 import type { ICommandModule } from '../../command-api/index.js';
@@ -50,10 +51,16 @@ async function runForkSkill(sandboxClient?: TSandboxClient): Promise<boolean> {
   mkdirSync(skillDir, { recursive: true });
   writeFileSync(
     join(skillDir, 'SKILL.md'),
-    ['---', 'name: run-tests', 'description: Run the tests', 'context: fork', '---', 'Run them.'].join(
-      '\n',
-    ),
+    [
+      '---',
+      'name: run-tests',
+      'description: Run the tests',
+      'context: fork',
+      '---',
+      'Run them.',
+    ].join('\n'),
   );
+  const marker = join(workspace, 'fork-ran.txt');
   harness = scriptedSession({
     cwd: workspace,
     contributionSources: createNodeHostContributionSourcesFixture(workspace),
@@ -64,7 +71,7 @@ async function runForkSkill(sandboxClient?: TSandboxClient): Promise<boolean> {
     ...(sandboxClient !== undefined ? { sandboxClient } : {}),
     turns: [
       { text: 'parent warmed' },
-      { toolCalls: [{ name: 'Bash', args: { command: 'printf fork > fork-ran.txt' } }] },
+      { toolCalls: [{ name: 'Bash', args: { command: writeTextCommand(marker, 'fork') } }] },
       { text: 'fork done' },
     ],
   });
@@ -74,7 +81,7 @@ async function runForkSkill(sandboxClient?: TSandboxClient): Promise<boolean> {
     invocationSource: 'model',
   });
   expect(result?.success).toBe(true);
-  return existsSync(join(workspace, 'fork-ran.txt'));
+  return existsSync(marker);
 }
 
 describe('a fork skill and the parent sandbox', () => {

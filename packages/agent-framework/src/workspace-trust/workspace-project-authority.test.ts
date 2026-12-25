@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +14,7 @@ import {
   getWorkspaceProjectStateStorage,
 } from './index.js';
 import { createNodeWorkspaceProjectFiles } from './node-project-files.js';
+import { linkDirectory } from '../testing/directory-link.js';
 import { TEST_PROJECT_STATE_DIRECTORIES } from '../testing/trusted-project-state-fixture.js';
 
 import type {
@@ -121,11 +122,7 @@ describe('WorkspaceTrustService project authority', () => {
     const outside = realpathSync(mkdtempSync(join(tmpdir(), 'agent-authority-list-outside-')));
     roots.push(outside);
     writeFileSync(join(outside, 'outside.txt'), 'outside', 'utf8');
-    symlinkSync(
-      outside,
-      join(root, 'linked-outside'),
-      process.platform === 'win32' ? 'junction' : 'dir',
-    );
+    linkDirectory(outside, join(root, 'linked-outside'));
     const granted = await service.grant(root);
     if (granted.status !== 'trusted') throw new Error('expected trusted access');
 
@@ -248,7 +245,7 @@ describe('WorkspaceTrustService project authority', () => {
     const outside = realpathSync(mkdtempSync(join(tmpdir(), 'agent-authority-outside-')));
     roots.push(outside);
     writeFileSync(join(outside, 'secret.txt'), 'outside secret', 'utf8');
-    symlinkSync(outside, join(root, 'linked-outside'));
+    linkDirectory(outside, join(root, 'linked-outside'));
 
     const granted = await service.grant(root);
     if (granted.status !== 'trusted') throw new Error('expected trusted access');
@@ -294,7 +291,7 @@ describe('WorkspaceTrustService project authority', () => {
       const outside = realpathSync(mkdtempSync(join(tmpdir(), 'agent-authority-state-outside-')));
       roots.push(outside);
       mkdirSync(join(root, '.agent'), { recursive: true });
-      symlinkSync(outside, join(root, '.agent', 'sessions'));
+      linkDirectory(outside, join(root, '.agent', 'sessions'));
 
       const granted = await service.grant(root);
       if (granted.status !== 'trusted') throw new Error('expected trusted access');

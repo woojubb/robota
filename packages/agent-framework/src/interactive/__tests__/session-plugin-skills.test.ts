@@ -1,10 +1,11 @@
-import { mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
 import { createNodeHostSettingsSource } from '../../config/node-host-settings-source.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import { loadSessionPluginSkills, sessionPluginDirectories } from '../session-plugin-skills.js';
@@ -50,7 +51,7 @@ describe('sessionPluginDirectories', () => {
     const root = tempRoot();
     const elsewhere = tempRoot();
     const access = await createTrustedProjectAccessFixture(root);
-    symlinkSync(elsewhere, join(root, 'link'));
+    linkDirectory(elsewhere, join(root, 'link'));
     for (const project of [
       elsewhere,
       join(root, 'link'),
@@ -95,9 +96,9 @@ describe('loadSessionPluginSkills on a host that lends no files', () => {
   });
 
   it('loads nothing, without complaint, when no plugin directory was named', () => {
-    expect(
-      loadSessionPluginSkills({ fs: undefined, userSettingsSources: userSettings }),
-    ).toEqual([]);
+    expect(loadSessionPluginSkills({ fs: undefined, userSettingsSources: userSettings })).toEqual(
+      [],
+    );
   });
 
   it('loads nothing for a bare session, which loads no plugins at all', () => {

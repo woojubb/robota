@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createRestrictedWorkspaceProjectAccess } from '../../index.js';
 import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { WorkspaceTrustService } from '../../workspace-trust/index.js';
 import {
@@ -63,14 +64,14 @@ describe('resolveSessionWorkspaceCwd', () => {
   it('binds the real path of a directory reached through a symlink', async () => {
     const { root, access } = await trustedRepository();
     const link = join(temporaryDirectory('session-workspace-cwd-link-'), 'repo');
-    symlinkSync(root, link);
+    linkDirectory(root, link);
     expect(resolveSessionWorkspaceCwd(link, access, host)).toBe(root);
   });
 
   it('keeps the spelling when the project is restricted, the host has no canonicalizer or the directory is missing', async () => {
     const { root, access } = await trustedRepository();
     const link = join(temporaryDirectory('session-workspace-cwd-link-'), 'repo');
-    symlinkSync(root, link);
+    linkDirectory(root, link);
     const restricted = createRestrictedWorkspaceProjectAccess('revoked', root);
     expect(resolveSessionWorkspaceCwd(link, restricted, host)).toBe(link);
     expect(resolveSessionWorkspaceCwd(link, access, {})).toBe(link);
@@ -83,7 +84,7 @@ describe('resolveSessionWorkspaceCwd', () => {
     const { root, service, access } = await trustedRepository();
     await service.revoke(root);
     const link = join(temporaryDirectory('session-workspace-cwd-link-'), 'repo');
-    symlinkSync(root, link);
+    linkDirectory(root, link);
     expect(resolveSessionWorkspaceCwd(root, access, host)).toBe(root);
     expect(resolveSessionWorkspaceCwd(link, access, host)).toBe(link);
   });
