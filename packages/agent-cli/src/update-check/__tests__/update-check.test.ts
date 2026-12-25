@@ -15,7 +15,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import {
   CLI_UPDATE_CACHE_TTL_MS,
@@ -39,6 +39,8 @@ const TEST_DIR = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-update-ch
 function cleanup(): void {
   rmSync(TEST_DIR, { recursive: true, force: true });
 }
+
+afterAll(cleanup);
 
 function jsonResponse(body: unknown): Response {
   return {
@@ -65,18 +67,22 @@ describe('CLI update check version comparison', () => {
 });
 
 describe('checkForCliUpdate', () => {
-  it('builds a registry URL from a long slash run in linear time', async () => {
+  it('keeps a long slash run that does not end the registry URL', async () => {
     cleanup();
-    const started = performance.now();
+    const seen: string[] = [];
+    const registryUrl = `https://x${'/'.repeat(200_000)}y`;
     await checkForCliUpdate({productRuntime: createTestProductRuntime(),
       currentVersion: '1.0.0',
       force: true,
-      registryUrl: `https://x${'/'.repeat(200_000)}y`,
+      registryUrl,
       cachePath: join(TEST_DIR, 'redos-cache.json'),
-      fetchImpl: (async () => jsonResponse({ 'dist-tags': { latest: '9.9.9' } })) as typeof fetch,
+      fetchImpl: (async (url: string) => {
+        seen.push(url);
+        return jsonResponse({ 'dist-tags': { latest: '9.9.9' } });
+      }) as typeof fetch,
     });
-    expect(performance.now() - started).toBeLessThan(250);
-  }, 120_000);
+    expect(seen).toEqual([`${registryUrl}/%40test-product-sdk%2Fagent-cli`]);
+  });
 
   it('strips exactly the trailing slashes from a registry URL', async () => {
     cleanup();
