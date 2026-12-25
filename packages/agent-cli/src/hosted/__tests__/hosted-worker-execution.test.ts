@@ -253,7 +253,8 @@ async function resumeFixture() {
   return { ...f, admission, config, session, written };
 }
 
-describe('installed hosted worker CLI composition', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('installed hosted worker CLI composition', () => {
   it('refuses serve without owner-selected ingress before provider connection', async () => {
     const f = await fixture();
     try {

@@ -66,7 +66,8 @@ const alive =
   (): readonly IAddressablePeer[] =>
     ids.map((sessionId) => ({ sessionId, liveness: 'alive' }));
 
-describe('/peers send reaches the other session', () => {
+// A local peer is admitted by the POSIX owner and mode of its directory; Windows has neither.
+describe.skipIf(process.platform === 'win32')('/peers send reaches the other session', () => {
   it('carries a message from one session to the other and returns the ack', async () => {
     const receiver = recordingIngress();
     const b = await startLocalPeerMessaging({

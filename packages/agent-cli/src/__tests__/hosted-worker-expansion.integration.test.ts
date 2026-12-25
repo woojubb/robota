@@ -7,7 +7,8 @@ import { scriptedHostedBroker } from './helpers/hosted-scripted-broker.js';
 
 const quote = (value: string): string => `'${value.replaceAll("'", "'\\''")}'`;
 
-describe('hosted worker command expansion', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+describe.skipIf(process.platform === 'win32')('hosted worker command expansion', () => {
   it.each(['user', 'restricted-project'] as const)(
     'executes only admitted skill sources: %s',
     async (source) => {

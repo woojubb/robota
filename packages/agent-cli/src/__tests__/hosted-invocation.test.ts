@@ -101,7 +101,10 @@ run.catch(error => { process.stderr.write(error.message + '\\n'); process.exitCo
   return { ...outcome, directory, resultFile, fixture };
 }
 
-describe('the actual CLI passes its captured request to the hosted execution owner', () => {
+// A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+const hostedDescribe = describe.skipIf(process.platform === 'win32');
+
+hostedDescribe('the actual CLI passes its captured request to the hosted execution owner', () => {
   it.each([
     ['headless', ['-p', 'task marker', '--safe-mode']],
     ['serve', ['--serve', '--safe-mode']],

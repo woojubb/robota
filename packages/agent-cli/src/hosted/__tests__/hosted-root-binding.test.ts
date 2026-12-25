@@ -40,18 +40,22 @@ describe('hosted task ownership includes its root authority', () => {
       await fixture.close();
     }
   });
-  it('rejects a correctly signed backend proof issued for another root', async () => {
-    const fixture = await hostedFixture();
-    try {
-      fixture.setProofTransform((proof) => ({
-        ...proof,
-        identity: { ...proof.identity, rootTask: 'another-root' },
-      }));
-      await expect(
-        admitHostedRuntime({ environment: fixture.environment, resume: false }),
-      ).rejects.toThrow(/does not match/);
-    } finally {
-      await fixture.close();
-    }
-  });
+  // A hosted runtime proves its files from the POSIX owner and mode; Windows has neither.
+  it.skipIf(process.platform === 'win32')(
+    'rejects a correctly signed backend proof issued for another root',
+    async () => {
+      const fixture = await hostedFixture();
+      try {
+        fixture.setProofTransform((proof) => ({
+          ...proof,
+          identity: { ...proof.identity, rootTask: 'another-root' },
+        }));
+        await expect(
+          admitHostedRuntime({ environment: fixture.environment, resume: false }),
+        ).rejects.toThrow(/does not match/);
+      } finally {
+        await fixture.close();
+      }
+    },
+  );
 });

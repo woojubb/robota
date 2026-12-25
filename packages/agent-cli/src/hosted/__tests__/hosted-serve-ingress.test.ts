@@ -58,7 +58,8 @@ async function open(port: number, token = clientToken, headers: Record<string, s
   return socket;
 }
 
-it('preserves binary frames and replaces client credentials and headers with a pinned worker handshake', async () => {
+// The stand-in for the hosted worker, always Linux, runs its command with the POSIX shell.
+it.skipIf(process.platform === 'win32')('preserves binary frames and replaces client credentials and headers with a pinned worker handshake', async () => {
   const f = await fixture();
   try {
     const socket = await open(f.ingress.port, clientToken, { Authorization: 'Bearer client-header-canary', 'X-Forwarded-Host': 'untrusted.example' });

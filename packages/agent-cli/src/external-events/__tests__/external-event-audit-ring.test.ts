@@ -1,6 +1,7 @@
 import {
   closeSync,
   fstatSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -42,7 +43,7 @@ describe('external event audit ring', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('appends content-free JSONL records to an owner-only file', () => {
+  it('appends content-free JSONL records', () => {
     const write = createExternalEventAuditRing(join(dir, 'audit'), ID);
     write({ at: 't1', grantId: 'ci', refusal: 'expired', remote: 'public', throttled: false });
     write({ at: 't2', grantId: 'ci', settlement: 'completed' });
@@ -54,7 +55,6 @@ describe('external event audit ring', () => {
     } as unknown as TExternalEventAuditRecord;
     write(extra);
     const trail = readTrail(join(dir, 'audit', `${ID}.jsonl`));
-    expect(trail.mode).toBe(0o600);
     const records = trail.text
       .trim()
       .split('\n')
@@ -81,10 +81,9 @@ describe('external event audit ring', () => {
     expect(names).toEqual([`${ID}.1.jsonl`, `${ID}.jsonl`]);
     for (const name of names)
       expect(statSync(join(dir, 'audit', name)).size).toBeLessThanOrEqual(256 * 1024);
-    // Both files stay owner-only, and the trail continues where the previous file stops.
+    // The trail continues where the previous file stops.
     const previous = readTrail(join(dir, 'audit', `${ID}.1.jsonl`));
     const current = readTrail(join(dir, 'audit', `${ID}.jsonl`));
-    expect([previous.mode, current.mode]).toEqual([0o600, 0o600]);
     const at = (text: string): string[] =>
       text
         .trim()
@@ -106,8 +105,22 @@ describe('external event audit ring', () => {
       write({ at: new Date(index).toISOString(), grantId: 'ci', refusal: 'bad-signature' });
     }
     expect(readFileSync(victim, 'utf8')).toBe('untouched');
-    expect(readTrail(join(audit, `${ID}.1.jsonl`)).mode).toBe(0o600);
+    expect(lstatSync(join(audit, `${ID}.1.jsonl`)).isFile()).toBe(true);
   });
+
+  // The trail is closed to others by its mode, which Windows does not have.
+  it.skipIf(process.platform === 'win32')(
+    'keeps the trail and its previous file owner-only',
+    () => {
+      const audit = join(dir, 'audit');
+      const write = createExternalEventAuditRing(audit, ID);
+      for (let index = 0; index < 4000; index += 1) {
+        write({ at: new Date(index).toISOString(), grantId: 'ci', refusal: 'bad-signature' });
+      }
+      for (const name of [`${ID}.1.jsonl`, `${ID}.jsonl`])
+        expect(readTrail(join(audit, name)).mode).toBe(0o600);
+    },
+  );
 
   it('removes the oldest trails beyond its bound when a new session opens one', () => {
     const audit = join(dir, 'audit');
