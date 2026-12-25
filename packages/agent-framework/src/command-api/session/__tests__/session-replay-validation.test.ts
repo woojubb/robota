@@ -65,12 +65,12 @@ describe('session replay validation has one owner', () => {
     expect(validateCommandSessionReplayLog(host)).toBe(sentinel);
   });
 
-  it('the caller carries no second computation — the branch is gone, not merely unreachable', () => {
-    // Measured limitation of the case above, and the reason this one exists: restoring the
-    // `if (hostReport !== undefined) … else recompute` fallback leaves all three behavioural
-    // cases GREEN, because a required member never returns undefined so the branch never runs.
-    // An unreachable second path is still a second path — it is what the two implementations
-    // would drift between the moment someone makes it reachable again. So this reads the source.
+  it('the caller carries no second computation, not even an unreachable one', () => {
+    // Measured limitation of the case above, and the reason this one exists: an `if (hostReport !==
+    // undefined) … else recompute` fallback would leave all three behavioural cases GREEN, because
+    // a required member never returns undefined so the branch would never run. An unreachable
+    // second path is still a second path — it is where two implementations would drift apart the
+    // moment someone makes it reachable. So this reads the source.
     const source = readFileSync(
       fileURLToPath(new URL('../session-command-api.ts', import.meta.url)),
       'utf8',
@@ -85,7 +85,7 @@ describe('session replay validation has one owner', () => {
     expect(body).not.toContain('computeSessionReplayValidationReport');
   });
 
-  it('the extracted helper still computes what the deleted branch computed', () => {
+  it('the helper reports the log reference, the entry count and a validation', () => {
     const entry = JSON.stringify({
       schemaVersion: 1,
       sessionId: 'session-a',

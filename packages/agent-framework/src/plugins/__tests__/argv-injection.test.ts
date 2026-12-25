@@ -40,8 +40,8 @@ describe('hostile marketplace input reaches the port as a literal argument', () 
     rmSync(pluginsDir, { recursive: true, force: true });
   });
 
-  // Each is a real shell construct. Under the old string port every one of them was syntax the
-  // shell acted on; under an argv port each must survive as inert text.
+  // Each is a real shell construct. In a command string every one of them would be syntax the shell
+  // acts on; under an argv port each must survive as inert text.
   const HOSTILE = [
     'https://example.com/repo.git; touch /tmp/pwned',
     'https://example.com/repo.git && id',

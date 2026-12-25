@@ -202,7 +202,8 @@ describe('truncateToolResult', () => {
 // A hook that reached NO verdict does not read as approval at an enforcing event.
 //
 // The failure is representable; these are the cases where that starts costing something.
-// A gate that read "no verdict" as "no objection" would ALLOW the tool call in every one of them.
+// A gate that read "no verdict" as "no objection" would ALLOW the tool call wherever a hook below
+// reaches no verdict.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 describe('PreToolUse fails closed when a hook cannot evaluate', () => {
   const hooks: THooksConfig = {

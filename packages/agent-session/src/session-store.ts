@@ -350,11 +350,11 @@ export class NodeSessionStore implements IInteractiveSessionStore {
   /**
    * Load a session by its ID, saying WHICH of the five things happened.
    *
-   * The first four are never saved, damaged, written by a build this one cannot read, and a read
-   * that failed. One `undefined` for all of them would let a caller that means to preserve fields
-   * it does not own take "damaged" for "no prior record" and overwrite the file; the outcome type
-   * makes the caller answer that question. The fifth, `locked`, is a sealed file this process
-   * cannot open right now: present and intact, so neither of the two.
+   * Beside a record that loads they are: never saved, damaged or not to be read (`corrupt`), and
+   * written by a build this one cannot read. One `undefined` for these would let a caller that
+   * means to preserve fields it does not own take "damaged" for "no prior record" and overwrite the
+   * file; the outcome type makes the caller answer that question. The last, `locked`, is a sealed
+   * file this process cannot open right now: present and intact, so neither of the two.
    *
    * Only a load that asks to `hold` the session remembers a sealed record it opens (see
    * {@link StoredSessionRecords.load}); a probe and the listing remember nothing.
@@ -376,9 +376,9 @@ export class NodeSessionStore implements IInteractiveSessionStore {
     } catch (error) {
       if (errnoCode(error) === 'ENOENT') return { file: { kind: 'absent' }, unreadable: MISSING };
       // Only "no such file" is missing. A file that cannot be read — or a path that cannot even be
-      // looked at — may be a session that is still there; reporting it as missing is what let a
-      // recovery path run over one. Fixed text and the errno code: the error's own message names the
-      // path and says nothing the code does not.
+      // looked at — may be a session that is still there; reported as missing, it could be run over
+      // by a recovery path. Fixed text and the errno code: the error's own message names the path
+      // and says nothing the code does not.
       return {
         file: { kind: 'unreadable' },
         unreadable: {

@@ -14,7 +14,7 @@ const testHost = createTestFrameworkHost();
  * The `agentDefinitions` injection seam.
  *
  * Through it a capability pack's subagents reach the runtime. With nothing injected the roster is
- * the framework's own.
+ * the discovered definitions and `BUILT_IN_AGENTS`.
  *
  * Precedence, highest → lowest (asserted below):
  *   discovered definitions (project/user `agents/` dirs)  >  injected `agentDefinitions`  >  BUILT_IN_AGENTS

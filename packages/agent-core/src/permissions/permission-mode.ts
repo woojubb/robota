@@ -25,7 +25,7 @@ import type { TPermissionMode, TPermissionDecision } from './types.js';
 /**
  * What kind of action a tool performs, from the permission system's point of view.
  *
- * These are the only distinctions the modes actually make, derived from the matrix this replaced:
+ * These are the only distinctions the modes actually make:
  *
  * - `inspect` — observes without changing anything the user would want to approve. Reading a file,
  *   searching, fetching a page, looking at the screen. Asking the user a question is here too: it

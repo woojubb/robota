@@ -14,7 +14,8 @@ import type { IRunOptions } from '../agent';
  * after wiring it end-to-end and covering it with a threading test.
  */
 const RUN_OPTION_CONSUMERS: Record<keyof Required<IRunOptions>, string> = {
-  // One construction site builds the chat options, for both entry points.
+  // Both entry points build a round's chat options at one site; the forced-summary call builds its
+  // own.
   temperature: 'execution-round-provider.ts chatOptions',
   maxTokens: 'execution-round-provider.ts chatOptions',
   toolChoice: 'execution-round-provider.ts chatOptions',

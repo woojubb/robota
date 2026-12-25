@@ -46,7 +46,7 @@ function makeDenyExecutor(mode: 'outcome-deny' | 'json-deny'): IHookTypeExecutor
     type: 'command',
     execute: vi.fn(async (): Promise<THookOutcome> => {
       if (mode === 'outcome-deny') {
-        // Formerly exit code 2. The mechanism is renamed; the contract it drives is not.
+        // What a command hook says with exit code 2.
         return { outcome: 'deny', source: 'command', reason: 'Denied: dangerous tool' };
       }
       return {

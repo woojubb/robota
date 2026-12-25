@@ -128,10 +128,9 @@ describe('CONTROL — the escape really is reachable when the root does not excl
 });
 
 /**
- * And with NO root the tools refuse rather than roam. The old control above relied on this
- * being the opposite; it is the whole point of the change.
+ * And with NO root the tools refuse rather than roam.
  *
- * `cwd` is now REQUIRED on the factory, so a TypeScript caller cannot build a rootless tool at all —
+ * `cwd` is REQUIRED on the factory, so a TypeScript caller cannot build a rootless tool at all —
  * these cases have to reach past the type to construct one. That is not a contrived shape: this
  * package ships to JavaScript consumers who get no type check, and the whole reason the guard fails
  * closed rather than merely being required is that a type is not a runtime boundary.

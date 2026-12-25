@@ -326,8 +326,7 @@ describe('toProviderError', () => {
 
   // Anthropic's real not-found body is just `model: <name>` (no distinguishing code); Gemini's is
   // `models/<name> is not found for API version ...`. Either way the vendor names the model, so this
-  // stays ModelNotAvailableError — and keeps the vendor's message instead of the old
-  // `new ModelNotAvailableError(undefined, provider)`, which threw the text away entirely.
+  // stays ModelNotAvailableError — and keeps the vendor's message.
   it('maps a 404 that names the model as not found to ModelNotAvailableError, keeping the vendor message', () => {
     const error = toProviderError(
       Object.assign(new Error('model: claude-nonexistent'), { status: 404, type: 'not_found_error' }),

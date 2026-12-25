@@ -209,10 +209,10 @@ describe('Agent tool', () => {
         parentContext: context,
         parentTools: tools,
         terminal,
-        // No longer the exact `permissionHandler` reference — the in-process runner wraps
-        // it to bind this job's requester identity (`bindRequester`), the same way the child-process
-        // runner's own approver is bound. Asserted below: the wrapped handler still forwards to the
-        // original, with the requester attached.
+        // Not the exact `permissionHandler` reference — the in-process runner wraps it to bind this
+        // job's requester identity (`bindRequester`), the same way the child-process runner's own
+        // approver is bound. Asserted below: the wrapped handler still forwards to the original,
+        // with the requester attached.
         permissionHandler: expect.any(Function),
       }),
     );

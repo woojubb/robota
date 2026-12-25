@@ -238,9 +238,9 @@ export abstract class SessionBase {
   /**
    * Re-apply the agent's identity label to a LIVE session.
    *
-   * A preset's `agentName` reached the agent only at construction, so
-   * starting with a preset set the name while switching to the SAME preset mid-session left the old
-   * one — one preset with two answers, decided by when it was chosen.
+   * A preset's `agentName` is applied at construction and has to be applied here too: otherwise
+   * switching to the SAME preset mid-session would leave the old name — one preset with two
+   * answers, decided by when it was chosen.
    *
    * Goes through `updateConfiguration`, the agent's own config seam: the agent's `name` reads THROUGH
    * its config, so writing the config is the whole rename and no copy is left stale.

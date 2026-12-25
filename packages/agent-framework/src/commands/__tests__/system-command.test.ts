@@ -59,14 +59,10 @@ function createMockSession(
     closeAgentJob: vi.fn(),
   };
 
-  // The session runtime is built from the published double, so the fixture
-  // answers all 18 members. The rest of the old literal was never session-runtime members at
-  // all — they are host and agent-job members, and the single mixed object is what let the
-  // fixture get the contract STRUCTURE wrong with nothing able to tell.
+  // The session runtime is built from the published double, so the fixture answers every member.
+  // Host and agent-job members are not members of a session runtime and do not belong here.
   const underlying = createTestSessionRuntime({
     clearHistory: vi.fn(),
-    // These two were MISSING while the cast was in place — the fixture claimed to be a
-    // conformant ICommandSessionRuntime without them. Turning the check on surfaced it.
     getHistory: vi.fn().mockReturnValue([]),
     getFullHistory: vi.fn().mockReturnValue([]),
     getPermissionMode: vi.fn().mockReturnValue('default'),

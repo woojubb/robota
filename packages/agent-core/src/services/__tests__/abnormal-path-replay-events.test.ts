@@ -1,9 +1,9 @@
 /**
  * The abnormal paths must emit the REQUIRED replay event families.
  *
- * `agent-core/docs/SPEC.md` declares `provider_request`, `assistant_message_committed` and
- * `history_mutation` REQUIRED, and `agent-session` builds its session log from them. The ordinary
- * round emits all three, and so must the round cap, the capacity block and a provider failure: a
+ * `agent-session` builds its session log from `provider_request`, `assistant_message_committed` and
+ * `history_mutation`. The ordinary round emits all three, and so must the forced summary at the
+ * round cap; the capacity block and a provider failure must announce the message they append. A
  * replay driven from the log would otherwise diverge from the store at exactly the moments a reader
  * most needs it to agree.
  *

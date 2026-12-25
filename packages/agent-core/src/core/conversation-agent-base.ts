@@ -57,9 +57,9 @@ export abstract class ConversationAgentBase extends AbstractAgent<
   /**
    * The agent's identity label, read THROUGH `config` rather than copied at construction.
    *
-   * A preset carries `agentName`, and it reached the agent only when the
-   * agent was built — so starting with a preset set the name while switching to the SAME preset
-   * mid-session left the old one. One preset with two answers, decided by when it was chosen.
+   * A preset carries `agentName`. A copy made when the agent is built would leave the old name
+   * after switching to a preset mid-session, while starting with the SAME preset sets it: one
+   * preset with two answers, decided by when it was chosen.
    *
    * Reading through `config` makes `updateConfiguration({ name })` the rename, so there is one way
    * to change it and `getConfig()`, `getStats()` and `getName()` cannot disagree about what this

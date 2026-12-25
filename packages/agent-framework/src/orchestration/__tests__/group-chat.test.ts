@@ -326,10 +326,10 @@ describe('group-chat orchestration', () => {
 });
 
 // The facade sits on top of a core with its own admission checks (safe-integer limits, JSON-only
-// usage persistence, a model-call identity check, a wall-clock store lease); the old `while` loop had
-// none of those, so an input it happily ran can hit one of them unless the facade absorbs the gap.
-// Each of these pins one such input.
-describe('group-chat: inputs the old while-loop accepted', () => {
+// usage persistence, a model-call identity check, a wall-clock store lease); an input a plain loop
+// would run can hit one of them unless the facade absorbs the gap. Each of these pins one such
+// input.
+describe('group-chat: inputs that could hit the checks of the core', () => {
   afterEach(() => {
     vi.useRealTimers();
   });

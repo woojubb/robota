@@ -2,10 +2,10 @@
  * Split command contract type tests.
  *
  * Asserts the final contract: `TCommandHostAction` / `TCommandUiIntent` are exported,
- * UI-intent names carry no UI-technology token, `ICommandResult` carries ONLY the split fields (the
- * legacy `effects` union is deleted), `IUiIntentEvent` carries `requesterDriverId?`, the `ui_intent` /
- * `session_renamed` / `history_cleared` session events exist, and `executeCommand` accepts the
- * optional command-origin driver id without breaking 2/3-arg callers.
+ * UI-intent names carry no UI-technology token, `ICommandResult` carries ONLY the split fields,
+ * `IUiIntentEvent` carries `requesterDriverId?`, the `ui_intent` / `session_renamed` /
+ * `history_cleared` session events exist, and `executeCommand` accepts the optional command-origin
+ * driver id without breaking 2/3-arg callers.
  */
 
 import { describe, expect, expectTypeOf, it } from 'vitest';

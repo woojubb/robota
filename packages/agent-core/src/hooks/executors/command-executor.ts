@@ -82,7 +82,7 @@ export function outcomeOfExit(
     source: 'command',
     kind: 'nonzero-exit',
     // `code === null` means a signal ended it. That is not an exit code and must not be read as
-    // one — the old `code ?? 1` made a SIGKILLed hook indistinguishable from one that exited 1.
+    // one — `code ?? 1` would make a SIGKILLed hook indistinguishable from one that exited 1.
     reason:
       code === null
         ? `Hook terminated by signal ${signal ?? 'unknown'}${detail}`

@@ -203,8 +203,8 @@ export function formatFullContextBreakdown(context: TContextReadHost): ICommandR
   const rawMessages = context.getSession().getHistory();
   const msgTokens = computeMessageTokensByRole(rawMessages);
   // What the TOOL SCHEMAS cost on every request — the offered set, so a deferred tool that
-  // has not been loaded is not counted, because it is not sent. Until now nothing separated this
-  // from the system prompt it is billed alongside, so the saving deferral produces had no observable.
+  // has not been loaded is not counted, because it is not sent. It is billed alongside the system
+  // prompt, so a figure of its own is what makes the saving of deferral observable.
   const offeredToolSchemas = context.getSession().getOfferedToolSchemas();
   const toolSchemaTokens = estimateToolSchemaTokens(offeredToolSchemas);
   // The live messages, like the token counts beside it: a turn compaction summarized away is no

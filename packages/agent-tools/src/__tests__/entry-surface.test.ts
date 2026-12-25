@@ -9,7 +9,7 @@ import * as NodeEntry from '../node.js';
  * on, so a move is a visible test failure.
  */
 
-/** The tools that touch a host: on `./node` and not on the main entry. */
+/** Host tools and their errors, part of what is on `./node` and not on the main entry. */
 const NODE_TOOL_NAMES = [
   'GrepIsolationError',
   'ReadByteLimitError',

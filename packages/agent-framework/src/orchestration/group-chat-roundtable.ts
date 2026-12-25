@@ -30,9 +30,8 @@ export type SelectNextStep = (
 
 /**
  * Assigned once `createRoundtable` returns; the selector and every participant read it mid-run
- * (`rt.current!.snapshot()`) to render the whole transcript, exactly as the old while-loop threaded
- * `stepResults` forward — a `Roundtable` cannot be constructed with a participant that already
- * needs to call back into it, so this ref closes that cycle.
+ * (`rt.current!.snapshot()`) to render the whole transcript. A `Roundtable` cannot be constructed
+ * with a participant that already needs to call back into it, so this ref closes that cycle.
  */
 export interface GroupChatRoundtableRef {
   current?: Roundtable;
@@ -111,10 +110,9 @@ export function toStepResults(snapshot: ConversationSnapshot): IOrchestrationSte
 /**
  * Pure decision, shared by every turn (including the first): `next` is either the initial pick
  * (`firstStepId ?? steps[0]?.id`, turn 1) or the legacy `selectNextStep`'s return value (later
- * turns). Reproduces the old `while (currentId) { if (over maxTurns) throw; if (unknown) throw; }`
- * loop guard exactly, including its check ORDER — a bound breach wins over an unknown id — and its
- * numeric quirks for a non-finite/fractional `maxTurns` (unclamped, unlike the core's own
- * `limits.maxTurnsPerRun`; see {@link toRoundtableOptions}).
+ * turns). A bound breach wins over an unknown id. `maxTurns` is compared as it is, non-finite or
+ * fractional too (unclamped, unlike the core's own `limits.maxTurnsPerRun`; see {@link
+ * toRoundtableOptions}).
  */
 export function decide(
   turnCount: number,
@@ -130,10 +128,10 @@ export function decide(
 
 /**
  * The `TurnSelector` adapter: on the first turn (`context.turns.length === 0`) it picks
- * `firstId` directly, WITHOUT calling the legacy `selectNextStep` (matching the old loop's initial
- * `currentId` assignment); on every later turn it calls `selectNextStep(history, lastStepId)` and
- * feeds the result through {@link decide}. Synchronous, like the legacy policy it wraps. Declares
- * `modelCalls: 'none'` — the selection itself makes no model call.
+ * `firstId` directly, WITHOUT calling the legacy `selectNextStep`; on every later turn it calls
+ * `selectNextStep(history, lastStepId)` and feeds the result through {@link decide}. Synchronous,
+ * like the legacy policy it wraps. Declares `modelCalls: 'none'` — the selection itself makes no
+ * model call.
  */
 export function createGroupChatSelector(
   ids: ReadonlySet<string>,
@@ -174,11 +172,11 @@ export function createGroupChatSelector(
 /**
  * One `AgentParticipant` per step id in `byId`, each a compatibility shim whose `runTurn`: reads
  * the whole transcript so far off `rt` (never off `turn.context.messages`, which carries only
- * unseen messages — never the participant's own prior output), builds the same threaded prompt the
- * old loop built, admits a model-call intent, spawns and waits over `runStepOnce` (the SAME helper
- * `sequential`/`parallel`/… use, so STEP_STARTED/STEP_COMPLETED and the spawn request are
- * byte-identical to before), then records any usage the manager reported. `release` is a no-op —
- * this shim keeps no session state and never checkpoints, so it never yields or waits.
+ * unseen messages — never the participant's own prior output), builds the threaded prompt from it,
+ * admits a model-call intent, spawns and waits over `runStepOnce` (the SAME helper
+ * `sequential`/`parallel`/… use, so STEP_STARTED/STEP_COMPLETED and the spawn request are the same
+ * as theirs), then records any usage the manager reported. `release` is a no-op — this shim keeps
+ * no session state and never checkpoints, so it never yields or waits.
  */
 export function createGroupChatParticipants(
   byId: ReadonlyMap<string, IOrchestrationStep>,
@@ -240,9 +238,9 @@ export function createGroupChatParticipants(
  * bound check always fires before the core's own `limited` status could — the core's limit exists
  * only to satisfy its constructor validation, and is engineered here to never actually bind. A
  * non-finite `maxTurns` (NaN/Infinity), or one so large that adding 1 would no longer be a safe
- * integer, is clamped to the largest safe integer instead — practically unbounded, matching the old
- * loop's own numeric comparison, which never threw for a non-finite or huge bound. `decide` itself
- * keeps comparing against the caller's raw, unclamped `maxTurns` (see its own doc comment).
+ * integer, is clamped to the largest safe integer instead — practically unbounded, and a limit the
+ * core's own validation takes. `decide` itself keeps comparing against the caller's raw, unclamped
+ * `maxTurns` (see its own doc comment).
  */
 function toMaxTurnsPerRun(maxTurns: number): number {
   if (!Number.isFinite(maxTurns)) return Number.MAX_SAFE_INTEGER;
@@ -251,20 +249,20 @@ function toMaxTurnsPerRun(maxTurns: number): number {
 
 /**
  * The store lease this facade asks the core for. The core renews it on a timer but checks
- * expiry against the wall clock; the old loop held no lease and so could never lose one to a
- * host sleep, VM pause, or clock jump mid-turn. A day is comfortably below `setTimeout`'s
- * 2^31−1 ms ceiling and far longer than one subagent turn can plausibly take, so this facade's
- * single in-memory, single-owner run is unbounded in the same practical sense the old loop was.
+ * expiry against the wall clock, so a short one could be lost to a host sleep, VM pause, or clock
+ * jump mid-turn. A day is comfortably below `setTimeout`'s 2^31−1 ms ceiling and far longer than
+ * one subagent turn can plausibly take, so this facade's single in-memory, single-owner run is
+ * unbounded in practice.
  */
 const GROUP_CHAT_LEASE_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Build the `RoundtableOptions` for one `runGroupChat` call: a fresh in-memory store, one
  * `AgentParticipant` per unique non-empty step id (the LAST definition for a repeated id wins, by
- * plain `Map` insertion), single-file concurrency (`maxConcurrentParticipants: 1`, matching the old
- * loop's one-turn-at-a-time contract), and `recovery: 'none'` (this facade makes no durability
- * claim). `rt`/`errorBox` are supplied by the caller and threaded into both the participants and the
- * selector, since they close over the very `Roundtable` this call is building options for.
+ * plain `Map` insertion), single-file concurrency (`maxConcurrentParticipants: 1`, one turn at a
+ * time), and `recovery: 'none'` (this facade makes no durability claim). `rt`/`errorBox` are
+ * supplied by the caller and threaded into both the participants and the selector, since they close
+ * over the very `Roundtable` this call is building options for.
  */
 export function toRoundtableOptions(
   spec: IGroupChatOrchestrationSpec,

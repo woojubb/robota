@@ -67,7 +67,7 @@ async function main(): Promise<void> {
   }
 
   // The two entry points are two entries into ONE turn, so the same input must produce
-  // the same answer through either. That is the property six copied capabilities failed to hold.
+  // the same answer through either.
   const viaRun = await agent.run('same-input');
   const viaStream = await collectStream(agent, 'same-input');
   if (viaRun !== viaStream) {

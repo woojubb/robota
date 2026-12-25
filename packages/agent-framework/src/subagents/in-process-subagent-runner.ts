@@ -390,8 +390,7 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
       parentTools: deps.tools,
       provider: deps.provider,
       terminal: deps.terminal,
-      // The spawn request has always declared `cwd` required; there was simply no option
-      // to pass it to, so the child session read `process.cwd()` — the PARENT's directory.
+      // The root the job runs in. `process.cwd()` is the PARENT's directory.
       cwd: subagentExecutionRoot(job),
       ...(resumeSessionId !== undefined ? { sessionId: resumeSessionId } : {}),
       ...(resumeSessionId !== undefined && resumed.store !== undefined

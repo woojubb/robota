@@ -235,7 +235,8 @@ describe('session artifact — a REDACTED artifact still resumes on B with impor
 /**
  * The importer decodes the whole record, not the envelope and one field.
  *
- * A check of `schemaVersion` and of the `id` of `record` would import every case below.
+ * A check of `schemaVersion` and of the `id` of `record` would import every record of the table
+ * below.
  */
 describe('session artifact — the record is decoded, not cast', () => {
   function artifactOf(record: unknown): string {
@@ -275,10 +276,7 @@ describe('session artifact — the record is decoded, not cast', () => {
     ],
   ])('refuses %s and names %s', (_case, record, expectedPath) => {
     // A plain string, not a constructed RegExp: `toThrow(string)` is a substring match, which is
-    // exactly the assertion, and it removes the escaping question entirely. The previous form built
-    // a pattern by escaping `[]().` and not `\`, which CodeQL correctly flagged as incomplete —
-    // harmless here because every input is a literal in this table, and still the wrong shape: the
-    // test never needed a regex to ask whether a message contains a path.
+    // exactly the assertion, and it removes the escaping question entirely.
     expect(() => deserializeSessionArtifact(artifactOf(record))).toThrow(expectedPath);
   });
 

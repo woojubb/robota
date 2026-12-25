@@ -288,12 +288,13 @@ function convertNativeEnum(values: IZodSchemaDef['values']): IParameterSchema {
 /**
  * The boundary between Zod and the universal JSON-schema subset, stated where a consumer hits it.
  *
- * The old message was `Unsupported Zod type: ZodTuple`: the name of the consumer's own construct,
- * and nothing they could act on. The boundary is real and staying — these constructs need
- * positional `items`, `allOf` or `$ref`, none of which the subset carries, and none of which the
- * field-enumerated provider mappers would forward if it did. That is also why adopting
- * `zod-to-json-schema` does not dissolve this: the difficulty was never PARSING Zod, it is that the
- * target language cannot say these things, and a library emitting a richer document widens the gap.
+ * The message says what they can write instead, because `Unsupported Zod type: ZodTuple` alone
+ * would be the name of the consumer's own construct, and nothing they could act on. The boundary is
+ * real and staying — these constructs need positional `items`, `allOf` or `$ref`, none of which the
+ * subset carries, and none of which the field-enumerated provider mappers would forward if it did.
+ * That is also why adopting `zod-to-json-schema` does not dissolve this: the difficulty was never
+ * PARSING Zod, it is that the target language cannot say these things, and a library emitting a
+ * richer document widens the gap.
  *
  * Mapping them lossily was the other option and is worse than throwing: a tuple flattened to an
  * array of `anyOf` members would tell the model that any order and any length are acceptable — a

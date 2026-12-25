@@ -298,7 +298,7 @@ describe('a schema nested past what any walk should follow', () => {
     ['items', (inner: unknown) => ({ type: 'array', items: inner })],
     ['additionalProperties', (inner: unknown) => ({ type: 'object', additionalProperties: inner })],
     ['anyOf', (inner: unknown) => ({ anyOf: [inner] })],
-  ])('through %s no longer overflows, and the tool stays offerable', (_route, wrap) => {
+  ])('through %s does not overflow, and the tool stays offerable', (_route, wrap) => {
     const tool = discoveredTool(nested(wrap));
     const projected = projectToolSchema(tool.schema, {
       ...PERMISSIVE_TOOL_SCHEMA_PROFILE,

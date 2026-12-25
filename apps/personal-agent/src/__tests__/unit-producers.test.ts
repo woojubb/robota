@@ -1,8 +1,8 @@
 /**
  * The rest of what a managed unit gates, in a running agent against a scripted model: chat turns,
  * the API's mutating requests, the digest tick, the debts a forget leaves, the checkpoint of the
- * chats. A unit that was never asked to be managed gates nothing, which every other test in this
- * folder shows by running without a gate.
+ * chats. A unit that was never asked to be managed gates nothing, which the tests of this folder
+ * that start without a gate show.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

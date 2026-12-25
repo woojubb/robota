@@ -43,8 +43,8 @@ export class GuardrailExecutor implements IHookTypeExecutor {
   async execute(definition: THookDefinition, input: IHookInput): Promise<THookOutcome> {
     if (definition.type !== 'guardrail') {
       // Defensive: the runner dispatches by type, so this should never happen. It answers `error`
-      // rather than `allow` because a mis-dispatched gate has rendered no verdict — the old
-      // exit-code-0 here was itself a small instance of coercing a missing verdict into approval.
+      // rather than `allow` because a mis-dispatched gate has rendered no verdict, and `allow`
+      // would coerce the missing verdict into approval.
       return {
         outcome: 'error',
         source: 'guardrail',

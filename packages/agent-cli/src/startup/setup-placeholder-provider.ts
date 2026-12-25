@@ -1,13 +1,15 @@
 /**
  * First run in the GUI. When `the product --serve` (or a daemon-launched child, which is
- * the same serve path) finds no usable provider configuration, it no longer exits: it starts in setup
- * mode with this placeholder standing in for `IAIProvider`, so the runtime session, transport and GUI
- * all come up normally. The placeholder never reaches a model — every call path throws a plain `Error`
- * that the session surfaces as a normal turn failure (never a crash), and `InteractiveSession.submit`
- * (agent-framework) refuses a turn outright while `setupRequired` is set, so in practice these methods
- * are a backstop for a client that submits before the GUI's setup screen has cleared the flag.
+ * the same serve path) finds no usable provider configuration, it does not exit: it starts in setup
+ * mode with this placeholder standing in for `IAIProvider`, so the runtime session, transport and
+ * GUI all come up normally. The placeholder never reaches a model — every call path throws a plain
+ * `Error` that the session surfaces as a normal turn failure (never a crash), and
+ * `InteractiveSession.submit` (agent-framework) refuses a turn outright while `setupRequired` is
+ * set, so in practice these methods are a backstop for a client that submits before the GUI's setup
+ * screen has cleared the flag.
  *
- * The TUI and print mode are unaffected: they exit on a missing provider.
+ * The TUI and print mode never start with this placeholder: on a terminal the person is asked to
+ * set up a provider, and a run that still has none exits.
  */
 
 import type { IAIProvider, IProviderRequest, IRawProviderResponse } from '@robota-sdk/agent-core';

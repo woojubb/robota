@@ -138,9 +138,9 @@ describe('parseStructuredResponseText', () => {
 
   /**
    * `js/polynomial-redos`. The argument here is raw model output, so its shape is not
-   * under our control. The pre-fix fence regex used `\s*\n`; since `\s` also matches `\n` the two
-   * overlapped, and an unterminated fence full of blank lines was rejected in O(n^2). The input is
-   * so long that such a pattern does not finish within the test's time limit.
+   * under our control. A fence regex with `\s*\n` would overlap with itself, since `\s` also
+   * matches `\n`, and would reject an unterminated fence full of blank lines in O(n^2). The input
+   * is so long that such a pattern does not finish within the test's time limit.
    */
   it('rejects an unterminated fence full of blank lines in linear time', () => {
     const hostile = '```' + ' \n'.repeat(1_000_000) + 'x';

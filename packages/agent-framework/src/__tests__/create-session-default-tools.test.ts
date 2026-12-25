@@ -11,8 +11,8 @@
  *    `defaultTier ⊕ additionalTools ⊕ goalTool` — the same "first entry for a name wins" rule
  *    `AgentDefinitionLoader` already applies within the built-in tier.
  *
- * Absent `defaultTools` and absent a duplicate name, the list is the framework's defaults and then
- * the additional tools.
+ * Absent `defaultTools` and absent a duplicate name, the list starts with the framework's defaults
+ * and then the additional tools; the session's own tools follow.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

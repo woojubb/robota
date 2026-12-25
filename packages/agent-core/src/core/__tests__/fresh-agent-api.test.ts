@@ -75,16 +75,10 @@ describe('a freshly constructed agent', () => {
   });
 
   it('swapDefaultProvider works on a fresh agent — the model state is set up by the constructor', () => {
-    // The sweep found the same symptom here as on `registerTool`, but not the same cause. Its first
-    // statement -- `aiProviders.addProvider` -- threw `AIProviders is not initialized`, which is
-    // fixed. Its second -- `configManager.setModel` -- refused on the AGENT-level
-    // `isFullyInitialized` flag, which looked like it guarded real asynchronous work.
-    //
-    // It did not. The state `setModel` needed -- the provider registry and the current
-    // (provider, model) pair -- was established synchronously from already-validated config, merely
-    // written inside the async initializer. The constructor now performs both steps, so the
-    // guard protected nothing and is gone. Kept as an explicit case rather than folded into the
-    // enumeration below, because the two causes reaching one symptom is the thing worth pinning.
+    // `swapDefaultProvider` calls `aiProviders.addProvider` and then `configManager.setModel`.
+    // Neither needs an initialized agent: the constructor establishes the provider registry and the
+    // current (provider, model) pair, synchronously, from already-validated config. Kept as an
+    // explicit case rather than folded into the enumeration below, because it has to get past both.
     const { agent } = buildAgent();
     const replacement = createScriptedProvider([{ text: 'from the replacement' }]);
 
@@ -116,11 +110,9 @@ describe('a freshly constructed agent', () => {
       ['registerTool', () => agent.registerTool(new EchoTool())],
       ['unregisterTool', () => agent.unregisterTool('echo_tool')],
       ['updateSystemPrompt', () => agent.updateSystemPrompt('be brief')],
-      // These three were listed as named exceptions here, blocked on the agent-level
-      // readiness flag. That flag turned out to guard state the constructor could establish, so they
-      // are now part of the enumerated surface rather than an exception to it. The surface has no
-      // named exceptions left; if one is ever added again it belongs in a list like the old one, not
-      // omitted -- an omission is how `registerTool` stayed broken with nobody noticing.
+      // These three read or write what the constructor establishes, so they belong to the
+      // enumerated surface. It has no named exceptions; if one is ever needed it belongs in a list
+      // of its own, not omitted -- an omission is how a method stays broken with nobody noticing.
       ['getModel', () => agent.getModel()],
       ['setModel', () => agent.setModel({ provider: PROVIDER_NAME, model: 'another-model' })],
       [

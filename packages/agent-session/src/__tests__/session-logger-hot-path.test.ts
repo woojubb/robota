@@ -1,11 +1,11 @@
 /**
  * The streaming hot path, and a write that fails.
  *
- * `session-run.ts` logs a `text_delta` event per streamed token. A blocking `appendFileSync` for
- * each would be one synchronous disk write, with its own open and close, per token; and with a
- * failure swallowed in silence, a log that stopped writing would be indistinguishable from a
- * session that produced no events. Both halves are asserted here: the write count, and that a
- * failed write is reported somewhere a host can see it.
+ * `session-run-observation.ts` logs a `text_delta` event per streamed token. A blocking
+ * `appendFileSync` for each would be one synchronous disk write, with its own open and close, per
+ * token; and with a failure swallowed in silence, a log that stopped writing would be
+ * indistinguishable from a session that produced no events. Both halves are asserted here: the
+ * write count, and that a failed write is reported somewhere a host can see it.
  */
 
 import { setGlobalLoggerSink, type ILogger } from '@robota-sdk/agent-core';

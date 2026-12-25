@@ -6,13 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { collectGlobMatches, globFileTool } from '../builtins/glob-tool.js';
 
 /**
- * CPU/IO budget: the old `globFileTool` called `fg(pattern)` — the promise form —
- * which materializes EVERY match into an array before stating any of them, then only slices to
- * `limit` at the very end. A pattern like `**\/*` under a huge tree allocated and statted the whole
- * match set no matter how small `limit` was. `collectGlobMatches` streams matches instead and stops
- * at `maxCandidates`; these tests drive it with a small override (the real default,
- * `DEFAULT_MAX_GLOB_CANDIDATES`, is too large to exercise cheaply) and assert the CANDIDATE COLLECTION
- * itself — not a post-hoc slice — stops at the ceiling.
+ * CPU/IO budget: `fg(pattern)`, the promise form, materializes EVERY match into an array, so with a
+ * slice to `limit` at the very end a pattern like `**\/*` under a huge tree would allocate and stat
+ * the whole match set no matter how small `limit` is. `collectGlobMatches` streams matches instead
+ * and stops at `maxCandidates`; these tests drive it with a small override (the real default,
+ * `DEFAULT_MAX_GLOB_CANDIDATES`, is too large to exercise cheaply) and assert the CANDIDATE
+ * COLLECTION itself — not a post-hoc slice — stops at the ceiling.
  */
 describe('collectGlobMatches bounds candidate enumeration', () => {
   let root: string;

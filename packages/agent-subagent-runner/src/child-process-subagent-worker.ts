@@ -300,19 +300,16 @@ async function runInitialPrompt(
       parentConfig: payload.parentConfig,
       ...(composition.modelAliases !== undefined ? { modelAliases: composition.modelAliases } : {}),
       parentContext: restoreParentContext(payload.parentContext),
-      // The spawn request already carries the root; this call simply never passed it, so
-      // every tool the child built was unconfined. Same reader as the session root below — the tools
-      // and the session being told DIFFERENT roots is the same class of defect as neither being told
-      // one.
-      // The product's tool surface, built at THIS child's execution root. Previously
-      // `createDefaultTools(...)`, which meant dropping a pack did not drop its tools from a
-      // child-process subagent — the pack-owned-tools invariant would hold in the parent and not here.
-      // Restore the parent's sandbox before building tools, so the child acts where the
-      // parent acts. An unregistered type throws here rather than degrading to host tools — a child
-      // that was told it is sandboxed and quietly is not breaches containment.
-      // The session tiers cross too, so the runner choice stays a packaging decision
-      // rather than a capability one. `includeGoalTool` rides on the payload because it is a property
-      // of the PARENT'S session, not of this child's root.
+      // The product's tool surface, built at the root the spawn request carries. Same reader as the
+      // session root below — the tools and the session being told DIFFERENT roots is the same class
+      // of defect as neither being told one. With `createDefaultTools(...)` instead, dropping a
+      // pack would not drop its tools from a child-process subagent — the pack-owned-tools
+      // invariant would hold in the parent and not here. Restore the parent's sandbox before
+      // building tools, so the child acts where the parent acts. An unregistered type throws here
+      // rather than degrading to host tools — a child that was told it is sandboxed and quietly is
+      // not breaches containment. The session tiers cross too, so the runner choice stays a
+      // packaging decision rather than a capability one. `includeGoalTool` rides on the payload
+      // because it is a property of the PARENT'S session, not of this child's root.
       parentTools: composition.createTools({
         cwd: subagentExecutionRoot(payload),
         ...(toolSandbox !== undefined ? { sandboxClient: toolSandbox } : {}),

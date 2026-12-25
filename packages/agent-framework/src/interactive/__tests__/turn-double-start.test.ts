@@ -10,14 +10,15 @@ import type { ITurnHandle } from '@robota-sdk/agent-interface/session';
 /**
  * Turn double-start race.
  *
- * `submit()` gates on `execCtrl.executing`, but the flag used to be set only AFTER the awaited
- * `checkAndRefreshContextIfStale` (which always awaits a context-file refresh), leaving a window where two
- * concurrent entries both observed "idle" and both started a turn. The fix claims `executing` SYNCHRONOUSLY at
- * `executePrompt` entry — before that await — so a second concurrent submit coalesces.
+ * `submit()` gates on `execCtrl.executing`, and `executePrompt` claims the flag SYNCHRONOUSLY at
+ * its entry, before the awaited `checkAndRefreshContextIfStale` (which always awaits a context-file
+ * refresh). Set only after that await, it would leave a window where two concurrent entries both
+ * observe "idle" and both start a turn; claimed before, a second concurrent submit coalesces.
  *
  * To isolate exactly that window, this test MOCKS `checkAndRefreshContextIfStale` to block, fires two truly
- * concurrent submits while the first is parked at that await, and asserts the second coalesced. On the pre-fix
- * code the flag is not yet set at that point, so both submits pass the gate and double-start (pending stays 0).
+ * concurrent submits while the first is parked at that await, and asserts the second coalesced.
+ * Were the flag not set at that point, both submits would pass the gate and double-start (pending
+ * would stay 0).
  */
 const { refreshGate, captureGate, refreshCtl } = vi.hoisted(() => {
   /** An await of the product the test can hold: each pass waits from `hold` until `release`. */

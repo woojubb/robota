@@ -358,7 +358,7 @@ describe('SessionSurface read-only presentation', () => {
     expect(screen.getByRole('main', { name: 'Conversation' })).toBeTruthy();
   });
 
-  it.each([['drive' as const], [null]])('%s renders the controls as before', (role) => {
+  it.each([['drive' as const], [null]])('%s renders the controls', (role) => {
     render(<SessionSurface state={state({ role })} personalUsageEnabled />);
     expect(screen.getByRole('textbox')).toBeTruthy();
     expect(screen.queryByText('Read-only: you are watching this session.')).toBeNull();

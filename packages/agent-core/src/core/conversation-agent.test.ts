@@ -80,7 +80,7 @@ class SecondProvider extends AbstractAIProvider {
   }
 }
 
-// A provider whose stream ends with a usage-bearing chunk (stream_options.include_usage parity)
+// A provider that streams its text and states its usage when the call settles
 class UsageStreamProvider extends AbstractAIProvider {
   readonly name = 'usage-stream-provider';
   readonly version = '1.0.0';

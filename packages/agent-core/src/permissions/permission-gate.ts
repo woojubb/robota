@@ -179,8 +179,7 @@ const toolProfiles = new Map<string, IToolPermissionProfile>();
  *
  * Called by the package that DEFINES the tool, at the point it is created, so a tool's existence
  * and its classification arrive together. The foundation cannot know a product's tool inventory,
- * and every attempt to hardcode it drifted: `Agent`, `BackgroundProcess`, `CodebaseRetrieval` and
- * `ExecuteCommand` were all produced tools the old matrix had never heard of.
+ * and a list of tools hardcoded here would drift from it.
  *
  * Merges rather than replaces, so a tool may declare its argument key and its risk class from
  * different places without one silently erasing the other.

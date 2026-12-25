@@ -96,7 +96,7 @@ it('disposes the real harness when the asynchronous goal driver rejects', async 
     if (workspace === undefined) throw new Error('recording did not report its workspace');
     expect(existsSync(workspace)).toBe(false);
   } finally {
-    // Cleanup even during the demonstrated pre-fix RED; never leave the real session running.
+    // Cleanup even when the case fails; never leave the real session running.
     await harness?.dispose();
   }
 });

@@ -1,7 +1,6 @@
 /**
- * For headless `/goal` output `formatEffortResolution` uses the same plain wording `/effort` itself
- * uses (`EFFORT_LEVEL_LABELS`), not a dump of internal fields, so a person reading headless output
- * and a person reading `/effort`'s reply see the same words for the same outcome.
+ * For headless `/goal` output `formatEffortResolution` names a level with the same plain label
+ * `/effort` uses (`EFFORT_LEVEL_LABELS`), not with a dump of internal fields.
  */
 import {
   AuthenticationError,

@@ -409,7 +409,7 @@ describe('assembleProduct — instance-scoped preset resolution', () => {
     expect(product.presets.getPreset('default')).toBeDefined();
   });
 
-  it('leaves a preset registry built later at the built-ins (no cross-contamination)', () => {
+  it('does not add its preset to a registry built later (no cross-contamination)', () => {
     const profile: IProductProfile = {
       id: 'acme',
       providerDefinitions: [],
