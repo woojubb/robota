@@ -13,9 +13,6 @@ import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 
 import type { TScriptedTurn } from '@robota-sdk/agent-core/testing';
 import type { IUsageObservation } from '@robota-sdk/agent-interface/analytics';
-
-const TEST_TIMEOUT = 20_000;
-
 let harness: ScriptedSessionHarness | undefined;
 
 afterEach(async () => {
@@ -24,49 +21,41 @@ afterEach(async () => {
 });
 
 describe('Token-usage assertions via the scripted-session harness', () => {
-  it(
-    'reports per-source usage and supports a budget assertion',
-    async () => {
-      harness = scriptedSession({
-        turns: [
-          {
-            text: 'first answer',
-            usage: { inputTokens: 100, outputTokens: 40, provenance: 'complete' },
-          },
-          {
-            text: 'second answer',
-            usage: { inputTokens: 60, outputTokens: 20, provenance: 'complete' },
-          },
-        ],
-      });
+  it('reports per-source usage and supports a budget assertion', async () => {
+    harness = scriptedSession({
+      turns: [
+        {
+          text: 'first answer',
+          usage: { inputTokens: 100, outputTokens: 40, provenance: 'complete' },
+        },
+        {
+          text: 'second answer',
+          usage: { inputTokens: 60, outputTokens: 20, provenance: 'complete' },
+        },
+      ],
+    });
 
-      await harness.submit('one');
-      await harness.submit('two');
+    await harness.submit('one');
+    await harness.submit('two');
 
-      const report = summarizeUsageBySource(harness.sessionLog());
-      // 140 + 80, all attributed to the main thread (no sub-sources in this run).
-      expect(report.totalTokens).toBe(220);
-      expect(report.bySource).toHaveLength(1);
-      expect(report.bySource[0]).toMatchObject({ label: 'main thread', percentage: 100 });
-      expect(report.topConsumer?.label).toBe('main thread');
-      expect(summarizeUsageBySource(harness.sessionLog()).totalTokens).toBe(220);
+    const report = summarizeUsageBySource(harness.sessionLog());
+    // 140 + 80, all attributed to the main thread (no sub-sources in this run).
+    expect(report.totalTokens).toBe(220);
+    expect(report.bySource).toHaveLength(1);
+    expect(report.bySource[0]).toMatchObject({ label: 'main thread', percentage: 100 });
+    expect(report.topConsumer?.label).toBe('main thread');
+    expect(summarizeUsageBySource(harness.sessionLog()).totalTokens).toBe(220);
 
-      // The budget gate: an over-budget session would fail here.
-      expect(summarizeUsageBySource(harness.sessionLog()).totalTokens).toBeLessThanOrEqual(500);
-    },
-    TEST_TIMEOUT,
-  );
+    // The budget gate: an over-budget session would fail here.
+    expect(summarizeUsageBySource(harness.sessionLog()).totalTokens).toBeLessThanOrEqual(500);
+  });
 
-  it(
-    'reports zero usage when the provider declares none',
-    async () => {
-      harness = scriptedSession({ turns: [{ text: 'no usage reported' }] });
-      await harness.submit('hi');
-      expect(summarizeUsageBySource(harness.sessionLog()).totalTokens).toBe(0);
-      expect(summarizeUsageBySource(harness.sessionLog()).bySource).toEqual([]);
-    },
-    TEST_TIMEOUT,
-  );
+  it('reports zero usage when the provider declares none', async () => {
+    harness = scriptedSession({ turns: [{ text: 'no usage reported' }] });
+    await harness.submit('hi');
+    expect(summarizeUsageBySource(harness.sessionLog()).totalTokens).toBe(0);
+    expect(summarizeUsageBySource(harness.sessionLog()).bySource).toEqual([]);
+  });
 });
 
 describe('A turn that ends in a provider error', () => {
@@ -106,89 +95,74 @@ describe('A turn that ends in a provider error', () => {
       .map((entry) => entry.data as IUsageObservation);
   }
 
-  it(
-    'states what its answered calls spent, and the refused call as an unpriced part of the cost',
-    async () => {
-      harness = sessionRefusedAfter(twoAnswered);
+  it('states what its answered calls spent, and the refused call as an unpriced part of the cost', async () => {
+    harness = sessionRefusedAfter(twoAnswered);
 
-      await expect(harness.submit('go')).rejects.toThrow('503');
+    await expect(harness.submit('go')).rejects.toThrow('503');
 
-      const observations = turnObservations(harness);
-      expect(observations).toHaveLength(1);
-      expect(observations[0]).toMatchObject({
-        outcome: 'failure',
-        modelId: 'scripted-model',
-        usage: {
-          kind: 'estimated',
-          promptTokens: 4_000,
-          completionTokens: 100,
-          totalTokens: 4_100,
-          cost: { status: 'estimated', amountMicroUsd: 5_500, unpriced: 1 },
-        },
-      });
-      expect(summarizeUsageBySource(harness.sessionLog())).toMatchObject({
+    const observations = turnObservations(harness);
+    expect(observations).toHaveLength(1);
+    expect(observations[0]).toMatchObject({
+      outcome: 'failure',
+      modelId: 'scripted-model',
+      usage: {
+        kind: 'estimated',
+        promptTokens: 4_000,
+        completionTokens: 100,
         totalTokens: 4_100,
         cost: { status: 'estimated', amountMicroUsd: 5_500, unpriced: 1 },
-      });
-    },
-    TEST_TIMEOUT,
-  );
+      },
+    });
+    expect(summarizeUsageBySource(harness.sessionLog())).toMatchObject({
+      totalTokens: 4_100,
+      cost: { status: 'estimated', amountMicroUsd: 5_500, unpriced: 1 },
+    });
+  });
 
-  it(
-    'states no tokens and no cost when no call was answered',
-    async () => {
-      harness = sessionRefusedAfter([]);
+  it('states no tokens and no cost when no call was answered', async () => {
+    harness = sessionRefusedAfter([]);
 
-      await expect(harness.submit('go')).rejects.toThrow('503');
+    await expect(harness.submit('go')).rejects.toThrow('503');
 
-      const observations = turnObservations(harness);
-      expect(observations).toHaveLength(1);
-      expect(observations[0]).toMatchObject({ outcome: 'failure' });
-      expect(observations[0]).not.toHaveProperty('usage');
-    },
-    TEST_TIMEOUT,
-  );
+    const observations = turnObservations(harness);
+    expect(observations).toHaveLength(1);
+    expect(observations[0]).toMatchObject({ outcome: 'failure' });
+    expect(observations[0]).not.toHaveProperty('usage');
+  });
 
-  it(
-    'is part of what a headless goal run reports, though the error is what ended the run',
-    async () => {
-      harness = sessionRefusedAfter([
-        {
-          toolCalls: [
-            { name: 'report_goal_status', args: { status: 'continue', reason: 'more to do' } },
-            readNote,
-          ],
-          usage: { inputTokens: 500, outputTokens: 10, ...estimated(650) },
-        },
-        { text: 'a first turn', usage: { inputTokens: 600, outputTokens: 20, ...estimated(900) } },
-        ...twoAnswered,
-      ]);
-      let report: ReturnType<typeof summarizeUsageBySource> | undefined;
-      const discard = { write: () => true };
+  it('is part of what a headless goal run reports, though the error is what ended the run', async () => {
+    harness = sessionRefusedAfter([
+      {
+        toolCalls: [
+          { name: 'report_goal_status', args: { status: 'continue', reason: 'more to do' } },
+          readNote,
+        ],
+        usage: { inputTokens: 500, outputTokens: 10, ...estimated(650) },
+      },
+      { text: 'a first turn', usage: { inputTokens: 600, outputTokens: 20, ...estimated(900) } },
+      ...twoAnswered,
+    ]);
+    let report: ReturnType<typeof summarizeUsageBySource> | undefined;
+    const discard = { write: () => true };
 
-      const exitCode = await createHeadlessRunner({
-        session: harness.session,
-        output: { stdout: discard, stderr: discard },
-        outputFormat: 'json',
-      }).runGoal('keep going', {
-        onEnded: async ({ sessionId, history }) => {
-          report = summarizeUsageBySource({ id: sessionId, history: [...history] });
-          return {};
-        },
-      });
+    const exitCode = await createHeadlessRunner({
+      session: harness.session,
+      output: { stdout: discard, stderr: discard },
+      outputFormat: 'json',
+    }).runGoal('keep going', {
+      onEnded: async ({ sessionId, history }) => {
+        report = summarizeUsageBySource({ id: sessionId, history: [...history] });
+        return {};
+      },
+    });
 
-      expect(exitCode).toBe(1);
-      expect(report).toMatchObject({
-        promptTokens: 5_100,
-        completionTokens: 130,
-        totalTokens: 5_230,
-        cost: { status: 'estimated', amountMicroUsd: 7_050, unpriced: 1 },
-      });
-      expect(turnObservations(harness).map(({ outcome }) => outcome)).toEqual([
-        'success',
-        'failure',
-      ]);
-    },
-    TEST_TIMEOUT,
-  );
+    expect(exitCode).toBe(1);
+    expect(report).toMatchObject({
+      promptTokens: 5_100,
+      completionTokens: 130,
+      totalTokens: 5_230,
+      cost: { status: 'estimated', amountMicroUsd: 7_050, unpriced: 1 },
+    });
+    expect(turnObservations(harness).map(({ outcome }) => outcome)).toEqual(['success', 'failure']);
+  });
 });

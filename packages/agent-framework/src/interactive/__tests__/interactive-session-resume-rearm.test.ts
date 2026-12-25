@@ -250,7 +250,9 @@ describe('resume re-arm + missed-wake', () => {
         sessionLoopExpiresAt: '2026-09-30T00:00:00.000Z',
       };
 
-      const { session } = setupWithRecord(record);
+      // Ten-minute slots fall on other minutes in a time zone that is a quarter of an hour off.
+      const runner = createScheduledTaskRunner({ timezone: 'UTC' });
+      const { session } = setupWithRecord(record, false, runner);
       const notes = history(session).filter((entry) =>
         JSON.stringify(entry).includes('Missed scheduled wake'),
       );

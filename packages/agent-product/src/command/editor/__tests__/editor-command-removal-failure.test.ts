@@ -40,7 +40,9 @@ afterEach(() => {
 const modesBind = process.platform !== 'win32' && process.getuid?.() !== 0;
 
 describe.skipIf(!modesBind)('/editor when its buffer folder cannot be removed', () => {
-  it('returns the composed message, and the folder goes when the process ends', () => {
+  it('returns the composed message, and the folder goes when the process ends', async ({
+    signal,
+  }) => {
     // An editor that saves and leaves its folder closed to writing: nothing in it can be removed.
     const editor = join(base, 'closing-editor.cjs');
     writeFileSync(
@@ -70,7 +72,7 @@ describe.skipIf(!modesBind)('/editor when its buffer folder cannot be removed', 
       'process.stdout.write(JSON.stringify({ result, left: left.length }));',
     ].join('\n');
 
-    const child = runEditorProcess(script, hostParent, editor);
+    const child = await runEditorProcess(signal, script, hostParent, editor);
 
     expect(child.status, child.stderr).toBe(0);
     expect(JSON.parse(child.stdout)).toEqual({
@@ -78,5 +80,5 @@ describe.skipIf(!modesBind)('/editor when its buffer folder cannot be removed', 
       left: 1,
     });
     expect(readdirSync(hostParent)).toEqual([]);
-  }, 30_000);
+  });
 });

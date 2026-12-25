@@ -9,9 +9,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { scriptedSession, type ScriptedSessionHarness } from '../index.js';
 
 import type { ICommandModule } from '../../command-api/index.js';
-
-const TEST_TIMEOUT = 20_000;
-
 /** A minimal inline command module: `/echo <text>` returns the text. */
 function echoCommandModule(): ICommandModule {
   return {
@@ -35,26 +32,18 @@ afterEach(async () => {
 });
 
 describe('slash-command execution (framework functional)', () => {
-  it(
-    'a composed command runs through the real session pipeline and returns its result',
-    async () => {
-      h = scriptedSession({ turns: [{ text: 'unused' }], commandModules: [echoCommandModule()] });
+  it('a composed command runs through the real session pipeline and returns its result', async () => {
+    h = scriptedSession({ turns: [{ text: 'unused' }], commandModules: [echoCommandModule()] });
 
-      const result = await h.command('echo', 'hello world');
+    const result = await h.command('echo', 'hello world');
 
-      expect(result).not.toBeNull();
-      expect(result?.success).toBe(true);
-      expect(result?.message).toBe('echo: hello world');
-    },
-    TEST_TIMEOUT,
-  );
+    expect(result).not.toBeNull();
+    expect(result?.success).toBe(true);
+    expect(result?.message).toBe('echo: hello world');
+  });
 
-  it(
-    'an unknown command returns null (not registered)',
-    async () => {
-      h = scriptedSession({ turns: [{ text: 'unused' }], commandModules: [echoCommandModule()] });
-      expect(await h.command('does-not-exist')).toBeNull();
-    },
-    TEST_TIMEOUT,
-  );
+  it('an unknown command returns null (not registered)', async () => {
+    h = scriptedSession({ turns: [{ text: 'unused' }], commandModules: [echoCommandModule()] });
+    expect(await h.command('does-not-exist')).toBeNull();
+  });
 });
