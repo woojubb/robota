@@ -26,8 +26,8 @@ interface Recovered {
   settled: { effect: string; answer: 'value' | 'failure' }[];
 }
 
-/** What the sweep actually exercised, so a matrix that stops reaching a recovery path says so. */
-const reached = {
+/** Which recovery paths a set of cases exercised, so a matrix that stops reaching one says so. */
+const nothingReached = () => ({
   parked: 0,
   refundedCalls: 0,
   retainedModelCalls: 0,
@@ -36,7 +36,8 @@ const reached = {
   twoKills: 0,
   /** The host settled a parked effect and the process died before the participant journaled it. */
   settledThenKilled: 0,
-};
+});
+type Paths = ReturnType<typeof nothingReached>;
 
 /**
  * Releases what the killed processes of a case still hold. Their hung operations fail, which lets the
@@ -54,6 +55,7 @@ async function recover(
   ref: Reference,
   plans: readonly KillPlan[],
   mode: HostMode,
+  reached: Paths,
 ): Promise<Recovered> {
   const world = new World();
   // Everything the host settled, in every generation, killed or not.
@@ -149,13 +151,33 @@ async function sweepSecondKills(
   first: KillPlan,
   mode: HostMode,
   breadth: 'all' | 'alternate' | 'early',
+  reached: Paths,
 ): Promise<void> {
   const points = await recoveryPoints(scenario, first, mode);
   for (const [index, second] of points.entries()) {
     const wanted =
       breadth === 'all' || early(second) || (breadth === 'alternate' && index % 2 === 0);
-    if (wanted) await recover(scenario, ref, [first, second], mode);
+    if (wanted) await recover(scenario, ref, [first, second], mode, reached);
   }
+}
+
+/** One case of the matrix: a first kill, and for some of them every second kill of its recovery. */
+async function killAt(
+  scenario: MatrixScenario,
+  ref: Reference,
+  plan: KillPlan,
+  sampled: boolean,
+  reached: Paths,
+): Promise<void> {
+  const value = await recover(scenario, ref, [plan], 'value', reached);
+  // Where the host had to settle an effect, it can also say the effect failed.
+  const settles = value.settled.length > 0;
+  if (settles) await recover(scenario, ref, [plan], 'failure', reached);
+  if (!FULL && !settles && !sampled) return;
+  const breadth = FULL ? 'all' : sampled ? 'alternate' : 'early';
+  await sweepSecondKills(scenario, ref, plan, 'value', breadth, reached);
+  // What the failure answer writes can differ from a value's, so its kill points are its own.
+  if (settles) await sweepSecondKills(scenario, ref, plan, 'failure', breadth, reached);
 }
 
 describe.each(scenarios.map((scenario) => [scenario.name, scenario] as const))(
@@ -173,23 +195,27 @@ describe.each(scenarios.map((scenario) => [scenario.name, scenario] as const))(
     it.each(plans.map((plan) => [label(plan), plan] as const))(
       'recovers a process killed %s, and the recovery killed again',
       async (_label, plan) => {
-        const value = await recover(scenario, ref, [plan], 'value');
-        // Where the host had to settle an effect, it can also say the effect failed.
-        const settles = value.settled.length > 0;
-        if (settles) await recover(scenario, ref, [plan], 'failure');
-        if (!FULL && !settles && !sampled.has(plan)) return;
-        const breadth = FULL ? 'all' : sampled.has(plan) ? 'alternate' : 'early';
-        await sweepSecondKills(scenario, ref, plan, 'value', breadth);
-        // What the failure answer writes can differ from a value's, so its kill points are its own.
-        if (settles) await sweepSecondKills(scenario, ref, plan, 'failure', breadth);
+        await killAt(scenario, ref, plan, sampled.has(plan), nothingReached());
       },
-      FULL ? 900_000 : 120_000,
+      // The full product outlasts the shared bound.
+      FULL ? 900_000 : undefined,
     );
   },
 );
 
 describe('kill matrix: coverage', () => {
-  it('reaches every recovery path the adapter classifies, and their combinations', () => {
+  it('reaches every recovery path the adapter classifies, and their combinations', async () => {
+    // Runs the matrix's own cases until each path was seen, so it needs no other test to run first.
+    const reached = nothingReached();
+    const unreached = (): boolean => Object.values(reached).includes(0);
+    for (const scenario of scenarios) {
+      const ref = references.get(scenario)!;
+      const plans = plansFor(ref);
+      const sampled = sampledFirstKills(plans);
+      for (const plan of plans) {
+        if (unreached()) await killAt(scenario, ref, plan, sampled.has(plan), reached);
+      }
+    }
     expect(reached.parked).toBeGreaterThan(0);
     expect(reached.refundedCalls).toBeGreaterThan(0);
     expect(reached.retainedModelCalls).toBeGreaterThan(0);

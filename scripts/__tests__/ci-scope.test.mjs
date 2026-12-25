@@ -1,17 +1,39 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { assertNativeGate, cliSourceWorkspaces, isDeveloperDocument, selectScope } from '../ci.mjs';
+import { assertNativeGate, cliSourceWorkspaces, hostCases, isDeveloperDocument, selectScope as selectScopeWith } from '../ci.mjs';
 
 const roots = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
+const WORKSPACES = ['apps/agent-app', 'packages/agent-cli', 'packages/agent-core', 'packages/agent-extra', 'packages/agent-organization-host'];
+
+/** What pnpm answers for the selectors of the scope, read from the fixture's manifests. */
+function listWorkspaces(cwd, selectors = []) {
+  const all = WORKSPACES.map((dir) => ({ ...JSON.parse(readFileSync(path.join(cwd, dir, 'package.json'), 'utf8')), dir }));
+  if (!selectors.length) return all;
+  const links = (from, to) => Object.entries({ ...from.dependencies, ...from.devDependencies })
+    .some(([name, range]) => name === to.name && range.startsWith('workspace:'));
+  const picked = new Set();
+  const visit = (project, follows) => {
+    if (picked.has(project)) return;
+    picked.add(project);
+    for (const next of all) if (follows(project, next)) visit(next, follows);
+  };
+  for (const selector of selectors.filter((argument) => argument !== '--filter')) {
+    const project = all.find((candidate) => selector.includes(`{${candidate.dir}}`));
+    visit(project, selector.startsWith('...') ? (to, from) => links(from, to) : links);
+  }
+  return all.filter((project) => picked.has(project));
+}
+const selectScope = (options) => selectScopeWith({ listWorkspaces, ...options });
+
 function fixture() {
   const root = mkdtempSync(path.join(os.tmpdir(), 'ci-scope-'));
   roots.push(root);
-  for (const dir of ['packages/agent-core', 'packages/agent-extra', 'packages/agent-organization-host', 'packages/agent-cli', 'apps/agent-app'])
+  for (const dir of WORKSPACES)
     mkdirSync(path.join(root, dir), { recursive: true });
   const write = (file, data) => writeFileSync(path.join(root, file), typeof data === 'string' ? data : `${JSON.stringify(data)}\n`);
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -28,8 +50,35 @@ function fixture() {
   write('pnpm-lock.yaml', lock('{}'));
   git('init', '-q');
   commit();
-  return { root, write, commit, lock, base: git('rev-parse', 'HEAD') };
+  return { root, write, commit, lock, git, base: git('rev-parse', 'HEAD') };
 }
+
+it('selects the same scope from the workspaces pnpm lists', () => {
+  const f = fixture();
+  f.write('packages/agent-extra/index.ts', 'export const value = 1;\n');
+  f.commit();
+  const change = { cwd: f.root, event: 'pull_request', base: f.base };
+  // pnpm lists a dependency before what depends on it.
+  const unordered = (plan) => ({ ...plan, checks: plan.checks.toSorted(), build: plan.build.toSorted() });
+  const plan = unordered(selectScopeWith(change));
+  expect(plan.checks).toEqual(['packages/agent-core', 'packages/agent-extra']);
+  expect(plan).toEqual(unordered(selectScope(change)));
+});
+
+it('reuses the checks of main for a back-merge that adds nothing, and only when asked with the head they ran on', () => {
+  const f = fixture();
+  f.write('packages/agent-extra/index.ts', 'export const value = 1;\n');
+  f.commit();
+  const headSha = f.git('rev-parse', 'HEAD');
+  f.git('update-ref', 'refs/remotes/origin/main', headSha);
+  const change = { cwd: f.root, event: 'pull_request', base: f.base };
+  expect(selectScope({ ...change, reuseMain: true, headSha })).toMatchObject({ full: false, reuseMain: true, checks: [], build: [] });
+  expect(selectScope({ ...change, reuseMain: true, headSha: f.base }).reuseMain).toBeUndefined();
+  expect(selectScope({ ...change, headSha }).checks).toContain('packages/agent-extra');
+  f.write('packages/agent-extra/index.ts', 'export const value = 2;\n');
+  f.commit();
+  expect(selectScope({ ...change, reuseMain: true, headSha }).reuseMain).toBeUndefined();
+});
 
 it('keeps pinned products out of SDK version and importer changes', () => {
   const f = fixture();
@@ -66,12 +115,11 @@ it('skips Windows package tests for a workspace range migration but keeps them f
   f.commit();
   const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
   expect(plan.windowsChecks).toEqual(['packages/agent-core']);
-  expect(plan.windows).toBe(true);
 });
 
-it('requires Windows tests for a platform-sensitive SDK change without rebuilding the product', () => {
+it('requires Windows tests for an SDK change that names no platform, without rebuilding the product', () => {
   const f = fixture();
-  f.write('packages/agent-core/platform.ts', 'export const platform = process.platform;\n');
+  f.write('packages/agent-core/value.ts', 'export const value = 1;\n');
   f.commit();
   const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
   expect(plan.windowsChecks).toEqual(['packages/agent-core']);
@@ -83,14 +131,11 @@ it('requires Windows tests for a platform-sensitive SDK change without rebuildin
   expect(() => assertNativeGate(needs)).toThrow('Windows SDK checks');
 });
 
-it('does not turn an ordinary SDK source change into a Windows check when only its version also changes', () => {
+it('runs no Windows suite for a version change alone', () => {
   const f = fixture();
-  f.write('packages/agent-extra/index.ts', 'export const value = 1;\n');
   f.write('packages/agent-extra/package.json', { name: '@fixture/extra', version: '1.0.1' });
   f.commit();
-  const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
-  expect(plan.windowsChecks).toEqual(['packages/agent-extra']);
-  expect(plan.windows).toBe(false);
+  expect(selectScope({ cwd: f.root, event: 'pull_request', base: f.base }).windowsChecks).toEqual([]);
 });
 
 it('selects the Windows suite of agent-organization-host when that package changes and not otherwise', () => {
@@ -100,9 +145,21 @@ it('selects the Windows suite of agent-organization-host when that package chang
   expect(selectScope({ cwd: f.root, event: 'pull_request', base: f.base }).windowsChecks).not.toContain('packages/agent-organization-host');
   f.write('packages/agent-organization-host/index.ts', 'export const value = 1;\n');
   f.commit();
-  const plan = selectScope({ cwd: f.root, event: 'pull_request', base: f.base });
-  expect(plan.windowsChecks).toContain('packages/agent-organization-host');
-  expect(plan.windows).toBe(true);
+  expect(selectScope({ cwd: f.root, event: 'pull_request', base: f.base }).windowsChecks).toContain('packages/agent-organization-host');
+});
+
+it('reads from each test file which hosts besides Linux it runs on', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'ci-hosts-'));
+  roots.push(root);
+  mkdirSync(path.join(root, 'src/deep'), { recursive: true });
+  const write = (file, text) => writeFileSync(path.join(root, 'src', file), text);
+  write('windows.test.ts', "it.runIf(process.platform === 'win32')('a', () => {});\n");
+  write('deep/not-linux.test.ts', "describe.skipIf(process.platform !== 'win32')('a', () => {});\n");
+  write('stated.test.ts', '// @runs-on darwin win32 (and Linux): starts processes.\n');
+  write('posix.test.ts', "it.skipIf(process.platform === 'win32')('a', () => {});\n");
+  write('product.ts', "it.runIf(process.platform === 'win32')\n");
+  expect(hostCases(root, 'win32')).toEqual(['src/deep/not-linux.test.ts', 'src/stated.test.ts', 'src/windows.test.ts']);
+  expect(hostCases(root, 'darwin')).toEqual(['src/stated.test.ts']);
 });
 
 it('widens the scope for a root input that feeds no binary without building native binaries', () => {

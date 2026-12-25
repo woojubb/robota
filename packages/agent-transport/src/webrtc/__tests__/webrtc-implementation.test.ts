@@ -14,6 +14,7 @@ import { loadDataChannel } from '../datachannel-loader.js';
 import { RtcPeer } from '../rtc-peer.js';
 import { createInMemorySignalingPair } from '../signaling.js';
 import { WebRtcTransport } from '../webrtc-transport.js';
+import { loopbackDataChannel } from './in-process-datachannel.js';
 
 import type { IProtocolSession } from '../../index';
 
@@ -50,10 +51,29 @@ describe('the WebRTC implementation', () => {
     expect(Object.keys(manifest.dependencies ?? {})).not.toContain('node-datachannel');
   });
 
-  it('backs a real connection', () => {
-    const peer = new RtcPeer();
-    expect(peer.state).toBe('new');
-    peer.close();
+  // What every test over a real connection needs of the machine: the module's binary for this
+  // platform, whose absence the loader names, and loopback.
+  it('backs a real connection here, over loopback', async () => {
+    const offerer = new RtcPeer({ loadDataChannel: loopbackDataChannel });
+    const answerer = new RtcPeer({ loadDataChannel: loopbackDataChannel });
+    offerer.onLocalCandidate((candidate) => answerer.addRemoteCandidate(candidate));
+    answerer.onLocalCandidate((candidate) => offerer.addRemoteCandidate(candidate));
+    const received = new Promise<string>((resolve, reject) => {
+      answerer.onDataChannel((channel) => channel.onMessage(resolve));
+      offerer.onStateChange((state) => {
+        if (state === 'failed') reject(new Error(JSON.stringify(offerer.diagnostics())));
+      });
+    });
+    const channel = offerer.createDataChannel('check');
+    channel.onStateChange((state) => {
+      if (state === 'open') channel.send('across');
+    });
+
+    offerer.acceptAnswer(await answerer.acceptOffer(await offerer.createOffer()));
+
+    await expect(received).resolves.toBe('across');
+    offerer.close();
+    answerer.close();
   });
 });
 
@@ -76,7 +96,8 @@ describe('when node-datachannel cannot load', () => {
   it('the transport start refuses and sends nothing', async () => {
     const [signaling] = createInMemorySignalingPair();
     const send = vi.spyOn(signaling, 'send');
-    const transport = new WebRtcTransport({cryptoContext: testIdentity,
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
       signaling,
       open: true,
       openReason: 'implementation availability test',

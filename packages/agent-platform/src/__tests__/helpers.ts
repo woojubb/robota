@@ -49,7 +49,7 @@ export async function startHarness(
   } = {},
 ): Promise<IHarness> {
   const host = createStandaloneHost({
-    capabilities: options.capabilities ?? [textEchoBinding(20)],
+    capabilities: options.capabilities ?? [textEchoBinding()],
     ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
     ...(options.connectionKeys === null
       ? {}
@@ -78,6 +78,17 @@ export async function startHarness(
     baseUrl,
     host,
     close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+/** The work a host hands on through `defer`; `settled` waits for it, and for what it starts in turn. */
+export function deferredWork(): { defer: TDefer; settled: () => Promise<void> } {
+  const pending: Promise<unknown>[] = [];
+  return {
+    defer: (work) => void pending.push(work),
+    settled: async () => {
+      while (pending.length > 0) await Promise.all(pending.splice(0));
+    },
   };
 }
 

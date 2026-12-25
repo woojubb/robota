@@ -904,10 +904,35 @@ describe('device handshake — freshness (D7)', () => {
     );
     await vi.advanceTimersByTimeAsync(FRESHNESS_LOOKUP_MS - 1);
     expect(settled).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
+    // The abort, and the turn in which the lookup may answer it.
+    await vi.advanceTimersByTimeAsync(2);
     const result = await a;
     expect(signal?.aborted).toBe(true);
     expect(result.freshness).toBe('grace');
+  });
+
+  it('takes what a lookup answers its abort with', async () => {
+    let started!: () => void;
+    const lookupStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const { b } = run(
+      sideA({
+        identity: identity(world, world.devices.c),
+        sessionDescriptor: world.devices.c.session,
+      }),
+      sideB({
+        fetchLatestLists: async (signal) => {
+          started();
+          await new Promise((resolve) => signal.addEventListener('abort', resolve));
+          return wire({ revocation: world.revokedC });
+        },
+      }),
+    );
+    await lookupStarted;
+    await vi.advanceTimersByTimeAsync(FRESHNESS_LOOKUP_MS);
+    const error = await refusal(b);
+    expect(error.chain).toEqual({ ok: false, reason: 'revoked', subject: 'revocation' });
   });
 
   it('does not run the lookup for a same-host peer', async () => {

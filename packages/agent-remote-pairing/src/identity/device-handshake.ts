@@ -183,7 +183,8 @@ export interface IDeviceHandshakeOptions {
    * Remote admission only: ask a signing-key holder for its latest lists. Resolves to
    * `{ roster?, revocation?, signingKeyRevocation? }` as received, each one list or a list of
    * candidates; every candidate is verified before use, the newest that verifies counts, and anything
-   * unverifiable is ignored. Bounded to {@link FRESHNESS_LOOKUP_MS}, then aborted.
+   * unverifiable is ignored. Aborted after {@link FRESHNESS_LOOKUP_MS}: what it answers the abort with
+   * at once still counts, and nothing later is waited for.
    */
   readonly fetchLatestLists?: (signal: AbortSignal) => Promise<unknown>;
   /** Called once, before the verdict, when newer verified lists were adopted. */
@@ -432,7 +433,8 @@ export function startDeviceHandshake(
     lookup = new Promise<unknown>((done) => {
       const bound = setTimeout(() => {
         abort.abort();
-        done(undefined);
+        // One more turn, so what the lookup answers the abort with arrives first.
+        setTimeout(() => done(undefined), 0);
       }, FRESHNESS_LOOKUP_MS);
       const settle = (value: unknown): void => {
         clearTimeout(bound);

@@ -119,8 +119,9 @@ requires attaching again.
 `start()` announces this device to every peer device the lists name. `refresh({ identity?, sessionDescriptor? })`
 applies newer lists or a new descriptor from the next handshake on, and drops peers the lists no longer
 name. `connect(deviceId, timeoutMs?)` resolves with an admitted `IDeviceMeshLink` (the existing one if there
-is one); `link(deviceId)`, `roleFor(deviceId)`, `onLink(handler)` and `onRefusal(handler)` read the state;
-`stop()` ends the node. Between two devices the one with the lower device id offers.
+is one); with no `timeoutMs` it waits 20 s, and then for an attempt under way to end and say why.
+`link(deviceId)`, `roleFor(deviceId)`, `onLink(handler)` and `onRefusal(handler)` read the state; `stop()`
+ends the node. Between two devices the one with the lower device id offers.
 
 An `IDeviceMeshLink` carries `admission`, `channelBinding` and an `authority`, the `ConnectionAuthority` of
 `@robota-sdk/agent-interface/session-mobility` that answers what the peer may do on this connection. It

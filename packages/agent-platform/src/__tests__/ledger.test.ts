@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Directory } from '../application/directory.js';
 import { deploymentRunCap, memberDailyCap } from '../application/admission.js';
@@ -7,6 +7,7 @@ import { Ledger } from '../application/ledger.js';
 import type { IAdmissionPolicy } from '../application/ports.js';
 import { DomainError } from '../kernel/errors.js';
 import { STORAGES, sqliteStorage } from './storages.js';
+import { holdTimers } from './timers.js';
 
 async function refusal(promise: Promise<unknown>): Promise<string> {
   try {
@@ -56,34 +57,37 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
   }
 
   it('wakes a watch when its run settles and returns the run as it stands at the deadline', async () => {
+    holdTimers();
     const { ledger, project, admit } = await setup();
     await admit('run-watch-001');
     const ref = { projectId: project.id, runId: 'run-watch-001' };
-    expect((await ledger.watch(project.id, 'run-watch-001', 30))?.status).toBe('queued');
+    const unchanged = ledger.watch(project.id, 'run-watch-001', 30);
+    await vi.advanceTimersByTimeAsync(30);
+    expect((await unchanged)?.status).toBe('queued');
     await ledger.claim(ref, 'w', 45_000);
-    const started = Date.now();
     const watching = ledger.watch(project.id, 'run-watch-001', 20_000);
-    setTimeout(() => void ledger.settle(ref, 'w', { status: 'succeeded', result: 1 }), 20);
+    await ledger.settle(ref, 'w', { status: 'succeeded', result: 1 });
     expect((await watching)?.status).toBe('succeeded');
-    expect(Date.now() - started).toBeLessThan(5_000);
     expect(await ledger.watch(project.id, 'run-missing-01', 1_000)).toBeUndefined();
   });
 
   it('wakes a watch when a queued run is cancelled', async () => {
+    holdTimers();
     const { ledger, project, admit } = await setup();
     await admit('run-watch-002');
     const watching = ledger.watch(project.id, 'run-watch-002', 20_000);
-    setTimeout(() => void ledger.cancel(project.id, 'run-watch-002'), 20);
+    await ledger.cancel(project.id, 'run-watch-002');
     expect((await watching)?.status).toBe('cancelled');
   });
 
   it('wakes a watch when recovery settles an abandoned run', async () => {
+    holdTimers();
     const { ledger, project, admit, advance } = await setup();
     await admit('run-watch-003');
     await ledger.claim({ projectId: project.id, runId: 'run-watch-003' }, 'gone', 1_000);
     const watching = ledger.watch(project.id, 'run-watch-003', 20_000);
     advance(5_000);
-    setTimeout(() => void ledger.recover(10), 20);
+    await ledger.recover(10);
     expect(await watching).toMatchObject({ status: 'failed', error: { code: 'interrupted' } });
   });
 
@@ -322,7 +326,8 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     const bump = () =>
       storage.transaction(async (tx) => {
         const totals = await tx.getDay('p', '2026-12-06', 'c@1');
-        await new Promise((resolve) => setTimeout(resolve, 5));
+        // Long enough for the others to read too, if nothing kept them out.
+        await new Promise((resolve) => setImmediate(resolve));
         await tx.putDay('p', '2026-12-06', 'c@1', { units: totals.units + 1, runs: totals.runs });
       });
     await Promise.all([bump(), bump(), bump()]);
@@ -371,12 +376,11 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
     });
 
     it('returns at once to a watcher while it waits', async () => {
+      holdTimers();
       const { ledger, project } = await waiting();
-      const started = Date.now();
       expect((await ledger.watch(project.id, 'run-agentic01', 20_000))?.status).toBe(
         'requires_action',
       );
-      expect(Date.now() - started).toBeLessThan(1_000);
     });
 
     it('accepts one answer to the current action, then resumes with the state and answer', async () => {
@@ -552,6 +556,7 @@ describe.each(STORAGES)('directory and ledger rules over %s storage', (_name, ma
 
   describe('progress', () => {
     it('appends steps for the lease owner only and wakes a watcher', async () => {
+      holdTimers();
       const { ledger, project, admit } = await setup();
       await admit('run-progress1');
       const ref = { projectId: project.id, runId: 'run-progress1' };
@@ -822,6 +827,7 @@ describe.each(STORAGES)('removing projects and accounts over %s storage', (_name
   });
 
   it('ends a watch on a removed project as not found instead of waiting it out', async () => {
+    holdTimers();
     const { directory, ledger } = await world();
     const project = await directory.createProject('watched');
     await ledger.admit({
@@ -831,13 +837,10 @@ describe.each(STORAGES)('removing projects and accounts over %s storage', (_name
       request: {},
       requestDigest: 'd',
     });
-    const started = Date.now();
     const watching = ledger.watch(project.id, 'run-watched-01', 20_000);
-    await new Promise((resolve) => setTimeout(resolve, 20));
     await directory.removeProject(project.id);
     ledger.projectRemoved(project.id);
     expect(await watching).toBeUndefined();
-    expect(Date.now() - started).toBeLessThan(5_000);
   });
 
   it('removes an account with its projects, keeps the last admin, and checks the password', async () => {

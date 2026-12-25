@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): process start, pipes and ownership differ by platform.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FakeRuntimeChild, onlySpawnCall } from './helpers/fake-runtime-child.js';

@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
@@ -18,6 +19,8 @@ function command(executable, args, cwd, capture = false, timeout = 60_000) {
     encoding: 'utf8',
     stdio: capture ? 'pipe' : 'inherit',
     timeout,
+    // Node starts a .cmd file only through a shell.
+    shell: executable.endsWith('.cmd'),
   });
   if (result.error || result.status !== 0)
     throw new Error(
@@ -49,9 +52,6 @@ const NATIVE_WORKSPACES = new Set([
   'apps/agent-app',
   'packages/agent-cli',
 ]);
-const SDK_WINDOWS_WORKSPACES = new Set(['agent-executor', 'agent-keyring', 'agent-organization-host',
-  'agent-os', 'agent-tools', 'agent-transport', 'agent-ui-terminal'].map((name) => `packages/${name}`));
-const WINDOWS_WORKSPACES = new Set([...NATIVE_WORKSPACES, ...SDK_WINDOWS_WORKSPACES, 'packages/agent-local-host']);
 // The source launcher exercises the workspace copy of every SDK package the CLI pins by npm alias.
 export function cliSourceWorkspaces(root) {
   const read = (dir) => JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));
@@ -64,10 +64,9 @@ const PRODUCT_WORKSPACES = new Set(['agent-cli', 'agent-gui-web', 'agent-local-h
   'agent-provider-replay'].map((name) => `packages/${name}`));
 // Root inputs outside every workspace that no binary build reads; any other unmapped input (shared tsconfig, npm and
 // toolchain settings, a build script or a native workflow) may feed one.
-const NON_NATIVE_ROOT = /^(?:scripts\/(?!(?:product|release)\/)|\.github\/(?!actions\/ci-setup\/|workflows\/(?:native-windows-ci|release-bun-binaries)\.yml$)|diagrams\/|llms\.txt$|\.gitattributes$)/u;
+const NON_NATIVE_ROOT = /^(?:scripts\/(?!(?:product|release)\/)|\.github\/(?!actions\/(?:ci-setup|pinned-downloads)\/|workflows\/(?:native-windows-ci|release-bun-binaries)\.yml$)|diagrams\/|llms\.txt$|\.gitattributes$)/u;
 const needsNative = (plan) => (plan.full ? plan.native : plan.checks.some((dir) => NATIVE_WORKSPACES.has(dir)));
-const needsWindows = (plan) => plan.full || plan.windows === true;
-const needsSdkWindows = (plan) => plan.full || (needsWindows(plan) && (plan.windowsChecks?.length ?? 0) > 0);
+const needsSdkWindows = (plan) => plan.full || (plan.windowsChecks?.length ?? 0) > 0;
 
 export function isDeveloperDocument(file) {
   if (file === FULL_PLAN_DOCUMENT) return false;
@@ -109,8 +108,11 @@ export function selectScope({
   cwd = process.cwd(),
   event,
   base,
+  reuseMain = false,
+  headSha,
+  listWorkspaces = workspaces,
 }) {
-  const all = workspaces(cwd);
+  const all = listWorkspaces(cwd);
   let windowsChecks = [];
   const full = (reason, native = true) => ({
     full: true,
@@ -122,11 +124,11 @@ export function selectScope({
     build: all.filter((p) => p.dir.startsWith('packages/') && p.scripts?.build).map((p) => p.dir),
     docs: true,
   });
-  if (event !== 'pull_request' && event !== 'push') return full('manual dispatch');
+  if (event !== 'pull_request') return full(`${event} run`);
   try {
-    if (process.env.CI_REUSE_MAIN === 'true') {
+    if (reuseMain) {
       const main = git(cwd, 'rev-parse', 'refs/remotes/origin/main');
-      if (main === process.env.CI_HEAD_SHA &&
+      if (main === headSha &&
           git(cwd, 'merge-base', base, main) === base &&
           git(cwd, 'rev-parse', 'HEAD^{tree}') === git(cwd, 'rev-parse', `${main}^{tree}`))
         return { full: false, developerDocs: false, reuseMain: true,
@@ -139,7 +141,7 @@ export function selectScope({
       cwd,
       true,
     ).split('\0');
-    const sdkManifestNeedsWindows = (project, status) => {
+    const manifestReachesRuntime = (project, status) => {
       if (status !== 'M') return true;
       try {
         const previous = JSON.parse(git(cwd, 'show', `${comparison}:${project.dir}/package.json`));
@@ -150,18 +152,16 @@ export function selectScope({
     windowsChecks = all.filter((p) => p.dir.startsWith('packages/') && !PRODUCT_WORKSPACES.has(p.dir) &&
       changes.some((file, index) => {
         if (index % 2 !== 1 || !file.startsWith(`${p.dir}/`) || isDeveloperDocument(file)) return false;
-        return file !== `${p.dir}/package.json` || sdkManifestNeedsWindows(p, changes[index - 1]);
+        return file !== `${p.dir}/package.json` || manifestReachesRuntime(p, changes[index - 1]);
       })).map((p) => p.dir);
     const changed = new Set();
     const manifests = new Set();
-    const changedFiles = [];
     let lockChanged = false;
     let broad;
     let nativeInput = false;
     let docs = false;
     let developerDocs = false;
     let metadata = false;
-    let windows = false;
     for (let index = 0; index < changes.length - 1; index += 2) {
       const status = changes[index];
       const file = changes[index + 1];
@@ -191,10 +191,6 @@ export function selectScope({
         nativeInput ||= !NON_NATIVE_ROOT.test(file);
         continue;
       }
-      windows ||= WINDOWS_WORKSPACES.has(project.dir) || /(?:windows|win32)/i.test(file);
-      if (file === `${project.dir}/package.json` && project.dir.startsWith('packages/') &&
-          !PRODUCT_WORKSPACES.has(project.dir) && sdkManifestNeedsWindows(project, status)) windows = true;
-      changedFiles.push(`:(literal)${file}`);
       if (file === `${project.dir}/package.json`) {
         if (status !== 'M') return full(`workspace manifest: ${file}`);
         const previous = JSON.parse(git(cwd, 'show', `${comparison}:${file}`));
@@ -209,20 +205,13 @@ export function selectScope({
         withoutImporters(git(cwd, 'show', `${comparison}:pnpm-lock.yaml`), manifests) !==
         withoutImporters(readFileSync(path.join(cwd, 'pnpm-lock.yaml'), 'utf8'), manifests)))
       return full('shared lockfile resolution changed');
-    if (!windows && changedFiles.length) {
-      const scan = spawnSync('git', ['grep', '-iqIE',
-        '(^|[^[:alnum:]_])(windows|win32|powershell)([^[:alnum:]_]|$)|process[.]platform|os[.]platform',
-        comparison, 'HEAD', '--', ...changedFiles], { cwd });
-      if (scan.status === 0) windows = true;
-      else if (scan.status !== 1) return full('Windows scope scan failed');
-    }
     if (docs) {
       if (!all.some((p) => p.dir === 'apps/docs')) return full('missing docs consumer');
       changed.add('apps/docs');
     }
     if (broad !== undefined) {
       // Every workspace is validated, but binaries build only when a binary input is among the changes.
-      const touched = changed.size === 0 ? [] : workspaces(cwd, [...changed].flatMap((dir) => ['--filter', `...{${dir}}`]));
+      const touched = changed.size === 0 ? [] : listWorkspaces(cwd, [...changed].flatMap((dir) => ['--filter', `...{${dir}}`]));
       return full(broad, nativeInput || touched.some((p) => NATIVE_WORKSPACES.has(p.dir)));
     }
     if (!changed.size && metadata)
@@ -237,10 +226,10 @@ export function selectScope({
         docs: false,
       };
     const selectors = [...changed].flatMap((dir) => ['--filter', `...{${dir}}`]);
-    const affected = workspaces(cwd, selectors);
+    const affected = listWorkspaces(cwd, selectors);
     if (!affected.length || [...changed].some((dir) => !affected.some((p) => p.dir === dir)))
       return full('incomplete selection');
-    const dependencies = workspaces(
+    const dependencies = listWorkspaces(
       cwd,
       affected.flatMap((p) => ['--filter', `{${p.dir}}...`]),
     );
@@ -250,7 +239,6 @@ export function selectScope({
       reason: 'affected workspaces and docs consumer',
       checks: affected.map((p) => p.dir),
       windowsChecks,
-      windows,
       build: dependencies
         .filter((p) => p.dir.startsWith('packages/') && p.scripts?.build)
         .map((p) => p.dir),
@@ -311,6 +299,17 @@ export function assertBuild(metadata, plan, sha, cwd = process.cwd()) {
       throw new Error(`Missing build output: ${dir}/dist`);
 }
 
+/**
+ * The test files under `dir` to run on `platform` besides Linux, read from the files themselves: a case guarded for
+ * that platform alone, or an `@runs-on` line naming it.
+ */
+export function hostCases(dir, platform = process.platform) {
+  const here = new RegExp(`runIf\\(process\\.platform === '${platform}'|skipIf\\(process\\.platform !== '${platform}'|@runs-on [^(]*\\b${platform}\\b`, 'u');
+  return readdirSync(path.join(dir, 'src'), { recursive: true })
+    .filter((file) => /\.test\.tsx?$/u.test(file) && here.test(readFileSync(path.join(dir, 'src', file), 'utf8')))
+    .map((file) => `src/${file.split(path.sep).join('/')}`).sort();
+}
+
 async function main() {
   const cwd = process.cwd();
   const kind = process.argv[2];
@@ -319,16 +318,14 @@ async function main() {
       cwd,
       event: process.env.CI_EVENT,
       base: process.env.CI_BASE,
+      reuseMain: process.env.CI_REUSE_MAIN === 'true',
+      headSha: process.env.CI_HEAD_SHA,
     });
-    let followup = true;
-    try {
-      followup = process.env.CI_EVENT !== 'push' || !/\n  schedule:\s*\n/.test(git(cwd, 'show', 'refs/remotes/origin/main:.github/workflows/native-windows-ci.yml'));
-    } catch { /* Keep develop validation until the schedule is available on main. */ }
     const cliSource = cliSourceWorkspaces(cwd);
     plan.cliWireReplay = plan.checks.some((dir) => cliSource.has(dir));
     appendFileSync(
       process.env.GITHUB_OUTPUT,
-      `plan=${JSON.stringify(plan)}\nnative=${needsNative(plan)}\nwindows=${needsWindows(plan)}\nsdk_windows=${needsSdkWindows(plan)}\nfollowup=${followup}\ndeveloper_docs=${plan.developerDocs}\nreuse_main=${plan.reuseMain === true}\n`,
+      `plan=${JSON.stringify(plan)}\nnative=${needsNative(plan)}\nsdk_windows=${needsSdkWindows(plan)}\ndeveloper_docs=${plan.developerDocs}\nreuse_main=${plan.reuseMain === true}\n`,
     );
     console.log(JSON.stringify(plan, null, 2));
     return;
@@ -341,8 +338,15 @@ async function main() {
     assertNativeGate(JSON.parse(process.env.CI_NEEDS));
     return;
   }
-  const plan = JSON.parse(process.env.CI_PLAN);
   const run = (...args) => command(pnpm, args, cwd, false, 20 * 60_000);
+  if (kind === 'host-cases') {
+    for (const dir of ['packages/agent-cli', 'packages/agent-local-host']) {
+      const files = hostCases(path.join(cwd, dir));
+      if (files.length) run('--filter', `./${dir}`, 'exec', 'vitest', 'run', '--no-file-parallelism', ...files);
+    }
+    return;
+  }
+  const plan = JSON.parse(process.env.CI_PLAN);
   assertSkippedPlan(plan);
   const archive = path.join(process.env.RUNNER_TEMP, 'workspace-build.tgz');
   if (kind === 'build') {
@@ -393,14 +397,19 @@ async function main() {
     // depends on, not this workspace's copy, so an agent-ui-terminal change alone is not what it checks.
     if (kind === 'tests-cli-2' && plan.checks.includes('packages/agent-cli'))
       run('--filter', './packages/agent-ui-terminal', 'run', 'test:pty');
+    // The suite left out installs from the npm registry: its answer is not about this commit alone.
+    if (kind === 'tests-cli-3' && plan.checks.includes('packages/agent-cli'))
+      run('--filter', './packages/agent-cli', 'run', 'test:bin', '--exclude', '**/react-identity.bintest.ts');
   } else if (/^tests-rest-[123]$/.test(kind)) {
     const shard = Number(kind.at(-1)) - 1;
-    const remaining = plan.checks.filter((dir) => dir !== 'packages/agent-cli')
+    // The daily platform runs take the workspaces that hold cases for them.
+    const here = { darwin: /^(?:packages|examples)\//u, win32: /^packages\//u }[process.platform];
+    const remaining = plan.checks.filter((dir) => dir !== 'packages/agent-cli' && (!here || here.test(dir)))
       .filter((_, index) => index % 3 === shard);
     if (remaining.length)
       run('-r', ...filters(remaining), '--no-sort', '--workspace-concurrency=2',
         '--if-present', 'run', 'test');
-    if (plan.full && shard === 0) run('test:scripts');
+    if (plan.full && shard === 0 && process.platform === 'linux') run('test:scripts');
   } else throw new Error(`Unknown CI job: ${kind}`);
 }
 

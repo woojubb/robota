@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   createFakeSession,
   endedTurn,
   executionResult,
   openSession,
+  roundTrip,
   startTransport,
   textPrompt,
 } from './acp-test-harness.js';
@@ -354,7 +355,7 @@ describe('session/prompt streaming', () => {
     });
     const { prompt } = await start(fake);
     const first = prompt('one');
-    await vi.waitFor(() => expect(fake.submit).toHaveBeenCalledTimes(1));
+    await fake.submitted;
     await expect(prompt('two')).rejects.toMatchObject({ code: -32602 });
     finish();
     await expect(first).resolves.toEqual({ stopReason: 'end_turn' });
@@ -376,7 +377,7 @@ describe('session/cancel', () => {
     const { prompt, editor, sessionId } = await start(fake);
 
     const pending = prompt('long task');
-    await vi.waitFor(() => expect(fake.submit).toHaveBeenCalled());
+    await fake.submitted;
     await editor.connection.agent.notify('session/cancel', { sessionId });
 
     await expect(pending).resolves.toEqual({ stopReason: 'cancelled' });
@@ -394,7 +395,7 @@ describe('session/cancel', () => {
     const { prompt, editor, sessionId, fixture } = await start(fake);
 
     const pending = prompt('long task');
-    await vi.waitFor(() => expect(fake.submit).toHaveBeenCalled());
+    await fake.submitted;
     await editor.connection.agent.notify('session/cancel', { sessionId });
 
     await expect(pending).resolves.toEqual({ stopReason: 'cancelled' });
@@ -416,22 +417,22 @@ describe('session/cancel', () => {
     const fake = createFakeSession();
     const { editor, sessionId } = await start(fake);
     await editor.connection.agent.notify('session/cancel', { sessionId });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await roundTrip(editor);
     expect(fake.abort).not.toHaveBeenCalled();
   });
 
   it('cancels the running turn when the editor goes away', async () => {
-    let signal!: AbortSignal;
+    const aborted = Promise.withResolvers<void>();
     const fake = createFakeSession(async (_text, _display, _raw, options) => {
-      signal = options!.signal!;
-      await new Promise<void>((resolve) => signal.addEventListener('abort', () => resolve()));
+      options!.signal!.addEventListener('abort', () => aborted.resolve());
+      await aborted.promise;
       return endedTurn(executionResult('', true));
     });
     const { prompt, editor } = await start(fake);
     void prompt('long task').catch(() => undefined);
-    await vi.waitFor(() => expect(fake.submit).toHaveBeenCalled());
+    await fake.submitted;
     editor.input.end();
-    await vi.waitFor(() => expect(signal.aborted).toBe(true));
+    await expect(aborted.promise).resolves.toBeUndefined();
   });
 });
 
@@ -471,11 +472,19 @@ describe('turn failures', () => {
       fake.emit('text_delta', 'c');
       return endedTurn(executionResult('abc'));
     });
+    fake.session.listCommands = () => [];
     const { prompt, fixture } = await start(fake);
+    await fixture.editor.receivedCommandLists(1);
+    // The agent looks for new commands once the turn's updates are written or given up.
+    const turnOver = Promise.withResolvers<void>();
+    fake.session.listCommands = () => {
+      turnOver.resolve();
+      return [];
+    };
     // The editor's end of the pipe is gone: no update can be written.
     fixture.editor.output.destroy();
     await prompt('hi').catch(() => undefined);
-    await vi.waitFor(() => expect(fixture.deliveryErrors.length).toBeGreaterThan(0));
+    await turnOver.promise;
     expect(fixture.deliveryErrors.filter((e) => e.context === 'session/update')).toHaveLength(1);
     expect(fake.submit).toHaveBeenCalledTimes(1);
   });

@@ -1022,9 +1022,10 @@ export async function requestWorkspaceRootBroker(
         const value: unknown = JSON.parse(frame.subarray(0, newline).toString('utf8'));
         if (typeof value !== 'object' || value === null || !('status' in value) ||
             typeof value.status !== 'string') throw new Error('Root broker response is malformed.');
-        // A `stop` is over when the broker has also let the connection go, which on Windows frees the
-        // pipe name for the next broker.
-        if (request.op === 'stop') answer = value as TResponse;
+        // A `stop` that is granted is over when the broker has also let the connection go, which on
+        // Windows frees the pipe name for the next broker. A refused one leaves the broker serving, and
+        // a Windows pipe says nothing about its end, so the refusal itself is the answer.
+        if (request.op === 'stop' && value.status === 'stopped') answer = value as TResponse;
         else finish(undefined, value as TResponse);
       } catch (error) {
         finish(error instanceof Error ? error : new Error('Root broker response is malformed.'));

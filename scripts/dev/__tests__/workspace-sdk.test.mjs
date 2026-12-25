@@ -1,63 +1,76 @@
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, it } from 'vitest';
+import { promisify } from 'node:util';
+import { beforeAll, expect, it } from 'vitest';
 
+const execute = promisify(execFile);
 const repo = new URL('../../../', import.meta.url);
 const cli = new URL('packages/agent-cli/', repo);
-const provider = new URL('packages/agent-provider/', repo);
-const name = JSON.parse(readFileSync(new URL('package.json', provider), 'utf8')).name;
+const packageName = (dir) =>
+  JSON.parse(readFileSync(new URL('package.json', new URL(dir, repo)), 'utf8')).name;
 const sourceResolver = fileURLToPath(new URL('scripts/dev/workspace-sdk.mjs', repo));
 
-function resolveForCli(specifier, source) {
-  const { status, stdout, stderr } = spawnSync(
+const provider = `${packageName('packages/agent-provider/')}/anthropic`;
+const stylesheet = `${packageName('packages/agent-ui-web/')}/styles/theme.css`;
+const unexported = `${packageName('packages/agent-provider/')}/src/anthropic/index.ts`;
+
+/** What one interpreter started in the CLI package resolves each specifier to. */
+async function resolveForCli(specifiers, options = []) {
+  const { stdout, stderr } = await execute(
     process.execPath,
     [
-      ...(source ? ['--import', sourceResolver] : []),
+      ...options,
       '--input-type=module',
       '--eval',
-      'process.stdout.write(import.meta.resolve(process.argv[1]));',
-      specifier,
+      `
+      const resolved = {};
+      for (const specifier of process.argv.slice(1)) {
+        try {
+          resolved[specifier] = import.meta.resolve(specifier);
+        } catch (error) {
+          resolved[specifier] = error.code;
+        }
+      }
+      process.stdout.write(JSON.stringify(resolved));
+    `,
+      ...specifiers,
     ],
-    { cwd: cli, encoding: 'utf8', timeout: 10_000 },
+    { cwd: cli },
   );
-  return { status, stdout, stderr };
+  return { resolved: JSON.parse(stdout), stderr };
 }
 
+let published;
+let source;
+beforeAll(async () => {
+  published = await resolveForCli([provider]);
+  source = await resolveForCli([provider, stylesheet, unexported], ['--import', sourceResolver]);
+});
+
 it('resolves SDK subpaths to source only when opted in', () => {
-  const specifier = `${name}/anthropic`;
-  const published = resolveForCli(specifier, false);
   expect(published.stderr).toBe('');
-  expect(published.stdout).toContain('/node_modules/');
-  expect(resolveForCli(specifier, true)).toEqual({
-    status: 0,
-    stdout: new URL('src/anthropic/index.ts', provider).href,
-    stderr: '',
-  });
+  expect(published.resolved[provider]).toContain('/node_modules/');
+  expect(source.stderr).toBe('');
+  expect(source.resolved[provider]).toBe(
+    new URL('packages/agent-provider/src/anthropic/index.ts', repo).href,
+  );
 });
 
 it('resolves an entry without a source condition to its own file in the checkout', () => {
-  const web = new URL('packages/agent-ui-web/', repo);
-  const { name: ui } = JSON.parse(readFileSync(new URL('package.json', web), 'utf8'));
-  const { stdout } = resolveForCli(`${ui}/styles/theme.css`, true);
-  expect(stdout).toBe(new URL('src/styles/theme.css', web).href);
+  expect(source.resolved[stylesheet]).toBe(
+    new URL('packages/agent-ui-web/src/styles/theme.css', repo).href,
+  );
 });
 
 it('preserves export restrictions in source mode', () => {
-  const result = resolveForCli(`${name}/src/anthropic/index.ts`, true);
-  expect(result.status).toBe(1);
-  expect(result.stderr).toContain('ERR_PACKAGE_PATH_NOT_EXPORTED');
+  expect(source.resolved[unexported]).toBe('ERR_PACKAGE_PATH_NOT_EXPORTED');
 });
 
-it('shares SDK state between ES imports and the CommonJS replay loader', () => {
+it('shares SDK state between ES imports and CommonJS requires', async () => {
   const tsx = fileURLToPath(new URL('node_modules/tsx/dist/esm/index.mjs', repo));
-  const core = JSON.parse(
-    readFileSync(new URL('packages/agent-core/package.json', repo), 'utf8'),
-  ).name;
-  const replay = JSON.parse(
-    readFileSync(new URL('packages/agent-provider-replay/package.json', repo), 'utf8'),
-  ).name;
-  const result = spawnSync(
+  // The keyring imports only Node built-ins, so one instance is proved without transpiling a large SDK.
+  const { stderr } = await execute(
     process.execPath,
     [
       '--import',
@@ -70,17 +83,19 @@ it('shares SDK state between ES imports and the CommonJS replay loader', () => {
       `
       import assert from 'node:assert/strict';
       import { createRequire } from 'node:module';
-      const [core, replay] = process.argv.slice(1);
+      import { fileURLToPath } from 'node:url';
+      const [keyring, replay, replaySource] = process.argv.slice(1);
       const require = createRequire(import.meta.url);
-      const { Robota } = await import(core);
-      assert.equal(typeof require(replay).createReplayProviderFromNodeLogFile, 'function');
-      assert.strictEqual(require(core).Robota, Robota);
+      const { KeyringError } = await import(keyring);
+      assert.equal(typeof KeyringError, 'function');
+      assert.strictEqual(require(keyring).KeyringError, KeyringError);
+      assert.equal(require.resolve(replay), fileURLToPath(replaySource));
     `,
-      core,
-      replay,
+      packageName('packages/agent-keyring/'),
+      packageName('packages/agent-provider-replay/'),
+      new URL('packages/agent-provider-replay/src/index.ts', repo).href,
     ],
-    { cwd: cli, encoding: 'utf8', timeout: 10_000 },
+    { cwd: cli },
   );
-  expect(result.stderr).toBe('');
-  expect(result.status).toBe(0);
+  expect(stderr).toBe('');
 });

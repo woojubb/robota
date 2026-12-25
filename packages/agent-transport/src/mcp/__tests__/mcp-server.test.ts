@@ -259,18 +259,13 @@ describe('canonical MCP runtime tools', () => {
   });
 
   it('cancels only the request signal supplied to the runtime', async () => {
-    let started!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    let observedSignal: AbortSignal | undefined;
+    const started = Promise.withResolvers<void>();
+    const aborted = Promise.withResolvers<void>();
     const session = sessions({
       invokeRuntimeTool: vi.fn(async (_name, _args, options) => {
-        observedSignal = options.signal;
-        started();
-        await new Promise<void>((resolve) =>
-          options.signal.addEventListener('abort', () => resolve(), { once: true }),
-        );
+        options.signal.addEventListener('abort', () => aborted.resolve(), { once: true });
+        started.resolve();
+        await aborted.promise;
         return { success: false, error: 'Cancelled' };
       }),
     });
@@ -278,9 +273,9 @@ describe('canonical MCP runtime tools', () => {
     const cancellation = new AbortController();
     const call = client.callTool({ name: schema.name }, { signal: cancellation.signal });
     const rejected = expect(call).rejects.toThrow();
-    await ready;
+    await started.promise;
     cancellation.abort();
     await rejected;
-    await vi.waitFor(() => expect(observedSignal?.aborted).toBe(true));
+    await expect(aborted.promise).resolves.toBeUndefined();
   });
 });

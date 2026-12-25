@@ -79,19 +79,19 @@ describe('slash-command prompts', () => {
   });
 
   it('cancels a running command through the signal it was given', async () => {
-    let seen!: AbortSignal;
+    const running = Promise.withResolvers<AbortSignal>();
     const { editor, prompt, sessionId, fake } = await start(
       (_text, signal) =>
         new Promise<string>((_resolve, reject) => {
-          seen = signal;
+          running.resolve(signal);
           signal.addEventListener('abort', () => reject(new Error('aborted')));
         }),
     );
     const pending = prompt('/loop');
-    await vi.waitFor(() => expect(seen).toBeDefined());
+    const signal = await running.promise;
     await editor.connection.agent.notify('session/cancel', { sessionId });
     await expect(pending).resolves.toEqual({ stopReason: 'cancelled' });
-    expect(seen.aborted).toBe(true);
+    expect(signal.aborted).toBe(true);
     expect(fake.abort).toHaveBeenCalled();
   });
 });

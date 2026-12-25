@@ -91,6 +91,10 @@ export const DEFAULT_UNAUTHENTICATED_LIMITS: IUnauthenticatedLimits = {
 /** What became of one datagram: it was answered, relayed, or dropped for the reason named. */
 export type TTurnDatagramOutcome =
   | 'answered'
+  /**
+   * It was handed to the socket. That a send towards a peer then failed is told to nobody: clients
+   * try addresses that cannot be reached as a matter of course.
+   */
   | 'relayed'
   /** It does not parse, or lacks what its kind has to carry. */
   | 'malformed'
@@ -109,6 +113,8 @@ export type TTurnDatagramOutcome =
   | 'own-socket'
   /** The owner has had its {@link ITurnQuotas.bytesPerSecondPerOwner}. */
   | 'byte-quota'
+  /** Wrapped for the client, it would not fit in one UDP datagram. */
+  | 'too-large'
   /** The server closed before the request was answered. */
   | 'closed';
 
@@ -167,6 +173,9 @@ const UDP = 17;
 const MAX_REALM_BYTES = 4;
 /** The smallest unauthenticated answer: a header and an ERROR-CODE with no reason phrase. */
 const MIN_ANSWER_BYTES = 28;
+/** The most data that still fits in one UDP datagram, 65,507 bytes, once framed for the client. */
+const MAX_INDICATED_BYTES = 65_460;
+const MAX_CHANNEL_BYTES = 65_500;
 /** Random ports of the relayed range tried before the range is walked in order. */
 const RELAY_PORT_TRIES = 8;
 
@@ -222,6 +231,15 @@ interface IBucket {
 
 function clientKey(rinfo: RemoteInfo | ITransportAddress): string {
   return `${rinfo.address}:${rinfo.port}`;
+}
+
+/**
+ * The peer `value` names as somewhere to send data; `undefined` for port 0, where nothing can be
+ * sent. Only a permission may name port 0: it is for an address, and its port means nothing.
+ */
+function decodeDestination(value: Buffer, transactionId: Buffer): ITransportAddress | undefined {
+  const peer = decodeXorAddress(value, transactionId);
+  return peer?.port === 0 ? undefined : peer;
 }
 
 function firstExternalIpv4(): string {
@@ -902,10 +920,13 @@ export class TurnServer {
     );
   }
 
-  private peerAddresses(request: IStunMessage): ITransportAddress[] | undefined {
+  private peerAddresses(
+    request: IStunMessage,
+    decode = decodeXorAddress,
+  ): ITransportAddress[] | undefined {
     const out: ITransportAddress[] = [];
     for (const value of attributes(request, StunAttr.XorPeerAddress)) {
-      const peer = decodeXorAddress(value, request.transactionId);
+      const peer = decode(value, request.transactionId);
       if (peer === undefined) return undefined;
       out.push(peer);
     }
@@ -946,7 +967,7 @@ export class TurnServer {
   ): void {
     const key = allocation.integrityKey;
     const numberValue = attribute(request, StunAttr.ChannelNumber);
-    const peers = this.peerAddresses(request);
+    const peers = this.peerAddresses(request, decodeDestination);
     const number =
       numberValue !== undefined && numberValue.length === 4 ? numberValue.readUInt16BE(0) : -1;
     if (number < MIN_CHANNEL || number > MAX_CHANNEL || peers === undefined || peers.length !== 1) {
@@ -1018,7 +1039,7 @@ export class TurnServer {
     const peerValue = attribute(message, StunAttr.XorPeerAddress);
     const data = attribute(message, StunAttr.Data);
     if (peerValue === undefined || data === undefined) return 'malformed';
-    const peer = decodeXorAddress(peerValue, message.transactionId);
+    const peer = decodeDestination(peerValue, message.transactionId);
     if (peer === undefined) return 'malformed';
     if (!this.permitted(allocation, peer.address)) return 'no-permission';
     if (this.isServerItself(peer)) return 'own-socket';
@@ -1046,9 +1067,11 @@ export class TurnServer {
       return 'no-allocation';
     }
     if (!this.permitted(allocation, rinfo.address)) return 'no-permission';
-    if (!this.spend(allocation.owner, data.length)) return 'byte-quota';
     const channel = allocation.channelsByPeer.get(clientKey(rinfo));
-    if (channel !== undefined && channel.expiresAt > this.now()) {
+    const onChannel = channel !== undefined && channel.expiresAt > this.now();
+    if (data.length > (onChannel ? MAX_CHANNEL_BYTES : MAX_INDICATED_BYTES)) return 'too-large';
+    if (!this.spend(allocation.owner, data.length)) return 'byte-quota';
+    if (onChannel) {
       this.send(encodeChannelData(channel.number, data), allocation.client);
       return 'relayed';
     }

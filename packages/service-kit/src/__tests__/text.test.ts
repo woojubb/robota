@@ -64,9 +64,8 @@ describe('what a reader sees', () => {
   });
 });
 
-it('a long text made to be hard takes no time to speak of', () => {
-  const text = '\u{1F469}\u200D\u{1F469}\u200D'.repeat(10_000);
-  const before = performance.now();
-  expect(visible(text)).toBe('\u{1F469}'.repeat(20_000));
-  expect(performance.now() - before).toBeLessThan(2_000);
+it('is taken out of a long text that is made to be hard', () => {
+  // So long that work growing with the square of the text would outlast the test itself.
+  const text = '\u{1F469}\u200D\u{1F469}\u200D'.repeat(400_000);
+  expect(visible(text)).toBe('\u{1F469}'.repeat(800_000));
 });

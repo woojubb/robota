@@ -6,11 +6,18 @@
  * exactly as before.
  */
 import { Client } from '@modelcontextprotocol/client';
+import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createMcpTransport } from '../mcp-transport.js';
-import { ASK_TOOL, PERMISSION_TOOL, createPromptingSession } from './prompting-session.js';
+import {
+  ASK_TOOL,
+  PERMISSION_TOOL,
+  createPromptingSession,
+  firstToolCall,
+} from './prompting-session.js';
 import { createPeerTransport } from './stdio-peer.js';
 
 import type {
@@ -53,11 +60,13 @@ async function serve(options: IServeOptions = {}) {
   await transport.start();
   const serverFrames: Array<{ id?: number; method?: string; params?: Record<string, unknown> }> =
     [];
+  const arrivals = new EventEmitter();
   let pendingLine = '';
   stdout.on('data', (chunk: Buffer) => {
     const lines = (pendingLine + chunk.toString()).split('\n');
     pendingLine = lines.pop() ?? '';
     for (const line of lines) if (line.trim() !== '') serverFrames.push(JSON.parse(line));
+    arrivals.emit('frames');
   });
   const elicitation = options.elicitation ?? { form: {} };
   const client = new Client(
@@ -65,10 +74,12 @@ async function serve(options: IServeOptions = {}) {
     { capabilities: elicitation === false ? {} : { elicitation } },
   );
   const asked: ElicitRequestFormParams[] = [];
+  const questionArrived = Promise.withResolvers<void>();
   if (elicitation !== false) {
     client.setRequestHandler('elicitation/create', async (request, ctx) => {
       const params = request.params as ElicitRequestFormParams;
       asked.push(params);
+      questionArrived.resolve();
       return (options.answer ?? allowOnce)(params, ctx.mcpReq.signal);
     });
   }
@@ -77,21 +88,18 @@ async function serve(options: IServeOptions = {}) {
     await client.close();
     await transport.stop();
   });
-  return { fake, client, asked, serverFrames };
-}
-
-type TFrames = Awaited<ReturnType<typeof serve>>['serverFrames'];
-
-/**
- * Whether the server withdrew its elicitation request: it sent `notifications/cancelled` naming it.
- * Asserted on the wire because the v2 client SDK ignores a cancellation of request id 0 (it tests
- * the id for truthiness), and the first server-to-client request is id 0.
- */
-function withdrewElicitation(frames: TFrames): boolean {
-  const asked = frames.find((frame) => frame.method === 'elicitation/create');
-  return frames.some(
-    (frame) => frame.method === 'notifications/cancelled' && frame.params?.requestId === asked?.id,
-  );
+  /**
+   * Settles once the server has withdrawn its elicitation request: it sent `notifications/cancelled`
+   * naming it. Read on the wire because the v2 client SDK ignores a cancellation of request id 0 (it
+   * tests the id for truthiness), and the first server-to-client request is id 0.
+   */
+  const questionWithdrawn = async (): Promise<void> => {
+    const { id } = serverFrames.find((frame) => frame.method === 'elicitation/create')!;
+    const withdrawn = (frame: (typeof serverFrames)[number]): boolean =>
+      frame.method === 'notifications/cancelled' && frame.params?.requestId === id;
+    while (!serverFrames.some(withdrawn)) await once(arrivals, 'frames');
+  };
+  return { fake, client, asked, questionArrived: questionArrived.promise, questionWithdrawn };
 }
 
 function envelope(result: unknown): Record<string, unknown> {
@@ -180,7 +188,8 @@ describe('stdio: a caller answers its own permission prompt', () => {
     process.on('unhandledRejection', onUnhandled);
     try {
       expect(await client.callTool(callWrite)).toMatchObject({ isError: false });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      // Node reports a rejection nobody handled before it runs the next immediate.
+      await setImmediate();
       expect(unhandled).toEqual([]);
     } finally {
       process.off('unhandledRejection', onUnhandled);
@@ -338,7 +347,7 @@ describe('stdio: a question belongs to the call that raised it', () => {
     const foreign = fake.foreignTurn(gate);
 
     const call = client.callTool({ name: 'agent_submit', arguments: { prompt: 'ls' } });
-    await vi.waitFor(() => expect(fake.session.submit).toHaveBeenCalledOnce());
+    await fake.submitted;
     open();
 
     expect(await foreign).toBe(false);
@@ -348,22 +357,22 @@ describe('stdio: a question belongs to the call that raised it', () => {
   });
 
   it('withdraws the question when the session settles the prompt first', async () => {
-    const { fake, client, asked, serverFrames } = await serve({
+    const { fake, client, questionArrived, questionWithdrawn } = await serve({
       askClient: true,
       answer: () => new Promise<ElicitResult>(() => undefined),
     });
 
     const call = client.callTool(callWrite);
-    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await questionArrived;
     fake.settleClosed('p1');
 
     expect(await call).toEqual(DENIED);
-    await vi.waitFor(() => expect(withdrewElicitation(serverFrames)).toBe(true));
+    await expect(questionWithdrawn()).resolves.toBeUndefined();
     expect(fake.session.resolvePermission).not.toHaveBeenCalled();
   });
 
   it('withdraws the question when the client cancels its call', async () => {
-    const { fake, client, asked, serverFrames } = await serve({
+    const { fake, client, questionArrived, questionWithdrawn } = await serve({
       askClient: true,
       answer: () => new Promise<ElicitResult>(() => undefined),
     });
@@ -371,11 +380,12 @@ describe('stdio: a question belongs to the call that raised it', () => {
 
     const call = client.callTool(callWrite, { signal: cancellation.signal });
     const rejected = expect(call).rejects.toThrow();
-    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    await questionArrived;
     cancellation.abort();
 
     await rejected;
-    await vi.waitFor(() => expect(withdrewElicitation(serverFrames)).toBe(true));
-    await vi.waitFor(() => expect(fake.parkedIds()).toEqual([]));
+    await expect(questionWithdrawn()).resolves.toBeUndefined();
+    await expect(firstToolCall(fake)).resolves.toMatchObject({ success: false });
+    expect(fake.parkedIds()).toEqual([]);
   });
 });

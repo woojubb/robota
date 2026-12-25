@@ -70,9 +70,9 @@ export class MeshLinkEndedError extends Error {
     const peer = details.peer;
     if (peer !== undefined) {
       parts.push(
-        `connection ${peer.state} [${peer.history.join(' > ')}], ice ${peer.ice ?? '?'}, gathering ${
-          peer.gathering ?? '?'
-        }, candidates ${peer.localCandidates} sent / ${peer.remoteCandidates} applied, closed by ${
+        `connection ${peer.state} [${peer.history.join(' > ')}], ice ${peer.ice ?? '?'}${
+          peer.pathFound ? ' (a path was found)' : ''
+        }, gathering ${peer.gathering ?? '?'}, candidates ${peer.localCandidates} sent / ${peer.remoteCandidates} applied, closed by ${
           peer.closedBy ?? 'the peer or the network'
         }${peer.handlerError !== undefined ? ` (${peer.handlerError})` : ''}`,
       );

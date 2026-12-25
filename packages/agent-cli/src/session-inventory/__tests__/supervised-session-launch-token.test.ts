@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): process start, pipes and ownership differ by platform.
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { EventEmitter } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';

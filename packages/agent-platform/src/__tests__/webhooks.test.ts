@@ -6,9 +6,9 @@ import { PlatformApiError } from '../client/client.js';
 import { verifyWebhookSignature } from '../client/webhook.js';
 import type { IRunEvent } from '../contracts/index.js';
 import { createSecretBox } from '../kernel/secret-box.js';
-import { startHarness, TEST_KEYRING, type IHarness } from './helpers.js';
+import { deferredWork, startHarness, TEST_KEYRING, type IHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
-import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEchoBinding } from './toy.js';
+import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding } from './toy.js';
 
 interface IDelivery {
   url: string;
@@ -37,14 +37,6 @@ function receiver() {
     answer: (next: number) => (status = next),
     events: () => deliveries.flatMap((delivery) => delivery.parsed.events),
   };
-}
-
-async function until(check: () => boolean, ms = 2_000): Promise<void> {
-  const end = Date.now() + ms;
-  while (!check()) {
-    if (Date.now() > end) throw new Error('timed out');
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
 }
 
 async function code(promise: Promise<unknown>): Promise<string> {
@@ -87,7 +79,14 @@ describe('project webhooks through the gateway', () => {
 
   it('posts a run that waits and then finishes, signed, in order, and nothing else by default', async () => {
     const hook = receiver();
-    h = await startHarness({ capabilities: [confirmedAddBinding()], webhookFetch: hook.send });
+    const work = deferredWork();
+    const now = () => new Date('2026-12-07T00:00:00.000Z');
+    h = await startHarness({
+      capabilities: [confirmedAddBinding()],
+      webhookFetch: hook.send,
+      defer: work.defer,
+      clock: now,
+    });
     const project = await h.client.createProject('hooked');
     const { secret } = await h.client.putWebhook(project.id, { url: 'https://receiver.test/in' });
     const runner = h.client.withToken((await h.client.issueKey(project.id, 'k')).secret);
@@ -95,13 +94,14 @@ describe('project webhooks through the gateway', () => {
       capability: CONFIRMED_ADD,
       request: { add: 2 },
     });
-    await until(() => hook.events().length >= 1);
+    await work.settled();
+    expect(hook.events().map((event) => event.type)).toEqual(['run.waiting']);
     await runner.answerRun('run-hook-wait', {
       actionId: asked.action?.id ?? '',
       answer: { ok: true },
     });
     await runner.waitForRun('run-hook-wait');
-    await until(() => hook.events().some((event) => event.type === 'run.finished'));
+    await work.settled();
     expect(hook.events().map((event) => [event.type, event.runId])).toEqual([
       ['run.waiting', 'run-hook-wait'],
       ['run.finished', 'run-hook-wait'],
@@ -111,15 +111,11 @@ describe('project webhooks through the gateway', () => {
     for (const delivery of hook.deliveries) {
       expect(delivery.url).toBe('https://receiver.test/in');
       expect(delivery.parsed.projectId).toBe(project.id);
-      expect(await verifyWebhookSignature(secret!, delivery.signature, delivery.body)).toBe(true);
-      expect(await verifyWebhookSignature('whsec_other', delivery.signature, delivery.body)).toBe(
-        false,
-      );
-      expect(
-        await verifyWebhookSignature(secret!, delivery.signature, delivery.body, {
-          now: () => new Date(Date.now() + 600_000),
-        }),
-      ).toBe(false);
+      const verify = (key: string, at: () => Date) =>
+        verifyWebhookSignature(key, delivery.signature, delivery.body, { now: at });
+      expect(await verify(secret!, now)).toBe(true);
+      expect(await verify('whsec_other', now)).toBe(false);
+      expect(await verify(secret!, () => new Date(now().getTime() + 600_000))).toBe(false);
     }
   });
 
@@ -296,7 +292,8 @@ describe.each(STORAGES)('webhook delivery over %s storage', (_name, make) => {
 describe('webhooks in a single process', () => {
   it('posts a finished run without waiting for a sweep', async () => {
     const hook = receiver();
-    const h = await startHarness({ capabilities: [textEchoBinding()], webhookFetch: hook.send });
+    const work = deferredWork();
+    const h = await startHarness({ webhookFetch: hook.send, defer: work.defer });
     try {
       const project = await h.client.createProject('p');
       await h.client.putWebhook(project.id, { url: 'https://receiver.test/' });
@@ -305,8 +302,8 @@ describe('webhooks in a single process', () => {
         capability: TEXT_ECHO,
         request: { text: 'hi' },
       });
-      await until(() => hook.events().length === 1);
-      expect(hook.events()[0]).toMatchObject({ type: 'run.finished', status: 'succeeded' });
+      await work.settled();
+      expect(hook.events()).toMatchObject([{ type: 'run.finished', status: 'succeeded' }]);
     } finally {
       await h.close();
     }

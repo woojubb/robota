@@ -96,18 +96,23 @@ export function inProcessDataChannels(): () => IDataChannelModule {
         end.status = 'connected';
         end.changed?.('connected');
       }
-      for (const channel of this.channels) {
-        const paired = new Channel(channel.getLabel());
-        remote.channels.push(paired);
-        paired.link(channel);
-        remote.offered?.(paired);
-        channel.link(paired);
-      }
+      for (const channel of this.channels) this.pair(channel, remote);
+    }
+
+    private pair(channel: Channel, remote: Connection): void {
+      const paired = new Channel(channel.getLabel());
+      remote.channels.push(paired);
+      paired.link(channel);
+      remote.offered?.(paired);
+      channel.link(paired);
     }
 
     public createDataChannel(label: string): TChannel {
       const channel = new Channel(label);
       this.channels.push(channel);
+      // Opened on a connection that is already up: linked once its owner has it.
+      const remote = this.status === 'connected' ? this.remote : undefined;
+      if (remote !== undefined) queueMicrotask(() => this.pair(channel, remote));
       return channel;
     }
 

@@ -219,6 +219,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
       admission: hostedAdmission(limits),
       memberCeilings: memberCeilings(limits),
       runRetentionDays: retentionDays(env),
+      defer: (work) => ctx.waitUntil(work),
       report,
     });
     migrateMemberProjectDailyUnits(ctx.storage);

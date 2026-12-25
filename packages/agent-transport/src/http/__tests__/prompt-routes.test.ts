@@ -33,11 +33,12 @@ function stubHandle(): ITurnHandle {
 /**
  * A session whose turn asks once, the way the real prompt registry does: it parks the prompt only
  * while someone listens for it and fails closed otherwise, settles the first answer for an id, and
- * emits `prompt_resolved` synchronously as it settles.
+ * emits `prompt_resolved` synchronously as it settles. With `failWhen` the turn does not wait for the
+ * answer: it fails when that settles.
  */
 function createAskingSession(
   kind: 'permission' | 'ask',
-  options: { ignoreAnswers?: boolean; throwAfterAsk?: boolean } = {},
+  options: { ignoreAnswers?: boolean; failWhen?: Promise<void> } = {},
 ) {
   const listeners = new Map<string, Set<(data: unknown) => void>>();
   const emit = (event: string, data: unknown): void => {
@@ -78,13 +79,14 @@ function createAskingSession(
       settle(id, kind === 'permission' ? false : { type: 'cancelled' });
     }
   };
+  const unsubscribed = Promise.withResolvers<void>();
   const session = createTestInteractiveSession({
     // Like the real session: an aborted turn settles every prompt it left parked.
     abort: failAllClosed,
     submit: (async () => {
-      if (options.throwAfterAsk === true) {
+      if (options.failWhen !== undefined) {
         void ask();
-        await new Promise((r) => setTimeout(r, 5));
+        await options.failWhen;
         throw new Error('the turn failed while its prompt was open');
       }
       const answer = await ask();
@@ -101,6 +103,7 @@ function createAskingSession(
       listeners.get(event)?.delete(handler);
       // Like the real session: the last prompt listener leaving settles what it left parked.
       if ((listeners.get(gate)?.size ?? 0) === 0) failAllClosed();
+      if ([...listeners.values()].every((set) => set.size === 0)) unsubscribed.resolve();
     }) as IInteractiveSession['off'],
   });
   return {
@@ -108,6 +111,8 @@ function createAskingSession(
     resolvePermission,
     resolveAsk,
     listenerCount: (e: string) => listeners.get(e)?.size ?? 0,
+    /** Settles once nobody listens to the session any more. */
+    unsubscribed: unsubscribed.promise,
   };
 }
 
@@ -263,15 +268,14 @@ describe('HTTP prompt routes', () => {
   });
 
   it('forgets the session prompts when the prompt-receiving stream ends', async () => {
-    const { session } = createAskingSession('permission');
+    const { session, unsubscribed } = createAskingSession('permission');
     const routes = routesFor(session);
     const { reader, seen } = await openTurn(routes, true);
     await readUntil(reader, seen, 'event: permission_request');
 
     await reader.cancel();
-    await vi.waitFor(async () => {
-      expect(await (await routes.request('/prompts')).json()).toEqual({ prompts: [] });
-    });
+    await unsubscribed;
+    expect(await (await routes.request('/prompts')).json()).toEqual({ prompts: [] });
     expect((await routes.request('/prompts/p1', json({ result: true }))).status).toBe(404);
   });
 
@@ -286,12 +290,15 @@ describe('HTTP prompt routes', () => {
   });
 
   it('stops listing a prompt another surface still holds once this stream ended', async () => {
-    const { session } = createAskingSession('permission', { throwAfterAsk: true });
+    const failure = Promise.withResolvers<void>();
+    const { session } = createAskingSession('permission', { failWhen: failure.promise });
     // Another surface listening keeps the prompt parked after this stream lets go of it.
     session.on('permission_request', () => {});
     const routes = routesFor(session);
     const { reader, seen } = await openTurn(routes, true);
+    await readUntil(reader, seen, 'event: permission_request');
 
+    failure.resolve();
     await readUntil(reader, seen, 'event: error');
     expect(await (await routes.request('/prompts')).json()).toEqual({ prompts: [] });
     expect((await routes.request('/prompts/p1', json({ result: true }))).status).toBe(404);

@@ -11,6 +11,7 @@ import { PlatformApiError } from '../client/client.js';
 import type { ISettlement } from '../domain/run.js';
 import { startHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
+import { holdTimers } from './timers.js';
 import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEcho, textEchoBinding } from './toy.js';
 
 const ANN = 'u_ann';
@@ -419,15 +420,16 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
   });
 
   it('ends the wait of whoever watches', async () => {
+    holdTimers();
     const { ledger, id, ref, admit, working } = await world();
     await admit('run-watch-0001');
     const queued = ledger.watch(id, 'run-watch-0001', 20_000);
-    setTimeout(() => void ledger.discard(id, 'run-watch-0001'), 10);
+    await ledger.discard(id, 'run-watch-0001');
     expect(await queued).toBeUndefined();
     await working('run-watch-0002');
     await ledger.discard(id, 'run-watch-0002');
     const stopping = ledger.watch(id, 'run-watch-0002', 20_000);
-    setTimeout(() => void ledger.settle(ref('run-watch-0002'), 'w', { status: 'succeeded' }), 10);
+    await ledger.settle(ref('run-watch-0002'), 'w', { status: 'succeeded' });
     expect(await stopping).toBeUndefined();
   });
 
@@ -549,7 +551,12 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
 
   it('needs no other traffic than repeated deletes to get rid of a run whose executor vanished', async () => {
     let now = new Date('2026-12-06T10:00:00.000Z');
-    const h = await startHarness({ storage: make(), clock: () => now });
+    const sweeps: Promise<unknown>[] = [];
+    const h = await startHarness({
+      storage: make(),
+      clock: () => now,
+      defer: (work) => void sweeps.push(work),
+    });
     try {
       const { id: projectId } = await h.client.createProject('p');
       const caller = h.client.withToken((await h.client.issueKey(projectId, 'k')).secret);
@@ -564,10 +571,9 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
       await h.host.ledger.claim(ref, 'gone', 45_000);
       expect(await caller.deleteEndUserRuns(ANN)).toEqual(STOPPING);
       now = new Date('2026-12-06T10:05:00.000Z');
-      let left = await caller.deleteEndUserRuns(ANN);
-      for (let i = 0; i < 100 && left.stopping > 0; i += 1)
-        left = await caller.deleteEndUserRuns(ANN);
-      expect(left).toEqual(NOTHING);
+      await caller.deleteEndUserRuns(ANN);
+      await Promise.all(sweeps);
+      expect(await caller.deleteEndUserRuns(ANN)).toEqual(NOTHING);
     } finally {
       await h.close();
     }

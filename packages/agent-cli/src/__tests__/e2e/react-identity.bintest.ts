@@ -6,11 +6,16 @@ import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as pty from '@homebridge/node-pty-prebuilt-multiarch';
 import { expect, it } from 'vitest';
 import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
 import { approveTestWorkspaceCommand } from '../helpers/approve-test-workspace.js';
+import { TestTerminal } from '../helpers/terminal.js';
 
+/**
+ * Installs the packed CLI as a user does, from the npm registry, so its answer is about what the
+ * registry serves today and not only about this source. No job runs it; run it on a built CLI, by hand,
+ * when the React of the CLI or of its terminal UI changes: `test:bin react-identity`.
+ */
 it.each(['19.2.7', '19.3.1'])(
   'starts an installed interactive CLI alongside a web UI using React %s',
   async (reactVersion) => {
@@ -29,7 +34,7 @@ it.each(['19.2.7', '19.3.1'])(
         );
       });
     });
-    let terminal: pty.IPty | undefined;
+    let terminal: TestTerminal | undefined;
     try {
       for (const dir of [candidate, consumer, home, workspace]) mkdirSync(dir);
       cpSync(join(packageRoot, 'dist'), join(candidate, 'dist'), { recursive: true });
@@ -120,35 +125,17 @@ it.each(['19.2.7', '19.3.1'])(
         ],
         { cwd: workspace, env, timeout: 20_000 },
       );
-      let output = '';
-      terminal = pty.spawn(process.execPath, [cli, '--disable-update-check'], {
-        name: 'xterm-256color',
-        cols: 100,
-        rows: 32,
-        cwd: workspace,
-        env,
-      });
-      terminal.onData((data) => {
-        output += data;
-      });
-      const waitFor = async (marker: RegExp, offset = 0) => {
-        const deadline = Date.now() + 20_000;
-        while (!marker.test(output.slice(offset)) && Date.now() < deadline)
-          await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(output.slice(offset)).toMatch(marker);
-      };
-      await waitFor(/Type a message or \/help/);
-      terminal.write('Reply with the fixture marker');
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      terminal.write('\r');
-      await waitFor(/REACT_TEST_OK/);
-      const slashOffset = output.length;
-      terminal.write('/help');
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      terminal.write('\r');
-      await waitFor(/Commands|Available commands/i, slashOffset);
+      terminal = new TestTerminal(process.execPath, [cli, '--disable-update-check'], env, workspace);
+      // A first start asks once whether to add web search, which this model does not have built in.
+      await terminal.waitFor(/Enter to skip/);
+      terminal.pty.write('\r');
+      await terminal.waitFor(/Type a message or \/help/);
+      await terminal.type('Reply with the fixture marker');
+      await terminal.waitFor(/REACT_TEST_OK/);
+      await terminal.type('/help');
+      await terminal.waitFor(/Commands|Available commands/i);
     } finally {
-      terminal?.kill();
+      if (terminal?.exited === undefined) terminal?.pty.kill();
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(temp, { recursive: true, force: true });

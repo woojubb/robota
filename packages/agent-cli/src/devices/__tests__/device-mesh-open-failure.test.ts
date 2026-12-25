@@ -1,9 +1,8 @@
 /**
- * Opening the mesh endpoint with the local network on starts a listening socket before the node
- * exists; if the node cannot be made, that socket must not outlive the failed open.
+ * Opening the mesh endpoint with the local network on starts a listening relay before the node
+ * exists; if the node cannot be made, the failed open closes that relay, and its socket with it.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -11,16 +10,22 @@ import { createInMemoryMeshRelayHub } from '@robota-sdk/agent-transport/webrtc';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createFileCredentialStore } from '../../credentials/file-credential-store.js';
-import { createFileMeshAddressCache } from '../address-cache.js';
 import { createDeviceIdentityService } from '../device-identity-service.js';
 import { openDeviceMesh } from '../device-mesh.js';
 import { scriptedOperator } from './fake-secret-terminal.js';
 import { createTestRuntimeContext } from './runtime-context-fixture.js';
 
+let closeRelay: unknown;
+
 vi.mock('@robota-sdk/agent-transport/webrtc', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@robota-sdk/agent-transport/webrtc')>();
   return {
     ...actual,
+    startLanMeshRelay: async (options: Parameters<typeof actual.startLanMeshRelay>[0]) => {
+      const relay = await actual.startLanMeshRelay(options);
+      closeRelay = vi.spyOn(relay, 'close');
+      return relay;
+    },
     DeviceMeshNode: class {
       public constructor() {
         throw new Error('node could not be made');
@@ -39,23 +44,14 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
-function bindable(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const server = createServer();
-    server.once('error', () => resolve(false));
-    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
-  });
-}
-
 describe('a failed open of the mesh endpoint', () => {
-  it('closes the local-network endpoint it had started', async () => {
+  it('closes the local-network relay it had started', async () => {
     const root = join(home, '.agent-fixture');
-    const directory = join(root, 'devices');
     const store = createFileCredentialStore(join(root, 'credentials'), { withinRoot: root });
     const productRuntime = createTestRuntimeContext(root);
     const service = createDeviceIdentityService({
       productRuntime,
-      directory,
+      directory: join(root, 'devices'),
       withinRoot: root,
       store,
       openTerminal: () => scriptedOperator().session,
@@ -73,9 +69,6 @@ describe('a failed open of the mesh endpoint', () => {
         lan: { host: '127.0.0.1', mdns: false },
       }),
     ).rejects.toThrow(/could not be made/);
-
-    const port = createFileMeshAddressCache(directory).lastListenPort();
-    expect(port).toBeDefined();
-    await expect.poll(() => bindable(port!)).toBe(true);
+    expect(closeRelay).toHaveBeenCalledTimes(1);
   });
 });

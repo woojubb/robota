@@ -182,7 +182,7 @@ test('a worker line past the bound is dropped and the worker is stopped, never b
       endpoint,
       upstream: createScriptedUpstream([]),
       launch: launchProcess(
-        ['-e', "process.stdout.write('x'.repeat(5_000_000)); setTimeout(() => {}, 60_000);"],
+        ['-e', "process.stdout.write('x'.repeat(5_000_000)); process.stdin.resume();"],
         localPaths,
       ),
       verify: observeOnly,
@@ -193,8 +193,30 @@ test('a worker line past the bound is dropped and the worker is stopped, never b
     });
     assert.equal(record.result, undefined);
     assert.ok(record.diagnostics.some((line) => line.includes('exceeded the bound')));
+    assert.ok(!record.diagnostics.some((line) => line.includes('hard deadline')));
     assert.equal(record.upstreamAttempts, 0);
-    assert.ok(record.elapsedMs < 25_000);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a worker that exits without a result ends the trial, its last output read', async () => {
+  const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
+  const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
+  try {
+    const record = await runTrial({
+      task,
+      model,
+      endpoint,
+      upstream: createScriptedUpstream([]),
+      launch: launchProcess(['-e', "process.stdout.write('last words');"], localPaths),
+      verify: observeOnly,
+      baseDir: base,
+      deadlineMs: 30_000,
+      trialName: 'local-early-exit',
+    });
+    assert.equal(record.result, undefined);
+    assert.deepEqual(record.diagnostics, ['last words']);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
@@ -264,6 +286,11 @@ test(
 test('a settlement still pending when the worker reports its result is in the trial record', async () => {
   const task = CODING_TASKS.find((candidate) => candidate.id === 'bug-repair') as ICodingTask;
   const base = mkdtempSync(join(tmpdir(), 'coding-trial-test-'));
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let settled = false;
   try {
     const record = await runTrial({
       task,
@@ -274,7 +301,8 @@ test('a settlement still pending when the worker reports its result is in the tr
         admit: () => ({
           ok: true,
           settle: async () => {
-            await new Promise((wait) => setTimeout(wait, 300));
+            await released;
+            settled = true;
             return { stop: 'no record confirmed the call' };
           },
         }),
@@ -325,11 +353,18 @@ test('a settlement still pending when the worker reports its result is in the tr
             stdout,
             stderr: new PassThrough(),
             exited,
-            kill: () => done(null),
+            // The settlement ends only after the runner has seen the worker stop.
+            kill: () => {
+              done(null);
+              setImmediate(release);
+            },
           },
         };
       },
-      verify: observeOnly,
+      verify: (verified, tree) => {
+        assert.equal(settled, true, 'the tree is observed after the last settlement');
+        return observeOnly(verified, tree);
+      },
       baseDir: base,
       deadlineMs: 30_000,
       trialName: 'pending-settle',
@@ -337,7 +372,6 @@ test('a settlement still pending when the worker reports its result is in the tr
     assert.equal(record.stopReason, 'no record confirmed the call');
     assert.equal(record.relayLog.length, 1);
     assert.equal(record.relayLog[0]?.outcome, 'stopped');
-    assert.ok((record.relayLog[0]?.accountingMs ?? 0) >= 250);
   } finally {
     rmSync(base, { recursive: true, force: true });
   }

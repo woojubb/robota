@@ -247,8 +247,11 @@ describe('lock', () => {
   });
 });
 
+/** Windows takes a pipe only from the registered process itself; this endpoint answers for a child. */
+const itAnswersForAChild = it.skipIf(process.platform === 'win32');
+
 describe('stop', () => {
-  it('returns only once the registration is gone and the registered process has exited', async () => {
+  itAnswersForAChild('returns only once the registration is gone and the registered process has exited', async () => {
     const { endpoint, clock } = await stoppingRuntime({ id: ID, status: 'stopping', generation: GENERATION });
     await stopSupervisedSession(ID, root, GENERATION, { ...PATIENT, clock });
     expect(clock.pauses).toBe(2);
@@ -277,7 +280,7 @@ describe('stop', () => {
 });
 
 describe('stop of a runtime this process started', () => {
-  it.each<[string, TControlAnswer]>([
+  itAnswersForAChild.each<[string, TControlAnswer]>([
     ['hangs up without answering', undefined],
     ['refuses the stop', { id: ID, status: 'refused' }],
     ['confirms the stop', { id: ID, status: 'stopping', generation: GENERATION }],
