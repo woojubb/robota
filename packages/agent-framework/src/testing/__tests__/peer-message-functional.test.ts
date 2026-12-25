@@ -7,9 +7,9 @@
  * composition root would — through the session's peer-message entry point, not through `submit`
  * with a hand-set option.
  *
- * What it proves is the pair of things the issue names: a peer message reaches the runtime WITH its
- * origin intact, and it can trigger a response. The unit tests cover the ingress's decisions; this
- * covers that the wiring actually carries them into a live agent loop.
+ * What it proves is a pair of things: a peer message reaches the runtime WITH its origin intact,
+ * and it can trigger a response. The unit tests cover the ingress's decisions; this covers that the
+ * wiring actually carries them into a live agent loop.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -112,8 +112,8 @@ describe('peer session-to-session messaging (framework functional)', () => {
   });
 
   it('two live sessions hold a conversation in both directions', async () => {
-    // The acceptance criterion stated as an observable: each side's answer becomes the other
-    // side's next incoming message, and both transcripts show a peer turn.
+    // Each side takes a message from the other, runs a turn of its own for it, and says that a peer
+    // started the turn.
     alice = scriptedSession({ turns: [{ text: 'alice replies' }] });
     bob = scriptedSession({ turns: [{ text: 'bob replies' }] });
 

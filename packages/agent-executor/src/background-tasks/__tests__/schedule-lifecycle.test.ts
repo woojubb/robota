@@ -149,7 +149,7 @@ describe('manager schedule lifecycle', () => {
     expect(handles[0]?.resume).toHaveBeenCalledOnce();
   });
 
-  it('pauses a mid-fire (running) schedule — status paused, slot released (review CONSIDER)', async () => {
+  it('pauses a mid-fire (running) schedule — status paused, slot released', async () => {
     const { manager, handles, emits, id } = await spawnScheduled();
     // Drive a wake so the schedule is mid-fire (running).
     emits[0]?.({ type: 'background_task_waking', instruction: 'wake' });

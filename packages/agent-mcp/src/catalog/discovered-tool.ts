@@ -169,9 +169,9 @@ function joinTextContent(content: readonly IUniversalObjectValue[]): string {
 /**
  * The runtime tool for one catalog entry.
  *
- * A class, not a closure-backed object literal: `tool-is-registrable.test.ts` (and this unit's
- * mirror of it, `dynamic-tool-registration.test.ts`) assert retention by reading the `eventService`
- * field back off the instance, the same way `MCPTool` and `RelayMcpTool` expose theirs.
+ * A class, not a closure-backed object literal: `tool-is-registrable.test.ts` and
+ * `dynamic-tool-registration.test.ts` assert retention by reading the `eventService` field back off
+ * the instance.
  */
 class DiscoveredMCPTool implements IToolWithEventService {
   readonly schema: IToolSchema;

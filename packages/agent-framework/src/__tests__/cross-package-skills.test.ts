@@ -3,7 +3,7 @@
  *
  * Verifies:
  * - SkillCommandSource discovers skills from .claude/skills directories
- * - Discovered skills flow into buildSystemPrompt from agent-sdk
+ * - Discovered skills flow into this package's buildSystemPrompt
  * - Skills with disable-model-invocation are excluded from system prompt
  * - PluginCommandSource exposes loaded plugin skills as slash commands
  * - CommandRegistry aggregates command module + skill + plugin sources

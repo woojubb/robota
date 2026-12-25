@@ -6,12 +6,11 @@ import type { IHeadlessInteractionChannelOptions } from '../headless/HeadlessInt
 const testHost = createTestFrameworkHost();
 
 /**
- * The same field, at the surface that also had to remember it.
+ * A preset's resolved `effort` reaches the session from the headless surface.
  *
- * A preset's resolved `effort` reached nothing at startup. Wiring it through the TUI alone would have
- * left print and serve mode dropping it, which is exactly the defect this item names: the projection
- * from resolved intent to session options is hand-written per surface, so a field is present wherever
- * someone remembered it and silently absent everywhere else.
+ * The projection from resolved intent to session options is hand-written per surface, so a field is
+ * present wherever someone remembered it and silently absent everywhere else. That the terminal
+ * carries it says nothing about print and serve mode.
  *
  * The projection is inline in `createSession()`, so `buildRuntimeSession` — the seam it builds
  * through — is stubbed and its argument inspected. That the check has to reach in this way is itself

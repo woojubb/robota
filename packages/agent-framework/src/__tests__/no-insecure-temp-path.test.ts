@@ -16,7 +16,8 @@ const SRC_ROOT = fileURLToPath(new URL('..', import.meta.url));
  * So the one pattern that must not come back is a path built by string-joining a name onto
  * `os.tmpdir()`. `mkdtemp(join(tmpdir(), 'prefix-'))` is the sanctioned form and is allowed.
  *
- * This floor is scoped to the framework package until a repo-wide harness scan takes over.
+ * This floor covers `agent-framework` alone. `agent-cli` has one like it; in every other package
+ * only CodeQL itself would find such a path.
  */
 function walk(dir: string): string[] {
   const out: string[] = [];

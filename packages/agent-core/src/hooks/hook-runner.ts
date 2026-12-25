@@ -108,9 +108,9 @@ export async function runHooks(
   /**
    * The two "what did NOT decide" facts, carried on EVERY return path.
    *
-   * They are built in one place because the previous shape repeated the `unknownHookTypes` spread at
-   * each early return, and a second such field would have been four more chances to omit it on the
-   * path that matters most — the one that returns early because something blocked.
+   * They are built in one place because each return spelling them out would be one more chance to
+   * omit a field, also on the path that matters most — the one that returns early because something
+   * blocked.
    */
   const diagnostics = (): Pick<IRunHooksResult, 'unknownHookTypes' | 'errors'> => ({
     ...(unknownHookTypes.size > 0 && { unknownHookTypes: [...unknownHookTypes].sort() }),

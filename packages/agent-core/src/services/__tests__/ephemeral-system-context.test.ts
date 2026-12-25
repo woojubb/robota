@@ -72,12 +72,10 @@ describe('ephemeral system-context seam (agent-core)', () => {
   });
 });
 
-describe('ephemeral seam on the runStream path (review SHOULD)', () => {
+describe('ephemeral seam on the runStream path', () => {
   it('runStream honors ephemeralSystemContext identically: reaches the provider, not persisted', async () => {
-    // This used a one-off double whose data lived on `chatStream()`, because the streaming
-    // entry had its own engine that called that method. There is one turn now, so the streaming case
-    // uses the SAME scripted provider the run() cases above use -- and the symmetry is the point: a
-    // separate double for the streaming path is how the two paths drifted in the first place.
+    // The SAME scripted provider the run() cases above use, because both entries run one turn. The
+    // symmetry is the point: a separate double for the streaming path is how two paths would drift.
     const scripted = createScriptedProvider([{ text: 'done' }]);
     const agent = new ConversationAgent(createConfig('scripted-test-provider', scripted.provider));
 

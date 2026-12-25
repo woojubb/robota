@@ -27,15 +27,8 @@ interface IRuntimeSpies {
 
 /**
  * Build a minimal ICommandHostContext whose runtime records permission-mode / active-preset /
- * model-option writes. `includeActivePreset: false` omits the optional `setActivePresetId` to
- * exercise the defensive optional-chaining path. `includeApplyModelOptions:
- * false` omits the optional `applyModelOptions` to exercise the optional path.
- * `includeApplyPersona: false` omits the optional `applyPersona` to exercise the
- * optional path. `includeApplyCommandModuleSelection: false` omits the optional
- * `applyCommandModuleSelection` to exercise the optional path.
- * `includeSetParallelSubagentsEnabled: false` omits the optional `setParallelSubagentsEnabled` to
- * exercise the optional path. `includeApplySelfVerification: false` omits the
- * optional `applySelfVerification` to exercise the optional path.
+ * model-option writes. An `include*` flag that is false leaves that member inert instead of
+ * recording its calls.
  */
 function createContext(
   includeActivePreset = true,
@@ -59,14 +52,9 @@ function createContext(
     return spy;
   };
 
-  // Every runtime member is now REQUIRED, so "a runtime without member X" is no
-  // longer a representable host. What the `include*` flags used to model — the caller surviving a
-  // host that does not participate in a group — is now modelled the way the design says it must be:
-  // the member is PRESENT and does nothing. The distinction the contract keeps is between a value
-  // that is legitimately empty and a member that is absent; only the first one survives.
-  //
-  // The assertions are unchanged: a flag left false simply does not install a recording spy, so
-  // `spies.X` is still undefined and the case still proves the caller does not depend on the spy.
+  // Every runtime member is REQUIRED, so a host that does not participate in a group is one whose
+  // member is PRESENT and does nothing. A flag left false installs no recording spy: the test
+  // double's own inert member stays, and `spies.X` is undefined.
   const runtime = createTestSessionRuntime({
     getContextState: () => CONTEXT_STATE,
     getPermissionMode: () => mode,
@@ -153,10 +141,7 @@ describe('applyPresetToSession', () => {
   });
 
   it('a runtime whose setActivePresetId does NOTHING still applies the rest', async () => {
-    // Rewritten, not kept. The old title read "runtime without setActivePresetId" and the member is
-    // now required, so that host is unrepresentable — and the body only asserted that the FIXTURE
-    // had not installed a spy, which is a fact about the helper rather than about production code.
-    // The distinction the contract keeps is value-level: the member is present and inert.
+    // A distinction of value: the member is present and inert, and the other groups still apply.
     const { context, spies } = createContext(false);
 
     const result = await applyPresetToSession(context, 'careful-reviewer', {
@@ -200,10 +185,8 @@ describe('applyPresetToSession model group', () => {
   });
 
   it('an inert applyModelOptions still leaves the model group applied', async () => {
-    // Rewritten. The old title said "without <member>" and the member is now required,
-    // so that host is unrepresentable; the old body asserted only that the FIXTURE had installed
-    // no spy. What survives is the value-level distinction the contract keeps: the member is
-    // PRESENT and inert, and the group is still reported as applied.
+    // A distinction of value: the member is PRESENT and inert, and the group is still reported as
+    // applied.
     const { context } = createContext(true, false);
 
     const result = await applyPresetToSession(context, 'careful-reviewer', { effort: 'high' });
@@ -214,9 +197,9 @@ describe('applyPresetToSession model group', () => {
 });
 
 describe('applyPresetToSession identity group', () => {
-  // The REVERSE divergence, and the one nobody had named: startup applied the preset's `agentName`
-  // and the live path did not, so switching to the SAME preset mid-session left the old name. One
-  // preset, two answers, decided by WHEN it was chosen. Owner decision 2026-08-20: `/preset` renames.
+  // Startup applies the preset's `agentName`, so the live path must too. Otherwise switching to the
+  // SAME preset mid-session would leave the old name: one preset, two answers, decided by WHEN it
+  // was chosen.
   it('renames the live agent when the preset carries an agentName', async () => {
     const { context, spies } = createContext();
     const result = await applyPresetToSession(context, 'acme', { agentName: 'acme-bot' });
@@ -235,10 +218,9 @@ describe('applyPresetToSession identity group', () => {
 });
 
 describe('applyPresetToSession language group', () => {
-  // `language` had no seam anywhere and was the last of the ten fields to be decidable from an
-  // existing mechanism: the framework already composes a response-language prompt section, so the
-  // owner's decision — a prompt instruction, not a provider parameter — wires what is there rather
-  // than inventing a second place for the same idea.
+  // A preset's `language` is a prompt instruction, not a provider parameter: the framework already
+  // composes a response-language prompt section, and a second place for the same idea could
+  // disagree with it.
   it('re-applies the language through the live rebuild seam', async () => {
     const { context } = createContext();
     const applyResponseLanguage = vi.fn();
@@ -311,10 +293,8 @@ describe('applyPresetToSession persona group', () => {
   });
 
   it('an inert applyPersona still leaves the persona group applied', async () => {
-    // Rewritten. The old title said "without <member>" and the member is now required,
-    // so that host is unrepresentable; the old body asserted only that the FIXTURE had installed
-    // no spy. What survives is the value-level distinction the contract keeps: the member is
-    // PRESENT and inert, and the group is still reported as applied.
+    // A distinction of value: the member is PRESENT and inert, and the group is still reported as
+    // applied.
     const { context } = createContext(true, true, false);
 
     const result = await applyPresetToSession(context, 'careful-reviewer', { persona: 'P' });
@@ -345,12 +325,9 @@ describe('applyPresetToSession command-module group', () => {
   });
 
   it('an inert applyCommandModuleSelection reports no unknowns, as a VALUE', async () => {
-    // Rewritten. The old title said "without <member>" and the member is now required,
-    // so that host is unrepresentable; the old body asserted only that the FIXTURE had installed
-    // no spy. What survives is the value-level distinction the contract keeps: the member is
-    // PRESENT and inert, and the group is still reported as applied.
-    // The empty array is now unambiguous: it means "every name matched", not "the seam
-    // was absent so nothing could be detected". Those two readings were indistinguishable before.
+    // A distinction of value: the member is PRESENT and inert, and the group is still reported as
+    // applied. The empty array is unambiguous, because the seam is always there: it means "every
+    // name matched", not "nothing could be detected".
     const { context } = createContext(true, true, true, false);
 
     const result = await applyPresetToSession(context, 'careful-reviewer', {
@@ -401,10 +378,8 @@ describe('applyPresetToSession parallel-subagents gate', () => {
   });
 
   it('an inert setParallelSubagentsEnabled still leaves the gate applied', async () => {
-    // Rewritten. The old title said "without <member>" and the member is now required,
-    // so that host is unrepresentable; the old body asserted only that the FIXTURE had installed
-    // no spy. What survives is the value-level distinction the contract keeps: the member is
-    // PRESENT and inert, and the group is still reported as applied.
+    // A distinction of value: the member is PRESENT and inert, and the group is still reported as
+    // applied.
     const { context } = createContext(true, true, true, true, false);
 
     const result = await applyPresetToSession(context, 'careful-reviewer', {
@@ -437,10 +412,8 @@ describe('applyPresetToSession self-verification group', () => {
   });
 
   it('an inert applySelfVerification still leaves the group applied', async () => {
-    // Rewritten. The old title said "without <member>" and the member is now required,
-    // so that host is unrepresentable; the old body asserted only that the FIXTURE had installed
-    // no spy. What survives is the value-level distinction the contract keeps: the member is
-    // PRESENT and inert, and the group is still reported as applied.
+    // A distinction of value: the member is PRESENT and inert, and the group is still reported as
+    // applied.
     const { context } = createContext(true, true, true, true, true, false);
 
     const result = await applyPresetToSession(context, 'careful-reviewer', {

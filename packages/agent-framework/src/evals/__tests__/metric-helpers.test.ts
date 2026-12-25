@@ -82,7 +82,7 @@ describe('parseEvalCases', () => {
   });
 });
 
-describe('regexMatch — stateless across cases (review CONSIDER)', () => {
+describe('regexMatch — stateless across cases', () => {
   it('a /g-flagged pattern scores consistently case-to-case (no lastIndex leak)', () => {
     const m = regexMatch(/\d+/g);
     // Called repeatedly as the runner would; each is independent.

@@ -66,7 +66,7 @@ export type TSessionResponseFormat = IResponseFormatConfig;
 /**
  * The threshold vocabulary is owned by agent-session. This is the framework's OWN name
  * for it — an SDK-owned facade, not a pass-through re-export of the owner's binding — because
- * `agent-command` reads it and depends on this package rather than on agent-session.
+ * `agent-product` reads it and depends on this package rather than on agent-session.
  */
 export type TAutoCompactThreshold = TSessionAutoCompactThreshold;
 export type TSessionOptionsWithAutoCompact = ISessionOptions & {
@@ -308,7 +308,7 @@ export interface ICreateSessionOptionsBase {
    *
    * Distinct from `systemPrompt`, which REPLACES the composed prompt. A preset pointing at that seam
    * would silently drop the AGENTS.md, project-notes, skill and capability sections — context the
-   * person choosing a preset did not ask to lose. Owner decision 2026-08-20: seed, do not replace.
+   * person choosing a preset did not ask to lose. So this one seeds and does not replace.
    */
   presetSystemPrompt?: string;
   /**

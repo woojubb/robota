@@ -1448,8 +1448,7 @@ describe('ConversationAgent Core', () => {
 
     it('returns the validated object as the runStream generator return value', async () => {
       class ScriptedStreamProvider extends TrackingProvider {
-        // Emits the JSON in two deltas and returns it assembled -- the `onTextDelta` contract. The
-        // earlier shape put the pieces only on `chatStream`, so it exercised the deleted engine.
+        // Emits the JSON in two deltas and returns it assembled -- the `onTextDelta` contract.
         override async chat(
           messages: TUniversalMessage[],
           options?: IChatOptions,

@@ -156,7 +156,7 @@ describe('EditCheckpointStore', () => {
 
       // Tamper with the persisted manifest: the SECOND record now names a snapshot outside its
       // checkpoint directory. The first record is still valid — a validate-as-you-go restore would
-      // restore it before failing, which is the partial restore the issue forbids.
+      // restore it before failing, and leave the turn half restored.
       const manifestPath = join(
         cwd,
         '.agent',

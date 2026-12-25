@@ -587,7 +587,7 @@ describe('seeded fuzz generator', () => {
           continue;
         }
 
-        // `'adopt'` passes a `$ref`/`oneOf`/`allOf`-only node through UNCHANGED (§ Decision) — such a
+        // `'adopt'` passes a `$ref`/`oneOf`/`allOf`-only node through UNCHANGED — such a
         // node has neither `type` nor `anyOf`, which `validateAgainstJsonSchema` itself refuses to
         // validate against by construction, independent of projection. `'strip'` REPLACES that same
         // node with the accept-anything `anyOf` node, which IS subset-valid, so the assertion still

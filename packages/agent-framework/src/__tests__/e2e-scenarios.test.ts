@@ -1,6 +1,6 @@
 /**
  * End-to-end scenario tests — simulate complete user workflows
- * crossing all package boundaries (agent-cli, agent-sdk, agent-core).
+ * crossing all package boundaries (agent-framework, agent-core).
  *
  * Uses REAL filesystem operations and REAL imports from actual packages.
  * Only external I/O (network, git) is mocked.

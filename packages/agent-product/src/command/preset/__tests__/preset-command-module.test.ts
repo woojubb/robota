@@ -186,8 +186,7 @@ describe('preset command module', () => {
   describe('unmatched command-module names surface in the /preset result', () => {
     it('a preset disabling an unknown module name reports it (no longer silent)', async () => {
       // The external preset reaches `/preset` through the HOST, not through a process-wide
-      // registration this case used to perform and then have to undo in an afterEach. This is the
-      // seam the item added, exercised by a case that already needed an external preset.
+      // registration that a case would have to undo.
       const registry = createPresetRegistry([
         {
           id: 'ext-unknown-module',

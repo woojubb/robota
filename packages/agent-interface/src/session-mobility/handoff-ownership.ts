@@ -18,8 +18,7 @@
  *
  * Every illegal transition is REFUSED with the phase unchanged, rather than ignored. An ignored
  * transition leaves the caller believing it happened, which in an ownership protocol means two
- * machines can each believe they are authoritative — the exact ambiguity the acceptance criteria
- * forbid.
+ * machines can each believe they are authoritative.
  */
 
 import { sourceRetainsAuthority } from './handoff-contracts.js';
@@ -156,7 +155,7 @@ export function handoffOutcome(transaction: IHandoffTransaction): IHandoffOutcom
  * Is the SOURCE still authoritative for this session?
  *
  * Delegates to the contract's predicate rather than re-deriving it. Two implementations of "who owns
- * this" is precisely the ambiguity the acceptance criteria forbid, so there is one.
+ * this" could give two answers, so there is one.
  */
 export function sourceStillOwns(transaction: IHandoffTransaction): boolean {
   return sourceRetainsAuthority(transaction.phase);

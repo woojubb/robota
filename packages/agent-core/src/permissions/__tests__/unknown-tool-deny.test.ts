@@ -242,9 +242,9 @@ describe('a third-party tool can be classified, which is what the union prevente
   });
 
   it('its narrow deny beats a broad allow, in default AND acceptEdits', () => {
-    // The item's required regression. Denying a narrow case while allowing the tool broadly is the
-    // ordinary way to write these lists; for a tool the foundation did not know, the narrow deny
-    // simply vanished and the call was auto-approved.
+    // Denying a narrow case while allowing the tool broadly is the ordinary way to write these
+    // lists. The foundation knows this tool only from what its owner declared, and that must be
+    // enough for the narrow deny to decide.
     clearRegisteredToolProfiles();
     registerToolPermissionProfile('MyTool', {
       argument: { key: 'path', kind: 'text' },

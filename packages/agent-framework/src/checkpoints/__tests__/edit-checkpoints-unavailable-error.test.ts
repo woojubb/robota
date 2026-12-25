@@ -4,9 +4,10 @@ import { EditCheckpointsUnavailableError } from '../edit-checkpoints-unavailable
 
 /**
  * "Edit checkpoints are off on this host: it cannot prove a write stays inside the
- * project, so a checkpoint could be neither saved nor restored." named an internal mechanism
+ * project, so a checkpoint could be neither saved nor restored." would name an internal mechanism
  * instead of saying what the person cannot do. The user-facing feature is `/rewind`
- * (`packages/agent-command/src/rewind`), so the message names that instead of "edit checkpoints".
+ * (`packages/agent-product/src/command/rewind`), so the message names that instead of "edit
+ * checkpoints".
  */
 describe('EditCheckpointsUnavailableError("host-cannot-write-project")', () => {
   it('says plainly that rewind is not available here, not an internal write-containment reason', () => {

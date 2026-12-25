@@ -38,13 +38,10 @@ export interface ISubagentJobStart {
    * worktree does not exist at the moment a request is built. The execution root is read through
    * {@link subagentExecutionRoot}, the single answer to "which directory does this run in".
    *
-   * `branch` is carried deliberately even though nothing in this repository reads it yet. It is a real
+   * `branch` is carried deliberately even though nothing in this repository reads it. It is a real
    * fact about an isolated run — which branch the subagent's work is on — and this is a library:
-   * contracts exist for consumers that are not in this tree. `project-structure.md` is explicit that an
-   * unconsumed public surface is a PRODUCT decision to remove, never a grep-based cleanup, and that a
-   * forward-provisioned surface carries the same quality bar as a consumed one. It used to sit on the
-   * REQUEST, which was the wrong owner (a caller cannot know it); moving it here keeps the capability
-   * and fixes the ownership.
+   * contracts exist for consumers that are not in this tree, so finding no reader here does not
+   * show that it is unused. It is not on the REQUEST because a caller cannot know it.
    */
   worktree?: { readonly path: string; readonly branch?: string };
   emit?: (event: TBackgroundTaskRunnerEvent) => void;

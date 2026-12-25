@@ -10,11 +10,8 @@ import type { IAIProvider, IProviderDefinition, TEnvResolver } from '@robota-sdk
 /*
  * `normalizeProviderConfig` and `createProviderFromConfig` are NOT re-exported.
  *
- * They live in `agent-core`; a re-export here "so existing
- * consumers are unaffected" would be a backward-compatibility guarantee this repository does not make.
- * What the duplicate name bought instead was two consumers inside one product disagreeing about the owner:
- * `agent-framework` imported them from here while `agent-product` imported the same function from
- * `agent-core`, and both compiled.
+ * They live in `agent-core`. A re-export here would give one function two owners: a package could
+ * import it from here while another imports it from `agent-core`, and both would compile.
  *
  * They are imported above because this file's own helpers call them. That is a use, not a surface.
  */
@@ -23,10 +20,8 @@ import type { IAIProvider, IProviderDefinition, TEnvResolver } from '@robota-sdk
  * Profile-based helpers stay in `agent-executor`: they depend on the executor-owned
  * {@link ISerializableProviderProfile} type.
  *
- * BOTH branches go through the injected resolver. Before, the `apiKey` branch used
- * `resolveEnvReference` (a resolver) while the `apiKeyEnv` branch read the ambient environment around
- * it — a fix that reached one of two paths carrying the same value. Neither reads the ambient
- * environment now; the `provider-env-resolution` scan refuses it in this module. The resolver is a
+ * BOTH branches go through the injected resolver, and neither reads the ambient environment:
+ * `scripts/harness/check-platform-neutral.mjs` refuses `process` in this module. The resolver is a
  * required argument for the same reason: a platform-neutral library has no host environment to
  * default to, so the composition root passes one (`processEnvResolver` on Node).
  */

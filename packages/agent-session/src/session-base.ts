@@ -173,10 +173,9 @@ export abstract class SessionBase {
       maxOutputTokens: options.maxOutputTokens,
     }))
       if (value !== undefined) requireCapability(this.aiProvider, 'requestOptions', name);
-    // `setModel` requires the agent to be fully initialized. On a fresh interactive session the
-    // agent initializes lazily on the first `run()`, so a live model change before any message
-    // (e.g. `/preset` right after launch) would otherwise hit the "must be fully initialized"
-    // guard. Bring the agent to a ready state first — idempotent and side-effect-free.
+    // The agent initializes lazily on the first `run()`, and a live model change can come before
+    // any message (e.g. `/preset` right after launch). Bring the agent to a ready state first; a
+    // ready one stays as it is.
     await this.agent.ensureReady();
     if (this.turnClaim.isRunning()) {
       throw new SessionBusyError('Cannot change the model while a session operation is active');

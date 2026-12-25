@@ -182,19 +182,15 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
  *
  * The request models what the CALLER asked for, and the worktree does not exist when a caller builds
  * one — `prepare()` creates it here, inside the runner. This function is the ONLY producer of that
- * identity anywhere in the repo, which is why a rejected draft that read `worktreePath` as a caller
- * field and proposed deleting these lines would have severed the containment branch
- * `subagentExecutionRoot` guards.
+ * identity anywhere in the repo: without it `subagentExecutionRoot` would answer with
+ * `request.cwd`, outside the worktree.
  *
- * `request.cwd` is deliberately NOT rewritten any more. Setting both it and `worktreePath` gave the
- * execution root two carriers that could disagree, which is the duplication `subagentExecutionRoot` exists to
- * prevent; the envelope plus `subagentExecutionRoot` is the single answer.
+ * `request.cwd` is deliberately NOT rewritten. Setting it to the worktree's path as well would give
+ * the execution root two carriers that could disagree; the envelope plus `subagentExecutionRoot` is
+ * the single answer.
  *
- * The branch RELOCATES rather than disappears. It was on the request, where a caller could not know
- * it; it is a genuine fact about an isolated run, so it moves to the envelope beside the path. Nothing
- * in this tree reads it yet, and that is not a reason to drop it — this is a library, and
- * `project-structure.md` makes removing an unconsumed public surface a product decision rather than a
- * grep result.
+ * The branch goes on the envelope beside the path. Nothing in this tree reads it, and that is not a
+ * reason to drop it: see `ISubagentJobStart.worktree`.
  */
 function createWorktreeJob(
   job: ISubagentJobStart,

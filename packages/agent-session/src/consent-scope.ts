@@ -1,24 +1,24 @@
 /**
  * What "don't ask again" GRANTS, as a permission pattern.
  *
- * Session and project consent used to be keyed on the tool NAME: approving `Bash` for `git status`
- * allowed every later `Bash`, approving `WebFetch` for one benign URL allowed every host, and the
- * project-level record (`Tool(*)`) outlived the session. The user was shown one argument and
- * granted all of them, and the prompt never said so.
+ * Consent keyed on the tool NAME would show the user one argument and grant all of them: approving
+ * `Bash` for `git status` would allow every later `Bash`, and approving `WebFetch` for one benign
+ * URL every host.
  *
- * The consent record is now a pattern in the gate's own grammar, projected from the argument by the
+ * So the consent record is a pattern in the gate's own grammar, projected from the argument by the
  * kind the tool's permission profile declares, so the record, the prompt and the
  * `permissions.allow` rules all speak one language and are matched by one matcher:
  *
  * - `path`    → the containing directory: `Read(/w/src/**)` — one approval covers a tree, not a file
  *               and not the filesystem;
  * - `url`     → the origin: `WebFetch(https://example.com/**)` — a host, not every host;
- * - `command` → the program: `Bash(git *)` — `argv[0]`, the projection the issue names;
+ * - `command` → the program: `Bash(git *)` — `argv[0]`;
  * - `text`, or no declared argument → the tool name: a search query or a glob pattern is not a
  *               blast radius, and a tool that declares no argument cannot be narrowed at all.
  *
- * Exact-argument consent would prompt constantly; unbounded consent is what existed. A projection is
- * the design work, and it is stated here once so both prompt surfaces can print it verbatim.
+ * Exact-argument consent would prompt constantly, and unbounded consent grants what nobody was
+ * shown. The projection between them is stated here once so both prompt surfaces can print it
+ * verbatim.
  */
 
 import { getToolPermissionProfile } from '@robota-sdk/agent-core';

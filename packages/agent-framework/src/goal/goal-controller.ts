@@ -118,8 +118,9 @@ function countStartedWorkCalls(toolSummaries: readonly IToolSummary[]): number {
 
 /**
  * True when `args` (the `/goal` command's raw argument string) asks to cancel the current goal —
- * the single vocabulary both the command (`goal-command.ts`, agent-command) and the mid-turn CONTROL
- * path (`InteractiveSession.executeCommand`, this package) match against, so the two never drift.
+ * the single vocabulary both the command (`goal-command.ts`, agent-product) and the mid-turn
+ * CONTROL path (`InteractiveSession.executeCommand`, this package) match against, so the two never
+ * drift.
  */
 export function isGoalCancelVerb(args: string): boolean {
   const verb = args.trim().split(/\s+/)[0]?.toLowerCase() ?? '';

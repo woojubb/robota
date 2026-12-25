@@ -565,7 +565,7 @@ function refusedAfterSpawn(
 }
 
 /**
- * A page of the child's transcript (R1). The cursor counts stored records, so an offset names the
+ * A page of the child's transcript. The cursor counts stored records, so an offset names the
  * same record whether the keys are locked or not; only the records on the page are opened, and
  * `unreadable` says how many of them could not be shown.
  */

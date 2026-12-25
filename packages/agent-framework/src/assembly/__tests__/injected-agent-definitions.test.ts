@@ -41,7 +41,7 @@ function runtimeOptions(overrides: Partial<ICreateSessionOptions> = {}): ICreate
   } as unknown as ICreateSessionOptions;
 }
 
-describe('buildAgentRuntime — injected agentDefinitions (owner Decision 2)', () => {
+describe('buildAgentRuntime — injected agentDefinitions', () => {
   it('passes an intentionally empty hook executor set to child sessions without restoring defaults', () => {
     const result = buildAgentRuntime(
       runtimeOptions(),

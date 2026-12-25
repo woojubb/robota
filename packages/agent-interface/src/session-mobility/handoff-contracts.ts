@@ -4,17 +4,17 @@
  *
  * ## Not a resume buffer
  *
- * The issue names the reuse to avoid: `SessionResumeBridge` is a connection-reconnect buffer that
+ * `SessionResumeBridge` is not to be reused for this: it is a connection-reconnect buffer that
  * replays sequenced messages a client missed. A hand-off moves **authority** — afterwards one
  * machine is in charge and the other is not. Similar surfaces, different meanings, and widening the
  * first into the second is how a session ends up half-owned.
  *
  * ## There is no atomic commit across two machines, so the window is made HARMLESS
  *
- * The acceptance criteria ask for two things that cannot both hold at one instant: the source stays
- * authoritative until the destination has persisted, and the source is not marked handed off until
- * the destination's acknowledgement is durable. Between those, the network can drop. That window is
- * the two-generals problem and cannot be closed.
+ * Two things are wanted that cannot both hold at one instant: the source stays authoritative until
+ * the destination has persisted, and the source is not marked handed off until the destination's
+ * acknowledgement is durable. Between those, the network can drop. That window is the two-generals
+ * problem and cannot be closed.
  *
  * The rule that makes it harmless: **the source only ever gives up authority on evidence it holds.**
  * Every failure resolves the same way — source stays authoritative — and a duplicate arrival is
@@ -74,9 +74,10 @@ export type THandoffDisposition =
 /**
  * One classified piece of state.
  *
- * The issue requires the working directory, uncommitted changes, provider credentials, running
- * subprocesses and in-flight calls to each be classified EXPLICITLY. Making the classification a
- * value rather than a comment is what lets the destination and the UI both read it.
+ * The working directory, uncommitted changes, provider credentials and running subprocesses are
+ * each classified EXPLICITLY; calls in flight refuse the hand-off instead. Making the
+ * classification a value rather than a comment is what lets the destination and the UI both read
+ * it.
  */
 export interface IHandoffStateItem {
   readonly kind: string;
