@@ -36,11 +36,19 @@ function desktopHost(overrides: Partial<IGuiHost> = {}): IGuiHost {
   };
 }
 
+/** Render, then let React take in everything that follows the host's answer to the trust question. */
+async function renderAnswered(host: IGuiHost): Promise<void> {
+  render(<App product={testProduct} host={host} />);
+  await act(async () => {
+    await vi.mocked(host.trustQuestion!).mock.results[0]!.value;
+  });
+}
+
 describe('the trust question', () => {
   it('names the folder and what trust would load, before asking for the endpoint', async () => {
     const host = desktopHost();
-    render(<App product={testProduct} host={host} />);
-    const dialog = await screen.findByRole('dialog', { name: 'Do you trust this folder?' });
+    await renderAnswered(host);
+    const dialog = screen.getByRole('dialog', { name: 'Do you trust this folder?' });
     expect(dialog.textContent).toContain('/work/repo');
     expect(screen.getByLabelText('What trust would load').textContent).toContain('AGENTS.md');
     expect(host.getEndpoint).not.toHaveBeenCalled();
@@ -54,8 +62,8 @@ describe('the trust question', () => {
     const host = desktopHost({
       answerTrust: vi.fn(() => new Promise<{ error?: string }>(() => {})),
     });
-    render(<App product={testProduct} host={host} />);
-    fireEvent.click(await screen.findByRole('button', { name: label }));
+    await renderAnswered(host);
+    fireEvent.click(screen.getByRole('button', { name: label }));
     expect(host.answerTrust).toHaveBeenCalledWith(choice);
     // One answer at a time: the host reloads the page once it has one.
     expect(
@@ -67,8 +75,8 @@ describe('the trust question', () => {
     const host = desktopHost({
       answerTrust: vi.fn(async () => ({ error: 'Workspace trust store is unavailable.' })),
     });
-    render(<App product={testProduct} host={host} />);
-    const trust = await screen.findByRole('button', { name: 'Trust folder' });
+    await renderAnswered(host);
+    const trust = screen.getByRole('button', { name: 'Trust folder' });
     await act(async () => {
       fireEvent.click(trust);
     });
@@ -80,16 +88,16 @@ describe('the trust question', () => {
 
   it('asks nothing and connects when the host has no question', async () => {
     const host = desktopHost({ trustQuestion: vi.fn(async () => null) });
-    render(<App product={testProduct} host={host} />);
-    await vi.waitFor(() => expect(host.getEndpoint).toHaveBeenCalled());
+    await renderAnswered(host);
+    expect(host.getEndpoint).toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('Starting the agent…')).toBeTruthy();
   });
 
   it('the load list is a collapsed Details, closed to a plain sentence', async () => {
     const host = desktopHost();
-    render(<App product={testProduct} host={host} />);
-    const dialog = await screen.findByRole('dialog', { name: 'Do you trust this folder?' });
+    await renderAnswered(host);
+    const dialog = screen.getByRole('dialog', { name: 'Do you trust this folder?' });
     expect(dialog.textContent).toContain(
       "Trusting this folder lets Test Product use the project's own settings, hooks, skills and MCP servers.",
     );
@@ -98,8 +106,8 @@ describe('the trust question', () => {
 
   it('no per-path noise — nothing known (e.g. non-Linux) shows no Details at all', async () => {
     const host = desktopHost({ trustQuestion: vi.fn(async () => ({ folder: '/work/repo', loads: [] })) });
-    render(<App product={testProduct} host={host} />);
-    await screen.findByRole('dialog', { name: 'Do you trust this folder?' });
+    await renderAnswered(host);
+    expect(screen.getByRole('dialog', { name: 'Do you trust this folder?' })).toBeTruthy();
     expect(screen.queryByText('Details')).toBeNull();
     expect(screen.queryByLabelText('What trust would load')).toBeNull();
   });
