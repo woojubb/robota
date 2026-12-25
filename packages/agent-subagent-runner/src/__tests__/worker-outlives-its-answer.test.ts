@@ -15,7 +15,7 @@ import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { createChildProcessSubagentRunnerFactory } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 
@@ -68,6 +68,7 @@ function startIsolatedJob({ hook, environment = {}, deps = {} }: IJobOptions) {
   const handle = createChildProcessSubagentRunnerFactory({
     logSealing: 'plain',
     workerEntry: sourceWorkerEntry('hooks-worker-entry.mjs'),
+    handshakeBudgetMs: NO_READY_LIMIT_MS,
     env: { HOOKS_FIXTURE_DIR: directory, ...environment },
     killGraceMs: NO_SIGNAL_MS,
     providerDefinitions: [
