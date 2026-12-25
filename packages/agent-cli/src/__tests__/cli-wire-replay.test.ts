@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import {
@@ -58,6 +58,7 @@ async function withReplay(
   const cleanFailure = (error: unknown): Error =>
     new Error(redact(error instanceof Error ? error.message : String(error)));
   const terminals: TestTerminal[] = [];
+  const prints: { child: ChildProcess; closed: Promise<void> }[] = [];
   let printed = '';
   let round = 0;
   let fixtureFailure: Error | undefined;
@@ -135,6 +136,10 @@ async function withReplay(
               else resolve(redact(stdout));
             },
           );
+          prints.push({
+            child,
+            closed: new Promise((closed) => child.once('close', () => closed())),
+          });
           onTestFinished(() => void child.kill('SIGKILL'));
         }),
       saved: () => {
@@ -154,6 +159,9 @@ async function withReplay(
     try {
       for (const terminal of terminals)
         if (terminal.exited === undefined) terminal.pty.kill('SIGKILL');
+      // A run ended early can leave a print run going, which still reads and writes the scratch.
+      for (const { child } of prints) child.kill('SIGKILL');
+      await Promise.all(prints.map(({ closed }) => closed));
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await Promise.all(terminals.map((terminal) => terminal.exit()));

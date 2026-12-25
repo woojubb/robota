@@ -196,22 +196,16 @@ async function startServedCli(): Promise<void> {
   );
   serveExit = new Promise((resolve) => serve.once('close', (code) => resolve(code)));
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`serve did not start:\n${serveStderr}`)),
-      90_000,
-    );
     serve.stderr!.on('data', (chunk: Buffer) => {
       serveStderr += chunk.toString();
       const listening = /HTTP API listening on 127\.0\.0\.1:(\d+) for https:/.exec(serveStderr);
       if (listening) {
         apiPort = Number(listening[1]);
-        clearTimeout(timer);
         resolve();
       }
     });
     serve.once('error', reject);
     serve.once('close', (code) => {
-      clearTimeout(timer);
       reject(new Error(`serve exited ${code} before serving:\n${serveStderr}`));
     });
   });
@@ -219,6 +213,8 @@ async function startServedCli(): Promise<void> {
 
 async function stopEverything(): Promise<void> {
   try {
+    // A start the hook's own limit cut short keeps its reason.
+    if (apiPort === 0) process.stderr.write(`serve never said it listens:\n${serveStderr}\n`);
     if (serve && serve.exitCode === null) serve.kill('SIGKILL');
     for (const server of [provider, issuerServer]) {
       server?.closeAllConnections();

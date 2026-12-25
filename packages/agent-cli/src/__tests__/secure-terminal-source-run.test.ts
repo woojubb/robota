@@ -4,13 +4,12 @@
  * It starts without asking for a passphrase, answers a prompt and seals what it writes, asks for the
  * passphrase only when `/unlock` is typed and keeps what is typed out of its screen, keeps the Node
  * inspector closed against a same-user SIGUSR1 while the keys are open, by holding the signal, and
- * closes the keys again on
- * `/lock`. A process whose inspector is open anyway is never asked for a passphrase: one opened by
- * a signal that landed before the entry held it, and one opened by the launch itself. Neither depends
- * on timing: the first holds the entry back until the signal has opened the inspector, the second
- * opens it at launch. The replay provider answers from a recorded log, so no model or key is
- * involved. A bare Node process with the same launch options is the control: the same signal opens
- * its inspector.
+ * closes the keys again on `/lock`. A process whose inspector is open anyway is never asked for a
+ * passphrase: one opened by a signal that landed before the entry held it, and one opened by the
+ * launch itself. Neither depends on timing: the first holds the entry back until the signal has
+ * opened the inspector, the second opens it at launch. The replay provider answers from a recorded
+ * log, so no model or key is involved. A bare Node process with the same launch options is the
+ * control: the same signal opens its inspector.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -61,7 +60,10 @@ const reportHeldSignal = path.join(scratch, 'report-held-signal.mjs');
 const REPORT_HELD_SIGNAL = `process.on('newListener', function watch(name) {
   if (name !== 'SIGUSR1') return;
   process.off('newListener', watch);
-  queueMicrotask(() => process.on('SIGUSR1', () => process.stdout.write('SIGUSR1-HELD\\n')));
+  queueMicrotask(() => process.on('SIGUSR1', () => {
+    // Its own listener holds the signal too, so another one has to be there still.
+    process.stdout.write(process.listenerCount('SIGUSR1') > 1 ? 'SIGUSR1-HELD\\n' : 'SIGUSR1-LOST\\n');
+  }));
 });
 `;
 /**
@@ -156,7 +158,9 @@ describe.skipIf(process.platform === 'win32')(
         // A program of the same user signals the process that now holds the keys.
         process.kill(terminal.pid, 'SIGUSR1');
         // The signal reaches the product's own listener, or it opens the inspector.
-        const reached = await terminal.waitFor(/SIGUSR1-HELD|Debugger listening on ws:/u);
+        const reached = await terminal.waitFor(
+          /SIGUSR1-HELD|SIGUSR1-LOST|Debugger listening on ws:/u,
+        );
         expect(reached).toMatch(/SIGUSR1-HELD/u);
         expect(() => process.kill(terminal.pid, 0)).not.toThrow();
 

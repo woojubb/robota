@@ -27,8 +27,11 @@ const workspace = path.join(root, 'workspace');
 const state = path.join(userHome, '.robota');
 const requests: WireRequest[] = [];
 let providerFailure: unknown;
-/** Session-naming requests the provider has answered completely. */
-let namingAnswered = 0;
+/** Settles once the provider has answered a session-naming request completely. */
+let answerNaming: () => void = () => undefined;
+const namingAnswered = new Promise<void>((resolve) => {
+  answerNaming = resolve;
+});
 let provider: Server;
 let serve: ChildProcess;
 let apiUrl = '';
@@ -55,14 +58,15 @@ function isNamingRequest(wire: WireRequest): boolean {
   );
 }
 
-async function waitUntilSessionNamed(): Promise<void> {
-  const deadline = Date.now() + 30_000;
-  while (namingAnswered === 0) {
-    if (Date.now() > deadline) {
-      throw new Error(`The served session never completed its naming request.\n${serveStderr}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+function waitUntilSessionNamed(): Promise<void> {
+  return Promise.race([
+    namingAnswered,
+    serveExit.then((code) => {
+      throw new Error(
+        `serve exited ${code} before the served session completed its naming request:\n${serveStderr}`,
+      );
+    }),
+  ]);
 }
 
 function listen(server: Server): Promise<number> {
@@ -107,7 +111,7 @@ async function startServedCli(): Promise<void> {
       for await (const chunk of request) raw += String(chunk);
       const wire = JSON.parse(raw) as WireRequest;
       requests.push(wire);
-      if (isNamingRequest(wire)) response.once('finish', () => (namingAnswered += 1));
+      if (isNamingRequest(wire)) response.once('finish', answerNaming);
       const probing = wire.messages.some(
         (message) => message.role === 'user' && String(message.content).includes(ENV_PROBE),
       );
@@ -172,21 +176,15 @@ async function startServedCli(): Promise<void> {
   );
   serveExit = new Promise((resolve) => serve.once('close', (code) => resolve(code)));
   apiUrl = await new Promise<string>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`serve did not start:\n${serveStderr}`)),
-      90_000,
-    );
     serve.stderr!.on('data', (chunk: Buffer) => {
       serveStderr += chunk.toString();
       const served = /HTTP API served at (http:\/\/127\.0\.0\.1:\d+)\n/.exec(serveStderr);
       if (served) {
-        clearTimeout(timer);
         resolve(served[1]!);
       }
     });
     serve.once('error', reject);
     serve.once('close', (code) => {
-      clearTimeout(timer);
       reject(new Error(`serve exited ${code} before serving:\n${serveStderr}`));
     });
   });
@@ -194,6 +192,8 @@ async function startServedCli(): Promise<void> {
 
 async function stopEverything(): Promise<void> {
   try {
+    // A start the hook's own limit cut short keeps its reason.
+    if (apiUrl === '') process.stderr.write(`serve never said it listens:\n${serveStderr}\n`);
     if (serve && serve.exitCode === null) serve.kill('SIGKILL');
     provider?.closeAllConnections();
     await new Promise<void>((resolve) => (provider ? provider.close(() => resolve()) : resolve()));
