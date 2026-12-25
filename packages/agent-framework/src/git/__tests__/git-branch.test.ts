@@ -1,21 +1,36 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { describe, expect, it, afterEach } from 'vitest';
 
+import { linkDirectory } from '../../testing/directory-link.js';
+import { canMakeFifos, modesTakeAccessAway } from '../../testing/host-capabilities.js';
 import { resolveGitBranchFromNodeHost } from '../git-branch.js';
 
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'agent-git-branch-test-')));
+
+/** A directory whose repository is on `branch`, so a search that comes up to it answers with that. */
+function repository(name: string, branch: string): string {
+  const root = join(TMP_BASE, name);
+  mkdirSync(join(root, '.git'), { recursive: true });
+  writeFileSync(join(root, '.git', 'HEAD'), `ref: refs/heads/${branch}\n`, 'utf8');
+  return root;
+}
+
+/** For fixtures that take access away with a mode, which does nothing for root and on Windows. */
+const itWhereModesHold = it.skipIf(!modesTakeAccessAway());
 
 describe('resolveGitBranchFromNodeHost', () => {
   afterEach(() => {
@@ -23,9 +38,7 @@ describe('resolveGitBranchFromNodeHost', () => {
   });
 
   it('resolves the current branch from a git repository', () => {
-    const cwd = join(TMP_BASE, 'repo');
-    mkdirSync(join(cwd, '.git'), { recursive: true });
-    writeFileSync(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/feat/status-line\n', 'utf8');
+    const cwd = repository('repo', 'feat/status-line');
 
     expect(resolveGitBranchFromNodeHost(cwd)).toBe('feat/status-line');
   });
@@ -41,71 +54,93 @@ describe('resolveGitBranchFromNodeHost', () => {
     expect(resolveGitBranchFromNodeHost(cwd)).toBe('linked');
   });
 
-  it('ignores a .git that is a link or not a regular file', () => {
+  it('passes over a .git that is a link', () => {
     const target = join(TMP_BASE, 'real-meta');
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, 'HEAD'), 'ref: refs/heads/through-link\n', 'utf8');
-    const linked = join(TMP_BASE, 'linked');
-    mkdirSync(linked, { recursive: true });
-    symlinkSync(target, join(linked, '.git'));
-    expect(resolveGitBranchFromNodeHost(linked)).toBeUndefined();
+    const cwd = join(repository('around-link', 'enclosing'), 'linked');
+    mkdirSync(cwd);
+    linkDirectory(target, join(cwd, '.git'));
 
-    const piped = join(TMP_BASE, 'piped');
-    mkdirSync(piped, { recursive: true });
-    // A FIFO is refused without blocking on an open that waits for a writer.
-    spawnSync('mkfifo', [join(piped, '.git')]);
-    expect(resolveGitBranchFromNodeHost(piped)).toBeUndefined();
+    expect(resolveGitBranchFromNodeHost(cwd)).toBe('enclosing');
   });
 
-  it('resolves a .git directory that can be entered but not listed', () => {
-    const cwd = join(TMP_BASE, 'unlisted');
+  it.skipIf(!canMakeFifos())(
+    'passes over a .git that is a FIFO without waiting for a writer (where the host has FIFOs)',
+    () => {
+      const cwd = join(repository('around-fifo', 'enclosing'), 'piped');
+      mkdirSync(cwd);
+      execFileSync('mkfifo', [join(cwd, '.git')]);
+      expect(lstatSync(join(cwd, '.git')).isFIFO()).toBe(true);
+
+      expect(resolveGitBranchFromNodeHost(cwd)).toBe('enclosing');
+    },
+  );
+
+  itWhereModesHold('resolves a .git directory that can be entered but not listed', () => {
+    const cwd = repository('unlisted', 'unlisted');
     const gitDir = join(cwd, '.git');
-    mkdirSync(gitDir, { recursive: true });
-    writeFileSync(join(gitDir, 'HEAD'), 'ref: refs/heads/unlisted\n', 'utf8');
     chmodSync(gitDir, 0o311);
     try {
+      expect(() => readdirSync(gitDir)).toThrow(/EACCES/);
       expect(resolveGitBranchFromNodeHost(cwd)).toBe('unlisted');
     } finally {
       chmodSync(gitDir, 0o755);
     }
   });
 
-  it('moves on to the parent past a directory it cannot search', () => {
-    const outer = join(TMP_BASE, 'outer');
-    mkdirSync(join(outer, '.git'), { recursive: true });
-    writeFileSync(join(outer, '.git', 'HEAD'), 'ref: refs/heads/outer\n', 'utf8');
+  itWhereModesHold('moves on to the parent past a directory it cannot search', () => {
+    const outer = repository('outer', 'outer');
     const locked = join(outer, 'locked');
     const cwd = join(locked, 'inner');
     mkdirSync(cwd, { recursive: true });
     // Readable but not searchable: nothing under it can be opened or even looked at.
     chmodSync(locked, 0o600);
     try {
+      expect(() => lstatSync(cwd)).toThrow(/EACCES/);
       expect(resolveGitBranchFromNodeHost(cwd)).toBe('outer');
     } finally {
       chmodSync(locked, 0o755);
     }
   });
 
-  it('stops at a .git it cannot read instead of showing an enclosing repository branch', () => {
-    const outer = join(TMP_BASE, 'enclosing');
-    mkdirSync(join(outer, '.git'), { recursive: true });
-    writeFileSync(join(outer, '.git', 'HEAD'), 'ref: refs/heads/enclosing\n', 'utf8');
-    const cwd = join(outer, 'nested');
-    mkdirSync(cwd, { recursive: true });
-    const dotGit = join(cwd, '.git');
-    writeFileSync(dotGit, 'gitdir: ../elsewhere\n', 'utf8');
-    chmodSync(dotGit, 0o000);
-    try {
-      expect(resolveGitBranchFromNodeHost(cwd)).toBeUndefined();
-    } finally {
-      chmodSync(dotGit, 0o644);
-    }
-  });
+  itWhereModesHold(
+    'stops at a .git it cannot read instead of showing an enclosing repository branch',
+    () => {
+      const outer = repository('enclosing', 'enclosing');
+      const elsewhere = repository('elsewhere', 'elsewhere');
+      const cwd = join(outer, 'nested');
+      mkdirSync(cwd, { recursive: true });
+      const dotGit = join(cwd, '.git');
+      writeFileSync(dotGit, `gitdir: ${join(elsewhere, '.git')}\n`, 'utf8');
+      expect(resolveGitBranchFromNodeHost(cwd)).toBe('elsewhere');
+      chmodSync(dotGit, 0o000);
+      try {
+        expect(() => readFileSync(dotGit)).toThrow(/EACCES/);
+        expect(resolveGitBranchFromNodeHost(cwd)).toBeUndefined();
+      } finally {
+        chmodSync(dotGit, 0o644);
+      }
+    },
+  );
 
   it('returns undefined outside a git repository', () => {
     const cwd = join(TMP_BASE, 'plain');
     mkdirSync(cwd, { recursive: true });
 
-    expect(resolveGitBranchFromNodeHost(cwd)).toBeUndefined();
+    expect(resolveGitBranchFromNodeHost(cwd, { ceiling: TMP_BASE })).toBeUndefined();
+    // With no ceiling the search goes on to the root, and what this machine has above answers.
+    expect(resolveGitBranchFromNodeHost(cwd)).toBe(resolveGitBranchFromNodeHost(dirname(TMP_BASE)));
+  });
+
+  it('looks neither in its ceiling nor above it, unless it starts there', () => {
+    const outer = repository('ceiling', 'above');
+    const cwd = join(outer, 'a', 'b');
+    mkdirSync(cwd, { recursive: true });
+
+    expect(resolveGitBranchFromNodeHost(cwd)).toBe('above');
+    expect(resolveGitBranchFromNodeHost(cwd, { ceiling: outer })).toBeUndefined();
+    expect(resolveGitBranchFromNodeHost(cwd, { ceiling: join(outer, 'a') })).toBeUndefined();
+    expect(resolveGitBranchFromNodeHost(outer, { ceiling: outer })).toBe('above');
   });
 });

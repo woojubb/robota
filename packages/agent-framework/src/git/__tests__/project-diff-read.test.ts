@@ -1,8 +1,7 @@
 /**
  * The Project panel's one-file diff against a REAL temporary repository: a tracked
  * modification, an untracked file (shown as a whole-file addition), an unborn branch, the
- * non-repository case, the workspace-containment refusal, and the line cap. `HOME` is pointed at a
- * temp dir (AGENTS.md).
+ * non-repository case, the workspace-containment refusal, and the line cap.
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -13,6 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { NodeFileSystemAsync } from '../../adapters/node-file-system.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { hermeticGitEnv } from '../../testing/hermetic-git-env.js';
 import { createGitProcess } from '../node-git-process.js';
 import {
   MAX_PROJECT_DIFF_LINES,
@@ -35,24 +35,20 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-function hermeticEnv(): NodeJS.ProcessEnv {
-  const home = tempDir('project-diff-home-');
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home };
-  env.GIT_CONFIG_NOSYSTEM = '1';
-  env.GIT_CONFIG_GLOBAL = join(home, 'gitconfig');
-  writeFileSync(env.GIT_CONFIG_GLOBAL, '[commit]\n\tgpgsign = false\n');
-  return env;
-}
+const hermeticEnv = (): NodeJS.ProcessEnv => hermeticGitEnv(tempDir('project-diff-home-'));
 
 function git(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): string {
-  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', args, {
+    cwd,
+    env,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
 }
 
 function initRepo(env: NodeJS.ProcessEnv): string {
   const repo = tempDir('project-diff-repo-');
-  git(repo, env, 'init', '-q', '-b', 'main');
-  git(repo, env, 'config', 'user.name', 'Diff Test');
-  git(repo, env, 'config', 'user.email', 'diff@example.com');
+  git(repo, env, 'init', '-q');
   return repo;
 }
 
@@ -165,7 +161,10 @@ describe('readProjectGitDiff', () => {
     writeFileSync(join(repo, 'big.log'), 'x'.repeat(1024 * 1024 + 1));
 
     const spyFs = new ReadSpyFileSystem();
-    const result = await readProjectGitDiff(port(env), repo, 'big.log', { ...hostFiles, async: spyFs });
+    const result = await readProjectGitDiff(port(env), repo, 'big.log', {
+      ...hostFiles,
+      async: spyFs,
+    });
     if (!result.ok) throw new Error(`expected ok, got ${JSON.stringify(result)}`);
     expect(result.diffLines).toEqual([
       { type: 'hunk', text: 'This file is too large to show here.', lineNumber: 1 },

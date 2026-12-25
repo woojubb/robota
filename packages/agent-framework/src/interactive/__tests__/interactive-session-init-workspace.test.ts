@@ -4,7 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { linkDirectory } from '../../testing/directory-link.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
+import { canLinkFiles } from '../../testing/host-capabilities.js';
 import { applyInteractiveWorkspaceManifest } from '../interactive-session-init-workspace.js';
 
 import type { IInitOptions } from '../interactive-session-options.js';
@@ -50,7 +52,7 @@ describe('applyInteractiveWorkspaceManifest', () => {
     writeFileSync(join(cwd, 'docs', 'a.md'), 'doc a');
     writeFileSync(join(cwd, 'docs', 'nested', 'b.md'), 'doc b');
     // A link is neither a file nor a directory to the copier, and is skipped.
-    symlinkSync(join(cwd, 'note.txt'), join(cwd, 'docs', 'link.md'));
+    linkDirectory(join(cwd, 'docs', 'nested'), join(cwd, 'docs', 'link'));
     const { client, written } = recordingSandbox();
 
     await applyInteractiveWorkspaceManifest(
@@ -73,6 +75,29 @@ describe('applyInteractiveWorkspaceManifest', () => {
       '/workspace/docs/nested/b.md': 'doc b',
     });
   });
+
+  it.skipIf(!canLinkFiles())(
+    'copies no file through a link to it (where the host lets this account link one)',
+    async () => {
+      const cwd = tempRoot();
+      mkdirSync(join(cwd, 'docs'));
+      writeFileSync(join(cwd, 'note.txt'), 'the note');
+      writeFileSync(join(cwd, 'docs', 'a.md'), 'doc a');
+      symlinkSync(join(cwd, 'note.txt'), join(cwd, 'docs', 'link.md'));
+      const { client, written } = recordingSandbox();
+
+      await applyInteractiveWorkspaceManifest(
+        options(
+          createTestFrameworkHost(),
+          { entries: { docs: { type: 'localDir', src: 'docs' } } },
+          client,
+        ),
+        cwd,
+      );
+
+      expect(Object.fromEntries(written)).toEqual({ '/workspace/docs/a.md': 'doc a' });
+    },
+  );
 
   it('reads through the host’s files, so a host with its own file system is the one consulted', async () => {
     const readFile = vi.fn(async () => 'from the host');
