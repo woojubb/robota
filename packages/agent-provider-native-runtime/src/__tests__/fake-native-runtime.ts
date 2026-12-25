@@ -1,6 +1,7 @@
 // The tool-server library is a test-only dependency here; at run time the provider takes it from
 // the install root, so the unit tests exercise the same library through the same slice.
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { once } from 'node:events';
 import { lstatSync } from 'node:fs';
 
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -92,8 +93,8 @@ export interface IFakeTurn {
   readonly stop?: IFakeStop;
   /** Present: the final answer is also reported as the assistant row the private transcript holds. */
   readonly reportAssistant?: { readonly uuid: string };
-  /** Stream the final answer in this many deltas, this many milliseconds apart. */
-  readonly finalPacing?: { readonly chunks: number; readonly everyMs: number };
+  /** Stream the final answer in `count` deltas, each sent once `release` settled. */
+  readonly finalChunks?: { readonly count: number; readonly release: () => Promise<void> | void };
 }
 
 export interface IFakeScript extends IFakeTurn {
@@ -117,20 +118,16 @@ export interface IFakeScript extends IFakeTurn {
   /**
    * Start `executable` with `args` through the provider's real launcher when the query is created,
    * and close it the way the pinned SDK does: input ended at once, a signal only after its grace.
+   * The scripted messages start once the program wrote something, as only a running one speaks.
    */
   readonly launch?: { readonly executable: IVerifiedExecutable; readonly args: readonly string[] };
-}
-
-/** How a launched native process ended, and when. */
-export interface IFakeExit {
-  readonly signal: NodeJS.Signals | null;
-  readonly at: number;
 }
 
 export interface IFakeRun {
   readonly dependencies: Partial<INativeRuntimeDependencies>;
   readonly launches: INativeLaunch[];
-  readonly processes: { readonly exited: Promise<IFakeExit> }[];
+  /** The launched native processes, each with the signal that ended it. */
+  readonly processes: { readonly exited: Promise<NodeJS.Signals | null> }[];
   readonly queries: Options[];
   /** The user messages the process received, in order. */
   readonly userMessages: string[];
@@ -138,10 +135,19 @@ export interface IFakeRun {
   readonly toolResults: { id: string; isError: boolean; text: string }[];
   /** Every content block the process received for each delivered call, in order. */
   readonly toolContents: { id: string; content: readonly unknown[] }[];
+  /**
+   * For each scripted turn of a conversation: resolves once the process waits for its next user
+   * message, when the provider has taken everything the process sent. Rejects when the stream ends
+   * before that.
+   */
+  readonly idle: readonly Promise<void>[];
+  /** Resolves once the stream of a conversation is over: the process receives nothing more. */
+  readonly ended: Promise<void>;
 }
 
 const message = (value: unknown): SDKMessage => value as SDKMessage;
-const pause = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 5));
+/** One turn of the event loop: whatever waits on nothing but promises has happened after it. */
+export const pause = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 /** The pinned SDK's wait between ending its process input and signalling the process. */
 const SDK_CLOSE_GRACE_MS = 2000;
 
@@ -177,6 +183,10 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
   const toolResults: IFakeRun['toolResults'] = [];
   const toolContents: IFakeRun['toolContents'] = [];
   const interruptions = { calls: 0, waiters: [] as (() => void)[] };
+  const idle = [script, ...(script.later ?? [])].map(() => Promise.withResolvers<void>());
+  const ended = Promise.withResolvers<void>();
+  // A turn no test waits for must not surface as an unhandled rejection.
+  for (const { promise } of idle) promise.catch(() => undefined);
   let currentStop: IFakeStop | undefined;
   const interruptedSince = (since: number): Promise<void> =>
     interruptions.calls > since
@@ -189,6 +199,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
     const { options } = params;
     queries.push(options);
     let close = (): void => undefined;
+    let speaks: Promise<unknown> | undefined;
     if (script.launch !== undefined) {
       const forwarded = new AbortController();
       const child = options.spawnClaudeCodeProcess({
@@ -199,10 +210,9 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
         signal: forwarded.signal,
       });
       processes.push({
-        exited: new Promise((resolve) =>
-          child.once('exit', (_code, signal) => resolve({ signal, at: Date.now() })),
-        ),
+        exited: new Promise((resolve) => child.once('exit', (_code, signal) => resolve(signal))),
       });
+      speaks = once(child.stdout, 'readable');
       let closed = false;
       close = () => {
         if (closed) return;
@@ -225,6 +235,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
       };
       let input = await receive();
       if (input === undefined) return;
+      await speaks;
       const sessionId =
         ('resume' in options ? options.resume : undefined) ??
         ('sessionId' in options ? options.sessionId : undefined) ??
@@ -337,7 +348,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
               yield message(held);
             }
             if (call.holdForInterrupt === true) {
-              await pause();
+              // The call reaches the provider through promises alone.
               await pause();
               turn.stop?.reached?.();
               // The late host answer is ignored once the process stopped the call.
@@ -380,6 +391,7 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
         if (cut) {
           // The process stays alive and idle until the next user message.
           await pause();
+          idle[turnIndex]!.resolve();
           input = await receive();
           if (input === undefined) break;
           continue;
@@ -397,20 +409,11 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
               },
             },
             { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
-            ...(turn.finalPacing === undefined
-              ? [
-                  {
-                    type: 'content_block_delta',
-                    index: 0,
-                    delta: { type: 'text_delta', text: turn.final },
-                  },
-                ]
-              : Array.from({ length: turn.finalPacing.chunks }, (_, chunk) => ({
-                  type: 'content_block_delta',
-                  index: 0,
-                  delta: { type: 'text_delta', text: chunk === 0 ? turn.final : '' },
-                  paceMs: turn.finalPacing!.everyMs,
-                }))),
+            ...Array.from({ length: turn.finalChunks?.count ?? 1 }, (_, chunk) => ({
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'text_delta', text: chunk === 0 ? turn.final : '' },
+            })),
             { type: 'content_block_stop', index: 0 },
             {
               type: 'message_delta',
@@ -419,10 +422,8 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
             },
             { type: 'message_stop' },
           ];
-          for (const { paceMs, ...event } of finalEvents as (Record<string, unknown> & {
-            paceMs?: number;
-          })[]) {
-            if (paceMs !== undefined) await new Promise((resolve) => setTimeout(resolve, paceMs));
+          for (const event of finalEvents) {
+            if (event.type === 'content_block_delta') await turn.finalChunks?.release();
             yield message({ type: 'stream_event', parent_tool_use_id: null, event });
           }
           if (turn.reportAssistant !== undefined)
@@ -454,12 +455,22 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
           sessionId,
         });
         if (stray !== undefined) yield message(stray);
+        idle[turnIndex]!.resolve();
         input = await receive();
         if (input === undefined) break;
       }
       await client.close();
     }
-    const iterator = stream();
+    async function* watchedStream(): AsyncGenerator<SDKMessage> {
+      try {
+        yield* stream();
+      } finally {
+        for (const turn of idle)
+          turn.reject(new Error('The stream ended before this turn was over'));
+        ended.resolve();
+      }
+    }
+    const iterator = watchedStream();
     return {
       [Symbol.asyncIterator]: () => iterator,
       interrupt: async () => {
@@ -494,6 +505,8 @@ export function fakeNativeRuntime(script: IFakeScript): IFakeRun {
     permissions,
     toolResults,
     toolContents,
+    idle: idle.map(({ promise }) => promise),
+    ended: ended.promise,
   };
 }
 
@@ -501,6 +514,8 @@ export interface IFakeHost {
   readonly host: IManagedTurnHost;
   readonly batches: TManagedToolBatch[];
   readonly events: TManagedTurnEvent[];
+  /** The events the host turned away because its turn was aborted. */
+  readonly refused: TManagedTurnEvent[];
   /** The frames whose host execution has settled, in order. */
   readonly settled: string[];
   /** Abort the managed turn, as a host cancel does. */
@@ -515,40 +530,40 @@ export function fakeHost(
     /** What the host committed for a call; by default the plain text of its arguments. */
     observation?: (call: IToolCall) => IManagedToolReceipt['observation'];
     /**
-     * Hold every frame until the host is aborted, then settle it after `settleAfterMs`: the way a
-     * cancelled host call ends (`reject`) or completes anyway (`resolve`).
+     * Hold every frame until `until` resolves, then settle it: the way a cancelled host call ends
+     * (`reject`) or completes anyway (`resolve`).
      */
-    holdUntilAbort?: { settle: 'reject' | 'resolve'; settleAfterMs: number };
+    hold?: { until: Promise<void>; settle: 'reject' | 'resolve' };
   } = {},
 ): IFakeHost {
   const batches: TManagedToolBatch[] = [];
   const events: TManagedTurnEvent[] = [];
+  const refused: TManagedTurnEvent[] = [];
   const controller = new AbortController();
   const settled: string[] = [];
   return {
     batches,
     events,
+    refused,
     settled,
     abort: () => controller.abort(new Error('the host aborted the turn')),
     host: {
       signal: controller.signal,
       // Like the real host, a turn that was aborted takes no more events.
       emit: async (event) => {
-        if (controller.signal.aborted) throw new Error('the managed turn no longer takes events');
+        if (controller.signal.aborted) {
+          refused.push(event);
+          throw new Error('the managed turn no longer takes events');
+        }
         events.push(event);
       },
       execute: async (batch): Promise<readonly IManagedToolReceipt[]> => {
         batches.push(structuredClone(batch));
         if (options.fail) throw options.fail;
-        const hold = options.holdUntilAbort;
-        if (hold !== undefined) {
-          await new Promise<void>((resolve) => {
-            const settle = (): void => void setTimeout(resolve, hold.settleAfterMs);
-            if (controller.signal.aborted) settle();
-            else controller.signal.addEventListener('abort', settle, { once: true });
-          });
+        if (options.hold !== undefined) {
+          await options.hold.until;
           settled.push(batch.id);
-          if (hold.settle === 'reject') throw new Error('the host cancelled the call');
+          if (options.hold.settle === 'reject') throw new Error('the host cancelled the call');
         }
         return batch.toolCalls
           .filter((call) => call.id !== options.omitReceiptFor)

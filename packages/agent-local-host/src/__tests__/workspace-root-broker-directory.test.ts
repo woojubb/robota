@@ -9,14 +9,15 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   BROKER_LOCK_NAME,
   BROKER_SOCKET_NAME,
   claimBrokerNamespaceDirectory,
 } from '../workspace-root-broker-directory.js';
-import { requestWorkspaceRootBroker, startWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { startWorkspaceRootBroker } from '../workspace-root-broker.js';
+import { manualTimers } from './fixtures/manual-broker-timers.js';
 
 const owner = process.getuid?.() ?? -1;
 const roots: string[] = [];
@@ -51,40 +52,39 @@ afterEach(async () => {
 });
 
 describe.skipIf(process.platform === 'win32')('a broker leaves no directory behind', () => {
-  const stopped = (endpoint: string) =>
-    vi.waitFor(
-      () => expect(requestWorkspaceRootBroker(endpoint, { op: 'ping' })).rejects.toThrow(),
-      { timeout: 10_000, interval: 100 },
+  async function start(parent: string, directory: string) {
+    const state = join(parent, 'state');
+    const { timers, tick } = manualTimers();
+    const broker = await startWorkspaceRootBroker(
+      join(directory, BROKER_SOCKET_NAME),
+      directory,
+      join(state, 'workspace-trust.json'),
+      { timers },
     );
+    servers.push(broker);
+    /** Removes the user-state root and runs the check that notices, to the end of the close. */
+    const removeState = async () => {
+      rmSync(state, { recursive: true, force: true });
+      tick();
+      await broker.closed;
+    };
+    return { broker, removeState };
+  }
 
   it('removes its directory once its user-state root is gone', async () => {
     const parent = fixture();
     const directory = makeDirectory(parent, namespaceName('a'));
-    const state = join(parent, 'state');
-    servers.push(
-      await startWorkspaceRootBroker(
-        join(directory, BROKER_SOCKET_NAME),
-        directory,
-        join(state, 'workspace-trust.json'),
-      ),
-    );
+    const { removeState } = await start(parent, directory);
     expect(existsSync(join(directory, `${BROKER_LOCK_NAME}.guard`))).toBe(true);
 
-    rmSync(state, { recursive: true, force: true });
-    await vi.waitFor(() => expect(existsSync(directory)).toBe(false), {
-      timeout: 10_000,
-      interval: 100,
-    });
+    await removeState();
+    expect(existsSync(directory)).toBe(false);
   });
 
   it('keeps its directory when it is closed while its user-state root remains', async () => {
     const parent = fixture();
     const directory = makeDirectory(parent, namespaceName('a'));
-    const broker = await startWorkspaceRootBroker(
-      join(directory, BROKER_SOCKET_NAME),
-      directory,
-      join(parent, 'state', 'workspace-trust.json'),
-    );
+    const { broker } = await start(parent, directory);
     await broker.close();
     expect(existsSync(directory)).toBe(true);
   });
@@ -92,14 +92,9 @@ describe.skipIf(process.platform === 'win32')('a broker leaves no directory behi
   it('never removes a lock directory that is not a broker namespace directory', async () => {
     const parent = fixture();
     const directory = makeDirectory(parent, 'private');
-    const state = join(parent, 'state');
-    const endpoint = join(directory, BROKER_SOCKET_NAME);
-    servers.push(
-      await startWorkspaceRootBroker(endpoint, directory, join(state, 'workspace-trust.json')),
-    );
+    const { removeState } = await start(parent, directory);
 
-    rmSync(state, { recursive: true, force: true });
-    await stopped(endpoint);
+    await removeState();
     expect(existsSync(directory)).toBe(true);
   });
 });

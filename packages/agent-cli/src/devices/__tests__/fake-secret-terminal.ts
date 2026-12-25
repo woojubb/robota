@@ -17,6 +17,8 @@ export interface IScriptedOperator {
   readonly shownCode: () => string | undefined;
   /** The short string shown on this terminal during an enrollment, once shown. */
   readonly shownSas: () => string | undefined;
+  /** Resolves with that string once this terminal shows it. */
+  readonly sasShown: Promise<string>;
 }
 
 export interface IScriptedOperatorOptions {
@@ -58,6 +60,8 @@ export function scriptedOperator(options: IScriptedOperatorOptions = {}): IScrip
   let meanwhileRan = false;
   let code: string | undefined;
   let sas: string | undefined;
+  let showSas!: (digits: string) => void;
+  const sasShown = new Promise<string>((resolve) => (showSas = resolve));
   const waitWithdrawn = (signal: AbortSignal | undefined): Promise<string> =>
     new Promise<string>((_, reject) => {
       if (options.cancelWaiting === true || signal === undefined) {
@@ -71,7 +75,11 @@ export function scriptedOperator(options: IScriptedOperatorOptions = {}): IScrip
     write: (text) => {
       everything += text;
       screen += text;
-      sas = SAS.exec(text)?.[1] ?? sas;
+      const digits = SAS.exec(text)?.[1];
+      if (digits !== undefined) {
+        sas = digits;
+        showSas(digits);
+      }
     },
     clearScreen: () => {
       screen = '';
@@ -133,6 +141,7 @@ export function scriptedOperator(options: IScriptedOperatorOptions = {}): IScrip
     runs: () => runs,
     shownCode: () => code,
     shownSas: () => sas,
+    sasShown,
     session: {
       run: async (work) => {
         runs += 1;

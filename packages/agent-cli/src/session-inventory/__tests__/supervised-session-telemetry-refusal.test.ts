@@ -8,7 +8,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
+
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 vi.mock('../supervised-session-launch.js', () => ({ launchSupervisedSession: vi.fn() }));
 
@@ -24,7 +27,9 @@ async function refusedSessionStart(telemetry: Readonly<Record<string, string>>):
   process.env['HOME'] = home;
   const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
   const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+  let broker: ITestBrokerProcess | undefined;
   try {
+    broker = await startTestRuntimeBroker(createTestProductRuntime());
     expect(await approveTestWorkspace(cwd, createTestProductRuntime())).toBe(0);
     const options = { productRuntime: createTestProductRuntime(), providerDefinitions: [] };
     const handled = await runPreparsedCliCommand(
@@ -38,6 +43,7 @@ async function refusedSessionStart(telemetry: Readonly<Record<string, string>>):
     expect(process.exitCode).toBe(1);
     return stderr.mock.calls.map((call) => String(call[0]));
   } finally {
+    await broker?.close();
     if (previousHome === undefined) delete process.env['HOME'];
     else process.env['HOME'] = previousHome;
     process.exitCode = previousExitCode;

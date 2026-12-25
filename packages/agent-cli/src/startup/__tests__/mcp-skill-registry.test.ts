@@ -11,7 +11,10 @@ import {
 } from '@robota-sdk/agent-mcp';
 import { createNodeHttpEgress } from '@robota-sdk/agent-mcp/node';
 import { createMemoryMcpSkillApprovalStore, McpSkillRegistry } from '../mcp-skill-registry.js';
-import { createMcpClientComposition } from '../mcp-client-composition.js';
+import {
+  buildMcpClientTimeouts,
+  createMcpClientComposition,
+} from '../mcp-client-composition.js';
 import { executeMCPActivationCommand } from '@robota-sdk/agent-product/command';
 import { createTestCommandHost, createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -184,7 +187,8 @@ async function fixture(serverId = 'server-a', viaComposition = false) {
     protocolVersion: '2026-07-28',
     skills: true,
     transport: constructStreamableHttpTransport(admitted.admitted),
-    timeouts: { startupMs: 3000, perCallMs: 3000 },
+    // The product's own budgets: these tests are about the registry, not about expiry.
+    timeouts: buildMcpClientTimeouts(60_000),
   });
   cleanups.push(async () => {
     await session.close();

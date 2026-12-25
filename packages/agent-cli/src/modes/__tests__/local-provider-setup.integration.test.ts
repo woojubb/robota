@@ -18,6 +18,7 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import { MODEL_STEP_CAPABILITIES } from '../../__tests__/helpers/execution-capabilities.js';
+import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { createSetupPlaceholderProvider } from '../../startup/setup-placeholder-provider.js';
 import { buildServeSessionOptions } from '../serve-mode.js';
@@ -85,15 +86,13 @@ function fixture(initialSettings: TProviderSettingsDocument = {}) {
     } as never),
     session: runtimeSession,
   } as never);
-  const frames: TServerMessage[] = [];
+  const log = createFrameLog<TServerMessage>(session.whenInitialized());
+  const { frames } = log;
   const handler = createSessionMessageHandler({
     session,
-    deliver: createOutboundDelivery(
-      (message) => frames.push(message),
-      (error) => {
-        throw error;
-      },
-    ),
+    deliver: createOutboundDelivery(log.record, (error) => {
+      throw error;
+    }),
     driverId: 'desktop-local-setup',
   });
 
@@ -105,7 +104,7 @@ function fixture(initialSettings: TProviderSettingsDocument = {}) {
       const seen = frames.length;
       handler.onMessage(JSON.stringify({ type: 'command', name: 'provider', args }));
       const answered = new Set<string>();
-      await vi.waitFor(() => {
+      await log.until(() => {
         for (const frame of frames.slice(seen)) {
           if (frame.type !== 'ask_request' || answered.has(frame.event.id)) continue;
           answered.add(frame.event.id);
@@ -121,7 +120,7 @@ function fixture(initialSettings: TProviderSettingsDocument = {}) {
             }),
           );
         }
-        expect(frames.slice(seen).some((frame) => frame.type === 'command_result')).toBe(true);
+        return frames.slice(seen).find((frame) => frame.type === 'command_result');
       });
       const current = frames.slice(seen);
       const asks = current.filter((frame): frame is AskFrame => frame.type === 'ask_request');

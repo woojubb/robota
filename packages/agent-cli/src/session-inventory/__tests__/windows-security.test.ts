@@ -255,21 +255,29 @@ describe('Windows session operation guard', () => {
       const child = spawn(process.execPath, ['--input-type=module', '-e', script, root], {
         stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
       });
+      let stderr = '';
+      child.stderr!.setEncoding('utf8').on('data', (chunk: string) => {
+        stderr += chunk;
+      });
+      const ended = once(child, 'close');
       try {
-        expect((await once(child, 'message', { signal: AbortSignal.timeout(10_000) }))[0]).toBe(
-          'ready',
-        );
+        // A child that ends before it is ready fails the test with what it wrote.
+        const first = await Promise.race([
+          once(child, 'message').then(([message]) => message as unknown),
+          ended.then(() => `ended before ready: ${stderr}`),
+        ]);
+        expect(first).toBe('ready');
         const store = new NodeSessionStore(root, { sealing: 'plain' });
         expect(store.hasWriter('session_a')).toBe(true);
         expect(() => store.claim('session_a')).toThrow(/is open in another process/u);
-        const exited = once(child, 'exit', { signal: AbortSignal.timeout(5_000) });
         child.kill('SIGKILL');
-        await exited;
+        await ended;
         const claim = store.claim('session_a', { fresh: true });
         claim.release();
         expect(store.hasWriter('session_a')).toBe(false);
       } finally {
         if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+        await ended;
         rmSync(root, { recursive: true, force: true });
       }
     },

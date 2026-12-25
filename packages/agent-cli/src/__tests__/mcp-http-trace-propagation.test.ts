@@ -29,6 +29,9 @@ import type { IncomingHttpHeaders, Server } from 'node:http';
 
 const testHost = createTestFrameworkHost();
 
+/** The supervisor's limits are not under test: the longest a timer takes, so none of them fires. */
+const NO_LIMIT_MS = 2_147_483_647;
+
 interface IFakeServer {
   readonly url: string;
   readonly origin: string;
@@ -95,10 +98,16 @@ describe('MCP HTTP trace propagation through a real session', () => {
         openMcpSession({
           serverId: 'fake',
           transport: constructStreamableHttpTransport(endpoint),
-          timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+          timeouts: { startupMs: NO_LIMIT_MS, perCallMs: NO_LIMIT_MS },
           signal,
         }),
-      timeouts: { startupMs: 2_000, perCallMs: 2_000, globalDefaultMs: 5_000, idleMs: 60_000, toolCallMs: 2_000 },
+      timeouts: {
+        startupMs: NO_LIMIT_MS,
+        perCallMs: NO_LIMIT_MS,
+        globalDefaultMs: NO_LIMIT_MS,
+        idleMs: NO_LIMIT_MS,
+        toolCallMs: NO_LIMIT_MS,
+      },
     });
   });
 

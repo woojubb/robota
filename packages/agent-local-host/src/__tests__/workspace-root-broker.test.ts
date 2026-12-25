@@ -17,9 +17,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { startTestBrokerProcess } from '../testing.js';
+import { manualTimers } from './fixtures/manual-broker-timers.js';
 import {
   requestWorkspaceRootBroker,
   startWorkspaceRootBroker,
@@ -39,17 +40,14 @@ async function spawnBroker(endpoint: string): Promise<ReturnType<typeof spawn>> 
   return await new Promise((resolve, reject) => {
     let output = '';
     let errors = '';
-    const timeout = setTimeout(() => reject(new Error(`Broker child did not start: ${errors}`)), 5_000);
     child.stdout?.on('data', (chunk: Buffer) => {
       output += chunk.toString('utf8');
       if (output.includes('READY\n')) {
-        clearTimeout(timeout);
         resolve(child);
       }
     });
     child.stderr?.on('data', (chunk: Buffer) => { errors += chunk.toString('utf8'); });
     child.once('exit', (code) => {
-      clearTimeout(timeout);
       reject(new Error(`Broker child exited ${code}: ${errors}`));
     });
   });
@@ -278,14 +276,15 @@ describe.skipIf(process.platform === 'win32')('root broker custody', () => {
 describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer leases', () => {
   async function approvedRoot() {
     const f = fixture();
-    servers.push(await startWorkspaceRootBroker(f.endpoint));
+    const { timers, tick } = manualTimers();
+    servers.push(await startWorkspaceRootBroker(f.endpoint, undefined, undefined, { timers }));
     const pending = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
     if (pending.status !== 'prepared') throw new Error('expected a prepared root');
     const approved = await requestWorkspaceRootBroker(f.endpoint, {
       op: 'approve', candidate: pending.candidate, root: f.first,
     });
     if (approved.status !== 'trusted') throw new Error('expected a trusted root');
-    return { ...f, lease: approved.lease };
+    return { ...f, lease: approved.lease, tick };
   }
   const claim = (f: { endpoint: string; lease: string }, relativePath: string) =>
     requestWorkspaceRootBroker(f.endpoint, {
@@ -474,10 +473,8 @@ describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer lea
     if (orphaned.status !== 'writerLease' || running.status !== 'writerLease') {
       throw new Error('expected two leases');
     }
-    await vi.waitFor(
-      async () => expect(await holds(f, orphaned.writerLease)).toMatchObject({ value: false }),
-      { timeout: 10_000, interval: 200 },
-    );
+    f.tick();
+    expect(await holds(f, orphaned.writerLease)).toMatchObject({ status: 'mutation', value: false });
     expect(await holds(f, running.writerLease)).toMatchObject({ status: 'mutation', value: true });
     expect(await acquire(f, 'session_1/.writer')).toMatchObject({ status: 'writerLease' });
   });
@@ -492,28 +489,74 @@ describe('root broker lifetime', () => {
     return { ...f, endpoint, state, history: join(state, 'workspace-trust.json') };
   }
   const answers = (endpoint: string) => requestWorkspaceRootBroker(endpoint, { op: 'ping' });
-  const stopped = (endpoint: string) => vi.waitFor(
-    () => expect(answers(endpoint)).rejects.toThrow(),
-    { timeout: 10_000, interval: 100 },
-  );
+  async function start(f: ReturnType<typeof owned>) {
+    const { timers, tick } = manualTimers();
+    const broker = await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history, { timers });
+    servers.push(broker);
+    return { broker, tick };
+  }
 
   it('serves while its user-state root remains and closes once that root is removed', async () => {
     const f = owned();
-    servers.push(await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history));
+    const { broker, tick } = await start(f);
     expect(existsSync(f.state)).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    tick();
     expect(await answers(f.endpoint)).toMatchObject({ status: 'ready' });
 
     rmSync(f.state, { recursive: true, force: true });
-    await stopped(f.endpoint);
+    tick();
+    await broker.closed;
+    await expect(answers(f.endpoint)).rejects.toThrow();
   });
 
   it('closes once its user-state root is replaced by another directory of the same name', async () => {
     const f = owned();
-    servers.push(await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history));
+    const { broker, tick } = await start(f);
     rmSync(f.state, { recursive: true, force: true });
     mkdirSync(f.state);
-    await stopped(f.endpoint);
+    tick();
+    await broker.closed;
+    await expect(answers(f.endpoint)).rejects.toThrow();
+  });
+
+  it('answers a stop once it has closed, so the next broker can start at once', async () => {
+    const f = owned();
+    const { broker } = await start(f);
+    expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'stop' }, 999))
+      .toEqual({ status: 'refused', reason: 'version' });
+    expect(await answers(f.endpoint)).toMatchObject({ status: 'ready' });
+
+    expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'stop' }))
+      .toEqual({ status: 'stopped' });
+    const next = await start(f);
+    expect(await answers(f.endpoint)).toMatchObject({ status: 'ready' });
+    await broker.closed;
+    await next.broker.close();
+  });
+
+  it('ends another open connection unanswered when it is asked to stop', async () => {
+    const f = owned();
+    await start(f);
+    const idle = createConnection(f.endpoint);
+    let received = '';
+    idle.on('data', (chunk: Buffer) => { received += chunk.toString('utf8'); });
+    idle.on('error', () => undefined);
+    const ended = new Promise<void>((resolve) => idle.once('close', () => resolve()));
+    await once(idle, 'connect');
+    // Connections are accepted in order, so an answered request proves the idle one is held.
+    await answers(f.endpoint);
+    await requestWorkspaceRootBroker(f.endpoint, { op: 'stop' });
+    await ended;
+    expect(received).toBe('');
+  });
+
+  it('ends the broker process once it is asked to stop', async () => {
+    const f = owned();
+    const broker = await startTestBrokerProcess(['--import', tsx, fixturePath, f.endpoint]);
+    servers.push(broker);
+    expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'stop' }))
+      .toEqual({ status: 'stopped' });
+    await expect(broker.exited).resolves.toBeUndefined();
   });
 
   it('ends the broker process once its user-state root is removed', async () => {
