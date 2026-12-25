@@ -3,11 +3,9 @@ const fixtureImage =
 /**
  * A discovered tool registers through the EXISTING generic dynamic-tool contract.
  *
- * No MCP-specific runtime branch is added anywhere: `createDiscoveredTool` returns an ordinary
- * `IToolWithEventService`, the same slot `MCPTool` and `RelayMcpTool` already fill and that
- * `tool-is-registrable.test.ts` exercises. This file mirrors that test's assertions against the
- * catalog's own tool wrapper instead, so the registration contract is proven for BOTH producers of
- * that slot without either one needing an MCP-specific runtime branch.
+ * No MCP-specific runtime branch is needed anywhere: `createDiscoveredTool` returns an ordinary
+ * `IToolWithEventService`. `tool-is-registrable.test.ts` holds that slot alone; this file goes on to
+ * what the tool does once it is registered.
  */
 
 import { describe, expect, it, vi } from 'vitest';
