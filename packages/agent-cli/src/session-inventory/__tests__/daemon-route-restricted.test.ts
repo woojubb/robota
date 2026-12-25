@@ -23,7 +23,9 @@ vi.mock('../supervised-session-control.js', async (importOriginal) => ({
 
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
-import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 async function route(
   argv: readonly string[],
@@ -40,8 +42,10 @@ async function route(
   vi.stubEnv('XDG_RUNTIME_DIR', '');
   const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
   const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  let broker: ITestBrokerProcess | undefined;
   try {
     mkdirSync(cwd);
+    broker = await startTestRuntimeBroker(createTestProductRuntime());
     if (options.git !== false) execFileSync('git', ['init', '--quiet', cwd]);
     await runPreparsedCliCommand(
       { productRuntime: createTestProductRuntime(), providerDefinitions: [] },
@@ -56,7 +60,7 @@ async function route(
   } finally {
     stdout.mockRestore();
     stderr.mockRestore();
-    await stopTestWorkspaceBroker(createTestProductRuntime());
+    await broker?.close();
     vi.unstubAllEnvs();
     process.exitCode = previousExitCode;
     rmSync(scratch, { recursive: true, force: true });

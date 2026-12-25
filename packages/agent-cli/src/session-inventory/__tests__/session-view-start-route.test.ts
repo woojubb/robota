@@ -16,10 +16,13 @@ import {
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 import { createThemeSurface } from '../../startup/theme-surface.js';
 import { runWorkspaceTrustCommand } from '../../startup/workspace-trust-command.js';
-import { approveTestWorkspace, stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
+import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { launchSupervisedSession } from '../supervised-session-launch.js';
 import { runSessionViewCommand, type ISessionViewCommandOptions } from '../session-view-command.js';
+
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 vi.mock('../session-view-command.js', () => ({ runSessionViewCommand: vi.fn() }));
 vi.mock('../supervised-session-launch.js', () => ({ launchSupervisedSession: vi.fn() }));
@@ -54,7 +57,9 @@ describe('session view background start route', () => {
       expect(launchSupervisedSession).toHaveBeenCalledTimes(1);
       return 0;
     });
+    let broker: ITestBrokerProcess | undefined;
     try {
+      broker = await startTestRuntimeBroker(createTestProductRuntime());
       expect(await approveTestWorkspace(cwd, createTestProductRuntime())).toBe(0);
       expect(
         await runPreparsedCliCommand(
@@ -70,7 +75,7 @@ describe('session view background start route', () => {
       ).toBe(true);
       expect(process.exitCode).toBe(0);
     } finally {
-      await stopTestWorkspaceBroker(createTestProductRuntime());
+      await broker?.close();
       if (previousHome === undefined) delete process.env['HOME'];
       else process.env['HOME'] = previousHome;
       process.exitCode = previousExitCode;
@@ -124,7 +129,9 @@ describe('session view background start route', () => {
       });
       return 0;
     });
+    let broker: ITestBrokerProcess | undefined;
     try {
+      broker = await startTestRuntimeBroker(createTestProductRuntime());
       expect(
         await runPreparsedCliCommand(
           { productRuntime: createTestProductRuntime(),
@@ -140,7 +147,7 @@ describe('session view background start route', () => {
       expect(process.exitCode).toBe(0);
       expect(launchSupervisedSession).toHaveBeenCalledTimes(3);
     } finally {
-      await stopTestWorkspaceBroker(createTestProductRuntime());
+      await broker?.close();
       vi.unstubAllEnvs();
       process.exitCode = previousExitCode;
       vi.clearAllMocks();
@@ -227,7 +234,9 @@ describe('session view background start route', () => {
         ['node', 'test-product', 'session', 'start', '--background', ...extra],
         cwd,
       );
+    let broker: ITestBrokerProcess | undefined;
     try {
+      broker = await startTestRuntimeBroker(createTestProductRuntime());
       // Untrusted and not asked for Restricted: refused, naming both ways past.
       process.exitCode = undefined;
       await start();
@@ -246,7 +255,7 @@ describe('session view background start route', () => {
         restricted: true,
       });
     } finally {
-      await stopTestWorkspaceBroker(createTestProductRuntime());
+      await broker?.close();
       vi.unstubAllEnvs();
       process.exitCode = previousExitCode;
       stdout.mockRestore();

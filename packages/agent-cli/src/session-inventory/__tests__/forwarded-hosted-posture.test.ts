@@ -11,12 +11,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
 import { afterEach, expect, it } from 'vitest';
 
-import { createTestBinaryEnvironment } from '../../__tests__/helpers/product-runtime.js';
+import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 
 import type { ChildProcess } from 'node:child_process';
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 const homes: string[] = [];
+const brokers: ITestBrokerProcess[] = [];
 const children: Array<{ child: ChildProcess; closed: Promise<unknown[]> }> = [];
 // Cleanup is here, not in the case: a runtime that never answers leaves the case waiting to its limit.
 afterEach(async () => {
@@ -24,6 +27,7 @@ afterEach(async () => {
     child.kill();
     await closed;
   }
+  for (const broker of brokers.splice(0)) await broker.close();
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
@@ -72,11 +76,14 @@ secureIt.each([
 ])('rejects an IPC environment not admitted by the runtime', async (environment) => {
   const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'unapproved-fd-')));
   homes.push(home);
+  const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
+  // The runtime asks its broker about the folder before it looks at the environment it was handed.
+  brokers.push(await startTestRuntimeBroker(createTestProductRuntime('test-product', env)));
   const id = '7bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
   const fixture = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
   const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
   const child = spawn(process.execPath, ['--import', tsx, '--conditions=product-source', fixture, '--serve', '--supervised-session-id', id, '--supervised-spawner-pair', '--supervised-forwarded-environment', '--restricted-workspace'], {
-    cwd: home, env: createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' }), stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
+    cwd: home, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'],
   });
   const closed = once(child, 'close');
   children.push({ child, closed });

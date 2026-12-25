@@ -11,6 +11,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../certified-runtime-launch.js';
@@ -18,12 +19,23 @@ import { runDaemonCommand } from '../daemon-command.js';
 import { runDaemonAttachCommand } from '../daemon-attach-command.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
+
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+const brokers: ITestBrokerProcess[] = [];
+afterEach(async () => {
+  for (const broker of brokers.splice(0)) await broker.close();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 const isWindows = process.platform === 'win32';
 // Secure conversations are unavailable on Windows: a runtime that would hold them refuses to start there.
 const secureIt = it.skipIf(isWindows);
+
+// Every link the secure cases open, themselves or through the launch, the commands and the proof, has ten
+// seconds to open, whatever the test allows: the `agent-transport` release that `agent-local-host` is pinned to
+// takes no limit. Once the pin takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass
+// it on, `serve-mode.ts` must take one for the runtime's side of the handshake, and the test must give its own.
 
 /** `daemon start` in secure mode, as the person types it, with the runtime started from source in `workspace`. */
 async function startSecureDaemon(deadline: AbortSignal, workspace?: string) {
@@ -32,6 +44,8 @@ async function startSecureDaemon(deadline: AbortSignal, workspace?: string) {
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
   overrideProductSecureMode(runtime, true);
+  // On Windows the start is refused before anything asks for a broker.
+  if (!isWindows) brokers.push(await startTestRuntimeBroker(runtime));
   const root = resolveSupervisedDirectory(runtime);
   const { keyring } = await fixtureKeyring();
   const output: string[] = [];
@@ -63,6 +77,7 @@ secureIt('certifies a real launched runtime and assigns its daemon role under ow
   roots.push(home);
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
+  brokers.push(await startTestRuntimeBroker(runtime));
   const root = resolveSupervisedDirectory(runtime);
   const { keyring } = await fixtureKeyring();
   mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
@@ -133,6 +148,7 @@ secureIt('stops a proved runtime when certification fails', async ({ signal }) =
   roots.push(home);
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
+  brokers.push(await startTestRuntimeBroker(runtime));
   const root = resolveSupervisedDirectory(runtime);
   const { keyring } = await fixtureKeyring();
   const handover = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
