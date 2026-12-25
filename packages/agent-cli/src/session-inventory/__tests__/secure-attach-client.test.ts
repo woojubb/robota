@@ -9,6 +9,7 @@ import { openRegisteredOwnerLink, stopSupervisedSession, workspaceRootBrokerEndp
 import { expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../certified-runtime-launch.js';
@@ -18,22 +19,6 @@ import { runSessionAttachCommand } from '../session-attach-command.js';
 import { runSessionViewCommand } from '../session-view-command.js';
 import { resolveSupervisedDirectory } from '../supervised-session-control.js';
 import * as supervisedControl from '../supervised-session-control.js';
-
-/**
- * Waits until `invalidate` has been called and then stayed silent for a while. One change is told by
- * more than one signal: a lock sends the custody notice and then retires the driver's own link,
- * which invalidates again a millisecond or two later. A count of exactly one holds only if a poll
- * lands between the two, so the test asks for at least one call and for the calls to have stopped,
- * and a call that arrives late can no longer be counted toward the next step.
- */
-async function invalidationSettled(invalidate: ReturnType<typeof vi.fn>): Promise<void> {
-  const QUIET_MS = 250;
-  await vi.waitFor(() => expect(invalidate).toHaveBeenCalled(), { timeout: 2_000 });
-  for (let seen = -1; seen !== invalidate.mock.calls.length; ) {
-    seen = invalidate.mock.calls.length;
-    await new Promise<void>((resolve) => setTimeout(resolve, QUIET_MS));
-  }
-}
 
 it('attaches an owner over the verified link and unlocks before detaching', async () => {
   const home = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'sat-')));
@@ -50,6 +35,7 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
   let started: { id: string; generation: string } | undefined;
   try {
     started = await launchCertifiedRuntime(home, { productRuntime: runtime, env, root, restricted: true, handover,
+      deadline: noStartDeadline(),
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] });
     const attach = await openSecureAttach({ ...started, root, workspace: home, brokerEndpoint, mode: 'observe', handover });
@@ -59,8 +45,8 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
     try {
       expect(otherLink.custody.unlocked).toBe(true);
       const locked = new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('Runtime stayed unlocked after detach.')), 1_000);
-        otherLink.onCustody((state) => { if (!state.unlocked) { clearTimeout(timer); resolve(); } });
+        otherLink.onCustody((state) => { if (!state.unlocked) resolve(); });
+        void otherLink.closed.then(() => reject(new Error('The link closed with the runtime still unlocked.')));
       });
       await attach.detach();
       await locked;
@@ -69,16 +55,24 @@ it('attaches an owner over the verified link and unlocks before detaching', asyn
       const driver = await openSecureAttach({ ...started, root, workspace: home, brokerEndpoint, mode: 'drive', handover });
       otherLink = await openRegisteredOwnerLink({ ...started, root, handover });
       expect(driver.ownerSessions).toBeDefined();
-      const invalidated = vi.fn();
+      let toldOfUnlock: () => void = () => {};
+      const unlockTold = new Promise<void>((resolve, reject) => {
+        toldOfUnlock = resolve;
+        driver.onClose(() => reject(new Error('The driver link closed before it told of the unlock.')));
+      });
+      const driverClosed = new Promise<void>((resolve) => driver.onClose(resolve));
+      const invalidated = vi.fn(() => toldOfUnlock());
       const unsubscribe = driver.ownerSessions!.onInvalidate(invalidated);
       await new Promise<void>((resolve) => setImmediate(resolve));
       expect(invalidated).not.toHaveBeenCalled();
       await otherLink.unlock();
-      await invalidationSettled(invalidated);
+      await unlockTold;
       expect(otherLink.custody.unlocked).toBe(true);
       invalidated.mockClear();
       await otherLink.lock('explicit');
-      await invalidationSettled(invalidated);
+      // A lock retires the driver's own link, and no notice can follow its closure.
+      await driverClosed;
+      expect(invalidated).toHaveBeenCalled();
       unsubscribe();
       await driver.detach();
     } finally { otherLink.close(); }
