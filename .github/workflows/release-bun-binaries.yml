@@ -59,7 +59,8 @@ jobs:
     name: Build Bun / ${{ matrix.product }} / ${{ matrix.target }}
     needs: scope
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.scope.result != 'success' || needs.scope.outputs.native == 'true') }}
-    timeout-minutes: ${{ github.event_name == 'pull_request' && 30 || 40 }}
+    # For a hang only: a pull request over some twenty SDK packages takes half an hour on Windows.
+    timeout-minutes: 90
     env:
       PRODUCT_BUILD_ENV: ${{ github.event.inputs.product_env || vars.PRODUCT_BUILD_ENV }}
     outputs:
@@ -274,7 +275,7 @@ jobs:
     needs: scope
     if: github.event_name == 'pull_request' && needs.scope.outputs.sdk_windows == 'true' && needs.scope.outputs.native == 'false'
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
