@@ -78,6 +78,7 @@ const rowClass = (active: boolean): string =>
  */
 export function Menu({
   order,
+  loading,
   spaces,
   current,
   sideChats,
@@ -93,6 +94,8 @@ export function Menu({
   settingsOpen,
 }: {
   readonly order: readonly TTab[];
+  /** The saved order is still on its way, so this one is a guess that cannot be changed yet. */
+  readonly loading: boolean;
   readonly spaces: readonly ISpaceView[];
   readonly current: string;
   readonly sideChats: readonly ISideChatView[];
@@ -128,7 +131,7 @@ export function Menu({
       <div className="px-5 pb-2 pt-5 text-[19px] font-semibold tracking-tight">Personal agent</div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <h2 className="px-3 pb-1 pt-3 text-[12px] font-medium text-muted-foreground">Tabs</h2>
-        <ul aria-label="Tabs" className="flex flex-col gap-0.5">
+        <ul aria-label="Tabs" aria-busy={loading} className="flex flex-col gap-0.5">
           {order.map((tab, index) => {
             const { label, hint, icon: Icon } = describe(tab);
             return (

@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
+import { performance } from 'node:perf_hooks';
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import korean from '../../__tests__/__fixtures__/korean-text.json';
 
 import { filterFocusSequences, FocusReportingStdin } from '../focus-input-filter.js';
@@ -71,6 +72,19 @@ describe('focus input filter', () => {
   });
 
   describe('input deferral', () => {
+    // The proxy hands over on `setImmediate`, paces with `setTimeout` and measures on `performance`:
+    // all three run on the clock of the test, so its steps can be taken and counted.
+    beforeEach(() => {
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'clearImmediate', 'Date'],
+      });
+      vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
     function deferred() {
       const source = new FakeStdin();
       const hooks = {
@@ -83,12 +97,10 @@ describe('focus input filter', () => {
       const release = proxy.deferInput();
       return { source, hooks, proxy, release, chunks: collect(proxy) };
     }
-    /** Long enough to say that nothing is on its way. */
-    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+    /** Takes every step the proxy has scheduled, until none is left: nothing is on its way. */
+    const settle = () => vi.runAllTimersAsync();
     const text = (chunks: Buffer[]) => chunks.map((chunk) => chunk.toString());
-    /** A hand-over takes a turn of the event loop per chunk, so what arrives is awaited, not timed. */
     const arrives = async (chunks: Buffer[], expected: string[]) => {
-      await vi.waitFor(() => expect(text(chunks)).toEqual(expected));
       await settle();
       expect(text(chunks)).toEqual(expected);
     };
@@ -143,14 +155,14 @@ describe('focus input filter', () => {
 
       source.emit('data', Buffer.from('fix the bug'));
       source.emit('data', Buffer.from('\r'));
-      await new Promise((resolve) => setTimeout(resolve, 65));
+      await vi.advanceTimersByTimeAsync(65);
       source.emit('data', Buffer.from('and test'));
       source.emit('data', Buffer.from('\x1b'));
-      await new Promise((resolve) => setTimeout(resolve, 30));
+      await vi.advanceTimersByTimeAsync(30);
       source.emit('data', Buffer.from('x'));
       release();
 
-      await vi.waitFor(() => expect(received).toHaveLength(5));
+      await settle();
       expect(received.map((entry) => entry.key)).toEqual([
         'fix the bug',
         '\r',
@@ -158,8 +170,8 @@ describe('focus input filter', () => {
         '\x1b',
         'x',
       ]);
-      expect(received[2]!.at - received[1]!.at).toBeGreaterThanOrEqual(50);
-      expect(received[4]!.at - received[3]!.at).toBeGreaterThanOrEqual(20);
+      expect(received[2]!.at - received[1]!.at).toBe(65);
+      expect(received[4]!.at - received[3]!.at).toBe(30);
       expect(submitted).toEqual(['fix the bug']);
       expect(draft).toBe('and test');
       expect(escapeKeys).toEqual(['escape', 'x']);
@@ -206,7 +218,7 @@ describe('focus input filter', () => {
       const { source, proxy, release, chunks } = deferred();
       for (const key of ['a', 'b', 'c']) source.emit('data', Buffer.from(key));
       release();
-      await new Promise((resolve) => setImmediate(resolve));
+      await vi.advanceTimersToNextTimerAsync();
       const again = proxy.deferInput();
       source.emit('data', Buffer.from('d'));
       await settle();

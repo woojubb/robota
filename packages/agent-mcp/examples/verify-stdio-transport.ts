@@ -12,6 +12,9 @@ const { MCPActivationAdmissionService, MCPDefinitionRegistry, openMcpSession, MC
 const { createStdioAdapter } = await import('../src/node.js');
 const { StdioClientTransport } = await import('@modelcontextprotocol/client/stdio');
 
+/** Deadlines are not what this shows, so each is the longest accepted: a slow start is no failure. */
+const LONGEST_BUDGET_MS = 120_000;
+
 const fixturePath = fileURLToPath(new URL('./stdio-fixture-server.mjs', import.meta.url));
 const definition = {
   name: 'stdio-example',
@@ -40,6 +43,8 @@ const adapter = createStdioAdapter({
   authority: {
     allowedRoot: root,
     generation: '1',
+    startupMs: LONGEST_BUDGET_MS,
+    cleanupMs: LONGEST_BUDGET_MS,
     executables: [{ command: process.execPath, args: [[fixturePath, 'normal']] }],
     environment: {
       HOME: root,
@@ -82,11 +87,14 @@ try {
     const session = await openMcpSession({
       serverId: request.serverId,
       transport,
-      timeouts: { startupMs: 5_000, perCallMs: 5_000 },
+      timeouts: { startupMs: LONGEST_BUDGET_MS, perCallMs: LONGEST_BUDGET_MS },
     });
     try {
-      const discovery = await session.discover({ maxPages: 5, perRequestTimeoutMs: 5_000 });
-      const called = await session.callTool('ping', {});
+      const discovery = await session.discover({
+        maxPages: 5,
+        perRequestTimeoutMs: LONGEST_BUDGET_MS,
+      });
+      const called = await session.callTool('ping', {}, { timeoutMs: LONGEST_BUDGET_MS });
       if (
         discovery.tools.items.length !== 1 ||
         called.content[0]?.['text'] !== 'pong' ||

@@ -332,14 +332,6 @@ describe('where the task-offer tool is offered', () => {
   const systemOf = (request: IModelRequest): string =>
     String(request.messages.find((message) => message.role === 'system')?.content);
 
-  async function until(check: () => boolean, what: string): Promise<void> {
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      if (check()) return;
-      await new Promise((resolve) => setTimeout(resolve, 25));
-    }
-    throw new Error(`timed out waiting for ${what}`);
-  }
-
   it('is not offered to the owner’s chat, which keeps the tools it had', async () => {
     const w = await mailWorld({ text: SHOP_MAIL });
     w.harness.model.script({ text: 'Hello.' });
@@ -406,14 +398,13 @@ describe('where the task-offer tool is offered', () => {
       body: { choice: 'Yes' },
     });
     expect(answered.status).toBe(200);
-    const turnRequests = () =>
-      w.harness.model.requests.filter((request) =>
-        systemOf(request).includes('taking one more turn on a case'),
-      );
-    await until(() => turnRequests().length > 0, 'the turn on the case');
     await w.harness.capabilities.runner()!.settled();
     expect((await goals.list()).some((goal) => goal.caseId === opened.id)).toBe(true);
-    const turn = turnRequests().filter((request) => withoutAcknowledgements(request).length > 0);
+    const turn = w.harness.model.requests.filter(
+      (request) =>
+        systemOf(request).includes('taking one more turn on a case') &&
+        withoutAcknowledgements(request).length > 0,
+    );
     expect(turn.length).toBeGreaterThan(0);
     for (const request of turn)
       expect(withoutAcknowledgements(request)).toEqual([...caseTurnTools()].sort());

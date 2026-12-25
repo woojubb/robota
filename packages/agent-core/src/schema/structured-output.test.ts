@@ -139,18 +139,13 @@ describe('parseStructuredResponseText', () => {
   /**
    * `js/polynomial-redos`. The argument here is raw model output, so its shape is not
    * under our control. The pre-fix fence regex used `\s*\n`; since `\s` also matches `\n` the two
-   * overlapped, and an unterminated fence full of blank lines was rejected in O(n^2) — measured
-   * ~3s for the input below, versus ~1ms after the fix.
+   * overlapped, and an unterminated fence full of blank lines was rejected in O(n^2). The input is
+   * so long that such a pattern does not finish within the test's time limit.
    */
   it('rejects an unterminated fence full of blank lines in linear time', () => {
-    const hostile = '```' + ' \n'.repeat(200_000) + 'x';
+    const hostile = '```' + ' \n'.repeat(1_000_000) + 'x';
 
-    const started = performance.now();
-    const result = parseStructuredResponseText(hostile);
-    const took = performance.now() - started;
-
-    expect(result.success).toBe(false);
-    expect(took).toBeLessThan(250);
+    expect(parseStructuredResponseText(hostile).success).toBe(false);
   });
 
   it('still tolerates trailing spaces and CRLF around the fence markers', () => {

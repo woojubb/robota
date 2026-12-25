@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { signIn } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 import { startStandInConnector, virtualHostFetch } from '../../testing/stand-in-connector.js';
 
@@ -83,10 +84,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         await page
           .getByRole('navigation', { name: 'Menu' })
           .getByRole('button', { name: 'Connectors' })
@@ -94,7 +92,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
 
         const field = page.getByLabel('New token for Tokened');
         const replace = page.getByRole('button', { name: 'Replace token' });
-        await field.waitFor({ timeout: 15_000 });
+        await field.waitFor();
         expect(await field.getAttribute('type')).toBe('password');
         expect(await replace.isDisabled()).toBe(true);
 
@@ -105,7 +103,6 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page.waitForFunction(
           bodyIncludes,
           'The service refused the new token. Your agent still uses the token it had.',
-          { timeout: 10_000 },
         );
         expect(await field.inputValue()).toBe('');
         const card = page.getByRole('listitem', { name: `Tokened (${id})` });
@@ -121,7 +118,6 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page.waitForFunction(
           bodyIncludes,
           'The new token works and is now used. Choose again which tools case requests may use.',
-          { timeout: 10_000 },
         );
         expect(await field.inputValue()).toBe('');
         expect(heldToken(stateDir, id)).toBe(REPLACEMENT);
@@ -134,6 +130,6 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       } finally {
         await browser.close();
       }
-    }, 60_000);
+    });
   },
 );

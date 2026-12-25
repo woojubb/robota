@@ -56,6 +56,7 @@ import type {
   IDisconnectOutcome,
   IReplaceTokenHooks,
   IReplaceTokenOutcome,
+  ISignIn,
   TConnectorAuth,
   TRevocation,
 } from '../types.js';
@@ -80,6 +81,8 @@ export interface IMcpConnectorProtocolOptions {
   readonly fetch?: typeof globalThis.fetch;
   readonly lookup?: TEgressLookup;
   readonly timeouts?: Partial<IMCPTimeouts>;
+  /** The clock a credential's lifetime is read against; the machine's own when absent. */
+  readonly now?: () => number;
 }
 
 const DIRECTORY = 'connector-credentials';
@@ -108,6 +111,7 @@ interface IRuntime {
   signIn?: {
     readonly abort: AbortController;
     readonly announced: Promise<IConnectorStatus>;
+    readonly ended: Promise<IConnectorStatus>;
     status: IConnectorStatus;
   };
   /** Why the last sign-in failed, as a fixed word, until the next one starts. */
@@ -250,6 +254,7 @@ export function createMcpConnectorProtocol(
           store,
           lock,
           network,
+          now: options.now,
           notify: (notice) => {
             if (notice.kind === 'login-required') runtime.needsSignIn = true;
           },
@@ -496,6 +501,7 @@ export function createMcpConnectorProtocol(
         securityIdentity: identity(connector),
         serverUrl: connector.endpoint,
         store,
+        now: options.now,
       });
       // A sign-in that failed or was abandoned leaves a working credential working.
       if (stored === 'signed-in' || stored === 'expired-refreshable') {
@@ -509,21 +515,46 @@ export function createMcpConnectorProtocol(
       return { state: 'not-connected' };
     },
 
-    async signIn(connector, context): Promise<IConnectorStatus> {
+    async signIn(connector, context): Promise<ISignIn> {
+      const over = (status: IConnectorStatus): ISignIn => ({
+        status,
+        ended: Promise.resolve(status),
+      });
       const mode = authOf(connector);
-      if (mode === 'none') return { state: 'connected' };
-      if (mode === 'token') return connectWithToken(connector, context.token);
-      if (context.origin === undefined) return { state: 'failed', reason: 'no-origin' };
+      if (mode === 'none') return over({ state: 'connected' });
+      if (mode === 'token') return over(await connectWithToken(connector, context.token));
+      if (context.origin === undefined) return over({ state: 'failed', reason: 'no-origin' });
       const runtime = runtimeOf(connector);
-      if (runtime.signIn !== undefined) return runtime.signIn.announced;
+      const waiting = runtime.signIn;
+      if (waiting !== undefined) return { status: await waiting.announced, ended: waiting.ended };
       runtime.failure = undefined;
       const abort = new AbortController();
       let announce!: (status: IConnectorStatus) => void;
       const announced = new Promise<IConnectorStatus>((resolve) => {
         announce = resolve;
       });
-      const attempt = { abort, announced, status: { state: 'connecting' } as IConnectorStatus };
+      let end!: (status: IConnectorStatus) => void;
+      const ended = new Promise<IConnectorStatus>((resolve) => {
+        end = resolve;
+      });
+      const attempt = {
+        abort,
+        announced,
+        ended,
+        status: { state: 'connecting' } as IConnectorStatus,
+      };
       runtime.signIn = attempt;
+      const finish = (status: IConnectorStatus): void => {
+        if (runtime.signIn === attempt) runtime.signIn = undefined;
+        announce(status);
+        end(status);
+      };
+      // Cut short (disconnect, removal, the agent stopping), it is over now and not when the login has
+      // noticed. A login that was keeping its credential just then holds the refresh lock, which a
+      // sign-out takes to delete the credential, so none is left behind by that.
+      abort.signal.addEventListener('abort', () => finish({ state: 'not-connected' }), {
+        once: true,
+      });
       runMCPOAuthLogin({
         clientName: CLIENT_NAME,
         securityIdentity: identity(connector),
@@ -532,6 +563,7 @@ export function createMcpConnectorProtocol(
         store,
         lock,
         network,
+        now: options.now,
         callbackListener: options.broker.listenerFor(context.origin),
         // Held for this sign-in only; the login keeps it with the owner-only credential.
         ...(context.clientSecret !== undefined && { clientSecret: context.clientSecret }),
@@ -549,25 +581,22 @@ export function createMcpConnectorProtocol(
           announce(attempt.status);
         },
       }).then(
-        async () => {
-          runtime.signIn = undefined;
+        () => {
+          if (abort.signal.aborted) return;
           runtime.needsSignIn = false;
           runtime.authenticator?.forget();
-          await stopConnection(runtime);
-          announce({ state: 'connected' });
+          // The next request opens a connection with the new credential; closing the old one holds up nothing.
+          void stopConnection(runtime);
+          finish({ state: 'connected' });
         },
         (error: unknown) => {
-          // A sign-in the person cut short (disconnect, removal) is not a failure to report.
-          if (abort.signal.aborted) {
-            announce({ state: 'not-connected' });
-            return;
-          }
-          runtime.signIn = undefined;
+          // A sign-in the person cut short is not a failure to report.
+          if (abort.signal.aborted) return;
           runtime.failure = error instanceof MCPOAuthError ? error.reason : 'sign-in-failed';
-          announce({ state: 'failed', reason: runtime.failure });
+          finish({ state: 'failed', reason: runtime.failure });
         },
       );
-      return announced;
+      return { status: await announced, ended };
     },
 
     async signOut(connector): Promise<IDisconnectOutcome> {
@@ -586,7 +615,6 @@ export function createMcpConnectorProtocol(
       }
       const runtime = runtimeOf(connector);
       runtime.signIn?.abort.abort();
-      runtime.signIn = undefined;
       runtime.failure = undefined;
       runtime.needsSignIn = false;
       await stopConnection(runtime);
@@ -650,8 +678,9 @@ export function createMcpConnectorProtocol(
     },
 
     async close(): Promise<void> {
+      // Every sign-in first: closing a connection may take a while, and none waits for another's.
+      for (const runtime of runtimes.values()) runtime.signIn?.abort.abort();
       for (const runtime of runtimes.values()) {
-        runtime.signIn?.abort.abort();
         runtime.authenticator?.close();
         await stopConnection(runtime);
       }

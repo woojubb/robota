@@ -13,9 +13,9 @@ import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { ESCAPE, PROMPT, spawnTui, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -38,16 +38,11 @@ describe('Background-work drill-in entry point through a real PTY', () => {
 
   it('Ctrl+B opens the execution-workspace switcher, Esc returns to the prompt', async () => {
     session = spawnTui({ projectDir, homeDir: join(projectDir, 'home') });
-    await session.waitFor(/Type a message or \/help/);
+    await session.waitFor(PROMPT);
 
-    await session.sendKeys(CTRL_B);
-    await session.waitFor(/Execution workspace/, 15_000);
-    const open = session.snapshot();
-    expect(open).toContain('Execution workspace');
     // The interactive switcher (the only entry into a background task) is reachable and usable.
-    expect(open).toMatch(/Navigate.*Switch|Enter Switch/);
+    await session.press(CTRL_B, /Execution workspace[\s\S]*Navigate.*Switch/);
 
-    session.pressEscape();
-    await session.waitFor(/Type a message or \/help/, 15_000);
-  }, 60_000);
+    await session.press(ESCAPE, PROMPT);
+  });
 });

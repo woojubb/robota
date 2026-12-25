@@ -4,7 +4,6 @@
  * imports no `agent-ui-terminal`/ink.
  */
 
-import { createHook } from 'node:async_hooks';
 import { mkdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -48,6 +47,55 @@ function stubProvider(): IAIProvider {
       return true;
     },
   } as unknown as IAIProvider;
+}
+
+/** Watches the timers this worker arms through the globals, until `restore`. */
+function watchTimers(): { armed(): number; holding(): string[]; restore(): void } {
+  const { setTimeout, clearTimeout, setInterval, clearInterval } = globalThis;
+  let count = 0;
+  /** The timers that can still fire, each with the place that armed it. */
+  const live = new Map<unknown, { timer: NodeJS.Timeout; site: string }>();
+  const watch = (timer: NodeJS.Timeout): NodeJS.Timeout => {
+    count += 1;
+    const site = (new Error().stack ?? '')
+      .split('\n')
+      .slice(3, 8)
+      .map((line) => line.trim());
+    live.set(timer, { timer, site: site.join(' | ') });
+    return timer;
+  };
+  const spies = [
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      run: (...args: unknown[]) => void,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      const timer: NodeJS.Timeout = setTimeout(() => {
+        live.delete(timer);
+        run(...args);
+      }, ms);
+      return watch(timer);
+    }) as typeof setTimeout),
+    vi
+      .spyOn(globalThis, 'setInterval')
+      .mockImplementation(((...args: Parameters<typeof setInterval>) =>
+        watch(setInterval(...args))) as typeof setInterval),
+    vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
+      live.delete(timer);
+      clearTimeout(timer);
+    }),
+    vi.spyOn(globalThis, 'clearInterval').mockImplementation((timer) => {
+      live.delete(timer);
+      clearInterval(timer);
+    }),
+  ];
+  return {
+    armed: () => count,
+    holding: () => [...live.values()].filter(({ timer }) => timer.hasRef()).map(({ site }) => site),
+    restore: () => {
+      for (const spy of spies) spy.mockRestore();
+    },
+  };
 }
 
 function stubRegistry(): ITransportLifecycleRegistryView & {
@@ -127,54 +175,23 @@ describe('startRuntimeHost', () => {
     // was passing with a 3s margin over a cost paid on every shutdown.
     //
     // Asserted on the identity of the timers armed during the host's lifetime rather than on elapsed
-    // time (a timing assertion would pass on a fast machine for the wrong reason) and rather than on
-    // a process-wide `getActiveResourcesInfo` count (which moves with whatever else the worker has
-    // running). The claim is loop-holding: a timer armed while
-    // the host lived — by the host or the session it built — and still ref'd after `shutdown()`.
-    // An unref'd timer is accepted; a `clearTimeout → unref()` regression in the host would pass
-    // here, and the host's own comment explains why cancelling is the stronger statement.
-    //
-    // `seen` keeps every Timeout init and is never shrunk — an empty `seen` means the instrument
-    // did not see the bound, which is "could not check", not a pass. `destroyed` collects the ids
-    // `destroy` reports. `clearTimeout` leaves `hasRef()` true and `destroy` fires on the NEXT
-    // check-phase turn (measured on Node 22.14), so one `setImmediate` is awaited before reading:
-    // read synchronously, the correctly cancelled bound reports as leaked.
-    const seen = new Map<number, { resource: NodeJS.Timeout; stack: string }>();
-    const destroyed = new Set<number>();
-    const hook = createHook({
-      init(asyncId, type, _triggerAsyncId, resource) {
-        if (type !== 'Timeout') return;
-        // Frame 0 is the Error line and frame 1 is this init hook; the arming site comes first.
-        const stack = (new Error().stack ?? '')
-          .split('\n')
-          .filter((line) => !/node:(internal|timers|async_hooks)/.test(line))
-          .slice(2, 7)
-          .map((line) => line.trim())
-          .join(' | ');
-        // The 'Timeout' discriminant is what guarantees the resource is the Timeout itself.
-        seen.set(asyncId, { resource: resource as NodeJS.Timeout, stack });
-      },
-      destroy(asyncId) {
-        if (seen.has(asyncId)) destroyed.add(asyncId);
-      },
-    });
-    hook.enable();
+    // time: a timer armed while the host lived — by the host or the session it built — that has
+    // neither run nor been cancelled and still holds the event loop after `shutdown()`. An unref'd
+    // timer is accepted; a `clearTimeout → unref()` regression in the host would pass here, and the
+    // host's own comment explains why cancelling is the stronger statement.
+    const { armed, holding, restore } = watchTimers();
     try {
-      const registry = stubRegistry();
       const host = await startRuntimeHost({
         session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
-        transportRegistry: registry,
+        transportRegistry: stubRegistry(),
       });
       await host.shutdown();
-      await new Promise((resolve) => setImmediate(resolve));
     } finally {
-      hook.disable();
+      restore();
     }
 
-    expect(seen.size, 'the instrument saw at least the shutdown bound').toBeGreaterThanOrEqual(1);
-    const survivors = [...seen]
-      .filter(([id, entry]) => !destroyed.has(id) && entry.resource.hasRef())
-      .map(([, entry]) => entry.stack);
+    expect(armed(), 'the watch saw at least the shutdown bound').toBeGreaterThanOrEqual(1);
+    const survivors = holding();
     expect(
       survivors,
       `${survivors.length} timer(s) armed during the host's lifetime still hold the event loop after shutdown()`,

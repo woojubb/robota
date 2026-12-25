@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFixtureWebRoot, loginClient, startHarness } from '../../testing/harness.js';
 import { createProbe, expectGolden, stateNames } from '../../testing/api-probe.js';
+import { heldReply, reachedBy } from '../../testing/held-run.js';
 import { newBrowserKeys, subscriptionOf } from '../../testing/push-decrypt.js';
 import { startStandInPushService } from '../../testing/stand-in-push-service.js';
 import { startStandInWebhook } from '../../testing/stand-in-webhook.js';
@@ -50,14 +51,6 @@ afterEach(async () => {
   for (const close of closers.splice(0)) await close();
   clock.now = at(10);
 });
-
-async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
 
 /** The agent with the person's page open; the stand-ins are reachable at `https://*.stand-in.test`. */
 async function world(): Promise<{
@@ -244,7 +237,10 @@ function reactionFacts(body: TBody): unknown {
   );
 }
 
-/** A case whose question waits in the feed, built through the agent's own books. */
+/**
+ * A case whose question waits in the feed, built through the agent's own books. Asking does not wait for
+ * the count of what was asked to be kept, so this does.
+ */
 async function asked(
   started: IHarness,
   options: {
@@ -252,22 +248,16 @@ async function asked(
     ask?: { question?: string; options?: string[]; allowsReply?: boolean; urgency?: string };
   } = {},
 ) {
-  const { cases } = started.capabilities;
+  const { cases, reactions } = started.capabilities;
+  const counted = vi.spyOn(reactions, 'asked');
   const { case: opened } = await cases.open({ ...SIGN_IN, ...options.over });
   const { item } = await cases.ask(opened.id, {
     question: 'Did you sign in just now?',
     options: ['Yes, it was me', 'No'],
     ...options.ask,
   });
+  await counted.mock.results.at(-1)!.value;
   return { opened, item };
-}
-
-/** The answer has been taken up: the agent has a goal on the case, which only the next turn would run. */
-async function taken(started: IHarness, caseId: string): Promise<void> {
-  await until(
-    async () => (await started.capabilities.goals.list()).some((goal) => goal.caseId === caseId),
-    `the agent to take up ${caseId}`,
-  );
 }
 
 describe('the answer to a question in the feed', () => {
@@ -327,7 +317,7 @@ describe('the answer to a question in the feed', () => {
       caseNamesTheAnsweredCard:
         (await started.capabilities.cases.get(opened.id))?.lastAnsweredFeedItemId === item.id,
     };
-    await taken(started, opened.id);
+    await started.capabilities.runner()!.settled();
     values['case-answered'] = caseFacts(
       bodyOf(await call('case-answered', 'GET', `cases/${opened.id}`)).case,
     );
@@ -372,7 +362,7 @@ describe('the answer to a question in the feed', () => {
     });
     expect(replied.status, JSON.stringify(replied.body)).toBe(200);
     values['answer-reply'] = questionFacts(bodyOf(replied).item);
-    await taken(started, opened.id);
+    await started.capabilities.runner()!.settled();
     values['case-replied'] = caseFacts(
       bodyOf(await call('case-replied', 'GET', `cases/${opened.id}`)).case,
     );
@@ -392,7 +382,7 @@ describe('the answer to a question in the feed', () => {
     );
     expect(answeredBoth.status, JSON.stringify(answeredBoth.body)).toBe(200);
     values['answer-reply-where-both-allowed'] = questionFacts(bodyOf(answeredBoth).item);
-    await taken(started, both.opened.id);
+    await started.capabilities.runner()!.settled();
     values['cases-two-answered'] = casesFacts(await call('cases-two-answered', 'GET', 'cases'));
 
     // A question whose case was closed before it was answered.
@@ -484,29 +474,16 @@ describe('the answer to a question in the feed', () => {
     ]);
     await call('answer-unknown-item', 'POST', 'feed/feed-missing/answer', YES);
 
-    // Let the agent's turns on the answered cases end before the state goes away.
-    started.model.script({ text: 'Noted.' });
-    for (const id of opened) await taken(started, id);
-    await until(async () => {
-      await started.capabilities.runner()!.runDue();
-      const found = await goals.list();
-      return found.length === opened.length && found.every((goal) => goal.status === 'done');
-    }, 'the turns on the answered cases');
+    // The agent has taken its turn on every answered case.
     await started.capabilities.runner()!.settled();
+    const turns = await goals.list();
+    expect(turns.map((goal) => goal.caseId).sort()).toEqual([...opened].sort());
+    expect(turns.map((goal) => goal.status)).toEqual(opened.map(() => 'done'));
     for (const [name, cardId] of cards)
       (values[name] as Record<string, unknown>)['cardAfterTurn'] = await cardFacts(probe, cardId);
     await expectGolden(recorded(probe, values), 'cases-delivery-answer-conflict');
   });
 });
-
-/** A reply the scripted model gives only when the test lets it, so a turn stays in progress until then. */
-function gatedReply(text: string): { open: () => void; reply: () => Promise<{ text: string }> } {
-  let open!: () => void;
-  const gate = new Promise<void>((resolve) => {
-    open = resolve;
-  });
-  return { open, reply: () => gate.then(() => ({ text })) };
-}
 
 /**
  * A goal or a run with the ids it names replaced by the given names, so the ledger a body carries can be
@@ -612,7 +589,6 @@ describe('the goal that gives the agent a turn on a case', () => {
     const hold = vi.spyOn(runner, 'runDue').mockResolvedValue(0);
     const answered = await call('answer', 'POST', `feed/${item.id}/answer`, { choice: 'No' });
     expect(answered.status, JSON.stringify(answered.body)).toBe(200);
-    await taken(started, opened.id);
     hold.mockRestore();
     const goalId = (await goals.list()).find((goal) => goal.caseId === opened.id)!.id;
     names.set(goalId, '<goal>');
@@ -639,10 +615,10 @@ describe('the goal that gives the agent a turn on a case', () => {
     await record('answer-waiting');
 
     // The turn starts and the model holds it, so the goal is claimed by a run and still not finished.
-    const gate = gatedReply('The sign-in was noted.');
-    started.model.script(gate.reply, { text: 'The second answer was handled.' });
-    void runner.runDue();
-    await until(async () => (await goals.get(goalId))?.status === 'running', 'the turn to start');
+    const held = heldReply({ text: 'The sign-in was noted.' });
+    started.model.script(held.reply, { text: 'The second answer was handled.' });
+    expect(await runner.runDue()).toBe(1);
+    await reachedBy(runner, held.asked);
     await record('turn-running');
 
     // A second answer arrives while the turn runs: it waits as the next turn, beside the claim of this one.
@@ -652,18 +628,9 @@ describe('the goal that gives the agent a turn on a case', () => {
       choice: 'Yes',
     });
     expect(secondAnswer.status, JSON.stringify(secondAnswer.body)).toBe(200);
-    await until(
-      async () => (await goals.get(goalId))?.pendingCaseAnswer !== undefined,
-      'the second answer to be queued',
-    );
     await record('second-answer-queued');
 
-    gate.open();
-    await runner.settled();
-    await until(
-      async () => (await goals.runs(goalId)).filter((run) => run.endedAt !== undefined).length >= 2,
-      'both turns to end',
-    );
+    held.release();
     await runner.settled();
     await record('turns-ended');
     await call('case-after-turns', 'GET', `cases/${opened.id}`);
@@ -679,16 +646,15 @@ describe('the goal that gives the agent a turn on a case', () => {
     const { opened, item } = await asked(started);
     names.set(opened.id, '<case>');
     names.set(item.id, '<answer-card>');
-    const gate = gatedReply('Never given.');
-    started.model.script(gate.reply);
+    const held = heldReply({ text: 'Never given.' });
+    started.model.script(held.reply);
     const answered = await call('answer', 'POST', `feed/${item.id}/answer`, { choice: 'No' });
     expect(answered.status, JSON.stringify(answered.body)).toBe(200);
-    await taken(started, opened.id);
     const goalId = (await goals.list()).find((goal) => goal.caseId === opened.id)!.id;
     names.set(goalId, '<goal>');
-    await until(async () => (await goals.get(goalId))?.status === 'running', 'the turn to start');
+    await reachedBy(runner, held.asked);
     await runner.stop();
-    gate.open();
+    held.release();
     const one = bodyOf(await call('goal-after-stop', 'GET', `goals/${goalId}`));
     const kept = (await goals.get(goalId)) as TBody;
     const keptRuns = (await goals.runs(goalId)) as TBody[];
@@ -963,8 +929,7 @@ describe('the cases the agent keeps', () => {
         })
       ).status,
     ).toBe(200);
-    await taken(started, mail.opened.id);
-    await taken(started, free.opened.id);
+    await started.capabilities.runner()!.settled();
     const reactions = await call('reactions-answered', 'GET', 'cases/reactions');
     values['reactions-answered'] = reactionFacts(bodyOf(reactions));
     expect(JSON.stringify(reactions.body)).not.toContain('Secret plans');

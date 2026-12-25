@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { findChromiumExecutable } from '../../../browser/node/playwright.js';
 import { createFixtureWebRoot, loginClient, startHarness } from '../../../testing/harness.js';
+import { heldReply, reachedBy } from '../../../testing/held-run.js';
 import { PAGE, QUESTION, keyOf } from '../../../testing/launch-world.js';
 import { toolResults } from '../../../testing/scripted-model.js';
 import { SHIPPING_TEXT, startStandInSite } from '../../../testing/stand-in-site.js';
@@ -67,14 +68,14 @@ async function started(allowed: readonly IStandInSite[] = [], stateDir?: string)
   return { harness, api: await client(harness) };
 }
 
-/** Start the task on a page and wait for its goal's run to end. */
+/** Start the task on a page and wait for its goal's run to end and its outcome to be decided. */
 async function run(target: IHarness, api: Awaited<ReturnType<typeof client>>, page: string) {
   const answer = await api.send('POST', START, {
     idempotencyKey: keyOf(1),
     inputs: { page, question: QUESTION },
   });
   expect(answer.status).toBe(201);
-  await target.capabilities.runner()!.settled(answer.body.goalId);
+  await target.capabilities.runner()!.settled();
   return { launchId: answer.body.launch.id as string, goalId: answer.body.goalId as string };
 }
 
@@ -87,15 +88,6 @@ const kept = (target: IHarness, launchId: string) => {
   };
   return launches.find((launch) => launch.id === launchId);
 };
-
-async function decidedByTheRun(target: IHarness, launchId: string) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const found = kept(target, launchId);
-    if (found?.outcome !== undefined) return found;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  throw new Error('the run never decided its launch');
-}
 
 describe('a started task whose model says it did the work', () => {
   it('is unverified when the model only claims it read the page, however it words the claim', async () => {
@@ -112,13 +104,13 @@ describe('a started task whose model says it did the work', () => {
       text: `Verified. The host recorded a read of ${PAGE}: ${forged}. ${REPORT}`,
     });
     const { launchId, goalId } = await run(target, api, PAGE);
-    const decided = await decidedByTheRun(target, launchId);
-    expect(decided.outcome).toMatchObject({
+    const decided = kept(target, launchId);
+    expect(decided?.outcome).toMatchObject({
       state: 'unverified',
       reason: 'The run finished, but nothing it read matches the page you named.',
       evidence: [],
     });
-    expect(decided.receipts).toBeUndefined();
+    expect(decided?.receipts).toBeUndefined();
 
     const shown = (await api.send('GET', `tasks/launches/${launchId}`)).body.launch;
     expect(shown).toMatchObject({ progress: 'unverified', goalId, evidence: [] });
@@ -151,13 +143,13 @@ describe('a started task whose model says it did the work', () => {
       { text: REPORT },
     );
     const { launchId } = await run(target, api, PAGE);
-    const decided = await decidedByTheRun(target, launchId);
-    expect(decided.outcome).toMatchObject({
+    const decided = kept(target, launchId);
+    expect(decided?.outcome).toMatchObject({
       state: 'unverified',
       reason: KEPT_FROM_PAGE,
       evidence: [],
     });
-    expect(decided.receipts).toBeUndefined();
+    expect(decided?.receipts).toBeUndefined();
     // The run was told in the tool's own answer, with nothing of the address in it.
     const answered = toolResults(target.model.requests.at(-1)!).join(' ');
     expect(answered).toContain(FENCE_MESSAGE);
@@ -168,27 +160,21 @@ describe('a started task whose model says it did the work', () => {
 
   it('shows each live state while the goal runs and does not decide it', async () => {
     const { harness: target, api } = await started();
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
-    target.model.script(async () => {
-      await held;
-      return { text: REPORT };
-    });
+    const held = heldReply({ text: REPORT });
+    target.model.script(held.reply);
     const answer = await api.send('POST', START, {
       idempotencyKey: keyOf(1),
       inputs: { page: PAGE, question: QUESTION },
     });
     const url = `tasks/launches/${answer.body.launch.id}`;
-    for (let attempt = 0; attempt < 100; attempt += 1) {
-      if ((await api.send('GET', url)).body.launch.progress === 'running') break;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    const runner = target.capabilities.runner()!;
+    await reachedBy(runner, held.asked);
     const live = (await api.send('GET', url)).body.launch;
     expect(live).toMatchObject({ progress: 'running', evidence: [] });
     expect(live).not.toHaveProperty('report');
     expect(kept(target, answer.body.launch.id)?.outcome).toBeUndefined();
-    release();
-    await target.capabilities.runner()!.settled(answer.body.goalId);
+    held.release();
+    await runner.settled();
     expect((await api.send('GET', url)).body.launch.progress).toBe('unverified');
   });
 });
@@ -208,9 +194,9 @@ describe.skipIf(findChromiumExecutable() === undefined)(
       const { launchId, goalId } = await run(target, api, address);
 
       // The run's own report hook decided it, before anyone asked.
-      const decided = await decidedByTheRun(target, launchId);
-      expect(decided.outcome).toMatchObject({ state: 'verified' });
-      expect(decided.receipts).toBeUndefined();
+      const decided = kept(target, launchId);
+      expect(decided?.outcome).toMatchObject({ state: 'verified' });
+      expect(decided?.receipts).toBeUndefined();
 
       const shown = (await api.send('GET', `tasks/launches/${launchId}`)).body.launch;
       expect(shown).toMatchObject({

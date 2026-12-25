@@ -5,14 +5,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { finishedMessage, openGui } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 
-import type { Page } from 'playwright';
 import type { IHarness } from '../../testing/harness.js';
 
 const chromium = findChromium();
-/** Runs in the page; passed as a function because the page's CSP refuses evaluated strings. */
-const bodyIncludes = (text: string): boolean => document.body.innerText.includes(text);
 
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -20,16 +18,7 @@ afterEach(async () => {
   harness = undefined;
 });
 
-async function open(target: IHarness): Promise<{ page: Page; close: () => Promise<void> }> {
-  const browser = await chromium!.launch();
-  const page = await browser.newPage({ viewport: { width: 1400, height: 800 } });
-  page.on('dialog', (dialog) => void dialog.accept());
-  await page.goto(target.local.gui!.url);
-  await page.fill('input[name=code]', target.local.gui!.accessCode);
-  await page.click('button[type=submit]');
-  await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
-  return { page, close: () => browser.close() };
-}
+const open = (target: IHarness) => openGui(chromium!, target);
 
 const userMessages = (target: IHarness): string[] =>
   target.model.requests.map((request) => {
@@ -57,7 +46,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         // The current chat is in use, so the space opens a new one.
         await page.locator('main textarea').first().fill('Hi');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'Hello there.', { timeout: 15_000 });
+        await finishedMessage(page, 'Hello there.').waitFor();
         const menu = page.getByRole('navigation', { name: 'Menu' });
         await menu.getByRole('button', { name: 'Create space' }).click();
         const form = page.getByRole('form', { name: 'New space' });
@@ -77,9 +66,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .selectOption({ label: 'Tomato beds' });
         await page.getByRole('button', { name: 'Unpin Tomato beds' }).waitFor();
         await page.getByRole('button', { name: 'New chat in this space' }).click();
-        await page.waitForFunction(bodyIncludes, 'Happy to plan the garden organically.', {
-          timeout: 15_000,
-        });
+        await finishedMessage(page, 'Happy to plan the garden organically.').waitFor();
         expect(userMessages(harness).at(-1)).toBe(
           `Let's work in my space "Garden".\n\nOrganic only. No pesticides.\n\n` +
             'Read these pages from my library first:\n- Tomato beds (tomato-beds)',
@@ -104,7 +91,8 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       try {
         await page.locator('main textarea').first().fill('Plan the party');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'Main chat answer.', { timeout: 15_000 });
+        // Only a finished answer is among the turns a side chat can start from.
+        await finishedMessage(page, 'Main chat answer.').waitFor();
 
         const menu = page.getByRole('navigation', { name: 'Menu' });
         await expect(menu.getByText('Side chats you start appear here.').count()).resolves.toBe(1);
@@ -121,7 +109,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .getByRole('textbox', { name: 'Ask on the side' })
           .fill('How many guests did we invite?');
         await starter.getByRole('button', { name: 'Ask' }).click();
-        await page.waitForFunction(bodyIncludes, 'Side answer: 42 guests.', { timeout: 15_000 });
+        await finishedMessage(page, 'Side answer: 42 guests.').waitFor();
         // The side chat is its own conversation that starts from the quoted latest turns.
         const sideRequest = harness.model.requests[1]!;
         expect(sideRequest.messages.filter((message) => message.role === 'user')).toHaveLength(1);
@@ -133,7 +121,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         const listed = page
           .getByRole('region', { name: 'Side chats' })
           .getByRole('button', { name: 'How many guests did we invite?' });
-        await listed.waitFor({ timeout: 15_000 });
+        await listed.waitFor();
         const [record] = JSON.parse(
           readFileSync(join(harness.stateDir, 'side-chats', 'side-chats.json'), 'utf8'),
         );
@@ -154,7 +142,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         expect(record.parentId).not.toBe(record.id);
 
         await side.getByRole('button', { name: 'Bring back' }).click();
-        await page.waitForFunction(bodyIncludes, 'Noted the guest count.', { timeout: 15_000 });
+        await finishedMessage(page, 'Noted the guest count.').waitFor();
         expect(userMessages(harness).at(-1)).toBe('From my side chat:\n\nSide answer: 42 guests.');
         expect(JSON.stringify(harness.model.requests[2]!.messages)).toContain('Plan the party');
 
@@ -163,7 +151,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .getByRole('complementary', { name: 'Side chat' })
           .getByText('Side: How many guests did we invite?')
           .first()
-          .waitFor({ timeout: 15_000 });
+          .waitFor();
 
         // Closed and reopened from the menu, it is the same conversation.
         await side.getByRole('button', { name: 'Close' }).click();
@@ -171,7 +159,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page
           .getByRole('complementary', { name: 'Side chat' })
           .getByText('Side answer: 42 guests.')
-          .waitFor({ timeout: 15_000 });
+          .waitFor();
       } finally {
         await close();
       }
@@ -179,7 +167,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
 
     it('does not name a side chat after a question that looks like a secret', async () => {
       harness = await startHarness({ gui: true });
-      harness.model.script({ text: 'I will not keep that.' });
+      harness.model.script({ text: 'I will not keep that.' }, { text: 'Still not kept.' });
       const { page, close } = await open(harness);
       try {
         await page
@@ -191,13 +179,19 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .getByRole('textbox', { name: 'Ask on the side' })
           .fill('password: hunter2-very-secret');
         await starter.getByRole('button', { name: 'Ask' }).click();
-        await page.waitForFunction(bodyIncludes, 'I will not keep that.', { timeout: 15_000 });
+        // A rename is asked for once the chat is listed and its first turn is over.
         await page
           .getByRole('region', { name: 'Side chats' })
           .getByRole('button', { name: 'Side chat', exact: true })
-          .waitFor({ timeout: 15_000 });
-        // Give a rename the time it would take, then check none happened.
-        await new Promise((resolve) => setTimeout(resolve, 1500));
+          .waitFor();
+        await finishedMessage(page, 'I will not keep that.').waitFor();
+        // It would have reached the page before the answer to a later question on the same connection.
+        await page
+          .getByRole('complementary', { name: 'Side chat' })
+          .getByRole('textbox', { name: 'message' })
+          .fill('Did you keep it?');
+        await page.keyboard.press('Enter');
+        await finishedMessage(page, 'Still not kept.').waitFor();
         expect(await page.locator('body').innerText()).not.toContain('Side: password');
       } finally {
         await close();

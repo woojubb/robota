@@ -95,8 +95,8 @@ export interface IStandInAuthorizationOptions {
   readonly publicBase?: string;
   readonly tls?: IStandInTls;
   readonly port?: number;
-  /** Lifetime of an access token, so a test can make it expire. */
-  readonly accessTokenSeconds?: number;
+  /** The clock its access tokens expire by, an hour after they are issued; the machine's own when absent. */
+  readonly now?: () => number;
   /**
    * A service that gives a pre-registered client a secret and no dynamic registration: the token
    * endpoint needs this secret (as the client's HTTP Basic credential or a form field) on every grant.
@@ -133,13 +133,14 @@ export async function startStandInAuthorizationServer(
   let refreshes = 0;
   let revocationFailure: number | undefined;
   let revocationOffered = true;
-  const lifetime = (options.accessTokenSeconds ?? 3600) * 1000;
+  const lifetime = 3_600_000;
+  const now = options.now ?? Date.now;
 
   const issue = (code: ICode): Record<string, unknown> => {
     const access = `at-${randomBytes(12).toString('hex')}`;
     const refresh = `rt-${randomBytes(12).toString('hex')}`;
     accessTokens.set(access, {
-      expiresAt: Date.now() + lifetime,
+      expiresAt: now() + lifetime,
       scope: code.scope,
       resource: code.resource,
     });
@@ -303,7 +304,7 @@ export async function startStandInAuthorizationServer(
     port: running.port,
     issuer: base,
     validTokens: () =>
-      [...accessTokens].filter(([, token]) => token.expiresAt > Date.now()).map(([id]) => id),
+      [...accessTokens].filter(([, token]) => token.expiresAt > now()).map(([id]) => id),
     refreshes: () => refreshes,
     revoked,
     get registrations() {
@@ -349,8 +350,11 @@ export interface IStandInConnector {
   readonly authorizations: (string | undefined)[];
   /** Change the static token it wants, as a service that rotates its tokens does. */
   rotateToken(token: string): void;
-  /** Answer every request to the tool endpoint this many milliseconds late, as a slow service does. */
-  setLatency(milliseconds: number): void;
+  /**
+   * Keep every request to the tool endpoint waiting from now until `release`, as a slow service does;
+   * `received` resolves once one waits.
+   */
+  hold(): { readonly received: Promise<void>; release(): void };
   close(): Promise<void>;
 }
 
@@ -386,7 +390,7 @@ export async function startStandInConnector(
   const calls: string[] = [];
   const authorizations: (string | undefined)[] = [];
   let refusals = 0;
-  let latencyMs = 0;
+  let answering = (): Promise<void> | undefined => undefined;
   let base = options.publicBase ?? '';
   const tools = new Map(options.tools.map((tool) => [tool.name, tool]));
 
@@ -425,7 +429,7 @@ export async function startStandInConnector(
         }
         if (url.pathname !== '/mcp') return json(res, 404, { error: 'not_found' });
         authorizations.push(req.headers.authorization);
-        if (latencyMs > 0) await new Promise((resolve) => setTimeout(resolve, latencyMs));
+        await answering();
         if (!admitted(req.headers)) {
           refusals += 1;
           if (options.refusal !== undefined) {
@@ -506,8 +510,26 @@ export async function startStandInConnector(
     rotateToken: (token) => {
       staticToken = token;
     },
-    setLatency: (milliseconds) => {
-      latencyMs = milliseconds;
+    hold: () => {
+      let receive!: () => void;
+      const received = new Promise<void>((resolve) => {
+        receive = resolve;
+      });
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      answering = () => {
+        receive();
+        return released;
+      };
+      return {
+        received,
+        release: () => {
+          answering = () => undefined;
+          release();
+        },
+      };
     },
     close: running.close,
   };

@@ -125,35 +125,41 @@ describe('fixed in-session loop', () => {
   it('assigns every new loop a seven-day expiry', async () => {
     const spawnScheduledWake = vi.fn().mockResolvedValue({ id: 'loop_expiring' });
     const host = createTestAgentJobHost({ spawnScheduledWake });
-    const before = Date.now();
-    const result = await executeLoopCommand(host, vi.fn(), '5m check');
-    const after = Date.now();
-    const expiresAt = spawnScheduledWake.mock.calls[0]?.[0].sessionLoopExpiresAt as string;
+    const now = () => Date.parse('2026-09-24T00:09:00.000Z');
+
+    const result = await executeLoopCommand(host, vi.fn(), '5m check', { now });
 
     expect(result.success).toBe(true);
-    expect(Date.parse(expiresAt)).toBeGreaterThanOrEqual(before + 7 * 24 * 60 * 60_000);
-    expect(Date.parse(expiresAt)).toBeLessThanOrEqual(after + 7 * 24 * 60 * 60_000);
-    expect(result.message).toContain(expiresAt);
+    expect(spawnScheduledWake).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sessionLoopFirstAllowedAt: '2026-09-24T00:14:00.000Z',
+        sessionLoopExpiresAt: '2026-10-01T00:09:00.000Z',
+      }),
+    );
+    expect(result.message).toContain('Expires: 2026-10-01T00:09:00.000Z');
+    expect(result.data).toMatchObject({
+      firstAllowedAt: '2026-09-24T00:14:00.000Z',
+      expiresAt: '2026-10-01T00:09:00.000Z',
+    });
   });
 
   it('does not promise a first fire before the requested interval elapses', async () => {
     const spawnScheduledWake = vi.fn().mockResolvedValue({
       id: 'loop_first',
+      kind: 'scheduled',
       nextFireAt: '2026-09-24T00:10:00.000Z',
     });
     const host = createTestAgentJobHost({ spawnScheduledWake });
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-09-24T00:09:00.000Z'));
-    try {
-      const result = await executeLoopCommand(host, vi.fn(), '7m check');
-      const input = spawnScheduledWake.mock.calls[0]?.[0] as {
-        sessionLoopFirstAllowedAt?: string;
-      };
-      expect(input.sessionLoopFirstAllowedAt).toBe('2026-09-24T00:16:00.000Z');
-      expect(result.message).toContain('First eligible at or after 2026-09-24T00:16:00.000Z');
-      expect(result.message).not.toContain('Next fire: 2026-09-24T00:10:00.000Z');
-    } finally {
-      clock.mockRestore();
-    }
+    const now = () => Date.parse('2026-09-24T00:09:00.000Z');
+
+    const result = await executeLoopCommand(host, vi.fn(), '7m check', { now });
+
+    const input = spawnScheduledWake.mock.calls[0]?.[0] as {
+      sessionLoopFirstAllowedAt?: string;
+    };
+    expect(input.sessionLoopFirstAllowedAt).toBe('2026-09-24T00:16:00.000Z');
+    expect(result.message).toContain('First eligible at or after 2026-09-24T00:16:00.000Z');
+    expect(result.message).not.toContain('Next fire: 2026-09-24T00:10:00.000Z');
   });
 
   it('refuses loop creation when the host kill switch is on, but still permits list', async () => {
@@ -306,14 +312,24 @@ describe('fixed in-session loop', () => {
     expect(result.data).toMatchObject({ requestedMs: 420_000, cadenceLabel: '10m' });
   });
 
-  it('parses a malformed trailing interval in bounded time even after a long whitespace run', async () => {
-    const host = createTestAgentJobHost();
-    const started = performance.now();
-    const result = await executeLoopCommand(host, vi.fn(), `check${' '.repeat(50_000)}every nope`);
+  // Long enough that a parser which retries from every space of the run never gets to its answer.
+  it.each(['every nope', 'minutes'])(
+    'reads no interval from "%s" after a long whitespace run',
+    async (ending) => {
+      const spawnScheduledWake = vi.fn();
+      const host = createTestAgentJobHost({ spawnScheduledWake });
 
-    expect(result.success).toBe(false);
-    expect(performance.now() - started).toBeLessThan(250);
-  });
+      const result = await executeLoopCommand(
+        host,
+        vi.fn(),
+        `check${' '.repeat(1_000_000)}${ending}`,
+      );
+
+      expect(result.success).toBe(false);
+      expect(result.message).toContain('Self-paced loops require');
+      expect(spawnScheduledWake).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not treat a prompt beginning with stop as a management command', async () => {
     const spawnScheduledWake = vi.fn().mockResolvedValue({ id: 'loop_task_3' });

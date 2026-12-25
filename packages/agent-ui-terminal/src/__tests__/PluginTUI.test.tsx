@@ -146,5 +146,5 @@ describe('PluginTUI', () => {
     await press(stdin, '\r'); // new-plugin
     await press(stdin, '\r'); // User scope
     expect(cbs.install).toHaveBeenCalledWith('new-plugin@test-mp', 'user');
-  }, 15000);
+  });
 });

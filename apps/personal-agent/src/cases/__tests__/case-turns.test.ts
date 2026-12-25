@@ -24,6 +24,7 @@ import { createApprovalRegistry } from '../../goals/approvals.js';
 import { createCaseTurns } from '../turns.js';
 import { createCaseAnswerSnapshots, queueCaseTurn } from '../answering.js';
 import { createGoalRunner } from '../../goals/runner.js';
+import { heldReply, reachedBy } from '../../testing/held-run.js';
 import { offeredTools } from '../../testing/scripted-model.js';
 import { startHarness } from '../../testing/harness.js';
 
@@ -72,14 +73,6 @@ afterEach(async () => {
   harness = undefined;
 });
 
-async function until(check: () => Promise<boolean>, what: string): Promise<void> {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
-    if (await check()) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
-
 /** A case with its question waiting in the feed, made through the agent's own books. */
 async function asked(
   started: IHarness,
@@ -105,20 +98,56 @@ function answer(started: IHarness, feedItemId: string, choice: string) {
   });
 }
 
-/** Wait until the case's goal has run this many times and the last run is over and reported. */
-async function turnEnded(started: IHarness, caseId: string, runs: number): Promise<IGoal> {
+/** The case's goal once nothing is left to run, which has taken this many turns on the case. */
+async function goalAfterTurns(started: IHarness, caseId: string, turns: number): Promise<IGoal> {
   const { goals } = started.capabilities;
-  const find = async () => (await goals.list()).find((goal) => goal.caseId === caseId);
-  await until(async () => {
-    const goal = await find();
-    return (
-      goal !== undefined &&
-      (goal.status === 'done' || goal.status === 'failed') &&
-      (await goals.runs(goal.id)).length >= runs
-    );
-  }, `the turn on ${caseId}`);
   await started.capabilities.runner()!.settled();
-  return (await find())!;
+  const goal = (await goals.list()).find((entry) => entry.caseId === caseId);
+  expect(['done', 'failed']).toContain(goal?.status);
+  expect(await goals.runs(goal!.id)).toHaveLength(turns);
+  return goal!;
+}
+
+/** Hands the next session the agent opens to `prepare` before a run uses it. */
+function onNextSession(started: IHarness, prepare: (session: TPersonalSession) => void): void {
+  const { agent } = started.local;
+  const open = agent.openSession.bind(agent);
+  vi.spyOn(agent, 'openSession').mockImplementationOnce((extra) => {
+    const session = open(extra);
+    prepare(session);
+    return session;
+  });
+}
+
+/** The end of the first turn of the next session the agent opens, as that session reports it. */
+function nextTurnCompleted(started: IHarness): Promise<unknown> {
+  return new Promise((resolve) => {
+    onNextSession(started, (session) => {
+      const submit = session.submit.bind(session);
+      vi.spyOn(session, 'submit').mockImplementationOnce((...args) => {
+        const submitted = submit(...args);
+        resolve(submitted.then((handle) => handle.completed));
+        return submitted;
+      });
+    });
+  });
+}
+
+/** Holds the next session the agent opens at its shutdown, when its run has been recorded and reported. */
+function holdNextShutdown(started: IHarness): { reached: Promise<void>; release: () => void } {
+  let reach!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  onNextSession(started, (session) => {
+    const shutdown = session.shutdown.bind(session);
+    vi.spyOn(session, 'shutdown').mockImplementationOnce(async (...args) => {
+      reach();
+      await released;
+      return shutdown(...args);
+    });
+  });
+  return { reached, release };
 }
 
 const systemOf = (started: IHarness, request = 0): string =>
@@ -151,7 +180,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       expect(await other.capabilities.runner()!.runDue()).toBe(0);
       harness.model.script({ text: 'The answer belongs to its original owner.' });
       expect(await harness.capabilities.runner()!.runDue()).toBe(1);
-      const goal = await turnEnded(harness, opened.id, 1);
+      const goal = await goalAfterTurns(harness, opened.id, 1);
       expect((await goals.feedItem(item.id))?.question?.state).toBe('answered');
       expect(existsSync(join(harness.stateDir, 'case-answer-outbox', opened.id))).toBe(false);
       expect((await goals.list()).filter((entry) => entry.caseId === opened.id)).toHaveLength(1);
@@ -174,7 +203,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     expect(retried.status).toBe(409);
     expect(retried.body).toEqual({ error: expect.stringMatching(/earlier answer was saved/u) });
     expect((await goals.feedItem(item.id))?.question?.answer?.choice).toBe('Yes, it was me');
-    await turnEnded(harness, opened.id, 1);
+    await goalAfterTurns(harness, opened.id, 1);
   });
 
   it('keeps a live answer owner when another agent recovers its queue', async () => {
@@ -195,7 +224,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       scheduled.mockRestore();
       harness.model.script({ text: 'The owner handled its answer.' });
       expect(await firstRunner.runDue()).toBe(1);
-      await turnEnded(harness, opened.id, 1);
+      await goalAfterTurns(harness, opened.id, 1);
       expect(other.model.requests).toHaveLength(0);
     } finally {
       await other.close();
@@ -245,7 +274,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       closed = true;
       harness.model.script({ text: 'The answer and later note were recovered.' });
       await harness.capabilities.runner()!.runDue();
-      const goal = await turnEnded(harness, opened.id, 1);
+      const goal = await goalAfterTurns(harness, opened.id, 1);
       expect((await cases.get(opened.id))?.notes.map((note) => note.text)).toContain(
         'A later note from another agent.',
       );
@@ -265,7 +294,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     await expect(answer(harness, item.id, 'No')).rejects.toThrow('feed unavailable');
     await cases.close(opened.id, 'The person settled it another way.');
     await harness.capabilities.runner()!.runDue();
-    await turnEnded(harness, opened.id, 1);
+    await goalAfterTurns(harness, opened.id, 1);
     expect((await cases.get(opened.id))?.state).toBe('closed');
     expect((await goals.feedItem(item.id))?.question).toEqual(
       expect.objectContaining({
@@ -296,7 +325,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     schedule.mockRestore();
     harness.model.script({ text: 'The answer was recovered after storage rolled back.' });
     await runner.runDue();
-    await turnEnded(harness, opened.id, 1);
+    await goalAfterTurns(harness, opened.id, 1);
     expect((await cases.get(opened.id))?.lastAnsweredFeedItemId).toBe(item.id);
     expect((await goals.feedItem(item.id))?.question?.answer?.choice).toBe('No');
   });
@@ -409,10 +438,11 @@ describe('the agent takes a turn on a case once its question is answered', () =>
         { tool: 'CaseNote', args: { id: opened.id, text: 'The answer was noted.' } },
         { text: 'Done.' },
       );
+      const completed = nextTurnCompleted(harness);
       expect((await answer(harness, item.id, 'No')).status).toBe(200);
-      await waiting;
-      await until(async () => harness!.model.requests.length >= 2, 'the model to finish');
-      await new Promise((resolve) => setTimeout(resolve, 50));
+      const runner = harness.capabilities.runner()!;
+      await reachedBy(runner, waiting);
+      await reachedBy(runner, completed);
       const goal = (await goals.list()).find((entry) => entry.caseId === opened.id)!;
       closing = harness.close();
       release();
@@ -612,7 +642,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
         child.kill('SIGKILL');
         await ended;
         harness = await startHarness({ stateDir: root });
-        const goal = await turnEnded(harness, ids.caseId, 1);
+        const goal = await goalAfterTurns(harness, ids.caseId, 1);
         const { cases, goals } = harness.capabilities;
         expect((await cases.get(ids.caseId))?.lastAnsweredFeedItemId).toBe(ids.feedId);
         expect((await goals.feedItem(ids.feedId))?.question?.state).toBe('answered');
@@ -649,7 +679,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'I asked whether to check your other devices.' },
     );
     expect((await answer(harness, item.id, 'No')).status).toBe(200);
-    const goal = await turnEnded(harness, opened.id, 1);
+    const goal = await goalAfterTurns(harness, opened.id, 1);
 
     const { goals, cases } = harness.capabilities;
     expect(await goals.list()).toEqual([
@@ -707,7 +737,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'Closed it: you said the sign-in was yours.' },
     );
     await answer(harness, item.id, 'Yes, it was me');
-    const goal = await turnEnded(harness, opened.id, 1);
+    const goal = await goalAfterTurns(harness, opened.id, 1);
 
     const { goals, cases } = harness.capabilities;
     const found = (await cases.get(opened.id))!;
@@ -739,7 +769,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'Closed it: someone else signed in.' },
     );
     await answer(harness, item.id, 'No');
-    const goal = await turnEnded(harness, opened.id, 1);
+    const goal = await goalAfterTurns(harness, opened.id, 1);
 
     const { cases, goals } = harness.capabilities;
     expect((await cases.get(opened.id))!.state).toBe('closed');
@@ -779,7 +809,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'Asked a follow-up.' },
     );
     await answer(harness, item.id, 'No');
-    await turnEnded(harness, opened.id, 1);
+    await goalAfterTurns(harness, opened.id, 1);
     const next = (await harness.capabilities.cases.get(opened.id))!.question!.feedItemId;
 
     harness.model.script(
@@ -787,7 +817,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'Closed it.' },
     );
     await answer(harness, next, 'Yes');
-    await turnEnded(harness, opened.id, 2);
+    await goalAfterTurns(harness, opened.id, 2);
 
     const feed = await harness.capabilities.goals.feed();
     expect(feed.find((entry) => entry.id === item.id)?.question?.resolution).toBeUndefined();
@@ -801,7 +831,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     const { opened, item } = await asked(harness);
     harness.model.script({ text: 'Nothing needed doing.' });
     await answer(harness, item.id, 'No');
-    await turnEnded(harness, opened.id, 1);
+    await goalAfterTurns(harness, opened.id, 1);
 
     const { goals, cases } = harness.capabilities;
     expect((await cases.get(opened.id))!.history.map((event) => event.kind)).toEqual([
@@ -827,7 +857,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'Asked about the other devices.' },
     );
     await answer(harness, item.id, 'No');
-    const first = await turnEnded(harness, opened.id, 1);
+    const first = await goalAfterTurns(harness, opened.id, 1);
     const next = (await harness.capabilities.cases.get(opened.id))!.question!.feedItemId;
 
     harness.model.script(
@@ -836,7 +866,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     );
     const requestsBefore = harness.model.requests.length;
     expect((await answer(harness, next, 'Yes')).status).toBe(200);
-    const second = await turnEnded(harness, opened.id, 2);
+    const second = await goalAfterTurns(harness, opened.id, 2);
 
     const { goals, cases } = harness.capabilities;
     expect(second.id).toBe(first.id);
@@ -854,8 +884,8 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   it('continues the case when its answer arrives while the previous turn is still finishing', async () => {
     harness = await startHarness();
     const { opened, item } = await asked(harness);
-    let release: () => void = () => undefined;
-    const held = new Promise<void>((resolve) => (release = resolve));
+    // The closing sentence of the first turn waits, after its question is in the feed.
+    const closing = heldReply({ text: 'I asked about your other devices.' });
     harness.model.script(
       { tool: 'CaseNote', args: { id: opened.id, text: 'The person says it was not them.' } },
       {
@@ -866,21 +896,14 @@ describe('the agent takes a turn on a case once its question is answered', () =>
           options: ['Yes', 'Not now'],
         },
       },
-      // The closing sentence of the first turn waits here, after its question is in the feed.
-      async () => {
-        await held;
-        return { text: 'I asked about your other devices.' };
-      },
+      closing.reply,
       { tool: 'CaseClose', args: { id: opened.id, resolution: 'Nothing more to check.' } },
       { text: 'Closed it.' },
     );
     const { goals, cases } = harness.capabilities;
     try {
       await answer(harness, item.id, 'No');
-      await until(
-        async () => (await cases.get(opened.id))?.question !== undefined,
-        'the follow-up question',
-      );
+      await reachedBy(harness.capabilities.runner()!, closing.asked);
       // The first turn has not ended, so the goal is busy and this answer starts nothing by itself.
       const next = (await cases.get(opened.id))!.question!.feedItemId;
       expect((await answer(harness, next, 'Yes')).status).toBe(200);
@@ -888,10 +911,10 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       expect(busy?.status).toBe('running');
       expect(await goals.runs(busy!.id)).toHaveLength(1);
     } finally {
-      release();
+      closing.release();
     }
 
-    await turnEnded(harness, opened.id, 2);
+    await goalAfterTurns(harness, opened.id, 2);
     const [goal, ...others] = await goals.list();
     expect(others).toEqual([]);
     expect((await goals.runs(goal!.id)).map((run) => run.outcome)).toEqual(['done', 'done']);
@@ -909,6 +932,40 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     // The second turn was told the answer that came during the first, and each turn ran once.
     expect(systemOf(harness, 3)).toContain("The person's answer, in their own words: Yes");
     expect(harness.model.requests).toHaveLength(5);
+  });
+
+  it('continues the case at once when its answer comes after the turn, while its run is closing', async () => {
+    harness = await startHarness();
+    const { opened, item } = await asked(harness);
+    const { cases, goals } = harness.capabilities;
+    const runner = harness.capabilities.runner()!;
+    harness.model.script(
+      {
+        tool: 'CaseAsk',
+        args: { id: opened.id, question: 'Have you changed your login?', options: ['Yes'] },
+      },
+      { text: 'Asked a follow-up.' },
+      { tool: 'CaseClose', args: { id: opened.id, resolution: 'Nothing more to check.' } },
+      { text: 'Closed it.' },
+    );
+    const closing = holdNextShutdown(harness);
+    try {
+      await answer(harness, item.id, 'No');
+      await reachedBy(runner, closing.reached);
+      const [ended] = await goals.list();
+      expect(ended?.status).toBe('done');
+      const next = (await cases.get(opened.id))!.question!.feedItemId;
+      const looks = vi.spyOn(runner, 'runDue');
+      expect((await answer(harness, next, 'Yes')).status).toBe(200);
+      // The answer's own look for due goals is over, and passed by a goal whose run is not.
+      expect(await looks.mock.results[0]!.value).toBe(0);
+    } finally {
+      closing.release();
+    }
+
+    const goal = await goalAfterTurns(harness, opened.id, 2);
+    expect((await goals.runs(goal.id)).map((run) => run.outcome)).toEqual(['done', 'done']);
+    expect((await cases.get(opened.id))!.state).toBe('closed');
   });
 
   it('continues the case when its answer arrived during a turn that then failed', async () => {
@@ -937,7 +994,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'Closed it.' },
     );
     await answer(harness, item.id, 'No');
-    await turnEnded(harness, opened.id, 2);
+    await goalAfterTurns(harness, opened.id, 2);
 
     const [goal, ...others] = await goals.list();
     expect(others).toEqual([]);
@@ -955,14 +1012,8 @@ describe('the agent takes a turn on a case once its question is answered', () =>
     const { opened, item } = await asked(harness);
     harness.model.script({ text: 'Nothing needed doing.' });
     await answer(harness, item.id, 'No');
-    const goal = await turnEnded(harness, opened.id, 1);
-    // Room for a second run to show itself, if one were wrongly started.
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await harness.capabilities.runner()!.settled();
-
-    const { goals } = harness.capabilities;
-    expect(await goals.runs(goal.id)).toHaveLength(1);
-    expect((await goals.get(goal.id))?.status).toBe('done');
+    const goal = await goalAfterTurns(harness, opened.id, 1);
+    expect(goal.status).toBe('done');
     expect(harness.model.requests).toHaveLength(1);
   });
 
@@ -986,7 +1037,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       { text: 'I did not act on the mail.' },
     );
     await answer(harness, item.id, 'No');
-    const goal = await turnEnded(harness, opened.id, 1);
+    const goal = await goalAfterTurns(harness, opened.id, 1);
 
     const lines = systemOf(harness).split('\n');
     const label = lines.findIndex((line) => /content that came from elsewhere/u.test(line));
@@ -1029,14 +1080,14 @@ describe('the agent takes a turn on a case once its question is answered', () =>
   it('records the answer even when the turn cannot be started', async () => {
     harness = await startHarness();
     const { opened, item } = await asked(harness);
-    const create = vi
+    const queue = vi
       .spyOn(harness.capabilities.goals, 'enqueueCaseAnswer')
       .mockRejectedValue(new Error('the goal could not be written'));
     const response = await answer(harness, item.id, 'No');
     expect(response.status).toBe(200);
-    await until(async () => create.mock.calls.length > 0, 'the turn to be started');
-    // Room for the failed start to settle: an unhandled rejection fails the run.
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    // The failed start is over too: a rejection of it that nobody handled fails the test run.
+    await harness.capabilities.runner()!.settled();
+    expect(queue).toHaveBeenCalled();
 
     const { goals, cases } = harness.capabilities;
     expect((await cases.get(opened.id))!.history.at(-1)?.kind).toBe('answered');
@@ -1094,6 +1145,9 @@ async function pieces() {
 }
 
 describe('how a case turn is started and run', () => {
+  /** A run that is over already, for the tests that end a turn by hand. */
+  const over = Promise.resolve();
+
   it('gives a turn its own offer tool when the host has offers, and none when it has not', async () => {
     const goals = new GoalBook({ store: createMemoryGoalStore() });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
@@ -1130,7 +1184,7 @@ describe('how a case turn is started and run', () => {
     const later = await cases.ask(opened.id, { question: 'One more?', options: ['Yes'] });
     const answer2 = (await cases.answer(later.item.id, { choice: 'Yes' })).case;
     await goals.finishRun(run, 'done', 'Finished.');
-    expect(await first.ended(goal)).toBe(false);
+    expect(await first.ended(goal, over)).toBe(false);
     expect((await goals.get(goal.id))?.pendingCaseAnswer).toBeUndefined();
     await second.onAnswered(answer2);
     expect((await goals.get(goal.id))?.pendingCaseAnswer).toEqual({
@@ -1460,10 +1514,11 @@ describe('how a case turn is started and run', () => {
     const [goal] = await caseGoals(found.id);
 
     // A turn still ending when the next answer arrives is not started twice.
-    let release: () => void = () => undefined;
-    sessions.control.during = () => new Promise<void>((resolve) => (release = resolve));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    sessions.control.during = () => held;
     await runner.runDue();
-    await until(async () => (await goals.get(goal!.id))?.status === 'running', 'the turn to run');
+    expect((await goals.get(goal!.id))?.status).toBe('running');
     await expect(turns.onAnswered(found)).resolves.toBeUndefined();
     expect((await goals.get(goal!.id))?.status).toBe('running');
     release();
@@ -1513,7 +1568,7 @@ describe('how a case turn is started and run', () => {
     let run = await goals.startRun(goal!.id);
     await turns.shape(goal!);
     await goals.finishRun(run, 'done', 'Done.', { quiet: true });
-    expect(await turns.ended(goal!)).toBe(false);
+    expect(await turns.ended(goal!, over)).toBe(false);
     expect((await goals.get(goal!.id))?.status).toBe('done');
 
     // An answer that comes during the turn was not read by it: the goal is due again, once.
@@ -1523,9 +1578,9 @@ describe('how a case turn is started and run', () => {
     const next = (await cases.answer(item.id, { choice: 'Yes' })).case;
     await turns.onAnswered(next);
     await goals.finishRun(run, 'failed', 'The run failed.');
-    expect(await turns.ended(goal!)).toBe(true);
+    expect(await turns.ended(goal!, over)).toBe(true);
     expect((await goals.get(goal!.id))?.status).toBe('active');
-    expect(await turns.ended(goal!)).toBe(false);
+    expect(await turns.ended(goal!, over)).toBe(false);
     expect(await caseGoals(found.id)).toHaveLength(1);
   });
 

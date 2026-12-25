@@ -1,10 +1,10 @@
 import { mkdirSync } from 'node:fs';
-import { mkdtemp, realpath } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTrustedProjectSessionStoreFixture } from '../../testing/trusted-project-state-fixture.js';
 import { loadedRecordOrMissing } from './session-load-helpers.js';
@@ -19,11 +19,18 @@ import { loadedRecordOrMissing } from './session-load-helpers.js';
  */
 // Project mutation is Linux-only (stable root-anchored host); refused elsewhere.
 describe.runIf(process.platform === 'linux')('session persistence round-trip', () => {
+  const roots: string[] = [];
+
+  afterEach(async () => {
+    for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+  });
+
   async function makeStore(): Promise<{
     store: Awaited<ReturnType<typeof createTrustedProjectSessionStoreFixture>>;
     cwd: string;
   }> {
     const cwd = await realpath(await mkdtemp(join(tmpdir(), 'agent-sdk-session-roundtrip-')));
+    roots.push(cwd);
     mkdirSync(join(cwd, '.agent'), { recursive: true });
     return { store: await createTrustedProjectSessionStoreFixture(cwd), cwd };
   }

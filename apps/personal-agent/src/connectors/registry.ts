@@ -55,6 +55,20 @@ export interface IConnectorRegistryOptions {
   }) => Promise<{ readonly response: Promise<unknown> }>;
 }
 
+/** A sign-in the registry started. */
+export interface ISignInStarted {
+  /** What the person is told now. */
+  readonly status: IConnectorStatus;
+  /** Resolves once the sign-in has ended and what the host does after one is done; rejects when that failed. */
+  readonly settled: Promise<void>;
+}
+
+export interface IDisconnected {
+  readonly outcome: IDisconnectOutcome;
+  /** Resolves once nothing is left to do for the sign-ins this disconnect cut short; it never rejects. */
+  readonly settled: Promise<void>;
+}
+
 interface IResolvedConnectorTool {
   readonly connector: IConnector;
   readonly protocol: IConnectorProtocol;
@@ -134,6 +148,8 @@ export class ConnectorRegistry {
   private readonly admitProvisionedRead: IConnectorRegistryOptions['admitProvisionedRead'];
   private readonly cache = new Map<string, { at: number; tools: readonly IConnectorToolInfo[] }>();
   private readonly reads = new Map<string, { succeeded: number; failed: number }>();
+  /** The sign-ins, by connector, that have not ended or are still being completed; none of them rejects. */
+  private readonly signIns = new Map<string, Set<Promise<void>>>();
 
   constructor(options: IConnectorRegistryOptions) {
     this.book = options.book;
@@ -200,8 +216,15 @@ export class ConnectorRegistry {
     return Promise.all(connectors.map((connector) => this.view(connector.id)));
   }
 
-  /** Start the person's sign-in; the answer says where their browser goes. */
-  async signIn(id: string, context: ISignInContext): Promise<IConnectorStatus> {
+  /**
+   * Start the person's sign-in; the answer says where their browser goes. `complete` is what the host
+   * does once the sign-in has ended, however it ended.
+   */
+  async signIn(
+    id: string,
+    context: ISignInContext,
+    complete: () => Promise<void> = async () => undefined,
+  ): Promise<ISignInStarted> {
     const connector = await this.book.existing(id);
     const auth = connector.auth ?? 'oauth';
     if (auth === 'none') throw new ConnectorRefusedError('This service needs no sign-in');
@@ -221,7 +244,34 @@ export class ConnectorRegistry {
       throw new ConnectorRefusedError('A client secret goes with the client id you registered');
     }
     this.cache.delete(id);
-    return this.protocolOf(connector).signIn(connector, context);
+    const started = this.protocolOf(connector).signIn(connector, context);
+    const settled = started.then(async ({ ended }) => {
+      await ended;
+      await complete();
+    });
+    // Known from the same moment the protocol knows it, so that a disconnect cuts short what it waits for.
+    this.follow(id, settled);
+    return { status: (await started).status, settled };
+  }
+
+  private follow(id: string, signIn: Promise<void>): void {
+    const signIns = this.signIns.get(id) ?? new Set();
+    this.signIns.set(id, signIns);
+    const done = (): void => {
+      signIns.delete(followed);
+      if (signIns.size === 0) this.signIns.delete(id);
+    };
+    const followed: Promise<void> = signIn.then(done, done);
+    signIns.add(followed);
+  }
+
+  /**
+   * Resolves once the sign-ins that have begun until now are over: the credential is kept or gone, and
+   * what the host does after one is done. A sign-in the person has yet to answer is waited for as long as
+   * it waits for them, up to its time limit.
+   */
+  async settled(id: string): Promise<void> {
+    await Promise.all(this.signIns.get(id) ?? []);
   }
 
   /**
@@ -249,16 +299,18 @@ export class ConnectorRegistry {
     return outcome;
   }
 
-  async disconnect(id: string): Promise<IDisconnectOutcome> {
+  async disconnect(id: string): Promise<IDisconnected> {
     const connector = await this.book.existing(id);
     this.cache.delete(id);
-    return this.protocolOf(connector).signOut(connector);
+    // Those the sign-out cuts short: one that begins after it waits for the person, and is not waited for.
+    const settled = this.settled(id);
+    return { outcome: await this.protocolOf(connector).signOut(connector), settled };
   }
 
   /** Disconnect and forget a connector: the credential is deleted before anything else. */
   async remove(id: string): Promise<IDisconnectOutcome> {
     const connector = await this.book.existing(id);
-    const outcome = await this.disconnect(id);
+    const { outcome } = await this.disconnect(id);
     await this.protocolOf(connector).forget(connector);
     await this.book.remove(id);
     return outcome;
@@ -466,7 +518,10 @@ export class ConnectorRegistry {
     });
   }
 
+  /** Let go of every connection. The sign-ins this cuts short are completed before it returns. */
   async close(): Promise<void> {
+    const settled = [...this.signIns.keys()].map((id) => this.settled(id));
     await Promise.all([...this.protocols.values()].map((protocol) => protocol.close()));
+    await Promise.all(settled);
   }
 }

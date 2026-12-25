@@ -84,11 +84,11 @@ contract is authoritative for how the TUI releases resources on session switch a
 - A host's asynchronous source binding finishes before transport startup. Failure follows the
   ordinary start rollback path; the renderer never treats an unbound source as ready.
 - Stop unwires every session listener it registered, drains pending permission and user-action
-  queues, stops background polling, disposes UI state, stops transports, and — unless the channel
-  already shut down gracefully, or only attached to a host's session — shuts the underlying session
-  down within a bounded timeout, so a discarded or switched-away channel releases its background
-  tasks, subagent processes, and timers. A channel that leaves a listener bound, or a session it
-  owns running, after stop is a defect.
+  queues, ignores a session initialization that settles later, disposes UI state, stops transports,
+  and — unless the channel already shut down gracefully, or only attached to a host's session —
+  shuts the underlying session down within a bounded timeout, so a discarded or switched-away
+  channel releases its background tasks, subagent processes, and timers. A channel that leaves a
+  listener bound, or a session it owns running, after stop is a defect.
 - Graceful shutdown (first interrupt, explicit exit, signal) and an explicit stop share one
   completion path so neither reports success while the other is still pending, and a wedged
   subsystem can never block process exit because session shutdown is time-bounded.

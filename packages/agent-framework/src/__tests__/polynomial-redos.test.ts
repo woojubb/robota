@@ -1,16 +1,15 @@
 /**
  * `js/polynomial-redos` regression floor for `agent-framework`.
  *
- * Each `describe` covers one parser whose regex was quadratic. The pair is deliberate:
+ * Each `describe` covers one parser that a quadratic regex would suit as well. The pair is deliberate:
  *
- * - a **timing** test that pumps the string CodeQL named and asserts the parse finishes under
- *   {@link BUDGET_MS}. Every one of these ran for seconds against the pre-fix source, so reverting a fix turns
- *   the test red on the assertion, not on a timeout.
+ * - a **pumped** test that pins the parse result for the string the regex stumbles over, {@link PUMP}
+ *   characters of it. A linear parser answers at once; a quadratic one needs some minutes, so its case
+ *   exceeds the hang bound and fails by name. No time is measured: the length is what tells the two apart.
  * - an **equivalence** test pinning the parse result for well-formed input, so the regex shape cannot be
  *   loosened back to the ambiguous form without a visible behavioural diff.
  *
- * The pumps are all reachable through the exported entry point named in each test — no private function is
- * imported, so the tests also assert that the fixed shape is the one the public path actually runs.
+ * Results that hold the pump are compared as booleans, so that a failure does not print it.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +22,7 @@ import { AgentDefinitionLoader } from '../agents/agent-definition-loader.js';
 import { sanitizeProviderProfileName } from '../command-api/provider/provider-profile-names.js';
 import { decodeFrontmatter } from '../frontmatter/frontmatter-decoder.js';
 import { parseTaskFile, readCurrentGitBranchFromNodeHost } from '../context/task-context.js';
-import { ProjectMemoryStore } from '../memory/project-memory-store.js';
+import { ProjectMemoryStore, sanitizeTopic } from '../memory/project-memory-store.js';
 import { createNodeHostContributionSourcesFixture } from '../testing/contribution-source-fixture.js';
 import {
   createTrustedProjectAccessFixture,
@@ -32,12 +31,11 @@ import {
 import { createProviderSafeModelCommandToolName } from '../tools/model-command-tool-projection.js';
 import { getWorkspaceProjectReader } from '../workspace-trust/index.js';
 
-/** Pump length. Every pre-fix measurement used this size. */
-const PUMP = 200_000;
-/** Post-fix budget. The fixed parsers all run in single-digit milliseconds, so this is not a tight threshold. */
-const BUDGET_MS = 250;
-/** Generous per-test timeout so a reverted fix fails the assertion (with its elapsed time) instead of timing out. */
-const RED_TIMEOUT_MS = 120_000;
+/**
+ * Long enough that a quadratic scan of it exceeds the hang bound, and short enough that the scan ends
+ * before a CI job is stopped: a parser is synchronous, so its case is reported only once it has returned.
+ */
+const PUMP = 1_000_000;
 
 const tempDirs: string[] = [];
 
@@ -51,23 +49,10 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-function elapsedMs(run: () => void): number {
-  const started = performance.now();
-  run();
-  return performance.now() - started;
-}
-
 describe('ProjectMemoryStore topic sanitiser', () => {
-  it(
-    'sanitises a pumped dash run in linear time',
-    async () => {
-      const root = tempDir('agent-redos-memory-');
-      const store = new ProjectMemoryStore(await createTrustedProjectStateFixture(root, 'memory'));
-      const topic = `x${'-'.repeat(PUMP)}y`;
-      expect(elapsedMs(() => void store.readTopic(topic))).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('sanitises a pumped dash run', () => {
+    expect(sanitizeTopic(`x${'-'.repeat(PUMP)}y`)).toBe(`x${'-'.repeat(79)}`);
+  });
 
   // Project mutation is Linux-only (stable root-anchored host); refused elsewhere.
   it.runIf(process.platform === 'linux')(
@@ -82,14 +67,10 @@ describe('ProjectMemoryStore topic sanitiser', () => {
 });
 
 describe('provider profile name sanitiser', () => {
-  it(
-    'sanitises a pumped dash run in linear time',
-    () => {
-      const value = `x${'-'.repeat(PUMP)}y`;
-      expect(elapsedMs(() => void sanitizeProviderProfileName(value))).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  // The run collapses before it is trimmed; trimmed first, it is what the regex stumbles over.
+  it('sanitises a pumped dash run', () => {
+    expect(sanitizeProviderProfileName(`x${'-'.repeat(PUMP)}y`)).toBe('x-y');
+  });
 
   it('keeps the sanitised name for ordinary input', () => {
     expect(sanitizeProviderProfileName('  --OpenAI Chat--  ')).toBe('openai-chat');
@@ -99,16 +80,10 @@ describe('provider profile name sanitiser', () => {
 });
 
 describe('provider-safe model command tool name', () => {
-  it(
-    'projects a pumped underscore run in linear time',
-    () => {
-      const command = `x${'_'.repeat(PUMP)}y`;
-      expect(elapsedMs(() => void createProviderSafeModelCommandToolName(command))).toBeLessThan(
-        BUDGET_MS,
-      );
-    },
-    RED_TIMEOUT_MS,
-  );
+  // The run collapses before it is trimmed; trimmed first, it is what the regex stumbles over.
+  it('projects a pumped underscore run', () => {
+    expect(createProviderSafeModelCommandToolName(`x${'_'.repeat(PUMP)}y`)).toBe('command_x_y');
+  });
 
   it('keeps the projected tool name for ordinary input', () => {
     expect(createProviderSafeModelCommandToolName('/schedule')).toBe('command_schedule');
@@ -119,17 +94,13 @@ describe('provider-safe model command tool name', () => {
 describe('skill frontmatter list values', () => {
   const pumped = `---\nallowed-tools: "x${' '.repeat(PUMP)}y,z"\n---\nbody\n`;
 
-  it(
-    'parses a pumped whitespace run in linear time',
-    () => {
-      expect(
-        elapsedMs(
-          () => void decodeFrontmatter({ source: 'pumped.md', content: pumped, profile: 'skill' }),
-        ),
-      ).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('parses a pumped whitespace run', () => {
+    const decoded = decodeFrontmatter({ source: 'pumped.md', content: pumped, profile: 'skill' });
+    if (!decoded.ok) throw new Error('Expected the pumped document to decode.');
+    const [first, ...rest] = decoded.metadata.allowedTools ?? [];
+    expect(first === `x${' '.repeat(PUMP)}y`).toBe(true);
+    expect(rest).toEqual(['z']);
+  });
 
   it('keeps valid list splitting while refusing empty members', () => {
     expect(
@@ -175,14 +146,12 @@ describe('sweep — agent definition frontmatter list values (unflagged twin of 
     );
   }
 
-  it(
-    'parses a pumped whitespace run in linear time',
-    () => {
-      const loader = loaderFor(`---\ntools: "x${' '.repeat(PUMP)}y,z"\n---\nbody\n`);
-      expect(elapsedMs(() => void loader.loadAll())).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('parses a pumped whitespace run', () => {
+    const loader = loaderFor(`---\ntools: "x${' '.repeat(PUMP)}y,z"\n---\nbody\n`);
+    const [first, ...rest] = loader.loadAll()[0]?.tools ?? [];
+    expect(first === `x${' '.repeat(PUMP)}y`).toBe(true);
+    expect(rest).toEqual(['z']);
+  });
 
   it('keeps the list split and trimming for valid input', () => {
     const loader = loaderFor('---\nname: probe\ntools: Read, Write, Bash\n---\nbody\n');
@@ -197,16 +166,15 @@ describe('git worktree `gitdir:` pointer', () => {
     return dir;
   }
 
-  it(
-    'reads a pumped whitespace run in linear time',
-    () => {
-      const cwd = repoWithGitFile(`gitdir:${' '.repeat(PUMP)}x\ny`);
-      expect(
-        elapsedMs(() => void readCurrentGitBranchFromNodeHost(cwd, new NodeFileSystem())),
-      ).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('takes a pumped whitespace run for no pointer, and goes on to the enclosing repository', () => {
+    const outer = tempDir('agent-redos-enclosing-');
+    mkdirSync(join(outer, '.git'));
+    writeFileSync(join(outer, '.git', 'HEAD'), 'ref: refs/heads/enclosing\n', 'utf8');
+    const cwd = join(outer, 'nested');
+    mkdirSync(cwd);
+    writeFileSync(join(cwd, '.git'), `gitdir:${' '.repeat(PUMP)}x\ny`, 'utf8');
+    expect(readCurrentGitBranchFromNodeHost(cwd, new NodeFileSystem())).toBe('enclosing');
+  });
 
   it('still follows a well-formed `gitdir:` pointer to the branch', () => {
     const gitDir = tempDir('agent-redos-realgit-');
@@ -224,18 +192,15 @@ describe('sweep — task file open items (unflagged, same shape as the `gitdir:`
     return { path, cwd };
   }
 
-  it(
-    'parses a pumped whitespace run on a CR-only line in linear time',
-    async () => {
-      // A lone `\r` survives the `/\r?\n/` split, so one "line" can hold a run that never reaches `$`.
-      const { path, cwd } = taskFile(`# T\n- [ ]${' '.repeat(PUMP)}x\ry\n`);
-      const access = await createTrustedProjectAccessFixture(cwd);
-      if (access.status !== 'trusted') throw new Error('Expected trusted project access.');
-      const reader = getWorkspaceProjectReader(access.authority);
-      expect(elapsedMs(() => void parseTaskFile(path, reader))).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('takes a pumped whitespace run on a CR-only line for no item, and reads the next one', async () => {
+    // A lone `\r` survives the `/\r?\n/` split, so one "line" can hold a run that never reaches `$`.
+    const { path, cwd } = taskFile(`# T\n- [ ]${' '.repeat(PUMP)}x\ry\n- [ ] next\n`);
+    const access = await createTrustedProjectAccessFixture(cwd);
+    if (access.status !== 'trusted') throw new Error('Expected trusted project access.');
+    expect(parseTaskFile(path, getWorkspaceProjectReader(access.authority)).openItems).toEqual([
+      'next',
+    ]);
+  });
 
   it('keeps the open-item extraction for ordinary input', async () => {
     const { path, cwd } = taskFile('# T\n- [ ] first item\n- [x] done\n- [ ]   spaced  \n');

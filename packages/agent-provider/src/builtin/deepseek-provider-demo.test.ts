@@ -1,18 +1,13 @@
-import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { expect, it } from 'vitest';
 
-const packageRoot = fileURLToPath(new URL('../..', import.meta.url));
+import { nodeOnSource } from '../__tests__/node-on-source';
+
 const example = new URL('../../examples/deepseek-provider-demo.mjs', import.meta.url);
 
-it('verifies real offline definitions/composition and reports a catalog mismatch as failure', () => {
-  const success = spawnSync(process.execPath, [fileURLToPath(example)], {
-    cwd: packageRoot,
-    encoding: 'utf8',
-    timeout: 30_000,
-  });
-  expect(success.error).toBeUndefined();
+it('verifies real offline definitions/composition and reports a catalog mismatch as failure', async () => {
+  const success = await nodeOnSource([fileURLToPath(example)]);
   expect(success.status, success.stderr || success.stdout).toBe(0);
   expect(success.stdout.match(/YES ✓/g)).toHaveLength(14);
   expect(success.stdout).toContain(
@@ -21,22 +16,17 @@ it('verifies real offline definitions/composition and reports a catalog mismatch
   expect(success.stdout).not.toContain('CLI integration');
 
   // Only the child's in-memory catalog changes. No provider instance, keys, files or network.
-  const failure = spawnSync(
-    process.execPath,
-    [
-      '--input-type=module',
-      '-e',
-      `
+  const failure = await nodeOnSource([
+    '--input-type=module',
+    '-e',
+    `
     import { createDeepSeekProviderDefinition } from '@robota-sdk/agent-provider/deepseek';
     const catalog = createDeepSeekProviderDefinition().modelCatalog;
     const entry = catalog.find((value) => value.id === 'deepseek-flash');
     entry.lifecycle = 'deprecated';
     await import(${JSON.stringify(example.href)});
   `,
-    ],
-    { cwd: packageRoot, encoding: 'utf8', timeout: 30_000 },
-  );
-  expect(failure.error).toBeUndefined();
+  ]);
   expect(failure.status, failure.stderr || failure.stdout).toBe(1);
   expect(failure.stdout).toContain('model catalog has active deepseek-flash: NO ✗');
   expect(failure.stdout).toContain('FAIL — one or more scenarios did not pass.');

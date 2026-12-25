@@ -9,7 +9,6 @@
  * - BundlePlugin loading from real directory structure
  */
 
-import { execSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,9 +28,6 @@ import { substituteVariables, preprocessShellCommands } from '../utils/skill-pro
 import { NodeFileSystem } from '../adapters/node-file-system.js';
 
 const nodeFs = new NodeFileSystem();
-
-const testShellExec = (cmd: string) =>
-  execSync(cmd, { timeout: 5000, encoding: 'utf-8', stdio: 'pipe' }).trimEnd();
 
 async function loadConfig(cwd: string) {
   return loadConfigFromSources(await createTrustedSettingsSourcesFixture(cwd));
@@ -328,7 +324,7 @@ describe('Filesystem smoke: variable substitution', () => {
     expect(result).toContain('Compare file-a.ts with file-b.ts');
   });
 
-  it('should execute !`command` in skill content', async () => {
+  it('should put the output of a !`command` in the place of it in skill content', async () => {
     const skillsDir = join(tempDir, '.claude', 'skills');
     createSkillDir(
       skillsDir,
@@ -338,7 +334,7 @@ describe('Filesystem smoke: variable substitution', () => {
         'name: version-check',
         'description: Check node version',
         '---',
-        'Node version: !`node --version`',
+        'Node version: !`node --version`, as run',
       ].join('\n'),
     );
 
@@ -348,10 +344,13 @@ describe('Filesystem smoke: variable substitution', () => {
     const skill = source.getCommands().find((c) => c.name === 'version-check');
 
     expect(skill).toBeDefined();
-    const processed = await preprocessShellCommands(skill!.skillContent!, testShellExec);
-    // node --version outputs something like "v22.14.0"
-    expect(processed).toMatch(/Node version: v\d+\.\d+\.\d+/);
-    expect(processed).not.toContain('!`');
+    const run: string[] = [];
+    const processed = await preprocessShellCommands(skill!.skillContent!, (command) => {
+      run.push(command);
+      return 'v1.2.3';
+    });
+    expect(run).toEqual(['node --version']);
+    expect(processed).toContain('Node version: v1.2.3, as run');
   });
 
   it('should substitute ${CLAUDE_SESSION_ID} in discovered skill content', () => {
@@ -667,9 +666,13 @@ describe('Filesystem smoke: BundlePlugin loading', () => {
       );
     }
 
-    const loader = new BundlePluginLoader(pluginsDir, {
-      'disabled-plugin@market': false,
-    }, nodeFs);
+    const loader = new BundlePluginLoader(
+      pluginsDir,
+      {
+        'disabled-plugin@market': false,
+      },
+      nodeFs,
+    );
     const plugins = await loader.loadAll();
 
     expect(plugins).toHaveLength(1);

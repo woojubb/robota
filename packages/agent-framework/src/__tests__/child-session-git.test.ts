@@ -3,7 +3,9 @@
  * runs repository configuration (hooks, fsmonitor, credential helpers) and is found on `PATH`. In
  * secure mode it runs in its own session; in plain mode exactly as before.
  *
- * A stub `git` reports its own pid and process group, so the session is observed, not assumed.
+ * A stub `git` reports whether it leads a process group, so the session is observed, not assumed: the
+ * leader of a session leads its group too, and a child started without one is in the group of whoever
+ * started it.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -30,10 +32,11 @@ let originalPath: string | undefined;
 
 beforeEach(() => {
   bin = realpathSync(mkdtempSync(join(tmpdir(), 'git-stub-')));
-  // Answers every invocation with `origin <pid>:<group> (fetch)`, the shape `git remote -v` prints.
+  // Answers every invocation in the shape `git remote -v` prints. A group has the pid of its leader,
+  // so there is one to signal under the stub's own pid only when the stub leads it.
   writeFileSync(
     join(bin, 'git'),
-    '#!/bin/sh\necho "origin $$:$(/bin/ps -o pgid= -p $$ | tr -d \' \') (fetch)"\n',
+    '#!/bin/sh\nif kill -0 "-$$" 2>/dev/null; then role=leader; else role=member; fi\necho "origin $role (fetch)"\n',
   );
   chmodSync(join(bin, 'git'), 0o755);
   originalPath = process.env.PATH;
@@ -47,50 +50,28 @@ afterEach(() => {
   vi.mocked(execFileSync).mockClear();
 });
 
-function processGroupOf(pid: number): number {
-  return Number(
-    execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim(),
-  );
-}
-
-function pidAndGroup(reported: string): { pid: number; group: number } {
-  const [pid, group] = reported.split(':').map(Number);
-  return { pid: pid!, group: group! };
-}
-
-async function gitProcessReport(): Promise<{ pid: number; group: number }> {
+async function gitProcessRole(): Promise<string | undefined> {
   const outcome = await createGitProcess({ executable: join(bin, 'git') }).run(['status'], {
     cwd: bin,
   });
   if (outcome.kind !== 'exited') throw new Error(`git did not run: ${JSON.stringify(outcome)}`);
-  return pidAndGroup(outcome.stdout.trim().split(/\s+/u)[1]!);
-}
-
-async function remotesReport(): Promise<{ pid: number; group: number }> {
-  const [remote] = await readNodeGitRemotes(bin);
-  return pidAndGroup(remote!);
+  return outcome.stdout.trim().split(/\s+/u)[1];
 }
 
 describe.skipIf(!POSIX)('git and the terminal session', () => {
   it('runs the /git verbs and the remote read in this process group in plain mode (guard)', async () => {
-    const group = processGroupOf(process.pid);
-
-    expect((await gitProcessReport()).group).toBe(group);
-    expect((await remotesReport()).group).toBe(group);
+    expect(await gitProcessRole()).toBe('member');
+    expect(await readNodeGitRemotes(bin)).toEqual(['member']);
   });
 
   it('runs the /git verbs in their own session in secure mode', async () => {
     enableOwnChildSessions();
-    const { pid, group } = await gitProcessReport();
-
-    expect(group).toBe(pid);
+    expect(await gitProcessRole()).toBe('leader');
   });
 
   it('runs the remote read in its own session in secure mode', async () => {
     enableOwnChildSessions();
-    const { pid, group } = await remotesReport();
-
-    expect(group).toBe(pid);
+    expect(await readNodeGitRemotes(bin)).toEqual(['leader']);
   });
 
   it('runs the trust check git with the options it always had in plain mode, and in its own session in secure mode', () => {

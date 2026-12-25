@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { SessionLogDecodeError } from '@robota-sdk/agent-session';
 import { NodeSessionLogSource } from '@robota-sdk/agent-session/node';
@@ -14,6 +14,13 @@ import {
   computeSessionReplayValidationReport,
   validateCommandSessionReplayLog,
 } from '../session-command-api.js';
+
+const directories: string[] = [];
+
+afterEach(() => {
+  for (const directory of directories.splice(0))
+    rmSync(directory, { recursive: true, force: true });
+});
 
 /**
  * One computed path, one owner.
@@ -33,6 +40,7 @@ function writeLog(
   lines: readonly string[],
 ): { source: NodeSessionLogSource; reference: string } {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'replay-validation-')));
+  directories.push(root);
   const logs = join(root, '.agent', 'logs');
   mkdirSync(logs, { recursive: true });
   const logFile = join(logs, `${sessionId}.jsonl`);

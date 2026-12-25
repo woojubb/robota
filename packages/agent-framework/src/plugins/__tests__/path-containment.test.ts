@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { NodeFileSystem } from '../../adapters/node-file-system.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 import {
   assertContainedPath,
   assertSafePluginSegment,
@@ -114,7 +115,7 @@ describe('containment is judged on the canonical path', () => {
 
   it('refuses a path that reaches outside THROUGH A SYMLINK inside the root', () => {
     // The case a lexical check cannot see: `resolve(root, 'link')` still starts with `root`.
-    symlinkSync(outside, join(root, 'link'), 'dir');
+    linkDirectory(outside, join(root, 'link'));
     expect(() => assertContainedPath(root, join(root, 'link'), 'delete', fs)).toThrow(
       /outside the plugin root/,
     );
@@ -126,7 +127,7 @@ describe('containment is judged on the canonical path', () => {
   it('checks a destination that does not exist yet, before it is created', () => {
     // A rename target has no realpath. Canonicalising only existing paths would leave every
     // create-then-check window open, and checking after the write is checking after the damage.
-    symlinkSync(outside, join(root, 'link'), 'dir');
+    linkDirectory(outside, join(root, 'link'));
     expect(() =>
       assertContainedPath(root, join(root, 'link', 'not-created-yet'), 'install', fs),
     ).toThrow(/outside the plugin root/);

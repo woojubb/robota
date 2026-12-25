@@ -14,22 +14,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { openChildBeacon } from '@robota-sdk/agent-core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createGitProcess } from '../../node.js';
+import { hermeticGitEnv } from '../../testing/hermetic-git-env.js';
 import { createNodeGoalCheckPort } from '../node-goal-check-port.js';
 
 const signal = new AbortController().signal;
 let cwd: string;
+let home: string;
+let env: NodeJS.ProcessEnv;
 
 function git(...args: string[]): string {
-  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
-    cwd,
-    encoding: 'utf8',
-  }).trim();
+  return execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim();
 }
 
 beforeEach(() => {
+  home = realpathSync(mkdtempSync(join(tmpdir(), 'goal-port-home-')));
+  env = hermeticGitEnv(home);
   cwd = realpathSync(mkdtempSync(join(tmpdir(), 'goal-port-')));
   git('init', '--quiet');
   writeFileSync(join(cwd, 'a.txt'), 'one\n');
@@ -38,9 +41,13 @@ beforeEach(() => {
   git('commit', '--quiet', '-m', 'start');
 });
 
-afterEach(() => rmSync(cwd, { recursive: true, force: true }));
+afterEach(() => {
+  for (const directory of [cwd, home]) rmSync(directory, { recursive: true, force: true });
+});
 
-const port = () => createNodeGoalCheckPort(createGitProcess(), { cwd });
+const portAt = (directory: string) =>
+  createNodeGoalCheckPort(createGitProcess({ env }), { cwd: directory });
+const port = () => portAt(cwd);
 
 describe('readSource', () => {
   it('names a clean checkout by its commit alone', async () => {
@@ -85,13 +92,21 @@ describe('readSource', () => {
     },
   );
 
-  it('sees an edit of the same size made right after the commit', async () => {
-    for (let round = 0; round < 5; round++) {
-      writeFileSync(join(cwd, 'a.txt'), `${round}a\n`);
-      git('commit', '--quiet', '-am', 'round');
-      writeFileSync(join(cwd, 'a.txt'), `${round}b\n`);
-      expect((await port().readSource(signal)).uncommitted).toEqual(['a.txt']);
-    }
+  it('sees an edit of the same size made in the second of the commit', async () => {
+    const file = join(cwd, 'a.txt');
+    const second = 1_700_000_000;
+    // No test can set the time a file's record changed, by which git would tell the edit as well.
+    git('config', 'core.trustctime', 'false');
+    writeFileSync(file, 'two\n');
+    utimesSync(file, second, second);
+    git('commit', '--quiet', '-am', 'two');
+    writeFileSync(file, 'six\n');
+    utimesSync(file, second, second);
+    // The index is of a later second, so git takes the file for the one it knows.
+    expect(git('status', '--porcelain')).toBe('');
+
+    utimesSync(join(cwd, '.git', 'index'), second, second);
+    expect((await port().readSource(signal)).uncommitted).toEqual(['a.txt']);
   });
 
   it('covers the whole repository from a subdirectory, hidden and embedded changes included', async () => {
@@ -107,9 +122,7 @@ describe('readSource', () => {
     git('update-index', '--skip-worktree', 'app/b.txt');
     writeFileSync(join(app, 'b.txt'), 'two\n');
     writeFileSync(join(cwd, 'a.txt'), 'two\n');
-    const fromApp = await createNodeGoalCheckPort(createGitProcess(), { cwd: app }).readSource(
-      signal,
-    );
+    const fromApp = await portAt(app).readSource(signal);
     expect(fromApp).toEqual(await port().readSource(signal));
     expect(fromApp.uncommitted).toEqual([
       'a.txt',
@@ -166,9 +179,9 @@ describe('readSource', () => {
   it('answers nothing outside a repository or before its first commit', async () => {
     const outside = realpathSync(mkdtempSync(join(tmpdir(), 'goal-port-none-')));
     try {
-      const none = createNodeGoalCheckPort(createGitProcess(), { cwd: outside });
+      const none = portAt(outside);
       expect((await none.readSource(signal)).source).toBeUndefined();
-      execFileSync('git', ['init', '--quiet'], { cwd: outside });
+      git('init', '--quiet', outside);
       expect((await none.readSource(signal)).source).toBeUndefined();
     } finally {
       rmSync(outside, { recursive: true, force: true });
@@ -269,7 +282,7 @@ describe('readSource with the settings the goal started with', () => {
   });
 
   it.each([
-    ['without a commit', () => execFileSync('git', ['init', '--quiet'], { cwd })],
+    ['without a commit', () => git('init', '--quiet')],
     ['outside a repository', () => undefined],
   ])('holds a goal that started %s to what was there', async (_, begin) => {
     rmSync(join(cwd, '.git'), { recursive: true, force: true });
@@ -288,9 +301,8 @@ describe('readSource with the settings the goal started with', () => {
     const clone = realpathSync(mkdtempSync(join(tmpdir(), 'goal-port-partial-')));
     try {
       git('config', 'uploadpack.allowFilter', 'true');
-      const url = pathToFileURL(cwd).href;
-      execFileSync('git', ['clone', '--quiet', '--filter=blob:none', url, clone]);
-      const partial = createNodeGoalCheckPort(createGitProcess(), { cwd: clone });
+      git('clone', '--quiet', '--filter=blob:none', pathToFileURL(cwd).href, clone);
+      const partial = portAt(clone);
       const { settings, source } = await partial.readSource(signal);
       const hook = join(clone, '.git', 'hooks', 'reference-transaction');
       mkdirSync(join(clone, '.git', 'hooks'), { recursive: true });
@@ -403,13 +415,22 @@ describe('runCheck', () => {
   });
 
   it('has no exit code for a command stopped before it ended', async () => {
-    const abort = new AbortController();
-    const running = port().runCheck('sleep 30', abort.signal);
-    setTimeout(() => abort.abort(), 200);
-    expect(await running).toMatchObject({
-      exitCode: null,
-      output: expect.stringContaining('Abort'),
-    });
+    const beacon = await openChildBeacon();
+    try {
+      writeFileSync(join(cwd, 'check.cjs'), beacon.program);
+      const abort = new AbortController();
+      const running = port().runCheck('node check.cjs', abort.signal);
+      const check = await beacon.next();
+      abort.abort();
+      expect(await running).toMatchObject({
+        exitCode: null,
+        output: expect.stringMatching(/Aborted$/),
+      });
+      // Nothing else ends it: it stays until it is killed.
+      await check.gone;
+    } finally {
+      await beacon.close();
+    }
   });
 
   it('refuses a sandbox whose files are not on this computer', () => {

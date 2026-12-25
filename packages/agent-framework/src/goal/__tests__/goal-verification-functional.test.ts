@@ -7,17 +7,19 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { openChildBeacon } from '@robota-sdk/agent-core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { scriptedSession, type ScriptedSessionHarness } from '../../testing/index.js';
 import { writeTextCommand } from '../../testing/shell-command-fixture.js';
 
-import type { TScriptedTurn } from '@robota-sdk/agent-core/testing';
+import type { IChildBeacon, TScriptedTurn } from '@robota-sdk/agent-core/testing';
 
 const TEST_TIMEOUT = 40_000;
 
 let cwd: string;
 let harness: ScriptedSessionHarness | undefined;
+let beacon: IChildBeacon | undefined;
 
 const git = (...args: string[]): string =>
   execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -27,6 +29,10 @@ beforeEach(() => {
   git('init', '--quiet');
   git('config', 'user.name', 'tester');
   git('config', 'user.email', 'tester@example.com');
+  // Neither a signing user nor git's own background maintenance is part of what is tested.
+  git('config', 'commit.gpgsign', 'false');
+  git('config', 'maintenance.auto', 'false');
+  git('config', 'gc.auto', '0');
   writeFileSync(join(cwd, '.gitignore'), '.agent/\n');
   // Fails, naming the reason, until answer.txt holds the right answer.
   writeFileSync(
@@ -44,7 +50,9 @@ if (answer !== '42') { console.error('answer is ' + JSON.stringify(answer)); pro
 afterEach(async () => {
   await harness?.dispose();
   harness = undefined;
-  rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+  await beacon?.close();
+  beacon = undefined;
+  rmSync(cwd, { recursive: true, force: true });
 });
 
 const run = (command: string): TScriptedTurn => ({
@@ -54,6 +62,12 @@ const report = (status: 'satisfied' | 'continue', reason: string): TScriptedTurn
   { toolCalls: [{ name: 'report_goal_status', args: { status, reason } }] },
   { text: `reported ${status}` },
 ];
+/** Makes `node slow.mjs` a check that says it runs and then stays until it is killed. */
+async function slowCheck(): Promise<IChildBeacon> {
+  beacon = await openChildBeacon();
+  writeFileSync(join(cwd, 'slow.mjs'), beacon.program);
+  return beacon;
+}
 const answer = (text: string): TScriptedTurn => run(writeTextCommand('{{cwd}}/answer.txt', text));
 
 describe('a goal verified by the host', () => {
@@ -165,17 +179,18 @@ describe('a goal verified by the host', () => {
   it(
     'cancelling while a check runs stops the check and the goal',
     async () => {
-      writeFileSync(join(cwd, 'slow.mjs'), 'setTimeout(() => {}, 60_000);\n');
+      const checks = await slowCheck();
       harness = scriptedSession({ cwd, turns: [answer('42'), ...report('satisfied', 'done')] });
       const { session } = harness;
+      const interrupted = harness.awaitEvent('interrupted');
       const stopped = harness.runGoal('answer', { requirements: { checks: ['node slow.mjs'] } });
-      await expect.poll(() => session.getGoalState()?.progress.length, { timeout: 10_000 }).toBe(1);
-      const startedAt = Date.now();
+      const check = await checks.next();
       session.cancelGoal();
       session.abort();
       expect(await stopped).toMatchObject({ status: 'stopped', stopReason: 'cancelled' });
-      await expect.poll(() => session.isExecuting(), { timeout: 10_000 }).toBe(false);
-      expect(Date.now() - startedAt).toBeLessThan(20_000);
+      await check.gone;
+      await interrupted;
+      expect(session.isExecuting()).toBe(false);
       expect(session.getGoalState()?.verification).toBeUndefined();
     },
     TEST_TIMEOUT,
@@ -184,16 +199,17 @@ describe('a goal verified by the host', () => {
   it(
     'aborting while a check runs interrupts the turn, keeps its reply, and leaves the goal unfinished',
     async () => {
-      writeFileSync(join(cwd, 'slow.mjs'), 'setTimeout(() => {}, 60_000);\n');
+      const checks = await slowCheck();
       harness = scriptedSession({ cwd, turns: [...report('satisfied', 'done')] });
       const { session } = harness;
       const errors: Error[] = [];
       session.on('error', (error) => errors.push(error));
       const interrupted = harness.awaitEvent('interrupted');
       await session.setGoal('answer', { requirements: { checks: ['node slow.mjs'] } });
-      await expect.poll(() => session.getGoalState()?.progress.length, { timeout: 10_000 }).toBe(1);
+      const check = await checks.next();
       session.abort();
       expect((await interrupted)[0].response).toBe('reported satisfied');
+      await check.gone;
       expect(errors).toEqual([]);
       expect(session.getGoalState()?.status).toBe('active');
     },

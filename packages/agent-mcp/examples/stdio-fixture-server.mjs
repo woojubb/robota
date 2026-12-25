@@ -3,9 +3,17 @@ import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 
 const mode = process.argv[2] ?? 'normal';
 if (mode === 'early-exit') process.exit(7);
-if (mode === 'stall') {
+
+/** From here on the process outlives its input and a polite signal, and says so to the client. */
+function refuseToEnd() {
   process.on('SIGTERM', () => {});
   setInterval(() => {}, 1000);
+  const notification = { jsonrpc: '2.0', method: 'notifications/fixture-refuses-to-end' };
+  process.stdout.write(`${JSON.stringify(notification)}\n`);
+}
+
+if (mode === 'stall') {
+  refuseToEnd();
 } else {
   const server = new Server(
     { name: 'stdio-fixture', version: '1.0.0' },
@@ -16,8 +24,7 @@ if (mode === 'stall') {
   }));
   server.setRequestHandler('tools/call', async () => {
     if (mode === 'hang-call') {
-      process.on('SIGTERM', () => {});
-      setInterval(() => {}, 1000);
+      refuseToEnd();
       await new Promise(() => {});
     }
     return {

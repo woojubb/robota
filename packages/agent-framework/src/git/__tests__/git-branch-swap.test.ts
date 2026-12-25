@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { canLinkFiles } from '../../testing/host-capabilities.js';
 import { resolveGitBranchFromNodeHost } from '../git-branch.js';
 
 /**
@@ -77,15 +78,19 @@ describe('resolveGitBranchFromNodeHost against a swapped .git', () => {
     },
   );
 
-  // What Windows does hold: a `.git` that is already a link is ignored, as on POSIX.
-  it.runIf(process.platform === 'win32')('ignores a .git that is already a link', () => {
-    meta('linked-meta', 'linked');
-    const pointer = join(base, 'linked-pointer');
-    writeFileSync(pointer, `gitdir: ${join(base, 'linked-meta')}\n`, 'utf8');
-    const cwd = join(base, 'repo');
-    mkdirSync(cwd);
-    symlinkSync(pointer, join(cwd, '.git'));
+  // What every platform holds: a `.git` that is a link from the start is passed over.
+  it.skipIf(!canLinkFiles())(
+    'passes over a .git that is already a link to a file (where the host lets this account link one)',
+    () => {
+      meta('.git', 'enclosing');
+      meta('linked-meta', 'linked');
+      const pointer = join(base, 'linked-pointer');
+      writeFileSync(pointer, `gitdir: ${join(base, 'linked-meta')}\n`, 'utf8');
+      const cwd = join(base, 'repo');
+      mkdirSync(cwd);
+      symlinkSync(pointer, join(cwd, '.git'));
 
-    expect(resolveGitBranchFromNodeHost(cwd)).toBeUndefined();
-  });
+      expect(resolveGitBranchFromNodeHost(cwd)).toBe('enclosing');
+    },
+  );
 });

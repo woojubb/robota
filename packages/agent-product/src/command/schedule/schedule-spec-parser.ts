@@ -67,11 +67,14 @@ export function parseScheduleSpec(args: string, now: number): TScheduleParseResu
     const match = /^(\d+)(s|m|h|d)$/.exec(durationToken);
     if (!match) return { ok: false, error: `Invalid duration "${durationToken}". ${USAGE}` };
     if (instruction.length === 0) return { ok: false, error: `Missing instruction. ${USAGE}` };
-    const ms = parseInt(match[1]!, 10) * DURATION_MS[match[2]!]!;
+    const fireAt = new Date(now + parseInt(match[1]!, 10) * DURATION_MS[match[2]!]!);
+    if (Number.isNaN(fireAt.getTime())) {
+      return { ok: false, error: `Duration "${durationToken}" is too long. ${USAGE}` };
+    }
     return {
       ok: true,
       spec: {
-        cronExpression: new Date(now + ms).toISOString(),
+        cronExpression: fireAt.toISOString(),
         instruction,
         recurring: false,
       },

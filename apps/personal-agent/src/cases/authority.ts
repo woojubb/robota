@@ -1,7 +1,8 @@
 /** An owner's explicit choice of connector for a case, kept apart from model-written case text. */
+import { createSharedLock } from '../base/host/node/shared-lock.js';
 import { ConnectorRefusedError } from '../connectors/book.js';
 
-import type { IStateFiles } from '../base/host/host.js';
+import type { IHeldLock, IStateFiles, TSleep } from '../base/host/host.js';
 import type { IConnectorStore } from '../connectors/book.js';
 import type { ICase, ICaseStore } from './types.js';
 import type { IConnector } from '../connectors/types.js';
@@ -78,6 +79,8 @@ export function createCaseConnectorBindings(options: {
   readonly scope: ICaseActionScope;
   /** The lock that protects case writes, including closure in another process. */
   readonly writes: ICaseActionScope;
+  /** How a wait for the two locks together passes; real time when absent. */
+  readonly sleep?: TSleep;
 }): ICaseConnectorBindings {
   const { files } = options;
   const nameOf = (caseId: string): string => {
@@ -191,38 +194,60 @@ export function createCaseConnectorBindings(options: {
       }
     }
   };
-  const withAuthority = async <T>(
+  /** Both locks or neither, so that a wait for one never holds up whoever needs only the other. */
+  const holdBoth = createSharedLock(
+    () => {
+      const scope = options.scope.tryHold();
+      if (scope === undefined) return undefined;
+      let writes: IHeldLock | undefined;
+      try {
+        writes = options.writes.tryHold();
+      } finally {
+        if (writes === undefined) scope.release();
+      }
+      if (writes === undefined) return undefined;
+      const held = writes;
+      return {
+        release: () => {
+          try {
+            held.release();
+          } finally {
+            scope.release();
+          }
+        },
+      };
+    },
+    {
+      busy: 'Case authority is busy; try again',
+      unavailable: 'Case authority cannot be locked',
+      refuse: (reason) => new ConnectorRefusedError(reason),
+      attempts: 100,
+      sleep: options.sleep,
+    },
+  );
+  const withAuthority = <T>(
     caseId: string,
     use: (state: ICaseAuthorityState | undefined) => { readonly value: T },
-  ): Promise<{ readonly value: T }> => {
-    for (let attempt = 0; attempt <= 100; attempt += 1) {
-      const result = await options.scope.tryExclusive(() =>
-        options.writes.tryExclusive(async () => {
-          let state: ICaseAuthorityState | undefined;
-          const found = await options.cases.get(caseId);
-          if (found?.state === 'open' && !hasRecovery(caseId)) {
-            const current = read(caseId);
-            if (current?.connectorId !== undefined) {
-              const connector = await options.connectors.get(current.connectorId);
-              if (connector !== undefined) {
-                state = {
-                  case: found,
-                  binding: { connectorId: current.connectorId, generation: current.generation },
-                  connector,
-                };
-              }
-            }
+  ): Promise<{ readonly value: T }> =>
+    holdBoth(async () => {
+      let state: ICaseAuthorityState | undefined;
+      const found = await options.cases.get(caseId);
+      if (found?.state === 'open' && !hasRecovery(caseId)) {
+        const current = read(caseId);
+        if (current?.connectorId !== undefined) {
+          const connector = await options.connectors.get(current.connectorId);
+          if (connector !== undefined) {
+            state = {
+              case: found,
+              binding: { connectorId: current.connectorId, generation: current.generation },
+              connector,
+            };
           }
-          // Never await the caller's value while either lock is held.
-          return { value: use(state).value };
-        }),
-      );
-      if (result.acquired && result.value.acquired) return result.value.value;
-      if (attempt === 100) throw new ConnectorRefusedError('Case authority is busy; try again');
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
-    }
-    throw new ConnectorRefusedError('Case authority cannot be locked');
-  };
+        }
+      }
+      // Never await the caller's value while either lock is held.
+      return { value: use(state).value };
+    });
   return {
     withAuthority,
     authoritySnapshot: async (caseId) =>

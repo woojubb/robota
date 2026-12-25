@@ -32,6 +32,8 @@ export interface ITerminalModeHooks {
 /** Minimal slice of the Ink render instance the controller needs. */
 export interface IInkClearable {
   clear(): void;
+  /** Settles once every frame Ink has rendered, one held back by its frame rate too, is written. */
+  waitUntilRenderFlush(): Promise<void>;
 }
 
 export class TerminalHandoffController implements ITerminalHandoff {
@@ -55,7 +57,7 @@ export class TerminalHandoffController implements ITerminalHandoff {
     this.modeHooks = hooks;
   }
 
-  /** render.tsx supplies the Ink instance (for `clear()`) after `render()` returns. */
+  /** render.tsx supplies the Ink instance after `render()` returns. */
   setInkInstance(instance: IInkClearable): void {
     this.instance = instance;
   }
@@ -75,6 +77,8 @@ export class TerminalHandoffController implements ITerminalHandoff {
     }
     await hooks.suspend();
     await this.modeHooks?.preSuspend();
+    // A frame still held back would be drawn over the child, and erase what the child wrote.
+    await this.instance?.waitUntilRenderFlush();
     this.instance?.clear();
     // Releasing Ink's React input hooks (empty render) is not enough: the parent process still holds
     // a raw-mode TTY read on stdin, which (a) steals input from the inherited child and (b) starves

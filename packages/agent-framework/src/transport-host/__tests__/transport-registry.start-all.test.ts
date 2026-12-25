@@ -77,7 +77,8 @@ describe('TransportRegistry generation ownership', () => {
     await registry.startAll();
 
     runner.reject(0, new Error('prompt failed'));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // An unhandled rejection is reported before the event loop takes its next turn.
+    await new Promise((resolve) => setImmediate(resolve));
 
     await expect(registry.waitForCompletion()).rejects.toMatchObject({
       name: 'TransportLifecycleError',

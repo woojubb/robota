@@ -74,6 +74,16 @@ const LINUX_LOCAL_FILESYSTEMS = new Set([
 ]);
 const MAX_DIRECTORY_RECORD_BYTES = 4_096;
 
+/** Whether an `fstatfs` result of `platform` names a local file system this backend accepts. */
+export function isSupportedLocalFileSystem(platform: NodeJS.Platform, statfs: Buffer): boolean {
+  if (platform === 'darwin') {
+    const flags = statfs.readUInt32LE(64);
+    const name = statfs.subarray(72, 88).toString('utf8').split('\0', 1)[0];
+    return (flags & DARWIN_MNT_LOCAL) !== 0 && name === 'apfs';
+  }
+  return platform === 'linux' && LINUX_LOCAL_FILESYSTEMS.has(statfs.readUInt32LE(0));
+}
+
 function directoryEntry(pointer: TDirectoryPointer): IStableRootedDirectoryEntry | undefined {
   const nameOffset = process.platform === 'darwin' ? 21 : 19;
   const header = Buffer.from(koffi.decode(pointer, 'uint8_t', nameOffset));
@@ -82,11 +92,16 @@ function directoryEntry(pointer: TDirectoryPointer): IStableRootedDirectoryEntry
     throw authorityError('HOST_IO', 'decode-directory');
   }
   const record = Buffer.from(koffi.decode(pointer, 'uint8_t', recordBytes));
-  const nameBytes = process.platform === 'darwin'
-    ? header.readUInt16LE(18)
-    : record.subarray(nameOffset).indexOf(0);
-  if (nameBytes < 1 || nameBytes > 255 || nameOffset + nameBytes >= recordBytes ||
-      record[nameOffset + nameBytes] !== 0) {
+  const nameBytes =
+    process.platform === 'darwin'
+      ? header.readUInt16LE(18)
+      : record.subarray(nameOffset).indexOf(0);
+  if (
+    nameBytes < 1 ||
+    nameBytes > 255 ||
+    nameOffset + nameBytes >= recordBytes ||
+    record[nameOffset + nameBytes] !== 0
+  ) {
     throw authorityError('HOST_IO', 'decode-directory');
   }
   const name = record.toString('utf8', nameOffset, nameOffset + nameBytes);
@@ -240,11 +255,7 @@ function libcFunctions(): IPosixFunctions {
         renameExchange(sourceDirectory, source, targetDirectory, target, RENAME_EXCHANGE),
       unlinkAt: library.func('int unlinkat(int fd, const char *path, int flags)') as TUnlinkAt,
       fchmod: library.func('int fchmod(int fd, unsigned int mode)') as TFchmod,
-      fstatfs: library.func(
-        inode64Symbol('fstatfs'),
-        'int',
-        ['int', 'void *'],
-      ) as TFstatfs,
+      fstatfs: library.func(inode64Symbol('fstatfs'), 'int', ['int', 'void *']) as TFstatfs,
       dup: library.func('int dup(int fd)') as TDup,
       fdopendir: library.func(inode64Symbol('fdopendir'), 'void *', ['int']) as TFdopendir,
       readdir: library.func(inode64Symbol('readdir'), 'void *', ['void *']) as TReaddir,
@@ -260,7 +271,10 @@ export class PosixStableFileHostBackend implements IStableFileHostBackend {
   private readonly rootIdentity: IPosixIdentity;
   private rootDescriptor: number | undefined;
 
-  constructor(rootDirectory: string) {
+  constructor(
+    rootDirectory: string,
+    private readonly fileSystemVerdict?: () => boolean,
+  ) {
     try {
       const { open, openAt } = libcFunctions();
       this.openAt = openAt;
@@ -315,19 +329,14 @@ export class PosixStableFileHostBackend implements IStableFileHostBackend {
   }
 
   private assertSupportedLocalRoot(descriptor: number): void {
+    const supported = this.fileSystemVerdict?.() ?? this.isOnSupportedFileSystem(descriptor);
+    if (!supported) throw authorityError('UNSUPPORTED_BACKEND', 'compare-roots');
+  }
+
+  private isOnSupportedFileSystem(descriptor: number): boolean {
     const buffer = Buffer.alloc(STATFS_BUFFER_BYTES);
-    if (libcFunctions().fstatfs(descriptor, buffer) !== 0) {
-      throw authorityError('UNSUPPORTED_BACKEND', 'compare-roots');
-    }
-    if (process.platform === 'darwin') {
-      const flags = buffer.readUInt32LE(64);
-      const name = buffer.subarray(72, 88).toString('utf8').split('\0', 1)[0];
-      if ((flags & DARWIN_MNT_LOCAL) !== 0 && name === 'apfs') return;
-    } else if (process.platform === 'linux') {
-      const type = buffer.readUInt32LE(0);
-      if (LINUX_LOCAL_FILESYSTEMS.has(type)) return;
-    }
-    throw authorityError('UNSUPPORTED_BACKEND', 'compare-roots');
+    if (libcFunctions().fstatfs(descriptor, buffer) !== 0) return false;
+    return isSupportedLocalFileSystem(process.platform, buffer);
   }
 
   assertNamedRoot(rootDirectory: string): void {

@@ -5,13 +5,11 @@ import {
   organizationAuditHash,
   verifyOrganizationAudit,
 } from '../audit.js';
-import { OrganizationBroker } from '../index.js';
 import type { IOrganizationAuditEntry } from '../audit.js';
-import { fixture, keys } from './fixtures.js';
+import { continuations, fixture, keys, reached } from './fixtures.js';
 import { auditFixture } from './audit-fixtures.js';
 
 const fixtures: ReturnType<typeof fixture>[] = [];
-const brokers: OrganizationBroker[] = [];
 function setup() {
   const f = fixture();
   fixtures.push(f);
@@ -22,11 +20,11 @@ function setup() {
     sink: a.sink,
     anchor: a.anchor,
     timeoutMs: 100,
+    scheduler: f.scheduler,
   };
   return { f, a, options, audit: new OrganizationAudit(options) };
 }
 afterEach(() => {
-  for (const b of brokers.splice(0)) b.close();
   for (const f of fixtures.splice(0)) f.cleanup();
 });
 
@@ -125,10 +123,8 @@ describe('independently anchored organization audit', () => {
       value: 'done',
       usage: { tokens: 1, timeMs: 0, costMicros: 1 },
     }));
-    const broker = new OrganizationBroker({
-      ledger: f.ledger,
-      audit,
-      actions: [
+    const broker = f.broker(
+      [
         {
           resource: 'asset',
           operation: 'read',
@@ -138,17 +134,24 @@ describe('independently anchored organization audit', () => {
           execute,
         },
       ],
-    });
-    brokers.push(broker);
+      { audit },
+    );
+    // A record that finds an unconfirmed tail looks again until its own timeout.
+    async function timeOut(run: Promise<unknown>) {
+      await reached(f.scheduler.scheduled(5), run);
+      f.scheduler.advance(100);
+    }
     a.setAnchorAvailable(false);
     const request = f.request();
-    await expect(broker.apply(f.call(request))).rejects.toThrow('outcome-unknown');
+    const applied = broker.apply(f.call(request));
+    await timeOut(applied);
+    await expect(applied).rejects.toThrow('outcome-unknown');
     expect(execute).not.toHaveBeenCalled();
     expect(a.entries).toHaveLength(1);
     expect(a.anchored.claims.sequence).toBe(0);
-    await expect(audit.record(organizationAuditEvent(f.request(), 'dispatch'))).rejects.toThrow(
-      'policy-unavailable',
-    );
+    const recorded = audit.record(organizationAuditEvent(f.request(), 'dispatch'));
+    await timeOut(recorded);
+    await expect(recorded).rejects.toThrow('policy-unavailable');
     expect(a.entries).toHaveLength(1);
     a.setAnchorAvailable(true);
     expect((await audit.recover()).sequence).toBe(1);
@@ -172,10 +175,14 @@ describe('independently anchored organization audit', () => {
   it('serializes concurrent audit writers without conflicting histories or retrying an effect', async () => {
     const { f, a, audit, options } = setup();
     const other = new OrganizationAudit(options);
-    const results = await Promise.allSettled([
-      audit.record(organizationAuditEvent(f.request(), 'dispatch')),
-      other.record(organizationAuditEvent(f.request(), 'dispatch')),
-    ]);
+    const writers = [audit, other].map((writer) =>
+      writer.record(organizationAuditEvent(f.request(), 'dispatch')),
+    );
+    // One append wins. The other backs off, and tries again once the winner is anchored.
+    await reached(f.scheduler.scheduled(5), Promise.all(writers));
+    await Promise.race(writers);
+    f.scheduler.advance(5);
+    const results = await Promise.allSettled(writers);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
     expect(a.entries).toHaveLength(2);
     expect(a.anchored.claims.sequence).toBe(2);
@@ -184,7 +191,8 @@ describe('independently anchored organization audit', () => {
 
   it('stops a late lookup from starting persistence after the audit deadline', async () => {
     const { f, a, options } = setup();
-    let release!: () => void;
+    const asked = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<typeof a.anchored>();
     const read = vi.fn(a.sink.read);
     const append = vi.fn(a.sink.append);
     const audit = new OrganizationAudit({
@@ -193,17 +201,18 @@ describe('independently anchored organization audit', () => {
       sink: { read, append },
       anchor: {
         ...a.anchor,
-        load: () =>
-          new Promise((resolve) => {
-            release = () => resolve(a.anchored);
-          }),
+        load: () => {
+          asked.resolve();
+          return answer.promise;
+        },
       },
     });
-    await expect(audit.record(organizationAuditEvent(f.request(), 'dispatch'))).rejects.toThrow(
-      'policy-unavailable',
-    );
-    release();
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    const recorded = audit.record(organizationAuditEvent(f.request(), 'dispatch'));
+    await reached(asked.promise, recorded);
+    f.scheduler.advance(10);
+    await expect(recorded).rejects.toThrow('policy-unavailable');
+    answer.resolve(a.anchored);
+    await continuations();
     expect(read).not.toHaveBeenCalled();
     expect(append).not.toHaveBeenCalled();
   });

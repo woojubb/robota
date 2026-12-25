@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { createStdioAdapter } from '../node/stdio.js';
 import { openMcpSession } from '../client/session.js';
 import { MCPActivationAdmissionService } from '../mcp-activation.js';
@@ -40,6 +41,8 @@ it('reads a 16 MiB raw binary resource through the exact admitted stdio child an
     authority: {
       allowedRoot: root,
       generation: '1',
+      startupMs: HANG_ONLY_MS,
+      cleanupMs: HANG_ONLY_MS,
       executables: [{ command: process.execPath, args: [[fixture]] }],
       environment: {
         HOME: root,
@@ -58,7 +61,7 @@ it('reads a 16 MiB raw binary resource through the exact admitted stdio child an
       protocolVersion: '2026-07-28',
       skills: true,
       transport,
-      timeouts: { startupMs: 5000, perCallMs: 5000 },
+      timeouts: HANG_ONLY_TIMEOUTS,
     });
     try {
       const skill = await session.skills!.get('skill://binary-demo/SKILL.md');
@@ -76,4 +79,4 @@ it('reads a 16 MiB raw binary resource through the exact admitted stdio child an
     await transport.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 15_000);
+});

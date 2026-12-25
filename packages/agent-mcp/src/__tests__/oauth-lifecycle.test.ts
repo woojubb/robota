@@ -4,7 +4,6 @@
  * rotated by someone else, and a short-lived token that must not refresh on every request.
  */
 
-import { request as httpRequest } from 'node:http';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -17,7 +16,6 @@ import { MCPOAuthError } from '../client/oauth/errors.js';
 import { readMCPOAuthCredentialState, runMCPOAuthLogout } from '../client/oauth/lifecycle.js';
 import { runMCPOAuthLogin } from '../client/oauth/login.js';
 import { oauthCredentialKey } from '../client/oauth/store.js';
-import { loopbackOAuthCallbackListener } from '../node/oauth-callback.js';
 import { createFileOAuthCredentialStore, credentialKeyDigest } from '../node/oauth-file-store.js';
 import { createNodeOAuthNetwork } from '../node/oauth-network.js';
 import { createFileOAuthRefreshLock } from '../node/oauth-refresh-lock.js';
@@ -27,6 +25,7 @@ import {
   SECRET_DESCRIPTION,
   createFakeOAuthServer,
 } from './fixtures/fake-oauth-server.js';
+import { createFakeCallbackListener } from './fixtures/fake-callback-listener.js';
 
 import type { TMCPOAuthNotice } from '../client/oauth/authenticator.js';
 import type { IMCPOAuthCredential } from '../client/oauth/store.js';
@@ -68,21 +67,6 @@ async function failure(promise: Promise<unknown>): Promise<MCPOAuthError> {
   );
   expect(error).toBeInstanceOf(MCPOAuthError);
   return error as MCPOAuthError;
-}
-
-function reachable(url: string): Promise<boolean> {
-  const target = new URL(url);
-  return new Promise((resolve) => {
-    const request = httpRequest(
-      { host: target.hostname, port: target.port, path: target.pathname },
-      (response) => {
-        response.resume();
-        resolve(true);
-      },
-    );
-    request.on('error', () => resolve(false));
-    request.end();
-  });
 }
 
 describe('a pasted redirect URL', () => {
@@ -145,6 +129,7 @@ describe('signing in with a pasted redirect', () => {
     const directory = temporaryDirectory();
     const store = createFileOAuthCredentialStore(directory);
     const shown: { url: URL; redirectUri: string }[] = [];
+    const listener = createFakeCallbackListener();
     const result = runMCPOAuthLogin({
       clientName: 'Test Client',
       securityIdentity: 'identity-1',
@@ -152,25 +137,23 @@ describe('signing in with a pasted redirect', () => {
       config: {},
       store,
       lock: createFileOAuthRefreshLock(directory),
-      callbackListener: loopbackOAuthCallbackListener,
+      callbackListener: listener,
       network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
       openBrowser: async (url, redirectUri) => {
         shown.push({ url, redirectUri });
       },
-      readRedirect: async () => {
-        // Nothing listens on the redirect URI: the browser's page fails to load, and the user
-        // copies its address instead.
-        expect(await reachable(shown[0]!.redirectUri)).toBe(false);
-        return edit(server.approve(shown[0]!.url)).href;
-      },
+      readRedirect: async () => edit(server.approve(shown[0]!.url)).href,
     });
-    return { result, store, shown };
+    return { result, store, shown, listener };
   }
 
   it('exchanges the pasted code and stores the credential', async () => {
     const server = createFakeOAuthServer();
-    const { result, store, shown } = pastedLogin(server);
+    const { result, store, shown, listener } = pastedLogin(server);
     await expect(result).resolves.toMatchObject({ issuer: AS_URL });
+    // Nothing ever listens on the redirect URI: the browser's page fails to load, and the user
+    // copies its address instead.
+    expect(listener.events).toEqual(['freePort']);
     expect(shown[0]!.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/callback$/);
     expect(shown[0]!.url.searchParams.get('redirect_uri')).toBe(shown[0]!.redirectUri);
     await expect(store.get(KEY)).resolves.toMatchObject({ accessToken: expect.any(String) });
@@ -187,11 +170,12 @@ describe('signing in with a pasted redirect', () => {
   it('stops waiting for a paste at the callback time limit, and on cancel', async () => {
     const server = createFakeOAuthServer();
     const directory = temporaryDirectory();
-    const waitFor = (
-      options: { callbackTimeoutMs?: number; signal?: AbortSignal },
-      onRead: () => void = () => undefined,
-    ) => {
+    const waitFor = (options: { callbackTimeoutMs?: number; signal?: AbortSignal }) => {
       let readSignal: AbortSignal | undefined;
+      let asked!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        asked = resolve;
+      });
       const result = runMCPOAuthLogin({
         clientName: 'Test Client',
         securityIdentity: 'identity-1',
@@ -199,28 +183,29 @@ describe('signing in with a pasted redirect', () => {
         config: {},
         store: createFileOAuthCredentialStore(directory),
         lock: createFileOAuthRefreshLock(directory),
-        callbackListener: loopbackOAuthCallbackListener,
+        callbackListener: createFakeCallbackListener(),
         network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
         openBrowser: async () => undefined,
         // A user who never pastes.
         readRedirect: (signal) => {
           readSignal = signal;
-          onRead();
+          asked();
           return new Promise<string>(() => undefined);
         },
         ...options,
       });
-      return { result, signal: () => readSignal };
+      return { result, reading, signal: () => readSignal };
     };
     const timedOut = waitFor({ callbackTimeoutMs: 30 });
     expect((await failure(timedOut.result)).reason).toBe('callback-timeout');
     expect(timedOut.signal()?.aborted).toBe(true);
 
     const controller = new AbortController();
-    const cancelled = waitFor({ signal: controller.signal }, () =>
-      setTimeout(() => controller.abort(), 10),
-    );
-    expect((await failure(cancelled.result)).reason).toBe('cancelled');
+    const cancelled = waitFor({ signal: controller.signal });
+    const refused = failure(cancelled.result);
+    await cancelled.reading;
+    controller.abort();
+    expect((await refused).reason).toBe('cancelled');
     expect(cancelled.signal()?.aborted).toBe(true);
   });
 
@@ -229,6 +214,7 @@ describe('signing in with a pasted redirect', () => {
     const directory = temporaryDirectory();
     const store = createFileOAuthCredentialStore(directory);
     const shown: { url: URL; redirectUri: string }[] = [];
+    const listener = createFakeCallbackListener();
     const result = runMCPOAuthLogin({
       clientName: 'Test Client',
       securityIdentity: 'identity-1',
@@ -236,19 +222,19 @@ describe('signing in with a pasted redirect', () => {
       config: {},
       store,
       lock: createFileOAuthRefreshLock(directory),
-      callbackListener: loopbackOAuthCallbackListener,
+      callbackListener: listener,
       network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
-      callbackTimeoutMs: 5_000,
       openBrowser: async (url, redirectUri) => {
         shown.push({ url, redirectUri });
         throw new Error('no browser here');
       },
       readRedirectWhenBrowserFails: async () => {
-        expect(await reachable(shown[0]!.redirectUri)).toBe(false);
+        listener.events.push('read');
         return server.approve(shown[0]!.url).href;
       },
     });
     await expect(result).resolves.toMatchObject({ issuer: AS_URL });
+    expect(listener.events).toEqual(['listen', 'closed', 'read']);
     await expect(store.get(KEY)).resolves.toMatchObject({ accessToken: expect.any(String) });
 
     // Without the fallback, the same failure still ends the sign-in.
@@ -259,9 +245,8 @@ describe('signing in with a pasted redirect', () => {
       config: {},
       store: createFileOAuthCredentialStore(temporaryDirectory()),
       lock: createFileOAuthRefreshLock(directory),
-      callbackListener: loopbackOAuthCallbackListener,
+      callbackListener: createFakeCallbackListener(),
       network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
-      callbackTimeoutMs: 5_000,
       openBrowser: async () => {
         throw new Error('no browser here');
       },
@@ -277,9 +262,8 @@ describe('signing in with a pasted redirect', () => {
       config: {},
       store: createFileOAuthCredentialStore(temporaryDirectory()),
       lock: createFileOAuthRefreshLock(directory),
-      callbackListener: loopbackOAuthCallbackListener,
+      callbackListener: createFakeCallbackListener(),
       network: createNodeOAuthNetwork({ fetch: server.fetch, lookup: server.lookup }),
-      callbackTimeoutMs: 5_000,
       openBrowser: async () => {
         throw new MCPOAuthError('cancelled');
       },

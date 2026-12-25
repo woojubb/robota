@@ -138,25 +138,54 @@ export interface IRepositoryKeyStat {
   readonly ctimeNs: bigint;
 }
 
+/** What the repository key reads from the host's file system. */
+export interface IRepositoryKeySource {
+  stat(path: string): IRepositoryKeyStat;
+  /** See {@link recordsBirthTimes}. */
+  readonly recordsBirthTimes: boolean;
+}
+
+/**
+ * Whether a positive birth time from this process's `stat` is always one the file system recorded.
+ *
+ * macOS and Windows report zero, or a time before 1970, where a file system keeps none, and so does
+ * Linux through statx. Where statx is refused (an old sandbox), libuv puts the change time in its place,
+ * for every file: procfs keeps no birth time, so one reported for it gives that away. The answer is a
+ * fact of the running process and not of a directory, whose own times say nothing while they are equal.
+ */
+export function recordsBirthTimes(
+  platform: NodeJS.Platform,
+  stat: (path: string) => Pick<IRepositoryKeyStat, 'birthtimeNs'>,
+): boolean {
+  if (platform === 'darwin' || platform === 'win32') return true;
+  if (platform !== 'linux') return false;
+  try {
+    return stat('/proc/self').birthtimeNs <= 0n;
+  } catch {
+    // allow-fallback: without procfs the substitute cannot be told; the key then asks for the proof below
+    return false;
+  }
+}
+
 /**
  * A grant must survive what happens to a repository in normal use and must not pass to a repository
  * recreated at the same path. Git never recreates its common dir, so that directory's inode and birth
  * time hold across config writes (`push -u`, branch renames, `remote add` replace `config` itself) and
  * across the volume renumbering that changes `dev` on macOS; a repository recreated there is a new
- * directory with a new birth time. A birth time counts only when it is positive and earlier than the
- * directory's last change: filesystems without one report zero (Linux statx), the change time (libuv
- * without statx) or a negative value (FreeBSD). Then the key falls back to the `config` file, which a
- * recreated repository also replaces: as safe, but it drops the grant whenever git rewrites that file.
- * On FAT/exFAT a `.git` recreated within seconds can repeat both inode and creation time (Windows
- * tunnelling); NTFS file references do not repeat.
+ * directory with a new birth time. The key has to keep one form for the life of the directory, or a
+ * grant is dropped when the form changes: a positive birth time counts whenever this process reports
+ * only recorded ones, also while the directory has not changed since it was made. In a process that may
+ * report the change time in its place, one counts only when it is earlier than the last change.
+ *
+ * Without a birth time the key falls back to the `config` file, which a recreated repository also
+ * replaces: as safe, but it drops the grant whenever git rewrites that file. On FAT/exFAT a `.git`
+ * recreated within seconds can repeat both inode and creation time (Windows tunnelling); NTFS file
+ * references do not repeat.
  */
-export function repositoryKeyFromStats(
-  commonDir: string,
-  common: IRepositoryKeyStat,
-  readConfig: () => Pick<IRepositoryKeyStat, 'ino' | 'ctimeNs'>,
-): string {
+export function repositoryKey(commonDir: string, source: IRepositoryKeySource): string {
+  const common = source.stat(commonDir);
   const born = common.birthtimeNs;
-  if (born > 0n && born < common.ctimeNs) {
+  if (born > 0n && (source.recordsBirthTimes || born < common.ctimeNs)) {
     return [
       'git',
       'born',
@@ -165,7 +194,7 @@ export function repositoryKeyFromStats(
       commonDir,
     ].join(':');
   }
-  const config = readConfig();
+  const config = source.stat(join(commonDir, 'config'));
   return [
     'git',
     common.ino.toString(HEX_RADIX),
@@ -175,14 +204,16 @@ export function repositoryKeyFromStats(
   ].join(':');
 }
 
-function repositoryIdentityKey(commonDir: string): string {
-  return repositoryKeyFromStats(commonDir, statSync(commonDir, { bigint: true }), () =>
-    statSync(join(commonDir, 'config'), { bigint: true }),
-  );
+function createHostKeySource(): IRepositoryKeySource {
+  const stat = (path: string): IRepositoryKeyStat => statSync(path, { bigint: true });
+  return { stat, recordsBirthTimes: recordsBirthTimes(process.platform, stat) };
 }
 
 /** Resolve a Git worktree to a replacement-safe host identity. */
-export function createNodeWorkspaceIdentityResolver(environment?: NodeJS.ProcessEnv): IWorkspaceIdentityResolver {
+export function createNodeWorkspaceIdentityResolver(
+  environment?: NodeJS.ProcessEnv,
+  keySource: IRepositoryKeySource = createHostKeySource(),
+): IWorkspaceIdentityResolver {
   return Object.freeze({
     resolve(cwd: string): IWorkspaceIdentity {
       const canonicalCwd = canonicalPath(resolve(cwd));
@@ -192,9 +223,8 @@ export function createNodeWorkspaceIdentityResolver(environment?: NodeJS.Process
       const commonDir = canonicalPath(
         isAbsolute(commonDirValue) ? commonDirValue : join(canonicalCwd, commonDirValue),
       );
-      const repositoryKey = repositoryIdentityKey(commonDir);
       return Object.freeze({
-        repositoryKey,
+        repositoryKey: repositoryKey(commonDir, keySource),
         displayPath: worktreeRoot,
         worktreeRoot,
       });

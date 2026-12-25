@@ -113,7 +113,9 @@ import { createUnitLifecycle } from './base/unit/lifecycle.js';
 
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
+import type { TSleep } from './base/host/host.js';
 import type { IBrowserPort } from './browser/port.js';
+import type { ICaseRoutesOptions } from './cases/routes.js';
 import type { IChannelHub } from './channels/hub.js';
 import type { IDeliverySink } from './delivery/types.js';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
@@ -205,6 +207,8 @@ export interface IPersonalCapabilityOptions {
   readonly deliveryClock?: () => Date;
   /** Exact hostnames the connectors may reach although they are loopback or private; the owner names them. */
   readonly connectorAllowedHosts?: readonly string[];
+  /** The clock the connectors read a credential's lifetime and the age of a tool list against; the machine's own when absent. */
+  readonly connectorClock?: () => number;
   /** The `https` address of this agent's client metadata document, for services that take one instead of a registration. */
   readonly connectorClientMetadataUrl?: string;
   /** Whether the agent's own browser can run on this machine; found by looking for a Chromium when absent. */
@@ -235,6 +239,12 @@ export interface IPersonalCapabilityOptions {
    * Absent, nothing is gated.
    */
   readonly activity?: IUnitActivity;
+  /** How the time between two tries for a state lock that another agent holds passes; real time when absent. */
+  readonly lockSleep?: TSleep;
+  /** How long turning a sync off waits for its run to end before it goes on; half a minute when absent. */
+  readonly haltWait?: () => Promise<void>;
+  /** How long an answer to a case waits for the authority it is given; a second when absent. */
+  readonly captureWait?: ICaseRoutesOptions['captureWait'];
 }
 
 /** Methods that change nothing: served while the unit is paused. */
@@ -244,6 +254,8 @@ const DEFAULT_GOAL_TICK_MS = 30_000;
 const DEFAULT_DELIVERY_TICK_MS = 60_000;
 /** How long taking a connector's access away waits for its sync run to end before going on. */
 const HALT_WAIT_MS = 30_000;
+const haltWaitInRealTime = (): Promise<void> =>
+  new Promise((resolve) => void setTimeout(resolve, HALT_WAIT_MS).unref());
 
 /** The tool names the features give the session base: which tools a run of their own may have. */
 export const PERSONAL_CONTRIBUTIONS: IPersonalContributions = {
@@ -263,7 +275,8 @@ export const PERSONAL_INSTRUCTIONS = [
 export function createPersonalCapabilities(
   options: IPersonalCapabilityOptions,
 ): IPersonalCapabilities {
-  const host = createNodeHost(options.stateDir);
+  const sleep = options.lockSleep;
+  const host = createNodeHost(options.stateDir, { sleep });
   // A host that keeps the unit idle-checked hands in its own; every other install has one nobody pauses.
   const activity = options.activity ?? createUnitActivity();
   const managed = options.activity !== undefined;
@@ -282,7 +295,7 @@ export function createPersonalCapabilities(
   });
   const goalStore = createSharedFeedStore(root);
   const supportsDurableApprovals = process.platform !== 'win32';
-  const presence = createAgentPresence(options.stateDir);
+  const presence = createAgentPresence(options.stateDir, { sleep });
   // The records open before any feature: the cases, and the answers accepted on them, come before the
   // goals because removing a case's goal first settles what was answered on that case.
   const caseStore = createFileCaseStore(host.files('cases'));
@@ -315,6 +328,7 @@ export function createPersonalCapabilities(
     connectors: connectorStore,
     scope: caseActions,
     writes: caseWrites,
+    sleep,
   });
   const connectorBook = new ConnectorBook({
     store: {
@@ -331,6 +345,7 @@ export function createPersonalCapabilities(
     stateDir: options.stateDir,
     broker: consent,
     activity,
+    now: options.connectorClock,
     ...(options.connectorAllowedHosts !== undefined && {
       allowedHosts: options.connectorAllowedHosts,
     }),
@@ -347,6 +362,7 @@ export function createPersonalCapabilities(
   const connectors = new ConnectorRegistry({
     book: connectorBook,
     protocols: [mcp],
+    now: options.connectorClock,
     admitProvisionedRead: ({ connectorId, validatePolicy, dispatch }) =>
       caseActions.exclusive(async () => {
         await validatePolicy();
@@ -394,15 +410,13 @@ export function createPersonalCapabilities(
   const runs = createRunList();
   // A goal cannot be removed while it runs: turning a sync off first ends the run in progress.
   const syncProgress = createFileSyncProgress(host.files('connector-sync'));
+  const haltWait = options.haltWait ?? haltWaitInRealTime;
   const connectorSync = new ConnectorSync(
     goals,
     async (goalId) => {
       runs.interrupt(goalId);
       // A run that does not end on being interrupted must not hold up taking the access away.
-      await Promise.race([
-        runs.settled(goalId),
-        new Promise<void>((resolve) => setTimeout(resolve, HALT_WAIT_MS).unref()),
-      ]);
+      await Promise.race([runs.settled(goalId), haltWait()]);
     },
     // What a sync confirmed it read goes with the sync, on turning it off and on removing the connector.
     (connectorId) => syncProgress.forget(connectorId),
@@ -673,6 +687,8 @@ export function createPersonalCapabilities(
     );
     return task;
   };
+  /** Work a run kind goes on with after its run: a shutdown finishes it, and the runs settle with it. */
+  const keep = (work: Promise<unknown>): void => runs.keep(track(work));
   /** Every route: each feature declares its own, and the router only dispatches. */
   const table = createRouter(CONTRACT, {
     knowledge: createKnowledgeRoutes({ wiki, stays: FORGET_STAYS }),
@@ -689,6 +705,7 @@ export function createPersonalCapabilities(
           binding: (id) => caseBindings.authoritySnapshot(id),
           scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
         }),
+      captureWait: options.captureWait,
       recoverCaseAnswer: async (feedItemId) => {
         let recovered: readonly import('./cases/types.js').ICase[];
         try {
@@ -835,12 +852,12 @@ export function createPersonalCapabilities(
         runs,
         // A started task, a turn on a case and a connector's sync each have only the tools of their own.
         kinds: [
-          createLaunchRunKind(launches, (work) => void track(work)),
+          createLaunchRunKind(launches, keep),
           createCaseRunKind({
             turns: caseTurns,
             answerPending: answering.pending,
             runs,
-            keep: (work) => void track(work),
+            keep,
           }),
           syncRuns,
         ],
@@ -851,7 +868,9 @@ export function createPersonalCapabilities(
           // let the runs the agent starts on its own reach the person outside their limits. A run that is
           // not quiet is the person's own goal output, not a question the agent chose to raise, so it
           // does not count toward the day's limit.
-          if (!quiet) void channels.notify(`${goal.title}: ${report}`).catch(() => undefined);
+          // It settles with the runs, but it is not work a stop or a pause waits for: a channel that never
+          // answers holds up neither.
+          if (!quiet) runs.keep(channels.notify(`${goal.title}: ${report}`).catch(() => undefined));
         },
         openSession: (extra) => agent.openSession(extra),
         tickMs: options.goalTickMs ?? DEFAULT_GOAL_TICK_MS,

@@ -9,9 +9,9 @@ import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { ESCAPE, PROMPT, spawnTui, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -32,18 +32,13 @@ describe('/settings opens the settings screen via ui_intent', () => {
 
   it('renders the transports settings screen and Esc returns to the prompt', async () => {
     session = spawnTui({ projectDir, homeDir: join(projectDir, 'home') });
-    await session.waitFor(/Type a message or \/help/);
-
-    await session.sendKeys('/settings');
-    await session.pressEnter();
+    await session.waitFor(PROMPT);
 
     // The settings screen opened — from the ui_intent event, not a legacy effect branch.
-    await session.waitFor(/Settings › Transports/, 20_000);
-    expect(session.snapshot()).toContain('Settings › Transports');
+    const opened = await session.submit('/settings');
+    await session.waitForSince(opened, /Settings › Transports/);
 
     // Esc closes the screen and returns to the idle prompt.
-    const mark = session.outputOffset();
-    session.pressEscape();
-    await session.waitForSince(mark, /Type a message or \/help/, 20_000);
-  }, 60_000);
+    await session.press(ESCAPE, PROMPT);
+  });
 });

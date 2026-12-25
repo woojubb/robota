@@ -12,7 +12,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it } from 'vitest';
 
 import { expectGolden, startProbe } from '../../testing/api-probe.js';
 import { createFixtureWebRoot, startHarness } from '../../testing/harness.js';
@@ -222,25 +222,20 @@ async function world(options: IWorldOptions = {}) {
     return (reply.body as { connector: { id: string } }).connector.id;
   };
   /**
-   * Waits until a connector is in `state` and its case settings have settled. A sign-in that ended, by
-   * consent or by refusal, is still being completed in the background for a moment: its state is already
-   * visible while the case settings still read as signing in, so a read before this settles is not stable.
-   * Only a sign-in the person has yet to answer is read without waiting, and it reads the same until then.
+   * Follows a connector's sign-in to its end, which has to leave it in `state` with its case settings
+   * settled. A sign-in that ended, by consent or by refusal, is still being completed in the background for
+   * a moment: its state is already visible while the case settings still read as signing in, so a read
+   * before this settles is not stable. One the person has yet to answer is read without this.
    */
-  const settled = (id: string, state: string) =>
-    vi.waitFor(
-      async () => {
-        const view = ((await quiet('GET', `connectors/${id}`)).body as any).connector;
-        expect(view.status.state).toBe(state);
-        if (state !== 'connecting') {
-          expect(view.caseActionSigningIn).toBeUndefined();
-          expect(view.caseActionTransition).toBeUndefined();
-          expect(view.caseActionChangePending).toBeUndefined();
-          expect(view.caseActionScopeError).toBeUndefined();
-        }
-      },
-      { timeout: 10_000, interval: 25 },
-    );
+  const settled = async (id: string, state: string) => {
+    await harness.capabilities.connectors.settled(id);
+    const view = ((await quiet('GET', `connectors/${id}`)).body as any).connector;
+    expect(view.status.state).toBe(state);
+    expect(view.caseActionSigningIn).toBeUndefined();
+    expect(view.caseActionTransition).toBeUndefined();
+    expect(view.caseActionChangePending).toBeUndefined();
+    expect(view.caseActionScopeError).toBeUndefined();
+  };
   /** What the person's browser does: consent at the service, then follow the redirect back. */
   const consent = async (authorizationUrl: string, decision: 'approve' | 'deny' = 'approve') => {
     const page = await (await transport(authorizationUrl)).text();

@@ -17,7 +17,7 @@ import type {
 } from '../../../src/tasks/contract.js';
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers();
 });
 afterEach(() => {
   cleanup();
@@ -100,13 +100,15 @@ function setup(
   return { api, taskLaunch };
 }
 
-const card = async () =>
-  within(await screen.findByRole('article', { name: 'Check a fact on a page I give you' }));
-const region = async () => (await card()).findByLabelText('Task status');
-const status = async () => within(await region());
-
-/** Move the page's clock on, as time passes while it is open. */
+/** Moves the page's clock on and draws every answer it has by then; only the test moves this clock. */
 const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+const card = async () => {
+  await later(0);
+  return within(screen.getByRole('article', { name: 'Check a fact on a page I give you' }));
+};
+const region = async () => (await card()).getByLabelText('Task status');
+const status = async () => within(await region());
 
 describe('where a started task stands on its card', () => {
   it.each([
@@ -290,8 +292,7 @@ describe('reading a launch that is still going', () => {
       launches: [launch({ progress: 'starting', reason: 'Getting going.', evidence: [] })],
       taskLaunch: async () => states[Math.min(taskLaunch.mock.calls.length - 1, 2)]!,
     });
-    await (await card()).findByLabelText('Task status');
-    await later(0);
+    await region();
     expect(taskLaunch).toHaveBeenCalledTimes(1);
     expect((await status()).getByText('Running')).toBeTruthy();
     await later(LAUNCH_REFRESH_MS);
@@ -330,9 +331,8 @@ describe('reading a launch that is still going', () => {
     fireEvent.change(scope.getByLabelText(/Page address/u), { target: { value: PAGE } });
     fireEvent.change(scope.getByLabelText(/What to check/u), { target: { value: 'Is it free?' } });
     fireEvent.click(scope.getByRole('button', { name: 'Start' }));
-    expect(
-      await within(await scope.findByLabelText('Task status')).findByText('Starting'),
-    ).toBeTruthy();
+    await later(0);
+    expect(within(scope.getByLabelText('Task status')).getByText('Starting')).toBeTruthy();
     expect(api.startTask).toHaveBeenCalledTimes(1);
     expect(taskLaunch).toHaveBeenCalledWith('launch-1');
     await later(LAUNCH_REFRESH_MS);
@@ -352,7 +352,6 @@ describe('reading a launch that is still going', () => {
       },
     });
     await status();
-    await later(0);
     await later(LAUNCH_REFRESH_MS);
     expect((await status()).getByRole('alert').textContent).toBe('The agent is not reachable');
     // The launch stays as it was shown, and the next read puts it right.
@@ -368,7 +367,6 @@ describe('reading a launch that is still going', () => {
       taskLaunch: async () => launch({ progress: 'running', evidence: [] }),
     });
     await status();
-    await later(0);
     const before = taskLaunch.mock.calls.length;
     cleanup();
     await later(LAUNCH_REFRESH_MS * 10);
@@ -412,15 +410,19 @@ describe('the Feed and the card point at each other', () => {
     return { onOpenTask, taskLaunches };
   }
 
-  const itemOf = async (title: string) =>
-    within((await screen.findByRole('heading', { name: title })).closest('li')!);
+  const entryOf = async (title: string) => {
+    await later(0);
+    return screen.getByRole('heading', { name: title }).closest('li')!;
+  };
+  const itemOf = async (title: string) => within(await entryOf(title));
 
   it('names the task a report came from and opens its card', async () => {
     const { onOpenTask } = feed([
       report(),
       report({ id: 'feed-2', launchId: undefined, goalId: 'goal-2' }),
     ]);
-    const buttons = await screen.findAllByRole('button', { name: 'Open task' });
+    await later(0);
+    const buttons = screen.getAllByRole('button', { name: 'Open task' });
     expect(buttons).toHaveLength(1);
     expect(screen.getAllByText('From a task you started in Browse.')).toHaveLength(1);
     fireEvent.click(buttons[0]!);
@@ -431,7 +433,7 @@ describe('the Feed and the card point at each other', () => {
     feed([report(), report({ id: 'feed-2', launchId: 'launch-2', goalId: 'goal-2' })], {
       focusLaunch: 'launch-1',
     });
-    await screen.findAllByRole('button', { name: 'Open task' });
+    await later(0);
     const marked = document.querySelectorAll('[aria-current="true"]');
     expect(marked).toHaveLength(1);
     expect(marked[0]!.textContent).toContain('Check a fact on a page');
@@ -447,14 +449,12 @@ describe('the Feed and the card point at each other', () => {
     ]);
     const started = await itemOf('Started task');
     expect(started.getByText(/\*\*bold\*\* \[link\]\(https:\/\/evil\.example\)/u)).toBeTruthy();
-    const startedItem = (await screen.findByRole('heading', { name: 'Started task' })).closest(
-      'li',
-    )!;
+    const startedItem = await entryOf('Started task');
     expect(startedItem.querySelector('a, img, strong, code, ul, li li')).toBeNull();
     expect(startedItem.textContent).toContain('`code`');
     expect(startedItem.textContent).toContain('- one');
     // The ordinary report keeps its markdown.
-    const ordinary = (await screen.findByRole('heading', { name: 'Ordinary goal' })).closest('li')!;
+    const ordinary = await entryOf('Ordinary goal');
     expect(ordinary.querySelector('strong')).not.toBeNull();
   });
 
@@ -474,9 +474,9 @@ describe('the Feed and the card point at each other', () => {
       },
     );
     const checked = await itemOf('Checked task');
-    await checked.findByText('Completed (verified)');
+    expect(checked.getByText('Completed (verified)')).toBeTruthy();
     const unchecked = await itemOf('Unchecked task');
-    await unchecked.findByText('Unverified');
+    expect(unchecked.getByText('Unverified')).toBeTruthy();
     expect(unchecked.queryByText('Completed (verified)')).toBeNull();
     expect(checked.queryByText('Unverified')).toBeNull();
     expect((await itemOf('Failed task')).getByText('Failed')).toBeTruthy();
@@ -491,7 +491,7 @@ describe('the Feed and the card point at each other', () => {
       report({ id: 'feed-2', title: 'Ordinary goal', launchId: undefined, goalId: 'goal-2' }),
     ]);
     const started = await itemOf('Started task');
-    await started.findByText('Open the task to see whether this was checked.');
+    expect(started.getByText('Open the task to see whether this was checked.')).toBeTruthy();
     expect(taskLaunches).toHaveBeenCalled();
     const ordinary = await itemOf('Ordinary goal');
     expect(ordinary.queryByText('Open the task to see whether this was checked.')).toBeNull();
@@ -504,11 +504,11 @@ describe('the Feed and the card point at each other', () => {
       launches: new Error('The agent is not reachable'),
     });
     const started = await itemOf('Check a fact on a page');
-    await started.findByText('Open the task to see whether this was checked.');
+    expect(started.getByText('Open the task to see whether this was checked.')).toBeTruthy();
     expect(started.queryByRole('alert')).toBeNull();
     cleanup();
     const plain = feed([report({ launchId: undefined })]);
-    await screen.findByText('Check a fact on a page');
+    expect(await entryOf('Check a fact on a page')).toBeTruthy();
     expect(plain.taskLaunches).not.toHaveBeenCalled();
     expect(taskLaunches).toHaveBeenCalled();
   });

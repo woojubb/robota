@@ -152,6 +152,7 @@ describe('ConversationAgent Class - New Configuration API', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.clearAllMocks();
   });
 
@@ -462,19 +463,16 @@ describe('ConversationAgent Class - New Configuration API', () => {
     });
 
     it('should track uptime correctly', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const createdAt = Date.now();
       const agent = new ConversationAgent(config);
 
-      // Initialize first
+      vi.setSystemTime(createdAt + 10);
       await agent.run('test');
+      expect(agent.getStats().uptime).toBe(10);
 
-      const stats1 = agent.getStats();
-      expect(stats1.uptime).toBeGreaterThanOrEqual(0);
-
-      // Wait a bit more to ensure time passes
-      await new Promise((resolve) => setTimeout(resolve, 50));
-
-      const stats2 = agent.getStats();
-      expect(stats2.uptime).toBeGreaterThan(stats1.uptime);
+      vi.setSystemTime(createdAt + 60);
+      expect(agent.getStats().uptime).toBe(60);
     });
   });
 

@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { SealedSessionUnreadableError } from '@robota-sdk/agent-session';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionDivergedError } from '../session-divergence.js';
 import {
@@ -38,7 +38,10 @@ import type { TestInteractive } from './helpers/sealed-session-fixtures.js';
 const LIVE_TEXT = 'CANARY-3e2-live-work-5a1e';
 const PLANTED_TEXT = 'CANARY-3e2-planted-file-0f93';
 
-afterEach(cleanUpSealedSessionFixtures);
+afterEach(async () => {
+  vi.useRealTimers();
+  await cleanUpSealedSessionFixtures();
+});
 
 /** A turn that may be refused; what it saved and said is the subject, not the refusal. */
 async function attempt(session: TestInteractive, prompt: string): Promise<unknown> {
@@ -185,6 +188,8 @@ describe('a running session whose record something unverifiable changed', () => 
     forgeRecord(dir, sealer, record(id, cwd, PLANTED_TEXT));
     await attempt(session, 'the turn whose save is refused');
     const entries = session.getFullHistory().length;
+    // From here every timer the session sets is one the test can count.
+    vi.useFakeTimers();
 
     expect(session.requestWakeup('wake up', 'a-scheduled-task')).toBe(false);
     await expect(session.setGoal('keep going')).rejects.toThrow(`Session ${id} is no longer saved`);
@@ -198,9 +203,13 @@ describe('a running session whose record something unverifiable changed', () => 
         agentInstruction: 'check',
       }),
     ).rejects.toThrow(`Session ${id} is no longer saved`);
-    await new Promise((resolve) => setTimeout(resolve, 20));
 
+    // Nothing runs, nothing waits its turn and nothing is due later.
     expect(session.isExecuting()).toBe(false);
+    expect(session.getPendingCount()).toBe(0);
+    expect(session.listSchedules()).toEqual([]);
+    expect(session.listSelfPacedLoops()).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
     expect(session.getFullHistory()).toHaveLength(entries);
     expect(session.getGoalState()).toBeNull();
   });

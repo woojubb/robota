@@ -1,5 +1,7 @@
 import { writeFileSync } from 'node:fs';
 
+import { announce } from './fixture-steps.mjs';
+
 // The runner spawns `execPath args… --__agent-subagent-worker`, so the fixture asserts
 // the same entry contract the real composition root satisfies. Without this it would pass while the
 // flag was never delivered.
@@ -34,10 +36,15 @@ function exitAfterFlush() {
 process.send({ type: 'ready' });
 
 // Records the settings the start payload carried and every change sent afterwards, in
-// whatever order they arrive, and answers once it has the start and two changes.
+// whatever order they arrive. It announces that it has the start and the first change, and answers
+// once it has the start and two changes.
 const sandboxEcho = { payloadSettings: null, updates: [], started: false };
 function answerSandboxEcho() {
-  if (!sandboxEcho.started || sandboxEcho.updates.length < 2) return;
+  if (!sandboxEcho.started || sandboxEcho.updates.length === 0) return;
+  if (sandboxEcho.updates.length === 1) {
+    announce({ runningWithChanges: 1 });
+    return;
+  }
   process.send?.({
     type: 'result',
     output: JSON.stringify({
@@ -117,10 +124,13 @@ process.on('message', (message) => {
       return;
     }
     if (process.env.AGENT_FIXTURE_MODE === 'echo-selected-environment') {
-      process.send?.({ type: 'result', output: JSON.stringify({
-        selected: process.env.SYNTHETIC_SELECTED_PROVIDER_KEY,
-        unrelated: process.env.SYNTHETIC_UNRELATED_PARENT_SECRET,
-      }) });
+      process.send?.({
+        type: 'result',
+        output: JSON.stringify({
+          selected: process.env.SYNTHETIC_SELECTED_PROVIDER_KEY,
+          unrelated: process.env.SYNTHETIC_UNRELATED_PARENT_SECRET,
+        }),
+      });
       exitAfterFlush();
       return;
     }
