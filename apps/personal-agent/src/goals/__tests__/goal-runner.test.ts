@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { GoalBook } from '../book.js';
+import { nextApproval, nextWaitingGoal } from '../../testing/approval-events.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 import { startHarness } from '../../testing/harness.js';
+import { reachedBy } from '../../testing/held-run.js';
+import { endedWhileHeld, loopTurn } from '../../testing/loop-turn.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createApprovalRegistry } from '../approvals.js';
@@ -13,8 +16,9 @@ import { createGoalRunner, describeCall } from '../runner.js';
 
 import { CONNECTOR_ACTION_CALLS } from '../../connectors/tools.js';
 import { createRunList } from '../run-list.js';
-import type { IRunKind } from '../runner.js';
+import type { IGoalRunner, IRunKind } from '../runner.js';
 import type { TRunSession } from '../run-list.js';
+import type { IFeedItem } from '../types.js';
 import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import { createUnitActivity } from '../../base/unit/activity.js';
 
@@ -75,15 +79,19 @@ function promptingSession(
   return { session: session as unknown as TRunSession, backstop: () => resolve(false) };
 }
 
-async function firstFeedItem(book: GoalBook) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const item = (await book.feed()).find(
-      (entry) => entry.kind === 'notice' || entry.kind === 'approval',
-    );
-    if (item !== undefined) return item;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error('no feed item');
+/** Starts the due goals and follows the run until it has asked: the approval it waits for. */
+async function runUntilAsked(runner: IGoalRunner, asked: Promise<IFeedItem>): Promise<IFeedItem> {
+  await runner.runDue();
+  return reachedBy(runner, asked);
+}
+
+/** The approval a channel's turn waits for; a turn that ends without asking fails the test at once. */
+const askedDuring = (turn: Promise<unknown>, asked: Promise<IFeedItem>): Promise<IFeedItem> =>
+  reachedBy({ settled: () => turn.then(() => undefined) }, asked);
+
+/** What the feed told the person besides the runs' reports. */
+async function toldBesidesReports(book: GoalBook) {
+  return (await book.feed()).filter((entry) => entry.kind !== 'report');
 }
 
 /** One kind that claims every goal, to give each run of the test the shape it asks for. */
@@ -332,12 +340,8 @@ describe('connector action approvals', () => {
     let stopping: Promise<void> | undefined;
     try {
       await waiting;
-      let stopped = false;
-      stopping = channel.stop().then(() => {
-        stopped = true;
-      });
-      await new Promise<void>((resolve) => setTimeout(resolve, 50));
-      expect(stopped).toBe(false);
+      stopping = channel.stop();
+      expect(await endedWhileHeld(stopping)).toBe(false);
       release();
       await stopping;
       await turn;
@@ -432,19 +436,16 @@ describe('connector action approvals', () => {
       approvals,
       openSession: () => stub.session,
     });
+    const asked = nextApproval(approvals);
     const turn = channel.runTurn({ channel: 'test', conversationId: 'owner' }, 'Buy it');
     let answer: Promise<unknown> | undefined;
     let stopping: Promise<void> | undefined;
     try {
-      const item = await pendingApproval(book);
+      const item = await askedDuring(turn, asked);
       answer = approvals.answer(item.id, true).catch((error: unknown) => error);
       await waiting;
       stopping = channel.stop();
-      const early = await Promise.race([
-        stopping.then(() => true),
-        new Promise<false>((resolveEarly) => setTimeout(() => resolveEarly(false), 100)),
-      ]);
-      expect(early).toBe(false);
+      expect(await endedWhileHeld(stopping)).toBe(false);
       release();
       await stopping;
       expect(await answer).toBeInstanceOf(Error);
@@ -466,6 +467,7 @@ describe('connector action approvals', () => {
 
   it('binds the displayed case call and its recorded approval to the execution', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const args = {
       connector: 'mail',
       tool: 'send',
@@ -482,7 +484,7 @@ describe('connector action approvals', () => {
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
       kinds: everyGoal({
         shape: async () => ({
@@ -502,8 +504,7 @@ describe('connector action approvals', () => {
       caseId: 'case-test',
     });
     try {
-      await runner.runDue();
-      const approval = await pendingApproval(book);
+      const approval = await runUntilAsked(runner, nextApproval(approvals));
       expect(approval.approval?.detail).toContain('first@example.invalid');
       args.argumentsJson = '{"to":"later@example.invalid"}';
       await runner.answer(approval.id, true);
@@ -552,8 +553,8 @@ describe('connector action approvals', () => {
     });
     try {
       await runner.runDue();
-      expect((await firstFeedItem(book)).kind).toBe('notice');
       await runner.settled();
+      expect((await toldBesidesReports(book)).map((item) => item.kind)).toEqual(['notice']);
       expect(accepted).toEqual([]);
     } finally {
       await runner.stop();
@@ -607,6 +608,7 @@ describe('connector action approvals', () => {
 
   it('shows a complete connector action and waits for the person to approve it', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession({
       toolName: 'ConnectorAct',
       toolArgs: {
@@ -620,13 +622,12 @@ describe('connector action approvals', () => {
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     const goal = await book.create({ title: 'Send', instructions: 'Send a message' });
     try {
-      await runner.runDue();
-      const approval = await pendingApproval(book);
+      const approval = await runUntilAsked(runner, nextApproval(approvals));
       expect(approval.approval?.detail).toContain('recipient@example.invalid');
       expect(approval.approval?.detail).toContain('"connector":"mail"');
       await runner.answer(approval.id, true);
@@ -651,15 +652,14 @@ describe('connector action approvals', () => {
     const goal = await book.create({ title: 'Send', instructions: 'Send a message' });
     try {
       await runner.runDue();
-      const item = await firstFeedItem(book);
-      expect(item.kind).toBe('notice');
-      expect(item.body).toMatch(/too long|cannot be shown/u);
       await runner.settled();
+      const told = await toldBesidesReports(book);
+      expect(told.map((item) => item.kind)).toEqual(['notice']);
+      expect(told[0]?.body).toMatch(/too long|cannot be shown/u);
       expect((await book.runs(goal.id))[0]?.report).toBe('Not bought.');
       expect((await book.runs(goal.id))[0]?.actions).toContainEqual(
         expect.objectContaining({ outcome: 'denied' }),
       );
-      expect((await book.feed()).some((entry) => entry.approval?.state === 'pending')).toBe(false);
     } finally {
       await runner.stop();
     }
@@ -678,11 +678,12 @@ describe('connector action approvals', () => {
     });
     try {
       const turn = channel.runTurn({ channel: 'test', conversationId: 'owner' }, 'Send it');
-      const item = await firstFeedItem(book);
-      expect(item.kind).toBe('notice');
-      expect(item.body).toMatch(/too long|cannot be shown/u);
       await expect(turn).resolves.toBe('Not bought.');
-      expect((await book.feed()).some((entry) => entry.approval?.state === 'pending')).toBe(false);
+      // The reply does not wait for the notice; a stop does.
+      await channel.stop();
+      const told = await book.feed();
+      expect(told.map((item) => item.kind)).toEqual(['notice']);
+      expect(told[0]?.body).toMatch(/too long|cannot be shown/u);
     } finally {
       await channel.stop();
     }
@@ -722,12 +723,8 @@ describe('connector action approvals', () => {
         channel.runTurn({ channel: 'test', conversationId: 'owner' }, 'Send it'),
       ).resolves.toBe('Not bought.');
       await writing;
-      let stopped = false;
-      const stopping = channel.stop().then(() => {
-        stopped = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(stopped).toBe(false);
+      const stopping = channel.stop();
+      expect(await endedWhileHeld(stopping)).toBe(false);
       release();
       await stopping;
       expect((await book.feed()).some((item) => item.kind === 'notice')).toBe(true);
@@ -763,6 +760,7 @@ describe('connector action approvals', () => {
 
   it('does not start a queued channel turn after shutdown begins', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession();
     let submitted = 0;
     const channel = createChannelTurns({
@@ -770,7 +768,7 @@ describe('connector action approvals', () => {
       activity: createUnitActivity(),
       managed: false,
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => ({
         ...stub.session,
         submit: async (...args) => {
@@ -780,8 +778,9 @@ describe('connector action approvals', () => {
       }),
     });
     const key = { channel: 'test', conversationId: 'owner' };
+    const asked = nextApproval(approvals);
     const first = channel.runTurn(key, 'First');
-    await pendingApproval(book);
+    await askedDuring(first, asked);
     const second = channel.runTurn(key, 'Second');
     const rejected = expect(second).rejects.toThrow(/stopp/iu);
     const stopping = channel.stop();
@@ -791,15 +790,6 @@ describe('connector action approvals', () => {
     expect(submitted).toBe(1);
   });
 });
-
-async function pendingApproval(book: GoalBook) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const item = (await book.feed()).find((entry) => entry.approval?.state === 'pending');
-    if (item !== undefined) return item;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error('no pending approval');
-}
 
 describe('goal runner', () => {
   it.each(['completes', 'fails'] as const)(
@@ -850,18 +840,18 @@ describe('goal runner', () => {
 
   it('settles the interrupted goal without waiting for an unrelated claim', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     const runningGoal = await book.create({ title: 'Running', instructions: 'Buy tickets' });
-    await runner.runDue();
-    await pendingApproval(book);
+    await runUntilAsked(runner, nextApproval(approvals));
     const otherGoal = await book.create({ title: 'Other', instructions: 'Do something else' });
     let release!: () => void;
     let reached!: () => void;
@@ -884,11 +874,8 @@ describe('goal runner', () => {
     try {
       await claimed;
       runner.interrupt(runningGoal.id);
-      const settled = await Promise.race([
-        runner.settled(runningGoal.id).then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-      ]);
-      expect(settled).toBe(true);
+      // The other goal's claim is held until this has resolved.
+      await runner.settled(runningGoal.id);
       expect((await book.runs(runningGoal.id))[0]?.outcome).toBe('interrupted');
     } finally {
       runner.interrupt(otherGoal.id);
@@ -901,6 +888,7 @@ describe('goal runner', () => {
 
   it('does not approve when the prompt backstop fires while the answer is recorded', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession();
     const resolve = vi.spyOn(stub.session, 'resolvePermission');
     const original = book.setWaiting.bind(book);
@@ -913,13 +901,12 @@ describe('goal runner', () => {
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     try {
       await book.create({ title: 'Buy', instructions: 'Buy tickets' });
-      await runner.runDue();
-      const approval = await pendingApproval(book);
+      const approval = await runUntilAsked(runner, nextApproval(approvals));
       await expect(runner.answer(approval.id, true)).rejects.toThrow(/cancelled/u);
       await runner.settled();
       expect(resolve).not.toHaveBeenCalledWith('prompt-1', true);
@@ -977,18 +964,18 @@ describe('goal runner', () => {
 
   it("interrupts a run in progress, as a person's Stop does, and keeps running goals afterwards", async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     let stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
-    await runner.runDue();
-    await pendingApproval(book);
+    await runUntilAsked(runner, nextApproval(approvals));
     runner.interrupt();
     await runner.settled();
     expect((await book.runs(goal.id))[0]).toMatchObject({
@@ -1006,18 +993,18 @@ describe('goal runner', () => {
 
   it('expires an approval its session stopped waiting for, so it can never be approved afterwards', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
-    await runner.runDue();
-    const approval = await pendingApproval(book);
+    const approval = await runUntilAsked(runner, nextApproval(approvals));
 
     stub.backstop();
     await runner.settled();
@@ -1032,18 +1019,18 @@ describe('goal runner', () => {
 
   it('stops without waiting for a person: a turn waiting on approval is aborted and its approval expires', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
-    await runner.runDue();
-    const approval = await pendingApproval(book);
+    const approval = await runUntilAsked(runner, nextApproval(approvals));
     await runner.stop();
     expect((await book.feedItem(approval.id))?.approval?.state).toBe('expired');
     expect((await book.runs(goal.id))[0]?.outcome).toBe('interrupted');
@@ -1052,18 +1039,18 @@ describe('goal runner', () => {
 
   it('works again once the person approves, and records the approval', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
-    await runner.runDue();
-    const approval = await pendingApproval(book);
+    const approval = await runUntilAsked(runner, nextWaitingGoal({ goals: book, approvals }));
     expect((await book.get(goal.id))?.status).toBe('waiting');
     await runner.answer(approval.id, true);
     await runner.settled();
@@ -1119,23 +1106,22 @@ describe('goal runner stopping', () => {
         rmSync(root, { recursive: true, force: true });
       }
     },
-    20_000,
   );
 
   it('does not start again what the person stopped just before the agent stopped', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     const stub = promptingSession();
     const runner = createGoalRunner({
       action: CONNECTOR_ACTION_CALLS,
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
     });
     const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
-    await runner.runDue();
-    await pendingApproval(book);
+    await runUntilAsked(runner, nextApproval(approvals));
     runner.interrupt(goal.id);
     await runner.stop();
     expect((await book.runs(goal.id))[0]?.outcome).toBe('interrupted');
@@ -1144,6 +1130,7 @@ describe('goal runner stopping', () => {
 
   it('keeps the report of a turn that ended before the stop, though its records were not written', async () => {
     const book = new GoalBook({ store: createMemoryGoalStore() });
+    const approvals = createApprovalRegistry(book);
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const setApproval = book.setApproval.bind(book);
@@ -1158,15 +1145,15 @@ describe('goal runner stopping', () => {
       runs: createRunList(),
       activity: createUnitActivity(),
       book,
-      approvals: createApprovalRegistry(book),
+      approvals,
       openSession: () => stub.session,
       onReport,
     });
     const goal = await book.create({ title: 'Buy', instructions: 'Buy tickets' });
-    await runner.runDue();
-    await pendingApproval(book);
+    await runUntilAsked(runner, nextApproval(approvals));
     stub.backstop();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The runner has taken the end of the turn, and waits for the record that is held.
+    await loopTurn();
     const stopping = runner.stop();
     release();
     await stopping;

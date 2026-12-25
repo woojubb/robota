@@ -16,7 +16,11 @@ import type {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
+
+/** Moves the clock of a test on fake timers and draws every answer the page has by then. */
+const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 const DEFAULT_WORDS =
   'Ask me about anything that needs my decision soon or looks unusual; do not ask me about routine updates.';
@@ -1085,6 +1089,7 @@ describe('the Connectors tab', () => {
   });
 
   it('eventually shows a newer scope observed by a poll that could not update the card', async () => {
+    vi.useFakeTimers();
     const initial: IConnectorView = {
       ...NOTES,
       caseActionTools: ['create_note'],
@@ -1116,22 +1121,28 @@ describe('the Connectors tab', () => {
         })}
       />,
     );
-    const choice = (await screen.findByLabelText(
+    await later(0);
+    const choice = screen.getByLabelText(
       'Allow create_note for case requests on Notes (connector-notes-1)',
-    )) as HTMLInputElement;
-    await waitFor(() => expect(connectors).toHaveBeenCalledTimes(1));
+    ) as HTMLInputElement;
+    expect(connectors).toHaveBeenCalledTimes(1);
     fireEvent.change(screen.getByLabelText('What create_note may do'), {
       target: { value: 'write' },
     });
-    await waitFor(() => expect(connectors).toHaveBeenCalledTimes(2));
+    await later(0);
+    expect(connectors).toHaveBeenCalledTimes(2);
     fireEvent.click(choice);
-    await waitFor(() => expect(choice.checked).toBe(false));
+    await later(0);
+    expect(choice.checked).toBe(false);
     current = { ...initial, caseActionRevision: 'revision-2' };
     await act(async () => {
       finishOld({ ...listing, connectors: [current] });
       await old;
     });
-    await waitFor(() => expect(choice.checked).toBe(true), { timeout: 5_000 });
+    // That list was asked for before the person's own change, so its answer could not update the card.
+    expect(choice.checked).toBe(false);
+    await later(3_000);
+    expect(choice.checked).toBe(true);
   });
 
   it('keeps an uncertain permission disabled until its pending change is fenced', async () => {
@@ -1847,19 +1858,26 @@ describe('the Connectors tab', () => {
   });
 
   it('keeps the reason an action was refused on the page, instead of wiping it with the reload after it', async () => {
+    vi.useFakeTimers();
     const add = vi.fn(async () => {
       throw new Error('This looks like a secret and is not kept as a name');
     });
-    render(<ConnectorsView api={fakeApi([], { addConnector: add })} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add a connector' }));
+    const connectors = vi
+      .fn<IPersonalApi['connectors']>()
+      .mockResolvedValueOnce({ callbackPath: '/connector-callback', connectors: [] })
+      .mockResolvedValue({ callbackPath: '/connector-callback', connectors: [NOTES] });
+    render(<ConnectorsView api={fakeApi([], { addConnector: add, connectors })} />);
+    await later(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Add a connector' }));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'sk-proj-abc' } });
     fireEvent.change(screen.getByLabelText('Address of the service'), {
       target: { value: 'https://mail.example/mcp' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
-    await screen.findByText(/looks like a secret/u);
-    // The form stays open for the person to correct, and the reason is still there after the reload.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await later(0);
+    // The service only the reload brings is on the page, so the reload is over: the reason is still
+    // there, and the form stays open for the person to correct.
+    expect(screen.getByText('Connected')).toBeTruthy();
     expect(screen.getByText(/looks like a secret/u)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
   });
@@ -2034,6 +2052,7 @@ describe('what the agent should ask the person about', () => {
   });
 
   it('keeps what is being typed when the list reloads, and shows a change made elsewhere once nothing is unsaved', async () => {
+    vi.useFakeTimers();
     const synced: IConnectorView = {
       ...NOTES,
       sync: { goalId: 'goal-1', everyMinutes: 60, status: 'active' },
@@ -2050,24 +2069,26 @@ describe('what the agent should ask the person about', () => {
       goalAction: async () => ({}),
     } as unknown as IPersonalApi;
     render(<ConnectorsView api={api} />);
-    const field = (await screen.findByLabelText(WORDS_LABEL)) as HTMLTextAreaElement;
+    await later(0);
+    const field = screen.getByLabelText(WORDS_LABEL) as HTMLTextAreaElement;
+    // The click reloads once its request is done.
     const reload = async (): Promise<void> => {
       fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
-      await screen.findByText(/Queued\./u);
-      // The click reloads once its request is done; wait for that to settle.
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await later(0);
     };
 
     fireEvent.change(field, { target: { value: 'Half-written words' } });
     current = { ...synced, attention: 'Written on another device.' };
     await reload();
+    // The editor says whose words it has, so the reload reached it.
+    expect(screen.getByText(/These are your own words\./u)).toBeTruthy();
     expect(field.value).toBe('Half-written words');
 
     // Back to the words the page last showed: nothing is unsaved now, so a change made elsewhere shows.
     fireEvent.change(field, { target: { value: 'Written on another device.' } });
     current = { ...synced, attention: 'Changed once more.' };
     await reload();
-    await waitFor(() => expect(field.value).toBe('Changed once more.'));
+    expect(field.value).toBe('Changed once more.');
   });
 
   it('is offered only for a connected service, where a check can run', async () => {
@@ -2238,19 +2259,21 @@ describe('finding a service to add', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     await screen.findByText('Results for “new”');
     // The first answer comes back last and is not shown over the newer one.
-    release({
-      registry: 'ok',
-      entries: [
-        {
-          title: 'Stale answer',
-          endpoint: 'https://stale.example.test/mcp',
-          kind: 'other',
-          auth: 'oauth',
-          source: 'registry',
-        },
-      ],
+    await act(async () => {
+      release({
+        registry: 'ok',
+        entries: [
+          {
+            title: 'Stale answer',
+            endpoint: 'https://stale.example.test/mcp',
+            kind: 'other',
+            auth: 'oauth',
+            source: 'registry',
+          },
+        ],
+      });
+      await slow;
     });
-    await new Promise((resolve) => setTimeout(resolve, 30));
     expect(screen.queryByText('Stale answer')).toBeNull();
     expect(screen.getByText('Example notes')).toBeTruthy();
   });

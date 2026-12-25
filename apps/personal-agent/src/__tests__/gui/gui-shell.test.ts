@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { answered, chatConnected, finishedMessage, openGui } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 import { toolResults } from '../../testing/scripted-model.js';
 import { virtualHostFetch } from '../../testing/stand-in-connector.js';
@@ -18,8 +19,6 @@ import type { Page } from 'playwright';
 import type { IHarness } from '../../testing/harness.js';
 
 const chromium = findChromium();
-/** Runs in the page; passed as a function because the page's CSP refuses evaluated strings. */
-const bodyIncludes = (text: string): boolean => document.body.innerText.includes(text);
 
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -27,19 +26,8 @@ afterEach(async () => {
   harness = undefined;
 });
 
-async function open(
-  target: IHarness,
-  viewport = { width: 1400, height: 820 },
-): Promise<{ page: Page; close: () => Promise<void> }> {
-  const browser = await chromium!.launch();
-  const page = await browser.newPage({ viewport });
-  page.on('dialog', (dialog) => void dialog.accept());
-  await page.goto(target.local.gui!.url);
-  await page.fill('input[name=code]', target.local.gui!.accessCode);
-  await page.click('button[type=submit]');
-  await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
-  return { page, close: () => browser.close() };
-}
+const open = (target: IHarness, viewport?: { width: number; height: number }) =>
+  openGui(chromium!, target, viewport);
 
 const tabNames = async (page: Page): Promise<string[]> =>
   page
@@ -56,6 +44,8 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const { page, close } = await open(harness);
       try {
         const menu = page.getByRole('navigation', { name: 'Menu' });
+        const tabs = menu.getByRole('list', { name: 'Tabs' });
+        const tab = (name: string) => tabs.getByRole('button', { name, exact: true });
         expect(await tabNames(page)).toEqual([
           'Chat',
           'Feed',
@@ -73,6 +63,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await form.getByRole('textbox', { name: 'Name' }).fill('Garden');
         await form.getByRole('button', { name: 'Save space' }).click();
         await page.getByRole('heading', { name: 'Garden', level: 1 }).waitFor();
+        await tab('Garden').waitFor();
         expect(await tabNames(page)).toEqual([
           'Chat',
           'Feed',
@@ -84,14 +75,18 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           'Garden',
         ]);
 
-        // Move Library up with the keyboard, and Garden to the top by dragging.
-        const tabs = menu.getByRole('list', { name: 'Tabs' });
-        await tabs.getByRole('button', { name: 'Library' }).focus();
-        await page.keyboard.press('Alt+ArrowUp');
-        await tabs
-          .getByRole('listitem')
-          .filter({ hasText: 'Garden' })
-          .dragTo(tabs.getByRole('listitem').filter({ hasText: 'Chat' }));
+        // Move Library up with the keyboard, and Garden to the top by dragging. Each move is saved
+        // before the next, since two saves under way at once may reach the agent in either order.
+        const moving = (act: () => Promise<void>) => answered(page, 'POST', 'layout', act);
+        await tabs.and(page.locator('[aria-busy="false"]')).waitFor();
+        await tab('Library').focus();
+        await moving(() => page.keyboard.press('Alt+ArrowUp'));
+        await moving(() =>
+          tabs
+            .getByRole('listitem')
+            .filter({ hasText: 'Garden' })
+            .dragTo(tabs.getByRole('listitem').filter({ hasText: 'Chat' })),
+        );
         expect(await tabNames(page)).toEqual([
           'Garden',
           'Chat',
@@ -103,9 +98,10 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           'Browse',
         ]);
         // Alt+Down twice in a row: the moved tab keeps focus, so the second press moves it again.
-        await tabs.getByRole('button', { name: 'Chat', exact: true }).focus();
-        await page.keyboard.press('Alt+ArrowDown');
-        await page.keyboard.press('Alt+ArrowDown');
+        await tab('Chat').focus();
+        await moving(() => page.keyboard.press('Alt+ArrowDown'));
+        expect(await tab('Chat').evaluate((moved) => moved === document.activeElement)).toBe(true);
+        await moving(() => page.keyboard.press('Alt+ArrowDown'));
         const moved = [
           'Garden',
           'Feed',
@@ -117,20 +113,18 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           'Browse',
         ];
         expect(await tabNames(page)).toEqual(moved);
-        const savedTabs = () =>
-          JSON.parse(readFileSync(join(harness!.stateDir, 'layout', 'layout.json'), 'utf8')).tabs;
-        await expect
-          .poll(savedTabs)
-          .toEqual([
-            expect.stringMatching(/^space:/u),
-            'feed',
-            'ideas',
-            'chat',
-            'library',
-            'goals',
-            'connectors',
-            'browse',
-          ]);
+        expect(
+          JSON.parse(readFileSync(join(harness.stateDir, 'layout', 'layout.json'), 'utf8')).tabs,
+        ).toEqual([
+          expect.stringMatching(/^space:/u),
+          'feed',
+          'ideas',
+          'chat',
+          'library',
+          'goals',
+          'connectors',
+          'browse',
+        ]);
 
         // The order follows the person to a fresh page.
         await page.reload();
@@ -139,31 +133,38 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           await page.fill('input[name=code]', harness.local.gui!.accessCode);
           await page.click('button[type=submit]');
         }
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
-        await expect.poll(() => tabNames(page)).toEqual(moved);
+        await chatConnected(page);
+        await tab('Garden').waitFor();
+        expect(await tabNames(page)).toEqual(moved);
 
         // Renaming a space renames its tab; deleting it takes it out of the tabs.
-        await tabs.getByRole('button', { name: 'Garden' }).click();
+        await tab('Garden').click();
         await page.getByRole('button', { name: 'Edit' }).click();
         const edit = page.getByRole('form', { name: 'Edit space' });
         await edit.getByRole('textbox', { name: 'Name' }).fill('Vegetable garden');
         await edit.getByRole('button', { name: 'Save space' }).click();
-        await expect
-          .poll(() => tabNames(page))
-          .toEqual([
-            'Vegetable garden',
-            'Feed',
-            'Ideas',
-            'Chat',
-            'Library',
-            'Goals',
-            'Connectors',
-            'Browse',
-          ]);
+        await tab('Vegetable garden').waitFor();
+        expect(await tabNames(page)).toEqual([
+          'Vegetable garden',
+          'Feed',
+          'Ideas',
+          'Chat',
+          'Library',
+          'Goals',
+          'Connectors',
+          'Browse',
+        ]);
         await page.getByRole('button', { name: 'Delete' }).click();
-        await expect
-          .poll(() => tabNames(page))
-          .toEqual(['Feed', 'Ideas', 'Chat', 'Library', 'Goals', 'Connectors', 'Browse']);
+        await tab('Vegetable garden').waitFor({ state: 'detached' });
+        expect(await tabNames(page)).toEqual([
+          'Feed',
+          'Ideas',
+          'Chat',
+          'Library',
+          'Goals',
+          'Connectors',
+          'Browse',
+        ]);
       } finally {
         await close();
       }
@@ -211,9 +212,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
             source: 'mail:1',
           });
           await cases.ask(opened.id, { question: 'Was this you?', options: ['Yes', 'No'] });
-          await expect
-            .poll(() => page.title(), { timeout: 20_000 })
-            .toMatch(/^\(1\) .*Personal agent$/u);
+          await page.waitForFunction(() => /^\(1\) .*Personal agent$/u.test(document.title));
         } finally {
           await close();
         }
@@ -258,13 +257,9 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await menu.getByRole('button', { name: 'Chat', exact: true }).click();
         await page.locator('main textarea').first().fill('Hello');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'First answer.', { timeout: 15_000 });
+        await finishedMessage(page, 'First answer.').waitFor();
         await menu.getByRole('button', { name: 'New chat' }).click();
-        await page.waitForFunction(
-          () => !document.querySelector('main')!.innerText.includes('First answer.'),
-          null,
-          { timeout: 15_000 },
-        );
+        await finishedMessage(page, 'First answer.').waitFor({ state: 'detached' });
       } finally {
         await close();
       }
@@ -396,8 +391,9 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           await menu.getByRole('button', { name: 'Browse' }).click();
           await card.getByLabel(/Page address/u).fill(address);
           await card.getByLabel(/What to check/u).fill('Is shipping free over 20 dollars?');
-          await start.click();
-          await harness.capabilities.runner()!.settled();
+          await answered(page, 'POST', 'tasks/definitions/check-fact-on-page/start', () =>
+            start.click(),
+          );
           expect(await goals.list()).toHaveLength(2);
           // The scripted model read nothing this time, so the card calls it unverified, and shows only
           // the newest launch.
@@ -464,6 +460,11 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         const second = await suggest('shipping-policy', SECOND);
         const reaction = async (id: string) =>
           (await capabilities.taskCatalog.getOffer(id))?.reactions;
+        // The page can show how a launch ended before its offer is told; settling again waits for that.
+        const offersTold = async () => {
+          for (const { id } of await capabilities.launches.list(10))
+            await capabilities.launches.settle({ launch: { id } });
+        };
 
         const { page, close } = await open(harness);
         try {
@@ -483,10 +484,12 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           expect(await capabilities.goals.list()).toHaveLength(0);
 
           // The entry for the first one opens that card in Browse, open and prefilled; only it is told it was opened.
-          await entries
-            .filter({ hasText: FIRST })
-            .getByRole('button', { name: 'Open suggestion' })
-            .click();
+          await answered(page, 'GET', `tasks/offers/${first}`, () =>
+            entries
+              .filter({ hasText: FIRST })
+              .getByRole('button', { name: 'Open suggestion' })
+              .click(),
+          );
           await page.getByRole('heading', { name: 'Browse', level: 1 }).waitFor();
           const suggested = main.getByRole('region', { name: 'Suggested for you' });
           const cards = suggested.getByRole('article');
@@ -495,7 +498,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           expect(await asked.getAttribute('aria-current')).toBe('true');
           expect(await asked.getByLabel(/Page address/u).inputValue()).toBe(address);
           expect(await asked.getByLabel(/What to check/u).inputValue()).toBe('Is shipping free?');
-          await expect.poll(async () => (await reaction(first))?.opened).toBeDefined();
+          expect((await reaction(first))?.opened).toBeDefined();
           expect((await reaction(second))?.opened).toBeUndefined();
           expect(await capabilities.goals.list()).toHaveLength(0);
 
@@ -534,11 +537,13 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
             decision: 'accepted',
             launchId: launched!.id,
           });
-          await expect.poll(async () => (await reaction(first))?.verified).toBeDefined();
+          await offersTold();
+          expect((await reaction(first))?.verified).toBeDefined();
 
           // A started offer is no longer a suggestion in the Feed; the open one still is, and its entry opens its card.
           await menu.getByRole('button', { name: 'Feed' }).click();
-          await expect.poll(() => entries.count()).toBe(1);
+          await entries.first().waitFor();
+          expect(await entries.count()).toBe(1);
           await entries.getByText(SECOND).waitFor();
           await entries.getByRole('button', { name: 'Open suggestion' }).click();
           await other.getByRole('button', { name: 'Hide details' }).waitFor();
@@ -547,13 +552,11 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
 
           // The second one starts from its card too; the run read nothing, so it is unverified, not completed.
           await other.getByRole('button', { name: 'Start' }).click();
-          await capabilities.runner()!.settled();
           await other.getByText('Unverified', { exact: true }).waitFor();
           expect(await other.getByText('Completed (verified)').count()).toBe(0);
           expect(await capabilities.goals.list()).toHaveLength(2);
-          await expect
-            .poll(async () => (await reaction(second))?.outcome?.state)
-            .toBe('unverified');
+          await offersTold();
+          expect((await reaction(second))?.outcome?.state).toBe('unverified');
           expect((await reaction(second))?.verified).toBeUndefined();
         } finally {
           release();
@@ -569,23 +572,30 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const { page, close } = await open(harness, { width: 390, height: 844 });
       try {
         const menu = page.getByRole('navigation', { name: 'Menu' });
-        // On screen when its right edge is past the page's left edge.
-        const shown = async () => {
+        const overlay = page.getByRole('button', { name: 'Close menu' });
+        // On screen when its right edge is past the page's left edge, once its slide is over. The page
+        // behind the drawer is covered exactly while it is open.
+        const shown = async (open: boolean) => {
+          await overlay.waitFor({ state: open ? 'attached' : 'detached' });
+          await menu.evaluate(async (element) => {
+            const slides = element.parentElement!.getAnimations();
+            await Promise.all(slides.map((slide) => slide.finished));
+          });
           const box = await menu.boundingBox();
           return box !== null && box.x + box.width > 1;
         };
-        await expect.poll(shown).toBe(false);
+        expect(await shown(false)).toBe(false);
         await page.getByRole('button', { name: 'Open menu' }).click();
-        await expect.poll(shown).toBe(true);
+        expect(await shown(true)).toBe(true);
         await menu.getByRole('button', { name: 'Feed' }).click();
         await page.getByRole('heading', { name: 'Feed', level: 1 }).waitFor();
         // Choosing a tab closes the drawer, and so does Escape.
-        await expect.poll(shown).toBe(false);
+        expect(await shown(false)).toBe(false);
         await page.getByRole('button', { name: 'Open menu' }).click();
-        await expect.poll(shown).toBe(true);
+        expect(await shown(true)).toBe(true);
         await menu.getByRole('button', { name: 'Feed' }).focus();
         await page.keyboard.press('Escape');
-        await expect.poll(shown).toBe(false);
+        expect(await shown(false)).toBe(false);
       } finally {
         await close();
       }

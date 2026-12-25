@@ -12,6 +12,8 @@ import { createApprovalRegistry } from '../goals/approvals.js';
 import { createChannelTurns } from '../channels/turns.js';
 import { createGoalRunner } from '../goals/runner.js';
 import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
+import { nextApproval } from '../testing/approval-events.js';
+import { reachedBy } from '../testing/held-run.js';
 import { testUnit } from '../testing/unit-kit.js';
 
 import { CONNECTOR_ACTION_CALLS } from '../connectors/tools.js';
@@ -89,21 +91,30 @@ function runnerOn(
   sessions: () => ReturnType<typeof scriptedSession>,
 ) {
   const book = new GoalBook({ store: createMemoryGoalStore() });
+  const approvals = createApprovalRegistry(book);
   const opened: { extra: IExtraSessionOptions; scripted: ReturnType<typeof scriptedSession> }[] =
     [];
+  const firstOpened = deferred<IExtraSessionOptions>();
   const runner = createGoalRunner({
     action: CONNECTOR_ACTION_CALLS,
     runs: createRunList(),
     book,
-    approvals: createApprovalRegistry(book),
+    approvals,
     activity: unit.activity,
     openSession: (extra) => {
       const scripted = sessions();
       opened.push({ extra, scripted });
+      firstOpened.resolve(extra);
       return scripted.session;
     },
   });
-  return { book, runner, opened };
+  return {
+    book,
+    runner,
+    opened,
+    firstOpened: firstOpened.promise,
+    asked: nextApproval(approvals),
+  };
 }
 
 describe('the goal runner while the unit is paused', () => {
@@ -144,7 +155,7 @@ describe('the goal runner while the unit is paused', () => {
   it('leaves every goal due when it is paused between two of them', async () => {
     const unit = testUnit();
     const hold = deferred<void>();
-    const { book, runner, opened } = runnerOn(unit, () => scriptedSession({ hold }));
+    const { book, runner, opened, firstOpened } = runnerOn(unit, () => scriptedSession({ hold }));
     const first = await book.create({ title: 'First', instructions: 'One.' });
     const second = await book.create({ title: 'Second', instructions: 'Two.' });
     const due = await book.due();
@@ -161,6 +172,7 @@ describe('the goal runner while the unit is paused', () => {
       return run;
     };
     expect(await runner.runDue()).toBe(1);
+    await reachedBy(runner, firstOpened);
     expect(opened).toHaveLength(1);
     const waiting = (await book.due()).map((goal) => goal.id);
     expect(waiting).toHaveLength(1);
@@ -173,11 +185,10 @@ describe('the goal runner while the unit is paused', () => {
   it('lets a run that was admitted finish, with its session admitted on the run’s permit and no longer after', async () => {
     const unit = testUnit();
     const hold = deferred<void>();
-    const { book, runner, opened } = runnerOn(unit, () => scriptedSession({ hold }));
+    const { book, runner, firstOpened } = runnerOn(unit, () => scriptedSession({ hold }));
     const goal = await book.create({ title: 'Long', instructions: 'Take your time.' });
     expect(await runner.runDue()).toBe(1);
-    await expect.poll(() => opened.length).toBe(1);
-    const admission = opened[0]!.extra.activity as ISessionActivity;
+    const admission = (await reachedBy(runner, firstOpened)).activity as ISessionActivity;
 
     // A lease begins mid-run: the run is what keeps the unit busy, and what it starts inside is admitted.
     unit.activity.quiesce('op-1', 5_000);
@@ -196,17 +207,14 @@ describe('the goal runner while the unit is paused', () => {
 
   it('is busy for as long as a run is parked on an approval, and idle once it is answered', async () => {
     const unit = testUnit();
-    const { book, runner } = runnerOn(unit, () => scriptedSession({ prompt: true }));
+    const { book, runner, asked } = runnerOn(unit, () => scriptedSession({ prompt: true }));
     await book.create({ title: 'Buy', instructions: 'Buy the ticket.' });
     expect(await runner.runDue()).toBe(1);
-    await expect
-      .poll(async () => (await book.feed()).some((item) => item.kind === 'approval'))
-      .toBe(true);
+    const approval = await reachedBy(runner, asked);
 
     unit.activity.quiesce('op-1', 60_000);
     expect(await unit.activity.idle()).toBe(false);
-    const item = (await book.feed()).find((entry) => entry.kind === 'approval')!;
-    await runner.answer(item.id, false);
+    await runner.answer(approval.id, false);
     await runner.settled();
     expect(await unit.activity.idle()).toBe(true);
     expect(unit.activity.stats()).toMatchObject({ permits: 0, doubleReleases: 0 });
@@ -244,19 +252,20 @@ function channelOn(
   managed = true,
 ) {
   const book = new GoalBook({ store: createMemoryGoalStore() });
+  const approvals = createApprovalRegistry(book);
   const opened: IExtraSessionOptions[] = [];
   const channel = createChannelTurns({
     action: CONNECTOR_ACTION_CALLS,
     managed,
     book,
-    approvals: createApprovalRegistry(book),
+    approvals,
     activity: unit.activity,
     openSession: (extra) => {
       opened.push(extra);
       return scripted.session;
     },
   });
-  return { channel, opened };
+  return { channel, opened, asked: nextApproval(approvals) };
 }
 
 const KEY = { channel: 'messenger', conversationId: 'owner' } as const;
@@ -324,9 +333,14 @@ describe('a channel message while the unit is paused', () => {
   it('stays busy while its turn is parked on an approval, and releases its permit when the turn fails', async () => {
     const unit = testUnit();
     const scripted = scriptedSession({ prompt: true });
-    const { channel } = channelOn(unit, scripted);
+    const { channel, asked } = channelOn(unit, scripted);
     const turn = channel.runTurn(KEY, 'buy it');
-    await expect.poll(() => scripted.submits.length).toBe(1);
+    await Promise.race([
+      asked,
+      turn.then(() => {
+        throw new Error('The turn ended without asking');
+      }),
+    ]);
     unit.activity.quiesce('op-1', 60_000);
     expect(await unit.activity.idle()).toBe(false);
     await channel.stop();

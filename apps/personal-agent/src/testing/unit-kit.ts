@@ -50,6 +50,8 @@ export interface ITestUnit {
   readonly timers: IManualTimers;
   /** Runs once, inside the next quiet interval, between the two looks of an idle decision. */
   duringQuiet(action: () => void): void;
+  /** Resolves when no permit is held: at once, or when the last one is released. */
+  settled(): Promise<void>;
 }
 
 export function testUnit(): ITestUnit {
@@ -61,5 +63,38 @@ export function testUnit(): ITestUnit {
       hooks.splice(0).forEach((hook) => hook());
     },
   });
-  return { activity, timers, duringQuiet: (action) => void hooks.push(action) };
+  let onRelease: (() => void)[] = [];
+  const released = (): void => {
+    const told = onRelease;
+    onRelease = [];
+    told.forEach((tell) => tell());
+  };
+  const announced = (release: () => void) => (): void => {
+    release();
+    released();
+  };
+  const { enter, admit, track } = activity;
+  Object.assign(activity, {
+    enter: () => {
+      const release = enter();
+      return release === undefined ? undefined : announced(release);
+    },
+    admit: () => {
+      const permit = admit();
+      return permit === undefined ? undefined : { ...permit, release: announced(permit.release) };
+    },
+    track: (task) => {
+      void track(task).then(released, released);
+      return task;
+    },
+  } satisfies Pick<IUnitActivity, 'enter' | 'admit' | 'track'>);
+  return {
+    activity,
+    timers,
+    duringQuiet: (action) => void hooks.push(action),
+    settled: async () => {
+      while (activity.stats().permits > 0)
+        await new Promise<void>((resolve) => onRelease.push(resolve));
+    },
+  };
 }

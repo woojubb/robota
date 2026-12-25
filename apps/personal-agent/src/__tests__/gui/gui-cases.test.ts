@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
 import { toolResults } from '../../testing/scripted-model.js';
+import { signIn } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 
 import type { IHarness } from '../../testing/harness.js';
@@ -44,17 +45,14 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         await page.locator('textarea').fill('Keep a case on the sign-in mail.');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'I asked you in your feed.', { timeout: 15_000 });
+        await page.waitForFunction(bodyIncludes, 'I asked you in your feed.');
 
         const menu = page.getByRole('navigation', { name: 'Menu' });
         await menu.getByRole('button', { name: 'Feed' }).click();
-        await page.waitForFunction(bodyIncludes, 'Did you sign in just now?', { timeout: 15_000 });
+        await page.waitForFunction(bodyIncludes, 'Did you sign in just now?');
         // The evidence came from a mail, so it is plain text with its Markdown left literal, and the
         // question is not an approval.
         expect(await page.locator('strong', { hasText: 'new sign-in' }).count()).toBe(0);
@@ -63,9 +61,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page.screenshot({ path: `${harness.stateDir}/question-card.png` });
 
         await page.getByRole('button', { name: 'Yes, it was me' }).click();
-        await page.waitForFunction(bodyIncludes, 'You answered: Yes, it was me', {
-          timeout: 10_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'You answered: Yes, it was me');
         expect(await page.getByRole('button', { name: 'Yes, it was me' }).count()).toBe(0);
         const [recorded] = await harness.capabilities.cases.list();
         expect(recorded?.question).toBeUndefined();
@@ -74,7 +70,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         );
 
         await page.getByRole('button', { name: 'Open thread' }).click();
-        await page.waitForFunction(bodyIncludes, 'Back to feed', { timeout: 10_000 });
+        await page.waitForFunction(bodyIncludes, 'Back to feed');
         const thread = await page.getByRole('list', { name: 'History' }).innerText();
         expect(thread.indexOf('Noticed')).toBeLessThan(thread.indexOf('Asked you'));
         expect(thread.indexOf('Asked you')).toBeLessThan(thread.indexOf('You answered'));
@@ -83,14 +79,12 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page.screenshot({ path: `${harness.stateDir}/case-thread.png` });
 
         await page.getByRole('button', { name: 'Back to feed' }).click();
-        await page.waitForFunction(bodyIncludes, 'You answered: Yes, it was me', {
-          timeout: 10_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'You answered: Yes, it was me');
 
         // The agent closes the case after that answer: how it closed shows under the answer, as plain text.
         const resolution = 'Go to the service directly, not through **the mail**.';
         await harness.capabilities.cases.close(recorded!.id, resolution);
-        await page.waitForFunction(bodyIncludes, `Closed: ${resolution}`, { timeout: 10_000 });
+        await page.waitForFunction(bodyIncludes, `Closed: ${resolution}`);
         expect(await page.locator('strong', { hasText: 'the mail' }).count()).toBe(0);
         await page.screenshot({ path: `${harness.stateDir}/question-card-closed.png` });
       } finally {

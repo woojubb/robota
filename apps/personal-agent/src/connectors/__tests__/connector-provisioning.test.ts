@@ -400,13 +400,6 @@ it('recovers the pending operation after the installing process exits during dis
       body: payload,
     }),
   );
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  const stalled = new Promise<never>((_, reject) => {
-    timeout = setTimeout(
-      () => reject(new Error('the installer did not reach MCP discovery')),
-      12_000,
-    );
-  });
   let pendingId: string;
   try {
     await Promise.race([
@@ -414,12 +407,10 @@ it('recovers the pending operation after the installing process exits during dis
       exited.then(() => {
         throw new Error(`the installer exited before MCP discovery: ${errors}`);
       }),
-      stalled,
     ]);
     pendingId = connectorId(await call(w.agent, 'GET', ROUTE), 'operation', 'pending');
     expect(filesContaining(w.stateDir, TOKEN)).toEqual([]);
   } finally {
-    clearTimeout(timeout);
     child.kill('SIGKILL');
     await exited;
   }
@@ -445,4 +436,4 @@ it('recovers the pending operation after the installing process exits during dis
   expect(w.discoveries()).toBe(1);
   const connectors = await agent.capabilities.connectors.list();
   expect(connectors.map((item) => item.connector.id)).toEqual([id]);
-}, 20_000);
+});

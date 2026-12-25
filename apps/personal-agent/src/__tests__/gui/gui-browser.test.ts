@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { findChromiumExecutable } from '../../browser/node/playwright.js';
 import { resolveGuiRoot } from '../../base/server/page.js';
 import { findChromium } from '../../testing/browser-driver.js';
+import { signIn } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 
 import type { Server } from 'node:http';
@@ -62,10 +63,7 @@ describe.skipIf(
     const browser = await chromium!.launch();
     try {
       const page = await browser.newPage({ viewport: { width: 1400, height: 820 } });
-      await page.goto(harness.local.gui!.url);
-      await page.fill('input[name=code]', harness.local.gui!.accessCode);
-      await page.click('button[type=submit]');
-      await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+      await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
 
       await page.getByRole('main').getByRole('button', { name: 'Agent browser' }).click();
       const panel = page.getByRole('complementary', { name: 'Agent browser' });
@@ -73,10 +71,10 @@ describe.skipIf(
 
       await page.locator('main textarea').first().fill('Buy two concert tickets');
       await page.keyboard.press('Enter');
-      await page.waitForFunction(bodyIncludes, 'buying needs your approval', { timeout: 20_000 });
+      await page.waitForFunction(bodyIncludes, 'buying needs your approval');
 
       // The held submission leaves the page where it was, not on an error page.
-      await panel.getByText(`${shop.origin}/`, { exact: true }).waitFor({ timeout: 10_000 });
+      await panel.getByText(`${shop.origin}/`, { exact: true }).waitFor();
       await panel.getByText('Concert tickets', { exact: true }).waitFor();
       await panel.getByRole('img', { name: /What your agent sees on/u }).waitFor();
       const activity = panel.getByRole('region', { name: 'Browser activity' });
@@ -90,7 +88,7 @@ describe.skipIf(
       expect(shop.posts).toEqual([]);
 
       await panel.getByRole('button', { name: 'Stop' }).click();
-      await panel.getByText('Your agent has no page open.').waitFor({ timeout: 10_000 });
+      await panel.getByText('Your agent has no page open.').waitFor();
       await activity.getByText(/Stopped by you/u).waitFor();
       expect(shop.posts).toEqual([]);
     } finally {

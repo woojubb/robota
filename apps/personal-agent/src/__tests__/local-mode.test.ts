@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 
 import { getToolPermissionProfile } from '@robota-sdk/agent-core';
@@ -9,8 +9,24 @@ import { createFixtureWebRoot, startHarness } from '../testing/harness.js';
 import type { IHarness } from '../testing/harness.js';
 import { PERSONAL_CONTRIBUTIONS } from '../compose.js';
 
+/**
+ * The ports the web UI was asked to listen on. A test about the port itself reads what was asked and has a
+ * free one bound instead, since no port can be known to be free before it is held.
+ */
+const guiPorts = vi.hoisted(() => ({ asked: [] as (number | undefined)[], bindFree: false }));
+vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@robota-sdk/agent-local-host')>();
+  const startLoopbackGuiServer: typeof actual.startLoopbackGuiServer = (options) => {
+    guiPorts.asked.push(options.port);
+    return actual.startLoopbackGuiServer(guiPorts.bindFree ? { ...options, port: 0 } : options);
+  };
+  return { ...actual, startLoopbackGuiServer };
+});
+
 let harness: IHarness | undefined;
 afterEach(async () => {
+  guiPorts.asked = [];
+  guiPorts.bindFree = false;
   await harness?.close();
   harness = undefined;
 });
@@ -153,13 +169,9 @@ describe('web GUI server', () => {
   });
 
   it('serves the web UI on the fixed port it is given, so an address registered in advance stays valid', async () => {
-    const { createServer } = await import('node:http');
-    const probe = createServer();
-    await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', () => resolve()));
-    const port = (probe.address() as import('node:net').AddressInfo).port;
-    await new Promise<void>((resolve) => probe.close(() => resolve()));
-    harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot(), guiPort: port });
-    expect(new URL(harness.local.gui!.url).port).toBe(String(port));
+    guiPorts.bindFree = true;
+    harness = await startHarness({ gui: true, webRoot: createFixtureWebRoot(), guiPort: 45_321 });
+    expect(guiPorts.asked).toEqual([45_321]);
     expect((await fetch(harness.local.gui!.url)).status).toBe(200);
   });
 
@@ -179,16 +191,16 @@ describe('web GUI server', () => {
       });
       const oldPath = login.headers.get('location')!;
       const oldCookie = login.headers.get('set-cookie')!.split(';')[0]!;
-      const origin = new URL(first.url).origin;
       const guiPort = new URL(first.url).port;
       expect(new URL(harness.local.wsUrl).port).not.toBe(guiPort);
       expect(new URL(harness.local.httpUrl).port).not.toBe(guiPort);
       await harness.close();
       harness = undefined;
 
+      guiPorts.bindFree = true;
       harness = await startHarness({ gui: true, webRoot, stateDir });
       const next = harness.local.gui!;
-      expect(new URL(next.url).origin).toBe(origin);
+      expect(guiPorts.asked).toEqual([0, Number(guiPort)]);
       expect(
         (await fetch(new URL(oldPath, next.url), { headers: { cookie: oldCookie } })).status,
       ).not.toBe(200);
@@ -270,6 +282,50 @@ describe('web GUI server', () => {
 });
 
 describe('local mode start and stop', () => {
+  it('listens on the ports it is published with', async () => {
+    const { createServer } = await import('node:http');
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const { startLocalMode } = await import('../base/server/local-mode.js');
+    const { createProviderFromProfile } = await import('../settings/provider.js');
+    const stateDir = mkdtempSync(join(tmpdir(), 'personal-agent-published-'));
+    const webRoot = createFixtureWebRoot();
+    // A port the test holds shows which one a start asks for: the start is refused it.
+    const busy = createServer();
+    await new Promise<void>((resolve) => busy.listen(0, '127.0.0.1', () => resolve()));
+    const taken = (busy.address() as import('node:net').AddressInfo).port;
+    const start = (ports: { guiPort: number; wsPort: number }) =>
+      startLocalMode({
+        contributions: PERSONAL_CONTRIBUTIONS,
+        model: 'test-model',
+        stateDir,
+        provider: createProviderFromProfile(
+          {
+            type: 'openai',
+            model: 'scripted-model',
+            baseURL: 'http://127.0.0.1/',
+            apiKeyEnv: 'KEY',
+          },
+          { KEY: 'k' },
+        ),
+        webRoot,
+        server: { publicOrigin: 'http://agent.test', accessCode: 'c'.repeat(43), ...ports },
+      });
+    try {
+      await expect(start({ guiPort: taken, wsPort: 0 })).rejects.toThrow(
+        `GUI port ${taken} is in use`,
+      );
+      await expect(start({ guiPort: 0, wsPort: taken })).rejects.toMatchObject({
+        cause: { code: 'EADDRINUSE', port: taken },
+      });
+    } finally {
+      await new Promise<void>((resolve) => busy.close(() => resolve()));
+      rmSync(stateDir, { recursive: true, force: true });
+      rmSync(webRoot, { recursive: true, force: true });
+    }
+  });
+
   it('keeps the previous GUI port when a later runtime fails to start', async () => {
     const { createServer } = await import('node:http');
     const { mkdtempSync, rmSync } = await import('node:fs');

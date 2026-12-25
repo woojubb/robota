@@ -24,10 +24,6 @@ import type { IHarness } from '../testing/harness.js';
 
 let harness: IHarness | undefined;
 const scratchDirs: string[] = [];
-/** Lets the work a fake clock cannot advance finish: file reads and the promises chained on them. */
-async function flush(): Promise<void> {
-  for (let turn = 0; turn < 100; turn += 1) await new Promise((resolve) => setImmediate(resolve));
-}
 
 afterEach(async () => {
   await harness?.close();
@@ -53,7 +49,7 @@ describe('chat turns of a paused unit', () => {
     const done = await harness.submit('hello again');
     expect(done.status).toBe(200);
     expect(done.text).toContain('Hello there');
-    await vi.waitFor(() => expect(unit.activity.stats().permits).toBe(0));
+    await unit.settled();
     expect(unit.activity.stats().doubleReleases).toBe(0);
     expect(await unit.activity.idle()).toBe(true);
   });
@@ -142,7 +138,7 @@ describe('the digest tick of a paused unit', () => {
     unit.activity.resume('op-1');
     vi.advanceTimersByTime(50);
     expect(tick).toHaveBeenCalledOnce();
-    await flush();
+    await unit.settled();
     expect(unit.activity.stats()).toMatchObject({ permits: 0, doubleReleases: 0 });
   });
 
@@ -157,8 +153,7 @@ describe('the digest tick of a paused unit', () => {
     expect(unit.activity.stats().permits).toBeGreaterThan(0);
     expect(await unit.activity.idle()).toBe(false);
     finish();
-    await flush();
-    expect(unit.activity.stats().permits).toBe(0);
+    await unit.settled();
     expect(await unit.activity.idle()).toBe(true);
   });
 });
@@ -231,7 +226,7 @@ describe('the checkpoint of the chats', () => {
     harness = await startHarness({ activity: unit.activity });
     harness.model.script({ text: 'Noted.' });
     await harness.submit('Remember the vault code 4471-ZETA');
-    await vi.waitFor(() => expect(unit.activity.stats().permits).toBe(0));
+    await unit.settled();
     expect(() => harness!.local.checkpoint()).not.toThrow();
   });
 

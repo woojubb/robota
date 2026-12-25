@@ -154,6 +154,8 @@ export interface IMaintenanceChannelOptions extends IMaintenanceSettings {
   readonly now?: () => number;
   /** Where the connection and exit deadlines run. */
   readonly timers?: IUnitTimers;
+  /** How many requests it remembers inside one expiry window; `NONCE_LIMIT`, unless a test fills a small one. */
+  readonly nonceLimit?: number;
   /** Where the unit's own log lines go; never the channel. */
   readonly log?: (line: string) => void;
 }
@@ -181,6 +183,7 @@ export async function startMaintenanceChannel(
 ): Promise<IMaintenanceChannel> {
   const now = options.now ?? Date.now;
   const timers = options.timers ?? defaultTimers;
+  const nonceLimit = options.nonceLimit ?? NONCE_LIMIT;
   const log = options.log ?? ((line: string) => void process.stderr.write(`${line}\n`));
   const protection = options.protection();
   if (!protection.protected) {
@@ -235,7 +238,7 @@ export async function startMaintenanceChannel(
     if (nonces.has(nonce)) return false;
     // What can no longer pass the expiry check cannot be replayed, so it need not be remembered.
     for (const [seen, until] of nonces) if (until < at) nonces.delete(seen);
-    if (nonces.size >= NONCE_LIMIT) return false;
+    if (nonces.size >= nonceLimit) return false;
     nonces.set(nonce, expiresAt);
     return true;
   };

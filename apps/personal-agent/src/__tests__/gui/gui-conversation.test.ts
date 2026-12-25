@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { findChromium } from '../../testing/browser-driver.js';
 import { resolveGuiRoot } from '../../base/server/page.js';
+import { finishedMessage, signIn } from '../../testing/gui-page.js';
 import { startHarness } from '../../testing/harness.js';
 
 import type { IHarness } from '../../testing/harness.js';
@@ -28,15 +29,10 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage();
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         await page.locator('textarea').fill('Hello personal agent');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'GUI reply from the personal agent', {
-          timeout: 15_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'GUI reply from the personal agent');
         expect(await page.content()).toContain('scripted-model');
       } finally {
         await browser.close();
@@ -61,20 +57,16 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
         page.on('dialog', (dialog) => void dialog.accept());
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         await page.locator('textarea').fill('Remember that Mina is allergic to peanuts');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'Noted: Mina is allergic to peanuts.', {
-          timeout: 15_000,
-        });
+        // A chat whose turn still runs is cleaned only once the turn is over.
+        await finishedMessage(page, 'Noted: Mina is allergic to peanuts.').waitFor();
 
         const menu = page.getByRole('navigation', { name: 'Menu' });
         await menu.getByRole('button', { name: 'Library' }).click();
         await page.getByRole('button', { name: 'Mina', exact: true }).click();
-        await page.waitForFunction(bodyIncludes, 'You said', { timeout: 5_000 });
+        await page.waitForFunction(bodyIncludes, 'You said');
         expect(await page.getByRole('article').innerText()).toContain(
           'Mina is allergic to peanuts',
         );
@@ -84,33 +76,30 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .getByRole('textbox', { name: 'Corrected fact' })
           .fill('Mina is allergic to peanuts and shellfish');
         await page.getByRole('button', { name: 'Save correction' }).click();
-        await page.waitForFunction(bodyIncludes, 'No longer current (1)', { timeout: 5_000 });
+        await page.waitForFunction(bodyIncludes, 'No longer current (1)');
         await page.screenshot({ path: join(harness.stateDir, 'library.png') });
 
         // The menu's search field opens the results.
         await menu.getByRole('searchbox', { name: 'Search' }).fill('shellfish');
         await menu.getByRole('searchbox', { name: 'Search' }).press('Enter');
         await page.getByRole('button', { name: /Mina/u }).click();
-        await page.waitForFunction(bodyIncludes, 'Mina is allergic to peanuts and shellfish', {
-          timeout: 5_000,
-        });
+        await page.waitForFunction(bodyIncludes, 'Mina is allergic to peanuts and shellfish');
 
         await page.getByRole('button', { name: 'Forget page' }).click();
-        await page.waitForFunction(bodyIncludes, 'Nothing yet', { timeout: 5_000 });
+        await page.waitForFunction(bodyIncludes, 'Nothing yet');
         expect(await harness.capabilities.wiki.recall('shellfish')).toBe('No wiki pages match.');
 
         await menu.getByRole('button', { name: 'Settings' }).click();
-        await page.waitForFunction(bodyIncludes, 'Where your data lives', { timeout: 5_000 });
+        await page.waitForFunction(bodyIncludes, 'Where your data lives');
         expect(await page.getByRole('textbox', { name: 'Model' }).inputValue()).toBe(
           'scripted-model',
         );
 
         // The chat stayed mounted while other menus were open, and what was forgotten is gone from it.
         await menu.getByRole('button', { name: 'Chat', exact: true }).click();
-        const chat = await page.locator('body').innerText();
-        expect(chat).toContain('Remember that [forgotten]');
-        expect(chat).toContain('Noted: [forgotten].');
-        expect(chat).not.toContain('peanuts');
+        await page.waitForFunction(bodyIncludes, 'Remember that [forgotten]');
+        await page.waitForFunction(bodyIncludes, 'Noted: [forgotten].');
+        expect(await page.locator('body').innerText()).not.toContain('peanuts');
       } finally {
         await browser.close();
       }
@@ -125,13 +114,10 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const browser = await chromium!.launch();
       try {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-        await page.goto(harness.local.gui!.url);
-        await page.fill('input[name=code]', harness.local.gui!.accessCode);
-        await page.click('button[type=submit]');
-        await page.waitForFunction(bodyIncludes, 'Session connected', { timeout: 15_000 });
+        await signIn(page, harness.local.gui!.url, harness.local.gui!.accessCode);
         await page.locator('textarea').fill('Plan the weekend trip');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'Reply in the first chat', { timeout: 15_000 });
+        await page.waitForFunction(bodyIncludes, 'Reply in the first chat');
 
         await page
           .getByRole('navigation', { name: 'Menu' })
@@ -140,11 +126,10 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         await page.waitForFunction(
           (text: string) => !document.body.innerText.includes(text),
           'Reply in the first chat',
-          { timeout: 15_000 },
         );
         await page.locator('textarea').fill('Draft a birthday message');
         await page.keyboard.press('Enter');
-        await page.waitForFunction(bodyIncludes, 'Reply in the second chat', { timeout: 15_000 });
+        await page.waitForFunction(bodyIncludes, 'Reply in the second chat');
 
         const show = page.getByRole('button', { name: 'Show sessions' });
         if (await show.isVisible()) await show.click();
@@ -152,7 +137,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           .getByLabel('Sessions')
           .getByRole('button', { name: 'Plan the weekend trip', exact: true })
           .click();
-        await page.waitForFunction(bodyIncludes, 'Reply in the first chat', { timeout: 15_000 });
+        await page.waitForFunction(bodyIncludes, 'Reply in the first chat');
         expect(await page.locator('body').innerText()).not.toContain('Reply in the second chat');
       } finally {
         await browser.close();

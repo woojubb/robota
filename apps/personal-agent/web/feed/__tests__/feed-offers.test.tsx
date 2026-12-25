@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import React, { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BrowseView } from '../../tasks/Browse.js';
 import { FeedView } from '../Feed.js';
@@ -13,6 +13,9 @@ import type { IPersonalApi } from '../../shell/client.js';
 import type { IFeedItemView } from '../../../src/goals/contract.js';
 import type { ITaskOfferView } from '../../../src/tasks/contract.js';
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -50,8 +53,13 @@ function showFeed(
   return { onOpenOffer };
 }
 
-const entries = async () =>
-  within(await screen.findByRole('list', { name: 'Suggested tasks' })).getAllByRole('listitem');
+/** Moves the page's clock on and draws every answer it has by then; only the test moves this clock. */
+const later = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+const entries = async () => {
+  await later(0);
+  return within(screen.getByRole('list', { name: 'Suggested tasks' })).getAllByRole('listitem');
+};
 
 /** The Feed and Browse as the shell wires them: the button on a Feed entry opens that offer's card. */
 function Shell({ world }: { readonly world: IOffersWorld }): React.ReactElement {
@@ -208,15 +216,15 @@ describe('the suggestions in the Feed', () => {
       throw new Error('The agent is not reachable');
     });
     showFeed(world, { items: [REPORT] });
-    expect(await screen.findByRole('heading', { name: 'Weather' })).toBeTruthy();
-    await waitFor(() => expect(world.taskOffers).toHaveBeenCalledTimes(1));
+    await later(0);
+    expect(screen.getByRole('heading', { name: 'Weather' })).toBeTruthy();
+    expect(world.taskOffers).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.queryByRole('list', { name: 'Suggested tasks' })).toBeNull();
     expect(screen.queryByText(/not reachable/u)).toBeNull();
   });
 
   it('keeps the suggestions it has when a later read fails, and follows them when it works again', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
     const world = offersWorld({ offers: [offer({ reason: 'First read.' })] });
     let reads = 0;
     world.taskOffers.mockImplementation(async () => {
@@ -230,18 +238,19 @@ describe('the suggestions in the Feed', () => {
     });
     showFeed(world);
     expect(within((await entries())[0]!).getByText('First read.')).toBeTruthy();
-    await act(() => vi.advanceTimersByTimeAsync(OFFERS_REFRESH_MS));
+    await later(OFFERS_REFRESH_MS);
     expect(reads).toBe(2);
     expect(within((await entries())[0]!).getByText('First read.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    await act(() => vi.advanceTimersByTimeAsync(OFFERS_REFRESH_MS));
+    await later(OFFERS_REFRESH_MS);
     expect(within((await entries())[0]!).getByText('Third read.')).toBeTruthy();
   });
 
   it('asks nothing of the agent about offers when the Feed has no way to open one', async () => {
     const world = offersWorld({ offers: [offer()] });
     render(<FeedView api={feedApi(world, [REPORT])} onOpenGoal={() => undefined} />);
-    expect(await screen.findByRole('heading', { name: 'Weather' })).toBeTruthy();
+    await later(0);
+    expect(screen.getByRole('heading', { name: 'Weather' })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Suggested tasks' })).toBeNull();
     expect(world.taskOffers).not.toHaveBeenCalled();
   });
@@ -256,9 +265,10 @@ describe('the suggestions in the Feed', () => {
     render(<Shell world={world} />);
     const [, older] = await entries();
     fireEvent.click(within(older!).getByRole('button', { name: 'Open suggestion' }));
-    await screen.findByRole('heading', { name: 'Browse', level: 1 });
-    const suggested = within(await screen.findByRole('region', { name: 'Suggested for you' }));
-    const cards = await suggested.findAllByRole('article');
+    await later(0);
+    expect(screen.getByRole('heading', { name: 'Browse', level: 1 })).toBeTruthy();
+    const suggested = within(screen.getByRole('region', { name: 'Suggested for you' }));
+    const cards = suggested.getAllByRole('article');
     const [newer, sent] = cards;
     // The card for the entry that was pressed is the current one and is open; the other is untouched.
     expect(sent!.getAttribute('aria-current')).toBe('true');
@@ -266,7 +276,7 @@ describe('the suggestions in the Feed', () => {
     expect(within(sent!).getByRole('button', { name: 'Hide details' })).toBeTruthy();
     expect(newer!.getAttribute('aria-current')).toBeNull();
     expect(within(newer!).getByRole('button', { name: 'Show details' })).toBeTruthy();
-    await waitFor(() => expect(world.taskOffer).toHaveBeenCalledTimes(1));
+    expect(world.taskOffer).toHaveBeenCalledTimes(1);
     expect(world.taskOffer).toHaveBeenCalledWith('offer-a');
     // Nothing was started or decided by getting there.
     expect(world.startTask).not.toHaveBeenCalled();
