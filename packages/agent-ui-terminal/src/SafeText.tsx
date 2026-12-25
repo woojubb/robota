@@ -10,8 +10,9 @@
  * is the point — the boundary is not "the sites judged to carry untrusted text", because that
  * judgement is easy to get wrong.
  *
- * This module is the only permitted importer of Ink's `Text` in the package. No check enforces it:
- * a module that imports `Text` from `ink` puts its strings on the terminal unsanitized.
+ * Ink shows a string through `Text` and `Transform`, and this is the only module that takes either.
+ * `safe-text-single-entry.test.tsx` reads every other product file and fails on one that goes around
+ * it, or that gives `RenderedText` anything but the output of a renderer that sanitizes.
  */
 
 import { Text as InkText } from 'ink';
