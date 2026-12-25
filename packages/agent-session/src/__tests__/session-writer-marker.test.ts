@@ -9,7 +9,6 @@
  * the last block uses real processes.
  */
 
-import { spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -18,14 +17,13 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
@@ -33,11 +31,25 @@ import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { NodeSessionStore } from '../session-store.js';
+import { runSourceChild, sourceModule } from './killed-child-helpers.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
+import type { ISourceChild } from './killed-child-helpers.js';
+
+const roots: string[] = [];
+/** Ends the holds a case leaves standing. */
+const holds: (() => void)[] = [];
+
+afterEach(() => {
+  // Whoever holds a marker has its file open, and Windows does not remove an open file.
+  for (const letGo of holds.splice(0)) letGo();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'writer-marker-')));
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'writer-marker-')));
+  roots.push(root);
+  return root;
 }
 
 function record(id: string, text = 'hello'): IInteractiveSessionRecord {
@@ -116,6 +128,7 @@ describe('a session claimed by one store instance', () => {
     const sealer = createTestArtifactSealer();
     const first = new NodeSessionStore(dir, { sealing: { sealer } });
     const claim = first.claim('sess_a', { fresh: true });
+    holds.push(() => claim.release());
     first.save(record('sess_a'), { claim, provenance: 'owner' });
     const before = readFileSync(fileOf(dir, 'sess_a'));
     const second = new NodeSessionStore(dir, { sealing: { sealer } });
@@ -148,6 +161,7 @@ describe('a session claimed by one store instance', () => {
     const dir = newStoreDir();
     const store = plain(dir);
     const claim = store.claim('sess_a', { fresh: true });
+    holds.push(() => claim.release());
     store.save(record('sess_a', 'first'), { claim });
     // What a forced release does from a machine that shares the files and cannot see this lock.
     unlinkSync(markerOf(dir, 'sess_a'));
@@ -165,6 +179,7 @@ describe('a session claimed by one store instance', () => {
     const dir = newStoreDir();
     const first = plain(dir);
     const claim = first.claim('sess_a', { fresh: true });
+    holds.push(() => claim.release());
     first.save(record('sess_a', 'saved'), { claim });
 
     const copy = plain(dir).claim('sess_a', { copy: true });
@@ -178,7 +193,11 @@ describe('a session claimed by one store instance', () => {
 describe('a writer marker another process left', () => {
   it('stands while that process holds it, whatever host its record names', () => {
     const dir = newStoreDir();
-    holdProcessMarker(claimsOf(dir), 'sess_a', { pid: OTHER_PID, hostname: 'the-host' });
+    const other = holdProcessMarker(claimsOf(dir), 'sess_a', {
+      pid: OTHER_PID,
+      hostname: 'the-host',
+    });
+    holds.push(() => other.abandon());
     const store = new NodeSessionStore(dir, { sealing: 'plain', releaseCommand: RELEASE });
 
     const refusal = thrownBy(() => store.claim('sess_a')) as Error;
@@ -394,28 +413,24 @@ describe('the unlock-time tag of a pending raise', () => {
 });
 
 describe('two real processes on one session', () => {
-  const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
-  const storeUrl = pathToFileURL(
-    fileURLToPath(new URL('../session-store.ts', import.meta.url)),
-  ).href;
-  const children: ChildProcess[] = [];
+  const children: ISourceChild[] = [];
 
-  afterEach(() => {
-    for (const child of children.splice(0)) child.kill('SIGKILL');
+  afterEach(async () => {
+    for (const child of children.splice(0)) await child.kill();
   });
 
   /**
    * A real process that claims `id` in the store at `dir` (under `lease`, when it is given one),
-   * reports, and stays alive while it holds the claim.
+   * reports, and stays alive while it holds the claim; one that was refused has nothing left to do.
    */
   async function claimIn(
     dir: string,
     id: string,
     lease?: string,
-  ): Promise<{ child: ChildProcess; report: Record<string, unknown> }> {
+  ): Promise<{ child: ISourceChild; report: Record<string, unknown> }> {
     const options = lease === undefined ? { fresh: true } : { lease };
     const script = [
-      `import { NodeSessionStore } from ${JSON.stringify(storeUrl)};`,
+      `import { NodeSessionStore } from ${sourceModule('session-store.ts')};`,
       "const store = new NodeSessionStore(process.argv[1], { sealing: 'plain' });",
       'try {',
       `  store.claim(${JSON.stringify(id)}, ${JSON.stringify(options)});`,
@@ -423,33 +438,11 @@ describe('two real processes on one session', () => {
       '  setInterval(() => {}, 1000);',
       '} catch (error) {',
       "  process.stdout.write(JSON.stringify({ claimed: false, reason: error.reason, holder: error.holder }) + '\\n');",
-      '  process.exit(0);',
       '}',
     ].join('\n');
-    const child = spawn(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script, dir],
-      { stdio: ['ignore', 'pipe', 'inherit'] },
-    );
+    const child = runSourceChild(script, [dir]);
     children.push(child);
-    const line = await new Promise<string>((resolve, reject) => {
-      let out = '';
-      child.stdout!.on('data', (chunk: Buffer) => {
-        out += chunk.toString('utf8');
-        if (out.includes('\n')) resolve(out.trim());
-      });
-      child.once('exit', (code, signal) => {
-        if (!out.includes('\n')) reject(new Error(`child ended (${code}, ${signal})`));
-      });
-    });
-    return { child, report: JSON.parse(line) as Record<string, unknown> };
-  }
-
-  /** Kills `child` outright, so nothing of its own lets its marker go. */
-  async function kill(child: ChildProcess): Promise<void> {
-    const ended = new Promise((resolve) => child.once('exit', resolve));
-    child.kill('SIGKILL');
-    await ended;
+    return { child, report: JSON.parse(await child.firstLine()) as Record<string, unknown> };
   }
 
   it('refuses the second process, naming the first, and takes it once the first was killed', async () => {
@@ -463,12 +456,12 @@ describe('two real processes on one session', () => {
       holder: { pid: holder.child.pid, self: false, liveness: 'alive' },
     });
 
-    await kill(holder.child);
+    await holder.child.kill();
 
     expect(store.hasWriter('sess_shared')).toBe(false);
     const claim = store.claim('sess_shared');
     claim.release();
-  }, 60_000);
+  });
 
   it('lends to a second process, whose hold keeps the id after the lease ended and until it is gone', async () => {
     const dir = newStoreDir();
@@ -486,24 +479,25 @@ describe('two real processes on one session', () => {
       holder: { self: false, liveness: 'alive' },
     });
 
-    await kill(borrower.child);
+    await borrower.child.kill();
 
     expect(store.hasWriter('sess_fork')).toBe(false);
     store.claim('sess_fork').release();
-  }, 60_000);
+  });
 
   it('refuses a second process while this one holds the claim', async () => {
     const dir = newStoreDir();
     const claim = plain(dir).claim('sess_shared', { fresh: true });
     try {
-      const { report } = await claimIn(dir, 'sess_shared');
+      const { child, report } = await claimIn(dir, 'sess_shared');
       expect(report).toMatchObject({
         claimed: false,
         reason: 'has_writer',
         holder: { pid: process.pid, self: false, liveness: 'alive' },
       });
+      await expect(child.ended).resolves.toMatchObject({ status: 0 });
     } finally {
       claim.release();
     }
-  }, 60_000);
+  });
 });
