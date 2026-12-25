@@ -3,11 +3,13 @@ import { isIP } from 'node:net';
 import { WebSocket, WebSocketServer } from 'ws';
 import { bearerCredential } from '@robota-sdk/agent-transport';
 import { createBearerResourceServer } from '@robota-sdk/agent-transport/node';
+import { systemClock } from '../hosted-runtime-clock.js';
 import { DesktopRefused, desktopBindingKey } from './authorization.js';
 import { DESKTOP_FRAME_BYTES } from './worker-port.js';
 import type { HostedDesktopAuthorization, IDesktopBinding } from './authorization.js';
 import type { HostedDesktopAuthorityStore, IDesktopAccess } from './authority-store.js';
 import type { HostedDesktopWorkerPort } from './worker-port.js';
+import type { IHostedRuntimeClock, THostedRuntimeTimer } from '../hosted-runtime-types.js';
 import type { IncomingMessage, Server } from 'node:http';
 import type { Duplex } from 'node:stream';
 
@@ -38,6 +40,7 @@ export class HostedDesktopGateway {
   private readonly names;
   private readonly proxies: ReadonlySet<string>;
   private readonly interval: number;
+  private readonly clock: IHostedRuntimeClock;
   private closed = false;
   private readonly upgrades = new Set<Duplex>();
   constructor(
@@ -48,8 +51,11 @@ export class HostedDesktopGateway {
       readonly ports: ReadonlyMap<string, HostedDesktopWorkerPort>;
       readonly trustedProxies?: readonly string[];
       readonly policyIntervalMs?: number;
+      /** Measures the five seconds a request body or an authority check may take. */
+      readonly clock?: IHostedRuntimeClock;
     },
   ) {
+    this.clock = options.clock ?? systemClock;
     this.interval = options.policyIntervalMs ?? 1000;
     if (
       !Number.isSafeInteger(this.interval) ||
@@ -103,19 +109,19 @@ export class HostedDesktopGateway {
   }
   private async bounded<T>(work: (signal: AbortSignal) => Promise<T>): Promise<T> {
     const abort = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: THostedRuntimeTimer | undefined;
     try {
       return await Promise.race([
         work(abort.signal),
         new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(() => {
+          timer = this.clock.setTimeout(() => {
             abort.abort();
             reject(new DesktopRefused('authority-timeout'));
           }, 5000);
         }),
       ]);
     } finally {
-      if (timer) clearTimeout(timer);
+      if (timer !== undefined) this.clock.clearTimeout(timer);
       abort.abort();
     }
   }
@@ -151,7 +157,7 @@ export class HostedDesktopGateway {
       res.writeHead(404).end();
       return;
     }
-    const timer = setTimeout(() => req.destroy(), 5000);
+    const timer = this.clock.setTimeout(() => req.destroy(), 5000);
     try {
       const body = await this.body(req);
       if (req.url?.endsWith('/pair')) {
@@ -231,7 +237,7 @@ export class HostedDesktopGateway {
         res.writeHead(204).end();
       }
     } finally {
-      clearTimeout(timer);
+      this.clock.clearTimeout(timer);
     }
   }
   private readonly upgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
