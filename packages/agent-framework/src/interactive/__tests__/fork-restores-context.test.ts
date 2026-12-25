@@ -94,7 +94,7 @@ describe.runIf(process.platform === 'linux')('fork restores conversation context
  * Linux-only project mutation, this one does not. Without the restore read the fork would rebuild
  * its prompt and the sentinel would never reach it.
  */
-describe('a fork inherits the persisted system prompt', () => {
+describe('a fork inherits the persisted system prompt, a plain resume does not', () => {
   const SENTINEL = 'PARENT ASSEMBLED PROMPT — fork sentinel';
   const open: ScriptedSessionHarness[] = [];
   let sharedCwd: string | undefined;
@@ -176,7 +176,9 @@ describe('a fork inherits the persisted system prompt', () => {
     const contents = (resumed.requests[0] ?? []).map((message) => String(message.content));
     expect(contents).toContain('Remember the number 42');
     expect(contents).not.toContain(SENTINEL);
-    expect(resumed.session.getSession().getSystemMessage()).not.toBe(SENTINEL);
+    const prompt = resumed.session.getSession().getSystemMessage();
+    expect(prompt.length).toBeGreaterThan(0);
+    expect(resumed.requests[0]?.[0]).toMatchObject({ role: 'system', content: prompt });
   });
 
   it('a fork of a record with no systemPrompt rebuilds the prompt', async () => {
