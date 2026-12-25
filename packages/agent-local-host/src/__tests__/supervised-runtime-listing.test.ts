@@ -113,12 +113,16 @@ describe('listing supervised runtimes', () => {
   });
 
   it('lists runtimes in id order however long each takes to answer', async () => {
+    const firstAsked = Promise.withResolvers<void>();
     const thirdAsked = Promise.withResolvers<void>();
-    const third = await runtime(THIRD, (request, context) => {
+    // The third answers only once the first is there to see it, and the first only after the third.
+    const third = await runtime(THIRD, async (request, context) => {
       thirdAsked.resolve();
+      await firstAsked.promise;
       return running({ activity: 'idle' })(request, context);
     });
     await runtime(FIRST, async (_request, context) => {
+      firstAsked.resolve();
       await thirdAsked.promise;
       await once(third.connections[0]!, 'close');
       return replyOf(context.id, context.generation, { status: 'running', activity: 'working' });
