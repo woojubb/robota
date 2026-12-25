@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { fileURLToPath } from 'node:url';
 
 import { PlatformApiError, PlatformClient } from '@robota-sdk/agent-platform/client';
 import * as contract from '@robota-sdk/agent-platform-robota/contract';
@@ -13,6 +14,7 @@ import { judge, matches, openDesk, runSet } from '../../../../scripts/korean-che
 import set from '../__fixtures__/korean.json';
 import { agentStage } from './parts';
 
+const script = fileURLToPath(new URL('../../../../scripts/korean-check.mjs', import.meta.url));
 const { cases, ...manner } = set;
 const good = { status: 'succeeded', calls: [], text: 'Fine.', used: [] };
 const faults = (one: object, seen: object = {}): string[] =>
@@ -52,7 +54,6 @@ describe('the set of conversations', () => {
     const containing = cases[pairAt]?.name ?? '';
     const exact = cases[pairAt + 1]?.name ?? '';
     expect(containing).toContain(exact);
-    const script = new URL('../../../../scripts/korean-check.mjs', import.meta.url).pathname;
     const env = { ...process.env };
     delete env.PLATFORM_URL;
     delete env.PLATFORM_KEY;
@@ -293,7 +294,6 @@ describe('the set is run', () => {
     }).listen(0, '127.0.0.1');
     await once(server, 'listening');
     const { port } = server.address() as AddressInfo;
-    const script = new URL('../../../../scripts/korean-check.mjs', import.meta.url).pathname;
     const args = ['--limit-usd', '1', '--usd-per-million', '1', '--only', small?.name ?? ''];
     const child = spawn(process.execPath, [script, ...args], {
       env: { ...process.env, PLATFORM_URL: `http://127.0.0.1:${port}`, PLATFORM_KEY: 'secret-key' },
