@@ -47,7 +47,10 @@ async function channel(answer: (exchange: IExchange) => void): Promise<number> {
   return (server.address() as AddressInfo).port;
 }
 
-/** The exit code of the helper, which always ends by itself: it gives up with 1. */
+/** The longest delay a timer takes: giving up exits with 1 too, so it must not be able to come first. */
+const NEVER_MS = 2 ** 31 - 1;
+
+/** The exit code of the helper. */
 function run(script: string, environment: Record<string, string>): Promise<number | null> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['-e', script], {
@@ -62,7 +65,7 @@ function run(script: string, environment: Record<string, string>): Promise<numbe
 async function helper(
   action: string,
   answer: (exchange: IExchange) => void,
-  timeoutMs = 5_000,
+  timeoutMs = NEVER_MS,
 ): Promise<{ code: number | null; sent: string }> {
   let sent = '';
   const port = await channel((exchange) => {
@@ -118,7 +121,7 @@ describe('the maintenance helper run with a real node against a unit channel', (
   });
 
   // The next two units answer and keep the connection open: the helper must close its own side. One
-  // that waited for the unit would give up with 1.
+  // that waited for the unit would not end at all.
   it('exits 6 for a failed stop without waiting for the unit to close, which the unit may itself be waiting for', async () => {
     const result = await helper('stop', ({ socket }) => {
       socket.write(JSON.stringify({ status: 'failed' }));
@@ -177,7 +180,7 @@ describe('the maintenance helper run with a real node against a unit channel', (
   it('exits 1 when nothing listens', async () => {
     // The system never hands port 1 to a listener that asks for any free port.
     const environment = { PERSONAL_AGENT_MAINTENANCE_REQUEST: request('stop') };
-    expect(await run(maintenanceHelperScript(1, 2_000), environment)).toBe(1);
+    expect(await run(maintenanceHelperScript(1, NEVER_MS), environment)).toBe(1);
   });
 
   it.each<[string, Record<string, string>]>([
@@ -187,6 +190,6 @@ describe('the maintenance helper run with a real node against a unit channel', (
     ['names an inherited property', { PERSONAL_AGENT_MAINTENANCE_REQUEST: request('__proto__') }],
   ])('exits 1 when the request in its environment %s', async (_what, environment) => {
     const port = await channel(() => undefined);
-    expect(await run(maintenanceHelperScript(port, 2_000), environment)).toBe(1);
+    expect(await run(maintenanceHelperScript(port, NEVER_MS), environment)).toBe(1);
   });
 });
