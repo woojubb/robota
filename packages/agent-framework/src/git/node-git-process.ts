@@ -1,16 +1,24 @@
 /**
  * The Node implementation of the git port every `/git` verb runs git through.
  *
- * argv only: `execFile` with `shell: false`, so no user token is ever parsed as shell syntax; stdin
- * is closed at once, so a hook that reads it sees EOF instead of hanging; output is capped, the child
- * is bounded by a timeout, and every way a run can end is a typed outcome rather than a throw. Exit
+ * argv only: `spawn` without a shell, so no user token is ever parsed as shell syntax; stdin is
+ * closed at once, so whatever reads it sees EOF instead of hanging; output is capped, the child is
+ * bounded by a timeout, and every way a run can end is a typed outcome rather than a throw. Exit
  * codes are DATA: `diff --cached --quiet` answers with 1, and that is an answer, not an error.
+ *
+ * A run that is stopped, by its timeout, an abort or the output cap, settles only after git has
+ * exited, so whoever goes by the outcome finds no git that still writes or holds the repository. What
+ * git started, a hook or a helper, ends with it on Windows and in secure mode, where git has a session
+ * of its own. In plain mode on POSIX git shares the terminal's session, so that a signing prompt
+ * reaches the person, and what it started is left to end by itself.
  */
+import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 
-import { execFileInChildSession } from '@robota-sdk/agent-core/node';
+import { endProcessGroupOnProcessExit, withChildSession } from '@robota-sdk/agent-core/node';
+import { killProcessTree } from '@robota-sdk/agent-os/process';
 
-import type { ExecFileException } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
 import type {
   IGitProcessPort,
   TGitProcessFailureReason,
@@ -65,88 +73,117 @@ export function gitEnvironment(source: NodeJS.ProcessEnv = process.env): NodeJS.
   return env;
 }
 
+const ABORTED = 'the run was aborted before git finished';
+
 function failed(reason: TGitProcessFailureReason, detail: string): TGitProcessOutcome {
   return { kind: 'failed', reason, detail };
 }
 
-function signalNumber(signal: NodeJS.Signals): number {
-  return constants.signals[signal] ?? 0;
+/** How a git that ended by itself ended; one ended by a signal reports 128 + the signal number. */
+function exited(child: ChildProcess, stdout: string, stderr: string): TGitProcessOutcome {
+  const { exitCode, signalCode } = child;
+  return {
+    kind: 'exited',
+    stdout,
+    stderr,
+    exitCode: exitCode ?? SIGNAL_EXIT_BASE + (signalCode ? constants.signals[signalCode] : 0),
+  };
 }
 
-function toOutcome(
-  error: ExecFileException | null,
-  stdout: string,
-  stderr: string,
-  context: { executable: string; timeoutMs: number; signal: AbortSignal | undefined },
-): TGitProcessOutcome {
-  if (error === null) return { kind: 'exited', stdout, stderr, exitCode: 0 };
-  if (context.signal?.aborted === true || error.name === 'AbortError') {
-    return failed('aborted', 'the run was aborted before git exited');
-  }
-  if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
-    return failed(
-      'output-too-large',
-      `git produced more than ${OUTPUT_CAP_MIB} MiB of output and was stopped`,
-    );
-  }
-  // Our own kill wins over whatever exit the child managed on the way down (a shell trap exiting
-  // 143 is still a timeout).
-  if (error.killed === true) {
-    return failed('timeout', `git did not exit within ${context.timeoutMs} ms and was stopped`);
-  }
-  if (typeof error.code === 'number')
-    return { kind: 'exited', stdout, stderr, exitCode: error.code };
-  if (error.signal) {
-    // Convention: a signal-terminated child reports 128 + the signal number.
-    return {
-      kind: 'exited',
-      stdout,
-      stderr,
-      exitCode: SIGNAL_EXIT_BASE + signalNumber(error.signal),
-    };
-  }
-  return failed(
-    'not-found',
-    `${context.executable} could not be run (${String(error.code ?? error.message)})`,
-  );
+function notRun(executable: string, error: unknown): TGitProcessOutcome {
+  const { code, message } = error as NodeJS.ErrnoException;
+  return failed('not-found', `${executable} could not be run (${code ?? message})`);
 }
 
 /**
- * The production port: argv-only `execFile`, stdin closed, output capped, timeout bounded. git runs
- * repository configuration, so in secure mode it gets its own session (`execFileInChildSession`).
+ * The production port: argv only, stdin closed, output capped, timeout bounded. git runs repository
+ * configuration, so in secure mode it gets its own session (`withChildSession`).
  */
 export function createGitProcess(options: ICreateGitProcessOptions = {}): IGitProcessPort {
   const executable = options.executable ?? 'git';
   return {
     run(args, runOptions) {
-      const timeoutMs = runOptions.timeoutMs ?? GIT_DEFAULT_TIMEOUT_MS;
+      const { signal, timeoutMs = GIT_DEFAULT_TIMEOUT_MS } = runOptions;
       const env = gitEnvironment(options.env ?? process.env);
       if (runOptions.indexFile !== undefined) env.GIT_INDEX_FILE = runOptions.indexFile;
+      if (signal?.aborted) return Promise.resolve(failed('aborted', ABORTED));
       return new Promise<TGitProcessOutcome>((resolve) => {
-        const child = execFileInChildSession(
-          executable,
-          [...args],
-          {
-            cwd: runOptions.cwd,
-            env,
-            shell: false,
-            encoding: 'utf8',
-            timeout: timeoutMs,
-            maxBuffer: GIT_MAX_OUTPUT_BYTES,
-            windowsHide: true,
-            ...(runOptions.signal ? { signal: runOptions.signal } : {}),
-          },
-          (error, stdout, stderr) =>
-            resolve(
-              toOutcome(error, stdout, stderr, {
-                executable,
+        const spawnOptions = withChildSession({
+          cwd: runOptions.cwd,
+          env,
+          stdio: 'pipe',
+          windowsHide: true,
+        });
+        let child: ChildProcess;
+        try {
+          child = spawn(executable, [...args], spawnOptions);
+        } catch (error) {
+          resolve(notRun(executable, error));
+          return;
+        }
+        // In a session of its own git leads a group, which ends with this process.
+        const leadsGroup = 'detached' in spawnOptions;
+        const forgetGroup =
+          leadsGroup && child.pid !== undefined
+            ? endProcessGroupOnProcessExit(child.pid)
+            : (): void => undefined;
+        const stdout: string[] = [];
+        const stderr: string[] = [];
+        let stopping = false;
+
+        const settle = (outcome: TGitProcessOutcome): void => {
+          clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
+          forgetGroup();
+          resolve(outcome);
+        };
+        const stop = (reason: TGitProcessFailureReason, detail: string): void => {
+          if (stopping) return;
+          stopping = true;
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          const stopped = (): void => settle(failed(reason, detail));
+          killProcessTree(child, { processGroup: leadsGroup }).then(stopped, stopped);
+        };
+        const onAbort = (): void => stop('aborted', ABORTED);
+        const timer =
+          timeoutMs > 0
+            ? setTimeout(
+                () => stop('timeout', `git did not finish within ${timeoutMs} ms and was stopped`),
                 timeoutMs,
-                signal: runOptions.signal,
-              }),
-            ),
-        );
-        // stdin is a pipe by default; closing it at once turns a hook's read into EOF.
+              )
+            : undefined;
+        signal?.addEventListener('abort', onAbort, { once: true });
+
+        const collect = (stream: ChildProcess['stdout'], parts: string[]): void => {
+          let bytes = 0;
+          stream?.setEncoding('utf8').on('data', (text: string) => {
+            parts.push(text);
+            bytes += Buffer.byteLength(text);
+            if (bytes > GIT_MAX_OUTPUT_BYTES) {
+              stop(
+                'output-too-large',
+                `git produced more than ${OUTPUT_CAP_MIB} MiB of output and was stopped`,
+              );
+            }
+          });
+        };
+        collect(child.stdout, stdout);
+        collect(child.stderr, stderr);
+        // Closing stdin at once turns a read of it into EOF.
         child.stdin?.end();
+
+        child.on('error', (error) => {
+          // With a pid it is a signal that could not be sent, and the end of the stop decides.
+          if (child.pid === undefined) settle(notRun(executable, error));
+        });
+        // The leader's id may be another process's once it is reaped, unless its group is being ended.
+        child.on('exit', () => {
+          if (!stopping) forgetGroup();
+        });
+        child.on('close', () => {
+          if (!stopping) settle(exited(child, stdout.join(''), stderr.join('')));
+        });
       });
     },
   };

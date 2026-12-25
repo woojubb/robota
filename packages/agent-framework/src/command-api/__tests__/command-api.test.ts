@@ -59,10 +59,7 @@ import type {
   ISystemCommand,
 } from '../index.js';
 import type { IContextWindowState, TPermissionMode } from '@robota-sdk/agent-core';
-import {
-  createTestCommandHost,
-  createTestSessionRuntime,
-} from '@robota-sdk/agent-framework/testing';
+import { createTestCommandHost, createTestSessionRuntime } from '../../testing/index.js';
 
 const CONTEXT_STATE: IContextWindowState = {
   maxTokens: 100,
@@ -333,7 +330,9 @@ describe('command-api contracts', () => {
       'used',
     ]);
     for (const name of ['correct', 'forget']) {
-      expect(buildMemoryCommandSubcommands().find((command) => command.name === name)?.modelInvocable).toBe(false);
+      expect(
+        buildMemoryCommandSubcommands().find((command) => command.name === name)?.modelInvocable,
+      ).toBe(false);
     }
     expect(isCommandMemoryType('project')).toBe(true);
     expect(isCommandMemoryType('secret')).toBe(false);
