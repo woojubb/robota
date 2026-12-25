@@ -917,10 +917,10 @@ describe('ExecutionService', () => {
     });
 
     it('reports a failure whose message merely SAYS "abort" as a failure, not an interrupted run', async () => {
-      // The sharpest silent wrong answer the audit named: the classification read the error's
-      // PROSE, so `connection aborted by peer` — a real network failure, no signal aborted —
-      // came back `success: true, interrupted: true`, and nothing downstream, including the
-      // print-mode exit code, could tell it from a user interruption.
+      // The classification must not read the error's PROSE. `connection aborted by peer` is a real
+      // network failure with no signal aborted; answered `success: true, interrupted: true`,
+      // nothing downstream, including the print-mode exit code, could tell it from a user
+      // interruption.
       const proseError = new Error('connection aborted by peer');
       mockProvider.chat = vi.fn().mockRejectedValue(proseError);
 

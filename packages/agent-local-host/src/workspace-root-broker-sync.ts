@@ -1,9 +1,16 @@
 import { Worker } from 'node:worker_threads';
 
-import type { TWorkspaceRootBrokerRequest, TWorkspaceRootBrokerResponse } from './workspace-root-broker.js';
+import { REQUEST_TIMEOUT_MS } from './workspace-root-broker.js';
+
+import type {
+  IWorkspaceRootBrokerRequestOptions,
+  TWorkspaceRootBrokerRequest,
+  TWorkspaceRootBrokerResponse,
+} from './workspace-root-broker.js';
 
 const RESPONSE_BYTES = 8 * 1_024 * 1_024;
-const WAIT_MS = 12_000;
+/** The worker answers for a silent broker; this is how much later its own answer may come. */
+const WORKER_MS = 2_000;
 
 // The worker is deliberately self-contained: source runs under tsx, and bundled Node/Bun entry
 // points use the same code without relying on a separately copied worker asset.
@@ -12,7 +19,7 @@ const WORKER_SOURCE = String.raw`
   const { createConnection } = require('node:net');
   const { lstatSync } = require('node:fs');
   const { dirname } = require('node:path');
-  parentPort.on('message', ({ endpoint, request, shared }) => {
+  parentPort.on('message', ({ endpoint, request, shared, timeoutMs }) => {
     const state = new Int32Array(shared, 0, 2);
     const output = new Uint8Array(shared, 8);
     let settled = false;
@@ -48,7 +55,7 @@ const WORKER_SOURCE = String.raw`
         }
       }
       socket = createConnection(endpoint);
-      socket.setTimeout(10000, () => finish({ status: 'refused', reason: 'timeout' }));
+      socket.setTimeout(timeoutMs, () => finish({ status: 'refused', reason: 'timeout' }));
       socket.once('error', () => finish({ status: 'refused', reason: 'connection' }));
       socket.once('connect', () => socket.write(JSON.stringify({ version: 1, ...request }) + '\n'));
       socket.on('data', (chunk) => {
@@ -70,14 +77,19 @@ const WORKER_SOURCE = String.raw`
   });
 `;
 
-/** A bounded synchronous bridge for framework project operations that cannot become promises. */
+/**
+ * A synchronous bridge for framework project operations that cannot become promises. Its caller is
+ * blocked for as long as the broker may stay silent: ten seconds, or as `timeoutMs` says.
+ */
 export class SyncWorkspaceRootBrokerClient {
   readonly #endpoint: string;
+  readonly #timeoutMs: number;
   #worker: Worker | undefined;
   #dead = false;
 
-  constructor(endpoint: string) {
+  constructor(endpoint: string, { timeoutMs = REQUEST_TIMEOUT_MS }: IWorkspaceRootBrokerRequestOptions = {}) {
     this.#endpoint = endpoint;
+    this.#timeoutMs = timeoutMs;
   }
 
   /** `stop` is left out: its answer is over only when the connection ends, which this bridge does not await. */
@@ -92,8 +104,9 @@ export class SyncWorkspaceRootBrokerClient {
     }
     const shared = new SharedArrayBuffer(RESPONSE_BYTES + 8);
     const state = new Int32Array(shared, 0, 2);
-    worker.postMessage({ endpoint: this.#endpoint, request, shared });
-    Atomics.wait(state, 0, 0, WAIT_MS);
+    const timeoutMs = this.#timeoutMs;
+    worker.postMessage({ endpoint: this.#endpoint, request, shared, timeoutMs });
+    Atomics.wait(state, 0, 0, timeoutMs === 0 ? Infinity : timeoutMs + WORKER_MS);
     if (Atomics.load(state, 0) !== 1) {
       this.#dead = true;
       void worker.terminate();

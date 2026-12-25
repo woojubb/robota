@@ -36,7 +36,7 @@ import { productKeyHolder } from '../product/session-sealing.js';
 import { createProductUserSessionStore } from '../product/session-stores.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 import { createTrustedWorkspaceProjectAccess } from './helpers/trusted-workspace-project-access.js';
-import { enableSecureConversations, resolveSecureRuntime } from './helpers/secure-product-state.js';
+import { enableSecureConversations, resolveRuntimeAgain } from './helpers/secure-product-state.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -112,7 +112,7 @@ async function run(argv: readonly string[], options: IRunOptions = {}) {
   vi.spyOn(process, 'cwd').mockReturnValue(project);
   const base = createTestProductRuntime('test-product', { HOME: home, ...options.env });
   if (options.plain !== true) await enableSecureConversations(base);
-  const runtime = options.plain === true ? base : resolveSecureRuntime(base);
+  const runtime = options.plain === true ? base : resolveRuntimeAgain(base);
   options.prepare?.(runtime.layout.userRoot);
   const access =
     options.trusted === true

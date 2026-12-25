@@ -41,7 +41,7 @@ import type { IIdentityContext } from '@robota-sdk/agent-remote-pairing';
 
 const DEFAULT_IDLE_MS = 30_000;
 /** After this side's last word, how long it waits for the source to close first. */
-const LAST_WORD_MS = 5_000;
+export const LAST_WORD_MS = 5_000;
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const DIGEST = /^[A-Za-z0-9_-]{43}$/;
 const MAX_TEXT = 1024;

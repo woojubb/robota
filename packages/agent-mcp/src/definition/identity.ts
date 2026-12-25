@@ -45,11 +45,10 @@ function digest(parts: readonly string[]): string {
 /**
  * A list as its own length-prefixed parts, preceded by its element count.
  *
- * NOT `join(separator)`. Review measured the collision that produces: `['a','b']` and
- * `['a\u0000b']` join to the same string, so an argument list of two arguments and one of a single
- * argument containing the separator fingerprinted identically — an approval bound to one would
- * silently cover the other. The per-part length prefix in `digest` separates PARTS, not the
- * elements inside one part; this makes each element a part.
+ * NOT `join(separator)`: `['a','b']` and `['a\u0000b']` join to the same string, so an argument
+ * list of two arguments and one of a single argument containing the separator would fingerprint
+ * identically — an approval bound to one would silently cover the other. The per-part length prefix
+ * in `digest` separates PARTS, not the elements inside one part; this makes each element a part.
  */
 function listParts(label: string, values: readonly string[]): readonly string[] {
   return [label, String(values.length), ...values];

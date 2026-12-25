@@ -5,16 +5,15 @@ import { runHooks } from '../hook-runner.js';
 import type { IHookInput, IHookTypeExecutor, THooksConfig } from '../types.js';
 
 /**
- * The runner's comment promised "skip with warning" and nothing warned.
+ * A hook type nobody can run is reported to the caller.
  *
- * `AGENTS.md` makes "silence is not success" a rule-level invariant, and this was a hook runner
- * completing quietly on an unrecognised input with a comment asserting the opposite. The concrete
- * consequence the issue names: a config declaring `{ type: 'guardrail', … }` with no guardrail
- * registry supplied silently DISABLES the gate, and the author sees nothing.
+ * Were the runner to complete quietly on an unrecognised type, a config declaring
+ * `{ type: 'guardrail', … }` with no guardrail registry supplied would silently DISABLE the gate,
+ * and its author would see nothing.
  *
- * The fix reports on the RESULT rather than logging. A `console.warn` would satisfy the letter of
- * the old comment while remaining invisible to a caller and untestable — these assertions are only
- * possible because the fact is carried in the return value.
+ * It is reported on the RESULT rather than logged. A `console.warn` would be invisible to a caller
+ * and untestable — these assertions are only possible because the fact is carried in the return
+ * value.
  */
 
 const config = (type: string): THooksConfig =>
@@ -31,7 +30,7 @@ const passingExecutor: IHookTypeExecutor = {
 
 describe('an unrecognised hook type is reported, not skipped in silence', () => {
   it('names the type that had no executor', async () => {
-    // The issue's exact scenario: a guardrail hook configured with no guardrail executor supplied.
+    // A guardrail hook configured with no guardrail executor supplied.
     const result = await runHooks(config('guardrail'), 'PreToolUse', input, [passingExecutor]);
 
     expect(result.unknownHookTypes).toEqual(['guardrail']);

@@ -186,6 +186,21 @@ describe('supervised session control', () => {
     }
   });
 
+  it('still asks a live session for a cleanup whose deadline has passed', async () => {
+    const { root, remove } = createSupervisedTestRoot();
+    const control = await startSupervisedControl({ id: ID, onStop: () => undefined, root });
+    // The two seconds the cleanup has of its own never pass on a clock that stands still.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      expect(await listSupervisedSessions(root, undefined, { deadline: AbortSignal.abort(), cleanup: true }))
+        .toEqual([expect.objectContaining({ id: ID, control: 'available' })]);
+    } finally {
+      vi.useRealTimers();
+      await control.close();
+      remove();
+    }
+  });
+
   it('reports only current content-free activity and keeps initialization or shutdown unknown', async () => {
     const { root, remove } = createSupervisedTestRoot();
     let activity: 'working' | 'needs-input' | 'idle' | undefined;

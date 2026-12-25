@@ -13,11 +13,10 @@
  *
  * - **Phase B — observable carrier.** `createWsTransport` takes `send`/`onDeliveryError` as public
  *   options, so the delivery-error count and the latch are directly observable — `WsSessionDelivery`
- *   is package-internal by design (that IS the fix), so phase A cannot read them.
+ *   is package-internal by design, so phase A cannot read them.
  *
- * Without the delivery boundary this prints `unhandledRejections: 1` for phase A and
- * `deliveryErrors: []` with
- * `latchThrew: "WebSocket is not open"` for phase B. Run it with:
+ * Without the delivery boundary it fails in phase A: the reply escapes as an unhandled rejection,
+ * `WebSocket is not open`. Run it with:
  *
  *     pnpm scenario:verify
  */
@@ -159,10 +158,9 @@ async function runObservableCarrierPhase(markerPath: string): Promise<Record<str
   transport.attach(gated.session);
   try {
     await transport.start();
-    // Captured BEFORE the failure, deliberately. The carrier's cleanup nulls `transport.onMessage`, so
-    // reading it afterwards yields null and pushing a frame through it would exercise nothing — the
-    // observable would report a pass it never measured. Review caught exactly that: `latchThrew` was
-    // unconditionally null because it re-read the property the cleanup had just cleared.
+    // Captured BEFORE the failure, deliberately. The carrier's cleanup nulls `transport.onMessage`,
+    // so a handler read afterwards is null: there would be nothing to push the frame below through,
+    // and `latchThrew` would say nothing about the latch.
     const retainedHandler = transport.onMessage;
     assertCondition(
       retainedHandler !== null,

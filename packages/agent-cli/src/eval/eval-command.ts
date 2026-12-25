@@ -142,7 +142,7 @@ async function buildDefaultRunFn(cwd: string, deps: IRunEvalDeps): Promise<TEval
   });
   return createSessionRunFn(runtime);
 }
-// The report is rendered by the shared SDK `formatEvalReport` (the CLI's private copy was removed).
+// The report is rendered by the shared SDK `formatEvalReport`.
 
 /**
  * Load a definition, run it, print the report, and return the CI exit code (`0` pass / `1` fail). A missing

@@ -200,12 +200,12 @@ export function PermissionPrompt({
   if (!prompt) return null;
 
   // The provider-delete confirmation (`buildProviderDelete` in agent-product's
-  // `provider-command-profile-lifecycle.ts`) is now built on the shared `ConfirmDialog`
-  // instead of the generic ask grid — a destructive-styled "Delete", Cancel focused by default, and
-  // no accidental backdrop-click dismissal. `confirmAction`'s own `CONFIRM_YES`/`CONFIRM_NO` values
-  // ('yes'/'no', from `@robota-sdk/agent-core`) are answered directly; this bypasses the rest of this
-  // component's dock/modal chrome and digit-shortcut machinery entirely, since `Dialog` already owns
-  // its own focus trap, Esc handling and focus restore.
+  // `provider-command-profile-lifecycle.ts`) is built on the shared `ConfirmDialog` instead of the
+  // generic ask grid — a destructive-styled "Delete", Cancel focused by default, and no accidental
+  // backdrop-click dismissal. `confirmAction`'s own `CONFIRM_YES`/`CONFIRM_NO` values ('yes'/'no',
+  // from `@robota-sdk/agent-core`) are answered directly; this bypasses the rest of this
+  // component's dock/modal chrome and digit-shortcut machinery entirely, since `Dialog` already
+  // owns its own focus trap, Esc handling and focus restore.
   if (prompt.kind === 'ask' && prompt.request.id === 'provider-delete') {
     return (
       <ConfirmDialog
@@ -301,9 +301,8 @@ export function PermissionPrompt({
       if (index < 2) answerPermission(prompt.id, index === 0);
       return;
     }
-    // A destructive option (Delete) is excluded from the digit-answerable list entirely —
-    // no stray digit, including the one it happened to render at before this menu was reordered, can
-    // ever answer it.
+    // A destructive option (Delete) is excluded from the digit-answerable list entirely, so no
+    // stray digit can ever answer it, wherever the menu shows it.
     const digitOptions = (prompt.request.options ?? []).filter(
       (opt) => !isDestructiveAskOption(prompt.request.id, opt.value),
     );

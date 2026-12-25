@@ -160,9 +160,8 @@ describe('an acceptance callback cannot strand the turn it was told about', () =
 });
 
 describe('the identity survives the whole queued path', () => {
-  // Review found the gap that once made the queued half inert: the entry `submit()` built had no
-  // top-level identity. The cases above build entries directly, so this group also proves the real
-  // public acceptance wiring carries its required id and rejects forged resume authority.
+  // The cases above build queue entries directly, so this group also proves that the real public
+  // acceptance wiring carries its required id and rejects forged resume authority.
   //
   // `execCtrl` is protected, and a case that cast that away would be breaking encapsulation to look
   // at something. A subclass is what the modifier permits, so the observation costs nothing the
@@ -184,10 +183,9 @@ describe('the identity survives the whole queued path', () => {
   }
 
   it('settles a resubmission that THROWS on its way back in', async () => {
-    // `drainPendingQueue` shifts the head out of `pending` before the timer fires, so nothing else
-    // can settle it — and `submit` throws SYNCHRONOUSLY at the top of `interactive-session.ts` when
-    // `shuttingDown` was set in the meantime. Review found that the caller's `completed` then never
-    // settled at all, which is the one promise `ITurnHandle` makes.
+    // `drainPendingQueue` has shifted the head out of `pending` before it resumes it, so nothing
+    // else can settle it when resuming THROWS. That the caller's `completed` settles is the one
+    // promise `ITurnHandle` makes.
     const controller = createController();
     const { turnId, completed } = controller.turns.begin();
     controller.enqueuePending({ input: 'queued', options: { driverId: 'owner' }, turnId });

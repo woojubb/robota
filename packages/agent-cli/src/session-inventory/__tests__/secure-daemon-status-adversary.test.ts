@@ -6,11 +6,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { deadlineOfCleanup, proveWorkspaceDaemon, stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { expect, it, vi } from 'vitest';
+import { proveWorkspaceDaemon, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../certified-runtime-launch.js';
@@ -21,6 +22,11 @@ import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervise
 // Secure conversations are unavailable on Windows, so there is no secure daemon to forge the status of.
 const secureIt = it.skipIf(process.platform === 'win32');
 
+// Every link the launches, the proofs and the attaches of both cases open has ten seconds to open, whatever the
+// test allows: the `agent-transport` release that `agent-local-host` is pinned to takes no limit. Once the pin
+// takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass it on, `serve-mode.ts` must
+// take one for the runtime's side of the handshake, and the test must give its own.
+
 secureIt('refuses forged daemon status relayed to either real runtime', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sd-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
@@ -29,6 +35,11 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ({
   const { keyring } = await fixtureKeyring();
   mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
   writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
+  const broker = await startTestRuntimeBroker(runtime);
+  onTestFinished(async () => {
+    await broker.close();
+    rmSync(home, { recursive: true, force: true });
+  });
   const owner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
   const entrypoint = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
   const execArgs = ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'];
@@ -118,9 +129,8 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ({
     }
   } finally {
     owner.dispose();
-    if (ordinary) await stopSupervisedSession(ordinary.id, root, ordinary.generation, { deadline: deadlineOfCleanup(signal) });
-    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: deadlineOfCleanup(signal) });
-    rmSync(home, { recursive: true, force: true });
+    if (ordinary) await stopSupervisedSession(ordinary.id, root, ordinary.generation, { deadline: signal, cleanup: true });
+    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: signal, cleanup: true });
   }
 });
 
@@ -132,6 +142,11 @@ secureIt('finds a real daemon despite forged public role or workspace', async ({
   const { keyring } = await fixtureKeyring();
   mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
   writeFileSync(runtime.layout.userPaths.keyring, serializeKeyring(keyring), { mode: 0o600 });
+  const broker = await startTestRuntimeBroker(runtime);
+  onTestFinished(async () => {
+    await broker.close();
+    rmSync(home, { recursive: true, force: true });
+  });
   const owner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
   const entrypoint = fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url));
   const execArgs = ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'];
@@ -201,7 +216,6 @@ secureIt('finds a real daemon despite forged public role or workspace', async ({
     }
   } finally {
     owner.dispose();
-    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: deadlineOfCleanup(signal) });
-    rmSync(home, { recursive: true, force: true });
+    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: signal, cleanup: true });
   }
 });

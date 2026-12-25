@@ -5,10 +5,7 @@
  * thing it can say is what is LEFT — which is exactly the information you do not need. These helpers
  * return the removed text alongside the new value so the input can say what went.
  *
- * Word and line deletion are added here as well as reported: the flow had only single-character
- * backspace, so `Ctrl+W`/`Ctrl+U` previously fell through to the printable-input path.
- *
- * Extracted from `cjk-text-input-flow.ts` by responsibility — that module routes keystrokes, this
+ * Separate from `cjk-text-input-flow.ts` by responsibility — that module routes keystrokes, this
  * one computes edits.
  */
 

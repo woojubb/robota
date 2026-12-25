@@ -433,7 +433,7 @@ describe('SettingsScreen — MCP Servers section', () => {
     expect(screen.getByText('No MCP servers are configured.')).toBeTruthy();
   });
 
-  it('a failed reload stops the spinner too, not only a fresh snapshot (PR review)', () => {
+  it('a failed reload stops the spinner too, not only a fresh snapshot', () => {
     const { rerender } = render(<SettingsScreen state={buildState()} />);
     openMcp();
     fireEvent.click(screen.getByRole('button', { name: /Reload servers/ }));

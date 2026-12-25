@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createKeyring, openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { deadlineOfCleanup, openRegisteredOwnerLink, stopSupervisedSession, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { openRegisteredOwnerLink, stopSupervisedSession, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -21,6 +22,10 @@ import { resolveSupervisedDirectory } from '../supervised-session-control.js';
 import * as supervisedControl from '../supervised-session-control.js';
 
 // Secure conversations are unavailable on Windows, so there is no secure runtime to attach to.
+// Every link this case opens, itself or through the launch and the attaches, has ten seconds to open, whatever
+// the test allows: the `agent-transport` release that `agent-local-host` is pinned to takes no limit. Once the
+// pin takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass it on, `serve-mode.ts`
+// must take one for the runtime's side of the handshake, and the test must give its own.
 it.skipIf(process.platform === 'win32')('attaches an owner over the verified link and unlocks before detaching', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sat-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
@@ -38,7 +43,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
       deadline: noStartDeadline(),
       entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
       execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'] });
-    const attach = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'observe', handover });
+    const attach = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'observe', handover });
     expect(attach.driverId).toMatch(/^attach:/u);
     expect(attach.ownerSessions).toBeUndefined();
     let otherLink = await openRegisteredOwnerLink({ ...started, root, handover });
@@ -52,7 +57,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
       await locked;
       expect(otherLink.custody.unlocked).toBe(false);
       otherLink.close();
-      const driver = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'drive', handover });
+      const driver = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'drive', handover });
       otherLink = await openRegisteredOwnerLink({ ...started, root, handover });
       expect(driver.ownerSessions).toBeDefined();
       let toldOfUnlock: () => void = () => {};
@@ -85,7 +90,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
       }
       const states: boolean[] = [];
       surfaces[0]!.onCustody((state) => states.push(state.unlocked));
-      const replacement = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'observe', handover });
+      const replacement = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'observe', handover });
       await Promise.all(surfaces.map((link) => link.closed));
       expect(states).toContain(false);
       await replacement.detach();
@@ -94,7 +99,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
     other.unlocked.lock();
     const stranger = await openOwnerHandover(other.keyring, { type: 'passphrase', passphrase: 'another strong passphrase' });
     try {
-      await expect(openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, mode: 'drive', handover: stranger })).rejects.toThrow();
+      await expect(openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'drive', handover: stranger })).rejects.toThrow();
     } finally { stranger.dispose(); }
     overrideProductSecureMode(runtime, true);
     const terminalOwner = await openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
@@ -143,18 +148,18 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
     expect(await runSessionViewCommand([], { productRuntime: runtime, root, deadline: signal, isTTY: true, settings: {}, render: deferredView, start, launchCwd: home })).toBe(0);
     expect(start).toHaveBeenCalledExactlyOnceWith(home, 'restricted');
     const active = await openSecureAttach({ ...started, root, deadline: signal,
-      workspace: home, brokerEndpoint, mode: 'observe', handover });
+      workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'observe', handover });
     const activeClosed = new Promise<void>((resolve) => active.onClose(resolve));
     const crashed = await openRegisteredOwnerLink({ ...started, root, handover });
     expect((await crashed.control({ command: 'attach', fields: { mode: 'drive' } })).status).toBe('attached');
     crashed.close();
     const recovered = await openSecureAttach({ ...started, root, deadline: signal,
-      workspace: home, brokerEndpoint, mode: 'observe', handover });
+      workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'observe', handover });
     await activeClosed;
     await recovered.detach();
   } finally {
     handover.dispose();
-    if (started) await stopSupervisedSession(started.id, root, started.generation, { deadline: deadlineOfCleanup(signal) });
+    if (started) await stopSupervisedSession(started.id, root, started.generation, { deadline: signal, cleanup: true });
     await broker.close();
     rmSync(home, { recursive: true, force: true });
   }

@@ -13,13 +13,13 @@ const testHost = createTestFrameworkHost();
 /**
  * The provider definitions must survive the whole mapping chain.
  *
- * `providerDefinitions` was declared on the session options and read by `/provider switch`, and no
- * production code set it. The consequence is not a dormant field: with an empty list the hot-swap
- * throws `Unknown provider: <name>. Currently supported: ` — an empty supported-list, which is both
- * wrong and unactionable. Measured, not inferred.
+ * `/provider switch` reads `providerDefinitions` from the session. The field is optional, so
+ * nothing objects when it is not set, and with an empty list the hot-swap throws
+ * `Unknown provider: <name>. Currently supported: ` — an empty supported-list, which is both wrong
+ * and unactionable.
  *
- * Each hop is asserted separately because a forward that stops at any one of them restores exactly
- * the bug, and an end-to-end assertion alone would not say WHERE it stopped.
+ * Each hop is asserted separately because a forward that stops at any one of them ends in exactly
+ * that, and an end-to-end assertion alone would not say WHERE it stopped.
  */
 const DEFINITIONS = [
   { type: 'anthropic', displayName: 'Anthropic' },

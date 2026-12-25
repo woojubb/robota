@@ -260,7 +260,7 @@ export async function runSessionViewCommand(
               const selectedWorkspace = rows.find((row) => row.id === id)?.cwd;
               if (!selectedWorkspace) throw new Error('The secure runtime workspace is unavailable.');
               return openSecureAttach({ id, mode: selectedMode, root: selectedRoot, generation, handover, deadline,
-                workspace: selectedWorkspace, brokerEndpoint: await ensureWorkspaceRootBroker(product),
+                workspace: selectedWorkspace, brokerEndpoint: await ensureWorkspaceRootBroker(product), brokerTimeoutMs: product.brokerTimeoutMs,
                 onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
             },
             render: (open) => renderAttached({ ...open, mode, sessionLabel: ended.id, screenReaderFlag: flag, announce: false }),

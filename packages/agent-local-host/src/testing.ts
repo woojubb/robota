@@ -99,6 +99,13 @@ export function withSwappedSealingKey(keyring: IKeyring, other: IKeyring): IKeyr
   return { ...keyring, sealingPublicKey: other.sealingPublicKey };
 }
 
+/**
+ * How long a broker may stay silent on a test's own requests. A synchronous one blocks the thread the
+ * test runs on, so the runner's bound on a hang cannot end it: this is that bound, and no allowance
+ * for a slow broker.
+ */
+export const TEST_BROKER_TIMEOUT_MS = 120_000;
+
 export interface ITestBrokerProcess {
   /** Ends the process; settles once it is gone. */
   close(): Promise<void>;

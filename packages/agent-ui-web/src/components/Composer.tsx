@@ -71,9 +71,8 @@ function menuGroupLabel(item: ICommandMenuItem): 'Commands' | 'Skills' {
  * same origin does not collide. Per session id when one is known; a single fallback key before the
  * first status arrives (the gap is brief and is reconciled once it does — see the effect below).
  *
- * The stored value is now JSON (`IStoredDraft`), not the bare text string it used to be —
- * `parseStoredDraft` treats anything that does not parse as that shape (including a draft saved
- * before this change shipped) as plain text with no attachments, so an old stored draft still loads.
+ * The stored value is JSON (`IStoredDraft`). `parseStoredDraft` treats anything that does not parse
+ * as that shape as plain text with no attachments, so a stored bare string still loads.
  */
 
 function draftStorageKey(namespace: string, sessionId: string | undefined): string {
@@ -113,7 +112,7 @@ function parseStoredDraft(raw: string | null): IStoredDraft {
       };
     }
   } catch {
-    // Not JSON — a draft saved before attachments shipped. Fall through to plain text below.
+    // Not JSON — a bare string. Fall through to plain text below.
   }
   return { text: raw, attachments: [] };
 }
@@ -174,8 +173,7 @@ const ComposerInstance = forwardRef<
     /**
      * Opens the host's native multi-file dialog with real filesystem paths — present only on the
      * desktop app. Its absence means the attach button falls back to a plain HTML file
-     * picker, whose picks a browser can never resolve to a path (rule 3: shown plainly, nothing
-     * attached).
+     * picker, whose picks a browser can never resolve to a path (said plainly, nothing attached).
      */
     pickFiles?: () => Promise<readonly IPickedFile[]>;
     /**
@@ -428,8 +426,7 @@ const ComposerInstance = forwardRef<
           addCandidates(picked.map((f) => ({ name: f.name, size: f.size, absolutePath: f.path })));
         })
         // The host's dialog IPC can reject (e.g. the window closed mid-pick) — say so rather than
-        // leaving an unhandled rejection and a button that silently did nothing (rule 5: never fail
-        // silently).
+        // leaving an unhandled rejection and a button that silently did nothing.
         .catch(() => {
           if (generation !== pickerGeneration.current) return;
           setAttachmentNotice('Could not open the file picker. Try again.');

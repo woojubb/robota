@@ -1,12 +1,12 @@
 /**
  * The TUI's one theme token model.
  *
- * Before this, five things decided a colour: `PALETTE` (Ink names), `ANSI` (raw SGR for the markdown
- * pipeline), `marked-terminal`'s own chalk defaults, `cli-highlight`'s `DEFAULT_THEME`, and a handful
- * of `chalk.<name>` calls. A theme that rewrote only the first two would leave a daltonized run with
- * red/green code blocks, because `cli-highlight` falls back PER KEY to its own theme. So the model
- * carries every group a renderer reads, and the style builder derives every encoding from it through
- * chalk — which is exactly what Ink's own `colorize` does, so no mapping layer is invented.
+ * Without one model, five things decide a colour: Ink's names, raw SGR for the markdown pipeline,
+ * `marked-terminal`'s own chalk defaults, `cli-highlight`'s `DEFAULT_THEME`, and `chalk.<name>`
+ * calls. A theme that covers only the first two leaves a daltonized run with red/green code blocks,
+ * because `cli-highlight` falls back PER KEY to its own theme. So the model carries every group a
+ * renderer reads, and the style builder derives every encoding from it through chalk — which is
+ * exactly what Ink's own `colorize` does, so no mapping layer is invented.
  *
  * Values use INK'S colour grammar verbatim (`<chalk name> | #rrggbb | ansi256(n) | rgb(r,g,b)`), so a
  * theme file, a built-in and a component all speak one language and the grammar doubles as the

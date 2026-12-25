@@ -24,11 +24,8 @@ const nodeFs = new NodeFileSystem();
 /**
  * The two remaining sinks, each driven rather than assumed.
  *
- * `regression-red-proof` reported `accidental-green-fail (all-pass)` for `marketplace-registry.ts` and
- * `marketplace-client.ts`: reversing the guards changed nothing, because no test reached either sink.
- * That is the THIRD time in this one change that a guard was added and its use was not asserted - the
- * reviewer found two, the floor found these two. Testing `plugin-paths.ts` proves the predicate; only
- * driving the sink proves the call.
+ * Testing `plugin-paths.ts` proves the predicate; only driving the sink proves that
+ * `marketplace-registry.ts` and `marketplace-client.ts` call it.
  */
 function writeJson(path: string, data: unknown): void {
   mkdirSync(join(path, '..'), { recursive: true });
@@ -66,8 +63,8 @@ describe('the marketplace-wide cleanup refuses a path outside the plugin cache',
   });
 
   it('refuses a path inside the plugins root but OUTSIDE the cache', () => {
-    // The finding that made both sinks agree on one root: `pluginsDir/marketplaces/<name>` is inside
-    // the plugins root and outside the cache, so a wider check would recursively delete a sibling
+    // The root is the cache, not the plugins root: `pluginsDir/marketplaces/<name>` is inside the
+    // plugins root and outside the cache, so a wider check would recursively delete a sibling
     // marketplace clone - or the registry file itself.
     const sibling = join(pluginsDir, 'marketplaces', 'other-market');
     mkdirSync(sibling, { recursive: true });
@@ -83,9 +80,8 @@ describe('the marketplace-wide cleanup refuses a path outside the plugin cache',
   });
 
   it('lets a real filesystem failure propagate rather than recording a successful cleanup', () => {
-    // The narrowing that was claimed for both sinks and applied to one. Without it an EBUSY is
-    // swallowed exactly like a containment refusal and the entry is dropped anyway, leaving the
-    // directory on disk with nothing tracking it.
+    // Only a containment refusal is tolerated. An EBUSY swallowed the same way would drop the entry
+    // anyway, leaving the directory on disk with nothing tracking it.
     const legit = join(pluginsDir, 'cache', 'market', 'plug', '1.0.0');
     mkdirSync(legit, { recursive: true });
     writeJson(join(pluginsDir, 'installed_plugins.json'), {

@@ -27,11 +27,7 @@ const testHost = createTestFrameworkHost();
 
 function createSessionStub(): Session {
   // Through the shared helper, with the two members this file's cases actually need: a session id
-  // the wake requests name, and an event service the tracker subscribes to. The local copy differed
-  // from the helper by exactly those two and by a `shutdown` stub that returned a TURN HANDLE, which
-  // `Session.shutdown` does not — the disagreement the helper exists to stop. Review pointed out
-  // that leaving this file behind made the helper a fourth copy rather than one fewer, which is the
-  // sentence in its own docstring.
+  // the wake requests name, and an event service the tracker subscribes to.
   return createSharedSessionStub({
     getSessionId: () => 'session_parent',
     getEventService: () => ({ subscribe: () => {}, unsubscribe: () => {} }),

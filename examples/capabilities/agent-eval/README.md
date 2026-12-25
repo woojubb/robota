@@ -196,11 +196,12 @@ The default `test` script covers all of this without Docker. To run the controls
 (needs a local daemon and an image that already has Node):
 
 ```bash
-EVAL_DOCKER=1 EVAL_DOCKER_IMAGE=node:22 \
+EVAL_DOCKER=1 EVAL_DOCKER_TMP="$HOME" EVAL_DOCKER_IMAGE=node:22 \
   pnpm --filter robota-capability-agent-eval exec node --import tsx --test src/outcome-coding-docker.test.ts
 ```
 
-`EVAL_DOCKER_TMP` selects a host directory the daemon can mount (default: the home directory).
+`EVAL_DOCKER_TMP` is required: a writable host directory the daemon can mount. The command does not go through the
+`test` script, because that one runs with an empty home, where the `docker` client finds no contexts.
 
 To change a task on purpose, edit `src/outcome-coding-tasks.ts`, print the new digest with
 `createHash('sha256').update(serializeCodingTasks()).digest('hex')`, and replace the constant in

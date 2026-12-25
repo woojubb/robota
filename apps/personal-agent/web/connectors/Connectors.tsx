@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { boundedRequest } from '../shell/bounded-request.js';
 import { Button, Notice, ViewFrame, errorText } from '../shell/ui.js';
 import { ConnectorCard } from './ConnectorCard.js';
 import { AddForm } from './AddForm.js';
@@ -17,25 +18,11 @@ const REFRESH_MS = 3_000;
 const LIST_TIMEOUT_MS = 15_000;
 const DISCOVERY_TIMEOUT_MS = 75_000;
 
-async function scopeRequest<T>(
+function scopeRequest<T>(
   run: (signal: AbortSignal) => Promise<T>,
   timeoutMs = LIST_TIMEOUT_MS,
 ): Promise<T> {
-  const controller = new AbortController();
-  let timeout: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      run(controller.signal),
-      new Promise<never>((_, reject) => {
-        timeout = setTimeout(() => {
-          reject(new Error('The case settings request took too long'));
-          controller.abort();
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    if (timeout !== undefined) clearTimeout(timeout);
-  }
+  return boundedRequest(run, 'The case settings request took too long', timeoutMs);
 }
 
 /** What disconnecting did at the service, and in the library, in words the person can act on. */

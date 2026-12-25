@@ -73,8 +73,7 @@ export function createHttpTransport(options?: IHttpTransportOptions): IHttpTrans
         onStreamFailure: options?.onStreamFailure,
         attribution: options?.attribution,
       });
-      // `basePath` was declared and advertised but never read, so routes
-      // always mounted at root. It is honored here — or absent, in which case the routes ARE the app.
+      // With a `basePath` the routes are mounted under it; without one the routes ARE the app.
       app = options?.basePath ? new Hono().route(options.basePath, routes) : routes;
     },
     async stop() {

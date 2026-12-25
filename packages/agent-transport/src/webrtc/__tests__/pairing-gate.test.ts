@@ -101,7 +101,7 @@ describe('PairingGate (fail-closed routing switch)', () => {
   ])(
     'a pairing frame with the right discriminator but %s never reaches the handshake',
     (_label, frame) => {
-      // Against the old discriminator-only predicate every one of these was handed to the controller.
+      // A check of the discriminator alone would hand every one of these to the controller.
       const { gate, hs } = makeGate();
       gate.onInbound(JSON.stringify(frame));
       expect(hs.received).toEqual([]);

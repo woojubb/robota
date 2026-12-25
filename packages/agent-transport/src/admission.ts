@@ -39,21 +39,19 @@ export function mintTransportToken(): string {
  * `resolve(resolve(x))` is `resolve(x)`. That is not a convenience — it is what lets a caller
  * holding either shape just call this, instead of deciding which shape it holds first.
  *
- * The HTTP route used to make that decision with `'token' in options.admission`, and review showed
- * it cannot work: BOTH interfaces declare a `token`, so a config is only distinguishable from a
- * resolution by the VALUE. `{ token: '' }` — documented as "mint a fresh one" — was read as
- * pre-resolved and installed the empty string as the required credential, which a peer sending an
- * empty bearer would then match. Making this function idempotent deletes that discriminator
- * instead of repairing it.
+ * The shape cannot be told from the structure: BOTH interfaces declare a `token`, so a config and a
+ * resolution differ only by VALUE. A caller that branched on `'token' in options.admission` would
+ * take `{ token: '' }`, for which this mints a token, as already resolved, and would require an
+ * empty credential that no peer can present.
  *
  * @throws if `open` is set without a reason — an unexplained open transport is the state this
  * module exists to remove, so it is refused at construction rather than recorded and shipped.
- * @throws if a token and `open: true` are asked for together. The two are contradictory, and the
- * silent precedence this used to give (token wins) is the safe DIRECTION but the wrong ANSWER: a
- * caller that wrote both does not know what it is asking for, and one of the two things it believes
- * is false. `WebRtcTransport` already refused the analogous `secret` + `open` pair in its own
- * constructor; a seam whose whole claim is "one place to read and one place to change" cannot leave
- * that protection to whichever transport happens to have implemented it.
+ * @throws if a token and `open: true` are asked for together. The two are contradictory, and silent
+ * precedence for the token would be the safe DIRECTION but the wrong ANSWER: a caller that wrote
+ * both does not know what it is asking for, and one of the two things it believes is false.
+ * `WebRtcTransport` refuses the analogous `secret` + `open` pair in its own constructor; a seam
+ * whose whole claim is "one place to read and one place to change" cannot leave that protection to
+ * whichever transport happens to have implemented it.
  */
 export function resolveAdmission(
   config: ITransportAdmissionConfig | ITransportAdmission = {},
@@ -99,10 +97,8 @@ export function resolveAdmission(
  * the presented credential is the right LENGTH.
  *
  * For a minted token that costs nothing: the length is fixed at 64 hex characters and published in
- * this file. A host that supplies its own token of some other length leaks that length instead, and
- * review was right to point out that the earlier wording ("fixed and public") quietly assumed the
- * minted case for every case. Length is not the secret in either — but the claim now says which
- * situation it is describing.
+ * this file. A host that supplies its own token of some other length leaks that length instead.
+ * Length is not the secret in either case.
  *
  * A missing credential is a mismatch, not a special case: a peer that sends nothing and a peer that
  * sends the wrong thing are equally unadmitted, and giving them different answers would tell an
@@ -120,18 +116,17 @@ export function credentialMatches(expected: string, presented: string | undefine
  * starts with the right word — a peer sending `Bearerness xyz` is sending something else.
  *
  * The SCHEME is matched case-insensitively, per RFC 7235: `auth-scheme` is a token and tokens are
- * compared without regard to case, so `bearer …` and `BEARER …` are the same request. Review found
- * the exact-case match; it failed safe, refusing a conformant client with a 401 it could not act on,
- * which is the kind of refusal that gets read as a server bug and worked around rather than fixed.
+ * compared without regard to case, so `bearer …` and `BEARER …` are the same request. An exact-case
+ * match would fail safe, but it would refuse a conformant client with a 401 it cannot act on, which
+ * is the kind of refusal that gets read as a server bug and worked around rather than fixed.
  * The credential itself is untouched — it is not a token in that sense and its case is significant.
  *
  * Separator: one or more spaces or tabs, not exactly one space. That is the same clause's `BWS`.
  *
- * PARSED, not matched. `/^Bearer[ \t]+(.+)$/i` said the same thing and CodeQL was right about it: two
- * adjacent variable-length runs over attacker-controlled input is a polynomial backtrack, and this
- * input arrives on an unauthenticated request — the one place a slow path is worth reaching for.
- * Reading the prefix, then trimming, has no backtracking to exploit and says the same thing more
- * plainly.
+ * PARSED, not matched. A pattern such as `/^Bearer[ \t]+(.+)$/i` puts two adjacent variable-length
+ * runs over attacker-controlled input, which is a polynomial backtrack, and this input arrives on
+ * an unauthenticated request — the one place a slow path is worth reaching for. Reading the prefix,
+ * then trimming, has no backtracking to exploit.
  */
 const BEARER_PREFIX = 'bearer';
 

@@ -127,10 +127,9 @@ describe('createHttpTransport', () => {
 
 describe('the decision is resolved once', () => {
   it('requires the credential it minted, not a second one', async () => {
-    // The transport resolved admission at construction and then rebuilt a CONFIG for the routes to
-    // resolve again. Two resolutions of one decision: harmless while a token was given, and a fresh
-    // mint on the second pass if the first had opened without a reason — so the credential the host
-    // was handed by `getAdmissionToken()` would not be the one the routes required.
+    // The transport resolves admission once, at construction, and passes that resolution on to the
+    // routes. Resolving the config again for them would mint a second token, so the credential the
+    // host is handed by `getAdmissionToken()` would not be the one the routes require.
     const transport = createHttpTransport();
     transport.attach(createMockSession());
     await transport.start();
@@ -147,19 +146,9 @@ describe('the decision is resolved once', () => {
   });
 
   it('MINTS for `token: ""`, and the host is handed what it must present', async () => {
-    // `{ token: '' }` is documented as "mint a fresh one". This pins the outcome end to end.
-    //
-    // It does NOT red-prove the discriminator defect, and saying so is the point of this comment:
-    // `createHttpTransport` resolves at construction, so the routes it builds receive an
-    // already-resolved admission and the discriminator handled that case correctly. The defect was
-    // only reachable through `createAgentRoutes` DIRECTLY — measured, this case passes either way.
-    //
-    // Through that direct path the defect has no black-box symptom either: "requires the empty
-    // string" and "requires a token you were not given" are both 401 forever, because
-    // `bearerCredential` requires at least one character after `Bearer ` and so a presented
-    // credential is never the empty string. It is a LOCKOUT, not a bypass. That is exactly why the
-    // fix deletes the discriminator instead of testing around it, and why the case that IS red on
-    // it lives at the seam (`agent-transport/src/__tests__/admission.test.ts`).
+    // An empty token is no credential, so one is minted. This pins the outcome end to end: the
+    // token the host is handed is the one the routes require. The decision itself is
+    // `resolveAdmission`'s, whose own cases are in `src/__tests__/admission.test.ts`.
     const transport = createHttpTransport({ admission: { token: '' } });
     transport.attach(createMockSession());
     await transport.start();

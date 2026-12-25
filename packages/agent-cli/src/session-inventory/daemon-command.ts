@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
 import { productSecureMode } from '../product/session-sealing.js';
-import { acquireSupervisedDaemonStartLock, canonicalDirectory, createKeyringFileStore, deadlineOfCleanup, proveWorkspaceDaemon, removeSupervisedDaemonStartLock, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { acquireSupervisedDaemonStartLock, canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon, removeSupervisedDaemonStartLock, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { fingerprintOf } from '../secure/sealing-key-warning.js';
@@ -199,10 +199,10 @@ async function launchDaemon(
   } catch (error) {
     try {
       const rows = await (options.list ?? listSupervisedSessions)((options.root ?? resolveSupervisedDirectory(options.productRuntime)), undefined, {
-        cwd: workspace, includeGeneration: true, deadline: deadlineOfCleanup(options.deadline),
+        cwd: workspace, includeGeneration: true, deadline: options.deadline, cleanup: true,
       });
       const started = rows.find((row) => row.id === id);
-      await (options.stop ?? stopSupervisedSession)(id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), started?.generation, { deadline: deadlineOfCleanup(options.deadline) });
+      await (options.stop ?? stopSupervisedSession)(id, (options.root ?? resolveSupervisedDirectory(options.productRuntime)), started?.generation, { deadline: options.deadline, cleanup: true });
     } catch {
       // Best effort: the start already failed and says so below.
     }

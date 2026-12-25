@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { productKeyHolder } from '../product/session-sealing.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { enableSecureConversations, resolveSecureRuntime } from './helpers/secure-product-state.js';
+import { enableSecureConversations, resolveRuntimeAgain } from './helpers/secure-product-state.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -51,7 +51,7 @@ async function started(argv: readonly string[]) {
   vi.spyOn(process, 'cwd').mockReturnValue(join(home, 'project'));
   const plain = createTestProductRuntime('test-product', { HOME: home });
   await enableSecureConversations(plain);
-  const runtime = resolveSecureRuntime(plain);
+  const runtime = resolveRuntimeAgain(plain);
   const previous = process.argv;
   process.argv = [
     'node',

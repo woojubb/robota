@@ -4,16 +4,15 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
  * A served session (`the product daemon start`, `the product --serve`) needs the same provider
  * definitions the TUI gets.
  *
- * `buildServeSessionOptions` never forwarded `providerDefinitions`, so a served session's
- * `/provider switch` throws `Unknown provider: <name>. Currently supported: ` — an empty
- * supported-list — while `provider-command-profile-operations.ts` had ALREADY written the new
- * `currentProvider` to disk. The TUI carries this (see
+ * Without `providerDefinitions` from `buildServeSessionOptions`, `/provider switch` in a served
+ * session fails with `Unknown provider: <name>. Currently supported: ` — an empty supported-list —
+ * for a profile that is perfectly valid. The TUI needs the same (see
  * `packages/agent-ui-terminal/src/__tests__/provider-definitions-reach-the-session.test.ts` and the
- * comment on `providerDefinitions` in `tui-channel-options.ts`); this is the same gap in serve mode.
+ * comment on `providerDefinitions` in `tui-channel-options.ts`).
  *
  * Each hop is asserted separately, and the last case drives the actual host-action pipeline through
- * a session built the way `runServeMode` builds one — a forward that stops at either hop reproduces
- * exactly this bug, so an end-to-end assertion alone would not say WHERE it stopped.
+ * a session built the way `runServeMode` builds one — a forward that stops at either hop fails in
+ * exactly that way, so an end-to-end assertion alone would not say WHERE it stopped.
  */
 
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
@@ -127,7 +126,7 @@ describe('provider definitions reach a served session', () => {
       };
 
       // Built exactly the way `runServeMode` builds a served session's options — `providerDefinitions`
-      // included (the fix) and a `/provider` command module sharing the same definitions and the same
+      // included and a `/provider` command module sharing the same definitions and the same
       // settings file the CLI composition root wires both to.
       const sessionOptions = buildServeSessionOptions({
         host: testHost,

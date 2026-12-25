@@ -237,8 +237,8 @@ export type TServerMessage =
       message: string;
       /**
        * What kind of failure this was, when it's known — so a renderer can say what happened and
-       * what to do next in plain words instead of showing `message` verbatim. Additive:
-       * absent for a session error this classification does not recognize (unchanged behavior).
+       * what to do next in plain words instead of showing `message` verbatim. Absent for a session
+       * error this classification does not recognize; `message` is then all there is.
        */
       code?: 'auth' | 'rate_limit' | 'model_unavailable' | 'network' | 'provider';
       /** The provider/profile name the failure came from, when `code` names one. */
@@ -266,11 +266,10 @@ export type TServerMessage =
       type: 'messages';
       messages: ReturnType<ISessionConversationRead['getMessages']>;
       /**
-       * The SAME history, projected into display segments (text runs and finished tool
-       * calls, diffs included) — so a reload/reconnect/resume replay shows tool rows instead of bare
-       * text. Optional so an older host that has not grown `getMessagesDisplay()` yet still sends a
-       * valid frame; a client without this field falls back to `messages`-only (text bubbles), the
-       * same as before this existed.
+       * The SAME history, projected into display segments (text runs and finished tool calls, diffs
+       * included) — so a reload/reconnect/resume replay shows tool rows instead of bare text.
+       * Optional because the frame a WebSocket connection opens with carries none; a client then
+       * shows `messages` alone, as text bubbles.
        */
       display?: ReturnType<ISessionConversationRead['getMessagesDisplay']>;
       /**

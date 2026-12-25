@@ -75,9 +75,8 @@ function statusFor(sessionId: string): TSessionStatus {
 }
 
 /**
- * The persisted draft is now JSON (`{text, attachments}`), not the bare text string it used
- * to be — reads back just the text half, so a test asserting "this text is what got saved" does not
- * need to know the wrapper shape.
+ * The persisted draft is JSON (`{text, attachments}`). Reads back just the text half, so a test
+ * asserting "this text is what got saved" does not need to know the wrapper shape.
  */
 function storedDraftText(raw: string | null): string | null {
   if (raw === null) return null;

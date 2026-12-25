@@ -206,17 +206,16 @@ describe('WsTransport loopback auth', () => {
 });
 
 describe('`open` takes a written reason here too', () => {
-  // The first version filled a reason in for any caller that omitted one, which made WS the ONE
-  // transport where `{ open: true }` alone was accepted — HTTP and WebRTC both refuse it. Review
-  // found that: a reason invented on the caller's behalf reads, to the next person, as a decision
-  // somebody made, and the whole point of requiring it is that nobody can produce one by accident.
+  // HTTP and WebRTC both refuse `{ open: true }` alone, and so does this transport. A reason
+  // invented on the caller's behalf reads, to the next person, as a decision somebody made, and the
+  // whole point of requiring it is that nobody can produce one by accident.
   it('refuses an opt-out with no reason', () => {
     expect(() => new WsTransport({ port: 0, open: true })).toThrow(/openReason/);
   });
 
   it('accepts one that says why', () => {
-    // Without this the fix would be "refuse every open transport", which is not the decision — an
-    // open transport is legitimate, it just has to be chosen out loud.
+    // The case above alone would also pass for a transport that refused every open config. That is
+    // not the decision — an open transport is legitimate, it just has to be chosen out loud.
     expect(
       () => new WsTransport({ port: 0, open: true, openReason: 'loopback only — no remote peer' }),
     ).not.toThrow();

@@ -8,25 +8,21 @@ import {
 import { decideByPolicy } from './policy-decision.js';
 
 /**
- * A deny the gate could not EVALUATE was overridden by a broader allow.
+ * A deny the gate cannot EVALUATE is not overridden by a broader allow.
  *
- * `primaryArg` is a hardcoded switch over PRODUCT tool names in the vendor-neutral foundation. For a
- * tool it has never heard of it returns `undefined`, `matchesPattern` answers `false`, and `false`
- * from a DENY list means "not denied" — so evaluation walked on to the allow list.
+ * The gate can match a pattern's argument only for a tool whose owner declared which argument the
+ * pattern is about. For any other tool the answer is "I cannot tell", and from a DENY list that
+ * must not read as "not denied" — evaluation would then walk on to the allow list.
  *
- * **The audit's severity claim was overstated, and measuring it is what showed that.** It said the
- * unevaluable deny "falls through to `UNKNOWN_TOOL_FALLBACK = 'approve'`", read as fail-open. But in
- * this vocabulary `'approve'` means PROMPT THE USER; `'auto'` is the one that proceeds silently. So
- * a deny with no allow beside it already ended at a prompt.
+ * The fail-open this guards against needs both entries. In this vocabulary `'approve'` means PROMPT
+ * THE USER; `'auto'` is the one that proceeds silently:
  *
- * The real fail-open needs both entries, and it is genuine. Measured against the previous code:
- *
- *   deny: ['MyTool(secrets/**)']                     -> approve   (prompt — already fine)
- *   deny: ['MyTool(secrets/**)'], allow: ['MyTool']  -> auto      (silently approved)
- *   deny: ['Shell(rm*)'],        allow: ['Shell']    -> deny      (known tool, correct)
+ *   deny: ['MyTool(secrets/**)']                     -> approve   (undeclared: prompts anyway)
+ *   deny: ['MyTool(secrets/**)'], allow: ['MyTool']  -> approve   (`auto` if read as "not denied")
+ *   deny: ['Shell(rm*)'],        allow: ['Shell']    -> deny      (declared, so it is evaluated)
  *
  * An operator who denies a narrow case and allows the tool broadly is the ordinary way to write
- * these lists, and for any tool the foundation does not know the narrow deny simply vanished.
+ * these lists, and for a tool nobody declared the narrow deny would simply vanish.
  */
 describe('an unevaluable deny is not overridden by a broader allow', () => {
   // The tools whose argument key `@robota-sdk/agent-tools` declares. These cases are about what

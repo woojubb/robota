@@ -116,7 +116,7 @@ describe('Composer — attach button', () => {
 describe('Composer — drag-and-drop', () => {
   afterEach(cleanup);
 
-  it('announces the drop zone even before any drag happens (rule 7)', () => {
+  it('announces the drop zone even before any drag happens', () => {
     render(<Composer {...baseProps()} />);
     expect(
       screen.getByText('Drag files here, or use Attach files, to add them to your message.'),
@@ -173,7 +173,7 @@ describe('Composer — drag-and-drop', () => {
     expect(onSubmit).toHaveBeenCalledWith('@./Makefile');
   });
 
-  it('a browser drop with no real path shows the plain sentence and adds no chip (rule 3)', () => {
+  it('a browser drop with no real path shows the plain sentence and adds no chip', () => {
     render(<Composer {...baseProps()} status={statusWithWorkspace('s1', '/repo')} />);
     const input = screen.getByLabelText('message');
     drop(input, [new File(['hello'], 'photo.png', { type: 'image/png' })]);
@@ -181,7 +181,7 @@ describe('Composer — drag-and-drop', () => {
     expect(screen.queryByRole('list', { name: 'attachments' })).toBeNull();
   });
 
-  it('a desktop drop of a file outside the workspace shows the same plain sentence (rule 3)', () => {
+  it('a desktop drop of a file outside the workspace shows the same plain sentence', () => {
     render(
       <Composer
         {...baseProps()}

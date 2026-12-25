@@ -9,15 +9,13 @@ import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-wo
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import {
-  createBrokeredWorkspaceTrust,
-  staleBrokerMessage,
-} from '../workspace-root-broker-composition.js';
+import { createBrokeredWorkspaceTrust, staleBrokerMessage } from '../workspace-root-broker-composition.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 

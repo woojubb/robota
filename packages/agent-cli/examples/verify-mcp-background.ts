@@ -49,8 +49,8 @@ function assertCondition(condition: boolean, message: string): asserts condition
 // ── A minimal, self-contained mock MCP server (Streamable HTTP) ────────────────────────────────
 //
 // Not a reuse of `@robota-sdk/agent-mcp`'s own `src/__tests__/mock-mcp-server.ts`: that file is
-// private to that package (no `exports` subpath), and this package's boundary scan does not permit
-// a source-level reach across a package's `src/__tests__` — so this scenario speaks the small
+// private to that package (no `exports` subpath), and a source-level reach into another package's
+// `src/__tests__` would go around that — so this scenario speaks the small
 // request/response subset `MCPConnectionSupervisor` actually drives (`initialize`,
 // `notifications/initialized`, `tools/list`, `tools/call`) itself.
 

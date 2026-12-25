@@ -11,22 +11,30 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 import {
   WorkspaceAuthorityRequiredError,
   getWorkspaceProjectReader,
   getWorkspaceProjectStateStorage,
 } from '@robota-sdk/agent-framework';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   BrokeredWorkspaceTrustService,
   brokeredAppend,
   brokeredDirectoryRemoval,
 } from '../brokered-workspace-trust.js';
-import { startTestWorkspaceRootBroker } from '../testing.js';
+import { TEST_BROKER_TIMEOUT_MS, startTestWorkspaceRootBroker } from '../testing.js';
 import { ensureWorkspaceRootBroker } from '../workspace-root-broker-process.js';
+import { requestWorkspaceRootBroker } from '../workspace-root-broker.js';
 import { fixtureBrokerLauncher, neverLaunch, testProductState } from './helpers/fixture-broker.js';
+
+// The real function, with what each request was given on record.
+vi.mock('../workspace-root-broker.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../workspace-root-broker.js')>();
+  return { ...actual, requestWorkspaceRootBroker: vi.fn(actual.requestWorkspaceRootBroker) };
+});
 
 const staleBrokerMessage = (operation: string): string =>
   `The stand-in broker is older than the host and cannot ${operation}.`;
@@ -35,13 +43,15 @@ const staleBrokerMessage = (operation: string): string =>
 function createService(state: ReturnType<typeof testProductState>): Promise<BrokeredWorkspaceTrustService> {
   return BrokeredWorkspaceTrustService.create({
     projectStateDirectories: state.projectStateDirectories,
-    ensureBroker: () => ensureWorkspaceRootBroker(state, neverLaunch),
+    ensureBroker: () => ensureWorkspaceRootBroker({ ...state, requestTimeoutMs: TEST_BROKER_TIMEOUT_MS }, neverLaunch),
     staleBrokerMessage,
+    requestTimeoutMs: TEST_BROKER_TIMEOUT_MS,
   });
 }
 
 const cleanups: Array<() => Promise<void>> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -91,6 +101,38 @@ describe('brokered CLI workspace trust', () => {
     expect(() => reader.readText('approved.txt', 'broker test')).toThrow();
     first.close();
     second.close();
+  });
+
+  it('lets the broker be silent for as long as its caller says, whatever it asks', async () => {
+    const parent = mkdtempSync(join(tmpdir(), 'brokered-cli-limit-'));
+    const home = join(parent, 'home');
+    const root = join(parent, 'root');
+    mkdirSync(home);
+    execFileSync('git', ['init', '--quiet', root]);
+    writeFileSync(join(root, 'approved.txt'), 'A');
+    const product = testProductState(home);
+    const broker = await startTestWorkspaceRootBroker(product, fixtureBrokerLauncher);
+    cleanups.push(async () => {
+      await broker.close();
+      rmSync(parent, { recursive: true, force: true });
+    });
+    const asked = vi.mocked(requestWorkspaceRootBroker).mockClear().mock.calls;
+    // What a synchronous project operation asks goes through the thread that waits for the answer.
+    const askedSynchronously = vi.spyOn(Worker.prototype, 'postMessage').mock.calls;
+
+    const service = await createService(product);
+    await service.release(await service.prepare(root));
+    const access = await service.grant(root, await service.prepare(root));
+    if (access.status !== 'trusted') throw new Error('expected a trusted root');
+    expect(getWorkspaceProjectReader(access.authority).readText('approved.txt', 'broker test')).toBe('A');
+    await service.revoke(root);
+    service.close();
+
+    expect(new Set(asked.map(([, request]) => request.op)))
+      .toEqual(new Set(['ping', 'prepare', 'release', 'inspect', 'approve', 'revoke']));
+    expect(new Set(asked.map(([, , , options]) => options?.timeoutMs))).toEqual(new Set([TEST_BROKER_TIMEOUT_MS]));
+    expect(new Set(askedSynchronously.map(([message]) => (message as { timeoutMs?: number }).timeoutMs)))
+      .toEqual(new Set([TEST_BROKER_TIMEOUT_MS]));
   });
 });
 

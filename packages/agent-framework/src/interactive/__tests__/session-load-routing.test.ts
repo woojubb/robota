@@ -395,10 +395,8 @@ describe.runIf(process.platform === 'linux')(
 
 describe('a rename that cannot be written down says so', () => {
   /**
-   * This case exists because the first version of the fix was wrong in a way the plan did not catch.
-   * `setName` reported the failure by throwing — from INSIDE a `try { … } catch { /* Session not
-   * initialized yet *\/ }`. The report was swallowed by a catch meant for something else, so the
-   * rename was still a silent no-op and the change had replaced one silence with another.
+   * The failure is reported by throwing, and `setName` lets it through: it guards only session
+   * initialization with a `try`. Swallowed on the way, the rename would be a silent no-op.
    *
    * The assertion is therefore that the failure ESCAPES, not that a branch was taken.
    */

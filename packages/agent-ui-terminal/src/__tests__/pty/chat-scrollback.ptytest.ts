@@ -1,12 +1,11 @@
 /**
  * Chat-window scrollback layout, on the real binary.
  *
- * Runs in the PTY vitest project against the BUILT CLI. Automates the former "manual" smoke
- * (per the never-ask-the-user-to-test rule): generates committed output larger than a small viewport
- * and asserts the committed history is emitted to the terminal's native scrollback while the input
- * prompt + status bar stay pinned at the bottom. Once committed content is in scrollback and the input
- * is pinned, native terminal scroll-back is the terminal's own behavior (not the app's), so this is
- * the automatable essence of that claim.
+ * Runs in the PTY vitest project against the BUILT CLI: generates committed output larger than a
+ * small viewport and asserts the committed history is emitted to the terminal's native scrollback
+ * while the input prompt + status bar stay pinned at the bottom. Once committed content is in
+ * scrollback and the input is pinned, native terminal scroll-back is the terminal's own behavior
+ * (not the app's), so this is the automatable essence of that claim.
  *
  * The same proof holds under `--screen-reader`. Ink's `alternateScreen` defaults to
  * false and nothing in the tree sets it — this is the GUARD on that, not new behaviour: the

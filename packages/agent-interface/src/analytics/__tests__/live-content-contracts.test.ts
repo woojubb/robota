@@ -43,7 +43,7 @@ describe('live content contracts', () => {
     expectTypeOf<ILivePromptContentToolRef['spanId']>().toEqualTypeOf<string | undefined>();
     expectTypeOf<NonNullable<ILivePromptContentBatch['omitted']>['tool-output']>()
       .toEqualTypeOf<number | undefined>();
-    // A PR1-shaped policy and batch stay valid.
+    // A policy that names none of the tool gates stays valid.
     expectTypeOf<{ userPrompts: true; assistantResponses: false; maxBytes: 2048 }>()
       .toMatchTypeOf<ILivePromptContentPolicy>();
   });

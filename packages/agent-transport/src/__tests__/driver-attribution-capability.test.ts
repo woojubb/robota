@@ -8,23 +8,19 @@ import { createTestInteractiveSession } from '@robota-sdk/agent-interface/sessio
 import type { IInteractiveSession, TDriverId } from '@robota-sdk/agent-interface/session';
 
 /**
- * The sharp edge of an optional contract member.
+ * Why driver attribution is a REQUIRED member of the contract.
  *
- * `IInteractiveSession` declared `getActiveDriverId?()`, and the one consumer read it as
- * `session.getActiveDriverId?.() ?? undefined`. Two entirely different situations arrived as the same
- * `undefined`:
+ * With an optional `getActiveDriverId?()`, a consumer that wants the id or nothing reads
+ * `session.getActiveDriverId?.() ?? undefined`, and gets the same `undefined` for two entirely
+ * different situations:
  *
  * - the host DOES attribute turns and no driver is active right now, and
  * - the host does not implement attribution at all.
  *
  * The second silently loses every co-drive attribution, with no error, no log, and nothing a reader
- * or a test could use to tell it from the first. The shipped `InteractiveSession` happens to
- * implement all three optional members, so the defect was latent for it and live for the 51 casts
- * that stand in for other implementations.
- *
- * The fix is not a better fallback. It is removing the optionality: a host either provides the
- * capability or does not claim the contract. These cases pin that the member is REQUIRED, which is
- * what makes "no active driver" the only thing `null` can mean.
+ * or a test could use to tell it from the first. So a host either provides the capability or does
+ * not claim the contract. These cases pin that the member is REQUIRED, which is what makes "no
+ * active driver" the only thing `null` can mean.
  */
 function hostWithAttribution(driverId: TDriverId | null): IInteractiveSession {
   // The conformant double, not another hand-rolled partial: a partial is not checked against the
@@ -43,9 +39,8 @@ describe('driver attribution is a declared capability, not an optional call', ()
     //
     // `Omit` rather than a hand-written object literal, deliberately. A literal missing the three
     // members is also missing the forty required ones, so `@ts-expect-error` would be satisfied by
-    // the wrong error and the case would pass whether or not the optionality was ever removed. That
-    // is precisely the accidental-green shape; the first draft of this test had it. This type carries
-    // every other member and differs ONLY in the three.
+    // the wrong error and the case would pass whether or not the three are required. This type
+    // carries every other member and differs ONLY in the three.
     type OmitsAttribution = Omit<
       IInteractiveSession,
       'getActiveDriverId' | 'getPendingCount' | 'isInitialized'
@@ -69,8 +64,8 @@ describe('driver attribution is a declared capability, not an optional call', ()
   });
 
   it('omits the driver when the host attributes turns and none is active', () => {
-    // `null` now means exactly one thing: nobody is driving. It used to be indistinguishable from
-    // "this host cannot answer the question".
+    // `null` means exactly one thing: nobody is driving. "This host cannot answer the question" is
+    // not something the contract lets a host say.
     const send = vi.fn();
     const session = hostWithAttribution(null);
     subscribeSessionEvents(session, createOutboundDelivery(send, vi.fn()));

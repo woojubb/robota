@@ -115,9 +115,17 @@ function startInOwnDirectory() {
       userRoot,
       historyFile: join(userRoot, 'workspace-trust.json'),
       sharedDirectory,
+      requestTimeoutMs: 0,
       onSweep: (done: Promise<number>) => void sweeps.push(done),
     },
   };
+}
+
+/** The limit of each ping since the mock was cleared, the ones of a sweep included. */
+function limitsOfPings(): unknown[] {
+  return vi.mocked(requestWorkspaceRootBroker).mock.calls
+    .filter(([, request]) => request.op === 'ping')
+    .map(([, , , options]) => options?.timeoutMs);
 }
 
 afterEach(async () => {
@@ -286,6 +294,8 @@ describe.skipIf(process.platform === 'win32')(
       const other = makeDirectory(sharedDirectory, namespaceName('a'));
       leaveCrashedBroker(other);
 
+      vi.mocked(requestWorkspaceRootBroker).mockClear();
+
       // The broker never starts: the stand-in child ends at once, which fails the start after the spawn.
       const { mtimeMs: leftAt } = statSync(directory);
       let renewedTo = 0;
@@ -308,6 +318,8 @@ describe.skipIf(process.platform === 'win32')(
       expect(renewedTo).toBeGreaterThan(leftAt);
       expect(await Promise.all(sweeps)).toEqual([1]);
       expect(existsSync(other)).toBe(false);
+      // Before the launch, for the other root's leftover, and once the child had ended.
+      expect(limitsOfPings()).toEqual([start.requestTimeoutMs, start.requestTimeoutMs, start.requestTimeoutMs]);
     });
   },
 );
@@ -325,6 +337,7 @@ describe('a start runs the launcher the composition root supplies', () => {
         : { endpoint: join(directory, BROKER_SOCKET_NAME), lockDirectory: directory };
     const asked: IWorkspaceRootBrokerServe[] = [];
     vi.mocked(spawn).mockClear();
+    vi.mocked(requestWorkspaceRootBroker).mockClear();
 
     expect(
       await ensureWorkspaceRootBroker(start, (broker) => {
@@ -340,6 +353,8 @@ describe('a start runs the launcher the composition root supplies', () => {
       // A live broker needs no launch: the launcher is not asked again, and no second sweep begins.
       expect(await ensureWorkspaceRootBroker(start, neverLaunch)).toBe(endpoint);
       expect(await Promise.all(sweeps)).toEqual([0]);
+      // Before the launch, once the broker was ready, and for the second start.
+      expect(limitsOfPings()).toEqual([start.requestTimeoutMs, start.requestTimeoutMs, start.requestTimeoutMs]);
     } finally {
       await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
       await exited;

@@ -116,15 +116,13 @@ describe('a composition a child cannot rebuild keeps its subagents in-process', 
       notice,
     });
 
-    // Regression guard with a measured cause: the first draft THREW here, and 20 existing tests
-    // driving the CLI through `startCli({ providerDefinitions })` failed — none of which spawn a
-    // subagent. Supplying your own providers is the supported way to embed the product, so refusing
-    // it was a false positive against working software.
+    // Supplying your own providers through `startCli({ providerDefinitions })` is the supported way
+    // to embed the product, and such a session need not spawn a subagent at all, so refusing it
+    // would be a false positive against working software.
     expect(runner).toBe(createProductInProcessSubagentRunner);
-    // And SILENTLY, which is the second half of the same measurement. Four more tests assert an
-    // empty stderr for print and JSON runs, where stderr is part of the output contract — and an
-    // embedding program cannot act on the warning anyway, since the product exposes no paired worker
-    // entry to fix it with. The operator-typed `--session-log` case above is the one that speaks.
+    // And SILENTLY: for print and JSON runs stderr is part of the output contract, and an embedding
+    // program cannot act on the warning anyway, since the product exposes no paired worker entry to
+    // fix it with. The operator-typed `--session-log` case above is the one that speaks.
     expect(notices).toEqual([]);
   });
 

@@ -14,10 +14,9 @@ import { subscribeSessionEvents } from '../session-events.js';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 
 /**
- * The `error` wire frame gains a typed `code`/`provider`/`retryAfterSeconds` alongside the
- * raw `message`, so a renderer can say what happened in plain words instead of showing the vendor's
- * raw text. Additive — an error this classification does not recognize carries no `code` at all,
- * which is exactly today's behavior (unchanged).
+ * The `error` wire frame carries a typed `code`/`provider`/`retryAfterSeconds` alongside the raw
+ * `message`, so a renderer can say what happened in plain words instead of showing the vendor's raw
+ * text. An error this classification does not recognize carries no `code` at all, only its message.
  */
 describe('classifySessionErrorForWire', () => {
   it('classifies an AuthenticationError', () => {

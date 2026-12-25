@@ -5,14 +5,13 @@ import { isAbortError } from '../interactive-session-execution.js';
 /**
  * The interactive path.
  *
- * This was the THIRD copy of the substring heuristic and the one users actually meet:
- * `interactive-session-prompt.ts:121` calls it and, when it says yes, builds an INTERRUPTED result —
- * so a real provider failure whose message happened to contain "abort" was presented to the user as
- * their own cancellation, with the failure discarded.
+ * This is the classification users actually meet: `interactive-session-prompt.ts` calls it and,
+ * when it says yes, builds an INTERRUPTED result — so a real provider failure whose message merely
+ * contains "abort" would be presented to the user as their own cancellation, with the failure
+ * discarded.
  *
- * Fixing only `agent-core` would have left this alive. The Task said so; the first attempt at the
- * fix shipped without it anyway, which is why the assertions here are about this specific export
- * rather than about the shared helper it now delegates to.
+ * The assertions are about this specific export rather than about the shared `agent-core` helper it
+ * delegates to: a heuristic of its own here would leave that helper's tests green.
  */
 describe('isAbortError on the interactive path', () => {
   describe('a real failure is not the user cancelling', () => {

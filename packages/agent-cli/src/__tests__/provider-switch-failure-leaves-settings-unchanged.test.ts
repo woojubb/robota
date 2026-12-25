@@ -2,14 +2,12 @@ import { createTestProductRuntime } from './helpers/product-runtime.js';
 /**
  * A `/provider switch` that fails must change nothing on disk.
  *
- * Before this change, `provider-command-profile-operations.ts`'s `buildProviderSwitch` wrote the new
- * `currentProvider` to the target settings file BEFORE the `provider-hot-swap` host action tried to
- * build the provider it names. A hot-swap that then failed (unknown provider, missing model, missing
- * credential — anything `resolveUserSettingsProviderSwitch` can throw) left the write standing: the
- * command reported failure while `settings.json` already pointed at the profile that could not load,
- * and the next daemon start would silently use it. Reproduced here with a profile whose provider type
- * `createDefaultProviderDefinitions()` does not know, the same shape of failure the issue reports
- * ("Unknown provider: anthropic. Currently supported: ").
+ * `buildProviderSwitch` validates the profile it is asked for before it writes the new
+ * `currentProvider`. A write left standing by a switch that cannot succeed (unknown provider,
+ * missing model, missing credential) would have the command report failure while `settings.json`
+ * already points at a profile that cannot load, and the next daemon start would silently use it.
+ * Exercised here with a profile whose provider type `createDefaultProviderDefinitions()` does not
+ * know.
  *
  * Runs the CLI's own command-setup composition root against a real settings file under a temporary
  * HOME (AGENTS.md: a script or test that runs the CLI points HOME at a temporary directory).

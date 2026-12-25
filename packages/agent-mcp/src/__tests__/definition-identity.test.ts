@@ -91,9 +91,9 @@ describe('definitionFingerprint', () => {
   });
 
   it('does not collide when an argument contains the list separator', () => {
-    // Measured during review: the digest used to `join('\u0000')`, so `['a','b']` and
-    // `['a\u0000b']` produced the SAME input — two arguments and one argument containing the
-    // separator fingerprinted identically, and an approval bound to one silently covered the other.
+    // Joined with a separator, `['a','b']` and `['a\u0000b']` would be the SAME input — two
+    // arguments and one argument containing the separator would fingerprint identically, and an
+    // approval bound to one would silently cover the other.
     const separator = String.fromCharCode(0);
     expect(definitionFingerprint(definition({ args: ['a', 'b'] }))).not.toBe(
       definitionFingerprint(definition({ args: [`a${separator}b`] })),

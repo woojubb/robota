@@ -1,18 +1,17 @@
 /**
  * The enforcement boundary READS the policy; it does not hard-code the event.
  *
- * `packages/agent-session/docs/SPEC.md` states this as contract: "`isEnforcing` is the SSOT; this
- * package reads it rather than hard-coding the event." Review measured that nothing pinned it —
- * unwrapping the `if (isEnforcing('PreToolUse'))` block so the gate runs unconditionally left
- * typecheck, lint, 366 agent-session tests, 119 agent-core hook tests and the reachability scan all
- * green. The boundary could stop consulting the SSOT and nothing in the repository would notice.
+ * Which events enforce is stated once, in `agent-core`'s `HOOK_ENFORCEMENT_POLICY`, and
+ * `isEnforcing` reads it. The table says that `PreToolUse` enforces, so a boundary whose gate ran
+ * unconditionally would behave the same: only a test that changes the policy's answer can tell the
+ * two apart.
  *
  * That is not the table→code gap (a posture flip going unnoticed once
  * a second enforcing row exists). This test covers code→table: the boundary ceasing to read the table at all,
  * with the table unchanged.
  *
- * Driven by mocking the policy rather than by matching source text, so it asserts the behaviour the
- * SPEC sells rather than the spelling of the call.
+ * Driven by mocking the policy rather than by matching source text, so it asserts the behaviour
+ * rather than the spelling of the call.
  */
 
 import { describe, it, expect, vi } from 'vitest';
@@ -55,8 +54,7 @@ describe('the PreToolUse boundary consults HOOK_ENFORCEMENT_POLICY', () => {
 
   it('does NOT deny when the policy reports the event advisory', async () => {
     // The contrast that makes the case above mean something. Identical inputs; only the table's
-    // answer differs. A boundary that hard-coded the event would deny here too, and that is exactly
-    // the mutation nothing caught before this file existed.
+    // answer differs. A boundary that hard-coded the event would deny here too.
     isEnforcingMock.mockReturnValue(false);
 
     await expect(runPreToolHook(hooks, input, [failing])).resolves.toBeNull();

@@ -1,17 +1,21 @@
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
-import { startTestWorkspaceRootBroker } from '../testing.js';
+import { TEST_BROKER_TIMEOUT_MS, startTestWorkspaceRootBroker } from '../testing.js';
 import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
 import { SecureWorkspaceRootFence } from '../workspace-root-fence.js';
 import { fixtureBrokerLauncher, testProductState } from './helpers/fixture-broker.js';
 
+const LIMIT = { timeoutMs: TEST_BROKER_TIMEOUT_MS };
+
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -35,9 +39,12 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuse
   const { home, endpoint } = await brokeredHome('secure-root-fence-');
   const root = join(home, 'workspace');
   mkdirSync(root);
-  const fence = new SecureWorkspaceRootFence(root, endpoint, false);
+  const asked = vi.spyOn(Worker.prototype, 'postMessage').mock.calls;
+  const fence = new SecureWorkspaceRootFence(root, endpoint, false, undefined, LIMIT);
   try {
     expect(fence.proof().tag).toMatch(/^\d+:\d+$/u);
+    // The broker may be silent for as long as the fence was told, on every request.
+    expect(asked).toEqual([[expect.objectContaining(LIMIT)], [expect.objectContaining(LIMIT)]]);
     mkdirSync(join(root, '.git'));
     rmSync(join(root, '.git'), { recursive: true });
     expect(() => fence.assertCurrent()).not.toThrow();
@@ -67,7 +74,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds 
     op: 'retainRestricted', root, candidate: replacement.candidate,
   });
   if (retained.status !== 'restricted-held') throw new Error('Retention failed.');
-  const fence = new SecureWorkspaceRootFence(root, endpoint, false, retained.hold);
+  const fence = new SecureWorkspaceRootFence(root, endpoint, false, retained.hold, LIMIT);
   try {
     renameSync(root, join(home, 'second-workspace'));
     mkdirSync(root);

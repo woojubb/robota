@@ -15,10 +15,10 @@ import { serializeKeyring } from '@robota-sdk/agent-keyring';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
+import { resolveRuntimeAgain } from '../../__tests__/helpers/secure-product-state.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
@@ -182,10 +182,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
 
     expect(code, `${out()}\n${err()}`).toBe(0);
     expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
+      resolveRuntimeAgain(runtime).conversationMode,
     ).toBe('secure');
     for (const id of ['plain_one', 'plain_two']) {
       const source = readFileSync(join(runtime.layout.userPaths.sessions, `${id}.json`));
@@ -209,10 +206,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
 
     expect(first.code).toBe(5);
     expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
+      resolveRuntimeAgain(runtime).conversationMode,
     ).toBe('preparing');
     expect(readFileSync(target, 'utf8')).toBe('different existing bytes');
     expect(
@@ -220,10 +214,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     ).not.toContain('plain_one');
 
     rmSync(target);
-    const preparing = resolveCliRuntimeContext({
-      productConfig: runtime.config,
-      environment: runtime.environment,
-    });
+    const preparing = resolveRuntimeAgain(runtime);
     const resumed = await secure(['enable'], 'y', {
       interactive: false,
       productRuntime: preparing,

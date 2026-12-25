@@ -2,10 +2,10 @@
  * Owner-side runtime decoders for the wire message unions.
  *
  * `wire-messages.ts` owns the TypeScript unions; this file owns turning `JSON.parse` output into one
- * of them. Before it, the server did `JSON.parse(data) as TClientMessage` and each client did the
- * same for `TServerMessage`, so valid JSON with an invalid shape crossed the boundary wearing a
- * protocol type. Carriers now implement `raw string → owner decoder → typed message` and answer a
- * refusal with the protocol's own `protocol_error` (server side) or client error (client side).
+ * of them. A bare `JSON.parse(data) as TClientMessage` would let valid JSON with an invalid shape
+ * cross the boundary wearing a protocol type. Carriers implement
+ * `raw string → owner decoder → typed message` and answer a refusal with the protocol's own
+ * `protocol_error` (server side) or client error (client side).
  *
  * `decodeClientMessage` is TOTAL: every variant and every nested field it carries is validated.
  * `decodeServerMessage` validates every variant's discriminator and declared top-level fields; a

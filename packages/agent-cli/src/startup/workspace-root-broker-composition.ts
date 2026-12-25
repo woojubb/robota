@@ -49,7 +49,11 @@ export const launchCliBroker: TWorkspaceRootBrokerLauncher = ({
 /** Start this product's workspace-root broker once, or attach to the live one; resolves to its endpoint. */
 export function ensureWorkspaceRootBroker(runtime: ICliRuntimeContext): Promise<string> {
   return ensureLocalWorkspaceRootBroker(
-    { userRoot: runtime.layout.userRoot, historyFile: runtime.layout.userPaths.workspaceTrust },
+    {
+      userRoot: runtime.layout.userRoot,
+      historyFile: runtime.layout.userPaths.workspaceTrust,
+      requestTimeoutMs: runtime.brokerTimeoutMs,
+    },
     launchCliBroker,
   );
 }
@@ -71,5 +75,6 @@ export function createBrokeredWorkspaceTrust(
     projectStateDirectories: runtime.layout.projectStateDirectories,
     ensureBroker: () => ensureWorkspaceRootBroker(runtime),
     staleBrokerMessage,
+    requestTimeoutMs: runtime.brokerTimeoutMs,
   });
 }

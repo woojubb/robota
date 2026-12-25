@@ -1,10 +1,10 @@
 /**
  * The connection-scoped outbound delivery boundary.
  *
- * Every case here was RED before the boundary existed. The two escape hatches it closes are different
- * and both had to be covered: a reply resolving from a Promise continuation escaped as an
- * `unhandledRejection`, while a synchronous reply threw straight out of `onMessage` into the carrier's
- * inbound listener. Guarding only the first would have left six families still escaping.
+ * It closes two different escape hatches, and both have to be covered. Sent raw, a reply resolving
+ * from a Promise continuation escapes as an `unhandledRejection`, while a synchronous reply throws
+ * straight out of `onMessage` into the carrier's inbound listener. Guarding only the first would
+ * leave six families escaping.
  */
 
 import { setImmediate } from 'node:timers/promises';
@@ -115,7 +115,7 @@ describe('createOutboundDelivery', () => {
     probe.deliver({ type: 'protocol_error', message: 'third' });
 
     expect(probe.failures).toHaveLength(1);
-    // The three carriers each grew their own latch to suppress the repeats; it belongs here instead.
+    // The first failure is the one reported.
     expect(probe.failures[0]?.event).toBe('history_cleared');
   });
 
@@ -245,7 +245,7 @@ describe('reply families that resolve after the carrier disconnected', () => {
     });
   }
 
-  /** The six families whose reply is synchronous — they used to throw out of `onMessage` itself. */
+  /** The six families whose reply is synchronous: sent raw, they throw out of `onMessage`. */
   const synchronousFrames: ReadonlyArray<{
     name: string;
     raw: string;
@@ -348,10 +348,10 @@ describe('reply families that resolve after the carrier disconnected', () => {
 /**
  * The boundary can be ASKED about backpressure, and never invents an answer.
  *
- * `deliver` returning is not delivery: both carriers hand this boundary a fire-and-forget sink, so a
- * frame that has "been sent" may be sitting in a socket buffer the boundary cannot see. Before this,
- * a non-reading peer — the contract case the issue names — was not observable at all, and any budget
- * built here would have counted what the boundary HANDED OVER rather than what the peer had not read.
+ * `deliver` returning is not delivery: both carriers hand this boundary a fire-and-forget sink, so
+ * a frame that has "been sent" may be sitting in a socket buffer the boundary cannot see. A
+ * non-reading peer shows only in the carrier's own reading: anything the boundary counted itself
+ * would be what it HANDED OVER rather than what the peer had not read.
  *
  * These pin the two things that make the number worth having: it comes from the carrier, and
  * "cannot say" is distinguishable from "nothing pending".
@@ -398,8 +398,7 @@ describe('outbound backpressure reporting', () => {
       () => undefined,
     );
 
-    // `0` would let "unknown" satisfy any threshold later placed on this number, which is the defect
-    // a budget over the wrong quantity would reintroduce.
+    // `0` would let "unknown" satisfy any threshold placed on this number.
     expect(deliver.pendingBytes()).toBeUndefined();
     expect(deliver.pendingBytes()).not.toBe(0);
   });
@@ -420,7 +419,7 @@ describe('outbound backpressure reporting', () => {
 
 describe('the byte budget the boundary enforces itself', () => {
   it('refuses and closes when the carrier is holding more than the budget', () => {
-    // The contract case the reopened scope names: a peer that accepted frames and stopped reading.
+    // The case the budget is for: a peer that accepted frames and stopped reading.
     // Detected by what the CARRIER is still holding, not by anything this boundary counted.
     const sent: TServerMessage[] = [];
     const failures: Array<{ error: Error; event: string }> = [];
@@ -514,8 +513,8 @@ describe('the drain-time budget the boundary enforces itself', () => {
   }
 
   it('closes a peer that stays under the byte budget but never drains for longer than the limit', () => {
-    // The falsification the issue names: a 1 MiB backlog read at one byte per second stays under any
-    // byte budget forever. Only a clock can tell it from a healthy peer.
+    // A 1 MiB backlog read at one byte per second stays under the byte budget the whole time. Only
+    // a clock can tell it from a healthy peer.
     const t = build(1_000);
     t.setPending(1_048_576);
     t.deliver({ type: 'protocol_error', message: 'clock starts' });

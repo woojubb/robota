@@ -128,9 +128,8 @@ export class CompactionOrchestrator {
     hookTraceEnv?: ISubprocessTraceEnv,
     executionJournal?: IExecutionJournal,
   ): Promise<string> {
-    // FIRST, before the emptiness check. Review found that ordering the other way
-    // returned a summary for an already-cancelled turn — and the caller replaces the conversation
-    // with whatever this returns, so a cancel could still clear it and inject an empty summary.
+    // FIRST, so that a turn already cancelled is reported as cancelled, whatever else is wrong with
+    // the request: not as a missing capability, nor as a `CompactionError` for an empty history.
     signal?.throwIfAborted();
     // A summary replaces the conversation and ends any continuation the provider holds itself.
     requireCapability(provider, 'compaction', 'compacting the conversation');

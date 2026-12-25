@@ -1,11 +1,10 @@
 /**
  * The claim registry's own contract.
  *
- * It was exercised only through `routes.test.ts`, which asks HTTP questions and gets HTTP answers.
- * Review asked for these directly, and the reason is the one this repository keeps rediscovering: a
- * branch reached only through a wrapper is a branch whose behaviour is inferred. `keyFor` has three
- * outcomes and two of them are about a session that misbehaves — the shapes an HTTP case would have
- * to build a broken session to reach at all.
+ * `routes.test.ts` asks HTTP questions and gets HTTP answers, and a branch reached only through a
+ * wrapper is a branch whose behaviour is inferred. `keyFor` has three outcomes and two of them are
+ * about a session that misbehaves — the shapes an HTTP case would have to build a broken session to
+ * reach at all.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -35,8 +34,8 @@ describe('the key a session is claimed under', () => {
   });
 
   it('does NOT depend on object identity', () => {
-    // The defect the id-keying replaced: a `sessionFactory` returning a fresh wrapper per call for
-    // one logical session made every request look unclaimed, and the guard was silently absent.
+    // Keyed by identity, a `sessionFactory` returning a fresh wrapper per call for one logical
+    // session would make every request look unclaimed, and the guard would be silently absent.
     const claims = createTurnClaims();
 
     expect(claims.keyFor(sessionNamed('same'))).toBe(claims.keyFor(sessionNamed('same')));
@@ -71,7 +70,7 @@ describe('holding and releasing a claim', () => {
 
   it('holds each session separately', () => {
     // PER SESSION, not one flag for the router: a busy neighbour is not a reason to refuse you, and
-    // a single flag made one tenant's turn refuse every other tenant's.
+    // a single flag would make one tenant's turn refuse every other tenant's.
     const claims = createTurnClaims();
 
     claims.hold('tenant_a');

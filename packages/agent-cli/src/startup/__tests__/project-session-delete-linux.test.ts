@@ -17,8 +17,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 import { createBrokeredWorkspaceTrust } from '../workspace-root-broker-composition.js';
+import { createCliWorkspaceComposition } from '../workspace-project-composition.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 

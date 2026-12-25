@@ -1,8 +1,8 @@
 /**
- * The acceptance criterion as a test: every built-in command the GUI's `get-commands`
- * catalog can return is either GUI-available (not on the exclusion list — it has a screen, a
- * control, or it works fine typed) or is on the documented exclusion list
- * (`excluded-commands.ts`, reasons grouped in `packages/agent-gui-web/docs/SPEC.md`).
+ * Every built-in command the GUI's `get-commands` catalog can return is either GUI-available (not
+ * on the exclusion list — it has a screen, a control, or it works fine typed) or is on the
+ * documented exclusion list (`excluded-commands.ts`, reasons grouped in
+ * `packages/agent-gui-web/docs/SPEC.md`).
  *
  * `agent-ui-web` does not depend on `agent-product` or `agent-framework`, so this
  * is a hand-kept snapshot of the built-in registry

@@ -77,7 +77,7 @@ describe('parseEvalCases', () => {
     expect(() => parseEvalCases('[{"expected":"x"}]', 'json')).toThrow(/input/);
     expect(() => parseEvalCases('{"input":"a"}', 'json')).toThrow(/array/);
     expect(() => parseEvalCases('not json', 'jsonl')).toThrow();
-    // present-but-wrong-typed expected is malformed, not silently dropped (review CONSIDER)
+    // present-but-wrong-typed expected is malformed, not silently dropped
     expect(() => parseEvalCases('[{"input":"a","expected":123}]', 'json')).toThrow(/expected/);
   });
 });

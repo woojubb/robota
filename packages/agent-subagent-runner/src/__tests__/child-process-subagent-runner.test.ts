@@ -17,12 +17,7 @@ import {
   isSubagentWorkerParentMessage,
 } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
-import {
-  removeAfterChildren,
-  spawnedChildren,
-  spawnedChildrenGone,
-  temporaryDirectory,
-} from './spawned-children.js';
+import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
 import { sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
@@ -541,7 +536,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     expect(capturedSignal?.aborted).toBe(true);
   });
 
-  it('an approver that throws denies the call rather than hanging it, and is counted separately (review item 2)', async () => {
+  it('an approver that throws denies the call rather than hanging it, and is counted separately', async () => {
     const deps: IInProcessSubagentRunnerDeps = {
       ...createDeps(),
       permissionHandler: async () => {
@@ -572,7 +567,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     });
   });
 
-  it('a request still pending when the child reports its result is counted before the result is built (review item 3)', async () => {
+  it('a request still pending when the child reports its result is counted before the result is built', async () => {
     let requestSeen: (() => void) | undefined;
     const seenPromise = new Promise<void>((resolve) => {
       requestSeen = resolve;
@@ -718,10 +713,8 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
 });
 
 describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire', () => {
-  // Review of the change that added these two fields found them declared on the payload type and
-  // read by the worker while NOTHING ever set them: every spawned child got `sessionTiers:
-  // undefined` and no sandbox. The tests missed it because they exercised the worker's half —
-  // `composition.createTools()` — and `createStartPayload` is the only production producer.
+  // `createStartPayload` is the only production producer of these fields. Left unset there, every
+  // spawned child would get no session tiers and no sandbox.
   //
   // Asserted on what the CHILD received, for the reason given one describe below: a
   // parent-side assertion on the builder would still pass if the value never reached `send`.

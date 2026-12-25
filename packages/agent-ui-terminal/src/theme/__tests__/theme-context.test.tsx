@@ -1,9 +1,9 @@
 /**
  * The resolved theme reaches components, and motion has one owner.
  *
- * The reduced-motion input is the accessibility setting this item exists for, so it is asserted
- * against the component that consumes it rather than against the hook in isolation: `WaveText` must
- * stop scheduling entirely, not merely look still.
+ * The reduced-motion input is an accessibility setting, so it is asserted against the component
+ * that consumes it rather than against the hook in isolation: `WaveText` must stop scheduling
+ * entirely, not merely look still.
  */
 import chalk from 'chalk';
 import { Text } from 'ink';

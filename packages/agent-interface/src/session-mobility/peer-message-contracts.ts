@@ -4,11 +4,11 @@
  * ## Why this is a new contract rather than a reuse
  *
  * `TClientMessage.submit` already carries text into a session, and reaching for it would be the
- * cheap move. It is the wrong one, and the issue says so explicitly: `submit` is a REMOTE SURFACE
- * DRIVING A HOST SESSION — one party is the operator, the other is the agent being operated. A peer
- * message is symmetric: two sessions, each with its own agent, neither driving the other. Silently
- * widening `submit` would make those two situations indistinguishable at the point where a session
- * decides how much authority the sender has.
+ * cheap move. It is the wrong one: `submit` is a REMOTE SURFACE DRIVING A HOST SESSION — one party
+ * is the operator, the other is the agent being operated. A peer message is symmetric: two
+ * sessions, each with its own agent, neither driving the other. Silently widening `submit` would
+ * make those two situations indistinguishable at the point where a session decides how much
+ * authority the sender has.
  *
  * ## The two axes that must not collapse into one
  *

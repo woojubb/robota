@@ -140,7 +140,7 @@ Leave it off unless you trust whoever can reach the carrier to approve the sessi
   decline, cancel or a client error keeps the permission error. In auto mode, an allow once resumes
   a paused classifier the way a person's approval does.
 - An ask becomes a form: options as a choice, free text as a text field. A masked ask is never sent;
-  it is cancelled as before.
+  it is cancelled.
 - Only prompts raised while the client's own call drives the session are sent, including a
   background agent's request forwarded then (it names the agent); prompts raised during another
   caller's call never are.

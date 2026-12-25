@@ -32,7 +32,8 @@ const MAX_RESPONSE_FRAME_BYTES = 8 * 1_024 * 1_024;
 const MAX_ROOT_BYTES = 2_048;
 const MAX_PREPARED_ROOTS = 32;
 const PREPARED_ROOT_TTL_MS = 5 * 60 * 1_000;
-const REQUEST_TIMEOUT_MS = 10_000;
+/** How long either side of a connection may stay silent unless its caller says otherwise. */
+export const REQUEST_TIMEOUT_MS = 10_000;
 const OWNER_CHECK_MS = 1_000;
 const MAX_WRITER_LEASES = 256;
 const CANDIDATE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;

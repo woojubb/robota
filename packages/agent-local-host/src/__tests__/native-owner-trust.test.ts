@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   approvePreparedCandidate,
@@ -17,6 +17,17 @@ import { startTestWorkspaceRootBroker } from '../testing.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
 import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { fixtureBrokerLauncher, testProductState } from './helpers/fixture-broker.js';
+
+// Without a limit on silence: only the broker's answer or its end is the end of what the shell asks.
+vi.mock('../workspace-root-broker.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../workspace-root-broker.js')>();
+  const { requestWorkspaceRootBroker: request } = actual;
+  return {
+    ...actual,
+    requestWorkspaceRootBroker: ((endpoint, asked, version) =>
+      request(endpoint, asked, version, { timeoutMs: 0 })) satisfies typeof request,
+  };
+});
 
 const CHANGED = 'The Restricted folder changed after approval.';
 const NOT_RELEASED = 'The Restricted folder hold could not be released.';

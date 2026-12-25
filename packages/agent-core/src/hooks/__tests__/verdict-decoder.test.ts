@@ -119,10 +119,9 @@ describe('decodeHookVerdict', () => {
 
   // ── Regression: an explicit denial survives an undecodable `ok` ────────────────────────────
   //
-  // Caught in review, not by me. The first version of this decoder classified the WHOLE body as
-  // `error` on the strength of one malformed field, so `{"ok":"false","continue":false}` — an
-  // endpoint that explicitly said block — stopped blocking. That is fail-open in an enforcement
-  // gate: the same defect as reading `"false"` as approval, pointed the other way.
+  // An endpoint that answered `{"ok":"false","continue":false}` explicitly said block. One
+  // malformed field must not turn the WHOLE body into an `error`: that outcome says the hook
+  // reached no verdict, so the denial and its reason would be lost.
   describe('an explicit block directive is a verdict even when `ok` is undecodable', () => {
     it('continue: false blocks, carrying stopReason', () => {
       const body = { ok: 'false', continue: false, stopReason: 'nope' };

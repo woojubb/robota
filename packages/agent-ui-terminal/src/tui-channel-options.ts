@@ -43,11 +43,10 @@ import type { ITransportRegistryView } from '@robota-sdk/agent-interface/transpo
 /**
  * The TUI channel's option surface.
  *
- * This lived inside the 698-line channel class, beside the code that consumes it. The
- * projection FROM it — `buildTuiSessionOptions` — already had its own module, so the surface and its
- * one projection now sit together and neither is buried in an implementation file. That matters for
- * this item specifically: a field added to the resolved preset has to be added here to reach the
- * interactive surface at all, and a surface nobody can find is a surface people forget.
+ * A module of its own rather than part of the channel class that consumes it, beside the projection
+ * FROM it (`buildTuiSessionOptions`): a field added to the resolved preset has to be added here to
+ * reach the interactive surface at all, and a surface buried in an implementation file is one
+ * people forget.
  *
  * The provider is the seam's: carried to the session as one value, never field by field.
  */

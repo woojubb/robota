@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { resolveProductConfig } from '@robota-sdk/product-config';
 import { createCliRuntimeContext } from '../../product/runtime-context.js';
 import { robotaEnvironment } from '../../../../../products/robota.mjs';
@@ -50,12 +51,20 @@ export function createTestProductEnvironment(label = 'test-product'): Record<str
   };
 }
 
+/** A test's context. Its broker may take its time: only the bound on a hang ends a request of it. */
+function testRuntime(environment: TConfigEnvironment): ICliRuntimeContext {
+  return Object.freeze({
+    ...createCliRuntimeContext(resolveProductConfig({ environment }), environment),
+    brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS,
+  });
+}
+
 export function createTestProductRuntime(label = 'test-product', overrides: TConfigEnvironment = {}): ICliRuntimeContext {
   const home = overrides.HOME ?? overrides.USERPROFILE ?? mkdtempSync(join(tmpdir(), 'agent-product-test-'));
   if (overrides.HOME === undefined && overrides.USERPROFILE === undefined) temporaryRoots.push(home);
   const root = join(home, `.${label}`);
   const environment = { ...createTestProductEnvironment(label), HOME: home, PRODUCT_USER_STATE_DIR: root, PRODUCT_CACHE_DIR: join(root, 'cache'), PRODUCT_LOG_DIR: join(root, 'logs'), ...overrides };
-  return createCliRuntimeContext(resolveProductConfig({ environment }), environment);
+  return testRuntime(environment);
 }
 
 /** Minimal explicit environment for a built CLI fixture with a temporary home. */
@@ -84,7 +93,7 @@ export function createBuiltInBinaryEnvironment(home: string, overrides: TConfigE
 
 export function createBuiltInBinaryRuntime(home: string): ICliRuntimeContext {
   const environment = createBuiltInBinaryEnvironment(home);
-  return createCliRuntimeContext(resolveProductConfig({ environment }), environment);
+  return testRuntime(environment);
 }
 
 const rememberedCredentials = new Map<string, string>();

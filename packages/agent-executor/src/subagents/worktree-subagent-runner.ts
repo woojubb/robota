@@ -35,7 +35,9 @@ export interface IPreparedSubagentWorktree {
 
 export interface ISubagentWorktreeAdapter {
   prepare(request: ISubagentWorktreePrepareRequest): IPreparedSubagentWorktree;
+  /** Whether `remove` would lose nothing: neither uncommitted changes nor commits the job made. */
   isClean(worktree: IPreparedSubagentWorktree): boolean;
+  /** What makes the worktree not clean, for whoever is to act on it. */
   getStatus?(worktree: IPreparedSubagentWorktree): string;
   remove(worktree: IPreparedSubagentWorktree): void;
 }
@@ -237,7 +239,7 @@ function getWorktreeStatus(
   worktree: IPreparedSubagentWorktree,
 ): string {
   const status = options.worktreeAdapter.getStatus?.(worktree).trimEnd();
-  return status && status.length > 0 ? status : '(dirty worktree)';
+  return status && status.length > 0 ? status : '(changes or commits not described)';
 }
 
 function formatWorktreeNextAction(worktree: IPreparedSubagentWorktree): string {

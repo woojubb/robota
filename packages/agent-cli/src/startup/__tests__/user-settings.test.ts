@@ -1,13 +1,12 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 /**
- * An invalid settings file reaches the user as its message, not as a stack trace.
+ * An invalid settings file reaches the user as its message, with the command to run next.
  *
- * `readSettings` has thrown `SettingsParseError`, and the throw escaped to the
- * top-level handler, which re-throws. So the message the typed error was written to carry — the file
- * path and the remedy — arrived wrapped in a trace, if it arrived legibly at all.
+ * `readSettings` throws `SettingsParseError`, whose message names the file and the remedy. The
+ * product adds its own `doctor` command, says it once, and exits 1.
  *
- * The cases assert the BEHAVIOUR. One asserting that `readUserSettingsOrExit` is called instead of
- * `readSettings` would pass on the day this defect existed, because the call was already being made.
+ * The cases assert the BEHAVIOUR. One asserting only that `readUserSettingsOrExit` is called
+ * instead of `readSettings` would pass whatever that function does with the error.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';

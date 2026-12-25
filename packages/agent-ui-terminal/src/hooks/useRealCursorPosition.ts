@@ -3,11 +3,11 @@
  *
  * Mechanism (invariants I1–I5: see `shouldPositionRealCursor`):
  * the input box's absolute frame-space origin comes from walking the yoga `parentNode` chain from
- * a `<Box ref>` (the `5195e326b` approach, minus its debug logging); the cell is handed to ink's
- * `useCursor().setCursorPosition`, which converts it into a relative `cursorUp` from the frame
- * bottom INSIDE the same atomic synchronized frame write (invariant I3: never out-of-band — all
- * cursor movement rides ink's ≤30fps frame writes; this hook itself writes NOTHING to any stream,
- * the PoC row-accounting lesson).
+ * a `<Box ref>`; the cell is handed to ink's `useCursor().setCursorPosition`, which converts it
+ * into a relative `cursorUp` from the frame bottom INSIDE the same atomic synchronized frame write
+ * (invariant I3: never out-of-band — all cursor movement rides ink's ≤30fps frame writes; this hook
+ * itself writes NOTHING to any stream, because ink erases its last frame by counting rows from
+ * where it left the cursor).
  *
  * Measurement happens post-commit (layout is valid there) and is stored in state so the NEXT
  * commit's insertion effect propagates a fresh position with its frame; `useBoxMetrics` provides

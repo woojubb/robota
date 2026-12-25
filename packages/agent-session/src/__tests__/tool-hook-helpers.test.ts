@@ -359,8 +359,8 @@ describe('PreToolUse fails closed when a hook cannot evaluate', () => {
     // AND the unregistered cause, in the SAME reason rather than on a later attempt.
     expect(reason).toContain('guardrail');
     expect(reason).toContain('no registered executor');
-    // AND the count of the OTHER failures. This clause is documented as contract in
-    // `packages/agent-session/docs/SPEC.md` and had no test — deleting it left all 19 cases green.
+    // AND the count of the OTHER failures: only the first is named, and that several gates failed
+    // must not stay hidden.
     expect(reason).toContain('+1 more hook failure');
     // AND the remedy. The operator with two faults must not get LESS guidance than the one with a
     // single fault, which is what an abbreviated second clause produced.
@@ -379,13 +379,12 @@ describe('PreToolUse fails closed when a hook cannot evaluate', () => {
   });
 
   it('EVERY advisory event tolerates a failed hook — all fifteen', async () => {
-    // The criterion says "the fifteen advisory events", and the first version of this test drove
-    // one. Review caught the gap. Driven at `runHooks`, which is where every event is observable:
-    // an errored hook must report and must not block, for each advisory event by name.
-    // Enumerated literally and narrowed by `isEnforcing`, rather than read from the table. Two
-    // reasons: the predicate is what `agent-core`'s root barrel publishes, while the table stays on
-    // the hooks barrel, and a test that derived the advisory set FROM the table would be checking the
-    // table against itself. `satisfies` makes the compiler reject a name that is not a THookEvent.
+    // Driven at `runHooks`, which is where every event is observable: an errored hook must report
+    // and must not block, for each advisory event by name. Enumerated literally and narrowed by
+    // `isEnforcing`, rather than read from the table. Two reasons: the predicate is what
+    // `agent-core`'s root barrel publishes, while the table stays on the hooks barrel, and a test
+    // that derived the advisory set FROM the table would be checking the table against itself.
+    // `satisfies` makes the compiler reject a name that is not a THookEvent.
     const everyEvent = [
       'PreToolUse',
       'PostToolUse',

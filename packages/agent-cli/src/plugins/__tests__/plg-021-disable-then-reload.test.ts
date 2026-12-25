@@ -2,15 +2,15 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
 /**
  * Disabling a plugin and reloading in the SAME process must not load it.
  *
- * `packages/agent-framework` already pins that a loader built per call sees a disable made after the
- * previous load, and that a cached one does not. Neither of those proves that THIS adapter builds a
- * loader per call — and it did not: the first fix here cached one instance holding the enablement
- * snapshot taken when the services object was built, so `disable()` wrote to disk and
- * `reloadPlugins()` kept reporting the plugin as loaded.
+ * `packages/agent-framework` already pins that a loader built per call sees a disable made after
+ * the previous load, and that a cached one does not. Neither of those proves that THIS adapter
+ * builds a loader per call. One cached instance would hold the enablement snapshot taken when the
+ * services object was built, so `disable()` would write to disk and `reloadPlugins()` would keep
+ * reporting the plugin as loaded.
  *
- * The cause here is not a MISSING enablement map but a STALE one, with an identical
- * symptom. So this drives the real adapter end to end rather than asserting on its shape — a test
- * that checked "createLoader is a function" would pass against `() => cached`.
+ * A STALE enablement map has the same symptom as a MISSING one. So this drives the real adapter end
+ * to end rather than asserting on its shape — a test that checked "createLoader is a function"
+ * would pass against `() => cached`.
  */
 
 import {

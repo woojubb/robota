@@ -15,8 +15,8 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { followChildren } from '../../__tests__/helpers/followed-children.js';
 import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
 import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
+import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 import type { BrokeredWorkspaceTrustService } from '@robota-sdk/agent-local-host';
 import type { IFollowedChildren } from '../../__tests__/helpers/followed-children.js';

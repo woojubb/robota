@@ -7,7 +7,7 @@ import { getWorkspaceProjectStateStorage, type IWorkspaceProjectStateStorage } f
 import { inspectPromptHistoryFile } from '@robota-sdk/agent-session/node';
 
 import { createProductArchivePromptHistoryFile } from '../product/session-stores.js';
-import { createCliRuntimeContext } from '../product/runtime-context.js';
+import { deriveCliRuntimeContext } from '../product/runtime-context.js';
 import { createBrokeredWorkspaceTrust } from '../startup/workspace-root-broker-composition.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { discoverProjectRoots } from './migration-roots.js';
@@ -233,9 +233,7 @@ export async function importSealedProjectArchives(
     throw new Error('Some project conversation roots are not safely writable; resolve the listed roots before enabling secure conversations.');
   }
   if (roots.trusted.length === 0) return;
-  const secureRuntime = createCliRuntimeContext(
-    runtime.config, runtime.environment, runtime.artifact, 'secure',
-  );
+  const secureRuntime = deriveCliRuntimeContext(runtime, { conversationMode: 'secure' });
   const service = await createBrokeredWorkspaceTrust(secureRuntime);
   for (const project of roots.trusted) {
     recheck();

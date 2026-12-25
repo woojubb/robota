@@ -29,6 +29,7 @@ import {
   isRemovalBudget,
   requestWorkspaceRootBroker,
   type TWorkspaceRootBrokerMutation,
+  type TWorkspaceRootBrokerRequest,
   type TWorkspaceRootBrokerResponse,
 } from './workspace-root-broker.js';
 
@@ -161,12 +162,14 @@ export interface IBrokeredWorkspaceTrustOptions {
    */
   readonly ensureBroker: () => Promise<string>;
   readonly staleBrokerMessage: TStaleBrokerMessage;
+  /** How long the broker may stay silent on any request of the service: ten seconds, or without end at 0. */
+  readonly requestTimeoutMs?: number;
 }
 
 /** A host-owned service whose only project file port crosses the live root broker. */
 export class BrokeredWorkspaceTrustService {
   readonly #ensureBroker: () => Promise<string>;
-  readonly #endpoint: string;
+  readonly #ask: (request: TWorkspaceRootBrokerRequest) => Promise<TWorkspaceRootBrokerResponse>;
   readonly #inner: WorkspaceTrustService;
   readonly #identities = new Map<string, IWorkspaceIdentity>();
   readonly #leases = new Map<string, string>();
@@ -176,8 +179,9 @@ export class BrokeredWorkspaceTrustService {
   private constructor(settings: IBrokeredWorkspaceTrustOptions, endpoint: string) {
     const { staleBrokerMessage } = settings;
     this.#ensureBroker = settings.ensureBroker;
-    this.#endpoint = endpoint;
-    this.#sync = new SyncWorkspaceRootBrokerClient(endpoint);
+    const requests = { timeoutMs: settings.requestTimeoutMs };
+    this.#ask = (request) => requestWorkspaceRootBroker(endpoint, request, undefined, requests);
+    this.#sync = new SyncWorkspaceRootBrokerClient(endpoint, requests);
     const native = createNodeWorkspaceIdentityResolver();
     const identityResolver: IWorkspaceIdentityResolver = {
       resolve: (cwd) => {
@@ -199,9 +203,7 @@ export class BrokeredWorkspaceTrustService {
       inspect: async (identity) => {
         let response: TWorkspaceRootBrokerResponse;
         try {
-          response = await requestWorkspaceRootBroker(endpoint, {
-            op: 'inspect', root: identity.worktreeRoot,
-          });
+          response = await this.#ask({ op: 'inspect', root: identity.worktreeRoot });
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
             return { state: 'untrusted', generation: 0 };
@@ -222,17 +224,13 @@ export class BrokeredWorkspaceTrustService {
       grant: async (identity) => {
         const candidate = this.#pendingCandidate;
         if (candidate === undefined) throw new Error('A prepared, human-approved workspace root is required.');
-        const response = await requestWorkspaceRootBroker(endpoint, {
-          op: 'approve', candidate, root: identity.worktreeRoot,
-        });
+        const response = await this.#ask({ op: 'approve', candidate, root: identity.worktreeRoot });
         if (response.status !== 'trusted') return refusal(response);
         this.#leases.set(identity.worktreeRoot, response.lease);
         return { state: 'trusted', generation: response.generation, grantedAt: response.grantedAt };
       },
       revoke: async (identity) => {
-        const response = await requestWorkspaceRootBroker(endpoint, {
-          op: 'revoke', root: identity.worktreeRoot,
-        });
+        const response = await this.#ask({ op: 'revoke', root: identity.worktreeRoot });
         this.#leases.delete(identity.worktreeRoot);
         if (response.status !== 'revoked') return refusal(response);
         return { state: 'revoked', generation: response.generation };
@@ -384,15 +382,13 @@ export class BrokeredWorkspaceTrustService {
 
   async prepare(cwd: string): Promise<string> {
     const identity = createNodeWorkspaceIdentityResolver().resolve(cwd);
-    const response = await requestWorkspaceRootBroker(this.#endpoint, {
-      op: 'prepare', root: identity.worktreeRoot,
-    });
+    const response = await this.#ask({ op: 'prepare', root: identity.worktreeRoot });
     if (response.status !== 'prepared') return refusal(response);
     return response.candidate;
   }
 
   async release(candidate: string): Promise<void> {
-    const response = await requestWorkspaceRootBroker(this.#endpoint, { op: 'release', candidate });
+    const response = await this.#ask({ op: 'release', candidate });
     if (response.status !== 'released') return refusal(response);
   }
 

@@ -60,9 +60,9 @@ export function attachSession(
     bridge.attach((data) => options.channel.send(data), {
       awaitResume: viaReconnect,
       onDeliveryError,
-      // Without this the bridge's boundary has no backpressure reading, so the replay
-      // path — the burst this budget exists for — runs unbudgeted while every other outbound path
-      // on the same connection is guarded. Read at call time; `bufferedAmount` is live.
+      // The bridge's boundary has a backpressure budget only when the channel answers this; without
+      // an answer nothing it sends has one, the replay burst included. Read at call time;
+      // `bufferedAmount` is live.
       pendingBytes: () => options.channel.bufferedAmount,
     });
     return {

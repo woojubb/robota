@@ -180,7 +180,7 @@ function readRequestLine(
   return new Promise((resolve, reject) => {
     let received = Buffer.alloc(0);
     let done = false;
-    const unwatch = watchControlDeadline(deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
+    const unwatch = watchControlDeadline(socket, { deadline }, () => finish(() => reject(new SupervisedControlTimeoutError())));
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;
@@ -232,7 +232,7 @@ export async function listSupervisedSessions(
 ): Promise<readonly ISupervisedSessionRow[]> {
   const unfiltered = options.cwd === undefined && options.name === undefined && options.pr === undefined;
   const rows: ISupervisedSessionRow[] = [];
-  for (const runtime of await listSupervisedRuntimes(root, { signal, deadline: options.deadline })) {
+  for (const runtime of await listSupervisedRuntimes(root, { signal, deadline: options.deadline, cleanup: options.cleanup })) {
     const { id, liveness, status } = runtime;
     if (status === undefined) {
       if (unfiltered) rows.push({ id, liveness, control: 'unavailable', activity: 'unknown',

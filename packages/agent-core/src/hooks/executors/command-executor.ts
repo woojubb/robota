@@ -6,7 +6,7 @@
  * - `2` → `deny`, stderr carried as the reason
  * - any other code → `error` / `nonzero-exit`
  * - killed by a signal (exit code `null`) → `error` / `nonzero-exit`, signal named in the reason
- * - deadline elapsed → `error` / `timeout`
+ * - deadline elapsed → `error` / `timeout`, once the process has ended or been sent SIGKILL
  * - the process never started → `error` / `spawn-failure`
  *
  * The last four used to be one number. A missing binary exits `127` and a timeout resolved `1`, and
@@ -126,23 +126,31 @@ export class CommandExecutor implements IHookTypeExecutor {
         ),
       );
       const { stdoutOutput, stderrOutput } = wireChildIo(child, inputJson);
+      const exited = new Promise<void>((onExit) => child.once('exit', () => onExit()));
 
       const timer = setTimeout(() => {
-        if (!settled) {
-          settled = true;
-          // In its own session the hook leads a group; ending only the shell would leave what it
-          // started with nothing to end it.
-          signalChildGroup(child, 'SIGTERM');
-          const grace = setTimeout(() => signalChildGroup(child, 'SIGKILL'), KILL_GRACE_MS);
-          grace.unref();
-          child.once('exit', () => clearTimeout(grace));
+        if (settled) return;
+        settled = true;
+        // Settles only once the process has ended or been sent the signal it cannot refuse: whoever
+        // waits for the hook may end this process next, or remove the directory the hook works in.
+        const timedOut = (): void =>
           resolve({
             outcome: 'error',
             source: 'command',
             kind: 'timeout',
             reason: `Hook timed out after ${timeoutSeconds}s`,
           });
-        }
+        const grace = setTimeout(() => {
+          signalChildGroup(child, 'SIGKILL');
+          timedOut();
+        }, KILL_GRACE_MS);
+        void exited.then(() => {
+          clearTimeout(grace);
+          timedOut();
+        });
+        // In its own session the hook leads a group; ending only the shell would leave what it
+        // started with nothing to end it.
+        signalChildGroup(child, 'SIGTERM');
       }, timeoutMs);
 
       child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
