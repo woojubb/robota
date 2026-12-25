@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createStdioAdapter } from '../node/stdio.js';
 import { MCPStdioTransport } from '../node/stdio-transport.js';
@@ -15,7 +15,8 @@ import { classifyMcpFailure } from '../supervisor/connection.js';
 import { MCPActivationAdmissionService } from '../mcp-activation.js';
 import { MCPDefinitionRegistry } from '../definition/registry.js';
 
-import { FakeSupervisorClock, fixtureTimeouts } from './supervisor-test-helpers.js';
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
+import { FakeSupervisorClock } from './supervisor-test-helpers.js';
 
 const fixturePath = fileURLToPath(
   new URL('../../examples/stdio-fixture-server.mjs', import.meta.url),
@@ -24,6 +25,16 @@ const examplePath = fileURLToPath(
   new URL('../../examples/verify-stdio-transport.ts', import.meta.url),
 );
 const execFileAsync = promisify(execFile);
+const SUPERVISOR_TIMEOUTS = {
+  ...HANG_ONLY_TIMEOUTS,
+  globalDefaultMs: HANG_ONLY_MS,
+  idleMs: HANG_ONLY_MS,
+  toolCallMs: HANG_ONLY_MS,
+};
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 async function setup(mode: string, selectedEnvironment: Record<string, string> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'mcp-stdio-test-'));
@@ -57,6 +68,8 @@ async function setup(mode: string, selectedEnvironment: Record<string, string> =
     authority: {
       allowedRoot: root,
       generation: '1',
+      startupMs: HANG_ONLY_MS,
+      cleanupMs: HANG_ONLY_MS,
       executables: [{ command: process.execPath, args: [[fixturePath, mode]] }],
       environment: {
         HOME: root,
@@ -71,11 +84,28 @@ async function setup(mode: string, selectedEnvironment: Record<string, string> =
   if (!admission.ok) throw Error(`admission failed: ${admission.reason}`);
   const transport = adapter.construct(admission.admitted);
   if (!(transport instanceof MCPStdioTransport)) throw Error('wrong transport');
-  return { root, service, request, transport, adapter, admitted: admission.admitted };
+  // The session calls the handlers it finds here before its own.
+  /** The child has said that neither the end of its input nor a polite signal will end it. */
+  const refusesToEnd = new Promise<void>((resolve) => {
+    transport.onmessage = (message) => {
+      if ('method' in message && message.method === 'notifications/fixture-refuses-to-end')
+        resolve();
+    };
+  });
+  const closed = new Promise<void>((resolve) => {
+    transport.onclose = resolve;
+  });
+  return {
+    root,
+    service,
+    request,
+    transport,
+    adapter,
+    admitted: admission.admitted,
+    refusesToEnd,
+    closed,
+  };
 }
-
-/** A startup budget for cases that exercise what happens after startup, not startup itself. */
-const STARTUP_BUDGET_MS = 10_000;
 
 describe('bounded stdio lifecycle with the SDK client', () => {
   it.each([
@@ -120,7 +150,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       const session = await openMcpSession({
         serverId: 'fixture',
         transport: fixture.transport,
-        timeouts: { startupMs: 3_000, perCallMs: 3_000 },
+        timeouts: HANG_ONLY_TIMEOUTS,
       });
       try {
         const result = await session.callTool('ping', {});
@@ -144,10 +174,13 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       const session = await openMcpSession({
         serverId: 'fixture',
         transport: fixture.transport,
-        timeouts: { startupMs: 3_000, perCallMs: 3_000 },
+        timeouts: HANG_ONLY_TIMEOUTS,
       });
       try {
-        const discovery = await session.discover({ maxPages: 5, perRequestTimeoutMs: 3_000 });
+        const discovery = await session.discover({
+          maxPages: 5,
+          perRequestTimeoutMs: HANG_ONLY_MS,
+        });
         const call = await session.callTool('ping', {});
         expect(discovery.tools.items.map((tool) => tool.name)).toEqual(['ping']);
         expect(call.content[0]?.['text']).toBe('pong');
@@ -171,7 +204,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       const session = await openMcpSession({
         serverId: 'fixture',
         transport: fixture.transport,
-        timeouts: { startupMs: 3_000, perCallMs: 5_000 },
+        timeouts: HANG_ONLY_TIMEOUTS,
       });
       try {
         await expect(session.callTool('ping', {})).rejects.toThrow();
@@ -182,7 +215,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
     }
-  }, 10_000);
+  });
 
   it('does not spawn an admitted snapshot after activation is revoked', async () => {
     const fixture = await setup('normal');
@@ -205,10 +238,10 @@ describe('bounded stdio lifecycle with the SDK client', () => {
         openMcpSession({
           serverId: 'fixture',
           transport: fixture.transport,
-          timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+          timeouts: HANG_ONLY_TIMEOUTS,
           signal,
         }),
-      timeouts: fixtureTimeouts(),
+      timeouts: SUPERVISOR_TIMEOUTS,
       backoff: { maxAttempts: 2 },
       clock,
     });
@@ -279,7 +312,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
         openMcpSession({
           serverId: 'fixture',
           transport: fixture.transport,
-          timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+          timeouts: HANG_ONLY_TIMEOUTS,
         }),
       ).rejects.toThrow(/Stdio session startup failed/);
       expect(fixture.transport.closedDirectChild).toBe(true);
@@ -291,22 +324,23 @@ describe('bounded stdio lifecycle with the SDK client', () => {
   it('bounds cancellation and observes a child that ignores graceful termination', async () => {
     const fixture = await setup('stall');
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 100);
     try {
-      await expect(
+      const cancelled = expect(
         openMcpSession({
           serverId: 'fixture',
           transport: fixture.transport,
-          timeouts: { startupMs: 1_000, perCallMs: 1_000 },
+          timeouts: HANG_ONLY_TIMEOUTS,
           signal: controller.signal,
         }),
       ).rejects.toThrow(/Stdio session startup/);
+      await fixture.refusesToEnd;
+      controller.abort();
+      await cancelled;
       expect(fixture.transport.closedDirectChild).toBe(true);
     } finally {
-      clearTimeout(timer);
       await rm(fixture.root, { recursive: true, force: true });
     }
-  }, 10_000);
+  });
 
   it('closes an active child when a tool ignores request cancellation', async () => {
     const fixture = await setup('hang-call');
@@ -314,25 +348,24 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       const session = await openMcpSession({
         serverId: 'fixture',
         transport: fixture.transport,
-        timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+        timeouts: HANG_ONLY_TIMEOUTS,
       });
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 100);
       try {
-        const call = session.callTool('ping', {}, { signal: controller.signal, timeoutMs: 1_000 });
-        const rejected = expect(call).rejects.toThrow('Stdio transport cancelled');
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        await session.close();
+        const cancelled = expect(
+          session.callTool('ping', {}, { signal: controller.signal, timeoutMs: HANG_ONLY_MS }),
+        ).rejects.toThrow('Stdio transport cancelled');
+        await fixture.refusesToEnd;
+        controller.abort();
+        await cancelled;
         expect(fixture.transport.closedDirectChild).toBe(true);
-        await rejected;
       } finally {
-        clearTimeout(timer);
         await session.close();
       }
     } finally {
       await rm(fixture.root, { recursive: true, force: true });
     }
-  }, 10_000);
+  });
 
   it('supervisor shutdown waits for a pending stdio open to clean up', async () => {
     const fixture = await setup('stall');
@@ -343,21 +376,15 @@ describe('bounded stdio lifecycle with the SDK client', () => {
         openMcpSession({
           serverId: 'fixture',
           transport: fixture.transport,
-          timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+          timeouts: HANG_ONLY_TIMEOUTS,
           signal,
         }),
-      timeouts: {
-        startupMs: 2_000,
-        perCallMs: 2_000,
-        globalDefaultMs: 10_000,
-        idleMs: 10_000,
-        toolCallMs: 2_000,
-      },
+      timeouts: SUPERVISOR_TIMEOUTS,
       backoff: { maxAttempts: 1 },
     });
     try {
       const rejected = expect(supervisor.discover()).rejects.toThrow();
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await fixture.refusesToEnd;
       await supervisor.shutdown();
       expect(fixture.transport.closedDirectChild).toBe(true);
       await rejected;
@@ -365,10 +392,11 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       await fixture.transport.close();
       await rm(fixture.root, { recursive: true, force: true });
     }
-  }, 10_000);
+  });
 
   it('supervisor waits for direct-child cleanup before a startup timeout settles', async () => {
     const fixture = await setup('stall');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const supervisor = new MCPConnectionSupervisor({
       serverId: 'fixture',
       awaitOpenCleanupOnTimeout: true,
@@ -376,35 +404,35 @@ describe('bounded stdio lifecycle with the SDK client', () => {
         openMcpSession({
           serverId: 'fixture',
           transport: fixture.transport,
-          timeouts: { startupMs: 500, perCallMs: 500 },
+          timeouts: { ...HANG_ONLY_TIMEOUTS, startupMs: 500 },
           signal,
         }),
-      timeouts: {
-        startupMs: 500,
-        perCallMs: 500,
-        globalDefaultMs: 10_000,
-        idleMs: 10_000,
-        toolCallMs: 500,
-      },
+      timeouts: { ...SUPERVISOR_TIMEOUTS, startupMs: 500 },
       backoff: { maxAttempts: 1 },
     });
     try {
-      await expect(supervisor.discover()).rejects.toThrow();
-      await supervisor.shutdown();
+      const timedOut = expect(supervisor.discover()).rejects.toThrow('timed out');
+      await fixture.refusesToEnd;
+      vi.advanceTimersByTime(500);
+      vi.useRealTimers(); // the cleanup that follows waits for the child in real time
+      await timedOut;
       expect(fixture.transport.closedDirectChild).toBe(true);
+      await supervisor.shutdown();
     } finally {
       await fixture.transport.close();
       await rm(fixture.root, { recursive: true, force: true });
     }
-  }, 10_000);
+  });
 
   it('supervisor retires a self-closed stdio session and reconnects on the next request', async () => {
     const fixture = await setup('hang-call');
     const transports = [fixture.transport];
+    const clock = new FakeSupervisorClock();
     let opens = 0;
     const supervisor = new MCPConnectionSupervisor({
       serverId: 'fixture',
       awaitOpenCleanupOnTimeout: true,
+      clock,
       openSession: (signal) => {
         opens += 1;
         const transport =
@@ -414,23 +442,19 @@ describe('bounded stdio lifecycle with the SDK client', () => {
         return openMcpSession({
           serverId: 'fixture',
           transport,
-          timeouts: { startupMs: STARTUP_BUDGET_MS, perCallMs: 2_000 },
+          timeouts: HANG_ONLY_TIMEOUTS,
           signal,
         });
       },
-      timeouts: {
-        startupMs: STARTUP_BUDGET_MS,
-        perCallMs: 2_000,
-        globalDefaultMs: 100,
-        idleMs: 10_000,
-        toolCallMs: 5_000,
-      },
+      timeouts: { ...SUPERVISOR_TIMEOUTS, globalDefaultMs: 100 },
       backoff: { maxAttempts: 1 },
     });
     try {
-      // Establish the session outside the 100ms call budget; this case exercises a post-startup close.
       await supervisor.ensureConnected();
-      await expect(supervisor.callTool('ping', {})).rejects.toThrow();
+      const spent = expect(supervisor.callTool('ping', {})).rejects.toThrow();
+      await fixture.refusesToEnd;
+      clock.advance(100);
+      await spent;
       expect(fixture.transport.closedDirectChild).toBe(true);
       expect(supervisor.getState().kind).toBe('idle');
       await supervisor.ensureConnected();
@@ -440,7 +464,7 @@ describe('bounded stdio lifecycle with the SDK client', () => {
       for (const transport of transports) await transport.close();
       await rm(fixture.root, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 
   it.each(['discover', 'call'] as const)(
     'retires a child that exits after initialization during %s',
@@ -460,17 +484,11 @@ describe('bounded stdio lifecycle with the SDK client', () => {
           return openMcpSession({
             serverId: 'fixture',
             transport,
-            timeouts: { startupMs: 2_000, perCallMs: 2_000 },
+            timeouts: HANG_ONLY_TIMEOUTS,
             signal,
           });
         },
-        timeouts: {
-          startupMs: 2_000,
-          perCallMs: 2_000,
-          globalDefaultMs: 10_000,
-          idleMs: 10_000,
-          toolCallMs: 2_000,
-        },
+        timeouts: SUPERVISOR_TIMEOUTS,
         backoff: { maxAttempts: 1 },
       });
       try {
@@ -478,7 +496,8 @@ describe('bounded stdio lifecycle with the SDK client', () => {
         const pid = fixture.transport.pid;
         if (pid === null) throw Error('missing fixture child');
         process.kill(pid, 'SIGTERM');
-        await vi.waitFor(() => expect(fixture.transport.closedDirectChild).toBe(true));
+        await fixture.closed;
+        expect(fixture.transport.closedDirectChild).toBe(true);
         const request = () =>
           operation === 'discover' ? supervisor.discover() : supervisor.callTool('ping', {});
         await expect(request()).rejects.toThrow();
@@ -491,6 +510,5 @@ describe('bounded stdio lifecycle with the SDK client', () => {
         await rm(fixture.root, { recursive: true, force: true });
       }
     },
-    10_000,
   );
 });
