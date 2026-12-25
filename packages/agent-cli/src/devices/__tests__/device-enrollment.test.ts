@@ -595,6 +595,11 @@ describe('/devices add and /devices join between two HOMEs', () => {
       await desktopSide.next();
       toLaptop.send({ t: 'en-reveal', contribution: mine });
       toLaptop.send({ t: 'en-confirmed' });
+      // Both operators say no, and each side then waits for the other end to hang up.
+      expect(await laptopSide.next()).toEqual({ t: 'en-declined' });
+      toLaptop.close();
+      expect(await desktopSide.next()).toEqual({ t: 'en-declined' });
+      desktopChannel.close();
     };
     const { added, joined } = await adding(
       laptop,

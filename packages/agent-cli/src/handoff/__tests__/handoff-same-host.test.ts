@@ -499,11 +499,14 @@ posixDescribe('where the payload waits until it is saved', () => {
     const { a, saved, firstOutcome } = await sessions({
       approver: operator(true),
       receiverRuntime: await sealingRuntime(),
-      // The verified payload is committed, then telling the source so fails.
+      // The verified payload is committed, then the connection is gone before the source is told.
       receiverChannel: (channel) => ({
         ...channel,
         send: (frame) => {
-          if (frame.includes('"t":"file-done"')) throw new Error('the connection closed');
+          if (frame.includes('"t":"file-done"')) {
+            channel.close();
+            throw new Error('the connection closed');
+          }
           channel.send(frame);
         },
       }),
