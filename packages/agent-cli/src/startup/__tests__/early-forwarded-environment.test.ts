@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { askTestBroker, startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { restartProductEnvironment } from '../../product/restart-environment.js';
 import { createProductUserSettingsSources } from '../../product/user-settings.js';
@@ -56,10 +56,10 @@ it('forwards only admitted provider references and withholds unrelated secrets',
   writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({ currentProvider: 'user', providers: { user: { type: 'openai', model: 'fixture', apiKey: '$ENV:USER_PROVIDER_REF' } } }), { mode: 0o600 });
 
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: project });
+  const prepared = await askTestBroker(endpoint, { op: 'prepare', root: project });
   expect(prepared.status).toBe('prepared');
   if (prepared.status !== 'prepared') return;
-  expect((await requestWorkspaceRootBroker(endpoint, { op: 'approve', root: project, candidate: prepared.candidate })).status).toBe('trusted');
+  expect((await askTestBroker(endpoint, { op: 'approve', root: project, candidate: prepared.candidate })).status).toBe('trusted');
   const trusted = await prepareForwardedEnvironment(runtime, productProviderDefinitions(), project, false);
   expect(trusted.USER_PROVIDER_REF).toBeUndefined();
   expect(trusted.PROJECT_PROVIDER_REF).toBe('project-fixture');

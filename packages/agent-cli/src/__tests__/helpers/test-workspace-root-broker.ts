@@ -1,3 +1,4 @@
+import { requestWorkspaceRootBroker } from '@robota-sdk/agent-local-host';
 import {
   startTestBrokerProcess,
   startTestWorkspaceRootBroker,
@@ -5,6 +6,7 @@ import {
 
 import { launchCliBroker } from '../../startup/workspace-root-broker-composition.js';
 
+import type { TWorkspaceRootBrokerRequest, TWorkspaceRootBrokerResponse } from '@robota-sdk/agent-local-host';
 import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
@@ -22,4 +24,9 @@ export function startTestBroker(endpoint: string, lockDirectory: string, history
 export function startTestRuntimeBroker(runtime: ICliRuntimeContext): Promise<ITestBrokerProcess> {
   const { userRoot, userPaths } = runtime.layout;
   return startTestWorkspaceRootBroker({ userRoot, historyFile: userPaths.workspaceTrust }, launchCliBroker);
+}
+
+/** One request to a broker in another process, which takes as long as it needs: its answer or its end settles it. */
+export function askTestBroker(endpoint: string, request: TWorkspaceRootBrokerRequest): Promise<TWorkspaceRootBrokerResponse> {
+  return requestWorkspaceRootBroker(endpoint, request, undefined, { timeoutMs: 0 });
 }

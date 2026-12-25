@@ -18,8 +18,8 @@ import type {
 } from '../hosted-runtime-types.js';
 
 /** A clock that stands until the test advances it, and only then runs what fell due. */
-export function drivenClock() {
-  let now = Date.now();
+export function drivenClock(start = Date.now()) {
+  let now = start;
   let last = 0;
   const timers = new Map<number, { readonly at: number; readonly callback: () => void }>();
   return {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { decodeHostedRuntimeConfig } from '../hosted-runtime-config.js';
 import { admitHostedRuntime, hostedAdmissionBytes } from '../hosted-runtime-admission.js';
-import { hostedFixture } from './hosted-fixture.js';
+import { drivenClock, hostedFixture } from './hosted-fixture.js';
 import type { IHostedAdmissionProof } from '../hosted-runtime-types.js';
 
 describe('hosted task ownership includes its root authority', () => {
@@ -44,14 +44,16 @@ describe('hosted task ownership includes its root authority', () => {
   it.skipIf(process.platform === 'win32')(
     'rejects a correctly signed backend proof issued for another root',
     async () => {
-      const fixture = await hostedFixture();
+      // Admission on the clock that signed the proofs, so no probe limit replaces the refusal.
+      const clock = drivenClock();
+      const fixture = await hostedFixture({ now: clock.now });
       try {
         fixture.setProofTransform((proof) => ({
           ...proof,
           identity: { ...proof.identity, rootTask: 'another-root' },
         }));
         await expect(
-          admitHostedRuntime({ environment: fixture.environment, resume: false }),
+          admitHostedRuntime({ environment: fixture.environment, resume: false, clock }),
         ).rejects.toThrow(/does not match/);
       } finally {
         await fixture.close();
