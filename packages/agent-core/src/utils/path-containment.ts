@@ -17,6 +17,23 @@ import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 
 /**
+ * The real path of `path`, which must exist, spelled as the file system spells it. On Windows the
+ * JavaScript `realpathSync` resolves links but keeps an 8.3 short name (`RUNNER~1`) as it was written,
+ * so a root named by its long name and a file in it named by the short one would read as two places;
+ * the native form gives the long name for both.
+ */
+function realPath(path: string): string {
+  const resolved = realpathSync(path);
+  if (process.platform !== 'win32') return resolved;
+  try {
+    return realpathSync.native(resolved);
+  } catch {
+    // allow-fallback: where the file system does not give a name, the links resolved above still hold.
+    return resolved;
+  }
+}
+
+/**
  * Validate an authority root more strictly than candidate-path canonicalization.
  *
  * Candidate write paths may have a missing tail, but an authority root must already exist and be a
@@ -36,7 +53,7 @@ export function resolveTrustedExecutionRoot(input: unknown): string {
 
   let canonicalRoot: string;
   try {
-    canonicalRoot = realpathSync(input);
+    canonicalRoot = realPath(input);
   } catch {
     throw new TypeError('executionRoot must name an existing accessible directory');
   }
@@ -54,7 +71,7 @@ export function resolveTrustedExecutionRoot(input: unknown): string {
 /**
  * Resolve `p` to its canonical form, following symlinks, tolerating a path that does not exist yet.
  *
- * `realpathSync` throws on a missing path, but callers legitimately ask about files they are about to
+ * `realPath` throws on a missing path, but callers legitimately ask about files they are about to
  * CREATE (a write or an edit). So we walk up to the deepest ancestor that does exist, canonicalize
  * that, and re-attach the remaining segments — the re-attached tail cannot itself be a symlink,
  * because it does not exist.
@@ -64,7 +81,7 @@ export function canonicalizePath(p: string): string {
   let current = resolve(p);
   for (;;) {
     try {
-      return join(realpathSync(current), ...tail);
+      return join(realPath(current), ...tail);
     } catch {
       const parent = dirname(current);
       // allow-fallback: nothing along the chain exists or is readable — fall back to the lexical
