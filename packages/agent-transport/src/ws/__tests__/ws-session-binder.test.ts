@@ -5,11 +5,12 @@
  */
 
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
-import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { WsTransport } from '../ws-transport-configurable.js';
+
+import { openWsClient } from './ws-test-client.js';
 
 import type { IWsTransportConfig } from '../ws-transport-config.js';
 import type {
@@ -19,7 +20,8 @@ import type {
   ISessionDirectory,
   TSessionBindingRole,
 } from '@robota-sdk/agent-interface/session';
-import type { IProtocolSession, TServerMessage } from '../../index';
+import type { IWsTestClient } from './ws-test-client.js';
+import type { IProtocolSession } from '../../index';
 
 type TListener = (...args: unknown[]) => void;
 
@@ -52,6 +54,8 @@ interface IFakeBinding extends ISessionBinding<IProtocolSession> {
   readonly session: IEmittingSession;
   readonly role: TSessionBindingRole;
   readonly release: Mock<ISessionBinding<IProtocolSession>['release']>;
+  /** Settles when the server releases the binding, which is after the client sees its own close. */
+  readonly released: Promise<void>;
   /** Listeners on the session when `release` ran: the handler must have unsubscribed first. */
   listenersAtRelease?: number;
 }
@@ -73,12 +77,15 @@ function fakeBinder(overrides: Partial<ISessionDirectory> = {}): {
         deleteSession: async () => undefined,
         ...overrides,
       };
+      let release!: () => void;
       const binding: IFakeBinding = {
         session,
         directory,
         role,
+        released: new Promise<void>((resolve) => (release = resolve)),
         release: vi.fn(() => {
           binding.listenersAtRelease = session.listenerCount();
+          release();
         }),
       };
       bindings.push(binding);
@@ -98,8 +105,7 @@ async function startTransport(
   attached: IProtocolSession = emittingSession('attached'),
 ): Promise<WsTransport> {
   const transport = new WsTransport({
-    port: 17760,
-    maxRetries: 30,
+    port: 0,
     open: true,
     openReason: 'session-binder regression test',
     ...config,
@@ -110,47 +116,18 @@ async function startTransport(
   return transport;
 }
 
-interface IClient {
-  ws: WebSocket;
-  received: TServerMessage[];
-  send(message: object): void;
-  close(): Promise<void>;
-}
-
-async function connect(transport: WsTransport): Promise<IClient> {
-  const ws = new WebSocket(`ws://127.0.0.1:${transport.boundPort}`);
-  const received: TServerMessage[] = [];
-  ws.on('message', (data) => received.push(JSON.parse(String(data)) as TServerMessage));
-  await new Promise<void>((resolve, reject) => {
-    ws.on('open', resolve);
-    ws.on('error', reject);
-  });
+async function connect(transport: WsTransport): Promise<IWsTestClient> {
+  const client = openWsClient(transport.boundPort);
   // The connection's initial frames arrive before anything the test does.
-  await vi.waitFor(() => expect(received.some((m) => m.type === 'messages')).toBe(true));
-  return {
-    ws,
-    received,
-    send: (message) => ws.send(JSON.stringify(message)),
-    close: async () => {
-      const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()));
-      ws.close();
-      await closed;
-    },
-  };
+  await client.next('messages');
+  return client;
 }
-
-const ofType = <T extends TServerMessage['type']>(
-  client: IClient,
-  type: T,
-): Array<Extract<TServerMessage, { type: T }>> =>
-  client.received.filter((m): m is Extract<TServerMessage, { type: T }> => m.type === type);
 
 /** Frames already in flight have landed: a round trip on the same socket answers after them. */
-async function settle(client: IClient, requestId: string): Promise<void> {
+async function settle(client: IWsTestClient, requestId: string): Promise<void> {
+  const from = client.received.length;
   client.send({ type: 'list-sessions', requestId });
-  await vi.waitFor(() =>
-    expect(client.received.some((m) => 'requestId' in m && m.requestId === requestId)).toBe(true),
-  );
+  await client.next('sessions', { from });
 }
 
 describe('WsTransport session binder', () => {
@@ -161,23 +138,19 @@ describe('WsTransport session binder', () => {
     const b = await connect(transport);
 
     expect(bindings.map((binding) => binding.role)).toEqual(['drive', 'drive']);
-    expect(ofType(a, 'messages')[0]?.messages).toEqual([{ role: 'user', content: 'connection-1' }]);
-    expect(ofType(b, 'messages')[0]?.messages).toEqual([{ role: 'user', content: 'connection-2' }]);
+    expect(a.ofType('messages')[0]?.messages).toEqual([{ role: 'user', content: 'connection-1' }]);
+    expect(b.ofType('messages')[0]?.messages).toEqual([{ role: 'user', content: 'connection-2' }]);
 
     a.send({ type: 'switch-session', sessionId: 'session-2', requestId: 'switch-1' });
-    await vi.waitFor(() =>
-      expect(ofType(a, 'session_switched')).toEqual([
-        { type: 'session_switched', event: { sessionId: 'session-2' } },
-      ]),
-    );
+    expect(await a.next('session_switched')).toEqual([
+      { type: 'session_switched', event: { sessionId: 'session-2' } },
+    ]);
     bindings[0]!.session.emit('text_delta', 'only for a');
-    await vi.waitFor(() =>
-      expect(ofType(a, 'text_delta')).toEqual([{ type: 'text_delta', delta: 'only for a' }]),
-    );
+    expect(await a.next('text_delta')).toEqual([{ type: 'text_delta', delta: 'only for a' }]);
 
     await settle(b, 'b-settled');
-    expect(ofType(b, 'session_switched')).toEqual([]);
-    expect(ofType(b, 'text_delta')).toEqual([]);
+    expect(b.ofType('session_switched')).toEqual([]);
+    expect(b.ofType('text_delta')).toEqual([]);
 
     await a.close();
     await b.close();
@@ -190,12 +163,14 @@ describe('WsTransport session binder', () => {
     const b = await connect(transport);
 
     await a.close();
-    await vi.waitFor(() => expect(bindings[0]!.release).toHaveBeenCalledTimes(1));
+    await bindings[0]!.released;
+    expect(bindings[0]!.release).toHaveBeenCalledTimes(1);
     expect(bindings[0]!.listenersAtRelease).toBe(0);
     expect(bindings[1]!.release).not.toHaveBeenCalled();
 
     await b.close();
-    await vi.waitFor(() => expect(bindings[1]!.release).toHaveBeenCalledTimes(1));
+    await bindings[1]!.released;
+    expect(bindings[1]!.release).toHaveBeenCalledTimes(1);
   });
 
   it('answers a refusal from the binding directory with session_change_failed and the requestId', async () => {
@@ -211,16 +186,14 @@ describe('WsTransport session binder', () => {
     const a = await connect(transport);
 
     a.send({ type: 'switch-session', sessionId: 'session-2', requestId: 'switch-1' });
-    await vi.waitFor(() =>
-      expect(ofType(a, 'session_change_failed')).toEqual([
-        {
-          type: 'session_change_failed',
-          code: 'prompt_pending',
-          message: 'Answer the pending prompt first.',
-          requestId: 'switch-1',
-        },
-      ]),
-    );
+    expect(await a.next('session_change_failed')).toEqual([
+      {
+        type: 'session_change_failed',
+        code: 'prompt_pending',
+        message: 'Answer the pending prompt first.',
+        requestId: 'switch-1',
+      },
+    ]);
     await a.close();
   });
 
@@ -231,12 +204,9 @@ describe('WsTransport session binder', () => {
       },
     };
     const transport = await startTransport({ sessionBinder: binder });
-    const ws = new WebSocket(`ws://127.0.0.1:${transport.boundPort}`);
-    const received: string[] = [];
-    ws.on('message', (data) => received.push(String(data)));
-    const code = await new Promise<number>((resolve) => ws.once('close', resolve));
-    expect(code).toBe(1013);
-    expect(received).toEqual([]);
+    const client = openWsClient(transport.boundPort);
+    expect((await client.closed).code).toBe(1013);
+    expect(client.received).toEqual([]);
   });
 
   it('without a binder, every connection shares the attached session and hears its switch', async () => {
@@ -245,27 +215,23 @@ describe('WsTransport session binder', () => {
     const a = await connect(transport);
     const b = await connect(transport);
 
-    expect(ofType(a, 'messages')[0]?.messages).toEqual([{ role: 'user', content: 'attached' }]);
+    expect(a.ofType('messages')[0]?.messages).toEqual([{ role: 'user', content: 'attached' }]);
     attached.emit('session_switched', { sessionId: 'session-2' });
     for (const client of [a, b]) {
-      await vi.waitFor(() =>
-        expect(ofType(client, 'session_switched')).toEqual([
-          { type: 'session_switched', event: { sessionId: 'session-2' } },
-        ]),
-      );
+      expect(await client.next('session_switched')).toEqual([
+        { type: 'session_switched', event: { sessionId: 'session-2' } },
+      ]);
     }
     // No directory either: a switch is answered, not dropped.
     a.send({ type: 'switch-session', sessionId: 'session-3', requestId: 'switch-1' });
-    await vi.waitFor(() =>
-      expect(ofType(a, 'session_change_failed')).toEqual([
-        {
-          type: 'session_change_failed',
-          code: 'not_available',
-          message: 'Sessions cannot be switched on this host.',
-          requestId: 'switch-1',
-        },
-      ]),
-    );
+    expect(await a.next('session_change_failed')).toEqual([
+      {
+        type: 'session_change_failed',
+        code: 'not_available',
+        message: 'Sessions cannot be switched on this host.',
+        requestId: 'switch-1',
+      },
+    ]);
     await a.close();
     await b.close();
   });

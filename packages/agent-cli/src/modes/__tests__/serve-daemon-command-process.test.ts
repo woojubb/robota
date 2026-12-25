@@ -10,11 +10,18 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createLanguageCommandModule, createResetCommandModule } from '@robota-sdk/agent-product/command';
+import {
+  createLanguageCommandModule,
+  createResetCommandModule,
+} from '@robota-sdk/agent-product/command';
 import { InteractiveSession, startRuntimeHost } from '@robota-sdk/agent-framework';
 import { createOutboundDelivery, createSessionMessageHandler } from '@robota-sdk/agent-transport';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
+
+import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
+import { processAdapterInstalled } from '../../__tests__/helpers/serve-startup.js';
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IServeModeOptions } from '../serve-mode.js';
@@ -40,7 +47,9 @@ vi.mock('@robota-sdk/agent-framework', async (importOriginal) => {
 
 // The control endpoint is not what these tests exercise; a supervised start only needs one to close.
 vi.mock('../../session-inventory/supervised-session-control.js', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../session-inventory/supervised-session-control.js')>()),
+  ...(await importOriginal<
+    typeof import('../../session-inventory/supervised-session-control.js')
+  >()),
   startSupervisedControl: async () => ({ close: async () => undefined }),
 }));
 
@@ -48,18 +57,20 @@ const { runServeMode } = await import('../serve-mode.js');
 
 const SUPERVISED_ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 
-/** Longer than the window serve mode waits before it tears down after a command's exit or restart. */
-const PAST_TEARDOWN_WINDOW_MS = 700;
-
 const signalListeners: Array<{ signal: NodeJS.Signals; listener: (...args: unknown[]) => void }> =
   [];
 const restores: Array<() => void> = [];
 
+beforeEach(() => {
+  shutdown.mockClear();
+  vi.mocked(startRuntimeHost).mockClear();
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   for (const { signal, listener } of signalListeners.splice(0))
     process.removeListener(signal, listener);
   for (const restore of restores.splice(0)) restore();
-  shutdown.mockClear();
 });
 
 /**
@@ -67,17 +78,31 @@ afterEach(() => {
  * message, so a supervised serve finishes starting. The ack goes to the listener serve mode added,
  * never through the process's own message event, which the test runner listens on too.
  */
-function actAsLauncher(): { readonly sent: unknown[] } {
+function actAsLauncher(): { readonly sent: unknown[]; readonly acknowledged: Promise<void> } {
   const original = process.send;
   restores.push(() => {
     process.send = original;
   });
   const before = new Set(process.listeners('message'));
   const sent: unknown[] = [];
+  let announceAcknowledged!: () => void;
+  const acknowledged = new Promise<void>((resolve) => (announceAcknowledged = resolve));
   process.send = ((message: unknown, done?: (error: Error | null) => void): boolean => {
     sent.push(message);
     done?.(null);
-    if (typeof message === 'object' && message !== null && 'kind' in message && message.kind === 'ready') {
+    if (
+      typeof message === 'object' &&
+      message !== null &&
+      'kind' in message &&
+      message.kind === 'acknowledged'
+    )
+      announceAcknowledged();
+    if (
+      typeof message === 'object' &&
+      message !== null &&
+      'kind' in message &&
+      message.kind === 'ready'
+    ) {
       for (const listener of process.listeners('message')) {
         if (!before.has(listener))
           (listener as (message: unknown) => void)({ kind: 'ack', id: SUPERVISED_ID });
@@ -85,14 +110,16 @@ function actAsLauncher(): { readonly sent: unknown[] } {
     }
     return true;
   }) as typeof process.send;
-  return { sent };
+  return { sent, acknowledged };
 }
 
 function serveOptions(
   args: Partial<IServeModeOptions['args']>,
   adapters: ICommandHostAdapters,
 ): IServeModeOptions {
-  return { host: testHost,productRuntime: createTestProductRuntime(),
+  return {
+    host: testHost,
+    productRuntime: createTestProductRuntime(),
     cwd: '/work/project',
     args: args as IServeModeOptions['args'],
     providerOptions: { provider: {} as IAIProvider },
@@ -114,8 +141,9 @@ async function startServe(
   const before = new Map(
     (['SIGTERM', 'SIGINT'] as const).map((signal) => [signal, new Set(process.listeners(signal))]),
   );
+  const started = processAdapterInstalled(options.commandHostAdapters);
   const run = runServeMode(options);
-  await vi.waitFor(() => expect(options.commandHostAdapters.process).toBeDefined());
+  await unlessEnded(started, run);
   for (const [signal, previous] of before) {
     for (const listener of process.listeners(signal)) {
       if (!previous.has(listener))
@@ -158,21 +186,25 @@ function attachClient(
     commandModules: [createLanguageCommandModule(), createResetCommandModule()],
     commandHostAdapters: adapters,
   });
-  const sent: TServerMessage[] = [];
+  const log = createFrameLog<TServerMessage>(session.whenInitialized());
   const { onMessage } = createSessionMessageHandler({
     session,
-    deliver: createOutboundDelivery((message) => sent.push(message), vi.fn()),
+    deliver: createOutboundDelivery(log.record, vi.fn()),
     driverId: 'desktop-app',
   });
   return async (name, args) => {
-    const seen = sent.length;
+    const seen = log.frames.length;
     onMessage(JSON.stringify({ type: 'command', name, args }));
-    await vi.waitFor(() => {
-      if (!sent.slice(seen).some((message) => message.type === 'command_result'))
-        throw new Error('no result yet');
-    });
-    return sent.slice(seen).find((message) => message.type === 'command_result')!;
+    return log.until(() =>
+      log.frames.slice(seen).find((message) => message.type === 'command_result'),
+    );
   };
+}
+
+/** Runs every pending timer, then lets the whole teardown chain one of them would start run. */
+async function runScheduledTeardown(): Promise<void> {
+  await vi.runOnlyPendingTimersAsync();
+  await new Promise<void>((resolve) => setImmediate(resolve));
 }
 
 function settingsAdapter() {
@@ -197,12 +229,15 @@ describe('a command in a served runtime', () => {
         (['SIGTERM', 'SIGINT'] as const).map((name) => [name, new Set(process.listeners(name))]),
       );
       const options = serveOptions({}, {});
+      const installed = processAdapterInstalled(options.commandHostAdapters);
       const run = runServeMode(options);
-      const early = process.listeners(signal).find((listener) => !before.get(signal)!.has(listener));
+      const early = process
+        .listeners(signal)
+        .find((listener) => !before.get(signal)!.has(listener));
       early?.(signal);
       expect(shutdown).not.toHaveBeenCalled();
       release(started);
-      await vi.waitFor(() => expect(options.commandHostAdapters.process).toBeDefined());
+      await unlessEnded(installed, run);
       // Before the fix, stop the host after startup so the failed assertion leaves no live runtime.
       if (!early)
         process.listeners(signal).find((listener) => !before.get(signal)!.has(listener))?.(signal);
@@ -224,7 +259,8 @@ describe('a command in a served runtime', () => {
     const failure = new Error('Fixture startup failed');
     vi.mocked(startRuntimeHost).mockRejectedValueOnce(failure);
     await expect(runServeMode(serveOptions({}, {}))).rejects.toBe(failure);
-    for (const [name, previous] of before) expect(new Set(process.listeners(name))).toEqual(previous);
+    for (const [name, previous] of before)
+      expect(new Set(process.listeners(name))).toEqual(previous);
     expect(shutdown).not.toHaveBeenCalled();
   });
 
@@ -268,6 +304,8 @@ describe('a command in a served runtime', () => {
     const options = serveOptions({ daemon: true }, { settings });
     const { run, stop } = await startServe(options);
     const command = attachClient(options.commandHostAdapters);
+    // A teardown a command scheduled would be a timer: these stay pending until the test runs them.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
     const language = await command('language', 'ko');
     const reset = await command('reset', '');
@@ -286,8 +324,9 @@ describe('a command in a served runtime', () => {
       'Detach this client to leave',
     );
 
-    await new Promise((resolve) => setTimeout(resolve, PAST_TEARDOWN_WINDOW_MS));
+    await runScheduledTeardown();
     expect(shutdown).not.toHaveBeenCalled();
+    vi.useRealTimers();
 
     stop();
     await run;
@@ -304,10 +343,11 @@ describe('a command in a served runtime', () => {
       cwd,
     };
     const { run, stop } = await startServe(options);
-    await vi.waitFor(() =>
-      expect(launcher.sent).toContainEqual({ kind: 'acknowledged', id: SUPERVISED_ID }),
-    );
+    await unlessEnded(launcher.acknowledged, run);
+    expect(launcher.sent).toContainEqual({ kind: 'acknowledged', id: SUPERVISED_ID });
     const command = attachClient(options.commandHostAdapters);
+    // A teardown a command scheduled would be a timer: these stay pending until the test runs them.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
     const language = await command('language', 'ko');
     const reset = await command('reset', '');
@@ -326,8 +366,9 @@ describe('a command in a served runtime', () => {
       'Detach this client to leave',
     );
 
-    await new Promise((resolve) => setTimeout(resolve, PAST_TEARDOWN_WINDOW_MS));
+    await runScheduledTeardown();
     expect(shutdown).not.toHaveBeenCalled();
+    vi.useRealTimers();
 
     stop();
     await run;

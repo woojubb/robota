@@ -89,12 +89,19 @@ function captureWrites(stream: NodeJS.WriteStream): { readonly text: () => strin
 function closingConnection(): {
   readonly connection: ISupervisedAttachConnection;
   readonly sent: TClientMessage[];
+  /** Settles when the app asks for the conversation, which it does once it is up. */
+  readonly historyRequested: Promise<void>;
   readonly close: () => void;
 } {
   const sent: TClientMessage[] = [];
   const closeListeners = new Set<() => void>();
+  let requested!: () => void;
+  const historyRequested = new Promise<void>((resolve) => {
+    requested = resolve;
+  });
   return {
     sent,
+    historyRequested,
     close: () => {
       for (const listener of [...closeListeners]) listener();
     },
@@ -102,6 +109,7 @@ function closingConnection(): {
       driverId: 'attach:1',
       send: (message) => {
         sent.push(message);
+        if (message.type === 'get-history') requested();
       },
       subscribe: () => () => undefined,
       onClose: (listener) => {
@@ -155,9 +163,9 @@ describe('test-product --attach with the real renderer', () => {
       ),
     });
     // The app is up once it asks the daemon for the conversation it attached to.
-    await vi.waitFor(() => expect(daemon.sent).toContainEqual({ type: 'get-history' }), {
-      timeout: 10_000,
-    });
+    // Raced against the command, so an app that ends first fails here instead of waiting.
+    await Promise.race([daemon.historyRequested, run]);
+    expect(daemon.sent).toContainEqual({ type: 'get-history' });
     daemon.close();
     expect(await run).toBe(0);
     expect(daemon.connection.detach).toHaveBeenCalledOnce();
@@ -183,6 +191,7 @@ describe('test-product --attach with the real renderer', () => {
         createDefaultTuiCliAdapter,
         installTuiProcessGuards: vi.fn(() => {
           order.push('guards');
+          return () => undefined;
         }),
       },
       {

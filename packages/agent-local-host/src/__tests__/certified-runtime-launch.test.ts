@@ -32,11 +32,12 @@ let handover: { certify: ReturnType<typeof vi.fn> };
 
 const alive = (id: string, generation: string): object => ({ id, liveness: 'alive', control: 'available', generation });
 
-function launch(options: { daemonRole?: boolean; start?: () => Promise<{ id: string } & ISpawnerPairResult> } = {}): Promise<{ id: string; generation: string }> {
+function launch(options: { daemonRole?: boolean; deadline?: AbortSignal; start?: () => Promise<{ id: string } & ISpawnerPairResult> } = {}): Promise<{ id: string; generation: string }> {
   return launchAndCertifyRuntime({
     root: ROOT,
     handover: handover as unknown as IOwnerHandover,
     ...(options.daemonRole === undefined ? {} : { daemonRole: options.daemonRole }),
+    ...(options.deadline === undefined ? {} : { deadline: options.deadline }),
     start: options.start ?? (async () => {
       calls.push('start');
       return { id: ID, spawnerKey: spawnerKey as unknown as ISpawnerPairResult['spawnerKey'], instancePublicKey: INSTANCE_KEY };
@@ -69,7 +70,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe('certified runtime launch', () => {
@@ -132,15 +133,30 @@ describe('certified runtime launch', () => {
     expect(spawnerKey.wipe).toHaveBeenCalledOnce();
   });
 
-  it('gives up on an owner admission that does not complete within its deadline', async () => {
-    vi.useFakeTimers();
-    spawner.installTrustRoot.mockReturnValue(new Promise(() => undefined));
-    const outcome = launch().catch((error: unknown) => error);
-    await vi.advanceTimersByTimeAsync(4_999);
+  it.each([
+    ['trust root', () => spawner.installTrustRoot],
+    ['daemon role', () => owner.control],
+  ])('stops the runtime it started when the deadline finds its %s unanswered', async (_step, request) => {
+    const deadline = new AbortController();
+    const asked = new Promise<void>((resolve) => {
+      request().mockImplementation(() => { resolve(); return new Promise(() => undefined); });
+    });
+    const outcome = launch({ daemonRole: true, deadline: deadline.signal });
+    await asked;
     expect(control.stop).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(await outcome).toEqual(new Error('The runtime did not complete owner admission in time.'));
+    deadline.abort();
+    await expect(outcome).rejects.toThrow('The runtime did not complete owner admission in time.');
     expect(spawner.close).toHaveBeenCalledOnce();
+    expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION);
+  });
+
+  it('gives each step of the admission five seconds when the caller sets no deadline', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(new AbortController().signal)
+      .mockReturnValueOnce(AbortSignal.abort());
+    owner.control.mockReturnValue(new Promise(() => undefined));
+    await expect(launch({ daemonRole: true })).rejects.toThrow('The runtime did not complete owner admission in time.');
+    expect(timeout.mock.calls).toEqual([[5_000], [5_000]]);
     expect(control.stop).toHaveBeenCalledExactlyOnceWith(ID, ROOT, GENERATION);
   });
 

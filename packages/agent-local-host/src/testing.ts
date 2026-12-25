@@ -1,8 +1,9 @@
 /**
  * Test doubles for what this package provides: a keyring made once per test file, an in-memory
- * store that follows the file store's write rules, and a workspace-root broker run in a child
- * process. A host that seals with this package or asks its broker tests against the same doubles
- * instead of keeping its own copy.
+ * store that follows the file store's write rules, a workspace-root broker run in a child process,
+ * and a directory short enough for supervised runtimes to register in. A host that seals with this
+ * package, asks its broker or runs its runtimes tests against the same doubles instead of keeping
+ * its own copy.
  */
 import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -17,6 +18,9 @@ import type {
   IWorkspaceRootBrokerStart,
   TWorkspaceRootBrokerLauncher,
 } from './workspace-root-broker-process.js';
+
+export { createSupervisedTestRoot } from './testing-supervised-root.js';
+export type { ISupervisedTestRoot } from './testing-supervised-root.js';
 
 export const FIXTURE_PASSPHRASE = 'correct horse battery staple';
 export const OTHER_PASSPHRASE = 'a different long passphrase';

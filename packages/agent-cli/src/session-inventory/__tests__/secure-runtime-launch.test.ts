@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { NO_PAIR_DEADLINE, noStartDeadline } from '../../__tests__/helpers/start-deadline.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 import { launchRuntimeProcess } from '../supervised-session-launch.js';
 
@@ -30,7 +31,7 @@ afterEach(async () => {
       await exited;
     }
   }
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
 function options(entrypoint = fixture) {
@@ -44,6 +45,7 @@ function options(entrypoint = fixture) {
     execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'],
     env,
     restricted: true,
+    deadline: noStartDeadline(),
     onSpawn: (child: ChildProcess) => children.push(child),
   } };
 }
@@ -84,9 +86,19 @@ it('uses an explicit desktop sidecar command instead of this process entry', asy
   started.spawnerKey.wipe();
 }, 60_000);
 
-it('ends a child that never answers the exchange, without accepting readiness', async () => {
+it('ends a child that never answers the exchange at the deadline, without accepting readiness', async () => {
   const { root, launch } = options(noAnswer);
-  await expect(launchRuntimeProcess(root, { ...launch, mode: 'spawner', pairTimeoutMs: 400 })).rejects.toThrow(/exchange|pair/i);
+  const deadline = new AbortController();
+  await expect(launchRuntimeProcess(root, { ...launch, mode: 'spawner', deadline: deadline.signal,
+    onSpawn: (child) => {
+      children.push(child);
+      let said = '';
+      child.stderr?.on('data', (part: Buffer) => {
+        said += part.toString();
+        if (said.includes('No answer will come.')) deadline.abort();
+      });
+    },
+  })).rejects.toThrow('No answer will come.');
   const child = children[children.length - 1];
   expect(child?.exitCode !== null || child?.signalCode !== null).toBe(true);
 }, 15_000);
@@ -110,7 +122,7 @@ it('forwards an inherited pair to a secure grandchild and closes its own copy', 
   const pipe = child.stdio[4];
   if (!(pipe instanceof Duplex)) throw new Error('Missing outer spawner pair');
   const message = once(child, 'message');
-  const [pair, [reply]] = await Promise.all([completeSpawnerPair(pipe), message]);
+  const [pair, [reply]] = await Promise.all([completeSpawnerPair(pipe, NO_PAIR_DEADLINE), message]);
   if (typeof reply !== 'object' || reply === null || !('id' in reply) || typeof reply.id !== 'string') throw new Error('Forwarder failed');
   expect(reply).toHaveProperty('pairClosed', true);
   const supervisedRoot = resolveSupervisedDirectory(runtime);
