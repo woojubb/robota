@@ -32,6 +32,8 @@ export interface ILoopCommandOptions {
   resolveDefaultPrompt?: () => string;
   /** Host kill switch; listing and stopping existing loops remain available. */
   disabled?: boolean;
+  /** The clock a new fixed loop's first allowed fire and expiry are counted from. Default: `Date.now`. */
+  now?: () => number;
 }
 
 /**
@@ -380,7 +382,7 @@ async function createLoop(
   const label = `${LOOP_LABEL}${parsed.instruction.slice(0, MAX_LABEL_LENGTH)}`;
   const loopId = `loop_${randomId()}`;
   const jitter = jitterFixedLoop(loopId, cadence);
-  const nowMs = Date.now();
+  const nowMs = (options.now ?? Date.now)();
   const firstAllowedAt = new Date(nowMs + parsed.requestedMs).toISOString();
   const expiresAt = new Date(nowMs + LOOP_LIFETIME_MS).toISOString();
   pendingCreates.set(host, pending + 1);
