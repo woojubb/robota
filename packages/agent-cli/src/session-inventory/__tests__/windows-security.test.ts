@@ -300,6 +300,5 @@ describe('Windows session operation guard', () => {
         rmSync(root, { recursive: true, force: true });
       }
     },
-    20_000,
   );
 });

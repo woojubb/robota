@@ -30,31 +30,48 @@ it.runIf(process.platform === 'linux' && existsSync('/usr/bin/perl'))(
         }); },
       });
       process.stdout.write('READY\\n');`;
-    const parent = spawn('/usr/bin/perl', [
-      '-e',
-      '$|=1; $SIG{CHLD}=sub { print "EXITED\\n" }; my $pid=fork(); die "fork" unless defined $pid; if (!$pid) { exec @ARGV or die "exec"; } print "PID:$pid\\n"; $SIG{TERM}=sub { kill 9,$pid; waitpid($pid,0); exit 0; }; while (1) { sleep 1; }',
-      process.execPath, '--import', loader, '--conditions=product-source', '--input-type=module', '-e', worker,
-    ], {
-      env: { PATH: process.env.PATH, HOME: scratch, ZOMBIE_TEST_ROOT: root, ZOMBIE_TEST_ID: ID },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const parent = spawn(
+      '/usr/bin/perl',
+      [
+        '-e',
+        '$|=1; $SIG{CHLD}=sub { print "EXITED\\n" }; my $pid=fork(); die "fork" unless defined $pid; if (!$pid) { exec @ARGV or die "exec"; } print "PID:$pid\\n"; $SIG{TERM}=sub { kill 9,$pid; waitpid($pid,0); exit 0; }; while (1) { sleep 1; }',
+        process.execPath,
+        '--import',
+        loader,
+        '--conditions=product-source',
+        '--input-type=module',
+        '-e',
+        worker,
+      ],
+      {
+        env: { PATH: process.env.PATH, HOME: scratch, ZOMBIE_TEST_ROOT: root, ZOMBIE_TEST_ID: ID },
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
     let stdout = '';
     let stderr = '';
-    parent.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout += chunk; });
-    parent.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+    parent.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
+    });
+    parent.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      stderr += chunk;
+    });
     const exited = once(parent, 'exit');
     /** Settles once the worker or its parent has printed the line; one that left before says no more. */
-    const said = (line: RegExp): Promise<RegExpExecArray> => new Promise((resolve, reject) => {
-      const look = (): void => {
-        const match = line.exec(stdout);
-        if (match) resolve(match);
-        else if (stdout.includes('EXITED')) reject(new Error(`The worker left before ${line}: ${stderr}`));
-      };
-      const parentLeft = (): void => reject(new Error(`The worker's parent left before ${line}: ${stderr}`));
-      exited.then(parentLeft, parentLeft);
-      parent.stdout.on('data', look);
-      look();
-    });
+    const said = (line: RegExp): Promise<RegExpExecArray> =>
+      new Promise((resolve, reject) => {
+        const look = (): void => {
+          const match = line.exec(stdout);
+          if (match) resolve(match);
+          else if (stdout.includes('EXITED'))
+            reject(new Error(`The worker left before ${line}: ${stderr}`));
+        };
+        const parentLeft = (): void =>
+          reject(new Error(`The worker's parent left before ${line}: ${stderr}`));
+        exited.then(parentLeft, parentLeft);
+        parent.stdout.on('data', look);
+        look();
+      });
     try {
       const pid = Number((await said(/PID:(\d+)\n/u))[1]);
       await said(/READY\n/u);
@@ -91,5 +108,4 @@ it.runIf(process.platform === 'linux' && existsSync('/usr/bin/perl'))(
       remove();
     }
   },
-  30_000,
 );
