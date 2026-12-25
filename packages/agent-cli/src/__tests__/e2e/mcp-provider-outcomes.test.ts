@@ -14,6 +14,8 @@ import {
   createTestProductRuntime,
 } from '../helpers/product-runtime.js';
 
+import { fromSource } from '../helpers/source-run.js';
+import { removeTestHome } from '../helpers/test-home.js';
 import {
   respond,
   wireReceipts,
@@ -23,7 +25,6 @@ import {
 } from '../helpers/provider-wire-fixture.js';
 
 const host = join(dirname(fileURLToPath(import.meta.url)), 'fixtures/mcp-bidirectional-host.ts');
-const tsx = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
 const image =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6r8AAAAASUVORK5CYII=';
 const readerName = 'test_product_command_read_mcp_result';
@@ -181,10 +182,9 @@ async function runFixture(
     }),
   );
   const transport = new StdioClientTransport({
-    command: tsx,
+    command: process.execPath,
     args: [
-      '--conditions=product-source',
-      host,
+      ...fromSource(host),
       '--allowed-tools',
       `probe__echo,Read,${readerName}`,
       '--max-turns',
@@ -306,6 +306,7 @@ async function runFixture(
     } finally {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
+      await removeTestHome(home);
       rmSync(root, { recursive: true, force: true });
     }
   }

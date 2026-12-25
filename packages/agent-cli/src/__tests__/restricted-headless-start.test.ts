@@ -1,4 +1,7 @@
-import { createTestBinaryEnvironment } from './helpers/product-runtime.js';
+import {
+  createBuiltInBinaryEnvironment,
+  createBuiltInBinaryRuntime,
+} from './helpers/product-runtime.js';
 /**
  * A headless start that a person chose to run Restricted (a background session started
  * Restricted from the session view) is not refused for want of trust; without that choice it still is.
@@ -9,31 +12,31 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
-import { endSourceRuns, runSource } from './helpers/source-run.js';
+import { SOURCE_CLI, endSourceRuns, runSource } from './helpers/source-run.js';
+import { removeTestHome } from './helpers/test-home.js';
 
-const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
-const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'test-product-restricted-headless-')));
 const home = path.join(scratch, 'home');
 const repo = path.join(scratch, 'repo');
 mkdirSync(home);
 execFileSync('git', ['init', '--quiet', repo]);
 
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+afterAll(async () => {
+  await removeTestHome(home, createBuiltInBinaryRuntime(home));
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 function printRun(extra: readonly string[]) {
-  return runSource(launcher, ['-p', 'hello', ...extra], {
+  return runSource(process.execPath, [...SOURCE_CLI, '-p', 'hello', ...extra], {
     cwd: repo,
-    env: createTestBinaryEnvironment(home),
+    env: createBuiltInBinaryEnvironment(home),
   });
 }
 
-// `scripts/dev/agent` is a POSIX shell script.
-describe.runIf(process.platform !== 'win32')('a headless start in an untrusted repository', () => {
+describe('a headless start in an untrusted repository', () => {
   afterEach(endSourceRuns);
 
   it('is refused for want of trust', async () => {

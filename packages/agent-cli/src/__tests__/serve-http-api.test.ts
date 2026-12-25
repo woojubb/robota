@@ -1,5 +1,5 @@
 /**
- * `--serve --http-port` end to end: the source CLI (`scripts/dev/agent`) serves the agent HTTP API on
+ * `--serve --http-port` end to end: the CLI run from source serves the agent HTTP API on
  * loopback, with disposable HOME and product state and a loopback OpenAI-compatible provider, and a
  * plain HTTP client drives it the way another application or service would.
  */
@@ -9,17 +9,22 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { respond, wireReceipts, type WireRequest } from './helpers/provider-wire-fixture.js';
 import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
+import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
+import { SOURCE_CLI } from './helpers/source-run.js';
+import { removeTestHome } from './helpers/test-home.js';
 
-const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
-const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const TOKEN = 'serve-http-api-test-bearer-0123456789abcdef';
 const ENV_PROBE = 'RUN_ENV_PROBE';
+// In the language of the shell the CLI gives a command to, which is PowerShell on Windows.
+const PRINT_TOKEN =
+  process.platform === 'win32'
+    ? '"token=[$env:PRODUCT_HTTP_TOKEN]"'
+    : 'printf "token=[%s]" "${PRODUCT_HTTP_TOKEN:-}"';
 
 const root = mkdtempSync(path.join(tmpdir(), 'test-product-serve-http-'));
 const userHome = path.join(root, 'home');
@@ -119,7 +124,7 @@ async function startServedCli(): Promise<void> {
         respond('openai', response, wire.stream === true, requests.length, {
           id: 'env-probe',
           name: 'Bash',
-          args: { command: 'printf "token=[%s]" "${PRODUCT_HTTP_TOKEN:-}"' },
+          args: { command: PRINT_TOKEN },
         });
         return;
       }
@@ -152,25 +157,20 @@ async function startServedCli(): Promise<void> {
       },
     }),
   );
-  const trust = await approveTestWorkspaceCommand(launcher, workspace, environment);
+  const trust = await approveTestWorkspaceCommand(
+    process.execPath,
+    workspace,
+    environment,
+    SOURCE_CLI,
+  );
   expect(trust.status, trust.stderr).toBe(0);
 
-  // Simulate a busy CLI event loop during shutdown; the launcher must not kill it early.
-  const delaySignal = path.join(root, 'delay-sigterm.cjs');
-  writeFileSync(
-    delaySignal,
-    "process.on('SIGTERM', () => { const until = Date.now() + 200; while (Date.now() < until) {} });\n",
-  );
   serve = spawn(
-    launcher,
-    ['--serve', '--http-port', '0', '--permission-mode', 'bypassPermissions'],
+    process.execPath,
+    [...SOURCE_CLI, '--serve', '--http-port', '0', '--permission-mode', 'bypassPermissions'],
     {
       cwd: workspace,
-      env: {
-        ...environment,
-        PRODUCT_HTTP_TOKEN: TOKEN,
-        NODE_OPTIONS: `--require ${JSON.stringify(delaySignal)}`,
-      },
+      env: { ...environment, PRODUCT_HTTP_TOKEN: TOKEN },
       stdio: ['ignore', 'ignore', 'pipe'],
     },
   );
@@ -195,15 +195,17 @@ async function stopEverything(): Promise<void> {
     // A start the hook's own limit cut short keeps its reason.
     if (apiUrl === '') process.stderr.write(`serve never said it listens:\n${serveStderr}\n`);
     if (serve && serve.exitCode === null) serve.kill('SIGKILL');
+    // It runs in the workspace, which Windows removes only once the process is gone.
+    await serveExit;
     provider?.closeAllConnections();
     await new Promise<void>((resolve) => (provider ? provider.close(() => resolve()) : resolve()));
   } finally {
+    await removeTestHome(userHome, createBuiltInBinaryRuntime(userHome));
     rmSync(root, { recursive: true, force: true });
   }
 }
 
-// The launcher is a POSIX shell script.
-describe.skipIf(process.platform === 'win32')('--serve --http-port', () => {
+describe('--serve --http-port', () => {
   beforeAll(startServedCli, 180_000);
   afterAll(stopEverything);
 
@@ -274,9 +276,14 @@ describe.skipIf(process.platform === 'win32')('--serve --http-port', () => {
     expect(await (await api('/executing')).json()).toEqual({ executing: false });
   });
 
-  it('stops serving and exits cleanly on SIGTERM', async () => {
-    serve.kill('SIGTERM');
-    expect(await serveExit).toBe(0);
-    await expect(api('/executing')).rejects.toThrow();
-  }, 60_000);
+  // Windows has no signals: `kill` ends a process at once, and no handler of the CLI runs.
+  it.skipIf(process.platform === 'win32')(
+    'stops serving and exits cleanly on SIGTERM',
+    async () => {
+      serve.kill('SIGTERM');
+      expect(await serveExit).toBe(0);
+      await expect(api('/executing')).rejects.toThrow();
+    },
+    60_000,
+  );
 });

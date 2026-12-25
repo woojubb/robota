@@ -63,9 +63,9 @@ let handle: IRuntimeHostHandle | undefined;
 beforeEach(async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'runtime-002-home-')));
   roots.push(home);
-  vi.stubEnv('HOME', home);
-  // Canary: os.homedir() must actually honor the stub in this runtime (it reads HOME on POSIX at
-  // call time), or every "reads the configured user root" assumption below is untested.
+  // `os.homedir()` reads HOME on POSIX and USERPROFILE on Windows, at call time.
+  for (const name of ['HOME', 'USERPROFILE']) vi.stubEnv(name, home);
+  // Canary: it must actually honor the stub in this runtime, or every "reads the configured user root" assumption below is untested.
   expect(homedir()).toBe(home);
 });
 

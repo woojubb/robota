@@ -1,5 +1,5 @@
 /**
- * `--serve --http-port` as an OAuth resource server, end to end: the source CLI (`scripts/dev/agent`)
+ * `--serve --http-port` as an OAuth resource server, end to end: the CLI run from source
  * serves the agent HTTP API behind the shared resource-server gate, with disposable HOME and product
  * state, a loopback OpenAI-compatible provider, and a loopback `https` test issuer whose certificate
  * the CLI trusts through `NODE_EXTRA_CA_CERTS`. Tokens are minted here with `jose` and checked by the
@@ -12,17 +12,17 @@ import { createServer, request, type Server } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
 import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
+import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
+import { SOURCE_CLI } from './helpers/source-run.js';
+import { removeTestHome } from './helpers/test-home.js';
 import { createTestCertificate } from './helpers/test-certificate.js';
 
-const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
-const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const PUBLIC_HOST = 'agents.example.test';
 const PUBLIC_URL = `https://${PUBLIC_HOST}/agent`;
 const SCOPE = 'agent.run';
@@ -168,12 +168,18 @@ async function startServedCli(): Promise<void> {
       },
     }),
   );
-  const trust = await approveTestWorkspaceCommand(launcher, workspace, environment);
+  const trust = await approveTestWorkspaceCommand(
+    process.execPath,
+    workspace,
+    environment,
+    SOURCE_CLI,
+  );
   expect(trust.status, trust.stderr).toBe(0);
 
   serve = spawn(
-    launcher,
+    process.execPath,
     [
+      ...SOURCE_CLI,
       '--serve',
       '--http-port',
       '0',
@@ -216,104 +222,108 @@ async function stopEverything(): Promise<void> {
     // A start the hook's own limit cut short keeps its reason.
     if (apiPort === 0) process.stderr.write(`serve never said it listens:\n${serveStderr}\n`);
     if (serve && serve.exitCode === null) serve.kill('SIGKILL');
+    // It runs in the workspace, which Windows removes only once the process is gone.
+    await serveExit;
     for (const server of [provider, issuerServer]) {
       server?.closeAllConnections();
       await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
     }
   } finally {
+    await removeTestHome(userHome, createBuiltInBinaryRuntime(userHome));
     rmSync(root, { recursive: true, force: true });
   }
 }
 
-// The launcher is a POSIX shell script.
-describe.skipIf(process.platform === 'win32')(
-  '--serve --http-port as an OAuth resource server',
-  () => {
-    beforeAll(startServedCli, 180_000);
-    afterAll(stopEverything);
+describe('--serve --http-port as an OAuth resource server', () => {
+  beforeAll(startServedCli, 180_000);
+  afterAll(stopEverything);
 
-    it('serves its RFC 9728 metadata', async () => {
-      const reply = await call('/.well-known/oauth-protected-resource/agent');
-      expect(reply.status).toBe(200);
-      expect(JSON.parse(reply.body)).toEqual({
-        resource: PUBLIC_URL,
-        authorization_servers: [issuer],
-        scopes_supported: [SCOPE],
-        bearer_methods_supported: ['header'],
-      });
+  it('serves its RFC 9728 metadata', async () => {
+    const reply = await call('/.well-known/oauth-protected-resource/agent');
+    expect(reply.status).toBe(200);
+    expect(JSON.parse(reply.body)).toEqual({
+      resource: PUBLIC_URL,
+      authorization_servers: [issuer],
+      scopes_supported: [SCOPE],
+      bearer_methods_supported: ['header'],
     });
+  });
 
-    it('streams a prompt for a valid access token', async () => {
-      const reply = await call('/agent/submit', {
-        method: 'POST',
-        token: await mint(),
-        body: { prompt: 'Verify the OAuth HTTP API prompt.' },
-      });
-      expect(reply.status, `${reply.body}\n${serveStderr}`).toBe(200);
-      expect(reply.headers['content-type']).toContain('text/event-stream');
-      expect(reply.body).toContain('event: complete');
-      expect(reply.body).toContain('SERVE_HTTP_OAUTH_OK');
-      expect(reply.body).toContain('"surface":"remote"');
-    }, 90_000);
+  it('streams a prompt for a valid access token', async () => {
+    const reply = await call('/agent/submit', {
+      method: 'POST',
+      token: await mint(),
+      body: { prompt: 'Verify the OAuth HTTP API prompt.' },
+    });
+    expect(reply.status, `${reply.body}\n${serveStderr}`).toBe(200);
+    expect(reply.headers['content-type']).toContain('text/event-stream');
+    expect(reply.body).toContain('event: complete');
+    expect(reply.body).toContain('SERVE_HTTP_OAUTH_OK');
+    expect(reply.body).toContain('"surface":"remote"');
+  }, 90_000);
 
-    it('challenges a request without a token', async () => {
-      const reply = await call('/agent/executing');
+  it('challenges a request without a token', async () => {
+    const reply = await call('/agent/executing');
+    expect(reply.status).toBe(401);
+    expect(reply.headers['www-authenticate']).toBe(
+      `Bearer resource_metadata="https://${PUBLIC_HOST}/.well-known/oauth-protected-resource/agent"`,
+    );
+    expect(reply.body).toBe('');
+  });
+
+  it('refuses a token for another audience, an unlisted subject or an expired one', async () => {
+    const now = Math.floor(Date.now() / 1000);
+    for (const token of [
+      await mint({ aud: 'https://other.example.test/agent' }),
+      await mint({ sub: 'client-b' }),
+      await mint({ exp: now - 600 }),
+    ]) {
+      const reply = await call('/agent/executing', { token });
       expect(reply.status).toBe(401);
-      expect(reply.headers['www-authenticate']).toBe(
-        `Bearer resource_metadata="https://${PUBLIC_HOST}/.well-known/oauth-protected-resource/agent"`,
-      );
+      expect(reply.headers['www-authenticate']).toContain('error="invalid_token"');
       expect(reply.body).toBe('');
-    });
+    }
+  });
 
-    it('refuses a token for another audience, an unlisted subject or an expired one', async () => {
-      const now = Math.floor(Date.now() / 1000);
-      for (const token of [
-        await mint({ aud: 'https://other.example.test/agent' }),
-        await mint({ sub: 'client-b' }),
-        await mint({ exp: now - 600 }),
-      ]) {
-        const reply = await call('/agent/executing', { token });
-        expect(reply.status).toBe(401);
-        expect(reply.headers['www-authenticate']).toContain('error="invalid_token"');
-        expect(reply.body).toBe('');
-      }
-    });
+  it('answers a token without the scope with insufficient_scope', async () => {
+    const reply = await call('/agent/executing', { token: await mint({ scope: 'other' }) });
+    expect(reply.status).toBe(403);
+    expect(reply.headers['www-authenticate']).toContain('error="insufficient_scope"');
+  });
 
-    it('answers a token without the scope with insufficient_scope', async () => {
-      const reply = await call('/agent/executing', { token: await mint({ scope: 'other' }) });
-      expect(reply.status).toBe(403);
-      expect(reply.headers['www-authenticate']).toContain('error="insufficient_scope"');
+  it('refuses a request that does not name the public host, or lies outside the base path', async () => {
+    const token = await mint();
+    const outside = await call('/submit', { token });
+    expect(outside.status).toBe(404);
+    const wrongHost = await new Promise<number>((resolve, reject) => {
+      request(
+        {
+          host: '127.0.0.1',
+          port: apiPort,
+          path: '/agent/executing',
+          headers: { host: 'evil.test' },
+        },
+        (res) => resolve(res.statusCode ?? 0),
+      )
+        .on('error', reject)
+        .end();
     });
+    expect(wrongHost).toBe(403);
+  });
 
-    it('refuses a request that does not name the public host, or lies outside the base path', async () => {
-      const token = await mint();
-      const outside = await call('/submit', { token });
-      expect(outside.status).toBe(404);
-      const wrongHost = await new Promise<number>((resolve, reject) => {
-        request(
-          {
-            host: '127.0.0.1',
-            port: apiPort,
-            path: '/agent/executing',
-            headers: { host: 'evil.test' },
-          },
-          (res) => resolve(res.statusCode ?? 0),
-        )
-          .on('error', reject)
-          .end();
-      });
-      expect(wrongHost).toBe(403);
-    });
+  it('reports refusals by reason and never prints token text', () => {
+    expect(serveStderr).toMatch(/HTTP API refused: missing-token \(loopback\)/);
+    expect(serveStderr).toMatch(/HTTP API refused: missing-scope/);
+    for (const token of minted) expect(serveStderr).not.toContain(token);
+  });
 
-    it('reports refusals by reason and never prints token text', () => {
-      expect(serveStderr).toMatch(/HTTP API refused: missing-token \(loopback\)/);
-      expect(serveStderr).toMatch(/HTTP API refused: missing-scope/);
-      for (const token of minted) expect(serveStderr).not.toContain(token);
-    });
-
-    it('stops serving and exits cleanly on SIGTERM', async () => {
+  // Windows has no signals: `kill` ends a process at once, and no handler of the CLI runs.
+  it.skipIf(process.platform === 'win32')(
+    'stops serving and exits cleanly on SIGTERM',
+    async () => {
       serve.kill('SIGTERM');
       expect(await serveExit).toBe(0);
-    }, 60_000);
-  },
-);
+    },
+    60_000,
+  );
+});
