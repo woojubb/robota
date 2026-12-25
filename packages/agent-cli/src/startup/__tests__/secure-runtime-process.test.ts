@@ -35,6 +35,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+// Secure conversations are unavailable on Windows; the case below is what a start says there.
 it.skipIf(process.platform === 'win32')('starts the real secure CLI runtime and admits its spawner on the control socket', async ({ signal: deadline }) => {
   const temporaryRoot = process.platform === 'win32' ? tmpdir() : realpathSync('/tmp');
   const root = realpathSync(mkdtempSync(join(temporaryRoot, 'sa-')));

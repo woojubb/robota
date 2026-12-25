@@ -39,10 +39,24 @@ export function productSecureMode(runtime: TConversationModeHolder): boolean {
   return secureModeOverrides.get(runtime) ?? runtime.conversationMode === 'secure';
 }
 
-/** An interrupted mode change admits only the owner's `secure` recovery commands. */
-export function assertProductConversationLaunch(runtime: ICliRuntimeContext, argv: readonly string[]): void {
-  if (process.platform === 'win32' && productSecureMode(runtime) && argv[2] !== 'secure') {
-    throw new Error('Secure conversations are unavailable on Windows in this release. Run `secure disable` to use plaintext conversations.');
+/** Why `platform` keeps no secure conversations, or `undefined` where it does. */
+export function secureConversationsUnavailable(platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform === 'darwin' || platform === 'linux') return undefined;
+  return `Secure conversations are unavailable on ${platform === 'win32' ? 'Windows' : platform} in this release.`;
+}
+
+/**
+ * Only the owner's `secure` commands start while a mode change is interrupted, or while secure mode
+ * is on where it is unavailable.
+ */
+export function assertProductConversationLaunch(
+  runtime: ICliRuntimeContext,
+  argv: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): void {
+  const unavailable = secureConversationsUnavailable(platform);
+  if (unavailable !== undefined && productSecureMode(runtime) && argv[2] !== 'secure') {
+    throw new Error(`${unavailable} Run \`secure disable\` to use plaintext conversations.`);
   }
   if (runtime.conversationMode !== 'preparing') return;
   if (argv[2] === 'secure') return;

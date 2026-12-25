@@ -143,7 +143,7 @@ export interface ISecureMigrateOptions extends ISecureOutput {
   readonly confirm?: (question: string) => Promise<string>;
   /** The steps a migration runs, in order; defaults to {@link MIGRATION_STEPS}. */
   readonly migrationSteps?: readonly IMigrationStep[];
-  /** The platform the caveat is for; defaults to this one. */
+  /** The platform the command answers for, in its caveat and where it refuses; defaults to this one. */
   readonly platform?: NodeJS.Platform;
   /**
    * Whether a person can answer one more question at the end: offered the migrated sessions to mark
@@ -731,12 +731,6 @@ export async function runSecureEnable(
   options: ISecureMigrateOptions,
 ): Promise<number> {
   const runtime = options.productRuntime;
-  if (process.platform !== 'darwin' && process.platform !== 'linux') {
-    options.stderr(
-      'Secure conversations require a supported workspace-root adapter on this platform.\n',
-    );
-    return EXIT_FAILED;
-  }
   if (runtime.conversationMode === 'secure') {
     options.stdout('Secure conversations are already on.\n');
     return EXIT_OK;

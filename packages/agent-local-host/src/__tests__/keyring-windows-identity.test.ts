@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -145,6 +146,18 @@ it.runIf(process.platform === 'win32')(
     }
   },
 );
+
+it.runIf(process.platform === 'win32')('stops at the limit in a file that grew after it was opened', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'keyring-grown-')));
+  try {
+    const path = join(root, 'marker');
+    writeFileSync(path, 'x'.repeat(16));
+    expect(readWindowsKeyringFile(path, 16).status).toBe('present');
+    expect(readWindowsKeyringFile(path, 16, () => appendFileSync(path, 'x'.repeat(1024))).status).toBe('too-large');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 it('can recover an oversized abandoned marker without reading the whole file', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'keyring-large-marker-')));
