@@ -82,13 +82,13 @@ describe.skipIf(noSignal)(suite, () => {
     const outcome = await startAndSignal([wrapper]);
 
     expect(outcome).toEqual({ heldBy: 'listener', ...CLOSED });
-  }, 30_000);
+  });
 
   it('keeps the inspector closed in a process the product entry hardened', async () => {
     const outcome = await startAndSignal([...TSX_LOADER, hardenedEntry]);
 
     expect(outcome).toEqual({ heldBy: 'listener', ...CLOSED });
-  }, 30_000);
+  });
 
   it.skipIf(noFlag)(
     noFlag
@@ -113,6 +113,5 @@ describe.skipIf(noSignal)(suite, () => {
 
       expect(outcome).toEqual({ heldBy: 'disabled', ...CLOSED });
     },
-    30_000,
   );
 });
