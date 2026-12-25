@@ -26,6 +26,7 @@ import {
   DEFAULT_CLIENT_INFO,
   isRequestTimeout,
   MCPSessionError,
+  startupBudget,
   STATELESS_PROTOCOL_VERSION,
   toReadResourceResult,
   toToolCallResult,
@@ -144,10 +145,7 @@ export async function openStatelessSession(options: IMCPOpenSessionOptions): Pro
   let abortStartup: (() => void) | undefined;
   try {
     options.signal?.throwIfAborted();
-    const budget =
-      'stdioStartupMs' in transport && typeof transport.stdioStartupMs === 'number'
-        ? Math.min(options.timeouts.startupMs, transport.stdioStartupMs)
-        : options.timeouts.startupMs;
+    const budget = startupBudget(options);
     const deadline = new Promise<never>((_resolve, reject) => {
       startupTimer = setTimeout(
         () => reject(new MCPSessionError('startup-timeout', 'Stateless MCP startup timed out')),

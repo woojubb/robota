@@ -23,6 +23,7 @@ export interface IMCPStdioAuthority {
   readonly environment?: Readonly<Record<string, string>>;
   /** Definition env keys must be explicitly allowed and their values match host-selected values. */
   readonly allowedEnvironmentKeys?: readonly string[];
+  /** The longest a session may take to start; absent, `timeouts.startupMs` of the session alone decides. */
   readonly startupMs?: number;
   readonly cleanupMs?: number;
 }
@@ -51,7 +52,7 @@ export interface IMCPStdioSnapshot {
   readonly env: Readonly<Record<string, string>>;
   readonly requestedEnvKeys: readonly string[];
   readonly generation: string;
-  readonly startupMs: number;
+  readonly startupMs: number | undefined;
   readonly cleanupMs: number;
   readonly activation: IMCPActivationRequest;
 }
