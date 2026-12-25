@@ -3,6 +3,7 @@
  * real loopback sockets: the transport registry the CLI builds, a session double that records what
  * reaches it, no model and no provider. It admits only its own token, grants `observe` and nothing
  * more, is no `/transport` entry, and binds exactly the port it was given.
+ * Every listener asks the system for a free port unless a case holds the port it names.
  */
 import { request } from 'node:http';
 import { createServer, type Server } from 'node:net';
@@ -23,7 +24,8 @@ import type {
 
 const OBSERVER_TOKEN = 'o'.repeat(40);
 const WRONG_TOKEN = 'w'.repeat(40);
-const FRAME_TIMEOUT_MS = 5_000;
+/** Above the driver listener's default port and every port it would walk to from there. */
+const ABOVE_DEFAULT_PORTS = 7_080;
 
 type TFrame = { readonly type: string; readonly [key: string]: unknown };
 
@@ -48,46 +50,6 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   cleanupTestProductRuntimes();
 });
-
-/** Several loopback ports free right now and different from each other. */
-function freePorts(count: number): Promise<number[]> {
-  const probes = Array.from({ length: count }, () => createServer());
-  return Promise.all(
-    probes.map(
-      (probe) =>
-        new Promise<number>((resolve, reject) => {
-          probe.once('error', reject);
-          probe.listen(0, '127.0.0.1', () => {
-            const address = probe.address();
-            resolve(typeof address === 'object' && address !== null ? address.port : 0);
-          });
-        }),
-    ),
-  ).then(async (ports) => {
-    await Promise.all(
-      probes.map((probe) => new Promise<void>((done) => probe.close(() => done()))),
-    );
-    return ports;
-  });
-}
-
-/** Whether this process can bind the port now, which is whether no listener holds it. */
-function canListen(port: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const probe = createServer();
-    probe.once('error', () => resolve(false));
-    probe.listen(port, '127.0.0.1', () => probe.close(() => resolve(true)));
-  });
-}
-
-/** A port whose next neighbour is free too, so a listener that walks to it can be told from one that does not. */
-async function portWithFreeNeighbour(): Promise<number> {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const [port] = await freePorts(1);
-    if (port !== undefined && (await canListen(port + 1))) return port;
-  }
-  throw new Error('No loopback port with a free neighbour was found.');
-}
 
 /** The slice of a session the connection setup and the protocol handler read, recording what they call. */
 function createSessionDouble() {
@@ -127,13 +89,9 @@ function createSessionDouble() {
 }
 
 /** The CLI's registry with the observer listener on, its session bound, nothing started yet. */
-async function observerRuntime(observerPort?: number) {
+async function observerRuntime(port = 0) {
   vi.stubEnv('PRODUCT_WS_TOKEN', undefined);
-  const [driverPort, freeObserverPort] = await freePorts(2);
-  const port = observerPort ?? freeObserverPort ?? 0;
-  const runtime = createTestProductRuntime('test-product', {
-    PRODUCT_WS_PORT: String(driverPort),
-  });
+  const runtime = createTestProductRuntime('test-product', { PRODUCT_WS_PORT: '0' });
   const wiring = createCliUsageTransportRegistry(
     runtime,
     {} as IInteractiveSessionStore,
@@ -150,7 +108,18 @@ async function observerRuntime(observerPort?: number) {
   const sessionDouble = createSessionDouble();
   wiring.bindTransports(sessionDouble.session);
   registries.push(wiring.registry);
-  return { ...wiring, observerTransport, observerPort: port, driverPort, ...sessionDouble };
+  return { ...wiring, observerTransport, ...sessionDouble };
+}
+
+/** Starts both listeners and reads back the ports the system gave them. */
+async function startedRuntime() {
+  const runtime = await observerRuntime();
+  await runtime.registry.startAll();
+  const driverPort = runtime.wsTransport.boundPort;
+  const observerPort = runtime.observerTransport.boundPort;
+  if (driverPort === undefined || observerPort === undefined)
+    throw new Error('A started listener reports the port it is bound to.');
+  return { ...runtime, driverPort, observerPort };
 }
 
 /** Opens a socket and records its frames; resolves once the upgrade has happened. */
@@ -175,21 +144,16 @@ function waitForFrame(client: IClient, matches: (frame: TFrame) => boolean): Pro
       resolve(found);
       return;
     }
-    const finish = (): void => {
-      clearTimeout(timer);
-      client.socket.off('message', onMessage);
-    };
-    const timer = setTimeout(() => {
-      finish();
-      reject(new Error(`No matching frame arrived; received ${JSON.stringify(client.frames)}`));
-    }, FRAME_TIMEOUT_MS);
     const onMessage = (): void => {
       const hit = client.frames.find(matches);
       if (hit === undefined) return;
-      finish();
+      client.socket.off('message', onMessage);
       resolve(hit);
     };
     client.socket.on('message', onMessage);
+    void client.closed.then(() =>
+      reject(new Error(`No matching frame arrived; received ${JSON.stringify(client.frames)}`)),
+    );
   });
 }
 
@@ -214,20 +178,22 @@ function plainGet(port: number): Promise<{ status: number | undefined; body: str
 
 describe('the observer listener in the transport registry', () => {
   it('opens its own port beside the driver listener, and the registry starts and stops it', async () => {
-    const { registry, wsTransport, observerTransport, observerPort, driverPort } =
-      await observerRuntime();
+    const { registry, wsTransport, observerTransport } = await observerRuntime();
     expect(observerTransport.boundPort).toBeUndefined();
 
     await registry.startAll();
 
-    expect(wsTransport.boundPort).toBe(driverPort);
-    expect(observerTransport.boundPort).toBe(observerPort);
+    const driverPort = wsTransport.boundPort!;
+    const observerPort = observerTransport.boundPort!;
+    // The driver listener read its port from the environment, which asked for any free one.
+    expect(driverPort).toBeGreaterThan(ABOVE_DEFAULT_PORTS);
+    expect(observerPort).not.toBe(driverPort);
     expect(await plainGet(observerPort)).toEqual({ status: 400, body: 'WebSocket endpoint' });
     expect(registry.getEnabled().map((transport) => transport.name)).toEqual(['ws', 'ws-observer']);
 
     await registry.stopAll();
     expect(observerTransport.boundPort).toBeUndefined();
-    expect(await canListen(observerPort)).toBe(true);
+    await expect(plainGet(observerPort)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
 
   it('is no `/transport` entry: it is neither listed nor switchable', async () => {
@@ -259,8 +225,7 @@ describe('who the observer listener admits', () => {
     ['no token', ''],
     ['a wrong token', `?token=${WRONG_TOKEN}`],
   ])('closes %s before any frame', async (_name, query) => {
-    const { registry, observerPort } = await observerRuntime();
-    await registry.startAll();
+    const { observerPort } = await startedRuntime();
 
     const client = await connect(observerPort, query);
 
@@ -269,8 +234,7 @@ describe('who the observer listener admits', () => {
   });
 
   it('refuses the driver listener token, which would let a driver watch without the observer token', async () => {
-    const { registry, wsTransport, observerPort } = await observerRuntime();
-    await registry.startAll();
+    const { wsTransport, observerPort } = await startedRuntime();
     const driverToken = wsTransport.resolvedToken;
     expect(driverToken).toMatch(/\S{32,}/);
 
@@ -281,8 +245,7 @@ describe('who the observer listener admits', () => {
   });
 
   it('keeps the driver listener closed to the observer token', async () => {
-    const { registry, driverPort } = await observerRuntime();
-    await registry.startAll();
+    const { driverPort } = await startedRuntime();
 
     const client = await connect(driverPort, `?token=${OBSERVER_TOKEN}`);
 
@@ -291,8 +254,7 @@ describe('who the observer listener admits', () => {
   });
 
   it('serves the session to a client with the right token, as an observer', async () => {
-    const { registry, observerPort, emit, double, subscribedEvents } = await observerRuntime();
-    await registry.startAll();
+    const { observerPort, emit, double, subscribedEvents } = await startedRuntime();
 
     const client = await connect(observerPort, `?token=${OBSERVER_TOKEN}`);
     await waitForFrame(client, ofType('messages'));
@@ -318,8 +280,7 @@ describe('who the observer listener admits', () => {
   });
 
   it('refuses a client that asks for the driver role, and accepts one that asks for less', async () => {
-    const { registry, observerPort } = await observerRuntime();
-    await registry.startAll();
+    const { observerPort } = await startedRuntime();
 
     const driving = await connect(observerPort, `?token=${OBSERVER_TOKEN}&role=drive`);
     expect(await driving.closed).toEqual({ code: 1008, reason: 'role-not-granted' });
@@ -344,8 +305,7 @@ describe('what an observer may not do', () => {
   ] as const)(
     'answers %s with a protocol error and never reaches the session',
     async (type, message, method) => {
-      const { registry, observerPort, double } = await observerRuntime();
-      await registry.startAll();
+      const { observerPort, double } = await startedRuntime();
       const client = await connect(observerPort, `?token=${OBSERVER_TOKEN}`);
       await waitForFrame(client, ofType('messages'));
 
@@ -361,8 +321,7 @@ describe('what an observer may not do', () => {
   );
 
   it('is told apart from a driver by the same message reaching the session on the driver listener', async () => {
-    const { registry, wsTransport, driverPort, double } = await observerRuntime();
-    await registry.startAll();
+    const { wsTransport, driverPort, double } = await startedRuntime();
     const client = await connect(driverPort, `?token=${wsTransport.resolvedToken}`);
     await waitForFrame(client, ofType('messages'));
 
@@ -376,15 +335,17 @@ describe('what an observer may not do', () => {
 
 describe('the port the observer listener is given', () => {
   it('is the only one it tries: a busy port fails the start and the listener does not move', async () => {
-    const observerPort = await portWithFreeNeighbour();
-    const { registry, wsTransport, observerTransport, driverPort } =
-      await observerRuntime(observerPort);
+    // Held for the whole case; the shared cleanup closes it.
     const blocker = createServer();
     blockers.push(blocker);
     await new Promise<void>((resolve, reject) => {
       blocker.once('error', reject);
-      blocker.listen(observerPort, '127.0.0.1', resolve);
+      blocker.listen(0, '127.0.0.1', resolve);
     });
+    const address = blocker.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('The blocker has no port.');
+    const { registry, wsTransport, observerTransport } = await observerRuntime(address.port);
 
     const failure: unknown = await registry.startAll().then(
       () => undefined,
@@ -394,18 +355,15 @@ describe('the port the observer listener is given', () => {
     expect(failure).toMatchObject({ name: 'TransportStartupError', transportName: 'ws-observer' });
     expect((failure as { cause?: unknown }).cause).toMatchObject({ code: 'EADDRINUSE' });
     expect(observerTransport.boundPort).toBeUndefined();
-    expect(await canListen(observerPort + 1)).toBe(true);
     // The driver listener opened first and is rolled back, so a failed start leaves nothing open.
     expect(wsTransport.boundPort).toBeUndefined();
-    expect(await canListen(driverPort)).toBe(true);
   });
 });
 
 describe('stopping the runtime', () => {
   it('closes the connections and frees the ports of both listeners', async () => {
     const { registry, wsTransport, observerTransport, observerPort, driverPort } =
-      await observerRuntime();
-    await registry.startAll();
+      await startedRuntime();
     const observer = await connect(observerPort, `?token=${OBSERVER_TOKEN}`);
     const driver = await connect(driverPort, `?token=${wsTransport.resolvedToken}`);
     await waitForFrame(observer, ofType('messages'));
@@ -417,7 +375,7 @@ describe('stopping the runtime', () => {
     expect((await driver.closed).code).toBe(1001);
     expect(observerTransport.boundPort).toBeUndefined();
     expect(wsTransport.boundPort).toBeUndefined();
-    expect(await canListen(observerPort)).toBe(true);
-    expect(await canListen(driverPort)).toBe(true);
+    await expect(plainGet(observerPort)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+    await expect(plainGet(driverPort)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
 });
