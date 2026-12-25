@@ -104,9 +104,7 @@ let cwd: string;
  * An EMPTY directory standing in for the user home.
  *
  * A suite that built its user sources from the real home would read whatever skills the runner
- * happens to have in `~/.claude/skills`. Its assertions would be green on a developer machine with
- * unrelated skills installed and red on CI, where there are none, for a reason that has nothing to
- * do with the behaviour under test.
+ * happens to have in `~/.claude/skills`, and the assembled message would list them.
  *
  * Isolating it in BOTH directions is the point — host state can neither supply a skill nor
  * withhold one.

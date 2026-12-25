@@ -22,8 +22,8 @@ function getCommandSemanticRoles(
  * The single place `IInitOptions` becomes `ICreateSessionOptions`.
  *
  * A function of its own, apart from the initializer's config merging and path resolution, so that a
- * test can check it. Its keys are written out by hand and nothing compares them with the declared
- * surface: an option missing here is declared, consumed, and never set. Of the options,
+ * test can check it. Its keys are written out by hand, and nothing compares the optional ones with
+ * the declared surface: an option missing here is declared, consumed, and never set. Of them,
  * `extension-port-projection.test.ts` covers the guardrail registry.
  *
  * Nothing is decided here: every value is either passed through or read from `deps`.
