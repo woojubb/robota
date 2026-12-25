@@ -23,8 +23,7 @@ import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { isSafeSessionId } from '@robota-sdk/agent-session';
 import { SESSION_CLAIMS_DIRECTORY } from '@robota-sdk/agent-session/node';
 
-import { openSecretTerminal } from '../devices/secret-terminal.js';
-import { isYes } from '../remote-control/operator-approval.js';
+import { confirmAtTerminal } from './terminal-confirmation.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IProcessMarkerHolder } from '@robota-sdk/agent-core';
@@ -88,18 +87,8 @@ function machineText(holder: IProcessMarkerHolder): string {
   return hostname === undefined ? '' : ` (${hostname})`;
 }
 
-/** Asks on the controlling terminal; no interactive terminal, Ctrl-C or EOF mean no. */
-async function confirmOnTerminal(question: string): Promise<boolean> {
-  const terminal = openSecretTerminal();
-  if (terminal === undefined) return false;
-  try {
-    return await terminal.run(async (io) => {
-      io.write(`${question}\r\n`);
-      return isYes(await io.readLine('Remove the writer marker? [y/N] ', { echo: true }));
-    });
-  } catch {
-    return false;
-  }
+function confirmOnTerminal(question: string): Promise<boolean> {
+  return confirmAtTerminal(question, 'Remove the writer marker? [y/N] ');
 }
 
 /** Runs `session release`; resolves to the exit code. */

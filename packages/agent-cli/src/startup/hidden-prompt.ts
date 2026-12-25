@@ -39,6 +39,8 @@ export interface IHiddenPromptOptions {
    * path reads it, so a keyring passphrase typed here derives the same key as on macOS or Linux.
    */
   readonly requireTty?: boolean;
+  /** Show the line as it is typed at the terminal {@link requireTty} asks for: it is no secret. */
+  readonly echo?: boolean;
   /** Stops reading; the prompt rejects as cancelled. */
   readonly signal?: AbortSignal;
 }
@@ -61,7 +63,7 @@ export function promptHiddenLine(
   const raw = input.isTTY === true && typeof input.setRawMode === 'function';
   if (options.requireTty === true) {
     if (!raw) return Promise.reject(new HiddenPromptTerminalRequiredError());
-    return readTerminalLine(prompt, streams, maxLength, options.signal);
+    return readTerminalLine(prompt, streams, maxLength, options);
   }
   output.write(prompt);
   return new Promise((resolve, reject) => {
@@ -107,7 +109,7 @@ async function readTerminalLine(
   prompt: string,
   { input, output }: IHiddenPromptStreams,
   maxLength: number,
-  signal: AbortSignal | undefined,
+  { echo = false, signal }: IHiddenPromptOptions,
 ): Promise<string> {
   const reader = new SecretLineReader({ write: (text) => output.write(text) });
   output.write(prompt);
@@ -115,7 +117,7 @@ async function readTerminalLine(
   input.on('data', reader.onData);
   input.resume();
   try {
-    const line = await reader.read(false, signal);
+    const line = await reader.read(echo, signal);
     if (line.length > maxLength) throw new HiddenPromptTooLongError();
     return line;
   } catch (error) {
