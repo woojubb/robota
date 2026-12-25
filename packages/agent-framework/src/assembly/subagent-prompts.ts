@@ -82,8 +82,8 @@ export function assembleSubagentPrompt(options: ISubagentPromptOptions): string 
     parts.push(options.agentsMd);
   }
 
-  // The deferred half of the child's tool surface. Empty when nothing is deferred, so a
-  // subagent with no deferred tool gets the prompt it always got.
+  // The deferred half of the child's tool surface. Empty when nothing is deferred, and then it adds
+  // nothing to the prompt.
   if (options.toolRoster !== undefined && options.toolRoster.length > 0) {
     parts.push(options.toolRoster.join('\n'));
   }

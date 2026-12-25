@@ -819,7 +819,7 @@ describe('device handshake — gossip', () => {
   });
 });
 
-describe('device handshake — freshness (D7)', () => {
+describe('device handshake — freshness', () => {
   const expired = (hoursPastExpiry: number): number =>
     NOW + REVOCATION_LIST_VALIDITY_MS + hoursPastExpiry * HOUR_MS;
 

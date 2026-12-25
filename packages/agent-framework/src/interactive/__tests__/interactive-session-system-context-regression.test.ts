@@ -1,13 +1,10 @@
 /**
- * Regression tests for system context file tracking in InteractiveSession.
+ * System context file tracking in InteractiveSession: AGENTS.md / CLAUDE.md appear once in the
+ * /context list, as [system, active], also after a prompt is submitted.
  *
- * Verifies the exact bug that was fixed:
- * - Bug: AGENTS.md / CLAUDE.md appeared twice in /context list after a prompt was submitted
- *   (once as [system, active] and once as [manual, active])
- * - Root cause: getContextReferences() used listContextReferences() which included system refs.
- *   preparePromptInput resolved them as 'manual' and recordContextReferenceUsage added duplicates.
- * - Fix: getContextReferences() now calls listInjectionContextReferences() which excludes system
- *   refs, so system files are never re-added as manual via the prompt execution path.
+ * A turn's getContextReferences() calls listInjectionContextReferences(), which excludes system
+ * refs. With listContextReferences(), which holds them, preparePromptInput would resolve them as
+ * 'manual' and recordContextReferenceUsage would add each a second time as [manual, active].
  *
  * These tests use the standard InteractiveSession initialization path (not injected session)
  * so they exercise the full init → submit → listContextReferences flow.
@@ -148,7 +145,7 @@ function createMockProvider() {
 
 // --- Tests ---
 
-describe('InteractiveSession — system context file regression', () => {
+describe('InteractiveSession — system context files', () => {
   beforeEach(() => {
     mockLoadContext.mockClear();
   });
@@ -173,9 +170,8 @@ describe('InteractiveSession — system context file regression', () => {
     expect(claudeRefs[0]?.loadType).toBe('system');
   });
 
-  it('regression: no duplicate entries after submitting a prompt', async () => {
-    // This is the exact bug: after one prompt, AGENTS.md appeared twice —
-    // once as [system, active] and once as [manual, active].
+  it('lists each file once after submitting a prompt', async () => {
+    // A second entry would be the same file as [manual, active], beside its [system, active] one.
     const session = new InteractiveSession({
       host: testHost,
       cwd: '/workspace',
@@ -201,7 +197,7 @@ describe('InteractiveSession — system context file regression', () => {
     expect(manualRefs).toHaveLength(0);
   });
 
-  it('regression: no duplicates after multiple prompt submissions', async () => {
+  it('lists each file once after multiple prompt submissions', async () => {
     const session = new InteractiveSession({
       host: testHost,
       cwd: '/workspace',

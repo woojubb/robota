@@ -23,8 +23,6 @@ class MockAIProvider extends AbstractAIProvider {
     options?.onTextDelta?.(content);
 
     return {
-      // `IBaseMessage` requires `id` and `state`; this literal predates both and only compiled
-      // because nothing typechecked this directory.
       id: `offline-${Date.now()}`,
       role: 'assistant',
       content: `offline:${content}`,

@@ -182,9 +182,8 @@ const DOCUMENTED_PROVIDERS = ['anthropic', 'deepseek', 'gemini', 'gemma', 'opena
 
 describe('the forced-tool-call transport has no applicable provider', () => {
   it('measures EVERY provider this workspace ships', () => {
-    // The omission this catches is the one that already happened: `gemma` was missing while the
-    // docblock and the SPEC both named it. Without this, a provider added later is simply never
-    // measured, and the tripwire stays green over a set it does not cover.
+    // A provider missing from the matrix is simply never measured, and the tripwire would stay
+    // green over a set it does not cover.
     expect(
       providerMatrix()
         .map((entry) => entry.name)

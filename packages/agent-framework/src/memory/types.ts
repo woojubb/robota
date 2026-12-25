@@ -1,5 +1,5 @@
 /**
- * The neutral durable-memory port (P1R: async + role-segregated).
+ * The neutral durable-memory port (async, role-segregated).
  *
  * `IMemoryStore` is the single DIP seam for the memory capability, mirroring the STRUCTURE of the
  * sandbox precedent (`ISandboxClient` in `@robota-sdk/agent-tools`): the port + its neutral reference
@@ -11,11 +11,11 @@
  * its slice.
  *
  * The surface is **async** (`Promise`-returning), matching the repo's I/O-capability port precedents
- * (`ISandboxClient`, `IRetrievalAdapter`) so a remote/heavy backend fits behind the same port. v1's recall
- * backend is the neutral keyword/FTS fs reference adapter (`FileSystemMemoryStore`, which wraps its sync fs
- * calls in resolved Promises — zero behavior change). The heavy semantic/vector backend is the SEPARATE,
- * duck-typed, async `ISemanticMemoryAdapter` (mirroring `IE2BSandboxAdapter`) — now injectable behind this
- * async port without a breaking migration; no vector-DB SDK becomes an `agent-framework` dependency.
+ * (`ISandboxClient`, `IRetrievalAdapter`) so a remote/heavy backend fits behind the same port. The
+ * recall backend here is the neutral keyword/FTS fs reference adapter (`FileSystemMemoryStore`,
+ * which wraps its sync fs calls in resolved Promises). A heavy semantic/vector backend is the
+ * SEPARATE, duck-typed, async `ISemanticMemoryAdapter` (mirroring `IE2BSandboxAdapter`); no
+ * vector-DB SDK becomes an `agent-framework` dependency.
  *
  * Library-neutrality: this port and its fs reference adapter are neutral MECHANISMS. Memory CONTENT lives
  * only in the consumer workspace (the `memory/` folder of its project-state directory), and

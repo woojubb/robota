@@ -66,13 +66,13 @@ describe('MCP activation host admission trust binding', () => {
     const service = new MCPActivationAdmissionService();
     const store = service.getApprovalStore();
 
-    // With a require-list form (`source === 'project' || source === 'plugin'
-    // || source === 'local'`), an unknown member such as 'workflow' would fall through to
-    // `false` from `requiresTrustedWorkspace`, meaning it would be treated as unbound (like
-    // 'managed'/'user') and would be approved by a record with no repositoryKey/workspaceGeneration
-    // even with no workspace at all. The allowlist form denies by default: any source not in
-    // {'managed','user'} requires a trusted workspace, so the same record does NOT admit an
-    // unknown-source request that carries no workspace.
+    // With a require-list form
+    // (`source === 'project' || source === 'plugin' || source === 'local'`), an unknown member such
+    // as 'workflow' would fall through to `false` from `requiresTrustedWorkspace`, meaning it would
+    // be treated as unbound (like 'managed'/'user') and would be approved by a record with no
+    // repositoryKey/workspaceGeneration even with no workspace at all. The allowlist form denies by
+    // default: any source not in {'managed','user'} requires a trusted workspace, so the same
+    // record does NOT admit an unknown-source request that carries no workspace.
     const unknownSource = 'workflow' as unknown as TMCPActivationSource;
 
     const unboundRecord: IMCPActivationApprovalRecord = {

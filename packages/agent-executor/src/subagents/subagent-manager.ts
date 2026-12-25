@@ -26,7 +26,7 @@ import type {
  */
 type TCarriedSubagentStateKey = Exclude<
   // A subagent job is always an agent-kind task — the agent-kind
-  // member of the now-discriminated `IBackgroundTaskState`, not the bare union, is the source of
+  // member of the discriminated `IBackgroundTaskState`, not the bare union, is the source of
   // truth for which keys a subagent state can carry.
   keyof IBackgroundTaskState<'agent'>,
   // Transformed by the hop.
@@ -275,9 +275,9 @@ function createSubagentBackgroundRunner(runner: ISubagentRunner): IBackgroundTas
 }
 
 /**
- * Destructuring, not a 20-key hand-copy. Dropping `kind` is the entire transformation, and
- * the compiler now guarantees the rest is carried. A hand-written copy would risk omitting fields such as `parentTaskId` and
- * `providerProfile`.
+ * Destructuring, not a hand-copy of the keys. Dropping `kind` is the entire transformation, so the
+ * rest is carried whatever it holds. A hand-written copy would risk omitting fields such as
+ * `parentTaskId` and `providerProfile`.
  */
 function toSubagentStartRequest(request: IAgentBackgroundTaskRequest): ISubagentSpawnRequest {
   const { kind: _kind, ...spawnRequest } = request;
@@ -286,8 +286,8 @@ function toSubagentStartRequest(request: IAgentBackgroundTaskRequest): ISubagent
 
 /**
  * A spread. `ISubagentJobResult` IS
- * `Omit<IBackgroundTaskResult<'agent'>, 'kind'>`, so the only addition is the discriminant. `usage`
- * cannot be dropped here any more — there is no key list to forget it from, which a hand-written copy would have to add back.
+ * `Omit<IBackgroundTaskResult<'agent'>, 'kind'>`, so the only addition is the discriminant. There
+ * is no key list that could leave out a field such as `usage`.
  */
 function toBackgroundResult(result: ISubagentJobResult): IBackgroundTaskResult<'agent'> {
   return { kind: 'agent', ...result };

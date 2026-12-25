@@ -78,7 +78,7 @@ describe('BashTool', () => {
     expect(result.exitCode).not.toBe(0);
   });
 
-  // --- P1: non-existent workingDirectory ---
+  // --- non-existent workingDirectory ---
 
   it('returns error for non-existent workingDirectory', async () => {
     // Missing inside a private directory, so no other user can create it first.

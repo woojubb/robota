@@ -25,7 +25,9 @@ import type { IHookTypeExecutor } from '@robota-sdk/agent-core';
  *
  * The session runs exactly the executors it is given — it has no built-ins of its own: an empty
  * array runs no hook handler and a non-empty array is the whole registry. So the built-ins have to
- * be in the list, whatever other executors the caller supplies.
+ * be in the list, whatever other executors the caller supplies: left out, a config with a command
+ * or http hook is refused at assembly, and were it not, `PreToolUse`, which fails closed on a type
+ * no executor runs, would deny EVERY tool call.
  *
  * Order is load-bearing: `runHooks` builds its lookup with `Map.set` in array order, so a later
  * entry of the same type wins. Built-ins are seeded FIRST precisely so a caller-supplied executor

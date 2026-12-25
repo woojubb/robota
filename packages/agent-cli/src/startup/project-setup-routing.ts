@@ -124,8 +124,8 @@ export async function routeProjectSetup(
   } catch (error) {
     // A served runtime (including a daemon's child, which is also `--serve`) starts in
     // setup mode instead of exiting — the GUI walks a first-run person through configuring a
-    // provider. The TUI and print mode are unchanged: a person with no GUI still needs the terminal
-    // message to know what happened.
+    // provider. The TUI and print mode exit: a person with no GUI needs the terminal message to
+    // know what happened.
     if (error instanceof ProviderConfigError && args.serve) {
       return { handled: false, setupRequired: error.message };
     }

@@ -120,7 +120,7 @@ describe.skipIf(process.platform === 'win32')('children the CLI starts', () => {
   });
 
   for (const [name, run] of Object.entries(sites)) {
-    it(`${name} runs in this process group in plain mode (guard)`, async () => {
+    it(`${name} runs in this process group in plain mode`, async () => {
       expect((await run()).group).toBe(ownGroup());
     });
 

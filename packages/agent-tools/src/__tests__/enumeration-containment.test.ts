@@ -2,23 +2,21 @@
  * The file-tool sandbox must cover the tools that ENUMERATE, not only the ones that read.
  *
  * `checkPathWithinCwd` (Read/Write/Edit) decides containment on the CANONICAL path.
- * `Glob` and `Grep` must call that same guard too; before they did, both resolved an
- * LLM-supplied root against `process.cwd()` and walked it, and neither factory even ACCEPTED the
- * session's containment root — `createDefaultTools`/`createCodingPack` registered the two
- * module-level singletons, so there was nothing to bind a sandbox to. A sandbox that stops you
- * reading a file but lets you enumerate the filesystem around it is not a sandbox, and `Grep` in
- * `content` mode returns the matching LINES, so it discloses file contents outright.
+ * `Glob` and `Grep` must call that same guard on the root the model supplies, and their factories
+ * must take the session's containment root, or there is nothing to bind a sandbox to. A sandbox
+ * that stops you reading a file but lets you enumerate the filesystem around it is not a sandbox,
+ * and `Grep` in `content` mode returns the matching LINES, so it discloses file contents outright.
  *
- * These tests plant REAL files and REAL symlinks on disk. The path-guard hole survived for a long
- * time precisely because the existing suite only ever passed fictional path strings, so nothing was
- * ever on disk to escape to; a test that cannot observe a symlink cannot observe this class of bug.
+ * These tests plant REAL files and REAL symlinks on disk. A suite that passes only fictional path
+ * strings has nothing on disk to escape to, and a test that cannot observe a symlink cannot observe
+ * this class of bug.
  *
  * The markers are ASSEMBLED at runtime rather than written as literals: a `Grep` that is not yet
  * contained searches `process.cwd()` — the repository — and would MATCH THIS FILE, turning a real
- * breach into an accidental green (or, as first observed, an accidental red).
+ * breach into an accidental green (or an accidental red).
  *
- * NOTE on a wrong turn: rejecting `.`/`..`/separator SEGMENTS does not fix this.
- * A symlink named `escape` is a perfectly plain segment. Containment is a canonical-path decision.
+ * Rejecting `.`/`..`/separator SEGMENTS is not enough. A symlink named `escape` is a perfectly
+ * plain segment. Containment is a canonical-path decision.
  */
 
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';

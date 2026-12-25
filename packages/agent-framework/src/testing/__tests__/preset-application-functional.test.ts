@@ -6,9 +6,9 @@
  * actually sends to the provider — asserted against the recorded provider request — and that the
  * system prompt is delivered as exactly one message per turn (no per-turn duplication).
  *
- * This is the regression guard for the system-prompt single-source-of-truth fix: live updates flow
- * through Session.updateSystemMessage → ConversationAgent.updateSystemPrompt → config.systemMessage + the live
- * conversation store head. A config-only update would never reach the model.
+ * The system prompt has a single source of truth: live updates flow through
+ * Session.updateSystemMessage → ConversationAgent.updateSystemPrompt → config.systemMessage + the
+ * live conversation store head. A config-only update would never reach the model.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 

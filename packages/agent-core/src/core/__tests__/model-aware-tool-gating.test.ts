@@ -105,8 +105,8 @@ describe('per-model tool gating', () => {
   });
 
   it('offers NO tools to a model whose entry omits them, even though the provider says it can', async () => {
-    // The defect, stated as the assertion: `supportsTools()` is true, the catalog says this model
-    // has none, and the catalog is the one that knows.
+    // `supportsTools()` is true, the catalog says this model has none, and the catalog is the one
+    // that knows.
     const provider = new CatalogProvider();
     expect(provider.supportsTools()).toBe(true);
 

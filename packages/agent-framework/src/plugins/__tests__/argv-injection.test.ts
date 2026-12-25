@@ -17,9 +17,9 @@ import type { TExecFn } from '../marketplace-types.js';
  * commands during add, update, revision lookup or install.
  *
  * These assert the property rather than the code that implements it: the hostile text arrives at
- * the port as ONE argv element, byte for byte, with nothing split off it. A `toContain('git
- * clone')` assertion over a joined string passes just as well when the URL has been folded back
- * into a shell line — which is the defect.
+ * the port as ONE argv element, byte for byte, with nothing split off it. A
+ * `toContain('git clone')` assertion over a joined string passes just as well when the URL has been
+ * folded back into a shell line — which is the defect.
  */
 describe('hostile marketplace input reaches the port as a literal argument', () => {
   let pluginsDir: string;

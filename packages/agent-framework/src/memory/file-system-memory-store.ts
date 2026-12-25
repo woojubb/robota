@@ -34,14 +34,13 @@ export class WorkspaceMemoryStore implements IMemoryStore {
   constructor(storage: IWorkspaceProjectStateStorage, now: () => Date = () => new Date()) {
     this.project = new ProjectMemoryStore(storage, now);
     this.pending = new PendingMemoryStore(storage, now);
-    // P1R: reuse the SAME project store (honors the injected clock) for the recall read path —
-    // one ProjectMemoryStore per cwd, not two.
+    // The recall read path uses the SAME project store, which honors the injected clock: one
+    // ProjectMemoryStore here, not two.
     this.retrieval = new MemoryRetrievalService(this.project);
   }
 
   // The methods are async to satisfy the async `IMemoryStore` port; the underlying fs work is
-  // synchronous, so each returns an already-resolved value — zero behavior change vs a sync
-  // adapter.
+  // synchronous, so each returns an already-resolved value.
 
   // ── durable project memory ─────────────────────────────────────────────
   async loadStartupMemory(): Promise<IStartupMemory> {

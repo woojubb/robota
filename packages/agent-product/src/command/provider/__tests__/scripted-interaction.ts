@@ -13,7 +13,7 @@ export function scriptedContext(
   /**
    * Whether THIS session is running with no provider configured yet — `/provider add`
    * reads it (never settings) to decide hot-swap vs. restart. Defaults to `false`, an ordinary
-   * session, matching every test written before setup mode existed.
+   * session.
    */
   isSetupRequired = false,
 ): {

@@ -86,7 +86,7 @@ describe.runIf(process.platform === 'linux')('fork restores conversation context
     expect(loadedRecordOrMissing(store, SOURCE_ID)?.messages).toHaveLength(2);
   });
 
-  it('plain resume keeps yielding the messages (regression)', () => {
+  it('a plain resume yields the messages too', () => {
     const restored = loadSessionRecord(
       store,
       SOURCE_ID,

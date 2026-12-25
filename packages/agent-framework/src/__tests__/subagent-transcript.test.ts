@@ -1,6 +1,6 @@
 /**
  * The subagent transcript: one rule for where a subagent's log is, used by the child
- * that writes it and the parent that reads it, and the parent's paged read (R1 — `/agent read`,
+ * that writes it and the parent that reads it, and the parent's paged read (`/agent read`,
  * `/background read`, the transport and the task-detail view).
  *
  * A page's cursor counts STORED records, so an offset names the same record whether the keys are
@@ -53,7 +53,7 @@ function transcriptFile(dir: string, id = LOG_ID): string {
   return join(dir, 'subagents', `${id}.jsonl`);
 }
 
-/** What R1 always showed for a plain log: its non-empty lines, 200 a page by index. */
+/** The page of a plain log: its non-empty lines, 200 a page by index. */
 function plainPageOf(text: string, offset: number) {
   const lines = text.split(/\r?\n/).filter(Boolean);
   const next = Math.min(offset + 200, lines.length);

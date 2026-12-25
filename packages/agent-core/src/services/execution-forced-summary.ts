@@ -105,12 +105,11 @@ export async function forceSummaryCall(
           ]
         : summaryMessages;
 
-    // This was the one provider call in the turn built by hand -- `{ model, onTextDelta }`,
-    // carrying no `signal`, no `effort` and no idle timeout. That was survivable while the streaming
-    // path had its own engine; now that the streaming entry awaits the turn when its consumer walks
-    // away, an unabortable call here is a hang on the public streaming API. It goes through the same
-    // helper every round call goes through, so there is one implementation of "call the provider".
-    // Tools stay deliberately absent: this call exists to END the tool loop, not to extend it.
+    // This call carries the turn's `signal` and goes through the same helper every round call goes
+    // through, so there is one implementation of "call the provider". The streaming entry awaits
+    // the turn when its consumer walks away, so an unabortable call here would be a hang on the
+    // public streaming API. Tools stay deliberately absent: this call exists to END the tool loop,
+    // not to extend it.
     route = openModelRoute(resolved, resolved.aiProviderInfo.model, executionId);
     const chatOptions: IChatOptions = {
       model: resolved.aiProviderInfo.model,

@@ -4,7 +4,7 @@
  * Covers:
  *  - executed vs not-executed outcome assignment from metadata.success
  *  - absent outcome when no matching tool-result message exists
- *  - ID-reuse regression: a provider reusing the same call ID across rounds must not collapse
+ *  - a reused call ID: a provider reusing the same call ID across rounds must not collapse
  *    outcomes via a global set; each requested call is matched to its own result in order.
  */
 import { describe, expect, it } from 'vitest';
@@ -142,17 +142,17 @@ describe('extractToolSummaries — a call whose body started and then failed', (
   });
 });
 
-describe('extractToolSummaries — ID-reuse regression', () => {
+describe('extractToolSummaries — a reused call ID', () => {
   /**
    * A provider reuses the same call ID across rounds:
    *   round A assistant: Read(id="x")           → tool message id="x", success=true
    *   round B assistant: report_goal_status(id="x") → tool message id="x", success=false
    *
-   * Bug (before fix): a global Set keyed on ID would see "x" in executedIds and assign
-   * outcome='executed' to report_goal_status — allowing a denied signal to satisfy the goal.
+   * A global Set keyed on ID would hold "x" as executed and assign outcome='executed' to
+   * report_goal_status — allowing a denied signal to satisfy the goal.
    *
-   * Fix: per-ID ordered queue — the 1st result for "x" (success=true) goes to Read, the 2nd
-   * result for "x" (success=false) goes to report_goal_status.
+   * A per-ID ordered queue keeps them apart — the 1st result for "x" (success=true) goes to Read,
+   * the 2nd result for "x" (success=false) goes to report_goal_status.
    */
   it('assigns not-executed to report_goal_status when a prior call reused the same ID and succeeded', () => {
     const history: TUniversalMessage[] = [

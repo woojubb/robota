@@ -1,8 +1,8 @@
 /**
  * A run's scratch directories hold conversation content (spilled tool results, the editor buffer).
  * They must be gone however the run ends — a print run interrupted or hung up mid-turn, or a crash
- * that the CLI's crash policy rethrows — and the run must end exactly as it did before: death by the
- * same signal, or the same exit code.
+ * that the CLI's crash policy rethrows — and the cleanup must not change how the run ends: death by
+ * the same signal, or the same exit code.
  *
  * Each case runs the real source in a child process, because a signal's default action and Node's
  * fatal-exception exit are what is under test.

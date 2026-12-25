@@ -116,9 +116,9 @@ describe('decodeHookVerdict', () => {
     expect(outcome.reason).toContain('…');
   });
 
-  // ── Regression: an explicit denial survives an undecodable `ok` ────────────────────────────
+  // ── An explicit denial survives an undecodable `ok` ────────────────────────────
   //
-  // An endpoint that answered `{"ok":"false","continue":false}` explicitly said block. One
+  // An endpoint that answers `{"ok":"false","continue":false}` explicitly says block. One
   // malformed field must not turn the WHOLE body into an `error`: that outcome says the hook
   // reached no verdict, so the denial and its reason would be lost.
   describe('an explicit block directive is a verdict even when `ok` is undecodable', () => {

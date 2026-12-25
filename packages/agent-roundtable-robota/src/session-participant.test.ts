@@ -542,8 +542,7 @@ describe('sessionParticipant: approval waits and checkpoints', () => {
     await lease.release();
   });
 
-  // Optional: the SPEC claims "denying it completes the turn without ever entering the tool's
-  // effect", but only the APPROVED half of that sentence had a test.
+  // The SPEC: "denying it completes the turn without ever entering the tool's effect".
   it('completes the turn without running the effect when the approval is denied', async () => {
     const f = approvalFixture();
     const lease = await f.participant.factory.openSession({

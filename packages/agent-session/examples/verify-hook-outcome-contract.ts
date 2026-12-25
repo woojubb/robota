@@ -162,7 +162,7 @@ async function main(): Promise<void> {
     check(
       // `!spawnResult.blocked` is the half that makes this demo show the DESIGN rather than just
       // the outcome: the runner still does not set `blocked` on an error — it reports and the
-      // BOUNDARY decides. Dropping it left the demo proving the tool was stopped without showing
+      // BOUNDARY decides. Without it the demo would prove the tool was stopped without showing
       // which layer stopped it, which is the whole split between runner and boundary.
       !spawnToolRan &&
         !spawnResult.blocked &&

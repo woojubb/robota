@@ -133,10 +133,10 @@ describe('SessionSidebar rows have a clean accessible name and a description', (
     expect(document.getElementById(describedBy!)?.textContent).toBe('just now');
   });
 
-  it('REGRESSION: a live row with other clients keeps that status reachable via aria-describedby, not just in the (now name-overridden) visible text', () => {
+  it('a live row with other clients keeps that status reachable via aria-describedby, not just in the (now name-overridden) visible text', () => {
     // The explicit aria-label above replaces name-from-content outright, so the live dot's and "N
-    // other(s)" span's own text stopped reaching the accessible name — this asserts they are folded
-    // back in as a description instead, alongside the relative time.
+    // other(s)" span's own text do not reach the accessible name — this asserts they are given as a
+    // description instead, alongside the relative time.
     renderSidebar({
       currentSessionId: 'shared',
       sessions: [

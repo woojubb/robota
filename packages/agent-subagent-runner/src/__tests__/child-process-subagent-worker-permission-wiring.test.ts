@@ -1,9 +1,9 @@
 /**
  * The child's own session must be built with a `permissionHandler`
- * that forwards a tool call needing approval to the parent — dropping that one line in
- * `child-process-subagent-worker.ts` (`createSubagentSession({ …, permissionHandler:
- * requestParentPermission })`) is exactly the regression that shipped the original bug (the child had
- * no approver in its own process at all). This drives the real `runSubagentWorkerMain` in-process —
+ * that forwards a tool call needing approval to the parent — without that one line in
+ * `child-process-subagent-worker.ts`
+ * (`createSubagentSession({ …, permissionHandler: requestParentPermission })`) the child would have
+ * no approver in its own process at all. This drives the real `runSubagentWorkerMain` in-process —
  * no spawned child, no real provider — mocking only `createSubagentSession` to capture the option the
  * worker constructs it with, then exercising that captured `permissionHandler` directly.
  */

@@ -53,7 +53,7 @@ function buildColdSession(): Session {
   });
 }
 
-describe('SessionBase.applyModelOptions — cold session (regression)', () => {
+describe('SessionBase.applyModelOptions — cold session', () => {
   it('applies a model, given with an effort, to a session that has never run', async () => {
     const session = buildColdSession();
 

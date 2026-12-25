@@ -93,7 +93,7 @@ describe('WriteTool', () => {
     expect(written).toBe(content);
   });
 
-  // --- P0: output reports content.length (JS chars, not bytes) ---
+  // --- output reports the size in bytes, not in JS characters ---
 
   it('reports correct byte count for multibyte content', async () => {
     const filePath = join(tmpDir, 'multibyte.txt');
@@ -103,7 +103,7 @@ describe('WriteTool', () => {
     expect(result.output).toContain('15 bytes');
   });
 
-  // --- P1: write to path where directory name conflicts ---
+  // --- write to path where directory name conflicts ---
 
   it('errors when writing to a path that is a directory', async () => {
     const dirPath = join(tmpDir, 'adir');

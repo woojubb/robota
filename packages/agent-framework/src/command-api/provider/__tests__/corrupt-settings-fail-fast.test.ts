@@ -93,7 +93,7 @@ describe('corrupt settings fail fast', () => {
     expect(() => readProviderSettings([], { env: {} })).toThrowError(ProviderConfigError);
   });
 
-  it('valid settings files resolve unchanged (regression)', async () => {
+  it('a valid settings file resolves to the provider and model it names', async () => {
     writeSettingsFile(
       cwd,
       JSON.stringify({

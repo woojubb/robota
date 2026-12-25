@@ -70,7 +70,7 @@ describe('configure-provider failure messages', () => {
     expect(thrown!.message).not.toContain('missing apiKey');
   });
 
-  it('valid configure flow succeeds unchanged (regression)', () => {
+  it('a valid configure flow yields the profile, its key as an environment reference', () => {
     const patch = buildProviderSetupPatch(
       {
         profile: 'anthropic',

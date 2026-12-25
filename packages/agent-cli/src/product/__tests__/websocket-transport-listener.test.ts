@@ -68,7 +68,7 @@ function closeCode(url: string): Promise<number> {
 }
 
 describe('the WebSocket transport in plain mode', () => {
-  it('binds loopback and admits only the launch token', async () => {
+  it('listens on loopback and refuses a client without the launch token', async () => {
     const { registry, wsTransport } = await transports();
     await registry.startAll();
     try {

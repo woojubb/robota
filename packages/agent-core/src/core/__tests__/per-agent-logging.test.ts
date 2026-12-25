@@ -1,10 +1,10 @@
 /**
  * `config.logging` is a per-agent setting and must behave like one.
  *
- * It was applied with `setGlobalLogLevel`, which is process-wide. So constructing one agent with
- * `{ enabled: false }` silenced every other agent — and every other package — in the same process,
- * from a constructor. A library that quiets its host because something else was built is the
- * context-dependent-module-state failure, and it is invisible: the other agent simply stops
+ * Applied with `setGlobalLogLevel`, which is process-wide, one agent built with
+ * `{ enabled: false }` would silence every other agent — and every other package — in the same
+ * process, from a constructor. A library that quiets its host because something else was built is
+ * the context-dependent-module-state failure, and it is invisible: the other agent simply stops
  * reporting, which looks exactly like an agent with nothing to report.
  */
 

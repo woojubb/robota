@@ -199,8 +199,8 @@ export class ToolExecutionError extends AgentRuntimeError {
  *
  * A tool was invoked with byte-identical serialized inputs more times than `maxSameToolInputs`
  * allows, so the turn stopped rather than looping. This is the AGENT giving up, not the user
- * cancelling: an `AbortError` here would be resolved through `isAbortFailure` as `success: true,
- * interrupted: true`, reporting a run that produced no answer as a success.
+ * cancelling: an `AbortError` here would be resolved through `isAbortFailure` as
+ * `success: true, interrupted: true`, reporting a run that produced no answer as a success.
  *
  * Named rather than a bare `Error`: a caller must be able to tell "the agent looped" from "the
  * network died". `AgentRuntimeError` carries `code`/`category`/`recoverable` out through the

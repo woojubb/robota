@@ -443,7 +443,7 @@ describe('path kind: `*` stays inside a segment and the path is normalised', () 
   });
 });
 
-describe('command and text kinds match by a plain glob; the declaration is one object', () => {
+describe('a command pattern names ONE command by a glob, a text pattern is a plain glob', () => {
   it('`Bash(git *)` still matches a command with a slash in it', () => {
     for (const command of ['git status', 'git add src/x']) {
       expect(
@@ -500,7 +500,7 @@ describe('command and text kinds match by a plain glob; the declaration is one o
     ).toBe('auto');
   });
 
-  it('a text-kind pattern crosses `/` as it always did', () => {
+  it('a text-kind pattern crosses `/`', () => {
     registerToolPermissionProfile('Tool', { argument: { key: 'query', kind: 'text' } });
     expect(
       evaluatePermission('Tool', { query: 'a/b/c' }, 'default', { allow: ['Tool(a/*)'] }),

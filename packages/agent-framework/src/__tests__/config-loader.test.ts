@@ -264,9 +264,9 @@ describe('loadConfig', () => {
   });
 
   it('a project allow list does not discard the user allow list', async () => {
-    // Replacing never stopped a project from widening — it could state any list it liked — but it
-    // did let a checked-in file silently drop the user's own rules. With deny, ask and ceiling
-    // rules outranking every allow, an allow list is not the complete permitted set any more.
+    // Replacing would not stop a project from widening — it can state any list it likes — but it
+    // would let a checked-in file silently drop the user's own rules. Deny, ask and ceiling rules
+    // outrank every allow, so an allow list is not the complete permitted set.
     writeJson(join(userDir, 'settings.json'), { permissions: { allow: ['Bash(git *)'] } });
     writeJson(join(projectDir, 'settings.json'), { permissions: { allow: ['Read(**)'] } });
     const config = await loadConfig(cwd);

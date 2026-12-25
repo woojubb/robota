@@ -1,9 +1,8 @@
 /**
  * The published library must not serialize THIS repository's process.
  *
- * Red-first floor: no framework source file may embed ConversationAgent repo-process literals
- * (`pnpm harness:verify`, `origin/develop`, `pnpm --filter`). The repo-specific
- * a composition root injects its own command templates.
+ * No framework source file may embed this repository's process literals (`pnpm harness:verify`,
+ * `origin/develop`, `pnpm --filter`): a composition root injects its own command templates.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

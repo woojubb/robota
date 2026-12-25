@@ -904,11 +904,9 @@ describe('ConversationAgent Core', () => {
   // System prompt parity
   // ----------------------------------------------------------------
   //
-  // Table-driven over BOTH entry points on purpose. `config.systemMessage` was the SEVENTH
-  // capability the streaming path silently dropped -- the six before it are the pairs above
-  // and their siblings, each caught after the fact and each patched by copying
-  // one clause across. Asserting one entry point at a time is what let that repeat; a table fails
-  // when the two diverge instead of when someone remembers to look.
+  // Table-driven over BOTH entry points on purpose. Asserting one entry point at a time would let
+  // the other silently drop a capability such as `config.systemMessage`; a table fails when the two
+  // diverge instead of when someone remembers to look.
   describe('system prompt parity', () => {
     const SYSTEM = 'You are PERSONA-ALPHA.';
 
