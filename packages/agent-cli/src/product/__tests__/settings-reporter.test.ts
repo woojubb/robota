@@ -1,9 +1,8 @@
 /**
- * The Settings screen's server-side read/write. Every field but `language` applies
- * through `session.executeCommand` — the exact call a `/mode`, `/output-style`, `/preset`,
- * `/sandbox`, `/provider` or `/model` command would make — so a refusal a command gives is the
- * refusal the Settings screen gives. `language` writes the same settings document `/language` writes,
- * without its restart.
+ * The Settings screen's server-side read/write. Every field but the removal of a permission rule
+ * applies through `session.executeCommand` — the exact call a `/language`, `/mode`, `/output-style`,
+ * `/preset`, `/sandbox`, `/provider` or `/model` command would make — so a refusal a command gives is
+ * the refusal the Settings screen gives. `/language` runs without the restart it asks for.
  *
  * Every adapter but one is an in-memory fake, so nothing here touches `the configured user root` — there is nothing
  * to point HOME at. The one exception: the `providers` section is read through
@@ -349,24 +348,22 @@ describe('createSettingsReporter', () => {
     expect(settings.read()).toEqual({ language: 'en' });
   });
 
-  it('with no process adapter, falls back to writing the settings document directly', async () => {
-    const executeCommand = vi.fn(async (name: string, args: string) => {
-      if (name === 'output-style' && args === 'list') return listResult({ outputStyles: [] });
-      if (name === 'preset' && args === 'list') return listResult({ presets: [] });
-      return null;
-    });
-    const settings = fakeSettingsAdapter({ language: 'en', outputStyle: 'default' });
-    const { session, reporter } = setup({
+  it('leaves the language to /language with no process adapter too, and writes nothing itself', async () => {
+    // A served host wires its process adapter only once it has started, and a client may connect before.
+    const refusal = 'Command /language is blocked by your organization policy.';
+    const executeCommand = vi.fn(async () => ({ success: false, message: refusal }));
+    const settings = fakeSettingsAdapter({ language: 'en' });
+    const { session, reporter, commandHostAdapters } = setup({
       executeCommand,
       commandHostAdapters: { settings },
     });
 
     const outcome = await reporter.updateSettings(session, { field: 'language', language: 'ko' });
 
-    expect(executeCommand).not.toHaveBeenCalledWith('language', expect.anything(), 'remote');
-    expect(settings.read()).toEqual({ language: 'ko', outputStyle: 'default' });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok) expect(outcome.settings.language.current).toBe('ko');
+    expect(executeCommand).toHaveBeenCalledWith('language', 'ko', 'remote');
+    expect(outcome).toEqual({ ok: false, code: 'invalid', message: refusal });
+    expect(settings.read()).toEqual({ language: 'en' });
+    expect(commandHostAdapters.process).toBeUndefined();
   });
 
   it('removes a permission rule through the adapter and leaves other rules and files untouched', async () => {
