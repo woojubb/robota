@@ -40,9 +40,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PROOF_DIR = path.join(here, 'browser-proof');
 const REALM = path.join(PROOF_DIR, 'realm.mjs');
 
-/** Bound both entry loads and the whole realm run. */
+/** Bounds one entry that hangs. The whole run has no limit of its own: it grows with the exports. */
 const JOB_TIMEOUT_MS = 10_000;
-const REALM_TIMEOUT_MS = 30_000;
 
 const thirdPartyName = (file) =>
   /node_modules\/(?:\.pnpm\/[^/]+\/node_modules\/)?((?:@[^/]+\/)?[^/]+)/u.exec(file)?.[1];
@@ -115,7 +114,7 @@ function bundler({ root, packages, entries, reached }) {
 }
 
 /** Runs the realm over the built bundles; resolves with one outcome per job that reported. */
-function runRealm({ jobs, workDir, realmTimeoutMs, jobTimeoutMs }) {
+function runRealm({ jobs, workDir, jobTimeoutMs }) {
   const jobsFile = path.join(workDir, 'jobs.json');
   writeFileSync(
     jobsFile,
@@ -134,9 +133,7 @@ function runRealm({ jobs, workDir, realmTimeoutMs, jobTimeoutMs }) {
     let err = '';
     child.stdout.on('data', (chunk) => (out += chunk));
     child.stderr.on('data', (chunk) => (err += chunk));
-    const timer = setTimeout(() => child.kill('SIGKILL'), realmTimeoutMs);
     child.on('close', (code, signal) => {
-      clearTimeout(timer);
       const lines = out
         .split('\n')
         .filter(Boolean)
@@ -145,8 +142,8 @@ function runRealm({ jobs, workDir, realmTimeoutMs, jobTimeoutMs }) {
         realm: lines.find((line) => line.realm)?.realm ?? [],
         outcomes: lines.filter((line) => line.id),
         ended:
-          signal === 'SIGKILL'
-            ? `was killed after ${realmTimeoutMs} ms`
+          signal !== null
+            ? `was killed by ${signal}`
             : code !== 0
               ? `exited ${code}: ${err.trim()}`
               : undefined,
@@ -202,7 +199,6 @@ export async function runBrowserProof({
   root: workspaceRoot,
   outDir,
   jobTimeoutMs = JOB_TIMEOUT_MS,
-  realmTimeoutMs = REALM_TIMEOUT_MS,
 }) {
   const root = realpathSync(workspaceRoot);
   const packages = loadWorkspace(root);
@@ -263,7 +259,7 @@ export async function runBrowserProof({
       );
     }
 
-    const run = await runRealm({ jobs, workDir, realmTimeoutMs, jobTimeoutMs });
+    const run = await runRealm({ jobs, workDir, jobTimeoutMs });
     result.realm = run.realm;
     const reported = new Set();
     for (const outcome of run.outcomes) {

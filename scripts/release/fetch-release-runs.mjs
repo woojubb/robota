@@ -22,9 +22,9 @@ export async function fetchReleaseRuns(github, owner, repo, workflowId, tag) {
 }
 
 /** Exhaust filtered push history by splitting intervals below GitHub's 1,000-run limit. */
-export async function fetchAllPushRuns(github, owner, repo, workflowId, earliest) {
+export async function fetchAllPushRuns(github, owner, repo, workflowId, earliest, now = Date.now) {
   const first = Math.floor(Date.parse(earliest) / 1000);
-  const last = Math.floor(Date.now() / 1000) + 1;
+  const last = Math.floor(now() / 1000) + 1;
   if (!Number.isFinite(first) || first > last) throw new Error('Invalid repository creation time');
   const request = async (start, end, page = 1) =>
     (

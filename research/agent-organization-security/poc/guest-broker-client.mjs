@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { createPrivateKey, sign, randomUUID } from 'node:crypto';
 import { canonical } from './canonical-json.mjs';
+const port = Number(process.argv[3] ?? 19090);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid-broker-port');
 const job = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const key = createPrivateKey(job.actorPrivate);
 const records = [];
@@ -18,8 +20,7 @@ for (const item of job.requests) {
   try {
     const path = item.path ?? '/apply';
     if (path !== '/apply' && path !== '/admin') throw new Error('unsupported-broker-route');
-    const endpoint =
-      path === '/admin' ? 'http://127.0.0.1:19090/admin' : 'http://127.0.0.1:19090/apply';
+    const endpoint = `http://127.0.0.1:${port}${path}`;
     const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

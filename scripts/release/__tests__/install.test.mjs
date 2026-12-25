@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -18,12 +19,8 @@ function fixture(assetName = 'Cedar-linux-x64') {
   mkdirSync(commands);
   const payload = path.join(directory, 'fixture-binary');
   writeFileSync(payload, '#!/bin/sh\necho fixture-version\n', { mode: 0o755 });
-  const sum = spawnSync('sha256sum', [payload], { encoding: 'utf8' });
-  if (sum.status !== 0) throw new Error('sha256sum is needed for the installer fixture');
-  writeFileSync(
-    path.join(directory, 'checksums'),
-    `${sum.stdout.trim().split(/\s+/u)[0]}  ${assetName}\n`,
-  );
+  const sum = createHash('sha256').update(readFileSync(payload)).digest('hex');
+  writeFileSync(path.join(directory, 'checksums'), `${sum}  ${assetName}\n`);
   writeFileSync(
     path.join(commands, 'uname'),
     '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; *) exit 1 ;; esac\n',
