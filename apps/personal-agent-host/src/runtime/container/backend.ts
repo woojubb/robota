@@ -115,8 +115,12 @@ export interface IContainerRuntimeOptions {
   readyTimeoutMs?: number;
   helperTimeoutMs?: number;
   pollMs?: number;
-  /** The bound on one maintenance exec, create to exit; for tests that cannot wait ten seconds. */
+  /** The bound on one maintenance exec, create to exit. */
   maintenanceMs?: number;
+  /** The clock that bounds readiness, a maintenance exec and a release fence. */
+  now?: () => number;
+  /** Waits between two polls; tests replace it so nothing sleeps. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 interface IEngineContainer {
@@ -149,10 +153,6 @@ interface IResources {
   container?: IEngineContainer;
   volume?: IEngineVolume;
   network?: IEngineNetwork;
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function optional<T>(promise: Promise<T>): Promise<T | undefined> {
@@ -191,12 +191,16 @@ export class ContainerRuntime implements IRuntimePort {
   private readonly engine: EngineClient;
   private readonly guard: NetworkGuard;
   private readonly helperMs: number;
+  private readonly now: () => number;
+  private readonly sleep: (ms: number) => Promise<void>;
   /** A successful runtime check holds for the life of this object; a failure is asked again. */
   private vmVerified = false;
 
   constructor(private readonly options: IContainerRuntimeOptions) {
     this.engine = options.engine;
     this.helperMs = options.helperTimeoutMs ?? DEFAULT_HELPER_MS;
+    this.now = options.now ?? Date.now;
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.guard = new NetworkGuard({
       engine: options.engine,
       installId: options.installId,
@@ -729,12 +733,12 @@ export class ContainerRuntime implements IRuntimePort {
       body: { Detach: true, Tty: false },
       timeoutMs: 10000,
     });
-    const deadline = Date.now() + 10000;
+    const deadline = this.now() + 10000;
     do {
       const result = await this.engine.json<{ Running: boolean; ExitCode: number | null }>(
         'GET',
         '/exec/' + exec.Id + '/json',
-        { timeoutMs: Math.max(1, deadline - Date.now()) },
+        { timeoutMs: Math.max(1, deadline - this.now()) },
       );
       if (!result.Running && Number.isInteger(result.ExitCode)) {
         if (result.ExitCode === 0) return;
@@ -742,8 +746,8 @@ export class ContainerRuntime implements IRuntimePort {
           throw new RuntimePortError('busy', 'The agent is busy; retry when its run completes');
         throw new RuntimePortError('failed', 'The guest could not confirm the release fence');
       }
-      await sleep(50);
-    } while (Date.now() < deadline);
+      await this.sleep(50);
+    } while (this.now() < deadline);
     throw new RuntimePortError('failed', 'The guest release fence did not finish in time');
   }
 
@@ -761,8 +765,8 @@ export class ContainerRuntime implements IRuntimePort {
       return 'unknown';
     }
     // From here the request may have reached the unit, so nothing but its own answer is believed.
-    const deadline = Date.now() + (this.options.maintenanceMs ?? MAINTENANCE_EXEC_MS);
-    const remaining = (): number => Math.max(1, deadline - Date.now());
+    const deadline = this.now() + (this.options.maintenanceMs ?? MAINTENANCE_EXEC_MS);
+    const remaining = (): number => Math.max(1, deadline - this.now());
     try {
       const exec = await this.engine.json<{ Id: string }>(
         'POST',
@@ -791,8 +795,8 @@ export class ContainerRuntime implements IRuntimePort {
         if (!result.Running && Number.isInteger(result.ExitCode)) {
           return outcomeOfExit(result.ExitCode);
         }
-        await sleep(50);
-      } while (Date.now() < deadline);
+        await this.sleep(50);
+      } while (this.now() < deadline);
     } catch {
       // The engine's words can carry the request; the outcome is all that is reported.
     }
@@ -838,7 +842,7 @@ export class ContainerRuntime implements IRuntimePort {
   }
 
   private async waitUntilHealthy(name: string): Promise<void> {
-    const deadline = Date.now() + (this.options.readyTimeoutMs ?? DEFAULT_READY_MS);
+    const deadline = this.now() + (this.options.readyTimeoutMs ?? DEFAULT_READY_MS);
     const poll = this.options.pollMs ?? DEFAULT_POLL_MS;
     for (;;) {
       const container = await this.engine.json<IEngineContainer>('GET', `/containers/${name}/json`);
@@ -846,8 +850,8 @@ export class ContainerRuntime implements IRuntimePort {
         throw new Error(`The unit exited while starting (exit code ${container.State.ExitCode})`);
       }
       if (container.State.Health?.Status === 'healthy') return;
-      if (Date.now() >= deadline) throw new Error('The unit did not become healthy in time');
-      await sleep(poll);
+      if (this.now() >= deadline) throw new Error('The unit did not become healthy in time');
+      await this.sleep(poll);
     }
   }
 
