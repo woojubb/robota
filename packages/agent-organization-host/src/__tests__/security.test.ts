@@ -294,34 +294,6 @@ describe('operator-owned organization authority', () => {
     try {
       const f = setup();
       const execute = vi.fn();
-      const broker = f.broker([{
-        resource: 'asset', operation: 'read', roles: ['operator'], requiresApproval: false,
-        reserve: () => ({ tokens: 10, timeMs: 20, costMicros: 10 }), execute,
-      }]);
-      const request = f.request();
-      await expect(broker.apply(f.call(request))).rejects.toThrow('outcome-unknown');
-      expect(execute).not.toHaveBeenCalled();
-      expect(f.ledger.budgetState('global').active).toBe(1);
-      await expect(broker.apply(f.call({ ...request, nonce: 'fresh-proof' }))).rejects.toThrow('outcome-unknown');
-    } finally {
-      clock.mockRestore();
-    }
-  });
-
-  it('refuses blind retry after a timed-out, throwing or over-budget effect, including after disk reopen', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-    try {
-    for (const mode of ['timeout', 'throw', 'usage'] as const) {
-      const f = setup();
-      let entered!: () => void;
-      const effectEntered = new Promise<void>((resolve) => { entered = resolve; });
-      const execute = vi.fn(async () => {
-        entered();
-        if (mode === 'timeout') return new Promise<never>(() => {});
-        if (mode === 'throw') throw new Error('sensitive provider response');
-        return { value: 'side-effect', usage: { tokens: 11, timeMs: 0, costMicros: 1 } };
-      });
       const broker = f.broker([
         {
           resource: 'asset',
@@ -333,26 +305,64 @@ describe('operator-owned organization authority', () => {
         },
       ]);
       const request = f.request();
-      const pending = broker.apply(f.call(request));
-      const rejection = expect(pending).rejects.toThrow('outcome-unknown');
-      await effectEntered;
-      if (mode === 'timeout') await vi.advanceTimersByTimeAsync(20);
-      await rejection;
+      await expect(broker.apply(f.call(request))).rejects.toThrow('outcome-unknown');
+      expect(execute).not.toHaveBeenCalled();
       expect(f.ledger.budgetState('global').active).toBe(1);
-      f.ledger.close();
-      const reopened = new OrganizationLedger(f.ledgerOptions);
-      expect(() =>
-        reopened.reserve(
-          f.call({ ...request, nonce: 'fresh' }).request,
-          { tokens: 1, timeMs: 10, costMicros: 1 },
-          null,
-          false,
-        ),
-      ).toThrow('outcome-unknown');
-      expect(reopened.budgetState('global').held.tokens).toBe(10);
-      reopened.close();
-      expect(execute).toHaveBeenCalledTimes(1);
+      await expect(broker.apply(f.call({ ...request, nonce: 'fresh-proof' }))).rejects.toThrow(
+        'outcome-unknown',
+      );
+    } finally {
+      clock.mockRestore();
     }
+  });
+
+  it('refuses blind retry after a timed-out, throwing or over-budget effect, including after disk reopen', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    try {
+      for (const mode of ['timeout', 'throw', 'usage'] as const) {
+        const f = setup();
+        let entered!: () => void;
+        const effectEntered = new Promise<void>((resolve) => {
+          entered = resolve;
+        });
+        const execute = vi.fn(async () => {
+          entered();
+          if (mode === 'timeout') return new Promise<never>(() => {});
+          if (mode === 'throw') throw new Error('sensitive provider response');
+          return { value: 'side-effect', usage: { tokens: 11, timeMs: 0, costMicros: 1 } };
+        });
+        const broker = f.broker([
+          {
+            resource: 'asset',
+            operation: 'read',
+            roles: ['operator'],
+            requiresApproval: false,
+            reserve: () => ({ tokens: 10, timeMs: 20, costMicros: 10 }),
+            execute,
+          },
+        ]);
+        const request = f.request();
+        const pending = broker.apply(f.call(request));
+        const rejection = expect(pending).rejects.toThrow('outcome-unknown');
+        await effectEntered;
+        if (mode === 'timeout') await vi.advanceTimersByTimeAsync(20);
+        await rejection;
+        expect(f.ledger.budgetState('global').active).toBe(1);
+        f.ledger.close();
+        const reopened = new OrganizationLedger(f.ledgerOptions);
+        expect(() =>
+          reopened.reserve(
+            f.call({ ...request, nonce: 'fresh' }).request,
+            { tokens: 1, timeMs: 10, costMicros: 1 },
+            null,
+            false,
+          ),
+        ).toThrow('outcome-unknown');
+        expect(reopened.budgetState('global').held.tokens).toBe(10);
+        reopened.close();
+        expect(execute).toHaveBeenCalledTimes(1);
+      }
     } finally {
       clock.mockRestore();
       vi.useRealTimers();

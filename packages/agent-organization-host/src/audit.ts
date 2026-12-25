@@ -398,7 +398,11 @@ export class OrganizationAudit implements IOrganizationAuditWriter {
       for (;;) {
         const anchored = checkpoint(await this.anchor.load(lifetime), this.stream, this.key);
         active(lifetime);
-        const current = page(await this.sink.read(anchored.claims, lifetime), anchored.claims, this.key);
+        const current = page(
+          await this.sink.read(anchored.claims, lifetime),
+          anchored.claims,
+          this.key,
+        );
         active(lifetime);
         if (same(current.claims, anchored.claims)) return anchored.claims;
         // Concurrent publication is not corruption. Withhold readiness until the owner confirms it.

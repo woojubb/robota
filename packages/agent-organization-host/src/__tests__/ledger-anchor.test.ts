@@ -6,8 +6,13 @@ import { fixture } from './fixtures.js';
 
 function anchor() {
   let current: IOrganizationLedgerHead | undefined;
-  return { ledger: 'owner-policy', read: () => current,
-    compareAndSet: (expected: IOrganizationLedgerHead | undefined, next: IOrganizationLedgerHead) => {
+  return {
+    ledger: 'owner-policy',
+    read: () => current,
+    compareAndSet: (
+      expected: IOrganizationLedgerHead | undefined,
+      next: IOrganizationLedgerHead,
+    ) => {
       if (JSON.stringify(expected) !== JSON.stringify(current)) throw new Error('anchor conflict');
       current = { ...next };
     },
@@ -20,9 +25,15 @@ it('refuses reopening an existing authority store when its independent checkpoin
     f.ledger.close();
     let reopened: OrganizationLedger | undefined;
     try {
-      expect(() => { reopened = new OrganizationLedger({ ...f.ledgerOptions, anchor: anchor() }); }).toThrow(/policy-unavailable/u);
-    } finally { reopened?.close(); }
-  } finally { f.cleanup(); }
+      expect(() => {
+        reopened = new OrganizationLedger({ ...f.ledgerOptions, anchor: anchor() });
+      }).toThrow(/policy-unavailable/u);
+    } finally {
+      reopened?.close();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
 
 it('anchors mutations while unchanged policy reads preserve the retained revision', () => {
@@ -37,11 +48,14 @@ it('anchors mutations while unchanged policy reads preserve the retained revisio
     expect(retained.read()!.revision).toBe(before.revision + 1);
     expect(retained.read()!.digest).not.toBe(before.digest);
     expect(() => f.ledger.currentGrant(f.grant.id)).toThrow(/revoked/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 it.each(['write-lost-ack', 'read-unavailable', 'missing', 'wrong-ledger', 'unconfirmed'])(
-  'refuses uncertain or changed independent authority instead of recreating capacity: %s', (fault) => {
+  'refuses uncertain or changed independent authority instead of recreating capacity: %s',
+  (fault) => {
     const retained = anchor();
     let armed = false;
     const port: IOrganizationLedgerAnchor = {
@@ -50,7 +64,9 @@ it.each(['write-lost-ack', 'read-unavailable', 'missing', 'wrong-ledger', 'uncon
         if (armed && fault === 'read-unavailable') throw new Error('owner anchor outage');
         if (armed && fault === 'missing') return undefined;
         const head = retained.read();
-        return armed && fault === 'wrong-ledger' && head ? { ...head, ledger: 'another-policy' } : head;
+        return armed && fault === 'wrong-ledger' && head
+          ? { ...head, ledger: 'another-policy' }
+          : head;
       },
       compareAndSet: (expected, next) => {
         if (armed && fault === 'unconfirmed') return;
@@ -69,7 +85,9 @@ it.each(['write-lost-ack', 'read-unavailable', 'missing', 'wrong-ledger', 'uncon
       } else if (fault !== 'unconfirmed') {
         expect(() => f.ledger.currentGrant(f.grant.id)).toThrow(/policy-unavailable/u);
       }
-    } finally { f.cleanup(); }
+    } finally {
+      f.cleanup();
+    }
   },
 );
 
@@ -80,20 +98,38 @@ it('refuses a restored old database instead of recovering already consumed autho
     f.ledger.close();
     const old = readFileSync(f.path);
     const current = new OrganizationLedger({ ...f.ledgerOptions, anchor: retained });
-    const broker = new OrganizationBroker({ ledger: current, actions: [{
-      resource: 'asset', operation: 'read', roles: ['operator'], requiresApproval: false,
-      reserve: () => ({ tokens: 10, timeMs: 1000, costMicros: 10 }),
-      execute: async () => ({ value: 'effect', usage: { tokens: 2, timeMs: 0, costMicros: 2 } }),
-    }] });
+    const broker = new OrganizationBroker({
+      ledger: current,
+      actions: [
+        {
+          resource: 'asset',
+          operation: 'read',
+          roles: ['operator'],
+          requiresApproval: false,
+          reserve: () => ({ tokens: 10, timeMs: 1000, costMicros: 10 }),
+          execute: async () => ({
+            value: 'effect',
+            usage: { tokens: 2, timeMs: 0, costMicros: 2 },
+          }),
+        },
+      ],
+    });
     await broker.apply(f.call(f.request()));
     current.stopTask('company', 'task');
     const latest = retained.read();
-    broker.close(); current.close();
+    broker.close();
+    current.close();
     writeFileSync(f.path, old);
     let reopened: OrganizationLedger | undefined;
     try {
-      expect(() => { reopened = new OrganizationLedger({ ...f.ledgerOptions, anchor: retained }); }).toThrow(/policy-unavailable/u);
+      expect(() => {
+        reopened = new OrganizationLedger({ ...f.ledgerOptions, anchor: retained });
+      }).toThrow(/policy-unavailable/u);
       expect(retained.read()).toEqual(latest);
-    } finally { reopened?.close(); }
-  } finally { f.cleanup(); }
+    } finally {
+      reopened?.close();
+    }
+  } finally {
+    f.cleanup();
+  }
 });
