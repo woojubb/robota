@@ -1,11 +1,14 @@
 
 import { productEnvironment } from '../../../product-config/src/__tests__/product-environment.js';
 
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { resolveConfig } from 'vite';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { publicProductConfig } from '@robota-sdk/product-config';
+import { loadProductConfig } from '@robota-sdk/product-config/node';
+import { mergeConfig, resolveConfig } from 'vite';
+import { beforeAll, describe, expect, it } from 'vitest';
+
+import { guiWebConfig } from '../../vite.config.js';
 
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 
@@ -24,9 +27,13 @@ describe('the built GUI page’s content-security policy', () => {
   let policy: string;
 
   beforeAll(async () => {
-    for (const [key, value] of Object.entries(productEnvironment('cedar'))) vi.stubEnv(key, value);
+    const product = publicProductConfig(loadProductConfig({ environment: productEnvironment() }));
     const config = await resolveConfig(
-      { root: packageRoot, configFile: path.join(packageRoot, 'vite.config.ts'), logLevel: 'silent' },
+      mergeConfig(guiWebConfig(product, { command: 'build', mode: 'production' }), {
+        root: packageRoot,
+        configFile: false,
+        logLevel: 'silent',
+      }),
       'build',
       'production',
     );
@@ -37,8 +44,6 @@ describe('the built GUI page’s content-security policy', () => {
     const meta = tags.find((tag) => tag.attrs?.['http-equiv'] === 'Content-Security-Policy');
     policy = String(meta?.attrs?.['content']);
   });
-
-  afterAll(() => vi.unstubAllEnvs());
 
   it('lets the page open its own origin as a frame, so it can host the app sandbox page', () => {
     expect(directives(policy).get('frame-src')).toBe("'self'");

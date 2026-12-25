@@ -1,7 +1,7 @@
 import { render } from './product-provider.js';
 // @vitest-environment jsdom
 import { act, screen, fireEvent, cleanup, within } from '@testing-library/react';
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { SessionSurface } from '@robota-sdk/agent-ui-web/client';
 
@@ -641,6 +641,9 @@ describe('SessionSurface', () => {
 });
 
 describe('the session sidebar', () => {
+  const now = Date.parse('2026-09-26T12:00:00.000Z');
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now }));
+
   const listing: NonNullable<IWsSessionState['sessionListing']> = {
     currentSessionId: 'cur',
     sessions: [
@@ -648,14 +651,14 @@ describe('the session sidebar', () => {
         id: 'cur',
         name: 'Refactor the parser',
         cwd: '/w',
-        updatedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
+        updatedAt: new Date(now - 5 * 60_000).toISOString(),
         messageCount: 12,
         preview: 'refactor',
       },
       {
         id: 'old',
         cwd: '/w',
-        updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        updatedAt: new Date(now - 3 * 3_600_000).toISOString(),
         messageCount: 1,
         preview: '## Fix the flaky test (raw reply, not the title)',
         // A stable title (the first request), distinct from the raw `preview` above.
