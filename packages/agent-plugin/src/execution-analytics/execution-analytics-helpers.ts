@@ -22,9 +22,9 @@ export function validateExecutionAnalyticsOptions(
   }
 }
 
-/** Generate a unique execution ID with an optional prefix. @internal */
-export function generateExecutionId(prefix: string, counter: number): string {
-  return `${prefix}-${Date.now()}-${counter}`;
+/** An execution ID: its prefix, when it started, and the count that keeps it unique. @internal */
+export function generateExecutionId(prefix: string, startTime: number, counter: number): string {
+  return `${prefix}-${startTime}-${counter}`;
 }
 
 /**
@@ -34,10 +34,10 @@ export function buildErrorExecutionStats(
   executionId: string,
   executionData: { startTime: number; operation: string },
   error: Error,
+  endTime: number,
   trackErrors: boolean,
   context?: { action?: string; tool?: string; attempt?: number },
 ): IExecutionStats {
-  const duration = Date.now() - executionData.startTime;
   const errorInfo = trackErrors
     ? {
         message: error.message,
@@ -49,8 +49,8 @@ export function buildErrorExecutionStats(
     executionId,
     operation: executionData.operation,
     startTime: new Date(executionData.startTime),
-    endTime: new Date(),
-    duration,
+    endTime: new Date(endTime),
+    duration: endTime - executionData.startTime,
     success: false,
     ...(errorInfo && { error: errorInfo }),
     metadata: {

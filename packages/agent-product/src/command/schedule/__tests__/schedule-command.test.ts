@@ -88,6 +88,17 @@ describe('parseScheduleSpec', () => {
     expect(parseScheduleSpec('in 5x do X', 0).ok).toBe(false);
   });
 
+  it('rejects a duration that ends after the last date there is', () => {
+    // The last date is 100,000,000 days after the epoch.
+    expect(parseScheduleSpec('in 100000000d go', 0).ok).toBe(true);
+    for (const duration of ['100000001d', `${'9'.repeat(400)}s`]) {
+      expect(parseScheduleSpec(`in ${duration} go`, 0)).toEqual({
+        ok: false,
+        error: expect.stringContaining(`Duration "${duration}" is too long. Usage: /schedule in`),
+      });
+    }
+  });
+
   it('rejects a missing instruction', () => {
     expect(parseScheduleSpec('in 5m', 0).ok).toBe(false);
   });

@@ -111,6 +111,23 @@ describe('output style registry', () => {
     ).toThrow('frontmatter: invalid entry at line 2');
   });
 
+  it('reads a file with CRLF line endings as the same file with LF', () => {
+    const lines = ['---', 'name: Brief', 'token-cost: low', '---', 'Answer briefly.', '', 'Stop.'];
+    const read = (lineEnd: string) =>
+      parseOutputStyleFile({ fileName: 'brief.md', content: lines.join(lineEnd) }, 'user');
+
+    expect(read('\r\n')).toEqual(read('\n'));
+    expect(read('\r\n')).toMatchObject({ name: 'Brief', tokenCost: 'low' });
+  });
+
+  it('reports an unknown key by name even when every object has a property of that name', () => {
+    const content = ['---', 'constructor: x', '---', 'Body.'].join('\n');
+
+    expect(() => parseOutputStyleFile({ fileName: 'keys.md', content }, 'user')).toThrow(
+      'frontmatter.constructor: unknown field',
+    );
+  });
+
   it('rejects a frontmatter value that breaks its line behind a long whitespace run', () => {
     // Long enough that a parser which tries every split of the run does not end within a test's time.
     const hostile = `name:${'\t'.repeat(1_000_000)}\rx\ry`;
