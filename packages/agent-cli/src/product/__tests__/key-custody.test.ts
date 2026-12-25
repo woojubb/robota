@@ -32,6 +32,12 @@ import type { ITerminalHandoffHost } from '../../remote-control/operator-approva
 import type { IKeyring } from '@robota-sdk/agent-keyring';
 import type { IAttachedSessionConnection, ITuiCliAdapter, TUserReadRequest } from '@robota-sdk/agent-ui-terminal';
 
+// The UI renderer writes its frames as they happen only outside CI and to a terminal, and reads the
+// former when it is imported. The fixture below follows those frames, so it states both itself.
+vi.hoisted(() => {
+  vi.stubEnv('CI', 'false');
+});
+
 let userRead: TUserReadRequest | undefined;
 const USER_READ = (): TUserReadRequest => {
   if (!userRead) throw new Error('The installed terminal did not issue a read request.');
@@ -43,19 +49,27 @@ beforeAll(async () => {
   if (!originalStdin) throw new Error('Cannot replace stdin for the terminal fixture.');
   const input = Object.assign(new PassThrough(), { isTTY: true, setRawMode() { return this; } });
   Object.defineProperty(process, 'stdin', { configurable: true, value: input });
-  const output = vi.spyOn(process.stdout, 'write').mockImplementation((_chunk, encoding, callback) => {
+  const stdoutIsTty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+  Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: true });
+  // Each step of the fixture is something the UI itself does: it subscribes, writes a frame, asks.
+  let subscribed!: () => void;
+  const listening = new Promise<void>((resolve) => { subscribed = resolve; });
+  let shown!: () => void;
+  const taskViewShown = new Promise<void>((resolve) => { shown = resolve; });
+  let asked!: (request: TUserReadRequest) => void;
+  const asking = new Promise<TUserReadRequest>((resolve) => { asked = resolve; });
+  const output = vi.spyOn(process.stdout, 'write').mockImplementation((chunk, encoding, callback) => {
+    if (String(chunk).includes('Ctrl+O Earlier output')) shown();
     const done = typeof encoding === 'function' ? encoding : callback;
     done?.();
     return true;
   });
   let receive: Parameters<IAttachedSessionConnection['subscribe']>[0] | undefined;
   let close: (() => void) | undefined;
-  const messages: string[] = [];
   const connection: IAttachedSessionConnection = {
-    subscribe: (listener) => { receive = listener; return () => {}; },
+    subscribe: (listener) => { receive = listener; subscribed(); return () => {}; },
     onClose: (listener) => { close = listener; return () => {}; },
     send: (message) => {
-      messages.push(message.type);
       if (message.type === 'read-execution-detail') queueMicrotask(() => receive?.({
         type: 'execution_detail', requestId: message.requestId,
         page: { entryId: 'task:fork', records: [], unreadable: { locked: 1, noKeys: 0, doesNotOpen: 0 } },
@@ -66,21 +80,26 @@ beforeAll(async () => {
     getUserSettingsPath: () => '', readSettings: () => ({}), reloadPluginCommandSource: () => {},
     applyActiveModelChange: () => ({ applied: true }), getGitBranch: () => undefined,
     getProviderDisplayName: (type) => type,
-    keyCustody: { ensureReadable: async (request) => { userRead = request; return 'declined'; } },
+    keyCustody: { ensureReadable: async (request) => { asked(request); return 'declined'; } },
   };
   const rendered = renderAttachedApp({ cwd: '/tmp', productDisplayName: 'Test', version: '1',
     sessionLabel: 'parent', driverId: 'owner', cliAdapter, connection, announce: false, focusReporting: false });
+  const beforeExit = <T>(step: Promise<T>): Promise<T> => Promise.race([
+    step,
+    rendered.then((): never => { throw new Error('The terminal exited before the fixture was done.'); }),
+  ]);
   try {
-    await vi.waitFor(() => expect(receive).toBeDefined());
+    await beforeExit(listening);
     receive?.({ type: 'execution_workspace_event', snapshot: { sessionId: 'parent', selectedEntryId: 'task:fork',
       updatedAt: '2026-11-05T00:00:00.000Z', entries: [{ id: 'task:fork', sourceId: 'fork',
         kind: 'background_task', taskKind: 'agent', origin: { kind: 'slash_command', sessionId: 'parent' },
         status: 'running', state: 'working', title: 'fork', unread: false, attention: 'none',
         visibility: 'default', updatedAt: '2026-11-05T00:00:00.000Z', controls: ['select', 'send', 'attach'],
         resumeSessionId: 'session-aaaaaaaa' }] } });
-    await vi.waitFor(() => expect(messages).toContain('read-execution-detail'));
+    // The terminal holds typed keys until the listeners of a frame it wrote are attached.
+    await beforeExit(taskViewShown);
     input.write('\x0f');
-    await vi.waitFor(() => expect(userRead).toBeDefined());
+    userRead = await beforeExit(asking);
     expect(isUserReadRequest(userRead)).toBe(true);
   } finally {
     try {
@@ -88,6 +107,8 @@ beforeAll(async () => {
       await rendered;
     } finally {
       output.mockRestore();
+      if (stdoutIsTty) Object.defineProperty(process.stdout, 'isTTY', stdoutIsTty);
+      else Reflect.deleteProperty(process.stdout, 'isTTY');
       Object.defineProperty(process, 'stdin', originalStdin);
       input.destroy();
     }
