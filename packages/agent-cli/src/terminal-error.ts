@@ -2,8 +2,8 @@
  * How text from outside reaches a person's terminal when this process prints it itself.
  *
  * A message can quote a settings file, a model's reply or another process, and a terminal obeys the
- * control sequences in it. The terminal interface shows such text through its sanitizer. These writes
- * of the command line go through here to the same one:
+ * control sequences in it. The terminal interface shows such text through its sanitizer. Of what the
+ * command line writes, these go through here to the same one:
  *
  * - errors: what ends the CLI or the interface; what stops a start, other than one from a link; the
  *   failure of a print run, of `eval`, of `trust`, of the update check, of `session view`, of
@@ -20,15 +20,16 @@
  * - the questions about resuming, attaching and releasing, and the folder and the sources that a
  *   question about trust or `trust` shows.
  *
- * Every other write of the command line to a terminal is direct. Those that a program may read are
- * among them: the lines that the headless and the broker entry, `acp` and `mcp serve` write
- * themselves, and the result of a command on stdout unless it is named above, a model's answer in
- * print mode included.
+ * Every other write of the command line to a terminal is direct. That holds for a sentence of the
+ * CLI's own in the groups above too, such as a usage line or a fixed refusal, and for what
+ * `bin/agent.cjs` prints when the CLI does not load. The writes that a program may read are direct as
+ * well: the lines that the headless and the broker entry, `acp` and `mcp serve` write themselves, and
+ * the result of a command on stdout unless it is named above, a model's answer in print mode included.
  *
  * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
  * line on the screen. And a sequence that is opened and never closed takes the rest of its line with
- * it, words included. So the folder and the sources of a trust decision, and the machine that a marker
- * names, are written out with `nameForTerminal` first.
+ * it, words included. So the folder and the sources of a trust decision, and the machine that `session
+ * release` and `secure migrate` name, are written out with `nameForTerminal` first.
  */
 import { sanitizeThemeProse } from '@robota-sdk/agent-ui-terminal';
 
