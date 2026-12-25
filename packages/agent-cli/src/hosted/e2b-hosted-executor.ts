@@ -8,12 +8,16 @@ import { hostedSessionCheckpointBytes, projectHostedSessionCheckpoint } from './
 import { hostedAdmissionError } from './hosted-runtime-config.js';
 import { readHostedWorkerExecutionConfig } from './hosted-worker-execution-config.js';
 import { openHostedServeIngress } from './hosted-serve-ingress.js';
+import { systemClock } from './hosted-runtime-clock.js';
+import { followWorkerListening } from './hosted-worker-listening.js';
 import type { IHostedServeIngress } from './hosted-serve-ingress.js';
 import type { Readable, Writable } from 'node:stream';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
 import type {
+  IHostedRuntimeClock,
   IHostedRuntimeExecutor,
   THostedRuntimeExecutorFactory,
+  THostedRuntimeTimer,
 } from './hosted-runtime-types.js';
 import type { IE2BWorkerProcess } from './e2b-worker-process.js';
 
@@ -37,13 +41,22 @@ function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
+function withdrawal(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    const withdraw = (): void => reject(signal.reason as Error);
+    if (signal.aborted) withdraw();
+    else signal.addEventListener('abort', withdraw, { once: true });
+  });
+}
+
 /** Stock CLI/session/tool composition executes inside the admitted task VM, never the runtime. */
 export function createE2BHostedRuntimeExecutorFactory(
   environment: TConfigEnvironment,
   io: IHostedProcessIO = { input: process.stdin, output: process.stdout, error: process.stderr },
+  clock: IHostedRuntimeClock = systemClock,
 ): THostedRuntimeExecutorFactory {
   return async (admission, signal, invocation): Promise<IHostedRuntimeExecutor> => {
-    const config = readHostedWorkerExecutionConfig(environment, admission);
+    const config = readHostedWorkerExecutionConfig(environment, admission, clock.now());
     if (invocation.mode === 'serve' && config.serve === undefined)
       throw hostedAdmissionError('serve requires an owner-selected runtime loopback ingress');
     const workerToken = invocation.mode === 'serve' ? randomBytes(32).toString('base64url') : undefined;
@@ -60,6 +73,7 @@ export function createE2BHostedRuntimeExecutorFactory(
       apiKey,
       templateId: config.templateId,
       allowBrokerEgress: true,
+      clock,
     });
     try {
       let userRoot: string | undefined;
@@ -166,7 +180,7 @@ export function createE2BHostedRuntimeExecutorFactory(
         signal.throwIfAborted();
         const remaining = Math.min(
           admission.config.lifetimeMs,
-          config.access.expiresAt - Date.now(),
+          config.access.expiresAt - clock.now(),
         );
         if (remaining <= 0)
           throw hostedAdmissionError('worker broker credential expired before dispatch');
@@ -179,6 +193,10 @@ export function createE2BHostedRuntimeExecutorFactory(
             throw hostedAdmissionError('worker CLI output limit exhausted');
           stream.write(chunk);
         };
+        const listening =
+          workerToken === undefined
+            ? undefined
+            : followWorkerListening((text) => emit(io.error, text));
         remote = await owned.startProcess({
           command,
           cwd: config.workspaceRoot,
@@ -189,14 +207,10 @@ export function createE2BHostedRuntimeExecutorFactory(
             ? { pty: { cols: io.output.columns ?? 80, rows: io.output.rows ?? 24 } }
             : {}),
           onStdout: (data) => emit(io.output, data),
-          onStderr: (data) => emit(io.error, data),
+          onStderr: listening?.receive ?? ((data) => emit(io.error, data)),
         });
         signal.throwIfAborted();
         control.signal.throwIfAborted();
-        if (workerToken !== undefined) {
-          ingress = await openHostedServeIngress(owned, config, config.serve!, workerToken, signal, remaining);
-          emit(io.output, `Hosted runtime daemon: ws://127.0.0.1:${ingress.port}/\n`);
-        }
         let rejectInput!: (reason: Error) => void;
         const inputFailed = new Promise<never>((_resolve, reject) => {
           rejectInput = reject;
@@ -233,23 +247,45 @@ export function createE2BHostedRuntimeExecutorFactory(
           if (interactive && io.input.isTTY) io.input.setRawMode?.(wasRaw);
         };
         if (io.input.readableEnded || io.input.destroyed) end();
-        let deadline: ReturnType<typeof setTimeout> | undefined;
+        let deadline: THostedRuntimeTimer | undefined;
         const expired = new Promise<never>((_resolve, reject) => {
-          deadline = setTimeout(
+          deadline = clock.setTimeout(
             () => {
               stopped = true;
               void owned.release().catch(() => undefined);
               reject(hostedAdmissionError('worker broker credential lifetime exhausted'));
             },
-            Math.max(1, config.access.expiresAt - Date.now()),
+            Math.max(1, config.access.expiresAt - clock.now()),
           );
         });
         try {
-          const exitCode = await Promise.race([remote.wait(), inputFailed, expired]);
+          const ended = Promise.race([remote.wait(), inputFailed, expired]);
+          if (workerToken !== undefined && listening !== undefined) {
+            // The worker's output is untrusted: a port it names is only ever dialled inside its own VM.
+            const workerPort = await Promise.race([
+              listening.port,
+              ended.finally(listening.flush).then((exitCode) => {
+                throw hostedAdmissionError(
+                  `worker CLI exited with status ${exitCode} before it served`,
+                );
+              }),
+              withdrawal(AbortSignal.any([signal, control.signal])),
+            ]);
+            ingress = await openHostedServeIngress(
+              owned,
+              config,
+              { ...config.serve!, workerPort },
+              workerToken,
+              signal,
+              remaining,
+            );
+            emit(io.output, `Hosted runtime daemon: ws://127.0.0.1:${ingress.port}/\n`);
+          }
+          const exitCode = await ended;
           if (exitCode !== 0)
             throw hostedAdmissionError(`worker CLI exited with status ${exitCode}`);
         } finally {
-          if (deadline !== undefined) clearTimeout(deadline);
+          if (deadline !== undefined) clock.clearTimeout(deadline);
           detach();
           await remote.disconnect();
           await ingress?.close();

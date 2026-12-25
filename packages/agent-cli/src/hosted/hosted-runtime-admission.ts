@@ -10,6 +10,7 @@ import {
   readHostedRuntimeConfig,
   record,
 } from './hosted-runtime-config.js';
+import { deadlineSignal, systemClock } from './hosted-runtime-clock.js';
 
 import type {
   IHostedAdmission,
@@ -137,10 +138,12 @@ async function probe(
   nonce: string,
   options: IHostedAdmissionOptions,
 ): Promise<IHostedAdmissionProof> {
+  const clock = options.clock ?? systemClock;
+  const deadline = deadlineSignal(clock, config.probeTimeoutMs);
   const signal =
     options.signal === undefined
-      ? AbortSignal.timeout(config.probeTimeoutMs)
-      : AbortSignal.any([options.signal, AbortSignal.timeout(config.probeTimeoutMs)]);
+      ? deadline.signal
+      : AbortSignal.any([options.signal, deadline.signal]);
   try {
     const response = await fetch(config[role].endpoint, {
       method: 'POST',
@@ -174,11 +177,13 @@ async function probe(
       await reader.cancel();
     }
     const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    return verifyHostedAdmissionProof(body, config, role, nonce, (options.now ?? Date.now)());
+    return verifyHostedAdmissionProof(body, config, role, nonce, clock.now());
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('Hosted runtime admission refused:'))
       throw error;
     throw hostedAdmissionError(`${role} backend is unavailable or returned an invalid proof`);
+  } finally {
+    deadline.clear();
   }
 }
 
@@ -194,7 +199,7 @@ export async function admitHostedRuntime(
     probe(config, 'worker', nonce, options),
     probe(config, 'broker', nonce, options),
   ]);
-  const completedAt = (options.now ?? Date.now)();
+  const completedAt = (options.clock ?? systemClock).now();
   verifyHostedAdmissionProof(worker, config, 'worker', nonce, completedAt);
   verifyHostedAdmissionProof(broker, config, 'broker', nonce, completedAt);
   return Object.freeze({

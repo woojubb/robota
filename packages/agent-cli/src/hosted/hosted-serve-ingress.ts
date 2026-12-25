@@ -13,24 +13,18 @@ const chunkBytes = 32 * 1024;
 export const hostedServeRelay = `
 const net = require('node:net');
 const port = Number(process.argv[1]);
-let socket, input = '', connected = false;
-const deadline = Date.now() + 20000;
+let input = '';
 process.stdin.pause();
-function connect() {
-  socket = net.createConnection({ host: '127.0.0.1', port });
-  socket.once('connect', () => { connected = true; process.stdin.resume(); });
-  socket.on('data', data => {
-    for (let offset = 0; offset < data.length; offset += 32768) {
-      if (!process.stdout.write(data.subarray(offset, offset + 32768).toString('base64') + '\\n')) socket.pause();
-    }
-  });
-  socket.once('error', () => {
-    if (!connected && Date.now() < deadline) setTimeout(connect, 100);
-    else process.exit(1);
-  });
-  socket.once('close', () => { if (connected) process.exit(0); });
-  socket.on('drain', () => process.stdin.resume());
-}
+const socket = net.createConnection({ host: '127.0.0.1', port });
+socket.once('connect', () => process.stdin.resume());
+socket.on('data', data => {
+  for (let offset = 0; offset < data.length; offset += 32768) {
+    if (!process.stdout.write(data.subarray(offset, offset + 32768).toString('base64') + '\\n')) socket.pause();
+  }
+});
+socket.once('error', () => process.exit(1));
+socket.once('close', () => process.exit(0));
+socket.on('drain', () => process.stdin.resume());
 process.stdout.on('drain', () => socket.resume());
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', data => {
@@ -45,7 +39,6 @@ process.stdin.on('data', data => {
   }
 });
 process.stdin.once('end', () => { socket.destroy(); process.exit(0); });
-connect();
 `;
 
 export interface IHostedServeIngress {
@@ -53,7 +46,10 @@ export interface IHostedServeIngress {
   close(): Promise<void>;
 }
 
-/** Bind only runtime loopback and replace all client authority with the pinned worker handshake. */
+/**
+ * Bind only runtime loopback and replace all client authority with the pinned worker handshake.
+ * `serve.workerPort` is the port the worker listens on already: a relay connects to it once.
+ */
 export async function openHostedServeIngress(
   owned: IE2BOwnedTaskWorker,
   config: IHostedWorkerExecutionConfig,

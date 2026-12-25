@@ -1,9 +1,10 @@
 import { E2BSandboxClient } from '@robota-sdk/agent-tools';
 import { loadE2BSdk } from './e2b-sdk.js';
+import { systemClock } from './hosted-runtime-clock.js';
 import { hostedAdmissionError, identifier } from './hosted-runtime-config.js';
 import { startE2BWorkerProcess } from './e2b-worker-process.js';
 import type { IE2BWorkerProcess, IE2BWorkerProcessOptions } from './e2b-worker-process.js';
-import type { IHostedAdmission } from './hosted-runtime-types.js';
+import type { IHostedAdmission, IHostedRuntimeClock } from './hosted-runtime-types.js';
 import type { ISandboxClient } from '@robota-sdk/agent-tools';
 import type { Sandbox } from 'e2b/dist/index.mjs';
 
@@ -15,6 +16,7 @@ export interface IE2BTaskWorkerOptions {
   readonly signal: AbortSignal;
   /** Only the admitted company broker host may be added to the default closed egress policy. */
   readonly allowBrokerEgress?: boolean;
+  readonly clock?: IHostedRuntimeClock;
 }
 
 export interface IE2BOwnedTaskWorker {
@@ -28,15 +30,15 @@ export interface IE2BOwnedTaskWorker {
 export async function connectE2BTaskWorker(
   options: IE2BTaskWorkerOptions,
 ): Promise<IE2BOwnedTaskWorker> {
-  const { admission, signal } = options;
+  const { admission, signal, clock = systemClock } = options;
   const rootTask = admission.config.identity.rootTask;
   const templateId = identifier(options.templateId, 'E2B template');
   const sandboxId = admission.config.worker.resource;
   signal.throwIfAborted();
-  if (admission.expiresAt <= Date.now()) throw hostedAdmissionError('E2B worker admission expired');
+  if (admission.expiresAt <= clock.now()) throw hostedAdmissionError('E2B worker admission expired');
   const { CommandExitError, Sandbox } = await loadE2BSdk();
   signal.throwIfAborted();
-  if (admission.expiresAt <= Date.now()) throw hostedAdmissionError('E2B worker admission expired');
+  if (admission.expiresAt <= clock.now()) throw hostedAdmissionError('E2B worker admission expired');
   const request = {
     apiKey: identifier(options.apiKey, 'E2B management credential'),
     requestTimeoutMs: admission.config.probeTimeoutMs,
@@ -133,7 +135,7 @@ export async function connectE2BTaskWorker(
   };
   try {
     assertOpen();
-    if (admission.expiresAt <= Date.now())
+    if (admission.expiresAt <= clock.now())
       throw hostedAdmissionError('E2B worker admission expired');
     connecting = true;
     let sandbox: Sandbox;
@@ -150,7 +152,7 @@ export async function connectE2BTaskWorker(
     if (sandbox.sandboxId !== sandboxId)
       throw hostedAdmissionError('E2B connector returned another task resource');
     signal.throwIfAborted();
-    if (admission.expiresAt <= Date.now())
+    if (admission.expiresAt <= clock.now())
       throw hostedAdmissionError('E2B worker admission expired');
     const client = new E2BSandboxClient({
       sandbox: {
