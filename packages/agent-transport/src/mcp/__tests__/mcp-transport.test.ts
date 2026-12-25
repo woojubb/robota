@@ -25,9 +25,17 @@ function createMockSession(): IMcpTransportSession {
   };
 }
 
+/** A transport on streams of its own, never on the ones of the process that runs the tests. */
+function onOwnStreams() {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const transport = createMcpTransport({ name: 'test', version: '1.0.0', stdin, stdout });
+  return { stdin, stdout, transport };
+}
+
 describe('createMcpTransport', () => {
   it('requires exactly the MCP session port without a broad attach overload', () => {
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0' });
+    const { transport } = onOwnStreams();
     expectTypeOf(transport).toMatchTypeOf<ITransportAdapter<IMcpTransportSession>>();
     expectTypeOf<IMcpTransport['attach']>().toEqualTypeOf<
       (session: IMcpTransportSession) => void
@@ -37,12 +45,12 @@ describe('createMcpTransport', () => {
   });
 
   it('returns an adapter with name "mcp"', () => {
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0' });
+    const { transport } = onOwnStreams();
     expect(transport.name).toBe('mcp');
   });
 
   it('throws if start() is called without attach()', async () => {
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0' });
+    const { transport } = onOwnStreams();
     await expect(transport.start()).rejects.toMatchObject({
       name: 'TransportLifecycleError',
       code: 'not-attached',
@@ -50,17 +58,12 @@ describe('createMcpTransport', () => {
   });
 
   it('throws if getServer() is called before start()', () => {
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0' });
+    const { transport } = onOwnStreams();
     expect(() => transport.getServer()).toThrow('Transport not started');
   });
 
   it('creates an MCP server after attach + start', async () => {
-    const transport = createMcpTransport({
-      name: 'test',
-      version: '1.0.0',
-      stdin: new PassThrough(),
-      stdout: new PassThrough(),
-    });
+    const { transport } = onOwnStreams();
     transport.attach(createMockSession());
     await transport.start();
     const server = transport.getServer();
@@ -70,9 +73,7 @@ describe('createMcpTransport', () => {
   });
 
   it('starts a serving stdio carrier and closes when its input ends', async () => {
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0', stdin, stdout });
+    const { stdin, stdout, transport } = onOwnStreams();
     transport.attach(createMockSession());
     await transport.start();
     const frame = new Promise<string>((resolve) => {
@@ -105,10 +106,8 @@ describe('createMcpTransport', () => {
     // handler's
     // per-request legacy HTTP path, one stdio connection is stateful, so `elicitInput` has a
     // peer to ask. Asserted on the real carrier rather than an in-memory pair.
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
+    const { stdin, stdout, transport } = onOwnStreams();
     const session = createMockSession();
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0', stdin, stdout });
     transport.attach({
       ...session,
       listRuntimeTools: async () => [
@@ -173,9 +172,7 @@ describe('createMcpTransport', () => {
   });
 
   it('surfaces a disconnected output pipe as a carrier failure', async () => {
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0', stdin, stdout });
+    const { stdout, transport } = onOwnStreams();
     transport.attach(createMockSession());
     await transport.start();
     stdout.destroy(new Error('output pipe closed'));
@@ -184,9 +181,7 @@ describe('createMcpTransport', () => {
   });
 
   it('fails the carrier on one frame above the bound instead of serving it', async () => {
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0', stdin, stdout });
+    const { stdin, transport } = onOwnStreams();
     transport.attach(createMockSession());
     await transport.start();
     stdin.write('x'.repeat(10 * 1024 * 1024 + 1));
@@ -195,9 +190,7 @@ describe('createMcpTransport', () => {
   });
 
   it('cancels catalog validation when stdin closes before the carrier is ready', async () => {
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const transport = createMcpTransport({ name: 'test', version: '1.0.0', stdin, stdout });
+    const { stdin, transport } = onOwnStreams();
     transport.attach({
       ...createMockSession(),
       listRuntimeTools: () => new Promise<never>(() => {}),
@@ -215,7 +208,7 @@ describe('createMcpTransport', () => {
     await runTransportLifecycleConformance({
       subjectId: '@robota-sdk/agent-transport/mcp#createMcpTransport',
       kind: 'service',
-      createAdapter: () => createMcpTransport({ name: 'conformance', version: '1.0.0' }),
+      createAdapter: () => onOwnStreams().transport,
       createSession: createMockSession,
       assertReady: (transport) => {
         transport.getServer();

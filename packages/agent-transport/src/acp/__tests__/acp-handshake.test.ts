@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createFakeSession,
+  roundTrip,
   SESSION_ID,
   startTransport,
   textPrompt,
@@ -48,6 +49,7 @@ describe('initialize', () => {
 function startingSession(initialization: Promise<void>) {
   const fake = createFakeSession();
   const snapshot = fake.session.getStatusSnapshot.bind(fake.session);
+  const awaited = Promise.withResolvers<void>();
   let ready = false;
   void initialization.then(
     () => (ready = true),
@@ -57,7 +59,13 @@ function startingSession(initialization: Promise<void>) {
     if (!ready) throw new Error('InteractiveSession not initialized.');
     return snapshot();
   };
-  return Object.assign(fake.session, { whenInitialized: () => initialization });
+  const session = Object.assign(fake.session, {
+    whenInitialized: () => {
+      awaited.resolve();
+      return initialization;
+    },
+  });
+  return { session, awaited: awaited.promise };
 }
 
 describe('session/new', () => {
@@ -138,40 +146,37 @@ describe('session/new', () => {
 });
 
 describe('session/new for a session that is still starting', () => {
-  async function startWith(session: ReturnType<typeof startingSession>) {
+  async function startWith({ session, awaited }: ReturnType<typeof startingSession>) {
     const fixture = await startTransport(session);
     open.push(fixture);
     const agent = fixture.editor.connection.agent;
     await agent.request('initialize', { protocolVersion: 1 });
-    return { agent, fixture };
+    return { agent, fixture, awaited };
   }
 
   it('answers once the session can name itself, not before', async () => {
-    let finish!: () => void;
-    const { agent } = await startWith(
-      startingSession(new Promise<void>((resolve) => (finish = resolve))),
-    );
+    const initialization = Promise.withResolvers<void>();
+    const { agent, fixture, awaited } = await startWith(startingSession(initialization.promise));
     let settled = false;
     const created = agent
       .request('session/new', { cwd: WORKSPACE, mcpServers: [] })
       .finally(() => (settled = true));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await awaited;
+    await roundTrip(fixture.editor);
     expect(settled).toBe(false);
-    finish();
+    initialization.resolve();
     await expect(created).resolves.toEqual({ sessionId: SESSION_ID });
   });
 
   it('refuses a second session/new while the first is waiting, and serves the first', async () => {
-    let finish!: () => void;
-    const { agent } = await startWith(
-      startingSession(new Promise<void>((resolve) => (finish = resolve))),
-    );
+    const initialization = Promise.withResolvers<void>();
+    const { agent, awaited } = await startWith(startingSession(initialization.promise));
     const first = agent.request('session/new', { cwd: WORKSPACE, mcpServers: [] });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await awaited;
     await expect(
       agent.request('session/new', { cwd: WORKSPACE, mcpServers: [] }),
     ).rejects.toMatchObject({ code: -32602 });
-    finish();
+    initialization.resolve();
     await expect(first).resolves.toEqual({ sessionId: SESSION_ID });
   });
 
