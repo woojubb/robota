@@ -23,27 +23,33 @@ interface ILlmPage {
   source: string;
 }
 
-interface ILinkContext {
-  identity: TIdentity;
-  sourcePath: string;
-  strict: boolean;
+/** What a documentation tree publishes: every route, and the content file behind each English page. */
+export interface IPublishedDocs {
+  root: string;
   routes: Set<string>;
   contentRoutes: Map<string, string[]>;
 }
 
+interface ILinkContext extends IPublishedDocs {
+  identity: TIdentity;
+  sourcePath: string;
+  strict: boolean;
+}
+
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkStringify);
 
-function publishedRoutes(): Pick<ILinkContext, 'routes' | 'contentRoutes'> {
+/** Walks the whole tree, so a caller with many pages prepares it once. */
+export function publishedDocs(root: string = MONOREPO_ROOT): IPublishedDocs {
   const routes = new Set<string>();
   const contentRoutes = new Map<string, string[]>();
-  for (const slug of getAllSlugs()) {
+  for (const slug of getAllSlugs(root)) {
     routes.add(slug.join('/'));
-    const filePath = getFilePath(slug, 'en');
-    if (filePath && path.relative(MONOREPO_ROOT, filePath).startsWith(`content${path.sep}`)) {
+    const filePath = getFilePath(slug, 'en', root);
+    if (filePath && path.relative(root, filePath).startsWith(`content${path.sep}`)) {
       contentRoutes.set(filePath, slug);
     }
   }
-  return { routes, contentRoutes };
+  return { root, routes, contentRoutes };
 }
 
 function docsUrl(identity: TIdentity, route: string): string {
@@ -69,10 +75,10 @@ function resolveLink(href: string, context: ILinkContext): string | null {
   }
 
   const target = path.resolve(
-    base.startsWith('/') ? MONOREPO_ROOT : path.dirname(context.sourcePath),
+    base.startsWith('/') ? context.root : path.dirname(context.sourcePath),
     decoded.replace(/^\/+/, ''),
   );
-  const relative = path.relative(MONOREPO_ROOT, target);
+  const relative = path.relative(context.root, target);
   if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
     throw new Error(`Documentation link escapes the repository: ${href}`);
   }
@@ -137,8 +143,9 @@ export function rewriteLlmMarkdown(
   sourcePath: string,
   identity: TIdentity,
   strict: boolean = false,
+  published: IPublishedDocs = publishedDocs(),
 ): string {
-  return rewriteMarkdown(source, { identity, sourcePath, strict, ...publishedRoutes() });
+  return rewriteMarkdown(source, { identity, sourcePath, strict, ...published });
 }
 
 function sidebarSlugs(items: SidebarItem[]): string[] {
@@ -153,19 +160,22 @@ function linkLabel(value: string): string {
 }
 
 /** Derive both static documents from the curated root and the site's English content loader. */
-export async function generateLlmDocuments(identity: TIdentity = productPublicConfig.identity) {
+export async function generateLlmDocuments(
+  identity: TIdentity = productPublicConfig.identity,
+  root: string = MONOREPO_ROOT,
+) {
   if (!identity.docsUrl) return null;
-  const published = publishedRoutes();
+  const published = publishedDocs(root);
   const bySlug = new Map(
     [...published.contentRoutes].map(([filePath, slug]) => [slug.join('/'), { filePath, slug }]),
   );
   const order = [
-    ...new Set(['', ...sidebarSlugs(buildSidebar('en')), ...[...bySlug.keys()].sort()]),
+    ...new Set(['', ...sidebarSlugs(buildSidebar('en', root)), ...[...bySlug.keys()].sort()]),
   ].filter((slug) => bySlug.has(slug));
   const pages: ILlmPage[] = await Promise.all(
     order.map(async (key) => {
       const { slug, filePath } = bySlug.get(key)!;
-      const page = (await getPageContent(slug, 'en'))!;
+      const page = (await getPageContent(slug, 'en', root))!;
       return {
         slug,
         filePath,
@@ -176,7 +186,7 @@ export async function generateLlmDocuments(identity: TIdentity = productPublicCo
       };
     }),
   );
-  const rootPath = path.join(MONOREPO_ROOT, 'llms.txt');
+  const rootPath = path.join(root, 'llms.txt');
   const curated = rewriteMarkdown(fs.readFileSync(rootPath, 'utf8'), {
     identity,
     sourcePath: rootPath,

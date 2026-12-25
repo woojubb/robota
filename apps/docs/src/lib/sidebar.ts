@@ -2,9 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
 
-const MONOREPO_ROOT = path.join(process.cwd(), '..', '..');
-const CONTENT_DIR = path.join(MONOREPO_ROOT, 'content');
-const PACKAGES_DIR = path.join(MONOREPO_ROOT, 'packages');
+import { MONOREPO_ROOT } from './content';
 
 const EXCLUDED_DIRS = new Set(['ko']);
 
@@ -55,13 +53,14 @@ function readTitle(filePath: string, fallback: string): string {
  * Read title with locale fallback: try ko/ first, then en.
  */
 function readTitleLocaleAware(
+  root: string,
   contentPath: string,
   locale: string,
   fallback: string,
   subPath: string,
 ): string {
   if (locale === 'ko') {
-    const koPath = path.join(CONTENT_DIR, 'ko', subPath);
+    const koPath = path.join(root, 'content', 'ko', subPath);
     if (fs.existsSync(koPath)) return readTitle(koPath, fallback);
   }
   return readTitle(contentPath, fallback);
@@ -78,6 +77,7 @@ function listMarkdownStems(dir: string): string[] {
 
 /** Build items for a flat section directory. README.md becomes the section index. */
 function buildSectionItems(
+  root: string,
   dir: string,
   prefix: string,
   locale: string,
@@ -99,7 +99,7 @@ function buildSectionItems(
     if (stem === 'README') continue;
     const filePath = path.join(dir, stem + '.md');
     const sectionName = path.basename(dir);
-    const title = readTitleLocaleAware(filePath, locale, stem, `${sectionName}/${stem}.md`);
+    const title = readTitleLocaleAware(root, filePath, locale, stem, `${sectionName}/${stem}.md`);
     items.push({ title, href: `${prefix}/${stem}` });
   }
   return items;
@@ -107,16 +107,17 @@ function buildSectionItems(
 
 /** Build sidebar section for a content/ subdirectory. */
 function buildSection(
+  root: string,
   name: string,
   title: string,
   hrefPrefix: string,
   locale: string,
   order?: string[],
 ): SidebarItem {
-  const dir = path.join(CONTENT_DIR, name);
+  const dir = path.join(root, 'content', name);
   const readmePath = path.join(dir, 'README.md');
-  const sectionTitle = readTitleLocaleAware(readmePath, locale, title, `${name}/README.md`);
-  const children = buildSectionItems(dir, hrefPrefix, locale, order);
+  const sectionTitle = readTitleLocaleAware(root, readmePath, locale, title, `${name}/README.md`);
+  const children = buildSectionItems(root, dir, hrefPrefix, locale, order);
   return {
     title: sectionTitle,
     href: hrefPrefix,
@@ -125,22 +126,23 @@ function buildSection(
 }
 
 /** Build package sidebar items from packages pkg docs dirs */
-function buildPackagesSection(locale: string): SidebarItem {
+function buildPackagesSection(root: string, locale: string): SidebarItem {
+  const packagesDir = path.join(root, 'packages');
   const children: SidebarItem[] = [];
   const packagesHref = `/${locale}/packages`;
 
-  if (!fs.existsSync(PACKAGES_DIR)) {
+  if (!fs.existsSync(packagesDir)) {
     return { title: 'Packages', href: packagesHref };
   }
 
   const pkgDirs = fs
-    .readdirSync(PACKAGES_DIR, { withFileTypes: true })
+    .readdirSync(packagesDir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && !EXCLUDED_DIRS.has(e.name))
     .map((e) => e.name)
     .sort();
 
   for (const pkg of pkgDirs) {
-    const docsDir = path.join(PACKAGES_DIR, pkg, 'docs');
+    const docsDir = path.join(packagesDir, pkg, 'docs');
     if (!fs.existsSync(docsDir)) continue;
 
     const readmePath = path.join(docsDir, 'README.md');
@@ -172,14 +174,14 @@ function buildPackagesSection(locale: string): SidebarItem {
  * Hrefs are locale-prefixed (`/en/guide`, `/ko/guide`, …): the site is a static export
  * whose pages only exist under `/<locale>/…`, so locale-less hrefs 404.
  */
-export function buildSidebar(locale: string = 'en'): SidebarItem[] {
+export function buildSidebar(locale: string = 'en', root: string = MONOREPO_ROOT): SidebarItem[] {
   return [
-    buildSection('getting-started', 'Getting Started', `/${locale}/getting-started`, locale),
-    buildSection('guide', 'Guide', `/${locale}/guide`, locale, GUIDE_ORDER),
-    buildSection('examples', 'Examples', `/${locale}/examples`, locale),
-    buildPackagesSection(locale),
-    buildSection('changelog', 'Changelog', `/${locale}/changelog`, locale),
-    buildSection('development', 'Development', `/${locale}/development`, locale),
-    buildSection('plugins', 'Plugins', `/${locale}/plugins`, locale),
+    buildSection(root, 'getting-started', 'Getting Started', `/${locale}/getting-started`, locale),
+    buildSection(root, 'guide', 'Guide', `/${locale}/guide`, locale, GUIDE_ORDER),
+    buildSection(root, 'examples', 'Examples', `/${locale}/examples`, locale),
+    buildPackagesSection(root, locale),
+    buildSection(root, 'changelog', 'Changelog', `/${locale}/changelog`, locale),
+    buildSection(root, 'development', 'Development', `/${locale}/development`, locale),
+    buildSection(root, 'plugins', 'Plugins', `/${locale}/plugins`, locale),
   ];
 }

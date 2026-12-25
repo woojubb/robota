@@ -5,7 +5,6 @@ import matter from 'gray-matter';
 // process.cwd() in Next.js build = apps/docs/
 // monorepo root is 2 levels up
 export const MONOREPO_ROOT = path.join(process.cwd(), '..', '..');
-const CONTENT_DIR = path.join(MONOREPO_ROOT, 'content');
 export const PACKAGES_DIR = path.join(MONOREPO_ROOT, 'packages');
 
 const EXCLUDED_DIRS = new Set(['ko']);
@@ -45,26 +44,27 @@ function filePathToSlug(filePath: string): string[] {
 }
 
 /** Return all slug arrays from content/ and packages pkg docs dirs */
-export function getAllSlugs(): string[][] {
+export function getAllSlugs(root: string = MONOREPO_ROOT): string[][] {
+  const packagesDir = path.join(root, 'packages');
   const slugs: string[][] = [];
 
   // content/ files
-  const contentFiles = collectMarkdownFiles(CONTENT_DIR);
+  const contentFiles = collectMarkdownFiles(path.join(root, 'content'));
   for (const file of contentFiles) {
     const slug = filePathToSlug(file);
     slugs.push(slug);
   }
 
   // packages/*/docs/ files — route as packages/<pkgname>/<file>, plus the generated packages index
-  if (fs.existsSync(PACKAGES_DIR)) {
+  if (fs.existsSync(packagesDir)) {
     slugs.push(['packages']);
     const pkgDirs = fs
-      .readdirSync(PACKAGES_DIR, { withFileTypes: true })
+      .readdirSync(packagesDir, { withFileTypes: true })
       .filter((e) => e.isDirectory())
       .map((e) => e.name);
 
     for (const pkg of pkgDirs) {
-      const docsDir = path.join(PACKAGES_DIR, pkg, 'docs');
+      const docsDir = path.join(packagesDir, pkg, 'docs');
       if (!fs.existsSync(docsDir)) continue;
       const files = collectMarkdownFiles(docsDir);
       for (const file of files) {
@@ -88,13 +88,18 @@ export function getAllSlugs(): string[][] {
  * For locale='ko': tries content/ko/{slug} first, falls back to content/{slug}.
  * For locale='en' or default: uses content/{slug}.
  */
-export function getFilePath(slug: string[], locale: string = 'en'): string | null {
+export function getFilePath(
+  slug: string[],
+  locale: string = 'en',
+  root: string = MONOREPO_ROOT,
+): string | null {
+  const contentDir = path.join(root, 'content');
   if (slug.length === 0) {
     if (locale === 'ko') {
-      const p = path.join(CONTENT_DIR, 'ko', 'README.md');
+      const p = path.join(contentDir, 'ko', 'README.md');
       if (fs.existsSync(p)) return p;
     }
-    const p = path.join(CONTENT_DIR, 'README.md');
+    const p = path.join(contentDir, 'README.md');
     return fs.existsSync(p) ? p : null;
   }
 
@@ -102,7 +107,7 @@ export function getFilePath(slug: string[], locale: string = 'en'): string | nul
   if (slug[0] === 'packages') {
     const pkgName = slug[1];
     if (!pkgName) return null;
-    const docsDir = path.join(PACKAGES_DIR, pkgName, 'docs');
+    const docsDir = path.join(root, 'packages', pkgName, 'docs');
     if (slug.length === 2) {
       const p = path.join(docsDir, 'README.md');
       return fs.existsSync(p) ? p : null;
@@ -117,7 +122,7 @@ export function getFilePath(slug: string[], locale: string = 'en'): string | nul
 
   // content/* route — locale-aware
   if (locale === 'ko') {
-    const koDir = path.join(CONTENT_DIR, 'ko');
+    const koDir = path.join(contentDir, 'ko');
     const koDirect = path.join(koDir, ...slug) + '.md';
     if (fs.existsSync(koDirect)) return koDirect;
     const koReadme = path.join(koDir, ...slug, 'README.md');
@@ -125,10 +130,10 @@ export function getFilePath(slug: string[], locale: string = 'en'): string | nul
   }
 
   // English fallback (or en locale)
-  const directPath = path.join(CONTENT_DIR, ...slug) + '.md';
+  const directPath = path.join(contentDir, ...slug) + '.md';
   if (fs.existsSync(directPath)) return directPath;
 
-  const readmePath = path.join(CONTENT_DIR, ...slug, 'README.md');
+  const readmePath = path.join(contentDir, ...slug, 'README.md');
   if (fs.existsSync(readmePath)) return readmePath;
 
   return null;
@@ -161,8 +166,9 @@ export interface PageContent {
 export async function getPageContent(
   slug: string[],
   locale: string = 'en',
+  root: string = MONOREPO_ROOT,
 ): Promise<PageContent | null> {
-  const filePath = getFilePath(slug, locale);
+  const filePath = getFilePath(slug, locale, root);
   if (!filePath) return null;
 
   const raw = fs.readFileSync(filePath, 'utf8');
