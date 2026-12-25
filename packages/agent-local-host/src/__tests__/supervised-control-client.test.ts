@@ -345,6 +345,24 @@ describe('stop of a runtime this process started', () => {
   });
 });
 
+describe('a stop that cleans up', () => {
+  itAnswersForAChild.each([
+    ['a listed runtime', stopSupervisedSession],
+    ['a runtime this process started', stopStartedSupervisedSession],
+  ])('still asks %s and waits for its exit after the deadline has passed', async (_name, stop) => {
+    // The two seconds the request has of its own never pass on a clock that stands still.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { endpoint, clock } = await stoppingRuntime({ id: ID, status: 'stopping', generation: GENERATION });
+      await stop(ID, root, GENERATION, { deadline: AbortSignal.abort(), cleanup: true, clock });
+      expect(clock.pauses).toBe(2);
+      expect(endpoint.lines).toEqual([`{"command":"stop","id":"${ID}","generation":"${GENERATION}"}`]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('attach', () => {
   it.each<[string, string]>([
     ['attach-limit', 'Too many terminals are already attached to this supervised session.'],

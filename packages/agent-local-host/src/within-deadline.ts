@@ -14,7 +14,7 @@ export interface IStepDeadline {
 }
 
 export interface IStepLimit extends IStepDeadline {
-  /** How long the step may take when the caller set no deadline. */
+  /** How long the step may take when the caller set no deadline, and at least when it cleans up. */
   readonly defaultMs: number;
 }
 
