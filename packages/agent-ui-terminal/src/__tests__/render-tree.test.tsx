@@ -112,6 +112,21 @@ describe('an error thrown while rendering', () => {
     expect(ended).toEqual(await end(Ink.render(<Fails />, {})));
   });
 
+  it.each([
+    ['its message', { message: OUTSIDE }, 'beforeclickafter'],
+    ['its text', { toString: () => OUTSIDE }, 'beforeclickafter'],
+    [
+      'a fixed sentence when it cannot be read',
+      { toString: () => throws(new Error(OUTSIDE)) },
+      'cannot be read',
+    ],
+  ])('that is an object but no error is shown by %s', async (_by, thrown, shown) => {
+    const Fails = (): ReactElement => throws(thrown);
+    await expect(renderTree(<Fails />, {}).waitUntilExit()).resolves.toBe(thrown);
+    expect(stdout.stream()).toContain(shown);
+    expect(stdout.stream()).not.toContain('evil.example');
+  });
+
   it('is shown with the places it came through', async () => {
     const error = new Error('failed');
     error.stack = `Error: failed\n    at draw (${OUTSIDE}:1:2)`;

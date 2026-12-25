@@ -20,10 +20,25 @@ import type { Instance, RenderOptions } from 'ink';
 /** A line of a stack that names a place in the code, and not the message, which stands above them. */
 const STACK_FRAME = /^\s+at\s/u;
 
+/**
+ * The message and the places of what was thrown. That can be any value, and what throws here in turn
+ * would go to Ink's own screen.
+ */
+function describe(thrown: unknown): { readonly message: string; readonly frames: string[] } {
+  try {
+    const { message, stack } = Object(thrown) as { message?: unknown; stack?: unknown };
+    return {
+      message: typeof message === 'string' ? message : String(thrown),
+      frames:
+        typeof stack === 'string' ? stack.split('\n').filter((line) => STACK_FRAME.test(line)) : [],
+    };
+  } catch {
+    return { message: 'A value that cannot be read was thrown.', frames: [] };
+  }
+}
+
 function RenderFailure({ thrown }: { readonly thrown: unknown }): React.ReactElement {
-  const message = thrown instanceof Error ? thrown.message : String(thrown);
-  const stack = thrown instanceof Error ? (thrown.stack ?? '') : '';
-  const frames = stack.split('\n').filter((line) => STACK_FRAME.test(line));
+  const { message, frames } = describe(thrown);
   return (
     <Box flexDirection="column" padding={1}>
       <Box gap={1}>
