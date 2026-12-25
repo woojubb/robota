@@ -168,8 +168,7 @@ export const resourceCeiling = defineConfig({
     pool: 'forks',
     maxWorkers: MAX_WORKERS,
     execArgv: [`--max-old-space-size=${WORKER_HEAP_MB}`],
-    // A hang bound, not a speed assertion: no package or platform sets its own, so a loaded machine
-    // cannot fail a test whose code did not change.
+    // A hang bound, not a speed assertion: no package or platform sets its own.
     testTimeout: HANG_BOUND_MS,
     hookTimeout: HANG_BOUND_MS,
   },
