@@ -32,11 +32,22 @@ export interface ICaseRoutesOptions {
     caseId: string,
     feedItemId: string,
   ) => Promise<ICaseActionSnapshot | undefined>;
+  /**
+   * The answer goes ahead read-only once this ends before the capture did; a second when absent. The
+   * signal says that nothing waits for it any more.
+   */
+  readonly captureWait?: (over: AbortSignal) => Promise<void>;
   readonly recoverCaseAnswer?: (feedItemId: string) => Promise<ICase | undefined>;
 }
 
 /** How long the authority snapshot may take before the answer goes ahead read-only. */
 const SNAPSHOT_WAIT_MS = 1_000;
+
+const captureWaitInRealTime = (over: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(resolve, SNAPSHOT_WAIT_MS);
+    over.addEventListener('abort', () => clearTimeout(timer), { once: true });
+  });
 
 export function toCaseView(found: ICase): ICaseView {
   const { question } = found;
@@ -66,6 +77,7 @@ export function toCaseView(found: ICase): ICaseView {
 
 export function createCaseRoutes(options: ICaseRoutesOptions): THandlers<typeof CASE_ROUTES> {
   const { cases, goals, caseBindings } = options;
+  const captureWait = options.captureWait ?? captureWaitInRealTime;
   return {
     list: { run: async () => ({ cases: (await cases.list()).map(toCaseView) }) },
     reactions: { run: async () => ({ reactions: await options.reactions.summary() }) },
@@ -142,19 +154,16 @@ export function createCaseRoutes(options: ICaseRoutesOptions): THandlers<typeof 
         if (item === undefined) throw new RefusedError('no such feed item', 404);
         let snapshot: ICaseActionSnapshot | undefined;
         if (item.question?.state === 'open' && options.captureCaseAction !== undefined) {
-          let cancelTimeout = (): void => undefined;
+          const over = new AbortController();
           try {
             snapshot = await Promise.race([
               options.captureCaseAction(item.question.caseId, feedItemId),
-              new Promise<undefined>((resolve) => {
-                const timer = setTimeout(resolve, SNAPSHOT_WAIT_MS);
-                cancelTimeout = () => clearTimeout(timer);
-              }),
+              captureWait(over.signal).then(() => undefined),
             ]);
           } catch {
             // An unavailable authority snapshot leaves this answer read-only.
           } finally {
-            cancelTimeout();
+            over.abort();
           }
         }
         const answered = await cases.answer(feedItemId, input, { context: snapshot });

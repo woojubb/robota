@@ -164,6 +164,8 @@ export async function startHarness(
       browserAllowedHosts: options.browserAllowedHosts,
     }),
     lockSleep: options.lockSleep,
+    // A case's answer gets the authority it is due however slow the machine is.
+    captureWait: () => new Promise<void>(() => undefined),
     connectorNetwork: { ...CLOSED_NETWORK, ...options.connectorNetwork },
     connectorRegistryUrl: options.connectorRegistryUrl ?? null,
     ...(options.connectorAllowedHosts !== undefined && {

@@ -115,6 +115,7 @@ import type { IToolWithEventService } from '@robota-sdk/agent-core';
 import type { TEgressLookup } from '@robota-sdk/agent-core/node';
 import type { TSleep } from './base/host/host.js';
 import type { IBrowserPort } from './browser/port.js';
+import type { ICaseRoutesOptions } from './cases/routes.js';
 import type { IChannelHub } from './channels/hub.js';
 import type { IDeliverySink } from './delivery/types.js';
 import type { ILoopbackGuiServerOptions } from '@robota-sdk/agent-local-host';
@@ -238,6 +239,8 @@ export interface IPersonalCapabilityOptions {
   readonly activity?: IUnitActivity;
   /** How the time between two tries for a state lock that another agent holds passes; real time when absent. */
   readonly lockSleep?: TSleep;
+  /** How long an answer to a case waits for the authority it is given; a second when absent. */
+  readonly captureWait?: ICaseRoutesOptions['captureWait'];
 }
 
 /** Methods that change nothing: served while the unit is paused. */
@@ -696,6 +699,7 @@ export function createPersonalCapabilities(
           binding: (id) => caseBindings.authoritySnapshot(id),
           scope: (id) => caseActions.exclusive(async () => caseActions.snapshot(id)),
         }),
+      captureWait: options.captureWait,
       recoverCaseAnswer: async (feedItemId) => {
         let recovered: readonly import('./cases/types.js').ICase[];
         try {

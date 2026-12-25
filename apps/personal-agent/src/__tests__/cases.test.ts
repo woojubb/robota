@@ -1179,6 +1179,7 @@ describe('the seam an answer leaves for what continues the case', () => {
   function apiWith(
     onCaseAnswered: (answered: ICase, snapshot?: ICaseActionSnapshot) => void,
     captureCaseAction?: ICaseRoutesOptions['captureCaseAction'],
+    captureWait: ICaseRoutesOptions['captureWait'] = () => new Promise<void>(() => undefined),
   ) {
     const goals = new GoalBook({ store: createMemoryGoalStore() });
     const cases = new CaseBook({ store: createMemoryCaseStore(), feed: goals });
@@ -1189,6 +1190,7 @@ describe('the seam an answer leaves for what continues the case', () => {
           goals,
           cases,
           onCaseAnswered,
+          captureWait,
           ...(captureCaseAction !== undefined && { captureCaseAction }),
           // Nothing here reads a binding or a reaction.
           caseBindings: undefined as never,
@@ -1256,7 +1258,7 @@ describe('the seam an answer leaves for what continues the case', () => {
     expect(seen).toEqual([expect.objectContaining({ caseId: opened.id, feedItemId: item.id })]);
   });
 
-  it('records the answer without authority if its capture is unavailable or too slow', async () => {
+  it('records the answer without authority if its capture is too slow', async () => {
     const seen: (ICaseActionSnapshot | undefined)[] = [];
     let finish!: (snapshot: ICaseActionSnapshot) => void;
     const late = new Promise<ICaseActionSnapshot>((resolve) => {
@@ -1265,6 +1267,7 @@ describe('the seam an answer leaves for what continues the case', () => {
     const { cases, answer } = apiWith(
       (_answered, snapshot) => seen.push(snapshot),
       async () => late,
+      async () => undefined,
     );
     const { case: opened } = await cases.open(SIGN_IN);
     const { item } = await cases.ask(opened.id, { question: 'Sure?', options: ['Yes'] });
