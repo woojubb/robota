@@ -14,6 +14,9 @@ export interface ILockWording {
   readonly unavailable: string;
 }
 
+/** Lets that much time pass. */
+export type TSleep = (ms: number) => Promise<void>;
+
 /** A lock this agent holds until it lets go of it. */
 export interface IHeldLock {
   release(): void;

@@ -363,8 +363,8 @@ describe('the stores that take a lock', () => {
         directory,
         settings,
       );
-      results[`${name} :: tryExclusive`] = await recordAt(
-        () => scope.tryExclusive(async () => 'ran'),
+      results[`${name} :: tryHold`] = await recordAt(
+        async () => scope.tryHold(),
         0,
         directory,
         settings,

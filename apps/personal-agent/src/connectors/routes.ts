@@ -19,8 +19,18 @@ import type { IConnectorCatalog } from './catalog-source.js';
 import type { ICaseActionScope } from './tool-scope.js';
 import type { IUnitActivity } from '../base/unit/activity.js';
 import type { ConnectorBook } from './book.js';
-import type { ConnectorRegistry, IConnectorView as IConnectorRegistryView } from './registry.js';
-import type { IConnector, TConnectorAuth, TConnectorKind, TToolDecision } from './types.js';
+import type {
+  ConnectorRegistry,
+  IConnectorView as IConnectorRegistryView,
+  IDisconnected,
+} from './registry.js';
+import type {
+  IConnector,
+  IDisconnectOutcome,
+  TConnectorAuth,
+  TConnectorKind,
+  TToolDecision,
+} from './types.js';
 import type {
   CONNECTOR_ROUTES,
   IConnectorSyncView,
@@ -263,60 +273,28 @@ export function createConnectorRoutes(
   /** A scope change need not wait for the connector's network discovery to finish. */
   const showScope = async (id: string): Promise<IConnectorView> =>
     presentPending(await book.existing(id), await caseScope(id));
-  const connecting = new Map<string, Set<Promise<void>>>();
+  /** What follows a credential that was kept, replaced or not obtained: the case choices are made anew. */
   const finishConnection = async (
     id: string,
     transition: ReturnType<ICaseActionScope['beginDisconnect']>,
-    initial: Awaited<ReturnType<typeof registry.signIn>>,
   ): Promise<void> => {
-    let completed = false;
-    try {
-      let status = initial;
-      const deadline = Date.now() + 10 * 60_000;
-      while (status.state === 'connecting') {
-        if (Date.now() >= deadline) throw new ConnectorRefusedError('The sign-in was interrupted');
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, 250);
-          timer.unref();
-        });
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        try {
-          status = await Promise.race([
-            registry.status(id),
-            new Promise<never>((_, reject) => {
-              timeout = setTimeout(
-                () => reject(new ConnectorRefusedError('The sign-in could not be confirmed')),
-                75_000,
-              );
-              timeout.unref();
-            }),
-          ]);
-        } finally {
-          if (timeout !== undefined) clearTimeout(timeout);
-        }
-      }
-      // Keep the transition visible until after the credential has settled and old scope is gone.
-      await change(() => caseActions.reset(id));
-      transition.complete();
-      completed = true;
-    } finally {
-      if (completed) {
-        transition.release();
-        await change(() => caseActions.settleDisconnects(id)).catch(() => undefined);
-      }
-    }
+    // Keep the transition visible until after the old scope is gone; one that cannot be reset stays closed.
+    await change(() => caseActions.reset(id));
+    transition.complete();
+    transition.release();
+    await change(() => caseActions.settleDisconnects(id)).catch(() => undefined);
   };
   const disconnect = async (
     id: string,
   ): Promise<{
-    outcome: Awaited<ReturnType<typeof registry.disconnect>>;
+    outcome: IDisconnectOutcome;
     secured: Promise<boolean>;
   }> => {
     const transition = caseActions.beginDisconnect(id);
-    let outcome: Awaited<ReturnType<typeof registry.disconnect>>;
+    let detached: IDisconnected;
     let released = true;
     try {
-      outcome = await registry.disconnect(id);
+      detached = await registry.disconnect(id);
       try {
         transition.complete();
       } catch {
@@ -330,21 +308,9 @@ export function createConnectorRoutes(
       }
     }
     const secured = (async () => {
-      const pending = [...(connecting.get(id) ?? [])];
-      if (pending.length > 0) {
-        let timeout: ReturnType<typeof setTimeout> | undefined;
-        try {
-          const ended = await Promise.race([
-            Promise.all(pending).then(() => true),
-            new Promise<false>((resolve) => {
-              timeout = setTimeout(() => resolve(false), 2_000);
-            }),
-          ]);
-          if (!ended) return false;
-        } finally {
-          if (timeout !== undefined) clearTimeout(timeout);
-        }
-      }
+      // The sign-ins it cut short are over already. What is left to do for each is to reset its case
+      // settings, which takes no longer than the settings lock may be waited for.
+      await detached.settled;
       return caseActions
         .exclusiveConnector(id, () =>
           change(async () => {
@@ -356,7 +322,7 @@ export function createConnectorRoutes(
           () => false,
         );
     })();
-    return { outcome, secured };
+    return { outcome: detached.outcome, secured };
   };
   /**
    * Take the access away first, so nothing in progress can hold it up, then stop the sync (ending a
@@ -594,32 +560,25 @@ export function createConnectorRoutes(
         // credential has settled, and require the owner to choose case tools again afterward.
         const transition = caseActions.beginDisconnect(id);
         // Once this sign-in stops without settling, its open transition reads as interrupted.
-        const settled = holdSignIn(id);
-        let continuing = false;
+        const release = holdSignIn(id);
         try {
           // On failure, leave the transition in place: sign-in may still be completing.
           await change(() => caseActions.reset(id));
-          const status = await registry.signIn(id, {
-            ...(normalized !== undefined && { origin: normalized }),
-            ...(clientSecret !== undefined && { clientSecret }),
-            ...(token !== undefined && { token }),
-          });
-          if (status.state === 'connecting') {
-            const tasks = connecting.get(id) ?? new Set<Promise<void>>();
-            connecting.set(id, tasks);
-            const task = finishConnection(id, transition, status)
-              .catch(() => undefined)
-              .finally(() => {
-                settled();
-                tasks.delete(task);
-                if (tasks.size === 0) connecting.delete(id);
-              });
-            tasks.add(task);
-            continuing = true;
-          } else await finishConnection(id, transition, status);
+          const { status, settled } = await registry.signIn(
+            id,
+            {
+              ...(normalized !== undefined && { origin: normalized }),
+              ...(clientSecret !== undefined && { clientSecret }),
+              ...(token !== undefined && { token }),
+            },
+            () => finishConnection(id, transition).finally(release),
+          );
+          // The person finishes a sign-in after this answer; one that is over already is completed in it.
+          if (status.state !== 'connecting') await settled;
           return { status };
-        } finally {
-          if (!continuing) settled();
+        } catch (error) {
+          release();
+          throw error;
         }
       },
     },
@@ -644,7 +603,7 @@ export function createConnectorRoutes(
         // Case choices are closed only once the new token is certain to take effect: a refused
         // replacement leaves the person's choices alone, since the connection did not change.
         let transition: ReturnType<ICaseActionScope['beginDisconnect']> | undefined;
-        const settled = holdSignIn(id);
+        const release = holdSignIn(id);
         try {
           const outcome = await registry.replaceToken(id, token, {
             beforeSwap: () => {
@@ -655,10 +614,10 @@ export function createConnectorRoutes(
             return { replaced: false, reason: outcome.reason, status: outcome.status };
           }
           // On failure, leave the transition in place, as for a sign-in: the credential did change.
-          await finishConnection(id, transition!, outcome.status);
+          await finishConnection(id, transition!);
           return { replaced: true, status: outcome.status };
         } finally {
-          settled();
+          release();
         }
       },
     },
