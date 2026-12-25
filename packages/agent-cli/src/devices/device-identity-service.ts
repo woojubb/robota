@@ -112,10 +112,12 @@ export interface IDeviceIdentityServiceOptions {
    */
   readonly openEnrollmentRelay?: (onError: (error: Error) => void) => IMeshRelay | undefined;
   readonly iceServers?: () => readonly IIceServer[] | undefined;
-  /** Test seams of an enrollment: failed attempts its code survives, and the WebRTC implementation. */
+  /** Test seams of an enrollment: failed attempts its code survives, the WebRTC implementation, and its limits. */
   readonly enrollment?: {
     readonly maxFailedAttempts?: number;
     readonly loadDataChannel?: IEnrollmentEnvironment['loadDataChannel'];
+    readonly connectTimeoutMs?: number;
+    readonly stepTimeoutMs?: number;
   };
 }
 
@@ -480,7 +482,7 @@ export function createDeviceIdentityService(
     relayFailed: AbortSignal,
   ): IEnrollmentEnvironment {
     const iceServers = options.iceServers?.();
-    const loadDataChannel = options.enrollment?.loadDataChannel;
+    const { loadDataChannel, connectTimeoutMs, stepTimeoutMs } = options.enrollment ?? {};
     return {
       productRuntime: options.productRuntime,
       directory: options.directory,
@@ -491,6 +493,8 @@ export function createDeviceIdentityService(
       now,
       ...(iceServers !== undefined ? { iceServers } : {}),
       ...(loadDataChannel !== undefined ? { loadDataChannel } : {}),
+      ...(connectTimeoutMs !== undefined ? { connectTimeoutMs } : {}),
+      ...(stepTimeoutMs !== undefined ? { stepTimeoutMs } : {}),
     };
   }
 

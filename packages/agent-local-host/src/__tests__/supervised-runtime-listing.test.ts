@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): a control is a socket or a pipe.
 import { once } from 'node:events';
 import { join } from 'node:path';
 

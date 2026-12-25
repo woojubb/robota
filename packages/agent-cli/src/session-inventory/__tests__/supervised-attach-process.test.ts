@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
 import { createChildEnvironment, endChild } from '../../__tests__/helpers/real-runtime.js';
@@ -17,9 +18,7 @@ import { connectToControl, generationOf } from './control-client.js';
 const fixture = fileURLToPath(new URL('./fixtures/supervised-serve-fixture.ts', import.meta.url));
 
 /** Launch the fixture runtime, attach to it in `mode` over its control socket, and run `body`. */
-async function withAttachedRuntime(
-  prefix: string,
-  env: Record<string, string>,
+async function withAttachedRuntime(env: Record<string, string>,
   mode: 'drive' | 'observe',
   body: (context: {
     readonly id: string;
@@ -34,8 +33,7 @@ async function withAttachedRuntime(
     readonly stopped: () => void;
   }) => Promise<void>,
 ): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), prefix));
-  const root = join(scratch, 'supervised');
+  const { scratch, root, remove } = createSupervisedTestRoot();
   let id: string | undefined;
   let child: ChildProcess | undefined;
   let exited: Promise<unknown> | undefined;
@@ -45,7 +43,7 @@ async function withAttachedRuntime(
       try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
     }
     await endChild(child);
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   });
   ({ id } = await launchSupervisedSession(process.cwd(), { productRuntime: createTestProductRuntime(),
     deadline: noStartDeadline(),
@@ -89,29 +87,29 @@ async function withAttachedRuntime(
 }
 
 describe('attach to a detached supervised runtime', () => {
-  it('streams the session protocol over the control socket and ends when the session stops', async () => {
-    await withAttachedRuntime('rs-atp-', {}, 'observe', async ({ id, root, generation, reply, send, closed, childExited, stopped }) => {
+  it('streams the session protocol over the control socket and ends when the session stops', async ({ signal: deadline }) => {
+    await withAttachedRuntime({}, 'observe', async ({ id, root, generation, reply, send, closed, childExited, stopped }) => {
       expect(await reply((lines) => lines[0])).toEqual({ id, status: 'attached', driverId: 'attach:1', generation });
       send({ type: 'get-executing' });
       expect(await reply((lines) => lines.find((line) => line['type'] === 'executing')))
         .toEqual({ type: 'executing', executing: false });
 
-      await stopSupervisedSession(id, root);
+      await stopSupervisedSession(id, root, undefined, { deadline });
       await closed;
       stopped();
       await childExited();
     });
-  }, 60_000);
+  });
 
   it('lists the sessions the runtime serves to an attached terminal, as it does to its WebSocket clients', async () => {
     const sessions = mkdtempSync(join(tmpdir(), 'rs-atp-sessions-'));
     // Registered before the runtime's own end, so it runs after it.
     onTestFinished(() => rmSync(sessions, { recursive: true, force: true }));
-    await withAttachedRuntime('rs-atl-', { PRODUCT_TEST_SESSIONS_DIR: sessions }, 'drive', async ({ reply, send }) => {
+    await withAttachedRuntime({ PRODUCT_TEST_SESSIONS_DIR: sessions }, 'drive', async ({ reply, send }) => {
       expect(await reply((lines) => lines[0])).toMatchObject({ status: 'attached' });
       send({ type: 'list-sessions', requestId: 'r1' });
       expect(await reply((lines) => lines.find((line) => line['requestId'] === 'r1')))
         .toMatchObject({ type: 'sessions', requestId: 'r1', listing: { currentSessionId: expect.any(String) } });
     });
-  }, 60_000);
+  });
 });

@@ -40,7 +40,13 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 vi.mock('../workspace-root-broker.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../workspace-root-broker.js')>();
-  return { ...actual, requestWorkspaceRootBroker: vi.fn(actual.requestWorkspaceRootBroker) };
+  const { requestWorkspaceRootBroker: request } = actual;
+  return {
+    ...actual,
+    // Without a limit on silence, the pings of a start and a sweep included: only the broker ends a request.
+    requestWorkspaceRootBroker: vi.fn<typeof request>((endpoint, asked, version) =>
+      request(endpoint, asked, version, { timeoutMs: 0 })),
+  };
 });
 
 const owner = process.getuid?.() ?? -1;
@@ -133,7 +139,7 @@ describe.skipIf(process.platform === 'win32')(
       const parent = fixture();
       const directory = makeDirectory(parent, namespaceName('a'));
       const endpoint = join(directory, BROKER_SOCKET_NAME);
-      servers.push(await startWorkspaceRootBroker(endpoint));
+      servers.push(await startWorkspaceRootBroker(endpoint, undefined, undefined, { requestTimeoutMs: 0 }));
       age(directory);
 
       expect(await removeStaleBrokerDirectories({ parent })).toBe(0);
@@ -277,9 +283,10 @@ describe.skipIf(process.platform === 'win32')(
       leaveCrashedBroker(other);
 
       // The broker never starts: the stand-in child ends at once, which fails the start after the spawn.
-      let ageAtSpawn = Number.POSITIVE_INFINITY;
+      const { mtimeMs: leftAt } = statSync(directory);
+      let renewedTo = 0;
       vi.mocked(spawn).mockImplementationOnce((() => {
-        ageAtSpawn = Date.now() - statSync(directory).mtimeMs;
+        renewedTo = statSync(directory).mtimeMs;
         const child = Object.assign(new EventEmitter(), {
           connected: false,
           stderr: null,
@@ -294,7 +301,7 @@ describe.skipIf(process.platform === 'win32')(
       await expect(ensureWorkspaceRootBroker(start, fixtureBrokerLauncher)).rejects.toThrow(
         'could not be attached',
       );
-      expect(ageAtSpawn).toBeLessThan(60_000);
+      expect(renewedTo).toBeGreaterThan(leftAt);
       expect(await Promise.all(sweeps)).toEqual([1]);
       expect(existsSync(other)).toBe(false);
     });
@@ -330,6 +337,6 @@ describe.skipIf(process.platform === 'win32')(
         await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
         await exited;
       }
-    }, 30_000);
+    });
   },
 );

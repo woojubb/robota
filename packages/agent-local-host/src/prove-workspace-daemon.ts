@@ -16,7 +16,8 @@ export async function proveWorkspaceDaemon<TRow extends IWorkspaceDaemonCandidat
   readonly workspace: string;
   readonly candidates: readonly TRow[];
   readonly handover: IOwnerHandover;
-  readonly timeoutMs?: number;
+  /** Ends the whole proof in place of the default five seconds. */
+  readonly deadline?: AbortSignal;
 }): Promise<(TRow & { readonly generation: string }) | undefined> {
   let held = provers.get(options.handover);
   if (!held) {
@@ -27,8 +28,8 @@ export async function proveWorkspaceDaemon<TRow extends IWorkspaceDaemonCandidat
     provers.set(handover, held);
   }
   if (held.root !== options.root) throw new Error('The owner handover belongs to another daemon proof root.');
-  const attempt = held.prover.start({ workspace: options.workspace, candidates: options.candidates,
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }) });
+  const { workspace, candidates, deadline } = options;
+  const attempt = held.prover.start({ workspace, candidates, deadline });
   void attempt.failure.then((error) => {
     process.stderr.write(`${error.message} Waiting for owner link shutdown.\n`);
   }).catch(() => {});

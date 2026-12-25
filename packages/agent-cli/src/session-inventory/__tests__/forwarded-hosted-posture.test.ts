@@ -61,7 +61,7 @@ secureIt('cannot erase an initially hosted posture through forwarded IPC', async
   expect(code).not.toBe(0);
   expect(requested).toBe(false);
   expect(stderr).toMatch(/hosted runtime admission refused/i);
-}, 30_000);
+});
 
 secureIt.each([
   { UNAPPROVED_SYNTHETIC: 'unapproved' },
@@ -98,4 +98,4 @@ secureIt.each([
   await closed;
   expect(ready).toBe(false);
   expect(stderr).toMatch(/forwarded.*not admitted/i);
-}, 30_000);
+});

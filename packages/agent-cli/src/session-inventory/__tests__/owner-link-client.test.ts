@@ -8,6 +8,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import { KeyHolder, RuntimeCustody, ensurePrivateDirectory, openRegisteredOwnerLink, openRegisteredSpawnerLink } from '@robota-sdk/agent-local-host';
 import { createSupervisedTestRoot, startControlEndpoint } from '@robota-sdk/agent-local-host/testing';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { createMemoryKeyringStore, FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { startSupervisedControl, type ISupervisedControl } from '../supervised-session-control.js';
 
@@ -31,7 +32,7 @@ it('opens a spawner and then its certified owner only for the selected runtime r
     const exchange = startSpawnerExchange();
     const { spawnerKey, instancePublicKey } = exchange.complete(identity.answerSpawnerExchange(exchange.message));
     const holder = new KeyHolder({ store: createMemoryKeyringStore(keyring), policy: { idleMs: 0 } });
-    const custody = new RuntimeCustody({ identity, holder, attachTarget: { session: {} as never } });
+    const custody = new RuntimeCustody({ identity, holder, attachTarget: { session: {} as never }, handshakeTimeoutMs: NO_TIMEOUT.timeoutMs });
     controls.push(await startSupervisedControl({ id: ID, root, onStop: () => {}, admission: custody.admission }));
     const file = join(root, ID, 'state.json');
     const registration = JSON.parse(readFileSync(file, 'utf8'));
@@ -70,7 +71,7 @@ it('opens a spawner and then its certified owner only for the selected runtime r
   } finally {
     owner.dispose();
   }
-}, 30_000);
+});
 
 it('cancels a stalled handshake and closes its socket', async () => {
   const { root, remove } = createSupervisedTestRoot();
@@ -98,4 +99,4 @@ it('cancels a stalled handshake and closes its socket', async () => {
     owner.dispose();
     await endpoint.close();
   }
-}, 10_000);
+});

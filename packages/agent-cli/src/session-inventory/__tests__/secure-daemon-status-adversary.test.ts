@@ -2,12 +2,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, createConnection } from 'node:net';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { proveWorkspaceDaemon, stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { deadlineOfCleanup, proveWorkspaceDaemon, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -22,7 +21,7 @@ import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervise
 // Secure conversations are unavailable on Windows, so there is no secure daemon to forge the status of.
 const secureIt = it.skipIf(process.platform === 'win32');
 
-secureIt('refuses forged daemon status relayed to either real runtime', async () => {
+secureIt('refuses forged daemon status relayed to either real runtime', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sd-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
@@ -46,6 +45,7 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ()
     let destination = realSocket;
     let proofBytes = 0;
     let stall = false;
+    let stalledAsked: (() => void) | undefined;
     let stalledClosed: (() => void) | undefined;
     const fake = createServer((socket) => {
       let pending = Buffer.alloc(0);
@@ -61,6 +61,7 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ()
         }
         if (stall) {
           socket.once('close', () => stalledClosed?.());
+          stalledAsked?.();
           return;
         }
         const upstream = createConnection(destination);
@@ -78,7 +79,7 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ()
     const openSecureOwner = () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
     const stdout: string[] = [];
     const stderr: string[] = [];
-    const base = { productRuntime: runtime, cwd: home, root, list: onlyOrdinary, openSecureOwner, env: () => env,
+    const base = { productRuntime: runtime, cwd: home, root, deadline: signal, list: onlyOrdinary, openSecureOwner, env: () => env,
       admit: async () => { throw new Error('Unexpected launch'); }, trusted: async () => false,
       stdout: (value: string) => stdout.push(value), stderr: (value: string) => stderr.push(value) };
     const render = vi.fn(async () => 'user' as const);
@@ -90,20 +91,23 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ()
         proofBytes = 0;
         expect(await runDaemonCommand(['start', '--restricted-workspace'], base)).toBe(1);
         expect(stderr.join('')).toMatch(target === realSocket ? /unexpected launch/i : /unproven runtime/i);
-        expect(await runDaemonAttachCommand(['--attach'], { productRuntime: runtime, cwd: home, root, list: onlyOrdinary, isTTY: true, openSecureOwner, render })).toBe(1);
+        expect(await runDaemonAttachCommand(['--attach'], { productRuntime: runtime, cwd: home, root, deadline: signal, list: onlyOrdinary, isTTY: true, openSecureOwner, render })).toBe(1);
         expect(render).not.toHaveBeenCalled();
         if (target !== realSocket) expect(proofBytes).toBe(0);
       }
       stall = true;
       const closed = new Promise<void>((resolve) => { stalledClosed = resolve; });
-      const rows = await onlyOrdinary(root, undefined, { cwd: home, includeCwd: true, includeDaemon: true, includeGeneration: true });
+      // The proof is out of time once the runtime has its request and says nothing.
+      const outOfTime = new AbortController();
+      stalledAsked = () => outOfTime.abort();
+      const rows = await onlyOrdinary(root, undefined, { cwd: home, includeCwd: true, includeDaemon: true, includeGeneration: true, deadline: signal });
       const candidate = rows[0];
       if (!candidate?.generation || candidate.daemon !== true) throw new Error('Missing forged candidate');
-      const realRows = await listSupervisedSessions(root, undefined, { cwd: home, includeCwd: true, includeDaemon: true, includeGeneration: true });
+      const realRows = await listSupervisedSessions(root, undefined, { cwd: home, includeCwd: true, includeDaemon: true, includeGeneration: true, deadline: signal });
       const realDaemon = realRows.find((row) => row.id === daemon!.id);
       if (!realDaemon?.generation || realDaemon.daemon !== true) throw new Error('Missing real daemon candidate');
       await expect(proveWorkspaceDaemon({ root, workspace: home, handover: owner,
-        candidates: [{ ...candidate, generation: candidate.generation }, { ...realDaemon, generation: realDaemon.generation }], timeoutMs: 150,
+        candidates: [{ ...candidate, generation: candidate.generation }, { ...realDaemon, generation: realDaemon.generation }], deadline: outOfTime.signal,
       })).rejects.toThrow(/proof timed out/i);
       await closed;
     } finally {
@@ -114,13 +118,13 @@ secureIt('refuses forged daemon status relayed to either real runtime', async ()
     }
   } finally {
     owner.dispose();
-    if (ordinary) await stopSupervisedSession(ordinary.id, root, ordinary.generation);
-    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation);
+    if (ordinary) await stopSupervisedSession(ordinary.id, root, ordinary.generation, { deadline: deadlineOfCleanup(signal) });
+    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: deadlineOfCleanup(signal) });
     rmSync(home, { recursive: true, force: true });
   }
-}, 60_000);
+});
 
-secureIt('finds a real daemon despite forged public role or workspace', async () => {
+secureIt('finds a real daemon despite forged public role or workspace', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sd-hide-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
@@ -168,7 +172,7 @@ secureIt('finds a real daemon despite forged public role or workspace', async ()
     try {
       for (const report of [{ daemon: false, cwd: home }, { daemon: true, cwd: '/different-workspace' }]) {
         forged = report;
-        const result = await runDaemonCommand(['start'], { productRuntime: runtime, cwd: home, root, env: () => env,
+        const result = await runDaemonCommand(['start'], { productRuntime: runtime, cwd: home, root, deadline: signal, env: () => env,
           openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
           admit: async () => {}, trusted: async () => false, launchSecure,
           stdout: (value) => stdout.push(value), stderr: () => {} });
@@ -176,7 +180,7 @@ secureIt('finds a real daemon despite forged public role or workspace', async ()
         expect(stdout.join('')).toContain(daemon.id);
         expect(launchSecure).not.toHaveBeenCalled();
         const render = vi.fn(async () => 'user' as const);
-        const attached = await runDaemonAttachCommand(['--attach'], { productRuntime: runtime, cwd: home, root,
+        const attached = await runDaemonAttachCommand(['--attach'], { productRuntime: runtime, cwd: home, root, deadline: signal,
           isTTY: true, render,
           openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
         });
@@ -184,7 +188,7 @@ secureIt('finds a real daemon despite forged public role or workspace', async ()
         expect(render).toHaveBeenCalledOnce();
       }
       unavailable = true;
-      expect(await runDaemonCommand(['start'], { productRuntime: runtime, cwd: home, root, env: () => env,
+      expect(await runDaemonCommand(['start'], { productRuntime: runtime, cwd: home, root, deadline: signal, env: () => env,
         openSecureOwner: () => openOwnerHandover(keyring, { type: 'passphrase', passphrase: FIXTURE_PASSPHRASE }),
         admit: async () => {}, trusted: async () => false, launchSecure,
         stdout: () => {}, stderr: () => {} })).toBe(1);
@@ -197,7 +201,7 @@ secureIt('finds a real daemon despite forged public role or workspace', async ()
     }
   } finally {
     owner.dispose();
-    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation);
+    if (daemon) await stopSupervisedSession(daemon.id, root, daemon.generation, { deadline: deadlineOfCleanup(signal) });
     rmSync(home, { recursive: true, force: true });
   }
-}, 60_000);
+});

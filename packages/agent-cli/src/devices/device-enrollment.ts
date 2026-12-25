@@ -74,11 +74,9 @@ export const ENROLLMENT_CODE_TTL_MS = 5 * 60 * 1000;
 /** Attempts that fail to prove the code before it stops working. */
 export const MAX_FAILED_ENROLLMENT_ATTEMPTS = 3;
 /** Each exchange after the proof, and the new device's confirmation that it kept its identity. */
-const STEP_TIMEOUT_MS = 30_000;
+const DEFAULT_STEP_TIMEOUT_MS = 30_000;
 /** How long the operator of the existing device has to compare the string and decide. */
 const DECISION_TIMEOUT_MS = 3 * 60 * 1000;
-/** How long the new device waits for that decision; a little longer, so the existing side speaks first. */
-const JOINER_DECISION_TIMEOUT_MS = DECISION_TIMEOUT_MS + STEP_TIMEOUT_MS;
 /** Frames queued ahead of the step that reads them; an enrollment says a handful. */
 const MAX_QUEUED_FRAMES = 16;
 /** How long a side that sent the last word waits for the other side to read it and close. */
@@ -98,6 +96,10 @@ export interface IEnrollmentEnvironment {
   readonly now: () => number;
   /** The WebRTC implementation; the transport's own when absent. */
   readonly loadDataChannel?: IEnrollmentRendezvous['loadDataChannel'];
+  /** How long the two devices may take to connect; the transport's own limit when absent. */
+  readonly connectTimeoutMs?: number;
+  /** How long the other device may take for each step after that; 30 s when absent. */
+  readonly stepTimeoutMs?: number;
 }
 
 type TOutcome<T> = TDevicesOutcome<T>;
@@ -185,6 +187,7 @@ async function prove(
   inbox: FrameInbox,
   role: TEnrollmentRole,
   material: IEnrollmentMaterial,
+  stepTimeoutMs: number = DEFAULT_STEP_TIMEOUT_MS,
 ): Promise<IEnrollmentBinding> {
   const proof = startEnrollmentProof(cryptoContext, {
     role,
@@ -192,12 +195,12 @@ async function prove(
     localFingerprint: channel.localFingerprint,
     remoteFingerprint: channel.remoteFingerprint,
     send: (frame) => channel.send(frame),
-    timeoutMs: STEP_TIMEOUT_MS,
+    timeoutMs: stepTimeoutMs,
   });
   // Feed the proof its two frames only; whatever follows the peer's proof stays queued for the next step.
   void (async () => {
     for (;;) {
-      const frame = await inbox.next(STEP_TIMEOUT_MS);
+      const frame = await inbox.next(stepTimeoutMs);
       proof.onFrame(frame);
       const t =
         typeof frame === 'object' && frame !== null ? (frame as { t?: unknown }).t : undefined;
@@ -361,10 +364,13 @@ function awaitProvenDevice(
       ...(options.loadDataChannel !== undefined
         ? { loadDataChannel: options.loadDataChannel }
         : {}),
+      ...(options.connectTimeoutMs !== undefined
+        ? { connectTimeoutMs: options.connectTimeoutMs }
+        : {}),
       onChannel: (channel) => {
         proving.add(channel);
         const inbox = new FrameInbox(channel, options.productRuntime.cryptoContext);
-        prove(options.productRuntime.cryptoContext, channel, inbox, 'existing', material).then(
+        prove(options.productRuntime.cryptoContext, channel, inbox, 'existing', material, options.stepTimeoutMs).then(
           (binding) => {
             proving.delete(channel);
             settle({ channel, inbox, binding });
@@ -414,10 +420,10 @@ async function enrol(
   inbox: FrameInbox,
   binding: IEnrollmentBinding,
 ): Promise<TOutcome<IDevicesAddResult>> {
-  const { before } = options;
+  const { before, stepTimeoutMs = DEFAULT_STEP_TIMEOUT_MS } = options;
   let request: IEnrollmentRequestFrame;
   try {
-    request = await inbox.expect(['en-request'], STEP_TIMEOUT_MS);
+    request = await inbox.expect(['en-request'], stepTimeoutMs);
   } catch {
     return refuse('enrollment-failed');
   }
@@ -432,7 +438,7 @@ async function enrol(
   channel.send(anchor);
   let joinerContribution: string;
   try {
-    joinerContribution = (await inbox.expect(['en-reveal'], STEP_TIMEOUT_MS)).contribution;
+    joinerContribution = (await inbox.expect(['en-reveal'], stepTimeoutMs)).contribution;
   } catch {
     return refuse('enrollment-failed');
   }
@@ -456,7 +462,7 @@ async function enrol(
     operator: options.operator,
     name: request.name,
     sas,
-    peer: inbox.expect(['en-confirmed', 'en-declined'], DECISION_TIMEOUT_MS + STEP_TIMEOUT_MS).then(
+    peer: inbox.expect(['en-confirmed', 'en-declined'], DECISION_TIMEOUT_MS + stepTimeoutMs).then(
       (frame): TPeerAnswer<'confirmed'> =>
         frame.t === 'en-confirmed'
           ? { ok: true, value: 'confirmed' }
@@ -521,7 +527,7 @@ async function enrol(
   channel.send(issued.value);
   let confirmed = false;
   try {
-    await inbox.expect(['en-stored'], STEP_TIMEOUT_MS);
+    await inbox.expect(['en-stored'], stepTimeoutMs);
     confirmed = true;
   } catch {
     // allow-fallback: the device is enrolled here either way; the result says it did not confirm
@@ -565,6 +571,9 @@ export async function joinEnrollment(
       ...(options.iceServers !== undefined ? { iceServers: options.iceServers } : {}),
       ...(options.loadDataChannel !== undefined
         ? { loadDataChannel: options.loadDataChannel }
+        : {}),
+      ...(options.connectTimeoutMs !== undefined
+        ? { connectTimeoutMs: options.connectTimeoutMs }
         : {}),
     }),
   );
@@ -617,12 +626,13 @@ async function joinOver(
     readonly kaKey: string;
   },
 ): Promise<TOutcome<IDevicesJoinResult>> {
+  const { stepTimeoutMs = DEFAULT_STEP_TIMEOUT_MS } = options;
   const inbox = new FrameInbox(channel, options.productRuntime.cryptoContext);
   const failed = (): TOutcome<IDevicesJoinResult> =>
     refuse(options.cancelled.aborted ? 'cancelled' : 'enrollment-failed');
   let binding: IEnrollmentBinding;
   try {
-    binding = await prove(options.productRuntime.cryptoContext, channel, inbox, 'joiner', options.material);
+    binding = await prove(options.productRuntime.cryptoContext, channel, inbox, 'joiner', options.material, options.stepTimeoutMs);
   } catch {
     // The other side refused this device's proof, or proved another code: whether it said so with
     // its own proof or by closing the channel first is a race, not a difference.
@@ -641,7 +651,7 @@ async function joinOver(
   );
   let anchor: IEnrollmentAnchorFrame;
   try {
-    anchor = await inbox.expect(['en-anchor'], STEP_TIMEOUT_MS);
+    anchor = await inbox.expect(['en-anchor'], stepTimeoutMs);
   } catch {
     return failed();
   }
@@ -659,7 +669,8 @@ async function joinOver(
     channel,
     operator: options.operator,
     sas,
-    peer: inbox.expect(['en-grant', 'en-declined'], JOINER_DECISION_TIMEOUT_MS).then(
+    // A little longer than the decision itself, so the existing side speaks first.
+    peer: inbox.expect(['en-grant', 'en-declined'], DECISION_TIMEOUT_MS + stepTimeoutMs).then(
       (frame): TPeerAnswer<IEnrollmentGrantFrame> =>
         frame.t === 'en-grant' ? { ok: true, value: frame } : { ok: false, reason: 'declined' },
       (): TPeerAnswer<IEnrollmentGrantFrame> => ({ ok: false, reason: 'failed' }),

@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): Windows keeps an ended process for whoever holds a handle to it.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -33,7 +34,7 @@ it('does not return while the registered process is alive, even with the registr
         await exited;
       },
     );
-    await awaitRuntimeExit(directory, record, clock);
+    await awaitRuntimeExit(directory, record, { clock });
     // Both looks at the live process went on waiting; only the look after its exit returned.
     expect(clock.pauses).toBe(2);
   } finally {
@@ -51,13 +52,42 @@ it('gives up on a runtime that does not leave within its wait', async () => {
     };
     await expect(
       awaitRuntimeExit(directory, record, {
-        now: () => time,
-        pause: async () => {
-          time += 5_000;
+        clock: {
+          now: () => time,
+          pause: async () => {
+            time += 5_000;
+          },
         },
       }),
     ).rejects.toThrow(/did not finish shutdown/);
     expect(time).toBe(15_000);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+it('waits for a runtime until the deadline of its caller, however long that is', async () => {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'await-exit-')));
+  try {
+    let time = 0;
+    const deadline = new AbortController();
+    const record = {
+      pid: process.pid,
+      startedAt: readRegisteredProcessStartTime(process.pid) ?? 'unread',
+    };
+    await expect(
+      awaitRuntimeExit(directory, record, {
+        deadline: deadline.signal,
+        clock: {
+          now: () => time,
+          pause: async () => {
+            time += 60_000;
+            if (time === 180_000) deadline.abort();
+          },
+        },
+      }),
+    ).rejects.toThrow(/did not finish shutdown/);
+    expect(time).toBe(180_000);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

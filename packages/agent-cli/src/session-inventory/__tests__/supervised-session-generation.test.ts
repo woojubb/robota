@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it, vi } from 'vitest';
 
 import { askControl } from './control-client.js';
@@ -37,9 +37,8 @@ interface IControlContext {
   readonly setPr: ReturnType<typeof vi.fn>;
 }
 
-async function withControl(prefix: string, run: (context: IControlContext) => Promise<void>): Promise<void> {
-  const scratch = mkdtempSync(join(tmpdir(), prefix));
-  const root = join(scratch, 'supervised');
+async function withControl(run: (context: IControlContext) => Promise<void>): Promise<void> {
+  const { root, remove } = createSupervisedTestRoot();
   const onStop = vi.fn();
   const onRename = vi.fn();
   const setPr = vi.fn();
@@ -58,13 +57,13 @@ async function withControl(prefix: string, run: (context: IControlContext) => Pr
     await run({ root, onStop, onRename, setPr });
   } finally {
     await control.close();
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   }
 }
 
 describe('supervised registration generation', () => {
   it('records a random generation per start, echoes it, and refuses any other generation', async () => {
-    await withControl('rs-gen-', async ({ root, onStop, onRename, setPr }) => {
+    await withControl(async ({ root, onStop, onRename, setPr }) => {
       const generation = registration(root)['generation'];
       expect(generation).toMatch(/^[A-Za-z0-9_-]{22}$/u);
       expect(await askControl(root, ID, { command: 'status', id: ID, generation })).toMatchObject({
@@ -90,8 +89,7 @@ describe('supervised registration generation', () => {
   });
 
   it('gives a restarted session at the same id a new generation that old rows cannot act on', async () => {
-    const scratch = mkdtempSync(join(tmpdir(), 'rs-regen-'));
-    const root = join(scratch, 'supervised');
+    const { root, remove } = createSupervisedTestRoot();
     const onStop = vi.fn();
     const onRename = vi.fn();
     const setPr = vi.fn();
@@ -128,12 +126,12 @@ describe('supervised registration generation', () => {
       expect(onRename).toHaveBeenCalledExactlyOnceWith('Current');
     } finally {
       await control.close();
-      rmSync(scratch, { recursive: true, force: true });
+      remove();
     }
   });
 
   it('reports a registration replaced under the same id as unavailable, and its owner refuses actions', async () => {
-    await withControl('rs-repl-', async ({ root, onStop, onRename, setPr }) => {
+    await withControl(async ({ root, onStop, onRename, setPr }) => {
       rewriteRegistration(root, (record) => ({ ...record, generation: 'B'.repeat(22) }));
       expect(
         await listSupervisedSessions(root, undefined, { includeGeneration: true, includeName: true }),
@@ -150,7 +148,7 @@ describe('supervised registration generation', () => {
   });
 
   it('lists a registration without a generation but never controls it', async () => {
-    await withControl('rs-legacy-', async ({ root, onStop, onRename }) => {
+    await withControl(async ({ root, onStop, onRename }) => {
       rewriteRegistration(root, ({ generation: _omitted, ...record }) => record);
       expect(await listSupervisedSessions(root, undefined, { includeGeneration: true })).toEqual([
         { id: ID, liveness: 'alive', control: 'unavailable', activity: 'unknown' },
@@ -163,7 +161,7 @@ describe('supervised registration generation', () => {
   });
 
   it('keeps the generation out of ordinary rows', async () => {
-    await withControl('rs-hide-', async ({ root }) => {
+    await withControl(async ({ root }) => {
       const generation = String(registration(root)['generation']);
       const rows = await listSupervisedSessions(root, undefined, {
         includeName: true, includeCwd: true, includePr: true,

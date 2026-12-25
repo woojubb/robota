@@ -6,23 +6,15 @@
  * and a fresh one starts, while the claim stays the only fence: no two processes write one session.
  */
 import type { ChildProcess } from 'node:child_process';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -40,7 +32,7 @@ const fixture = fileURLToPath(
 );
 const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 
-const scratchRoots: string[] = [];
+const removals: (() => void)[] = [];
 const runtimes: { readonly id: string; readonly root: string }[] = [];
 const spawned: ChildProcess[] = [];
 
@@ -53,14 +45,14 @@ afterEach(async () => {
     }
   }
   await Promise.all(spawned.splice(0).map(endChild));
-  for (const scratch of scratchRoots.splice(0)) rmSync(scratch, { recursive: true, force: true });
+  for (const remove of removals.splice(0)) remove();
 });
 
 /** A trusted workspace with its own disposable state; every runtime of one test shares it. */
 function createWorkspace() {
-  // Short paths: a runtime's control socket lives under the state root, and a local socket path is bounded.
-  const scratch = mkdtempSync(join(tmpdir(), 'sl-'));
-  scratchRoots.push(scratch);
+  // A runtime's control socket lives under the state root, and a local socket path is bounded.
+  const { scratch, remove } = createSupervisedTestRoot();
+  removals.push(remove);
   const home = join(scratch, 'h');
   const project = join(scratch, 'p');
   const stateRoot = join(scratch, 's');
@@ -143,13 +135,15 @@ function createWorkspace() {
 }
 
 describe('served runtimes in one workspace, started by the real composition', () => {
-  it('runs a second runtime beside a live one, each on its own saved session and writing only that one', async () => {
+  it('runs a second runtime beside a live one, each on its own saved session and writing only that one', async ({
+    signal: deadline,
+  }) => {
     const workspace = createWorkspace();
 
     const first = await workspace.launch();
     const second = await workspace.launch();
 
-    expect(await listSupervisedSessions(workspace.root)).toEqual(
+    expect(await listSupervisedSessions(workspace.root, undefined, { deadline })).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: first.id, liveness: 'alive', control: 'available' }),
         expect.objectContaining({ id: second.id, liveness: 'alive', control: 'available' }),
@@ -166,12 +160,16 @@ describe('served runtimes in one workspace, started by the real composition', ()
 
     // Each runtime writes its own record: a name given to one lands on its session and not the other's.
     // A runtime confirms a rename only after it has written the record.
-    await renameSupervisedSession(first.id, 'first runtime', workspace.root);
-    await renameSupervisedSession(second.id, 'second runtime', workspace.root);
+    await renameSupervisedSession(first.id, 'first runtime', workspace.root, undefined, {
+      deadline,
+    });
+    await renameSupervisedSession(second.id, 'second runtime', workspace.root, undefined, {
+      deadline,
+    });
     expect(workspace.savedName(firstSession!)).toBe('first runtime');
     expect(workspace.savedName(secondSession!)).toBe('second runtime');
     expect(Object.keys(workspace.claimHolders())).toHaveLength(2);
-  }, 90_000);
+  });
 
   it('runs a third runtime beside two live ones', async () => {
     const workspace = createWorkspace();
@@ -180,7 +178,7 @@ describe('served runtimes in one workspace, started by the real composition', ()
 
     const holders = Object.values(workspace.claimHolders());
     expect(holders.sort()).toEqual(launched.map((runtime) => workspace.pidOf(runtime.id)).sort());
-  }, 120_000);
+  });
 
   it('still reuses the empty session of a runtime that is gone, taking its claim over', async () => {
     const workspace = createWorkspace();
@@ -195,5 +193,5 @@ describe('served runtimes in one workspace, started by the real composition', ()
 
     expect(Object.keys(workspace.claimHolders())).toEqual([session]);
     expect(workspace.claimHolders()[session!]).toBe(workspace.pidOf(second.id));
-  }, 90_000);
+  });
 });

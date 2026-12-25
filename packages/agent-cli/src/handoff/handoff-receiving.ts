@@ -47,6 +47,8 @@ export interface IHandoffReceiving {
   readonly deviceLabel: string;
   readonly maxBytes?: number;
   readonly now?: () => number;
+  /** How long the source may stay silent before the transfer is given up; 30 s when absent. */
+  readonly idleMs?: number;
 }
 
 /** One pushed hand-off, as the carrier established it. */
@@ -120,6 +122,7 @@ export function createHandoffReceiver(
         persist: receiving.persist,
         committed,
         ...(receiving.maxBytes !== undefined ? { maxBytes: receiving.maxBytes } : {}),
+        ...(receiving.idleMs !== undefined ? { idleMs: receiving.idleMs } : {}),
         now,
       });
     } finally {

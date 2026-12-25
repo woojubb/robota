@@ -1,11 +1,10 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { realpathSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess, InteractiveSession } from '@robota-sdk/agent-framework';
-import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 
 import { runPreparsedCliCommand } from '../../startup/preparsed-command-routing.js';
 import { runDaemonAttachCommand, type IDaemonAttachCommandOptions } from '../daemon-attach-command.js';
@@ -29,8 +28,8 @@ let scratch: string;
 let workspace: string;
 
 beforeEach(() => {
-  scratch = mkdtempSync(join(tmpdir(), 'rs-dat-'));
-  workspace = canonicalDirectory(scratch);
+  ({ scratch } = createSupervisedTestRoot());
+  workspace = realpathSync(scratch);
 });
 
 afterEach(() => {
@@ -271,7 +270,7 @@ describe('test-product --attach', () => {
         cwd: scratch, root: join(scratch, 'supervised'), isTTY: true, list: listing([daemonRow()]),
         confirm: async () => true, open, render: async () => 'closed',
       })).toBe(0);
-      expect(open).toHaveBeenCalledExactlyOnceWith(ID, 'drive', join(scratch, 'supervised'), GENERATION);
+      expect(open).toHaveBeenCalledExactlyOnceWith(ID, 'drive', join(scratch, 'supervised'), GENERATION, { deadline: undefined });
       expect(detach).toHaveBeenCalledOnce();
       expect(io.stdout()).toBe('The daemon closed the connection (it stopped, or cut this terminal off).\n');
     } finally {
