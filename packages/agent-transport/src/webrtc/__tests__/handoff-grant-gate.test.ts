@@ -12,6 +12,8 @@ import {
 import { PairingGate, type IPairingGateOptions } from '../pairing-gate.js';
 import { type ILocalPeerProof } from '../local-peer-proof.js';
 
+import { admissionOutcome } from './admission-outcome.js';
+
 import type { startPairingHandshake, TPairingFrame } from '@robota-sdk/agent-remote-pairing';
 import type { IPeerAdmission } from '@robota-sdk/agent-interface/session-mobility';
 import type { createSessionMessageHandler } from '../../index';
@@ -42,18 +44,19 @@ const LOCAL_ADMITTED: IPeerAdmission = {
 };
 
 function makeHandshakeStub() {
-  let resolveResult!: (value: { sessionKey: string }) => void;
+  const { promise: result, resolve } = Promise.withResolvers<{ sessionKey: string }>();
   const start: typeof startPairingHandshake = (_cryptoContext, options) => {
-    const controller = {
-      result: new Promise<{ sessionKey: string }>((res) => {
-        resolveResult = res;
-      }),
-      onFrame: (_frame: TPairingFrame) => {},
-    };
     options.send({ t: 'pair-nonce', nonce: 'stub' });
-    return controller;
+    return { result, onFrame: (_frame: TPairingFrame) => {} };
   };
-  return { start, accept: () => resolveResult({ sessionKey: 'k' }) };
+  return {
+    start,
+    /** The gate subscribed to `result` when it was built, so whoever awaits this comes after it. */
+    accept: () => {
+      resolve({ sessionKey: 'k' });
+      return result;
+    },
+  };
 }
 
 function makeGate(handoffGrant?: IHandoffGrantProof, over: Partial<IPairingGateOptions> = {}) {
@@ -64,7 +67,9 @@ function makeGate(handoffGrant?: IHandoffGrantProof, over: Partial<IPairingGateO
     cleanup: vi.fn(),
   });
   const hs = makeHandshakeStub();
-  const gate = new PairingGate({cryptoContext: testIdentity,
+  const { outcome, onAccept, onReject } = admissionOutcome();
+  const gate = new PairingGate({
+    cryptoContext: testIdentity,
     channel,
     session: createTestInteractiveSession(),
     secret: 's',
@@ -73,41 +78,38 @@ function makeGate(handoffGrant?: IHandoffGrantProof, over: Partial<IPairingGateO
     remoteFingerprint: 'BB',
     startHandshake: hs.start,
     createHandler,
+    onAccept,
+    onReject,
     ...(handoffGrant ? { handoffGrant } : {}),
     ...over,
   });
-  return { gate, channel, sessionOnMessage, hs };
+  return { gate, channel, sessionOnMessage, hs, outcome };
 }
 
 const grantFrame = (grant: unknown = { handoffId: 'h1', signature: 'sig' }) =>
   JSON.stringify(handoffGrantFrame(grant));
-
-/** The verifier is async, so every case must let its promise settle before asserting. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('the session is not exposed until a grant is presented and verified', () => {
   it('a handshake that accepts is NOT enough on its own', async () => {
     // The whole point of the binding. The handshake proves the channel terminates at the peer that
     // knew the secret; it says nothing about WHO that peer is, so it must not open the session.
     const verify = vi.fn(async () => ADMITTED);
-    const { gate, sessionOnMessage, hs } = makeGate({ verify });
+    const { gate, sessionOnMessage, hs, outcome } = makeGate({ verify });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
 
     expect(verify).not.toHaveBeenCalled();
     expect(sessionOnMessage).not.toHaveBeenCalled();
   });
 
   it('presenting an admitted grant after the handshake opens the session', async () => {
-    const { gate, sessionOnMessage, hs } = makeGate({ verify: async () => ADMITTED });
+    const { gate, sessionOnMessage, hs, outcome } = makeGate({ verify: async () => ADMITTED });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('accepted');
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
 
     expect(sessionOnMessage).toHaveBeenCalledTimes(1);
@@ -115,12 +117,13 @@ describe('the session is not exposed until a grant is presented and verified', (
 
   it('a refused grant closes the channel and never builds a session handler', async () => {
     // "Fail closed before content". Refusing after exposure is not refusing.
-    const { gate, channel, sessionOnMessage, hs } = makeGate({ verify: async () => REFUSED });
+    const { gate, channel, sessionOnMessage, hs, outcome } = makeGate({
+      verify: async () => REFUSED,
+    });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
 
     expect(channel.close).toHaveBeenCalled();
@@ -133,8 +136,7 @@ describe('the session is not exposed until a grant is presented and verified', (
     // none to present.
     const { gate, sessionOnMessage, hs } = makeGate();
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
 
     expect(sessionOnMessage).toHaveBeenCalledTimes(1);
@@ -146,24 +148,22 @@ describe('what the consumer is told', () => {
     // A consumer told only about successes cannot distinguish "no hand-off was offered" from "a
     // hand-off was refused", and the second is the one that belongs in front of a person.
     const onAdmission = vi.fn();
-    const { gate, hs } = makeGate({ verify: async () => REFUSED, onAdmission });
+    const { gate, hs, outcome } = makeGate({ verify: async () => REFUSED, onAdmission });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
 
     expect(onAdmission).toHaveBeenCalledWith(REFUSED);
   });
 
   it('carries the trust level through, not a boolean', async () => {
     const onAdmission = vi.fn();
-    const { gate, hs } = makeGate({ verify: async () => ADMITTED, onAdmission });
+    const { gate, hs, outcome } = makeGate({ verify: async () => ADMITTED, onAdmission });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('accepted');
 
     expect(onAdmission).toHaveBeenCalledWith(
       expect.objectContaining({ trust: 'same-user-different-host' }),
@@ -177,15 +177,14 @@ describe('a cross-device grant cannot become a same-host claim', () => {
     // a grant proves the USER, not the machine. A verifier returning the stronger level
     // would satisfy every check that wanted the kernel-enforced rendezvous.
     const onAdmission = vi.fn();
-    const { gate, channel, sessionOnMessage, hs } = makeGate({
+    const { gate, channel, sessionOnMessage, hs, outcome } = makeGate({
       verify: async () => LOCAL_ADMITTED,
       onAdmission,
     });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
 
     expect(sessionOnMessage).not.toHaveBeenCalled();
     expect(channel.close).toHaveBeenCalled();
@@ -197,12 +196,11 @@ describe('a cross-device grant cannot become a same-host claim', () => {
   it('admits the same verdict when its trust is the cross-device level', async () => {
     // The paired direction: what is refused above is the LEVEL, not the shape. Without this the
     // case above could pass on a gate that refuses every admission it is handed.
-    const { gate, sessionOnMessage, hs } = makeGate({ verify: async () => ADMITTED });
+    const { gate, sessionOnMessage, hs, outcome } = makeGate({ verify: async () => ADMITTED });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('accepted');
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
 
     expect(sessionOnMessage).toHaveBeenCalledTimes(1);
@@ -213,36 +211,32 @@ describe('the rendezvous and the grant are demanded in order, not instead of eac
   const localProof = (admission: IPeerAdmission): ILocalPeerProof => ({ redeem: () => admission });
 
   it('the rendezvous alone does not open the session when a grant is also required', async () => {
-    const { gate, sessionOnMessage, hs } = makeGate(
+    const { gate, sessionOnMessage, hs, outcome } = makeGate(
       { verify: async () => ADMITTED },
       { localPeer: localProof(LOCAL_ADMITTED) },
     );
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(JSON.stringify({ t: 'local-proof', nonce: 'n1' }));
-    await settle();
     // The session frame is sent while the gate is still waiting for the grant. It is refused — and
     // that refusal is the assertion: content reaching the session here would mean the second step
     // was decorative.
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
 
     expect(sessionOnMessage).not.toHaveBeenCalled();
   });
 
   it('a hand-off between two sessions on ONE machine opens it once BOTH are satisfied', async () => {
-    const { gate, sessionOnMessage, hs } = makeGate(
+    const { gate, sessionOnMessage, hs, outcome } = makeGate(
       { verify: async () => ADMITTED },
       { localPeer: localProof(LOCAL_ADMITTED) },
     );
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(JSON.stringify({ t: 'local-proof', nonce: 'n1' }));
-    await settle();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('accepted');
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
 
     expect(sessionOnMessage).toHaveBeenCalledTimes(1);
@@ -252,12 +246,13 @@ describe('the rendezvous and the grant are demanded in order, not instead of eac
     // The strict reading of "fail closed before content": while a grant is owed, a frame that is not
     // one is a refusal, not something to ignore and keep waiting through. Ignoring it would leave a
     // peer able to hold the gate open indefinitely by sending noise.
-    const { gate, channel, sessionOnMessage, hs } = makeGate({ verify: async () => ADMITTED });
+    const { gate, channel, sessionOnMessage, hs, outcome } = makeGate({
+      verify: async () => ADMITTED,
+    });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
 
     expect(channel.close).toHaveBeenCalled();
     expect(sessionOnMessage).not.toHaveBeenCalled();
@@ -265,17 +260,16 @@ describe('the rendezvous and the grant are demanded in order, not instead of eac
 
   it('a refused rendezvous closes before the grant is ever asked for', async () => {
     const verify = vi.fn(async () => ADMITTED);
-    const { gate, channel, hs } = makeGate(
+    const { gate, channel, hs, outcome } = makeGate(
       { verify },
       {
         localPeer: localProof({ admitted: false, trust: 'unproven', reason: 'replayed' }),
       },
     );
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(JSON.stringify({ t: 'local-proof', nonce: 'n1' }));
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
 
     expect(channel.close).toHaveBeenCalled();
     expect(verify).not.toHaveBeenCalled();
@@ -345,15 +339,14 @@ describe('the person at this machine, asked after the proof', () => {
   });
 
   it('closes the channel when the person declines, through the whole gate', async () => {
-    const { gate, channel, sessionOnMessage, hs } = makeGate({
+    const { gate, channel, sessionOnMessage, hs, outcome } = makeGate({
       verify: async () => ADMITTED,
       consent: async () => false,
     });
 
-    hs.accept();
-    await settle();
+    await hs.accept();
     gate.onInbound(grantFrame());
-    await settle();
+    await expect(outcome).resolves.toBe('refused');
     gate.onInbound(JSON.stringify({ type: 'submit', prompt: 'p' }));
 
     expect(channel.close).toHaveBeenCalled();
