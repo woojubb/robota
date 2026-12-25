@@ -14,8 +14,7 @@
  * stays in its parent's `required`, so an omitted key is still an error; only the constraint on its
  * VALUE is gone, which is exactly the part that could not be checked either way.
  *
- * Reporting the paths is the half that keeps this from being a silent downgrade
- * (`enforcement-architecture.md`, "Silence is not success").
+ * Reporting the paths is the half that keeps this from being a silent downgrade.
  */
 
 import {

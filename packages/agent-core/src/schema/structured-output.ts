@@ -405,8 +405,7 @@ function outOfBounds(
  * always present, so "omitted rejects extras" could only ever mean "nothing beyond the declared
  * set". A nested node can omit `properties` entirely; carrying the root's phrasing there unchanged
  * would give omitted `additionalProperties` a second meaning — "the empty object only" — that no
- * producer intends, that contradicts the schema we ship to the provider, and that is the same
- * root-versus-nested divergence this item exists to remove.
+ * producer intends and that contradicts the schema we ship to the provider.
  *
  * An explicit `additionalProperties: false` closes the node either way; that is a producer saying so.
  */

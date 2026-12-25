@@ -133,8 +133,8 @@ describe('tool-input validation — what a call may hold', () => {
 
 describe('tool-input validation — nodes the subset cannot interpret', () => {
   it('refuses a node declaring neither a type nor anyOf instead of accepting it', () => {
-    // Making `type` optional (for union nodes) made this reachable. A silently accepted node is the
-    // failure this item exists to remove, so it is an error rather than a fallthrough.
+    // Reachable because `type` is optional, for union nodes. A silently accepted node would leave
+    // its parameter unchecked, so it is an error rather than a fallthrough.
     const errors = errorsFor({ odd: 1 }, [], { odd: {} });
     expect(errors).toEqual(['Parameter "odd" declares neither a type nor anyOf']);
   });

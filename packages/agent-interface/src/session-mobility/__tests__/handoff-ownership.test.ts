@@ -36,8 +36,8 @@ function staged() {
 
 describe('the source keeps authority until it holds the evidence', () => {
   it('is authoritative in every phase but committed', () => {
-    // The acceptance criteria in one assertion: no phase except the last takes authority away, so
-    // dying anywhere earlier leaves the session owned by the machine that still has it.
+    // No phase except the last takes authority away, so dying anywhere earlier leaves the session
+    // owned by the machine that still has it.
     const tx = beginHandoff(MANIFEST);
     expect(sourceStillOwns(tx)).toBe(true);
 
@@ -67,8 +67,8 @@ describe('the source keeps authority until it holds the evidence', () => {
   });
 
   it('cancellation at every non-terminal phase leaves the source authoritative', () => {
-    // Asserted across the phases rather than at one, because "usable and authoritative in every
-    // case" is the criterion and a single spot-check would not establish it.
+    // Asserted across the phases rather than at one: the source stays authoritative in every case,
+    // and a single spot-check would not establish that.
     for (const stop of ['offered', 'transferring', 'staged'] as const) {
       const tx = beginHandoff(MANIFEST);
       if (stop !== 'offered') advanceHandoff(tx, 'transferring');

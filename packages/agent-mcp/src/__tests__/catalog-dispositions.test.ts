@@ -1,11 +1,11 @@
 /**
  * Deprecated/unsupported transports are refusals, not silent absences.
  *
- * An SSE-only and a WebSocket server each appear in the `rejected` bucket with a reason. § Decision
- * ("rejected transports are refusals") and the criteria table both scope this to the `rejected`
- * bucket alone — `servers[]` is untouched for these, because `IMCPCatalogServerEntry.transport`
- * (`../catalog/types.ts`, not owned by this unit) is typed to exactly `'streamable-http' | 'stdio'`
- * and has no honest value for a transport that was never allowed to speak.
+ * An SSE-only and a WebSocket server each appear in the `rejected` bucket with a reason, and in
+ * that bucket alone — `servers[]` is untouched for these, because
+ * `IMCPCatalogServerEntry.transport` (`../catalog/types.ts`, not owned by this unit) is typed to
+ * exactly `'streamable-http' | 'stdio'` and has no honest value for a transport that was never
+ * allowed to speak.
  */
 
 import { describe, expect, it } from 'vitest';

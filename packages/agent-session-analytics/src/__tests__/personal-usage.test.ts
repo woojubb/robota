@@ -650,13 +650,11 @@ describe('summarizePersonalUsage', () => {
     });
 
     /**
-     * Mirrors the fixture in `packages/agent-command/src/session/__tests__/session-command-module.test.ts`
-     * ("totals main and advisor usage, pricing the advisor on its own model" / "does not price an
-     * unpriced advisor model at the main rate"): the same main-turn tokens/model, the same priced
-     * advisor call, and the same unpriced advisor call. `/cost` sums the main turn's own price plus the
-     * priced advisor's, and leaves the unpriced advisor out entirely — never repricing it at the main
-     * model's rate. The personal-usage report must land on the exact same total for a period holding
-     * only this one session, since both readers are summing the same recorded per-turn prices.
+     * `/cost` and this report read the same recorded per-turn costs, so for a period holding only one
+     * session they must total the same. The main turn's cost and the priced advisor call's add up; the
+     * advisor call that could not be priced is counted and left out of the sum, never priced at the
+     * main model's rate. The `/cost` side is held in
+     * `packages/agent-product/src/command/session/__tests__/session-command-module.test.ts`.
      */
     it('matches what /cost reports for the same session (built from the same per-turn records)', () => {
       // 40,000 input tokens at 3 and 10,000 output tokens at 15 USD per million.

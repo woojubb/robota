@@ -166,12 +166,11 @@ async function evaluatePreToolHooks(
   // not decide policy — the same split as between the decoder and the runner.
   if (isEnforcing('PreToolUse')) {
     // Bind the array, not `errors?.[0]`: narrowing the element does not narrow the collection, and
-    // the count below needs the collection. The earlier shape needed a `?? 1` fallback that could
-    // never be taken, which reads as though the array might be absent here.
+    // the count below needs the collection.
     const failures = hookResult.errors;
     const failure = failures?.[0];
-    // ONE binding for one field. Two bindings, each defended differently against `undefined`, is a
-    // drift surface: the two branches below disagreed about whether the field could be absent.
+    // ONE binding for one field. Two bindings, each defended differently against `undefined`, could
+    // disagree about whether the field can be absent.
     const unregistered = hookResult.unknownHookTypes ?? [];
 
     // A configured hook type with no registered executor ran NOTHING. If the gate proceeded after
@@ -185,10 +184,8 @@ async function evaluatePreToolHooks(
     // executors need, so such a config validates and can never run. That gap is the
     // reason this text says what to DO rather than only what happened.
     //
-    // Built once and used by both branches. The earlier shape wrote the cause twice — a full
-    // sentence in the standalone branch and a shorter one appended to the error branch — so the
-    // operator with TWO faults got less guidance than the one with a single fault, which is exactly
-    // backwards, and the two wordings were free to drift apart.
+    // Built once and used by both branches, so the operator with TWO faults gets the same guidance
+    // as the one with a single fault, and two wordings cannot drift apart.
     const unregisteredReason =
       unregistered.length > 0
         ? `Hook type(s) with no registered executor: ${unregistered.join(', ')}. ` +
@@ -205,10 +202,10 @@ async function evaluatePreToolHooks(
         // Naming only the first would hide that several gates failed; the count is the cheap half of
         // that, and the reason line stays one line.
         (others > 0 ? ` (+${others} more hook failure(s))` : '') +
-        // Both causes in ONE reason. This branch returns before the unregistered branch, so a turn
-        // carrying both used to report only the error — the operator fixed the named cause, retried,
-        // and hit a second denial with no warning it was queued. A fail-closed gate that reveals its
-        // reasons one per attempt is a gate you debug by being repeatedly stopped.
+        // Both causes in ONE reason. This branch returns before the unregistered branch, so a call
+        // carrying both would otherwise report only the error, and the operator who fixed it would
+        // hit a second denial. A fail-closed gate that reveals its reasons one per attempt is a
+        // gate you debug by being repeatedly stopped.
         (unregisteredReason !== '' ? ` Also unevaluated — ${unregisteredReason}` : '');
       return { result: toolFailure('hook-blocked', reason, { blocked: true, reason }), hookResult };
     }

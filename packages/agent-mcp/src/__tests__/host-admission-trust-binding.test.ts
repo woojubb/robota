@@ -134,8 +134,8 @@ describe('MCP activation host admission trust binding', () => {
     const service = new MCPActivationAdmissionService();
     const trustedRequest = request();
 
-    // Mirrors the unknown-SOURCE red-proof above, but for the DECIDING authority instead: with the
-    // old require-list form (`authority === 'project' || authority === 'plugin'`), an authority
+    // Mirrors the unknown-SOURCE case above, but for the DECIDING authority instead: with a
+    // require-list form (`authority === 'project' || authority === 'plugin'`), an authority
     // outside the union — cast the same way the unknown-source case does — would fall through to
     // `false` and be treated as allowed to decide. The allowlist form refuses by default.
     const unknownAuthority = 'workflow' as unknown as TMCPApprovalAuthority;

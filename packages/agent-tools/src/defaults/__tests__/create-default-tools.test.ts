@@ -85,11 +85,10 @@ describe('createDefaultTools', () => {
     }
   });
 
-  // MUST 4: `WebFetch` used to be the module-level singleton `webFetchTool` from
-  // `@robota-sdk/agent-tools` — the SAME object on every call. Two concurrently open sessions each
-  // built from `createDefaultTools({cwd})` then shared it and tripped a resource guard's
-  // `resource-reused` even though nothing about the tool needs sharing across sessions. A fresh
-  // instance per call is the fix, mirroring Glob/Grep.
+  // The module-level singleton `webFetchTool` would be the SAME object on every call. Two
+  // concurrently open sessions, each built from `createDefaultTools({cwd})`, would then share it
+  // and trip a resource guard's `resource-reused`, though nothing about the tool needs sharing
+  // across sessions.
   it('MUST 4: WebFetch is a fresh instance per call, not a context-free singleton', () => {
     const first = createDefaultTools({ cwd: ASSEMBLY_ROOT });
     const second = createDefaultTools({ cwd: ASSEMBLY_ROOT });

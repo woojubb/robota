@@ -215,9 +215,9 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The refusal walk (§ Decision, "Refusals"). Depth and node count are counted over the WHOLE graph,
- * not just the branch that eventually fails, so two calls on the same schema agree regardless of
- * which branch a caller happens to look at (determinism).
+ * The refusal walk. Depth and node count are counted over the WHOLE graph, not just the branch that
+ * eventually fails, so two calls on the same schema agree regardless of which branch a caller
+ * happens to look at (determinism).
  */
 function findRejection(
   node: unknown,

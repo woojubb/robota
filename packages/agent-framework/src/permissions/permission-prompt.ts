@@ -1,7 +1,7 @@
 /**
  * Interactive permission prompt — asks the user whether to allow a tool invocation
- * using an arrow-key selector. Canonical implementation (SSOT).
- * Used by both agent-sdk query() and agent-cli.
+ * using an arrow-key selector. Canonical implementation (SSOT), exported for a host that prompts in
+ * a terminal.
  */
 
 import { consentScopeFor as sessionConsentScopeFor } from '@robota-sdk/agent-session';

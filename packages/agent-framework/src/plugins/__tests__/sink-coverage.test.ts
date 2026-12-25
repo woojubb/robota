@@ -134,8 +134,8 @@ describe('a marketplace manifest name cannot select a destination outside its ro
   afterEach(() => rmSync(base, { recursive: true, force: true }));
 
   it('refuses a manifest whose name traverses out of the marketplaces directory', () => {
-    // The reproduction the issue describes: a REMOTE manifest named `../../escaped-market` selected
-    // the rename destination, so the marketplace landed outside its root.
+    // A manifest's name selects the rename destination, and a manifest can be REMOTE: one named
+    // `../../escaped-market` would place the marketplace outside its root.
     const localSource = join(base, 'source');
     mkdirSync(join(localSource, '.claude-plugin'), { recursive: true });
     writeJson(join(localSource, '.claude-plugin', 'marketplace.json'), {

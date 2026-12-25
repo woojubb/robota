@@ -13,10 +13,10 @@ import type { IParameterSchema, IUniversalObjectValue } from '@robota-sdk/agent-
 export type TMCPCapabilityDomain = 'tools' | 'prompts' | 'resources';
 
 /**
- * Three-valued on purpose (spec § Decision): a capability the server never declared is
- * `unsupported` and is NEVER called; one it declared with zero items is `supported` with
- * `count: 0`. A two-valued model cannot tell those apart, and calling an undeclared capability
- * violates "only use capabilities that were successfully negotiated".
+ * Three-valued on purpose: a capability the server never declared is `unsupported` and is NEVER
+ * called; one it declared with zero items is `supported` with `count: 0`. A two-valued model cannot
+ * tell those apart, and calling an undeclared capability violates "only use capabilities that were
+ * successfully negotiated".
  */
 export type TMCPCapabilityState =
   | { readonly kind: 'unsupported' }

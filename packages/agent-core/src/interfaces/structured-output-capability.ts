@@ -1,17 +1,17 @@
 /**
  * How a (provider, model) pair can be asked for structured output, and how sure we are.
  *
- * The runtime had no way to know whether the attempt it was wrapping carried a schema at all. A
- * provider whose surface cannot express `json_schema` accepted the request and ignored it, the
- * retry loop saw prose, and the caller got "failed schema validation after 3 attempts" — three full
+ * Without it the runtime cannot know whether the attempt it is wrapping carries a schema at all. A
+ * provider whose surface cannot express `json_schema` accepts the request and ignores it, the retry
+ * loop sees prose, and the caller gets "failed schema validation after 3 attempts" — three full
  * model calls to discover something knowable before the first was sent.
  *
- * Two axes, not one. An earlier shape proposed a flat `'native' | 'none' | 'unknown'`, which kept the
- * axis the runtime does not act on and discarded the one that decides what gets sent:
+ * Two axes, not one. A flat `'native' | 'none' | 'unknown'` would keep the axis the runtime does
+ * not act on and discard the one that decides what gets sent:
  *
  * - **mechanism** — WHICH transport carries the schema. This is what changes the request.
- * - **provenance** — WHERE the answer came from, and therefore how much to trust it. `'unknown'` was
- *   never a capability; it is unverified provenance, and separating the two lets a known mechanism
+ * - **provenance** — WHERE the answer came from, and therefore how much to trust it. `'unknown'` is
+ *   not a capability; it is unverified provenance, and separating the two lets a known mechanism
  *   coexist with an endpoint that may not honour it.
  *
  * Both vocabularies list only what something in this repository actually produces. A member no

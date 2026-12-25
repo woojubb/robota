@@ -189,9 +189,8 @@ export async function runModeC(): Promise<void> {
     (options.agentDefinitions ?? []).some((definition) => definition.name === 'acme-triager'),
   );
   section('C5 — the tool axis at PARITY with the command and subagent axes');
-  // `cwd` is required. This proof only compares tool NAMES, so any root would do — which
-  // is exactly why it must be an explicit one rather than an omission: the omission is what used to
-  // produce a tool set with no containment boundary at all.
+  // `cwd` is required: it is the root the file tools are contained by. This proof only compares
+  // tool NAMES, so any root would do.
   const frameworkDefaultToolNames = createDefaultTools({ cwd: process.cwd() }).map((tool) =>
     tool.getName(),
   );
@@ -201,11 +200,9 @@ export async function runModeC(): Promise<void> {
     !frameworkDefaultToolNames.includes('AcmeTicketLookup') &&
       (options.additionalTools ?? []).some((tool) => tool.getName() === 'AcmeTicketLookup'),
   );
-  // The four assertions the item's verification scenario names. Until this change the
-  // aggregator was published by `@robota-sdk/agent-framework` and `agent-product/coding` rebuilt the same list
-  // by hand; the two were held together by a NAME-equality pin, which is a pin that can pass while
-  // being unable to fail. The set has ONE owner now, so the questions worth
-  // asking from outside the monorepo changed.
+  // The default set has ONE owner, `@robota-sdk/agent-tools/defaults`, and `agent-product/coding`
+  // consumes it. These checks ask from outside the monorepo what the set holds, and that the
+  // published packages agree on it.
   const ALWAYS_PRESENT = [
     'Shell',
     'Bash',

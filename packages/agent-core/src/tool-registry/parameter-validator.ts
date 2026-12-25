@@ -16,11 +16,10 @@ import type { TUniversalValue } from '../interfaces/types';
  * size bounds, pattern, a nested object's own properties and requirements, a union's branches — is
  * `validateAgainstJsonSchema`'s, the single complete walk over the subset.
  *
- * The split is by CONCERN, not by kind. Delegating only some kinds is what made constraint
- * enforcement depend on where a node sat: a `minimum` was checked inside a nested object and
- * ignored at the top level, and two message dialects appeared at the same position depending on the
- * declared type. That is the divergence this item exists to remove, so the boundary is drawn once
- * and applies to every node.
+ * The split is by CONCERN, not by kind. Delegating only some kinds would make constraint
+ * enforcement depend on where a node sits: a `minimum` checked inside a nested object and ignored
+ * at the top level, and two message dialects at the same position depending on the declared type.
+ * So the boundary is drawn once and applies to every node.
  */
 function validateParameterType(
   key: string,
@@ -85,8 +84,8 @@ function leafTypeMismatch(
       return undefined;
 
     case undefined:
-      // Reachable since `type` became optional for union nodes. A node with neither is not a valid
-      // subset node, and accepting it silently is the failure class this item removes.
+      // Reachable because `type` is optional, for union nodes. A node with neither is not a valid
+      // subset node, and accepting it silently would leave the parameter unchecked.
       return `Parameter "${key}" declares neither a type nor anyOf`;
 
     default:

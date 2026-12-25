@@ -1,11 +1,11 @@
 /**
  * The doctor's evidence model.
  *
- * `fail` is the only status that raises the exit code — the diagnostic command contract shipped
- * with. `not-configured` names an absent optional capability out loud instead of treating
- * it as healthy. `not-probed` is a CLOSED list of probes the read-only doctor deliberately does not
- * run (see {@link TDoctorNotProbed}); an UNEXPECTED inability to probe is `warn` with its reason,
- * never `not-probed` — the third state `enforcement-architecture.md` says must never read as a pass.
+ * `fail` is the only status that raises the exit code. `not-configured` names an absent optional
+ * capability out loud instead of treating it as healthy. `not-probed` is a CLOSED list of probes
+ * the read-only doctor deliberately does not run (see {@link TDoctorNotProbed}); an UNEXPECTED
+ * inability to probe is `warn` with its reason, never `not-probed`: a check that could not run must
+ * never read as a pass.
  */
 import type { IFileSystem, TProviderDefinition } from '@robota-sdk/agent-core';
 import type {

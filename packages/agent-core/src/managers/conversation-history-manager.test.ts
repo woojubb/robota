@@ -494,10 +494,9 @@ describe('ConversationHistory', () => {
 
   describe('Tool execution loop prevention integration test', () => {
     it('should prevent infinite tool execution by preserving conversation history correctly', () => {
-      // This test simulates the exact scenario that was causing infinite tool execution
+      // A history that drops the assistant's tool call would leave the model asking for the same
+      // tool again and again.
       const session = new ConversationStore();
-
-      // Simulate the conversation flow that was causing the issue:
 
       // Turn 1: User asks for calculation
       session.addUserMessage('What is 5 plus 3?');

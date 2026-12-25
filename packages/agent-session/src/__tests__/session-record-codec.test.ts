@@ -5,8 +5,7 @@
  *   1. a malformed corpus, asserting `corrupt` and never a throw;
  *   2. a single-field mutation per nested contract family, asserting the reported field PATH.
  *
- * The second is the property test the issue asks for, spelled as a table: no single-field mutation
- * of a valid record decodes as valid.
+ * The second is a property spelled as a table: no single-field mutation in it decodes as valid.
  */
 
 import { PARAMETER_SCHEMA_KEYWORDS } from '@robota-sdk/agent-core';

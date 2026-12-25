@@ -2,8 +2,8 @@
  * Builds an {@link IMCPCatalog} from what each configured server discovered.
  *
  * This is the ONE place that decides exposure: every discovered tool/prompt/resource ends up in
- * exactly one of `adopted`, `adapted` or `rejected` — never silently dropped
- * (`enforcement-architecture.md`, "Silence is not success"). Naming and its collisions are owned by
+ * exactly one of `adopted`, `adapted` or `rejected` — never silently dropped, because a server's
+ * owner would take silence for success. Naming and its collisions are owned by
  * `./naming.ts`; schema narrowing is owned by `../third-party-schema.ts`. This module only
  * sequences them: name first, resolve collisions, THEN narrow and report — narrowing a tool that a
  * collision will reject anyway would run narrowing for an entry nobody will ever call.
@@ -128,7 +128,7 @@ function rejectedTransportEntry(input: IMCPCatalogInput): IMCPCatalogRejection {
   // in `servers[]`: `IMCPCatalogServerEntry.transport` (`./types.ts`, not owned by this unit)
   // is typed to exactly the two supported transports, so there is no honest value to put there
   // for a server that was never allowed to speak one of them — only the `rejected`
-  // bucket records this case (§ Decision, "rejected transports are refusals").
+  // bucket records this case.
   return {
     kind: 'server',
     serverId: input.serverId,

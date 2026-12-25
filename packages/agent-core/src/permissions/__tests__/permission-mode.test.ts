@@ -13,11 +13,10 @@ import type { TPermissionMode } from '../types';
 /**
  * What a permission MODE decides, which is all this package owns.
  *
- * This file used to assert that the web tools are auto in every mode. That is a fact
- * about those TOOLS, and it was assertable here only because the foundation held a table of product
- * tool names — the arrangement this item removed. Which class a tool belongs to is now asserted
- * where the tool is defined (`packages/agent-tools/src/__tests__/tool-permission-profiles.test.ts`);
- * what belongs here is the policy those classes are decided by.
+ * That the web tools are auto in every mode, say, is a fact about those TOOLS, and the foundation
+ * holds no table of product tool names. Which class a tool belongs to is asserted where the tool is
+ * defined (`packages/agent-tools/src/__tests__/tool-permission-profiles.test.ts`); what belongs
+ * here is the policy those classes are decided by.
  */
 
 const ALL_MODES: TPermissionMode[] = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];

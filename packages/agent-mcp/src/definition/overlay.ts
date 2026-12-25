@@ -19,21 +19,19 @@ export interface IMCPDisableOverlay {
    * Server names to disable, each with the reason shown beside the entry.
    *
    * Optional, because "no server is disabled" is a real state a caller expresses as `{}` — and an
-   * overlay that threw on it would make the empty case the one that crashes. Passing `{}` once
-   * threw a TypeError out of `Object.keys(undefined)`.
+   * overlay that threw on it would make the empty case the one that crashes.
    */
   readonly disabled?: Readonly<Record<string, string>>;
 }
 
 /**
- * Contained.
+ * An overlay that names a server no definition has.
  *
  * This THROWS on operator input (a mistyped server name) while `getServer` in
  * `../management/results.ts` returns a typed not-found for the same class of error, and
- * `MCPActivationController` throws a third kind. `operational.md` mandates `Result<T, E>` for
- * fallible public functions; `common-mistakes.md` (entry 57) permits either and records "Mechanism:
- * none". Converting this one function would leave a caller handling failure two ways in one call
- * chain, so the convention is decided once, repository-wide.
+ * `MCPActivationController` throws a third kind. No rule says which of these a fallible public
+ * function should use, and nothing checks it; converting this one function alone would not settle
+ * it.
  */
 export class MCPOverlayError extends Error {
   constructor(message: string) {
