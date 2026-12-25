@@ -4,7 +4,7 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { linkDirectory } from '../testing/directory-link.js';
 import { createTrustedProjectSessionStoreFixture } from '../testing/trusted-project-state-fixture.js';
 
 let root: string;
@@ -88,7 +89,7 @@ describe('a project session claimed by one store instance', () => {
     mkdirSync(join(root, '.agent'), { recursive: true });
     const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'project-writer-elsewhere-')));
     try {
-      symlinkSync(elsewhere, join(root, '.agent', 'sessions'), 'dir');
+      linkDirectory(elsewhere, join(root, '.agent', 'sessions'));
       await expect(createTrustedProjectSessionStoreFixture(root)).rejects.toThrow(/link/);
     } finally {
       rmSync(elsewhere, { recursive: true, force: true });

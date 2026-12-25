@@ -21,6 +21,7 @@ import { join, posix } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import {
   WorkspaceAuthorityRequiredError,
@@ -179,7 +180,7 @@ describe('atomic checkpoint directory claims', () => {
     mkdirSync(outside);
     const state = createDirectoryEditCheckpointState(root);
     mkdirSync(join(root, 'session_1'));
-    symlinkSync(outside, join(root, 'session_1', 'turn-0001'));
+    linkDirectory(outside, join(root, 'session_1', 'turn-0001'));
     writeFileSync(join(root, 'session_1', 'turn-0002'), 'existing file');
     expect(() => state.claimDirectory?.('session_1/turn-0001', 'test')).toThrow();
     expect(() => state.claimDirectory?.('session_1/turn-0002', 'test')).toThrow();
