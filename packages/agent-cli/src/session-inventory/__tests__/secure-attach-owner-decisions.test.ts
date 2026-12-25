@@ -1,3 +1,6 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { expect, it, vi } from 'vitest';
 
 import { openPreparedOwnerLink } from '@robota-sdk/agent-local-host';
@@ -45,7 +48,7 @@ it('binds owner decisions to the driver returned by this exact link and signals 
     close: finishClose,
   };
   vi.mocked(openPreparedOwnerLink).mockResolvedValue({ link, grantNeeded: true });
-  const attach = await openSecureAttach({ root: '/tmp', workspace: '/tmp', brokerEndpoint: '/tmp/broker',
+  const attach = await openSecureAttach({ root: tmpdir(), workspace: tmpdir(), brokerEndpoint: join(tmpdir(), 'broker'),
     id: 'runtime', generation: 'generation', mode: 'drive', handover: {} as IOwnerHandover });
   const owner = attach.ownerSessions;
   expect(owner).toBeDefined();

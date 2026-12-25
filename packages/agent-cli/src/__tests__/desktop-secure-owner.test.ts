@@ -1,7 +1,6 @@
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -20,17 +19,18 @@ import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers
 import { resolveDesktopSecureLayout } from '../desktop-secure-layout.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../secure/__tests__/helpers.js';
 import { resolveSupervisedDirectory } from '../session-inventory/supervised-session-control.js';
-import { startTestBroker } from './helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
 
-it.each([
+// Secure conversations are unavailable on Windows: the runtime behind the session refuses to start there.
+it.skipIf(process.platform === 'win32').each([
   { nestedGit: false, revokeBeforeLock: false },
   { nestedGit: true, revokeBeforeLock: false },
   { nestedGit: true, revokeBeforeLock: true },
 ])('keeps a certified desktop session and globally locks after detach (%j)', async ({ nestedGit, revokeBeforeLock }) => {
-  const workspaceRoot = realpathSync(mkdtempSync(join(process.platform === 'win32' ? tmpdir() : realpathSync('/tmp'), 'desktop-owner-')));
+  const workspaceRoot = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'desktop-owner-')));
   roots.push(workspaceRoot);
   if (nestedGit) execFileSync('git', ['init', '--quiet', workspaceRoot]);
   const workspace = nestedGit ? join(workspaceRoot, 'nested') : workspaceRoot;
@@ -44,8 +44,7 @@ it.each([
   writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
   expect(readProductConversationMode(runtime.layout.userRoot)).toBe('secure');
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-  const broker = await startTestBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust);
+  const broker = await startTestRuntimeBroker(runtime);
   const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: workspaceRoot });
   if (prepared.status !== 'prepared') throw new Error('Restricted test folder preparation failed.');
   const retained = await requestWorkspaceRootBroker(endpoint, { op: 'retainRestricted', root: workspaceRoot, candidate: prepared.candidate });
