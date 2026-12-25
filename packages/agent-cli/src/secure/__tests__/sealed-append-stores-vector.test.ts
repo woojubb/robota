@@ -17,14 +17,11 @@ import {
   appendFileSync,
   cpSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -40,6 +37,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { createMemoryKeyringStore } from './helpers.js';
 
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
@@ -59,7 +57,7 @@ afterEach(() => {
 });
 
 function temp(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }
