@@ -1026,7 +1026,9 @@ posixDescribe('the /handoff adapter over the peer channel', () => {
     expect(final.stillMine).toBe(true);
     expect(onHandedOff).not.toHaveBeenCalled();
   }, 30_000);
+});
 
+describe('what the receiving operator is told about a hand-off', () => {
   it('tells the receiving operator the session is saved, not started, and how to resume it', () => {
     const said = describeHandoffArrival(
       'A',
