@@ -23,10 +23,9 @@
  * Other writes of the command line to a terminal are direct. Among them are a sentence of the CLI's
  * own in the groups above, such as a usage line or what `--attach` says of an argument it does not
  * take; a warning that a library or remote control emits as a warning of the process; and what
- * `bin/agent.cjs` prints when the CLI does not load. The writes that a program may read are direct
- * as well: the lines that the headless and the broker entry, `acp` and `mcp serve` write
- * themselves, and the result of a command on stdout unless it is named above, a model's answer in
- * print mode included.
+ * `bin/agent.cjs` prints when the CLI does not load. Direct as well, because a program may read
+ * them, are the lines that the headless and the broker entry, `acp` and `mcp serve` write
+ * themselves, and a model's answer in print mode.
  *
  * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
  * line on the screen. And a sequence that is opened and never closed takes the rest of its line with
