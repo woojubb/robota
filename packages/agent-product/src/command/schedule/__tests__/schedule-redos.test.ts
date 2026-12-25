@@ -1,13 +1,9 @@
 /**
- * CodeQL `js/polynomial-redos`: `/schedule cron` and `/monitor` argument parsing must stay
- * linear in the length of their argument string.
+ * `/schedule cron`, `/monitor` and `/loop` read their argument in time proportional to its length.
  *
- * Both commands are declared `modelInvocable: true` (see `schedule-command-module.ts`), so the
- * argument string is composed by the model — a prompt-injected model can therefore choose it.
- * The pre-fix regexes used `\s+(.+)$`; because `.` also matches a space, the split point between
- * `\s+` and `(.+)` was ambiguous and a non-matching argument was rejected in O(n^2). Measured
- * pre-fix on the inputs below: ~17s (`/schedule cron`) and ~15s (`/monitor`); post-fix, <1ms.
- * `/loop`'s leading interval had the same `\s+([\s\S]+)$` shape and is held to the same bound.
+ * All three are model-invocable (see `schedule-command-module.ts`), so a prompt-injected model
+ * chooses the argument. A parser that can split a run of whitespace in two ways tries every split
+ * before it refuses the argument, which takes time in the square of the run.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -16,47 +12,33 @@ import { executeLoopCommand } from '../loop-command.js';
 import { executeMonitorCommand } from '../schedule-command.js';
 import { parseScheduleSpec } from '../schedule-spec-parser.js';
 
-import type { IAgentJobHostContext } from '@robota-sdk/agent-framework';
 import { createTestAgentJobHost } from '@robota-sdk/agent-framework/testing';
 
-/** Long enough that the quadratic path takes >10s while the linear path stays sub-millisecond. */
-const PUMP_LENGTH = 200_000;
-
-/** Generous versus the <1ms the linear parse costs, and versus the >10s the quadratic one did. */
-const BUDGET_MS = 250;
-
-function elapsedMs(run: () => void): number {
-  const started = performance.now();
-  run();
-  return performance.now() - started;
-}
+/** Long enough that a parser which tries every split of the run does not end within a test's time. */
+const PUMP_LENGTH = 1_000_000;
 
 describe('schedule argument parsing is not polynomial-ReDoS-able', () => {
-  it('rejects a pumped `cron` spec in linear time', () => {
-    // Rejected because `(.+)$` cannot cross the newline, which is what forces the full backtrack.
+  it('refuses a `cron` spec whose instruction breaks its line behind a long whitespace run', () => {
     const hostile = `cron "* * * * *"${' '.repeat(PUMP_LENGTH)}a\nb`;
 
-    const took = elapsedMs(() => {
-      const result = parseScheduleSpec(hostile, 0);
-      expect(result.ok).toBe(false);
+    expect(parseScheduleSpec(hostile, 0)).toEqual({
+      ok: false,
+      error: expect.stringContaining('cron form needs a quoted expression'),
     });
-
-    expect(took).toBeLessThan(BUDGET_MS);
   });
 
-  it('rejects pumped `/monitor` arguments in linear time', async () => {
-    const host = createTestAgentJobHost();
+  it('refuses `/monitor` arguments whose instruction breaks its line behind a long whitespace run', async () => {
+    const spawnMonitorWake = vi.fn();
+    const host = createTestAgentJobHost({ spawnMonitorWake });
     const hostile = `"cmd" "pattern"${' '.repeat(PUMP_LENGTH)}a\nb`;
 
-    const started = performance.now();
     const result = await executeMonitorCommand(host, hostile);
-    const took = performance.now() - started;
 
-    expect(result.success).toBe(false);
-    expect(took).toBeLessThan(BUDGET_MS);
+    expect(result).toEqual({ success: false, message: expect.stringContaining('Usage: /monitor') });
+    expect(spawnMonitorWake).not.toHaveBeenCalled();
   });
 
-  it('still parses well-formed specs identically', () => {
+  it('parses well-formed specs', () => {
     const parsed = parseScheduleSpec('cron "0 9 * * *"   send the digest  ', 0);
 
     expect(parsed).toEqual({
@@ -65,7 +47,30 @@ describe('schedule argument parsing is not polynomial-ReDoS-able', () => {
     });
   });
 
-  it('still parses well-formed `/monitor` arguments identically', async () => {
+  it.each([
+    ['closes at the next quote of either kind', `cron "* * *' go`, '* * *', 'go'],
+    [
+      'takes any whitespace before the instruction',
+      'cron "* * *"\n\u2028\tgo on',
+      '* * *',
+      'go on',
+    ],
+    ['keeps quotes in the instruction', `cron '* * *' say "hi"`, '* * *', 'say "hi"'],
+  ])('%s', (_rule, args, cronExpression, instruction) => {
+    expect(parseScheduleSpec(args, 0)).toEqual({
+      ok: true,
+      spec: { cronExpression, instruction, recurring: true },
+    });
+  });
+
+  it.each(['cron "* * *"go', 'cron "" go', 'cron "* * *"', 'cron "* * * go', 'cron * * * go'])(
+    'refuses a spec without a quoted expression and an instruction apart from it: %s',
+    (args) => {
+      expect(parseScheduleSpec(args, 0).ok).toBe(false);
+    },
+  );
+
+  it('parses well-formed `/monitor` arguments', async () => {
     const spawnMonitorWake = vi.fn().mockResolvedValue({ id: 'job-1' });
     const host = createTestAgentJobHost({ spawnMonitorWake });
 
@@ -81,26 +86,22 @@ describe('schedule argument parsing is not polynomial-ReDoS-able', () => {
     );
   });
 
-  it('parses a pumped leading-interval `/loop` in linear time', async () => {
-    // The shape CodeQL named for `\s+([\s\S]+)$`: an interval, then a long run of whitespace.
+  it('refuses a leading-interval `/loop` with no duration before a long whitespace run', async () => {
     const spawnScheduledWake = vi.fn();
     const host = createTestAgentJobHost({ spawnScheduledWake });
-    const hostile = `0s\t${'\t\t'.repeat(PUMP_LENGTH)}x`;
+    const hostile = `0s${'\t'.repeat(PUMP_LENGTH)}a\nb`;
 
-    const started = performance.now();
     const result = await executeLoopCommand(host, vi.fn(), hostile);
-    const took = performance.now() - started;
 
-    expect(result.success).toBe(false);
+    expect(result).toEqual({ success: false, message: expect.stringContaining('Usage: /loop') });
     expect(spawnScheduledWake).not.toHaveBeenCalled();
-    expect(took).toBeLessThan(BUDGET_MS);
   });
 
   it.each([
     ['5m check the build', 'check the build'],
     ['5m \t\n  check   the build  ', 'check   the build'],
     ['5M\ncheck', 'check'],
-  ])('still reads a leading-interval `/loop` identically: %j', async (args, instruction) => {
+  ])('reads a leading-interval `/loop`: %j', async (args, instruction) => {
     const spawnScheduledWake = vi.fn().mockResolvedValue({ id: 'loop_1' });
     const host = createTestAgentJobHost({ spawnScheduledWake });
 

@@ -3,7 +3,12 @@
  */
 
 import { MonitorCommandRefusedError } from '@robota-sdk/agent-framework';
-import { parseScheduleSpec } from './schedule-spec-parser.js';
+import {
+  parseScheduleSpec,
+  readInstruction,
+  readPastSpace,
+  readQuoted,
+} from './schedule-spec-parser.js';
 
 import type { IAgentJobHostContext } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
@@ -121,14 +126,11 @@ const MONITOR_USAGE = 'Usage: /monitor "<command>" "<pattern>" <instruction>';
 function parseMonitorArgs(
   args: string,
 ): { command: string; matchPattern: string; instruction: string } | null {
-  // `(\S.*)` — not `(.+)`: `\s+(.+)` is ambiguous (`.` also matches spaces), so a failing input
-  // runs in O(n^2). Requiring a non-space first character pins the split point after the greedy
-  // `\s+` and makes the match linear, without changing which inputs are accepted.
-  const match = /^["']([^"']+)["']\s+["']([^"']+)["']\s+(\S.*)$/.exec(args.trim());
-  if (!match) return null;
-  const instruction = match[3]!.trim();
-  if (instruction.length === 0) return null;
-  return { command: match[1]!, matchPattern: match[2]!, instruction };
+  const command = readQuoted(args.trim());
+  const pattern = command && readQuoted(readPastSpace(command.rest) ?? '');
+  const instruction = pattern && readInstruction(pattern.rest);
+  if (!instruction) return null;
+  return { command: command.value, matchPattern: pattern.value, instruction };
 }
 
 export async function executeMonitorCommand(
