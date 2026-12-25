@@ -34,12 +34,15 @@ afterEach(async () => {
 });
 
 const FRAME_BYTES = 512 * 1024;
-const text = (size: number): string => JSON.stringify({ type: 'text_delta', delta: 'x'.repeat(size) });
+const text = (size: number): string =>
+  JSON.stringify({ type: 'text_delta', delta: 'x'.repeat(size) });
 
 interface IReadingLater {
   readonly link: IAdmittedRuntimeLink;
   readonly record: ReturnType<typeof recordingRuntime>['record'];
   readonly socket: Socket;
+  /** The runtime's end of the same connection. */
+  readonly runtimeSide: Socket;
   readonly reader: ReturnType<typeof frameReader>;
   readonly opened: IInitiatorLink;
 }
@@ -55,11 +58,14 @@ async function slowReader(closeFlushTimeoutMs?: number): Promise<IReadingLater> 
     identity.answerSpawnerExchange(exchange.message),
   );
   const runtime = recordingRuntime(identity);
-  const server = await listen(
-    controlEndpoint(identity, runtime.admit, {
-      ...(closeFlushTimeoutMs === undefined ? {} : { closeFlushTimeoutMs }),
-    }),
-  );
+  const serve = controlEndpoint(identity, runtime.admit, {
+    ...(closeFlushTimeoutMs === undefined ? {} : { closeFlushTimeoutMs }),
+  });
+  let runtimeSide: Socket | undefined;
+  const server = await listen((accepted) => {
+    runtimeSide = accepted;
+    serve(accepted);
+  });
   servers.push(server);
   const socket = await connect(server.port);
   const reader = frameReader(socket);
@@ -69,14 +75,22 @@ async function slowReader(closeFlushTimeoutMs?: number): Promise<IReadingLater> 
   socket.write(frame(proof));
   expect(decodeRuntimeMessage(link.open((await reader.next())!).plaintext)?.op).toBe('custody');
   await until(() => runtime.record.links.length === 1);
-  return { link: runtime.record.links[0]!, record: runtime.record, socket, reader, opened: link };
+  return {
+    link: runtime.record.links[0]!,
+    record: runtime.record,
+    socket,
+    runtimeSide: runtimeSide!,
+    reader,
+    opened: link,
+  };
 }
 
 /** Sends frames until the runtime still holds some of them, and returns how many it sent. */
 function sendUntilQueued(link: IAdmittedRuntimeLink): number {
   let sent = 0;
   while (link.pendingBytes() === 0) {
-    if (sent >= 256) throw new Error('The runtime never held a byte back from a client that does not read.');
+    if (sent >= 256)
+      throw new Error('The runtime never held a byte back from a client that does not read.');
     link.sendSession(text(FRAME_BYTES));
     sent += 1;
   }
@@ -121,7 +135,11 @@ describe('closing a link', () => {
 
     socket.resume();
     let delivered = 0;
-    for (let frameBytes = await reader.next(); frameBytes !== undefined; frameBytes = await reader.next()) {
+    for (
+      let frameBytes = await reader.next();
+      frameBytes !== undefined;
+      frameBytes = await reader.next()
+    ) {
       expect(opened.open(frameBytes).kind).toBe('session');
       delivered += 1;
     }
@@ -130,9 +148,11 @@ describe('closing a link', () => {
   });
 
   it('cuts a client that does not take what is queued once the grace has passed', async () => {
-    const { link, socket, record } = await slowReader(100);
-    socket.pause();
-    sendUntilQueued(link);
+    const { link, socket, record, runtimeSide } = await slowReader(100);
+    // No write of the runtime's stream finishes, so only the cut can end it: how much a socket takes
+    // for a client that does not read is the platform's choice.
+    runtimeSide._write = () => undefined;
+    link.sendSession(text(16));
 
     link.close();
     // Still held back for the client while the grace runs, then cut.
@@ -143,14 +163,19 @@ describe('closing a link', () => {
   });
 
   it('hears nothing more from the client', async () => {
-    const { link, socket, record, opened } = await slowReader();
-    socket.pause();
-    sendUntilQueued(link);
-    link.close();
+    const { link, socket, runtimeSide, record, opened } = await slowReader();
+    const late = frame(opened.seal('session', Buffer.from(JSON.stringify({ type: 'get-status' }))));
+    let arrived = 0;
+    runtimeSide.on('data', (chunk: Buffer) => {
+      arrived += chunk.length;
+    });
 
-    socket.write(frame(opened.seal('session', Buffer.from(JSON.stringify({ type: 'get-status' })))));
-    socket.resume();
-    await until(() => socket.destroyed || socket.readableEnded);
+    link.close();
+    // Pushed into the runtime's stream, not written by the client: whether bytes still in flight are
+    // read before the flushed socket closes, and what the client then sees, is the platform's choice.
+    runtimeSide.push(late);
+
+    expect(arrived).toBe(late.length);
     expect(record.sessionData).toEqual([]);
     socket.destroy();
   });

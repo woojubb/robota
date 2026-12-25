@@ -43,6 +43,7 @@ import {
 } from '../owner-vocabulary.js';
 import {
   BINDING,
+  NEVER_MS,
   connect,
   controlEndpoint,
   frame,
@@ -363,7 +364,7 @@ describe('what a runtime sends from inside admit', () => {
     // Listeners attached as the open resolves hear what was sent behind the notice.
     const received: unknown[] = [];
     client.session.onMessage((message) => received.push(message));
-    await until(() => client.custody.unlocked && received.length === 1, 1_000);
+    await until(() => client.custody.unlocked && received.length === 1);
     expect(received).toEqual([{ type: 'text_delta', delta: 'early' }]);
     expect(runtime.record.links[0]!.closed).toBe(false);
     client.close();
@@ -404,7 +405,7 @@ describe('what a runtime sends right behind its custody notice', () => {
     const client = await openOwnerLink(await connect(port), owner);
     const received: unknown[] = [];
     client.session.onMessage((message) => received.push(message));
-    await until(() => received.length === 1, 1_000);
+    await until(() => received.length === 1);
     expect(received).toEqual([{ type: 'text_delta', delta: 'behind' }]);
     client.close();
   });
@@ -414,7 +415,7 @@ describe('what a runtime sends right behind its custody notice', () => {
     const client = await openOwnerLink(await connect(port), owner);
     const received: unknown[] = [];
     client.session.onMessage((message) => received.push(message));
-    await until(() => received.length === 1, 1_000);
+    await until(() => received.length === 1);
     expect(received).toEqual([{ type: 'text_delta', delta: 'behind' }]);
     await client.closed;
   });
@@ -656,8 +657,8 @@ describe('the runtime refuses, and says nothing', () => {
     const announced = Buffer.alloc(4);
     announced.writeUInt32BE(LINK_HELLO_BYTES + 1);
     socket.write(Buffer.concat([Buffer.from(LINK_REQUEST_LINE), announced]));
-    // Closed on the length alone, long before the handshake would time out.
-    await until(() => reader.closed(), 2_000);
+    // Closed on the length alone: this runtime's handshake never times out.
+    await until(() => reader.closed());
     expect(reader.received()).toHaveLength(0);
     expect(runtime.record.links).toEqual([]);
   });
@@ -672,7 +673,7 @@ describe('the runtime refuses, and says nothing', () => {
     const announced = Buffer.alloc(4);
     announced.writeUInt32BE(LINK_PROOF_MAX_BYTES + 1);
     socket.write(announced);
-    await until(() => reader.closed(), 2_000);
+    await until(() => reader.closed());
     expect(reader.received()).toHaveLength(frame(challenge).length);
     expect(runtime.record.links).toEqual([]);
   });
@@ -767,25 +768,6 @@ describe('the client', () => {
   });
 });
 
-/** How an opening ended, or `'never settled'`: an open that waits forever is the failure under test. */
-async function outcomeOf(opening: Promise<unknown>, withinMs = 2_000): Promise<unknown> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const never = new Promise<string>((resolve) => {
-    timer = setTimeout(() => resolve('never settled'), withinMs);
-  });
-  try {
-    return await Promise.race([
-      opening.then(
-        () => 'opened',
-        (error: unknown) => error,
-      ),
-      never,
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** A stream that takes writes, never answers, and ignores `destroy`. */
 class StuckStream extends Duplex {
   override _read(): void {}
@@ -802,15 +784,15 @@ describe('a stream that cannot answer', () => {
     const { spawnerKey, instancePublicKey, port } = await startRuntime();
     const openings = [
       (stream: Socket) =>
-        openSpawnerLink(stream, spawnerKey, instancePublicKey, { timeoutMs: 200 }),
-      (stream: Socket) => openOwnerLink(stream, owner, { timeoutMs: 200 }),
+        openSpawnerLink(stream, spawnerKey, instancePublicKey, { timeoutMs: NEVER_MS }),
+      (stream: Socket) => openOwnerLink(stream, owner, { timeoutMs: NEVER_MS }),
     ];
     for (const open of openings) {
       const socket = await connect(port);
       const closed = once(socket, 'close');
       socket.destroy();
       await closed;
-      expect(await outcomeOf(open(socket))).toBeInstanceOf(OwnerLinkClosedError);
+      await expect(open(socket)).rejects.toBeInstanceOf(OwnerLinkClosedError);
     }
   });
 
@@ -819,7 +801,7 @@ describe('a stream that cannot answer', () => {
     const opening = openSpawnerLink(new StuckStream(), spawnerKey, instancePublicKey, {
       timeoutMs: 50,
     });
-    expect(await outcomeOf(opening)).toBeInstanceOf(OwnerLinkClosedError);
+    await expect(opening).rejects.toBeInstanceOf(OwnerLinkClosedError);
   });
 
   it('serves a stream that is already closed by admitting nothing and releasing its handshake timer', async () => {

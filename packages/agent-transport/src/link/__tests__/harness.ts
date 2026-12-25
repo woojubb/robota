@@ -33,6 +33,12 @@ export const BINDING: ILinkBinding = {
   generation: 'AAECAwQFBgcICQoLDA0ODw',
 };
 
+/**
+ * A product timeout no test reaches: a handshake or a flush ends only by what the test does, and one
+ * that never ends is left to the runner's hang bound. A test of a timeout passes its own.
+ */
+export const NEVER_MS = 2 ** 31 - 1;
+
 export interface IListening {
   readonly port: number;
   readonly server: Server;
@@ -120,12 +126,8 @@ export function controlEndpoint(
         binding: BINDING,
         rest: request.rest,
         admit,
-        ...(options.handshakeTimeoutMs !== undefined
-          ? { handshakeTimeoutMs: options.handshakeTimeoutMs }
-          : {}),
-        ...(options.closeFlushTimeoutMs !== undefined
-          ? { closeFlushTimeoutMs: options.closeFlushTimeoutMs }
-          : {}),
+        handshakeTimeoutMs: options.handshakeTimeoutMs ?? NEVER_MS,
+        closeFlushTimeoutMs: options.closeFlushTimeoutMs ?? NEVER_MS,
       });
     });
   };
@@ -238,16 +240,19 @@ export function frame(payload: Uint8Array): Buffer {
 
 /** Reads length-prefixed frames off a socket by hand, and everything else it receives. */
 export function frameReader(socket: Socket) {
-  let buffered = Buffer.alloc(0);
-  let received = Buffer.alloc(0);
+  // Chunks are joined only when a frame is whole, so a large backlog is not copied once per chunk.
+  const all: Buffer[] = [];
+  let unread: Buffer[] = [];
+  let unreadBytes = 0;
   const waiters: Array<() => void> = [];
   let ended = false;
   const wake = (): void => {
     for (const waiter of waiters.splice(0)) waiter();
   };
   socket.on('data', (chunk: Buffer) => {
-    buffered = Buffer.concat([buffered, chunk]);
-    received = Buffer.concat([received, chunk]);
+    all.push(chunk);
+    unread.push(chunk);
+    unreadBytes += chunk.length;
     wake();
   });
   socket.on('close', () => {
@@ -259,12 +264,14 @@ export function frameReader(socket: Socket) {
     /** The next frame, or `undefined` once the socket closed without one. */
     async next(): Promise<Buffer | undefined> {
       for (;;) {
-        if (buffered.length >= 4) {
-          const length = buffered.readUInt32BE(0);
-          if (buffered.length >= 4 + length) {
-            const payload = buffered.subarray(4, 4 + length);
-            buffered = buffered.subarray(4 + length);
-            return payload;
+        if (unreadBytes >= 4) {
+          if (unread[0]!.length < 4) unread = [Buffer.concat(unread)];
+          const length = unread[0]!.readUInt32BE(0);
+          if (unreadBytes >= 4 + length) {
+            const joined = unread.length === 1 ? unread[0]! : Buffer.concat(unread);
+            unread = [joined.subarray(4 + length)];
+            unreadBytes -= 4 + length;
+            return joined.subarray(4, 4 + length);
           }
         }
         if (ended) return undefined;
@@ -272,18 +279,17 @@ export function frameReader(socket: Socket) {
       }
     },
     /** Every byte the socket received so far. */
-    received: () => received,
+    received: () => Buffer.concat(all),
     closed: () => ended,
   };
 }
 
-/** Resolves once `condition` holds, polling on the event loop (never a fixed sleep). */
-export async function until(condition: () => boolean, timeoutMs = 5_000): Promise<void> {
-  const started = Date.now();
-  while (!condition()) {
-    if (Date.now() - started > timeoutMs) throw new Error('The condition did not hold in time.');
-    await new Promise((resolve) => setImmediate(resolve));
-  }
+/**
+ * Resolves once `condition`, which stays true from then on, holds; polls on the event loop. One that
+ * never holds is left to the runner's hang bound.
+ */
+export async function until(condition: () => boolean): Promise<void> {
+  while (!condition()) await new Promise((resolve) => setImmediate(resolve));
 }
 
 /**

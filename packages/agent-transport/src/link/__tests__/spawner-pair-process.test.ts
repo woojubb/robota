@@ -20,7 +20,7 @@ import { SPAWNER_EXCHANGE_REPLY_BYTES, startSpawnerExchange } from '@robota-sdk/
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { completeSpawnerPair, openSpawnerLink } from '../index.js';
-import { BINDING, connect } from './harness.js';
+import { BINDING, NEVER_MS, connect } from './harness.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/pair-runtime.ts', import.meta.url));
 const PACKAGE_DIR = fileURLToPath(new URL('../../..', import.meta.url));
@@ -78,19 +78,13 @@ const alive = (pid: number): boolean => {
 };
 
 /**
- * How long the runtime may take to boot and answer. It is a fresh process, so the cost grows with the
- * load on the machine: a loaded Windows runner needed about three seconds.
- */
-const REPLY_BOUND_MS = 20_000;
-
-/**
  * The spawner's side by hand, to watch the pair itself: writes first, waits for the answer, then waits
- * `watchMs` for the end. The watch starts at the answer, not at the write, because the answer comes only
- * once the runtime has booted.
+ * for the end. `watchMs` is for a pair that may stay open: it starts at the answer, not at the write,
+ * because the answer comes only once the runtime has booted.
  */
 async function exchangeAndWatch(
   pair: Duplex,
-  watchMs: number,
+  watchMs?: number,
 ): Promise<{ reply: Buffer; ended: boolean }> {
   const exchange = startSpawnerExchange();
   const chunks: Buffer[] = [];
@@ -105,17 +99,21 @@ async function exchangeAndWatch(
     });
   });
   pair.write(exchange.message);
-  await Promise.race([answered, end, pause(REPLY_BOUND_MS, false, { ref: false })]);
+  await Promise.race([answered, end]);
   const reply = Buffer.concat(chunks);
   expect(reply.length).toBe(SPAWNER_EXCHANGE_REPLY_BYTES);
-  const ended = await Promise.race([end, pause(watchMs, false, { ref: false })]);
+  const ended = await (watchMs === undefined
+    ? end
+    : Promise.race([end, pause(watchMs, false, { ref: false })]));
   return { reply, ended };
 }
 
 describe('the spawner pair between real processes', () => {
   it('gives the spawner the key its runtime derived, which admits the spawner on the runtime endpoint', async () => {
     const runtime = startRuntime();
-    const { spawnerKey, instancePublicKey } = await completeSpawnerPair(runtime.pair);
+    const { spawnerKey, instancePublicKey } = await completeSpawnerPair(runtime.pair, {
+      timeoutMs: NEVER_MS,
+    });
     const { port } = await runtime.ready;
 
     const client = await openSpawnerLink(await connect(port), spawnerKey, instancePublicKey);
@@ -123,23 +121,27 @@ describe('the spawner pair between real processes', () => {
     expect(client.binding).toEqual(BINDING);
     client.close();
     spawnerKey.wipe();
-  }, 60_000);
+  });
 
   it('closes the descriptor before it starts anything, so the pair ends while a child of the runtime lives', async () => {
     const runtime = startRuntime('--grandchild');
-    const watching = exchangeAndWatch(runtime.pair, 30_000);
+    const watching = exchangeAndWatch(runtime.pair);
     const { grandchild } = await runtime.ready;
     const { ended } = await watching;
 
     expect(grandchild).toBeDefined();
     expect(alive(grandchild!)).toBe(true);
     expect(ended).toBe(true);
-  }, 60_000);
+  });
 
   it('measures whether a child started before the close holds the pair open (the control)', async () => {
     const runtime = startRuntime('--spawn-before-close');
     // The runtime waits for the spawner's first message, so the exchange starts before it is ready.
-    const watching = exchangeAndWatch(runtime.pair, 2_000);
+    // libuv passes a POSIX child only what it was given, so nothing leaks there; Windows is measured.
+    const watching = exchangeAndWatch(
+      runtime.pair,
+      process.platform === 'win32' ? 2_000 : undefined,
+    );
     const { grandchild } = await runtime.ready;
     const { ended } = await watching;
 
@@ -148,7 +150,6 @@ describe('the spawner pair between real processes', () => {
     console.info(
       `spawn-before-close on ${process.platform}: the pair ${ended ? 'ended' : 'stayed open'} while the child lived`,
     );
-    // libuv passes a POSIX child only what it was given, so nothing leaks there; Windows is measured.
     if (process.platform !== 'win32') expect(ended).toBe(true);
-  }, 60_000);
+  });
 });
