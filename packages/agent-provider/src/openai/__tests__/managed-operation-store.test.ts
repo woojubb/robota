@@ -1,8 +1,9 @@
-import { execFile, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -15,9 +16,45 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { promisify } from 'node:util';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ManagedOperationStore, type IManagedOperationBinding } from '../managed-operation-store';
+
+type TOpeningPoint =
+  | 'looks for the anchor'
+  | 'starts to install'
+  | 'moves its ledger into place'
+  | 'has installed'
+  | 'has anchored';
+/** What happens, once, when a store that opens reaches a point between two of its steps. */
+const meanwhile = vi.hoisted(() => new Map<TOpeningPoint, () => void>());
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs')>();
+  const reach = (point: TOpeningPoint): void => {
+    const act = meanwhile.get(point);
+    meanwhile.delete(point);
+    act?.();
+  };
+  return {
+    ...actual,
+    lstatSync: vi.fn((path: string) => {
+      if (path.endsWith('.identity')) reach('looks for the anchor');
+      return actual.lstatSync(path);
+    }),
+    mkdtempSync: (prefix: string) => {
+      reach('starts to install');
+      return actual.mkdtempSync(prefix);
+    },
+    renameSync: vi.fn((from: string, to: string) => {
+      reach('moves its ledger into place');
+      actual.renameSync(from, to);
+      reach('has installed');
+    }),
+    linkSync: (from: string, to: string) => {
+      actual.linkSync(from, to);
+      reach('has anchored');
+    },
+  };
+});
 
 const parents: string[] = [];
 const stores: ManagedOperationStore[] = [];
@@ -43,14 +80,18 @@ const moduleUrl = new URL('../managed-operation-store.ts', import.meta.url).href
 const child = `
   const {ManagedOperationStore} = await import(process.argv[1]);
   const [dir,id,action] = process.argv.slice(2);
-  const store = new ManagedOperationStore(dir);
+  let outcome = 'not opened', store;
   try {
+    store = new ManagedOperationStore(dir);
+    outcome = 'not admitted';
     store.admit(id,${JSON.stringify(bind)});
     if(action==='kill') process.kill(process.pid,'SIGKILL');
+    outcome = 'not finished';
     store.finish(id,'completed');
-    process.stdout.write('committed');
-  } catch { process.stdout.write('rejected'); }
-  finally { store.close(); }
+    outcome = 'committed';
+  } catch (error) { outcome += ': ' + error.message; }
+  finally { store?.close(); }
+  process.stdout.write(outcome);
 `;
 const childArgs = (dir: string, id: string, action: string) => [
   '--experimental-strip-types',
@@ -62,8 +103,41 @@ const childArgs = (dir: string, id: string, action: string) => [
   id,
   action,
 ];
+/** Opens the ledger, admits `id` and finishes it in another process, and says how far that came. */
+function completeElsewhere(dir: string, id: string): string {
+  const { stdout, stderr } = spawnSync(process.execPath, childArgs(dir, id, 'complete'), {
+    encoding: 'utf8',
+  });
+  return stdout || stderr;
+}
+/** Uses the ledger's file through a connection that waits for no lock. */
+function inDatabase<T>(dir: string, run: (db: DatabaseSync) => T): T {
+  const db = new DatabaseSync(join(dir, 'operations.sqlite'));
+  try {
+    return run(db);
+  } finally {
+    db.close();
+  }
+}
+/** Lets `act` run, once, just before a store prepares a statement that starts with `sql`. */
+function beforeStatement(sql: string, act: (connection: DatabaseSync) => void): void {
+  const { prepare } = DatabaseSync.prototype;
+  const gate = vi.spyOn(DatabaseSync.prototype, 'prepare').mockImplementation(function (
+    this: DatabaseSync,
+    statement,
+  ) {
+    if (statement.startsWith(sql)) {
+      gate.mockRestore();
+      act(this);
+    }
+    return prepare.call(this, statement);
+  });
+}
 
 afterEach(() => {
+  meanwhile.clear();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
   for (const store of stores.splice(0)) store.close();
   for (const root of parents.splice(0)) rmSync(root, { recursive: true, force: true });
 });
@@ -217,14 +291,11 @@ describe.skipIf(process.platform === 'win32')('durable managed model operation l
     const observer = open(dir);
     const first = randomUUID();
     writer.admit(first, bind);
-    const fixtureDb = new DatabaseSync(join(dir, 'operations.sqlite'));
-    try {
-      fixtureDb.exec(
+    inDatabase(dir, (db) =>
+      db.exec(
         "CREATE TRIGGER fixture_failure BEFORE UPDATE ON operations BEGIN SELECT RAISE(ABORT, 'fixture detail'); END",
-      );
-    } finally {
-      fixtureDb.close();
-    }
+      ),
+    );
     expect(() => writer.finish(first, 'uncertain')).toThrow(
       'Cannot durably update model operation storage',
     );
@@ -260,16 +331,113 @@ describe.skipIf(process.platform === 'win32')('durable managed model operation l
     expect(() => db.finish(id, 'completed')).toThrow();
   });
 
-  it('serializes separate writers with the same new identity without duplicate admission', async () => {
+  // Another process runs to its end at the named point of this process's first opening.
+  it.each([
+    ['looks for the anchor', false, []],
+    ['starts to install', false, ['throw']],
+    ['moves its ledger into place', false, ['throw']],
+    ['has installed', true, ['return']],
+  ] as const)(
+    'shares one ledger with a process that completes the same new identity while this one %s',
+    (point, installed, moves) => {
+      const dir = directory(),
+        id = randomUUID();
+      const found: object[] = [];
+      let elsewhere: string | undefined;
+      meanwhile.set(point, () => {
+        found.push({
+          looked: vi.mocked(lstatSync).mock.calls.some(([path]) => path === dir),
+          installed: existsSync(dir),
+          anchored: existsSync(dir + '.identity'),
+        });
+        elsewhere = completeElsewhere(dir, id);
+      });
+      const store = open(dir);
+      expect(found).toEqual([{ looked: true, installed, anchored: false }]);
+      expect(elsewhere).toBe('committed');
+      expect(vi.mocked(renameSync).mock.results.map((result) => result.type)).toEqual(moves);
+
+      expect(() => store.admit(id, bind)).toThrow('Model operation ID already recorded');
+      expect(store.inspect(id)).toMatchObject({ status: 'completed', attempts: 1 });
+      const next = randomUUID();
+      store.admit(next, bind);
+      const done = store.finish(next, 'completed');
+      store.close();
+      expect(open(dir).inspect(next)).toEqual(done);
+      expect(readdirSync(dirname(dir)).sort()).toEqual([
+        'model-operations',
+        'model-operations.identity',
+      ]);
+    },
+  );
+
+  it.each([
+    ['has installed', false],
+    ['has anchored', true],
+  ] as const)('completes a ledger whose initializer stopped when it %s', (point, anchor) => {
     const dir = directory(),
       id = randomUUID();
-    // Admit against the same initially absent ledger from two independent Node processes.
-    const results = await Promise.all([
-      promisify(execFile)(process.execPath, childArgs(dir, id, 'complete')),
-      promisify(execFile)(process.execPath, childArgs(dir, id, 'complete')),
+    meanwhile.set(point, () => {
+      throw new Error('stopped');
+    });
+    expect(() => open(dir)).toThrow('Cannot open private model operation storage');
+    expect(existsSync(dir + '.identity')).toBe(anchor);
+    expect(inDatabase(dir, (db) => db.prepare('SELECT anchored FROM ledger').get()?.anchored)).toBe(
+      0,
+    );
+
+    const store = open(dir);
+    store.admit(id, bind);
+    const done = store.finish(id, 'completed');
+    store.close();
+    // Operations in a ledger that is still not anchored would be refused here.
+    expect(open(dir).inspect(id)).toEqual(done);
+  });
+
+  it('refuses another process the identity of an operation before and after its writer finishes it', () => {
+    const dir = directory(),
+      id = randomUUID(),
+      writer = open(dir);
+    const refused = 'not admitted: Model operation ID already recorded';
+    writer.admit(id, bind);
+    expect(completeElsewhere(dir, id)).toBe(refused);
+    const done = writer.finish(id, 'completed');
+    expect(done).toMatchObject({ status: 'completed', attempts: 1 });
+    expect(completeElsewhere(dir, id)).toBe(refused);
+    expect(writer.inspect(id)).toEqual(done);
+  });
+
+  it('keeps every other writer out between what it checks and what it writes', () => {
+    const dir = directory(),
+      id = randomUUID();
+    const others: string[] = [];
+    const tryToWrite = (): void => {
+      try {
+        inDatabase(dir, (db) => db.exec('BEGIN IMMEDIATE'));
+        others.push('let in');
+      } catch (error) {
+        others.push((error as Error).message);
+      }
+    };
+    let patience: unknown;
+    meanwhile.set('has anchored', tryToWrite);
+    const store = open(dir);
+    beforeStatement('INSERT INTO operations', (connection) => {
+      tryToWrite();
+      patience = connection.prepare('PRAGMA busy_timeout').get()?.timeout;
+    });
+    store.admit(id, bind);
+    beforeStatement('UPDATE operations', tryToWrite);
+    store.finish(id, 'completed');
+    tryToWrite();
+    expect(others).toEqual([
+      'database is locked',
+      'database is locked',
+      'database is locked',
+      'let in',
     ]);
-    expect(results.map((result) => result.stdout).sort()).toEqual(['committed', 'rejected']);
-    expect(open(dir).inspect(id)).toMatchObject({ status: 'completed', attempts: 1 });
+    // A store that is kept out waits for its turn instead of failing at once.
+    expect(patience).toBeGreaterThan(0);
   });
 
   it('refuses missing or substituted required state without replacing it', () => {
