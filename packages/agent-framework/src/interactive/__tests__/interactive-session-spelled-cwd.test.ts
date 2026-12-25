@@ -1,10 +1,11 @@
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
+import { linkDirectory } from '../../testing/directory-link.js';
 import { createTestFrameworkHost } from '../../testing/framework-host.js';
 import { createTrustedProjectAccessFixture } from '../../testing/trusted-project-state-fixture.js';
 import { windowsShortSpelling } from '../../testing/windows-short-name.js';
@@ -64,7 +65,7 @@ describe('a session started in a directory spelled another way than its trusted 
   it('reads an @path from a directory reached through a symlink, in the root spelling', async () => {
     const { root, workspace } = trustedProject();
     const link = join(temporaryDirectory('spelled-cwd-link-'), 'ws-link');
-    symlinkSync(workspace, link);
+    linkDirectory(workspace, link);
     expect(await readGuideFrom(root, link)).toContain('GUIDE-CANARY');
     expect(session?.getCwd()).toBe(workspace);
   });
