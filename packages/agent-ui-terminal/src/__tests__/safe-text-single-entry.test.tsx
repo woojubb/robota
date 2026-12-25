@@ -5,9 +5,10 @@
  * `SafeText` sanitizes first, which protects a render site only as long as no product file goes
  * around it. This scan reads every product file of the package and fails on one that does: by taking
  * from Ink something that shows a string, by giving Ink's `Box` one of the two props that show any
- * string, by naming Ink's text element, by loading a package that brings Ink with it, a file this
- * scan does not read or `node:module`, by doing more with the stream Ink renders to than follow its
- * size, or by handing `RenderedText` a string no renderer here has sanitized.
+ * string, by adding props to an element after its tag, by naming Ink's text element, by loading a
+ * package that brings Ink with it, a file this scan does not read or `node:module`, by doing more
+ * with the stream Ink renders to than follow its size, or by handing `RenderedText` a string no
+ * renderer here has sanitized.
  *
  * What of Ink shows a string is measured below rather than listed from memory, and a name this file
  * does not know is refused, so a component or a hook a later Ink adds has to be looked at before
@@ -20,6 +21,8 @@
  *   what Ink cannot carry, such as the title and the turn marks, or through `console`;
  * - a component that returns a bare string into a `Text`: `SafeText` sees the component, not what it
  *   returns;
+ * - an error thrown while rendering, whose message Ink shows on a screen of its own; a string put
+ *   straight into a `Box` ends there too, because Ink quotes it in the error it throws;
  * - a package that shows text through Ink without a dependency on it in its manifest;
  * - a module loaded other than by an import, an export or a call spelled `require`, such as through
  *   `require` under a second name or `process.getBuiltinModule`.
@@ -433,6 +436,8 @@ function waysAround(
         )
           report(node, STREAM);
       }
+      // The element may be Ink's `Box`, and the props it is given here are not looked at.
+      if (node.text === 'cloneElement') report(node, 'gives an element props after its tag');
       if (node.text === 'RenderedText') {
         if (!isGuardedRenderedText(node))
           report(
@@ -529,6 +534,14 @@ describe('outside text and what Ink exports', () => {
     expect(Ink.renderToString(<Ink.Box borderStyle={border} width={9} />)).toContain(
       'evil.example',
     );
+  });
+
+  it('reaches the terminal in an error thrown while rendering, which Ink shows itself', () => {
+    const Throws = (): ReactElement => {
+      throw new Error(OUTSIDE);
+    };
+    for (const element of [<Throws />, <Ink.Box>{OUTSIDE}</Ink.Box>])
+      expect(writtenFor(element, { screenReader: false })).toContain('evil.example');
   });
 
   it('is sanitized by SafeText wherever it stands in it, without a word from React', () => {
@@ -644,6 +657,10 @@ describe('product files put a string on the terminal through SafeText.tsx', () =
     [
       "import { Box } from 'ink';\ncreateElement(Box, props);",
       "uses Ink's Box other than as a tag",
+    ],
+    [
+      "import { Box } from 'ink';\nconst row = React.cloneElement(<Box />, { borderStyle });",
+      'gives an element props after its tag',
     ],
     ['const row = <RenderedText>{name}</RenderedText>;', 'gives RenderedText'],
     [
