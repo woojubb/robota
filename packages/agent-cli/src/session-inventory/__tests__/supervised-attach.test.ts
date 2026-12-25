@@ -355,7 +355,7 @@ describe('supervised attach carrier', () => {
     });
   });
 
-  it('disconnects a reader that stops reading while another attacher keeps streaming', { timeout: 30_000 }, async () => {
+  it('disconnects a reader that stops reading while another attacher keeps streaming', async () => {
     await withTarget(async ({ session, attach }) => {
       const slow = await attach('observe');
       slow.client.socket.pause();
