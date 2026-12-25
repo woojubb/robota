@@ -50,7 +50,7 @@ function resultStatusFrom(resultMessage: IToolMessage): 'success' | 'error' {
 /**
  * One finished call's `IToolState`, built the SAME way a live `tool_end` builds one — except the diff
  * (Edit/Write) is built from the call's ARGUMENTS ONLY. `buildDiffState` is called with no `cwd`,
- * which its own MUST-1 containment guard (`isSafeToReadForDiff` in `interactive-session-streaming.ts`)
+ * which its own containment guard (`isSafeToReadForDiff` in `interactive-session-streaming.ts`)
  * already fails closed on whenever `cwd` is `undefined` — the same "no file context" mode the live
  * PRE-APPROVAL diff preview relies on for a path it must not read yet. Reused deliberately rather than
  * reimplemented: a file a historical Edit touched may since have changed, moved, or been deleted, so

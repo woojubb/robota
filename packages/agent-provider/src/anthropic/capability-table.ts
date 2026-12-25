@@ -1,12 +1,8 @@
 /**
  * What Anthropic's models can do.
  *
- * A vendor default with NO deviations, and that emptiness is the finding rather than a gap: the model
- * catalog assigned the identical capability list to every entry it produced, which is a vendor
- * default written out once per model. Stated once, it is maintainable; repeated per entry it is
- * three-plus copies that drift the first time one is edited.
- *
- * The claim and the date are the ones this repository already made.
+ * A vendor default with NO deviations. Stated once, it is maintainable; repeated per model it would
+ * be copies that drift the first time one is edited.
  */
 
 import type { IProviderCapabilityTable } from '@robota-sdk/agent-core';

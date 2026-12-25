@@ -295,7 +295,7 @@ describe('createSession registers the guardrail machinery', () => {
     expect(executorTypesOf(sessionCtorCalls[0]!)).toContain('guardrail');
   });
 
-  it('injects NOTHING when no registry is supplied — the state before this change', async () => {
+  it('injects NOTHING when no registry is supplied', async () => {
     // The contrast that makes the case above mean something: identical call, registry omitted.
     const { createSession } = await import('../assembly/create-session.js');
 

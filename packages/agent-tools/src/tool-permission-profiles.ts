@@ -63,7 +63,7 @@ export const AGENT_TOOL_PERMISSION_PROFILES: Readonly<Record<string, IToolPermis
  * Tell the permission system about every tool this package defines. Idempotent.
  *
  * Not exported: the one caller is the line below. A registration a consumer could choose to skip is
- * a registration that might not happen, which is the state this change exists to leave behind.
+ * a registration that might not happen, and its tools would be unclassified.
  */
 function registerAgentToolPermissionProfiles(): void {
   for (const [toolName, profile] of Object.entries(AGENT_TOOL_PERMISSION_PROFILES)) {

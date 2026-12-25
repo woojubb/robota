@@ -184,7 +184,7 @@ describe('refusals', () => {
     expect(projection.rejection?.keyword).toBe('cycle');
   });
 
-  it('a DAG — the same sub-schema object reused by two sibling properties — is NOT a cycle (Round A MUST-1)', () => {
+  it('a DAG — the same sub-schema object reused by two sibling properties — is NOT a cycle', () => {
     const emailSchema = { type: 'string', format: 'email' };
     const tool: IToolSchema = {
       name: 'dag',
@@ -346,7 +346,7 @@ describe('unknownKeywords matrix', () => {
   });
 });
 
-describe('strip never loses co-located members silently (Round A MUST-2)', () => {
+describe('strip never loses co-located members silently', () => {
   it('a $ref node with a local description is replaced, keeps the description, and records every other survivor', () => {
     const tool: IToolSchema = {
       name: 'ref-with-description',

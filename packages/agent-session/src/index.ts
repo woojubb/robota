@@ -44,8 +44,8 @@ export type {
 } from './session.js';
 
 // One turn at a time. `SessionBusyError` is exported because refusing a concurrent turn
-// is part of `run()`'s contract, and a consumer that cannot identify the refusal has to keep the
-// busy flag this change exists to remove.
+// is part of `run()`'s contract, and a consumer that cannot identify the refusal has to keep a busy
+// flag of its own.
 export { SessionBusyError, TurnClaim } from './turn-claim.js';
 
 // Sub-components (exported for advanced use cases)

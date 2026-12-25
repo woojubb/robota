@@ -2920,7 +2920,8 @@ export class InteractiveSession
   /**
    * Approve the current plan. The controller decides the mode flip (`plan →
    * acceptEdits`); THIS method applies it via `setPermissionMode` — the controller never does.
-   * Approving auto-applies edits while shell stays per-call confirmed (`MODE_POLICY.acceptEdits`).
+   * Approving auto-applies edits while shell stays per-call confirmed
+   * (`RISK_CLASS_POLICY.acceptEdits`).
    */
   approvePlan(): IPlanArtifact {
     const session = this.getSessionOrThrow(); // fail fast before mutating controller phase

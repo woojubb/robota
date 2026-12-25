@@ -76,8 +76,8 @@ describe('a session must be told where it runs', () => {
   });
 
   it('names what the value is FOR, so the caller can tell whether process.cwd() is right', () => {
-    // An error that only says "cwd is required" gets `process.cwd()` pasted in reflexively, which is
-    // the ambient read this change removed. Saying what consumes it makes that a decision.
+    // An error that only says "cwd is required" gets `process.cwd()` pasted in reflexively, which
+    // is the ambient read this field stands in for. Saying what consumes it makes that a decision.
     expect(construct(undefined)).toThrow(/hook input|CLAUDE_PROJECT_DIR|permission root/i);
   });
 

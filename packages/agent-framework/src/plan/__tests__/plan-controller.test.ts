@@ -13,7 +13,7 @@ function testDeps(): IPlanControllerDeps {
 
 describe('plan-mode', () => {
   // While in `plan` mode, a mutating tool call is denied by the EXISTING gate
-  // (MODE_POLICY.plan via evaluatePermission) — not by a new plan-mode-specific gate.
+  // (RISK_CLASS_POLICY.plan via evaluatePermission) — not by a new plan-mode-specific gate.
   it('plan mode denies mutating tools via the existing permission gate', () => {
     expect(evaluatePermission('Write', {}, 'plan')).toBe('deny');
     expect(evaluatePermission('Edit', {}, 'plan')).toBe('deny');

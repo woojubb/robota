@@ -8,7 +8,8 @@ import { NO_DEADLINE } from './grep-timers.js';
 const statCallCount = vi.hoisted(() => ({ count: 0 }));
 
 // `vi.spyOn` cannot redefine a non-configurable ESM named export (node:fs/promises), so the walk's
-// `stat` fan-out is counted through a mock instead — same technique as grep-cancel-join.test.ts.
+// `stat` fan-out is counted through a mock instead — same technique as
+// grep-unanswered-read.test.ts.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return {
@@ -65,8 +66,7 @@ describe('collectFiles bounds enumeration', () => {
 
 /**
  * Tool-level: `Grep`'s output states truncation explicitly, and cancellation still works when
- * enumeration is bounded (see grep-cancel-join.test.ts for the read-cancellation path this must not
- * regress).
+ * enumeration is bounded (see grep-unanswered-read.test.ts for the read-cancellation path).
  */
 describe('Grep tool surfaces enumeration truncation', () => {
   it('does not claim "(no matches)" when the file walk was cut short', async () => {

@@ -203,8 +203,7 @@ describe('the socket must be inside the directory that vouches for it', () => {
     const admission = admitLocalPeerSocket(socketPath, { expectedUid: UID });
     server.close();
 
-    // It listens, it accepts, and it proves nothing — which is exactly the confusion this item
-    // exists to remove.
+    // It listens, it accepts, and it proves nothing about who can reach it.
     expect(admission.admitted).toBe(false);
   });
 });

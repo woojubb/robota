@@ -22,8 +22,8 @@ export function requireExecutionRoot(cwd: unknown): string {
     );
   }
   // ABSOLUTE, not merely present. A relative root is resolved against `process.cwd()` by everything
-  // downstream, so accepting one would let the ambient read this change removes back in through the
-  // VALUE instead of through its absence — the same defect wearing a different shape.
+  // downstream, so accepting one would let the ambient read back in through the VALUE instead of
+  // through its absence.
   if (!isAbsolutePath(cwd)) {
     throw new Error(
       `Session requires an ABSOLUTE \`cwd\`; got ${JSON.stringify(cwd)}. A relative ` +

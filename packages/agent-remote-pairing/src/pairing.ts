@@ -13,8 +13,8 @@ import type { IIdentityContext } from './identity/crypto-context.js';
  * fingerprints**: each peer confirms it observes the SAME DTLS channel the other does. A relay that substitutes a
  * DTLS fingerprint (the DTLS layer only accepts a certificate matching the advertised fingerprint whose key signed
  * the handshake, so a relay can only present its own) makes the two peers' fingerprint pairs differ → the confirmation fails. The confirmation is
- * **directional** (`LABEL_INITIATOR ≠ LABEL_RESPONDER`) and **nonce-bound**, so a secretless relay cannot reflect
- * a peer's own confirmation back to it, nor replay one across handshakes.
+ * **directional** (each role signs under its own label) and **nonce-bound**, so a secretless relay
+ * cannot reflect a peer's own confirmation back to it, nor replay one across handshakes.
  */
 
 import {
