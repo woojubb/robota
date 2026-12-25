@@ -42,6 +42,8 @@ export interface INativeSecureOwnerOptions {
     readonly launcher: TWorkspaceRootBrokerLauncher;
     /** Where the broker's namespace directory lives; see `IWorkspaceRootBrokerStart`. */
     readonly sharedDirectory?: string;
+    /** How long the broker may stay silent on a request: ten seconds, or without end at 0. */
+    readonly requestTimeoutMs?: number;
   };
   /** The copy a refused workspace start lock carries. */
   readonly startLock: { readonly removalHint: string };
@@ -124,7 +126,7 @@ export async function openNativeSecureOwner(options: INativeSecureOwnerOptions):
       await ensureWorkspaceRootBroker(
         { userRoot: options.userRoot, ...options.broker },
         options.broker.launcher,
-      ), !options.restricted, options.restrictedHold,
+      ), !options.restricted, options.restrictedHold, { timeoutMs: options.broker.requestTimeoutMs },
     );
     const current = store.load();
     if (options.signal.aborted || readProductConversationMode(options.userRoot) !== 'secure' ||

@@ -16,10 +16,14 @@ const link = vi.hoisted(() => ({
 }));
 const list = vi.hoisted(() => vi.fn());
 const prepared = vi.hoisted(() => ({ grantNeeded: false }));
+const openedFence = vi.hoisted(() => vi.fn());
 
 vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-local-host')>()),
   SecureWorkspaceRootFence: class {
+    constructor(...args: unknown[]) {
+      openedFence(...args);
+    }
     proof() {
       return { tag: 'root', generation: 1, trustTag: 'untrusted' };
     }
@@ -73,6 +77,7 @@ const attach = (deadline?: AbortSignal) =>
     root: process.cwd(),
     workspace: process.cwd(),
     brokerEndpoint: 'synthetic',
+    brokerTimeoutMs: 60_000,
     id: 'runtime',
     generation: GENERATION,
     mode: 'observe',
@@ -152,6 +157,18 @@ describe.each([
     expect(await outcome).toEqual(new Error(expired));
     expect(link.close).toHaveBeenCalled();
   });
+});
+
+it('lets the broker be silent on what its fence asks for as long as the caller says', async () => {
+  void silentOn('owner-detach');
+  await attach();
+  expect(openedFence).toHaveBeenCalledExactlyOnceWith(
+    expect.any(String),
+    'synthetic',
+    false,
+    undefined,
+    { timeoutMs: 60_000 },
+  );
 });
 
 it('gives a detach the runtime does not confirm until the deadline of the caller', async () => {

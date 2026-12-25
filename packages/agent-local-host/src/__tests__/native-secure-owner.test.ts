@@ -11,7 +11,7 @@ import { FakeRuntimeChild } from './helpers/fake-runtime-child.js';
 import { neverLaunch, startFixtureBroker, testProductState } from './helpers/fixture-broker.js';
 import { writeProductConversationMode } from '../conversation-mode-state.js';
 import { daemonCandidates, openNativeSecureOwner } from '../native-secure-owner.js';
-import { FIXTURE_PASSPHRASE, OTHER_PASSPHRASE, fixtureKeyring } from '../testing.js';
+import { FIXTURE_PASSPHRASE, OTHER_PASSPHRASE, TEST_BROKER_TIMEOUT_MS, fixtureKeyring } from '../testing.js';
 import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
 
@@ -32,6 +32,8 @@ const RUNTIME_EXECUTABLE = vi.hoisted(() => 'fixture-runtime');
 const hoisted = vi.hoisted(() => ({
   spawn: vi.fn(),
   fences: [] as Array<{ close: ReturnType<typeof vi.fn>; proof(): IRootProof }>,
+  // How long the broker may be silent on what each fence asks.
+  fenceRequests: [] as unknown[],
   handovers: [] as Array<{ dispose: ReturnType<typeof vi.fn> }>,
   // What a test puts in place of the daemon proof and of the owner link's opening; unset, the real ones run.
   proveDaemon: undefined as undefined | ((options: unknown) => Promise<unknown>),
@@ -55,6 +57,7 @@ vi.mock('../workspace-root-fence.js', async (importOriginal) => {
   class RecordingFence extends actual.SecureWorkspaceRootFence {
     constructor(...args: ConstructorParameters<typeof actual.SecureWorkspaceRootFence>) {
       super(...args);
+      hoisted.fenceRequests.push(args[4]);
       vi.spyOn(this as { close(): void }, 'close');
       hoisted.fences.push(this as unknown as (typeof hoisted.fences)[number]);
     }
@@ -224,7 +227,10 @@ function options(s: IScenario, overrides: Partial<INativeSecureOwnerOptions> = {
     userRoot: s.userRoot,
     keyringPath: s.keyringPath,
     supervisedDirectory: s.supervisedDirectory,
-    broker: { historyFile: s.historyFile, launcher: neverLaunch, sharedDirectory: s.sharedDirectory },
+    broker: {
+      historyFile: s.historyFile, launcher: neverLaunch, sharedDirectory: s.sharedDirectory,
+      requestTimeoutMs: TEST_BROKER_TIMEOUT_MS,
+    },
     startLock: { removalHint: 'test-product daemon clear-start-lock' },
     runtimeLayout: layout,
     command: { executable: RUNTIME_EXECUTABLE, execArgs: ['--exec-flag'], entryArgs: ['entry.js'] },
@@ -240,6 +246,7 @@ function options(s: IScenario, overrides: Partial<INativeSecureOwnerOptions> = {
 beforeEach(() => {
   hoisted.spawn.mockReset();
   hoisted.fences.length = 0;
+  hoisted.fenceRequests.length = 0;
   hoisted.handovers.length = 0;
   hoisted.proveDaemon = undefined;
   hoisted.openOwnerLink = undefined;
@@ -318,6 +325,7 @@ describe.skipIf(!SUPPORTED)('opening a native owner: what is refused during the 
   async function expectCleanRefusal(s: IScenario): Promise<void> {
     // The fence was opened, so ending the opening closes it and disposes the handover.
     expect(hoisted.fences).toHaveLength(1);
+    expect(hoisted.fenceRequests).toEqual([{ timeoutMs: TEST_BROKER_TIMEOUT_MS }]);
     expect(hoisted.fences[0]?.close).toHaveBeenCalledTimes(1);
     expect(hoisted.handovers).toHaveLength(1);
     expect(hoisted.handovers[0]?.dispose).toHaveBeenCalledTimes(1);

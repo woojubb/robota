@@ -12,6 +12,7 @@ import {
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
@@ -55,8 +56,10 @@ it.skipIf(process.platform === 'win32').each([
     executable: process.execPath,
     args: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source', fixture],
   };
+  const layout = resolveDesktopSecureLayout({ config: runtime.config, environment: runtime.environment });
   const options = {
-    ...resolveDesktopSecureLayout({ config: runtime.config, environment: runtime.environment }),
+    ...layout,
+    broker: { ...layout.broker, requestTimeoutMs: TEST_BROKER_TIMEOUT_MS },
     workspace,
     restricted: true,
     restrictedHold: retained.hold,

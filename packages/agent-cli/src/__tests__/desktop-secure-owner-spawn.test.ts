@@ -11,6 +11,7 @@ import {
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
@@ -134,6 +135,7 @@ describe.skipIf(process.platform === 'win32')('the sidecar a desktop owner openi
       hoisted.spawn.mockReturnValueOnce(new FakeChild());
       await expect(openNativeSecureOwner({
         ...layout,
+        broker: { ...layout.broker, requestTimeoutMs: TEST_BROKER_TIMEOUT_MS },
         workspace,
         restricted,
         ...(restrictedHold === undefined ? {} : { restrictedHold }),

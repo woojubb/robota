@@ -24,8 +24,7 @@ import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
+import { openTestTrust, startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import {
   CandidateProbeUnavailableError,
   discoverProjectRoots,
@@ -89,7 +88,7 @@ function historyIn(project: string): void {
 }
 
 async function trust(root: string): Promise<void> {
-  const service = await createBrokeredWorkspaceTrust(runtime);
+  const service = await openTestTrust(runtime);
   try {
     const candidate = await service.prepare(root);
     const access = await service.grant(root, candidate);

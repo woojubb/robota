@@ -12,7 +12,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   openRegisteredSpawnerLink,
-  requestWorkspaceRootBroker,
   startWorkspaceRootBroker,
   stopSupervisedSession,
   workspaceRootBrokerEndpoint,
@@ -22,7 +21,7 @@ import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
-import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { askTestBroker, startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
@@ -66,10 +65,10 @@ function nextFrame(
 async function trustWorkspace(runtime: ReturnType<typeof createTestProductRuntime>, root: string): Promise<void> {
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
   mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-  brokers.push(await startWorkspaceRootBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust));
-  const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root });
+  brokers.push(await startWorkspaceRootBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust, { requestTimeoutMs: 0 }));
+  const prepared = await askTestBroker(endpoint, { op: 'prepare', root });
   if (prepared.status !== 'prepared') throw new Error('Workspace trust could not be prepared.');
-  const approved = await requestWorkspaceRootBroker(endpoint, { op: 'approve', root, candidate: prepared.candidate });
+  const approved = await askTestBroker(endpoint, { op: 'approve', root, candidate: prepared.candidate });
   if (approved.status !== 'trusted') throw new Error('Workspace trust could not be approved.');
 }
 afterEach(async () => {

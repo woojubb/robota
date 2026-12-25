@@ -14,6 +14,8 @@ export async function openSecureAttach(options: {
   readonly generation: string;
   readonly workspace: string;
   readonly brokerEndpoint: string;
+  /** How long the broker may stay silent on what the attach asks about the folder: ten seconds, or without end at 0. */
+  readonly brokerTimeoutMs?: number;
   readonly mode: 'drive' | 'observe';
   readonly handover: IOwnerHandover;
   readonly onMismatch?: () => void;
@@ -25,7 +27,7 @@ export async function openSecureAttach(options: {
 }): Promise<ISupervisedAttachConnection> {
   const { deadline } = options;
   const root = secureWorkspaceRoot(options.workspace);
-  const fence = new SecureWorkspaceRootFence(root, options.brokerEndpoint, false);
+  const fence = new SecureWorkspaceRootFence(root, options.brokerEndpoint, false, undefined, { timeoutMs: options.brokerTimeoutMs });
   let prepared: Awaited<ReturnType<typeof openPreparedOwnerLink>>;
   try { prepared = await openPreparedOwnerLink(options); }
   catch (error) { fence.close(); throw error; }
