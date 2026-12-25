@@ -47,7 +47,7 @@ import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-works
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { compactProductPromptHistory } from '../../product/session-stores.js';
-import { overrideProductSecureMode } from '../../product/session-sealing.js';
+import { overrideProductSecureMode, productSecureMode } from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
 import { createKeyringFileStore, writeProductConversationMode } from '@robota-sdk/agent-local-host';
@@ -169,8 +169,9 @@ async function secure(
 ): Promise<{ code: number; terminal: IScriptedSecureTerminal; questions: string[] }> {
   const terminal = scriptedSecureTerminal(person);
   const questions: string[] = [];
-  // Only a compaction asks no workspace broker: this one, in place of a start of its own that has a limit.
-  if (args[0] !== 'compact') broker ??= await startTestRuntimeBroker(runtime);
+  // This broker, in place of a start of the command's own that has a limit. A compaction asks none, and
+  // while secure mode is off the command refuses before it asks for one.
+  if (args[0] !== 'compact' && productSecureMode(runtime)) broker ??= await startTestRuntimeBroker(runtime);
   const code = await runSecureCommand(args, {
     productRuntime: runtime,
     stdout: (text) => log.push(['out', text]),
