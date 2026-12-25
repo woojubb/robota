@@ -21,7 +21,7 @@
  *   question about trust or `trust` shows.
  *
  * Every other write of the command line to a terminal is direct. That holds for a sentence of the
- * CLI's own in the groups above too, such as a usage line or a fixed refusal, and for what
+ * CLI's own in the groups above too, such as a usage line or the refusal of an argument, and for what
  * `bin/agent.cjs` prints when the CLI does not load. The writes that a program may read are direct as
  * well: the lines that the headless and the broker entry, `acp` and `mcp serve` write themselves, and
  * the result of a command on stdout unless it is named above, a model's answer in print mode included.
