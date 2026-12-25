@@ -5,13 +5,19 @@
  * (`pnpm --filter @robota-sdk/agent-cli build`).
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { ESCAPE, PROMPT, spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  ESCAPE,
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -27,7 +33,7 @@ describe('/settings opens the settings screen via ui_intent', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('renders the transports settings screen and Esc returns to the prompt', async () => {

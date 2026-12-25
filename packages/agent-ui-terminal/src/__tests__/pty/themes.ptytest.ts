@@ -10,7 +10,7 @@
  * The transcript is Ink `<Static>` and is not repainted, so a theme change moves the LIVE region;
  * assertions take an offset mark first and read only what arrived after it.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,7 @@ import {
   completeFrames,
   ESCAPE,
   PROMPT,
+  removeCliFixture,
   spawnTui,
   thenIdle,
   writeTuiProviderSettings,
@@ -128,7 +129,7 @@ describe('themes through the real binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('S1: lists user and plugin themes, refuses a broken file out loud, and switches without a restart', async () => {

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createIsolatedHome, createPtyEnv } from './isolated-home.js';
-import { grantWorkspaceTrust, PROMPT } from './pty-driver.js';
+import { grantWorkspaceTrust, PROMPT, removeCliFixture } from './pty-driver.js';
 import { ptyHangBoundMs, spawnPty } from './spawn-pty.js';
 
 import type { IPtyRunSession } from './spawn-pty.js';
@@ -29,9 +29,9 @@ const AGENT_BIN = join(REPO_ROOT, 'packages/agent-cli/bin/agent.cjs');
 /** The last words of the question; what is typed shows right behind them. */
 const QUESTION = 'anything else cancels: ';
 
-const cleanups: (() => void)[] = [];
-afterEach(() => {
-  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+const cleanups: (() => void | Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
 function agent(
@@ -62,12 +62,13 @@ function attach(id: string, cwd: string, env: NodeJS.ProcessEnv, observe = false
 describe('the CLI session attach command on the built binary', () => {
   it('attaches, submits, detaches without stopping the session, and re-attaches', async () => {
     const project = realpathSync(mkdtempSync(join(tmpdir(), 'agent-attach-pty-')));
-    // `/tmp` rather than the platform temp directory: the control socket path must stay short.
-    const runtime = mkdtempSync('/tmp/rsa-');
+    // `/tmp` rather than the platform temp directory: the control socket path must stay short. Windows
+    // names a pipe instead, whose name does not grow with the directory.
+    const runtime = mkdtempSync(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'rsa-'));
     cleanups.push(() => rmSync(project, { recursive: true, force: true }));
-    cleanups.push(() => rmSync(runtime, { recursive: true, force: true }));
     const home = createIsolatedHome();
     const stateRoot = join(runtime, 's');
+    cleanups.push(() => removeCliFixture(runtime, stateRoot));
     mkdirSync(stateRoot, { recursive: true });
     writeFileSync(
       join(stateRoot, 'settings.json'),

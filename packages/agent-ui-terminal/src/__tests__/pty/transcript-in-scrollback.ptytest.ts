@@ -9,13 +9,13 @@
  * in the captured output without a single key pressed — and that `ESC [ ? 1049 h` never appears.
  */
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
+import { removeCliFixture, spawnTui, thenIdle, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -87,7 +87,7 @@ describe('the resumed transcript lives in native scrollback', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('every one of 120 restored messages is in the terminal output with no key pressed, and no alternate screen', async () => {

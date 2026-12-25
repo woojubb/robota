@@ -7,13 +7,13 @@
  * dedicated PTY project against the BUILT CLI binary (`pnpm --filter @robota-sdk/agent-cli build`).
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { PROMPT, spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import { PROMPT, removeCliFixture, spawnTui, writeTuiProviderSettings } from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -29,7 +29,7 @@ describe('CLI flag → TUI rendering through a real PTY', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('--permission-mode plan renders the plan mode in the status bar', async () => {

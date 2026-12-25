@@ -9,13 +9,19 @@
  * against a freshly built CLI.
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ESCAPE, PROMPT, spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  ESCAPE,
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -33,7 +39,7 @@ describe('provider setup ask through a real PTY', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('/provider add asks the masked API-key field and never echoes the secret', async () => {

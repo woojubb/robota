@@ -19,7 +19,7 @@
  * reserved for supported-default, Terminal.app-default-off, force-on, and kill-switch boundaries.
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -30,6 +30,7 @@ import {
   completeFrames,
   FRAME_END,
   PROMPT,
+  removeCliFixture,
   spawnTui,
   writeTuiProviderSettings,
 } from './pty-driver.js';
@@ -132,7 +133,7 @@ describe('IME hardware-cursor positioning through a real PTY', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('24-row pty: every cursor show during composition lands on the input row at the composition column', async () => {
@@ -172,7 +173,7 @@ describe('IME cursor terminal matrix — observable cursor contract per terminal
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   for (const cell of REPRESENTATIVE_IME_PTY_CELLS) {
