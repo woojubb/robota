@@ -3,8 +3,10 @@
  *
  * Two sites: the flagged sandbox-root normaliser (alert 47) and `WebFetch`'s HTML-to-text conversion, which
  * CodeQL did **not** flag and which is the only quadratic in this slice whose input is a live response body from
- * an arbitrary URL. Each fix ships a timing test (red for seconds against the pre-fix source) and an equivalence
- * test pinning the output.
+ * an arbitrary URL. Each fix ships a hostile input and an equivalence test pinning the output.
+ *
+ * The hostile inputs are so large that the quadratic source needs many times the bound at which a test is taken
+ * to hang, while a linear pass takes a fraction of a second: no stopwatch is needed to tell them apart.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,14 +15,9 @@ import { applyWorkspaceManifest } from '../index.js';
 import type { ISandboxClient, ISandboxRunResult } from '../sandbox/types.js';
 import type { IToolInvocationResult } from '../types/tool-result.js';
 
-const PUMP = 200_000;
-/**
- * A linear pass over the pumped input takes a few milliseconds, and a quadratic one takes seconds or
- * more, so the budget sits far from both: a slow or busy CI runner has taken over 250 ms for the
- * linear pass.
- */
-const BUDGET_MS = 2_000;
-const RED_TIMEOUT_MS = 120_000;
+const SEPARATOR_PUMP = 1_000_000;
+/** Just under the size at which `WebFetch` refuses a response. */
+const PAGE_BYTES = 4_900_000;
 
 /**
  * A client WITHOUT `applyManifest` — `applyWorkspaceManifest` delegates to that hook when present and would then
@@ -45,18 +42,18 @@ function recordingClient(): { client: ISandboxClient; paths: string[] } {
 }
 
 describe('sandbox root normalisation', () => {
-  it(
-    'normalises a pumped separator run in linear time',
-    async () => {
-      const { client } = recordingClient();
-      // The backslash conversion inside `normalizeSandboxRoot` manufactures the `/` run.
-      const targetRoot = `/a${'\\'.repeat(PUMP)}b`;
-      const started = performance.now();
-      await applyWorkspaceManifest(client, { entries: {} }, { targetRoot });
-      expect(performance.now() - started).toBeLessThan(BUDGET_MS);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it('normalises a pumped separator run in linear time', async () => {
+    const { client, paths } = recordingClient();
+    // The backslash conversion inside `normalizeSandboxRoot` manufactures the `/` run.
+    const targetRoot = `/a${'\\'.repeat(SEPARATOR_PUMP)}b`;
+    await applyWorkspaceManifest(
+      client,
+      { entries: { 'a.txt': { type: 'file', content: 'x' } } },
+      { targetRoot },
+    );
+    // Compared outside `expect`, which would print megabytes on a mismatch.
+    expect(paths.at(-1) === `/a${'/'.repeat(SEPARATOR_PUMP)}b/a.txt`).toBe(true);
+  });
 
   it('strips exactly the trailing separators for ordinary input', async () => {
     const { client, paths } = recordingClient();
@@ -122,27 +119,13 @@ describe('WebFetch HTML-to-text (unflagged, remote-sourced)', () => {
     return JSON.parse(raw) as IToolInvocationResult;
   }
 
-  it(
-    'converts a page of unclosed `<` in linear time',
-    async () => {
-      const started = performance.now();
-      const result = await fetchHtml('<'.repeat(PUMP));
-      expect(performance.now() - started).toBeLessThan(BUDGET_MS);
-      expect(result.success).toBe(true);
-    },
-    RED_TIMEOUT_MS,
-  );
-
-  it(
-    'converts a page of unclosed `<script` in linear time',
-    async () => {
-      const started = performance.now();
-      const result = await fetchHtml('<script'.repeat(Math.floor((PUMP / 7) * 2)));
-      expect(performance.now() - started).toBeLessThan(BUDGET_MS);
-      expect(result.success).toBe(true);
-    },
-    RED_TIMEOUT_MS,
-  );
+  it.each(['<', '<script'])('converts a page of unclosed `%s` in linear time', async (opener) => {
+    const page = opener.repeat(PAGE_BYTES / opener.length);
+    const result = await fetchHtml(page);
+    expect(result.success).toBe(true);
+    // Nothing in the page is a whole tag, so all of it is text.
+    expect(result.output === page).toBe(true);
+  });
 
   it('keeps the extracted text for a well-formed page', async () => {
     const page =
