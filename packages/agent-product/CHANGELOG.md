@@ -1,5 +1,23 @@
 # @robota-sdk/agent-product
 
+## 4.0.1
+### Patch Changes
+
+- d135313: `/effort` offers the levels of a model whose vendor names no default level, and reports `Auto` without naming one.
+- 258123e: `/editor` keeps the buffer a host places in its own directory in a folder the process owns through a marker it holds, from `@robota-sdk/agent-session/node`. A folder a killed process left there is recognised as nobody's by the host's next sweep, and one whose process runs is never taken. A buffer folder that cannot be removed when the editor closes no longer costs the composed message: the message is returned, and the folder goes when the process ends.
+- Updated dependencies [00eb823]
+- Updated dependencies [d135313]
+- Updated dependencies [1544074]
+- Updated dependencies [05a1a80]
+- Updated dependencies [22e5c42]
+- Updated dependencies [c9c8693]
+- Updated dependencies [98e3f50]
+- Updated dependencies [d135313]
+  - @robota-sdk/agent-framework@3.7.0
+  - @robota-sdk/agent-core@3.6.0
+  - @robota-sdk/agent-interface@3.5.2
+  - @robota-sdk/agent-session@3.6.0
+
 ## 4.0.0
 ### Major Changes
 
