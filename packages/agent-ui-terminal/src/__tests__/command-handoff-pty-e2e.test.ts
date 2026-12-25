@@ -81,7 +81,7 @@ describe('command handoff PTY E2E', () => {
     await typeIntoChildAndResume(session, outputPath, 'SHELL_GOT_READY', 'shell-input');
     expect(await session.expectExit()).toBe(0);
 
-    expect(session.snapshot()).toContain('SHELL_GOT:[shell-input]');
+    await waitForFixtureEvent(session, outputPath, 'SHELL_GOT:[shell-input]');
     const result = readResult(outputPath);
     expect(result.success).toBe(true);
     expect(result.exitCode).toBe(0);

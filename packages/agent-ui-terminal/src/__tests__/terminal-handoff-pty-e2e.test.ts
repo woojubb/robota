@@ -59,10 +59,8 @@ describe('terminal handoff PTY E2E', () => {
 
     // The crux: the handoff must RETURN and the TUI must resume (no hang).
     await waitForFixtureEvent(session, outputPath, 'RESUMED exit=0');
+    await waitForFixtureEvent(session, outputPath, 'CHILD_GOT:[hello-from-pty]');
     expect(await session.expectExit()).toBe(0);
-
-    const snapshot = session.snapshot();
-    expect(snapshot).toContain('CHILD_GOT:[hello-from-pty]');
 
     const result = JSON.parse(readFileSync(outputPath, 'utf8')) as {
       canHandoff: boolean;
