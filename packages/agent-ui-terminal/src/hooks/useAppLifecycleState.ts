@@ -8,7 +8,6 @@ import type { ITuiAppChannelPort } from '../tui-app-channel-port.js';
 
 export interface IAppLifecycleState {
   readonly sessionName: string | undefined;
-  readonly setSessionName: (name: string) => void;
   readonly handoffSuspended: boolean;
   readonly updateNotice: string | undefined;
   readonly startError: string | undefined;
@@ -71,18 +70,12 @@ export function useAppLifecycleState(
   useEffect(() => {
     if (!startPending) signalInputReady();
   }, [startPending, signalInputReady]);
-  const [sessionName, setSessionName] = useState<string | undefined>(channel.sessionName);
-  useEffect(() => {
-    if (channel.sessionName !== undefined && channel.sessionName !== sessionName) {
-      setSessionName(channel.sessionName);
-    }
-  }, [channel, channel.sessionName, sessionName]);
+  const { sessionName } = channel;
   useTerminalTitle(sessionName);
   const handoffSuspended = useTerminalHandoffSuspension(channel.terminalHandoffController);
   const updateNotice = useStartupUpdateNotice(startupUpdateNotice);
   return {
     sessionName,
-    setSessionName,
     handoffSuspended,
     updateNotice,
     ...channelLifecycle,

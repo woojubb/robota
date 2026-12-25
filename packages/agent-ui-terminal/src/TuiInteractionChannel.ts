@@ -72,11 +72,15 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
   private readonly attention: AttentionCoordinator | undefined;
   private readonly lifecycle: TuiChannelLifecycleCoordinator;
   availableCommands: ICommandInfo[] = [];
-  sessionName: string | undefined;
 
   /** The initialization a started channel follows; undefined once the channel lets go of the session. */
   private followedInit: Promise<void> | undefined;
   private sessionReady: Promise<void> | undefined;
+
+  /** The session owns its name; a copy here would outlive a rename. */
+  get sessionName(): string | undefined {
+    return this.interactiveSession.getName();
+  }
 
   /** The App registers its Ink suspend/resume hooks into this controller. */
   get terminalHandoffController(): TerminalHandoffController | undefined {
@@ -87,7 +91,6 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
 
   constructor(opts: ITuiInteractionChannelOptions) {
     this.opts = opts;
-    this.sessionName = opts.sessionName;
     this.stateManager = new TuiStateManager();
     this.stateManager.onChange = () => this.onChange?.();
     this.userActions = new TuiUserActionQueue(() => this.onChange?.());
@@ -118,6 +121,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
         ),
       askUser: (request, id) => this.askUser(request, id),
       dismissPrompt: (id) => this.dismissPromptById(id),
+      onRenamed: () => this.onChange?.(),
       ...(opts.onSessionEventDeliveryError
         ? { onDeliveryError: opts.onSessionEventDeliveryError }
         : {}),
@@ -370,7 +374,6 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
   }
 
   setSessionName(name: string): void {
-    this.sessionName = name;
     this.interactiveSession.setName(name);
     this.onChange?.();
   }
@@ -486,11 +489,6 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
 
   private syncInitializedSession(): void {
     const ctx = this.interactiveSession.getContextState();
-    const restoredSessionName = this.interactiveSession.getName();
-    if (restoredSessionName && restoredSessionName !== this.sessionName) {
-      this.sessionName = restoredSessionName;
-      this.onChange?.();
-    }
     this.stateManager.setContextState(toTuiContextState(ctx));
     const restored = this.interactiveSession.getFullHistory();
     if (restored.length > 0) {

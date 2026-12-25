@@ -1,34 +1,27 @@
 /**
- * `/rename` persistence proof, TUI half.
+ * `/rename`, from the command to the screen: the session executes the rename host-side, with no
+ * handler of the terminal involved, and the screen shows the session's own name, whether the session
+ * had one before or not.
  *
- * The spec gates deleting the TUI `renameSession` mutation on a red-first proof that `/rename`
- * (1) persists HOST-side — the session executes the rename, no TUI handler involved — and
- * (2) updates the TUI title via the broadcast `session_renamed` event.
- *
- * Runs the REAL TuiInteractionChannel over a real InteractiveSession (scripted provider) with a
- * command module mirroring the real `/rename` contract (returns the `session-rename` host action
- * on the split contract).
- *
- * Red-first evidence: without the broadcast the TUI has no signal, because the host strips the
- * applied action from the result — so the title would never update.
+ * Runs the REAL App and TuiInteractionChannel over a real InteractiveSession (scripted provider), with
+ * a command module mirroring the real `/rename` contract (returns the `session-rename` host action on
+ * the split contract).
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { Text } from 'ink';
-import { render } from 'ink-testing-library';
-import React, { useEffect } from 'react';
+import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
-import { useSideEffects } from '../hooks/useSideEffects.js';
-import { TuiCliAdapterProvider } from '../tui-cli-adapter-context.js';
-import { TuiInteractionChannel } from '../TuiInteractionChannel.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
+import App from '../App.js';
+import { TuiInteractionChannel } from '../TuiInteractionChannel.js';
+import { settle } from './helpers/ink-input.js';
+import { renderApp } from './helpers/render-app.js';
 
-import type { IUseSideEffectsOptions } from '../hooks/side-effects-types.js';
 import type { ITuiCliAdapter } from '../tui-cli-adapter.js';
 import type { ICommandModule } from '@robota-sdk/agent-framework';
 
@@ -59,10 +52,16 @@ function fakeCliAdapter(): ITuiCliAdapter {
     applyActiveModelChange: vi.fn().mockReturnValue({ applied: true }),
     getGitBranch: vi.fn().mockReturnValue(undefined),
     getProviderDisplayName: vi.fn((type: string) => type),
-  } as unknown as ITuiCliAdapter;
+  };
 }
 
-describe('/rename persists host-side and the TUI title follows the broadcast', () => {
+/** The name wherever a frame shows it: on the prompt line, then in the status bar. */
+function shownNames(frame: string): string[] {
+  const places = [/─ "(.+)" ─/u, /Idle {2}\| {2}(.+?) {2}\| {3}Effort/u];
+  return places.flatMap((place) => place.exec(frame)?.[1] ?? []);
+}
+
+describe('/rename persists host-side and the screen shows the name the session has', () => {
   let cwd: string;
   let channel: TuiInteractionChannel | undefined;
 
@@ -73,68 +72,36 @@ describe('/rename persists host-side and the TUI title follows the broadcast', (
   afterEach(async () => {
     await channel?.stop();
     channel = undefined;
+    vi.restoreAllMocks();
     rmSync(cwd, { recursive: true, force: true });
   });
 
-  it('host executes the rename; the TUI updates its title from session_renamed only', async () => {
+  it.each([
+    { which: 'a session that has a name', named: true },
+    { which: 'a session without one', named: false },
+  ])('for $which', async ({ named }) => {
     const scripted = createScriptedProvider([{ text: 'unused in this test' }]);
-    channel = new TuiInteractionChannel({
+    const opened = new TuiInteractionChannel({
       host: testHost,
       cwd,
       provider: scripted.provider,
       model: 'scripted-model',
-      sessionName: 'Before Rename',
+      ...(named ? { sessionName: 'Before Rename' } : {}),
       commandModules: [renameModule],
     });
-    await channel.start();
-    const session = channel.getSession();
-    await channel.whenSessionReady();
-
-    const setSessionName = vi.fn();
-    const renamed = new Promise<string>((resolve) => setSessionName.mockImplementation(resolve));
-    const options = {
-      cwd,
-      uiEventPort: session,
-      commandEffectQueue: {
-        enqueueEffects: () => undefined,
-        drain: () => undefined,
-        clear: () => undefined,
-      },
-      addEntry: vi.fn(),
-      baseHandleSubmit: (input: string) => channel!.handleInput(input),
-      setSessionName,
-      setStatusLineSettings: vi.fn(),
-      refreshStatusLineSettings: vi.fn(),
-      refreshAppearanceSettings: vi.fn(),
-      showSessionPickerOnStart: false,
-    } as unknown as IUseSideEffectsOptions;
-
-    let submit!: (input: string) => Promise<void>;
-    let subscribed!: () => void;
-    const listening = new Promise<void>((resolve) => (subscribed = resolve));
-    function Probe(): React.ReactElement {
-      const state = useSideEffects(options);
-      submit = state.handleSubmit;
-      // Runs after the hook's own effect, which subscribes to the session's events.
-      useEffect(() => subscribed(), []);
-      return <Text>probe</Text>;
-    }
-    const instance = render(
-      <TuiCliAdapterProvider value={fakeCliAdapter()}>
-        <Probe />
-      </TuiCliAdapterProvider>,
+    channel = opened;
+    // The window title is written past Ink.
+    const titles = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const view = await renderApp(
+      <App cwd={cwd} createChannel={() => opened} cliAdapter={fakeCliAdapter()} />,
     );
-    await listening;
+    await settle(() => opened.whenSessionReady());
+    expect(shownNames(view.lastFrame())).toEqual(named ? ['Before Rename', 'Before Rename'] : []);
 
-    await submit('/rename Proof Title');
+    await settle(() => opened.handleInput('/rename Proof Title'));
 
-    // (1) HOST persistence: the session itself performed the rename — no TUI mutation handler.
-    expect(session.getName()).toBe('Proof Title');
-
-    // (2) Title update via the broadcast `session_renamed` (the dual-carry legacy effect is
-    // stripped by the host applier, so this is the ONLY path that can update the title).
-    expect(await renamed).toBe('Proof Title');
-
-    instance.unmount();
+    expect(opened.getSession().getName()).toBe('Proof Title');
+    expect(shownNames(view.lastFrame())).toEqual(['Proof Title', 'Proof Title']);
+    expect(titles.mock.lastCall?.[0]).toBe('\x1b]0;Assistant — Proof Title\x07');
   });
 });

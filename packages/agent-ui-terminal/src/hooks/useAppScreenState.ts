@@ -17,7 +17,6 @@ import type { IInteractiveSessionStore } from '@robota-sdk/agent-interface/sessi
 
 interface IOptions {
   readonly state: ITuiChannelState;
-  readonly setSessionName: (name: string) => void;
   readonly sessionStore: IInteractiveSessionStore | undefined;
   readonly onSessionSwitch: TSessionSwitch;
   readonly showSessionPickerOnStart: boolean | undefined;
@@ -43,7 +42,6 @@ export function useAppScreenState(options: IOptions): IAppScreenState {
   const screens = useSideEffects({
     uiEventPort: options.state.uiEventPort,
     baseHandleSubmit: options.state.handleSubmit,
-    setSessionName: options.setSessionName,
     refreshStatusLineSettings: refreshStatusSettings,
     refreshAppearanceSettings: refreshAppearance,
     showSessionPickerOnStart: options.showSessionPickerOnStart,
