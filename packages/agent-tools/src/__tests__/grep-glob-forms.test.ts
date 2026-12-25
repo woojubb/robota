@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGrepTool } from '../builtins/grep-tool.js';
+import { NO_DEADLINE } from './grep-timers.js';
 
 interface IGrepResult {
   success: boolean;
@@ -12,7 +13,7 @@ interface IGrepResult {
 
 /** Run the Grep tool on `root` and return the matched files as root-relative, sorted paths. */
 async function matchedFiles(root: string, args: Record<string, unknown>): Promise<string[]> {
-  const tool = createGrepTool({ cwd: root });
+  const tool = createGrepTool({ cwd: root, timers: NO_DEADLINE });
   const wrapper = await tool.execute({ pattern: 'needle', path: root, ...args } as Parameters<
     typeof tool.execute
   >[0]);
@@ -135,17 +136,16 @@ describe('Grep glob forms', () => {
     ]);
   });
 
-  it('a glob that repeats groups or folders is judged at once', async () => {
+  // Each glob is sized so that trying its combinations one by one would outlast any test run.
+  it('a glob that repeats groups or folders is judged without trying every combination', async () => {
     const deep = realpathSync(mkdtempSync(join(tmpdir(), 'grep-glob-deep-')));
     try {
-      mkdirSync(join(deep, 'x/'.repeat(12)), { recursive: true });
-      writeFileSync(join(deep, 'x/'.repeat(12), 'z.ts'), 'needle\n');
-      const startedAt = performance.now();
+      mkdirSync(join(deep, 'x/'.repeat(40)), { recursive: true });
+      writeFileSync(join(deep, 'x/'.repeat(40), 'z.ts'), 'needle\n');
       await expect(matchedFiles(deep, { glob: `${'{a,b}'.repeat(40)}.ts` })).rejects.toThrow(
         /use fewer braces/,
       );
-      expect(await matchedFiles(deep, { glob: `${'**/'.repeat(25)}none.ts` })).toEqual([]);
-      expect(performance.now() - startedAt).toBeLessThan(2_000);
+      expect(await matchedFiles(deep, { glob: `${'**/'.repeat(40)}none.ts` })).toEqual([]);
     } finally {
       rmSync(deep, { recursive: true, force: true });
     }

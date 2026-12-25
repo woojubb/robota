@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, realpathSync } from 'node:fs';
 import type { BigIntStats } from 'node:fs';
@@ -27,6 +28,17 @@ export interface IOrganizationGitAssetOptions {
   readonly gitPath: string;
   /** Aggregate subprocess deadline per phase, not a physical worker/OS containment guarantee. */
   readonly phaseTimeoutMs?: number;
+  /** Milliseconds that never go back, for the phase deadline. Not the wall clock other options call `now`. */
+  readonly monotonicNow?: () => number;
+  /**
+   * Starts one Git process and returns or throws as `execFileSync` does, which is the default. The phase
+   * closes the arguments and environment; `options.timeout` is what is left of its deadline.
+   */
+  readonly runGit?: (
+    file: string,
+    args: readonly string[],
+    options: ExecFileSyncOptionsWithStringEncoding,
+  ) => string;
 }
 
 export function gitOid(value: unknown): string {
@@ -62,6 +74,8 @@ export class OrganizationGitAsset {
   private readonly root: BigIntStats;
   private readonly ref: string;
   private readonly gitPath: string;
+  private readonly monotonicNow: NonNullable<IOrganizationGitAssetOptions['monotonicNow']>;
+  private readonly runGit: NonNullable<IOrganizationGitAssetOptions['runGit']>;
 
   constructor(options: IOrganizationGitAssetOptions) {
     if (
@@ -78,6 +92,8 @@ export class OrganizationGitAsset {
     this.gitPath = realpathSync(options.gitPath);
     this.phaseTimeoutMs = integer(options.phaseTimeoutMs ?? 1000, 1);
     if (this.phaseTimeoutMs > 1000) throw new OrganizationRefused('invalid-schema');
+    this.monotonicNow = options.monotonicNow ?? (() => performance.now());
+    this.runGit = options.runGit ?? execFileSync;
     // Strings: a Windows file index can exceed the safe integers the canonical form carries.
     const { dev, ino } = this.root;
     this.identity = createHash('sha256')
@@ -101,13 +117,15 @@ export class OrganizationGitAsset {
   }
 
   private phase<T>(action: (run: (args: readonly string[], input?: string) => string) => T): T {
-    const start = performance.now();
+    const start = this.monotonicNow();
     const run = (args: readonly string[], input?: string): string => {
       this.verify();
-      const remaining = this.phaseTimeoutMs - Math.ceil(performance.now() - start);
-      if (remaining <= 0) throw new OrganizationRefused('outcome-unknown');
+      const remaining = this.phaseTimeoutMs - Math.ceil(this.monotonicNow() - start);
+      // Also refuses a clock that went back or is no number: no process may get more than the whole phase.
+      if (!(remaining > 0 && remaining <= this.phaseTimeoutMs))
+        throw new OrganizationRefused('outcome-unknown');
       try {
-        return execFileSync(
+        return this.runGit(
           this.gitPath,
           [
             '--git-dir',

@@ -22,6 +22,25 @@ export interface IRemotePermission {
 }
 export const REMOTE_RUNTIME_FAILURE =
   'Remote runtime connection refused. Refresh the owner-issued desktop credentials, then reconnect.';
+/** The time one runtime goes by. */
+export interface IRemoteRuntimeTime {
+  /**
+   * Bounds one step with the gateway: an HTTPS exchange up to the last byte of its response, or the
+   * opening of the upstream session. Calls `expire` when the step has taken too long, unless the
+   * returned cancel runs first. Bytes that keep arriving do not extend it.
+   */
+  armDeadline(expire: () => void): () => void;
+  /** Epoch milliseconds, which a pairing's expiry is judged by. */
+  now(): number;
+}
+const STEP_DEADLINE_MS = 5000;
+const SYSTEM_TIME: IRemoteRuntimeTime = {
+  armDeadline: (expire) => {
+    const timer = setTimeout(expire, STEP_DEADLINE_MS);
+    return () => clearTimeout(timer);
+  },
+  now: () => Date.now(),
+};
 function ownerFile(path: string, privateFile: boolean, maximum: number): Buffer {
   if (!isAbsolute(path)) throw new Error(REMOTE_RUNTIME_FAILURE);
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -82,6 +101,7 @@ export class DesktopRemoteRuntime {
   constructor(
     private readonly config: IDesktopRemoteConfig,
     private readonly approve: (event: IRemotePermission) => Promise<boolean>,
+    private readonly time: IRemoteRuntimeTime = SYSTEM_TIME,
   ) {
     this.ca = config.caFile === undefined ? undefined : ownerFile(config.caFile, false, 64 * 1024);
   }
@@ -97,7 +117,6 @@ export class DesktopRemoteRuntime {
         {
           method: 'POST',
           ca: this.ca,
-          timeout: 5000,
           headers: {
             authorization: `Bearer ${bearer}`,
             origin: new URL(this.config.publicUrl).origin,
@@ -131,12 +150,11 @@ export class DesktopRemoteRuntime {
           });
         },
       );
-      const deadline = setTimeout(() => {
+      const cancelDeadline = this.time.armDeadline(() => {
         req.destroy();
         reject(new Error(REMOTE_RUNTIME_FAILURE));
-      }, 5000);
-      req.once('close', () => clearTimeout(deadline));
-      req.once('timeout', () => req.destroy());
+      });
+      req.once('close', cancelDeadline);
       req.once('error', () => reject(new Error(REMOTE_RUNTIME_FAILURE)));
       req.end(JSON.stringify(body));
     });
@@ -152,6 +170,7 @@ export class DesktopRemoteRuntime {
       const claims = JSON.parse(
         Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8'),
       ) as Record<string, unknown>;
+      const now = this.time.now();
       if (
         this.closed ||
         paired.binding !== this.config.binding ||
@@ -160,8 +179,8 @@ export class DesktopRemoteRuntime {
         (paired.generation as number) < 1 ||
         typeof paired.expiresAt !== 'number' ||
         !Number.isSafeInteger(paired.expiresAt) ||
-        paired.expiresAt <= Date.now() ||
-        paired.expiresAt > Date.now() + 60_000 ||
+        paired.expiresAt <= now ||
+        paired.expiresAt > now + 60_000 ||
         typeof paired.token !== 'string' ||
         !/^[A-Za-z0-9_-]{43}$/u.test(paired.token) ||
         (paired.approvalToken !== null &&
@@ -177,13 +196,14 @@ export class DesktopRemoteRuntime {
         ca: this.ca,
         maxPayload: 128 * 1024,
         followRedirects: false,
-        handshakeTimeout: 5000,
         headers: {
           authorization: `Bearer ${paired.token}`,
           origin: url.origin.replace('wss:', 'https:'),
         },
       });
       this.upstream = remote;
+      const cancelDeadline = this.time.armDeadline(() => remote.terminate());
+      for (const settled of ['open', 'error', 'close']) remote.once(settled, cancelDeadline);
       remote.on('error', () => {
         void this.close();
       });

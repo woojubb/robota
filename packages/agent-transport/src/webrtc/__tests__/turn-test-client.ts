@@ -27,6 +27,36 @@ import {
 /** Like a real client's, it makes the first request as large as the challenge that answers it. */
 const SOFTWARE = { type: 0x8022, value: Buffer.from('agent turn test client') };
 
+/** Keeps what arrives, and promises what arrives next. */
+export class Arrivals<T> {
+  private readonly all: T[] = [];
+  private readonly waiting = new Set<() => void>();
+
+  public add(item: T): void {
+    this.all.push(item);
+    for (const check of this.waiting) check();
+  }
+
+  /** The first `count` to arrive after this call: ask before causing them. */
+  public next(count = 1): Promise<T[]> {
+    const from = this.all.length;
+    return new Promise((resolve) => {
+      const check = (): void => {
+        if (this.all.length < from + count) return;
+        this.waiting.delete(check);
+        resolve(this.all.slice(from));
+      };
+      this.waiting.add(check);
+      check();
+    });
+  }
+}
+
+export interface IRelayedData {
+  readonly from: ITransportAddress;
+  readonly payload: Buffer;
+}
+
 export interface ITurnAnswer {
   readonly ok: boolean;
   readonly code?: number;
@@ -37,7 +67,8 @@ export class TurnTestClient {
   private realm?: string;
   private nonce?: string;
   private readonly waiting = new Map<string, (message: IStunMessage) => void>();
-  private readonly data: { from: ITransportAddress; payload: Buffer }[] = [];
+  /** The data relayed to this client. */
+  public readonly data = new Arrivals<IRelayedData>();
 
   private constructor(
     private readonly socket: Socket,
@@ -49,7 +80,7 @@ export class TurnTestClient {
       if (isChannelData(raw)) {
         const frame = decodeChannelData(raw);
         if (frame !== undefined) {
-          this.data.push({
+          this.data.add({
             from: { address: `channel`, port: frame.channel },
             payload: frame.payload,
           });
@@ -62,7 +93,7 @@ export class TurnTestClient {
         const peer = attribute(message, StunAttr.XorPeerAddress);
         const payload = attribute(message, StunAttr.Data);
         const from = peer && decodeXorAddress(peer, message.transactionId);
-        if (from && payload) this.data.push({ from, payload: Buffer.from(payload) });
+        if (from && payload) this.data.add({ from, payload: Buffer.from(payload) });
         return;
       }
       const key = message.transactionId.toString('hex');
@@ -81,18 +112,9 @@ export class TurnTestClient {
     return new TurnTestClient(socket, server, username, password);
   }
 
-  /** Relayed data received so far. */
-  public received(): readonly { from: ITransportAddress; payload: Buffer }[] {
-    return this.data;
-  }
-
   private exchange(message: Buffer, transactionId: Buffer): Promise<IStunMessage> {
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('no TURN answer')), 2_000);
-      this.waiting.set(transactionId.toString('hex'), (answer) => {
-        clearTimeout(timer);
-        resolve(answer);
-      });
+    return new Promise((resolve) => {
+      this.waiting.set(transactionId.toString('hex'), resolve);
       this.socket.send(message, this.server.port, this.server.address);
     });
   }
@@ -236,17 +258,17 @@ export function lifetimeOf(answer: ITurnAnswer): number | undefined {
   return attribute(answer.message, StunAttr.Lifetime)?.readUInt32BE(0);
 }
 
-/** A plain UDP peer on loopback that records what reaches it. */
+/** A plain UDP socket on loopback that records what reaches it. */
 export async function udpPeer(): Promise<{
   readonly address: ITransportAddress;
-  readonly received: Buffer[];
+  readonly received: Arrivals<Buffer>;
   send(to: ITransportAddress, payload: Buffer): void;
   close(): void;
 }> {
   const socket = createSocket('udp4');
   await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve));
-  const received: Buffer[] = [];
-  socket.on('message', (data) => received.push(data));
+  const received = new Arrivals<Buffer>();
+  socket.on('message', (data) => received.add(data));
   return {
     address: { address: '127.0.0.1', port: socket.address().port },
     received,

@@ -1,5 +1,7 @@
 import { defineConfig } from 'vitest/config';
 
+import { HANG_BOUND_MS } from '../../vitest.hang-bound';
+
 /**
  * Dedicated PTY project: real-terminal TUI suites against the built
  * CLI binary. Excluded from the default test run (`*.ptytest.ts` is outside the
@@ -11,8 +13,8 @@ export default defineConfig({
   ssr: { resolve: { conditions: ['source'] } },
   test: {
     include: ['src/**/*.ptytest.ts'],
-    testTimeout: 60_000,
-    hookTimeout: 30_000,
+    testTimeout: HANG_BOUND_MS,
+    hookTimeout: HANG_BOUND_MS,
     pool: 'forks',
     fileParallelism: false,
   },

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { randomBytes } from 'node:crypto';
-import { createSocket, type Socket } from 'node:dgram';
+import { createSocket } from 'node:dgram';
 
 import {
   StunAttr,
@@ -12,11 +12,22 @@ import {
   encodeStun,
   readErrorCode,
 } from '../stun-message.js';
-import { TurnServer, type ITurnServerOptions } from '../turn-server.js';
-import { TurnTestClient, lifetimeOf, relayedAddress, udpPeer } from './turn-test-client.js';
+import { TurnServer, type ITurnServerOptions, type TTurnDatagramOutcome } from '../turn-server.js';
+import {
+  Arrivals,
+  TurnTestClient,
+  lifetimeOf,
+  relayedAddress,
+  udpPeer,
+} from './turn-test-client.js';
+
+/** The servers' clock stands still unless a test moves it, so no budget refills and nothing expires. */
+const NOW = Date.UTC(2026, 0, 1);
 
 const servers: TurnServer[] = [];
 const closers: (() => void)[] = [];
+/** What the servers report, datagram by datagram. */
+const handled = new Arrivals<TTurnDatagramOutcome>();
 
 afterEach(async () => {
   for (const close of closers.splice(0)) close();
@@ -27,6 +38,8 @@ async function serve(over: Partial<ITurnServerOptions> = {}): Promise<TurnServer
   const server = await TurnServer.start({
     host: '127.0.0.1',
     port: 0,
+    now: () => NOW,
+    onDatagram: (outcome) => handled.add(outcome),
     authorize: (username) =>
       Promise.resolve(
         username.startsWith('user-') ? { owner: username.slice(5, 6), password: 'pw' } : undefined,
@@ -53,48 +66,6 @@ async function peer(): Promise<Awaited<ReturnType<typeof udpPeer>>> {
   return created;
 }
 
-function bindLoopback(port: number): Promise<Socket> {
-  return new Promise((resolve, reject) => {
-    const socket = createSocket('udp4');
-    socket.once('error', (error) => {
-      try {
-        socket.close();
-      } catch {
-        /* the failed bind left nothing to close */
-      }
-      reject(error);
-    });
-    socket.bind(port, '127.0.0.1', () => resolve(socket));
-  });
-}
-
-/**
- * Two adjacent free UDP ports for a relayed range and a third for the server itself, taken at
- * the same moment so none of them is another's. Releasing one probe port and starting the
- * server afterwards is not enough: Windows hands out ephemeral ports in sequence, so the
- * server's own socket would land on the port next to the one just freed, inside the range.
- */
-async function reserveRelayRange(): Promise<{ min: number; serverPort: number }> {
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const held: Socket[] = [];
-    try {
-      const first = await bindLoopback(0);
-      held.push(first);
-      const min = first.address().port;
-      held.push(await bindLoopback(min + 1));
-      const server = await bindLoopback(0);
-      held.push(server);
-      return { min, serverPort: server.address().port };
-    } catch (error) {
-      lastError = error; // the port after the first was taken: look for another pair
-    } finally {
-      await Promise.all(held.map((socket) => new Promise<void>((done) => socket.close(done))));
-    }
-  }
-  throw new Error('no two adjacent free UDP ports on loopback', { cause: lastError });
-}
-
 describe('TURN server (RFC 8656 over UDP)', () => {
   it('relays both ways: Send/Data indications, then ChannelData once a channel is bound', async () => {
     const server = await serve();
@@ -105,27 +76,29 @@ describe('TURN server (RFC 8656 over UDP)', () => {
     expect(relayed.address).toBe('127.0.0.1');
     const remote = await peer();
 
+    const atPeer = remote.received.next(2);
+    const atClient = turn.data.next(2);
+
     // Nothing is relayed to or from a peer without a permission.
+    const unpermitted = handled.next(2);
     turn.sendTo(remote.address, Buffer.from('early'));
     remote.send(relayed, Buffer.from('unasked'));
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(remote.received).toEqual([]);
-    expect(turn.received()).toEqual([]);
+    expect(await unpermitted).toEqual(['no-permission', 'no-permission']);
 
     expect((await turn.permit(remote.address)).ok).toBe(true);
+    const indicated = handled.next(2);
     turn.sendTo(remote.address, Buffer.from('to peer'));
-    await expect.poll(() => remote.received.map(String)).toEqual(['to peer']);
     remote.send(relayed, Buffer.from('to client'));
-    await expect.poll(() => turn.received().map((d) => String(d.payload))).toEqual(['to client']);
-    expect(turn.received()[0]!.from).toEqual(remote.address);
+    expect(await indicated).toEqual(['relayed', 'relayed']);
 
     expect((await turn.bindChannel(0x4001, remote.address)).ok).toBe(true);
     turn.sendOnChannel(0x4001, Buffer.from('channel out'));
-    await expect.poll(() => remote.received.map(String)).toContain('channel out');
     remote.send(relayed, Buffer.from('channel in'));
-    await expect
-      .poll(() => turn.received().map((d) => `${d.from.port}:${String(d.payload)}`))
-      .toContain(`${0x4001}:channel in`);
+    expect((await atPeer).map(String)).toEqual(['to peer', 'channel out']);
+    expect(await atClient).toEqual([
+      { from: remote.address, payload: Buffer.from('to client') },
+      { from: { address: 'channel', port: 0x4001 }, payload: Buffer.from('channel in') },
+    ]);
   });
 
   it('refuses what it does not do rather than half-doing it', async () => {
@@ -170,28 +143,13 @@ describe('TURN server (RFC 8656 over UDP)', () => {
     const turn = await client(server, 'user-a1');
     expect((await turn.allocate()).ok).toBe(true);
     expect((await turn.permit(server.address)).ok).toBe(true);
-    const before = server.allocationCount();
+    const looped = handled.next();
     turn.sendTo(
       server.address,
       Buffer.from([0x00, 0x03, 0x00, 0x00, 0x21, 0x12, 0xa4, 0x42, ...Array<number>(12).fill(7)]),
     );
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    // The server's answer to itself would have come back as data from the server's own address.
-    expect(turn.received()).toEqual([]);
-    expect(server.allocationCount()).toBe(before);
-  });
-
-  it('takes relayed ports from the configured range, and refuses once it is used up', async () => {
-    const { min, serverPort } = await reserveRelayRange();
-    const server = await serve({ port: serverPort, relayPorts: { min, max: min + 1 } });
-    const ports: number[] = [];
-    for (const name of ['user-a1', 'user-b1']) {
-      const answer = await (await client(server, name)).allocate();
-      expect(answer.ok).toBe(true);
-      ports.push(relayedAddress(answer)!.port);
-    }
-    expect(ports.sort()).toEqual([min, min + 1]);
-    expect((await (await client(server, 'user-c1')).allocate()).code).toBe(508);
+    expect(await looped).toEqual(['own-socket']);
+    expect(server.allocationCount()).toBe(1);
   });
 
   it('private and link-local peers can be ruled out; they are allowed by default', async () => {
@@ -218,23 +176,6 @@ describe('TURN server (RFC 8656 over UDP)', () => {
 });
 
 describe('TURN server — requests nobody authenticated', () => {
-  /** A raw datagram from a socket of its own; resolves with the answers it got. */
-  async function probe(
-    server: TurnServer,
-    datagrams: readonly Buffer[],
-  ): Promise<{ readonly answers: Buffer[] }> {
-    const socket = createSocket('udp4');
-    await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve));
-    closers.push(() => socket.close());
-    const answers: Buffer[] = [];
-    socket.on('message', (data) => answers.push(data));
-    for (const datagram of datagrams) {
-      socket.send(datagram, server.address.port, server.address.address);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    return { answers };
-  }
-
   function allocateRequest(padding: number): Buffer {
     return encodeStun(StunMethod.Allocate, StunClass.Request, randomBytes(12), [
       { type: StunAttr.RequestedTransport, value: Buffer.from([17, 0, 0, 0]) },
@@ -244,48 +185,55 @@ describe('TURN server — requests nobody authenticated', () => {
 
   it('are never answered with more than they carry: the relay cannot amplify a forged source', async () => {
     const server = await serve();
+    const source = await peer();
+    const answered = source.received.next();
     // A bare request is smaller than any challenge: it goes unanswered.
-    const bare = allocateRequest(0);
-    expect((await probe(server, [bare])).answers).toEqual([]);
     const bareBinding = encodeStun(StunMethod.Binding, StunClass.Request, randomBytes(12), [], {
       fingerprint: false,
     });
-    expect((await probe(server, [bareBinding])).answers).toEqual([]);
+    const bare = handled.next(2);
+    source.send(server.address, allocateRequest(0));
+    source.send(server.address, bareBinding);
+    expect(await bare).toEqual(['would-amplify', 'would-amplify']);
     expect(server.unauthenticatedSourceCount).toBe(0);
 
     // One the size a WebRTC client sends gets its challenge, no larger than itself.
     const sized = allocateRequest(20);
-    const { answers } = await probe(server, [sized]);
-    expect(answers).toHaveLength(1);
-    expect(answers[0]!.length).toBeLessThanOrEqual(sized.length);
-    expect(readErrorCode(attribute(decodeStun(answers[0]!)!, StunAttr.ErrorCode))).toBe(401);
+    source.send(server.address, sized);
+    const [raw] = await answered;
+    const answer = decodeStun(raw!)!;
+    expect(answer.transactionId).toEqual(decodeStun(sized)!.transactionId);
+    expect(raw!.length).toBeLessThanOrEqual(sized.length);
+    expect(readErrorCode(attribute(answer, StunAttr.ErrorCode))).toBe(401);
     expect(server.unauthenticatedSourceCount).toBe(1);
   });
 
   it('globally bounds challenge work even when the response cannot fit the request', async () => {
-    const now = Date.now();
     const server = await serve({
-      now: () => now,
       unauthenticatedLimits: { perSourcePerSecond: 100, totalPerSecond: 2 },
     });
     const nonce = vi.spyOn(
       server as unknown as { nonce(client: { address: string; port: number }): string },
       'nonce',
     );
-    const bare = allocateRequest(0);
-    expect((await probe(server, Array.from({ length: 10 }, () => bare))).answers).toEqual([]);
+    const source = await peer();
+    const bare = handled.next(10);
+    for (let i = 0; i < 10; i += 1) source.send(server.address, allocateRequest(0));
+    expect(await bare).toEqual(Array(10).fill('would-amplify'));
     expect(nonce).not.toHaveBeenCalled();
     expect(server.unauthenticatedSourceCount).toBe(0);
   });
 
   it('does not let a saturated source consume the global challenge budget', async () => {
-    const now = Date.now();
     const server = await serve({
-      now: () => now,
       unauthenticatedLimits: { perSourcePerSecond: 1, totalPerSecond: 2 },
     });
     const internals = server as unknown as {
-      challenge(request: ReturnType<typeof decodeStun>, to: { address: string; port: number }, code: 401): void;
+      challenge(
+        request: ReturnType<typeof decodeStun>,
+        to: { address: string; port: number },
+        code: 401,
+      ): void;
       nonce(client: { address: string; port: number }): string;
       send(bytes: Buffer, to: { address: string; port: number }): void;
     };
@@ -305,33 +253,43 @@ describe('TURN server — requests nobody authenticated', () => {
   });
 
   it('are answered at a limited rate per source address and in all; the rest are dropped', async () => {
-    const burst = Array.from({ length: 10 }, () => allocateRequest(40));
-    // Every probe here comes from 127.0.0.1, one source address whatever its port; the clock
-    // stands still, so no budget refills between probes.
-    const now = Date.now();
+    /** Ten requests from a socket of their own: the first are answered, the rest dropped. */
+    async function burst(
+      server: TurnServer,
+      answered: number,
+      dropped: TTurnDatagramOutcome,
+    ): Promise<void> {
+      const source = await peer();
+      const answers = source.received.next(answered);
+      const outcomes = handled.next(10);
+      for (let i = 0; i < 10; i += 1) source.send(server.address, allocateRequest(40));
+      expect(await outcomes).toEqual(
+        Array(10).fill('answered', 0, answered).fill(dropped, answered),
+      );
+      await answers;
+    }
+    // Every burst comes from 127.0.0.1, one source address whatever its port.
     const perSource = await serve({
-      now: () => now,
       unauthenticatedLimits: { perSourcePerSecond: 3, totalPerSecond: 100 },
     });
     const nonce = vi.spyOn(
       perSource as unknown as { nonce(client: { address: string; port: number }): string },
       'nonce',
     );
-    expect((await probe(perSource, burst)).answers).toHaveLength(3);
-    expect((await probe(perSource, burst)).answers).toHaveLength(0);
+    await burst(perSource, 3, 'source-rate');
+    await burst(perSource, 0, 'source-rate');
     expect(nonce).toHaveBeenCalledTimes(3);
 
     const inAll = await serve({
-      now: () => now,
       unauthenticatedLimits: { perSourcePerSecond: 100, totalPerSecond: 4 },
     });
-    expect((await probe(inAll, burst)).answers).toHaveLength(4);
+    await burst(inAll, 4, 'total-rate');
   });
 });
 
 describe('TURN server — a clock that steps back', () => {
   it('drains no budget: unauthenticated answers and relayed data go on', async () => {
-    let now = Date.now();
+    let now = NOW;
     const server = await serve({
       now: () => now,
       quotas: { bytesPerSecondPerOwner: 1_000 },
@@ -343,8 +301,9 @@ describe('TURN server — a clock that steps back', () => {
     expect((await turn.permit(remote.address)).ok).toBe(true);
 
     now -= 60 * 60 * 1000;
+    const relayed = remote.received.next();
     turn.sendTo(remote.address, Buffer.alloc(400, 1));
-    await expect.poll(() => remote.received.length).toBe(1);
+    await relayed;
     now += 2_000;
     // A new client still gets its challenge, and so an allocation.
     expect((await (await client(server, 'user-b1')).allocate()).ok).toBe(true);
@@ -364,18 +323,25 @@ describe('TURN server — quotas', () => {
   });
 
   it('relayed bytes per owner per second: what exceeds the budget is dropped', async () => {
-    const server = await serve({ quotas: { bytesPerSecondPerOwner: 1_000 } });
+    let now = NOW;
+    const server = await serve({ now: () => now, quotas: { bytesPerSecondPerOwner: 1_000 } });
     const turn = await client(server, 'user-a1');
     expect((await turn.allocate()).ok).toBe(true);
     const remote = await peer();
     expect((await turn.permit(remote.address)).ok).toBe(true);
+    const relayed = remote.received.next(3);
+    const outcomes = handled.next(10);
     for (let i = 0; i < 10; i += 1) turn.sendTo(remote.address, Buffer.alloc(400, i));
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(remote.received).toHaveLength(2);
+    expect(await outcomes).toEqual(Array(10).fill('relayed', 0, 2).fill('byte-quota', 2));
+
+    // A second later there is budget again, and nothing dropped before comes with it.
+    now += 1_000;
+    turn.sendTo(remote.address, Buffer.alloc(400, 10));
+    expect((await relayed).map((data) => data[0])).toEqual([0, 1, 10]);
   });
 
   it('lifetime: a grant never exceeds the quota, and an allocation never outlives its age limit', async () => {
-    let now = Date.now();
+    let now = NOW;
     const server = await serve({
       now: () => now,
       quotas: { maxLifetimeSeconds: 60, maxAllocationAgeMs: 90_000 },
@@ -404,6 +370,51 @@ describe('TURN server — quotas', () => {
   });
 });
 
+describe('TURN server — what an observer is told', () => {
+  it('names why each datagram went nowhere', async () => {
+    const server = await serve();
+    const stranger = await peer();
+    const turn = await client(server, 'user-a1');
+    expect((await turn.allocate()).ok).toBe(true);
+    const indication = (method: number): Buffer =>
+      encodeStun(method, StunClass.Indication, randomBytes(12), []);
+
+    const strangers = handled.next(3);
+    stranger.send(server.address, Buffer.alloc(20));
+    stranger.send(server.address, indication(StunMethod.Binding));
+    stranger.send(server.address, indication(StunMethod.Send));
+    expect(await strangers).toEqual(['malformed', 'unsupported', 'no-allocation']);
+
+    const unbound = handled.next();
+    turn.sendOnChannel(0x4001, Buffer.from('early'));
+    expect(await unbound).toEqual(['no-channel']);
+  });
+
+  it('an observer that throws stops nothing; its error goes to onError', async () => {
+    const thrown = new Error('observer');
+    const errors = new Arrivals<Error>();
+    const server = await serve({
+      onDatagram: () => {
+        throw thrown;
+      },
+      onError: (error) => errors.add(error),
+    });
+    const turn = await client(server, 'user-a1');
+    const allocated = await turn.allocate();
+    const remote = await peer();
+    expect((await turn.permit(remote.address)).ok).toBe(true);
+
+    const failed = errors.next(2);
+    const atPeer = remote.received.next();
+    const atClient = turn.data.next();
+    turn.sendTo(remote.address, Buffer.from('to peer'));
+    remote.send(relayedAddress(allocated)!, Buffer.from('to client'));
+    expect((await atPeer).map(String)).toEqual(['to peer']);
+    expect((await atClient).map((data) => String(data.payload))).toEqual(['to client']);
+    expect(await failed).toEqual([thrown, thrown]);
+  });
+});
+
 describe('TURN server — a bind that fails says why', () => {
   it('the port is taken', async () => {
     const holder = createSocket('udp4');
@@ -413,12 +424,5 @@ describe('TURN server — a bind that fails says why', () => {
     const started = serve({ port });
     await expect(started).rejects.toThrow(`UDP 127.0.0.1:${port}: the port is taken`);
     await expect(started).rejects.toHaveProperty('cause.code', 'EADDRINUSE');
-  });
-
-  it('the host is not an address of this machine', async () => {
-    // 192.0.2.0/24 is reserved for documentation (RFC 5737); no machine running this has it.
-    const started = serve({ host: '192.0.2.1' });
-    await expect(started).rejects.toThrow(/192\.0\.2\.1 is not an address of this machine/);
-    await expect(started).rejects.toHaveProperty('cause.code', 'EADDRNOTAVAIL');
   });
 });

@@ -63,7 +63,7 @@ function fireModelCallHook(
         (typeof ctx.agent.getModel === 'function' ? ctx.agent.getModel().effort : undefined) ??
         'high');
   const round = typeof data['round'] === 'number' ? (data['round'] as number) : undefined;
-  void runHooks(
+  const hook = runHooks(
     ctx.hooks as THooksConfig | undefined,
     hookEvent,
     {
@@ -84,6 +84,7 @@ function fireModelCallHook(
     ctx.hookTypeExecutors,
     hookTraceEnv,
   ).catch((error) => logger.warn('hook failed', { error }));
+  ctx.trackBackground?.(hook);
 }
 
 /** Observation callbacks for genuinely new execution boundaries in a run or continuation. */

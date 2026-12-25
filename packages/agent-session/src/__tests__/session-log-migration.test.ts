@@ -36,6 +36,7 @@ import { loadSessionLogEntries } from '../session-log-replay.js';
 import { NodeSessionLogSink } from '../node-session-log-sink.js';
 import { NodeExternalPayloadSource, NodeSessionLogSource } from '../session-log-sources.js';
 import { FileSessionLogger } from '../session-logger.js';
+import { canSymlink } from './can-symlink.js';
 
 import type { IArtifactSealer } from '@robota-sdk/agent-core';
 
@@ -524,29 +525,32 @@ describe('migrateSessionLogDirectory', () => {
     expect(readFileSync(join(payloads(logs), 'theirs.sealed'))).toEqual(Buffer.from(theirs));
   });
 
-  it('never follows a log, a sidecar directory or a sidecar that is a link', async () => {
-    const logs = logDirectory();
-    mkdirSync(logs, { recursive: true });
-    const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'session-log-elsewhere-')));
-    roots.push(elsewhere);
-    writeFileSync(join(elsewhere, 'log.jsonl'), `{"note":"${CANARY}"}\n`);
-    mkdirSync(join(elsewhere, 'payloads'));
-    writeFileSync(join(elsewhere, 'payloads', 'p.json'), `"${CANARY}"`);
-    symlinkSync(join(elsewhere, 'log.jsonl'), logPath(logs));
-    symlinkSync(join(elsewhere, 'payloads'), payloads(logs));
-    mkdirSync(join(logs, 'other.payloads'));
-    symlinkSync(join(elsewhere, 'payloads', 'p.json'), join(logs, 'other.payloads', 'p.json'));
+  it.runIf(canSymlink)(
+    'never follows a log, a sidecar directory or a sidecar that is a link',
+    async () => {
+      const logs = logDirectory();
+      mkdirSync(logs, { recursive: true });
+      const elsewhere = realpathSync(mkdtempSync(join(tmpdir(), 'session-log-elsewhere-')));
+      roots.push(elsewhere);
+      writeFileSync(join(elsewhere, 'log.jsonl'), `{"note":"${CANARY}"}\n`);
+      mkdirSync(join(elsewhere, 'payloads'));
+      writeFileSync(join(elsewhere, 'payloads', 'p.json'), `"${CANARY}"`);
+      symlinkSync(join(elsewhere, 'log.jsonl'), logPath(logs));
+      symlinkSync(join(elsewhere, 'payloads'), payloads(logs));
+      mkdirSync(join(logs, 'other.payloads'));
+      symlinkSync(join(elsewhere, 'payloads', 'p.json'), join(logs, 'other.payloads', 'p.json'));
 
-    const result = await migrateSessionLogDirectory(logs, {
-      sealer: createTestArtifactSealer(),
-      apply: true,
-    });
+      const result = await migrateSessionLogDirectory(logs, {
+        sealer: createTestArtifactSealer(),
+        apply: true,
+      });
 
-    expect([...result.refused].sort()).toEqual(
-      [logPath(logs), payloads(logs), join(logs, 'other.payloads', 'p.json')].sort(),
-    );
-    expect(withCanary(elsewhere)).toHaveLength(2);
-  });
+      expect([...result.refused].sort()).toEqual(
+        [logPath(logs), payloads(logs), join(logs, 'other.payloads', 'p.json')].sort(),
+      );
+      expect(withCanary(elsewhere)).toHaveLength(2);
+    },
+  );
 
   it('finds nothing in a directory that does not exist', async () => {
     const result = await migrateSessionLogDirectory(join(logDirectory(), 'missing'), {

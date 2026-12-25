@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -37,6 +38,7 @@ import {
   ACT_TOOL,
   fakeHost,
   fakeNativeRuntime,
+  pause,
   REJECTION_MESSAGE_ID,
   rejectedTurn,
   standInExecutable,
@@ -52,6 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const native of created) await native.close();
   created = [];
   rmSync(scratchRoot, { recursive: true, force: true });
@@ -134,9 +137,14 @@ function continuing(
   };
 }
 
-/** Wait until the native process of the n-th launch was told to terminate. */
-const terminated = (fake: { launches: { terminate: AbortSignal }[] }, index = 0) =>
-  vi.waitFor(() => expect(fake.launches[index]!.terminate.aborted).toBe(true));
+/** Resolves once the native process of the first launch was told to terminate. */
+const terminated = (fake: { launches: { terminate: AbortSignal }[] }): Promise<void> => {
+  const { terminate } = fake.launches[0]!;
+  return new Promise((resolve) => {
+    if (terminate.aborted) resolve();
+    else terminate.addEventListener('abort', () => resolve(), { once: true });
+  });
+};
 
 const call = (id: string, value: number, extra: object = {}) => ({
   id,
@@ -176,13 +184,11 @@ describe('a positively identified native API rejection', () => {
   it.each([400, 403, 422] as const)(
     'accepts only the host error for %i and continues on the same native query',
     async (status) => {
-      const acknowledged = vi.fn();
       const { provider: native, fake } = provider({
         ...failedTurn({ status }),
         later: [{ frames: [], final: 'Follow-up answer' }],
         betweenTurns: (index, _options, identity) => {
           if (index !== 0) return undefined;
-          acknowledged();
           return {
             type: 'command_lifecycle',
             state: 'cancelled',
@@ -200,7 +206,8 @@ describe('a positively identified native API rejection', () => {
         messageId: failureId,
         failure: { status },
       });
-      await vi.waitFor(() => expect(acknowledged).toHaveBeenCalledOnce());
+      // The provider took the late acknowledgement of the rejected prompt.
+      await fake.idle[0];
       await expect(
         run(
           native,
@@ -270,14 +277,12 @@ describe('a positively identified native API rejection', () => {
   ])(
     'handles a post-result $name before the next prompt',
     async ({ expectContinuation, override }) => {
-      const emitted = vi.fn();
       const { provider: native, fake } = provider({
         frames: [],
         final: 'Seed answer',
         later: [{ frames: [], final: 'Follow-up answer' }],
         betweenTurns: (index, _options, identity) => {
           if (index > 0) return undefined;
-          emitted();
           return {
             type: 'command_lifecycle',
             state: 'completed',
@@ -291,9 +296,9 @@ describe('a positively identified native API rejection', () => {
       const { host } = fakeHost();
       const first = turnInput();
       await expect(run(native, first, host)).resolves.toMatchObject(completed('Seed answer'));
-      await vi.waitFor(() => expect(emitted).toHaveBeenCalledOnce());
       const follow = continuing(first, { frameIds: [], actionFrontier: [], content: 'Follow up' });
       if (expectContinuation) {
+        await fake.idle[0];
         expect(fake.launches[0]?.terminate.aborted).toBe(false);
         await expect(run(native, follow, host)).resolves.toMatchObject(
           completed('Follow-up answer'),
@@ -492,32 +497,20 @@ describe('NativeRuntimeProvider', () => {
   });
 
   it('holds every permission until the whole frame is known', async () => {
-    let decidedBeforeStop = false;
-    const fake = fakeNativeRuntime({
+    const order: string[] = [];
+    const { provider: native, fake } = provider({
       frames: [[call('toolu_1', 1), call('toolu_2', 2)]],
       final: 'Done.',
       beforeMessageStop: async () => {
-        let settled = false;
-        void fake.permissions[0]!.decision.then(() => {
-          settled = true;
-        });
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        decidedBeforeStop = settled;
+        for (const { id, decision } of fake.permissions) void decision.then(() => order.push(id));
+        // The provider has taken every earlier message; a decision would follow through promises.
+        await pause();
+        order.push('the frame ends');
       },
     });
-    const native = new NativeRuntimeProvider(
-      {
-        name: 'native-runtime',
-        credential: 'c',
-        nativeRoot: '/fake/root',
-        scratchRoot,
-        maxLiveConnections: 4,
-      },
-      fake.dependencies,
-    );
     const { host, batches } = fakeHost();
     await run(native, turnInput(), host);
-    expect(decidedBeforeStop).toBe(false);
+    expect(order).toEqual(['the frame ends', 'toolu_1', 'toolu_2']);
     expect(batches[0]!.toolCalls.map((toolCall) => toolCall.id)).toEqual(['toolu_1', 'toolu_2']);
   });
 
@@ -561,12 +554,11 @@ describe('NativeRuntimeProvider', () => {
       run(native, turnInput(), fakeHost({ omitReceiptFor: 'toolu_2' }).host),
     ).rejects.toThrow('the host returned no receipt for toolu_2');
     // The latched turn answers nothing further, though the native runtime reports success.
-    await vi.waitFor(() =>
-      expect(fake.toolResults).toEqual([
-        { id: 'toolu_1', isError: true, text: 'The turn has ended.' },
-        { id: 'toolu_2', isError: true, text: 'The turn has ended.' },
-      ]),
-    );
+    await fake.ended;
+    expect(fake.toolResults).toEqual([
+      { id: 'toolu_1', isError: true, text: 'The turn has ended.' },
+      { id: 'toolu_2', isError: true, text: 'The turn has ended.' },
+    ]);
   });
 
   it('fails when the native runtime ends without receiving every host result', async () => {
@@ -696,15 +688,38 @@ describe('NativeRuntimeProvider', () => {
   });
 
   it('reports that the runtime is working while it streams, and nothing after the outcome', async () => {
-    const { provider: native } = provider({
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
+    const { provider: native, fake } = provider({
       frames: [[call('toolu_1', 1)]],
       final: 'Done.',
+      later: [{ frames: [], final: 'Second.' }],
+      betweenTurns: (index, _options, { promptId, sessionId }) =>
+        index === 0
+          ? {
+              type: 'command_lifecycle',
+              state: 'completed',
+              uuid: '00000000-0000-4000-8000-000000000004',
+              command_uuid: promptId,
+              session_id: sessionId,
+            }
+          : undefined,
     });
     const { host, events } = fakeHost();
-    await run(native, turnInput(), host);
+    const first = turnInput();
+    await run(native, first, host);
     expect(events.filter((event) => event.kind === 'activity').length).toBeGreaterThan(3);
     const reported = events.length;
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // Nothing follows, from a timer the turn left behind or from what the process sends next.
+    vi.runOnlyPendingTimers();
+    await fake.idle[0];
+    const second = continuing(first, {
+      frameIds: ['msg_1'],
+      actionFrontier: ['action_toolu_1'],
+      content: 'Next',
+    });
+    await expect(run(native, second, fakeHost().host)).resolves.toMatchObject(completed('Second.'));
     expect(events).toHaveLength(reported);
   });
 
@@ -864,141 +879,156 @@ describe('NativeRuntimeProvider', () => {
       expect(input.binding.sessionId).toBe('session.with.dot');
     });
 
-    it.skipIf(NO_DURABLE_DIRECTORY)('proves a position after a settled turn, keeps its transcript once the host sealed it, and resumes from it', async () => {
-      const { native, fake, input, committed, nativeSessionId } = await settled();
-      const continuation = native.continuation;
-      if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
-      const position = continuation.position(committed);
-      expect(position).toMatchObject({
-        claims: { after: 'completed', messageId: 'msg_1' },
-        state: {
-          kind: 'native-transcript',
-          version: 1,
-          value: { after: 'completed', nativeSessionId, nativeMessageId: NATIVE_MESSAGE },
-        },
-      });
-      expect(position?.state.value['nativeTranscriptDigest']).toMatch(/^[0-9a-f]{64}$/u);
-      // A position for a binding the connection is not at is not proved.
-      expect(continuation.position({ ...committed, revision: 5 })).toBeUndefined();
-      continuation.sealed(committed);
-      const scratch = fake.queries[0]!.cwd;
-      continuation.release(connectionId);
-      expect(fake.launches[0]!.terminate.aborted).toBe(true);
-      expect(readdirSync(scratch)).toContain('config');
-
-      // A new process attaches to the sealed transcript at the host's verified position.
-      const resumedRun = restartable({ frames: [], final: 'Resumed.' });
-      const restart = restarting(input, position!);
-      const prepared = await resumedRun.native.prepare(restart, new AbortController().signal);
-      expect(prepared.kind).toBe('ready');
-      expect(resumedRun.fake.queries).toEqual([]);
-      if (prepared.kind !== 'ready') return;
-      await expect(prepared.turn.run(fakeHost().host)).resolves.toMatchObject(
-        completed('Resumed.'),
-      );
-      expect(resumedRun.fake.queries[0]).toMatchObject({
-        resume: nativeSessionId,
-        persistSession: true,
-      });
-      expect(resumedRun.fake.userMessages).toEqual(['Next']);
-    });
-
-    it.skipIf(NO_DURABLE_DIRECTORY)('refuses a saved subscription transcript before a new process starts', async () => {
-      const { native, fake, input, committed } = await settled();
-      const continuation = native.continuation;
-      if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
-      const position = continuation.position(committed)!;
-      continuation.sealed(committed);
-      continuation.release(connectionId);
-
-      const current = fake.queries[0]!.cwd;
-      const legacyRoute = [
-        'native-runtime',
-        `${PINNED_NATIVE_RUNTIME.sdkVersion}+${PINNED_NATIVE_RUNTIME.executableVersion}`,
-        '/fake/root',
-        input.model,
-        null,
-        ['synthetic-reference'],
-      ];
-      const legacy = join(
-        dirname(current),
-        createHash('sha256').update(JSON.stringify(legacyRoute)).digest('hex'),
-      );
-      expect(legacy).not.toBe(current);
-      renameSync(current, legacy);
-
-      const resumed = restartable({ frames: [], final: 'Resumed.' });
-      await expect(
-        resumed.native.prepare(restarting(input, position), new AbortController().signal),
-      ).rejects.toThrow('the private native transcript no longer matches the saved position');
-      expect(resumed.fake.queries).toEqual([]);
-    });
-
-    it.skipIf(NO_DURABLE_DIRECTORY)('removes the transcript of a connection whose position was never sealed', async () => {
-      const { native, fake, committed } = await settled();
-      const continuation = native.continuation;
-      if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
-      expect(continuation.position(committed)).toBeDefined();
-      const scratch = fake.queries[0]!.cwd;
-      continuation.release(connectionId);
-      expect(() => readdirSync(scratch)).toThrow();
-    });
-
-    it.skipIf(NO_DURABLE_DIRECTORY)('refuses a position this provider did not write, one the claims contradict, and a changed transcript', async () => {
-      const { native, input, committed } = await settled();
-      const continuation = native.continuation;
-      if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
-      const position = continuation.position(committed)!;
-      continuation.sealed(committed);
-      continuation.release(connectionId);
-      const attach = (restart: IManagedRestartPosition) =>
-        restartable({ frames: [], final: 'Resumed.' }).native.prepare(
-          restarting(input, restart),
-          new AbortController().signal,
-        );
-      const notMine = 'is not one this provider wrote';
-      await expect(
-        attach({ ...position, state: { ...position.state, kind: 'other' } }),
-      ).rejects.toThrow(notMine);
-      await expect(
-        attach({ ...position, state: { ...position.state, version: 2 } }),
-      ).rejects.toThrow(notMine);
-      await expect(
-        attach({
-          ...position,
-          state: { ...position.state, value: { ...position.state.value, extra: 1 } },
-        }),
-      ).rejects.toThrow(notMine);
-      await expect(
-        attach({ ...position, claims: { after: 'rejected', messageId: NATIVE_MESSAGE } }),
-      ).rejects.toThrow(notMine);
-      await expect(
-        attach({
-          ...position,
+    it.skipIf(NO_DURABLE_DIRECTORY)(
+      'proves a position after a settled turn, keeps its transcript once the host sealed it, and resumes from it',
+      async () => {
+        const { native, fake, input, committed, nativeSessionId } = await settled();
+        const continuation = native.continuation;
+        if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
+        const position = continuation.position(committed);
+        expect(position).toMatchObject({
+          claims: { after: 'completed', messageId: 'msg_1' },
           state: {
-            ...position.state,
-            value: { ...position.state.value, nativeTranscriptDigest: '0'.repeat(64) },
+            kind: 'native-transcript',
+            version: 1,
+            value: { after: 'completed', nativeSessionId, nativeMessageId: NATIVE_MESSAGE },
           },
-        }),
-      ).rejects.toThrow('the private native transcript no longer matches the saved position');
-    });
+        });
+        expect(position?.state.value['nativeTranscriptDigest']).toMatch(/^[0-9a-f]{64}$/u);
+        // A position for a binding the connection is not at is not proved.
+        expect(continuation.position({ ...committed, revision: 5 })).toBeUndefined();
+        continuation.sealed(committed);
+        const scratch = fake.queries[0]!.cwd;
+        continuation.release(connectionId);
+        expect(fake.launches[0]!.terminate.aborted).toBe(true);
+        expect(readdirSync(scratch)).toContain('config');
 
-    it.skipIf(NO_DURABLE_DIRECTORY)('refuses to attach a position where nothing can be restarted or where the connection still lives', async () => {
-      const { native, input, committed } = await settled();
-      const continuation = native.continuation;
-      if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
-      const position = continuation.position(committed)!;
-      // The connection is still live in this provider.
-      await expect(
-        native.prepare(restarting(input, position), new AbortController().signal),
-      ).rejects.toThrow('the host cannot attach this native restart position');
-      // A provider with no restart storage answers 'live' and attaches nothing.
-      const live = provider({ frames: [], final: 'Done.' }).provider;
-      expect(live.continuation.mode).toBe('live');
-      await expect(
-        live.prepare(restarting(input, position), new AbortController().signal),
-      ).rejects.toThrow('the host cannot attach this native restart position');
-    });
+        // A new process attaches to the sealed transcript at the host's verified position.
+        const resumedRun = restartable({ frames: [], final: 'Resumed.' });
+        const restart = restarting(input, position!);
+        const prepared = await resumedRun.native.prepare(restart, new AbortController().signal);
+        expect(prepared.kind).toBe('ready');
+        expect(resumedRun.fake.queries).toEqual([]);
+        if (prepared.kind !== 'ready') return;
+        await expect(prepared.turn.run(fakeHost().host)).resolves.toMatchObject(
+          completed('Resumed.'),
+        );
+        expect(resumedRun.fake.queries[0]).toMatchObject({
+          resume: nativeSessionId,
+          persistSession: true,
+        });
+        expect(resumedRun.fake.userMessages).toEqual(['Next']);
+      },
+    );
+
+    it.skipIf(NO_DURABLE_DIRECTORY)(
+      'refuses a saved subscription transcript before a new process starts',
+      async () => {
+        const { native, fake, input, committed } = await settled();
+        const continuation = native.continuation;
+        if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
+        const position = continuation.position(committed)!;
+        continuation.sealed(committed);
+        continuation.release(connectionId);
+
+        const current = fake.queries[0]!.cwd;
+        const legacyRoute = [
+          'native-runtime',
+          `${PINNED_NATIVE_RUNTIME.sdkVersion}+${PINNED_NATIVE_RUNTIME.executableVersion}`,
+          '/fake/root',
+          input.model,
+          null,
+          ['synthetic-reference'],
+        ];
+        const legacy = join(
+          dirname(current),
+          createHash('sha256').update(JSON.stringify(legacyRoute)).digest('hex'),
+        );
+        expect(legacy).not.toBe(current);
+        renameSync(current, legacy);
+
+        const resumed = restartable({ frames: [], final: 'Resumed.' });
+        await expect(
+          resumed.native.prepare(restarting(input, position), new AbortController().signal),
+        ).rejects.toThrow('the private native transcript no longer matches the saved position');
+        expect(resumed.fake.queries).toEqual([]);
+      },
+    );
+
+    it.skipIf(NO_DURABLE_DIRECTORY)(
+      'removes the transcript of a connection whose position was never sealed',
+      async () => {
+        const { native, fake, committed } = await settled();
+        const continuation = native.continuation;
+        if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
+        expect(continuation.position(committed)).toBeDefined();
+        const scratch = fake.queries[0]!.cwd;
+        continuation.release(connectionId);
+        expect(() => readdirSync(scratch)).toThrow();
+      },
+    );
+
+    it.skipIf(NO_DURABLE_DIRECTORY)(
+      'refuses a position this provider did not write, one the claims contradict, and a changed transcript',
+      async () => {
+        const { native, input, committed } = await settled();
+        const continuation = native.continuation;
+        if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
+        const position = continuation.position(committed)!;
+        continuation.sealed(committed);
+        continuation.release(connectionId);
+        const attach = (restart: IManagedRestartPosition) =>
+          restartable({ frames: [], final: 'Resumed.' }).native.prepare(
+            restarting(input, restart),
+            new AbortController().signal,
+          );
+        const notMine = 'is not one this provider wrote';
+        await expect(
+          attach({ ...position, state: { ...position.state, kind: 'other' } }),
+        ).rejects.toThrow(notMine);
+        await expect(
+          attach({ ...position, state: { ...position.state, version: 2 } }),
+        ).rejects.toThrow(notMine);
+        await expect(
+          attach({
+            ...position,
+            state: { ...position.state, value: { ...position.state.value, extra: 1 } },
+          }),
+        ).rejects.toThrow(notMine);
+        await expect(
+          attach({ ...position, claims: { after: 'rejected', messageId: NATIVE_MESSAGE } }),
+        ).rejects.toThrow(notMine);
+        await expect(
+          attach({
+            ...position,
+            state: {
+              ...position.state,
+              value: { ...position.state.value, nativeTranscriptDigest: '0'.repeat(64) },
+            },
+          }),
+        ).rejects.toThrow('the private native transcript no longer matches the saved position');
+      },
+    );
+
+    it.skipIf(NO_DURABLE_DIRECTORY)(
+      'refuses to attach a position where nothing can be restarted or where the connection still lives',
+      async () => {
+        const { native, input, committed } = await settled();
+        const continuation = native.continuation;
+        if (continuation.mode !== 'restartable') throw new Error('expected a restartable provider');
+        const position = continuation.position(committed)!;
+        // The connection is still live in this provider.
+        await expect(
+          native.prepare(restarting(input, position), new AbortController().signal),
+        ).rejects.toThrow('the host cannot attach this native restart position');
+        // A provider with no restart storage answers 'live' and attaches nothing.
+        const live = provider({ frames: [], final: 'Done.' }).provider;
+        expect(live.continuation.mode).toBe('live');
+        await expect(
+          live.prepare(restarting(input, position), new AbortController().signal),
+        ).rejects.toThrow('the host cannot attach this native restart position');
+      },
+    );
   });
 
   describe('continuing a conversation on its live process', () => {
@@ -1371,16 +1401,27 @@ describe('NativeRuntimeProvider', () => {
     });
   });
 
-  describe.skipIf(process.platform !== 'darwin')('the native process of a failed turn', () => {
-    // A stand-in that runs until signalled: the SDK's close grace would stop it only after 2 s.
+  // The launcher confines the process with a sandbox profile, which macOS refuses to a process that
+  // already runs under another one. The probe applies a profile of its own that forbids nothing the
+  // stand-in needs, so a fault in the product's profile still fails these tests.
+  const PROBE_PROFILE = '(version 1)(allow default)(deny file-read* (literal "/sandbox-probe"))';
+  const canApplySandboxProfile =
+    process.platform === 'darwin' &&
+    spawnSync('/usr/bin/sandbox-exec', ['-p', PROBE_PROFILE, '/usr/bin/true']).status === 0;
+
+  describe.skipIf(!canApplySandboxProfile)('the native process of a failed turn', () => {
+    // A stand-in that writes as soon as it runs and runs until signalled. The clock stands still, so
+    // the native SDK's own stop, which signals the process only after a wait, never comes: what ends
+    // it is the provider's kill.
     // Built per test: a skipped block's body still runs where the stand-in does not exist.
-    const launch = () => ({ executable: standInExecutable('/bin/sleep'), args: ['30'] });
-    const AT_ONCE_MS = 1000;
+    const launch = () => ({ executable: standInExecutable('/usr/bin/yes'), args: [] });
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    });
 
     it('is killed at once when a cancelled turn is not stopped in time', async () => {
       const { host, abort } = fakeHost();
       const GRACE_MS = 50;
-      let abortedAt = 0;
       const { provider: native, fake } = provider(
         {
           frames: [],
@@ -1390,8 +1431,8 @@ describe('NativeRuntimeProvider', () => {
             stall: [],
             onInterrupt: [],
             reached: () => {
-              abortedAt = Date.now();
               abort();
+              vi.advanceTimersByTime(GRACE_MS);
             },
           },
         },
@@ -1400,33 +1441,27 @@ describe('NativeRuntimeProvider', () => {
       await expect(run(native, turnInput(), host)).rejects.toThrow(
         'did not stop the cancelled turn in time',
       );
-      const exit = await fake.processes[0]!.exited;
-      expect(exit.signal).toBe('SIGKILL');
-      expect(exit.at - abortedAt).toBeLessThan(GRACE_MS + AT_ONCE_MS);
+      expect(fake.launches[0]!.terminate.aborted).toBe(true);
+      expect(await fake.processes[0]!.exited).toBe('SIGKILL');
     });
 
     it('leads a process group of its own, which the end of the host process kills', async () => {
-      const { host, abort } = fakeHost();
-      const { provider: native, fake } = provider(
-        {
-          frames: [],
-          final: '',
-          launch: launch(),
-          // The host process ends while the native process works; nothing else ends it.
-          stop: { stall: [], onInterrupt: [], reached: () => runProcessEndNow() },
-        },
-        50,
-      );
-      const running = run(native, turnInput(), host).catch((error: unknown) => error);
-      const exit = await vi.waitFor(() => {
-        if (fake.processes[0] === undefined) throw new Error('not started');
-        return fake.processes[0].exited;
+      const working = Promise.withResolvers<void>();
+      const { provider: native, fake } = provider({
+        frames: [],
+        final: '',
+        launch: launch(),
+        stop: { stall: [], onInterrupt: [], reached: working.resolve },
       });
-      expect((await exit).signal).toBe('SIGKILL');
+      const running = run(native, turnInput(), fakeHost().host);
+      await Promise.race([working.promise, running]);
+      // The host process ends while the native process works; nothing else ends it.
+      runProcessEndNow();
+      expect(await fake.processes[0]!.exited).toBe('SIGKILL');
       expect(readdirSync(scratchRoot)).toEqual([]);
-      // The scripted stream cannot notice its process ending; the host ends the turn.
-      abort();
-      await running;
+      // The scripted stream cannot notice its process ending; closing the provider ends the turn.
+      await native.close();
+      await expect(running).rejects.toThrow('the provider was closed');
     });
 
     it('is killed at once when the provider latches a refusal', async () => {
@@ -1436,10 +1471,8 @@ describe('NativeRuntimeProvider', () => {
         launch: launch(),
       });
       await expect(run(native, turnInput(), fakeHost().host)).rejects.toThrow('did not offer');
-      const refusedAt = Date.now();
-      const exit = await fake.processes[0]!.exited;
-      expect(exit.signal).toBe('SIGKILL');
-      expect(exit.at - refusedAt).toBeLessThan(AT_ONCE_MS);
+      expect(fake.launches[0]!.terminate.aborted).toBe(true);
+      expect(await fake.processes[0]!.exited).toBe('SIGKILL');
     });
   });
 
@@ -1553,7 +1586,7 @@ describe('NativeRuntimeProvider', () => {
         later,
       });
       const error = await cancelled(run(native, first, host));
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await fake.idle[0];
       expect(error.partial).toEqual({ id: 'msg_cut', content: 'Partial te' });
       expect(batches).toEqual([]);
       expect(fake.launches[0]!.terminate.aborted).toBe(false);
@@ -1574,7 +1607,7 @@ describe('NativeRuntimeProvider', () => {
           index: 0,
           delta: { type: 'thinking_delta', thinking: text },
         });
-      const { host, abort, events } = fakeHost();
+      const { host, abort, events, refused } = fakeHost();
       const { provider: native, fake } = provider({
         frames: [],
         final: '',
@@ -1595,17 +1628,18 @@ describe('NativeRuntimeProvider', () => {
         { kind: 'thinking-delta', frameId: 'msg_think', text: 'Weighing ' },
       ]);
       // The stream stops reporting that the runtime is alive once the turn is cancelled.
-      const quiet = events.length;
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(events).toHaveLength(quiet);
+      expect(refused).toEqual([]);
       expect(fake.launches[0]!.terminate.aborted).toBe(false);
     });
 
-    it('lets the host settle a held call after the stop, past the grace for the stop itself', async () => {
-      const { host, abort, settled } = fakeHost({
-        holdUntilAbort: { settle: 'reject', settleAfterMs: 200 },
-      });
-      const { provider: native, fake } = provider(
+    /**
+     * A turn cancelled while the host holds its call, run until the provider has taken the whole
+     * stop. `ended` answers the turn with what the host had settled when it ended.
+     */
+    const cancelledWhileHeld = async (settle: 'reject' | 'resolve', interruptGraceMs?: number) => {
+      const hold = Promise.withResolvers<void>();
+      const { host, abort, settled } = fakeHost({ hold: { until: hold.promise, settle } });
+      const made = provider(
         {
           frames: [[call('toolu_1', 1, { holdForInterrupt: true })]],
           final: '',
@@ -1619,10 +1653,23 @@ describe('NativeRuntimeProvider', () => {
           },
           later,
         },
-        50,
+        interruptGraceMs,
       );
-      await cancelled(run(native, first, host));
-      expect(settled).toEqual(['msg_1']);
+      const ended = cancelled(run(made.provider, first, host)).then((outcome) => ({
+        ...outcome,
+        settled: [...settled],
+      }));
+      await Promise.race([made.fake.idle[0], ended]);
+      return { ...made, letHostSettle: hold.resolve, ended };
+    };
+
+    it('lets the host settle a held call after the stop, past the grace for the stop itself', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+      const GRACE_MS = 50;
+      const { fake, letHostSettle, ended } = await cancelledWhileHeld('reject', GRACE_MS);
+      vi.advanceTimersByTime(GRACE_MS * 4);
+      letHostSettle();
+      expect((await ended).settled).toEqual(['msg_1']);
       expect(fake.launches[0]!.terminate.aborted).toBe(false);
     });
 
@@ -1632,26 +1679,12 @@ describe('NativeRuntimeProvider', () => {
     ] as const)(
       'waits for a held host call that %s, then continues on a binding that includes what the host settled',
       async (_label, settle, frameIds, actionFrontier) => {
-        const { host, abort, settled } = fakeHost({
-          holdUntilAbort: { settle, settleAfterMs: 30 },
-        });
-        const { provider: native, fake } = provider({
-          frames: [[call('toolu_1', 1, { holdForInterrupt: true })]],
-          final: '',
-          stop: {
-            reached: abort,
-            onInterrupt: [
-              toolResult('toolu_1', true),
-              marker(' for tool use'),
-              stopped('aborted_tools'),
-            ],
-          },
-          later,
-        });
-        const error = await cancelled(run(native, first, host));
-        // The error came only after the host settled the held call.
+        const { provider: native, fake, letHostSettle, ended } = await cancelledWhileHeld(settle);
+        letHostSettle();
+        const { partial, settled } = await ended;
+        // The turn ended only after the host settled the held call.
         expect(settled).toEqual(['msg_1']);
-        expect(error.partial).toBeUndefined();
+        expect(partial).toBeUndefined();
         expect(fake.launches[0]!.terminate.aborted).toBe(false);
         // The executable was told the call was stopped; the host's own record is what continues.
         expect(fake.toolResults).toEqual([]);
@@ -1765,7 +1798,7 @@ describe('NativeRuntimeProvider', () => {
           later,
         });
         await expect(run(native, first, host)).rejects.toThrow(message);
-        await terminated(fake);
+        expect(fake.launches[0]!.terminate.aborted).toBe(true);
         expect(readdirSync(scratchRoot)).toEqual([]);
       });
 
@@ -1777,19 +1810,32 @@ describe('NativeRuntimeProvider', () => {
           stop: { stall: [], reached: abort, onInterrupt: [], interruptRejects: true },
         });
         await expect(run(native, first, host)).rejects.toThrow('could not interrupt');
-        await terminated(fake);
+        expect(fake.launches[0]!.terminate.aborted).toBe(true);
       });
 
       it('no result within the grace period', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        const GRACE_MS = 50;
         const { host, abort } = fakeHost();
         const { provider: native, fake } = provider(
-          { frames: [], final: '', stop: { stall: [], reached: abort, onInterrupt: [] } },
-          50,
+          {
+            frames: [],
+            final: '',
+            stop: {
+              stall: [],
+              reached: () => {
+                abort();
+                vi.advanceTimersByTime(GRACE_MS);
+              },
+              onInterrupt: [],
+            },
+          },
+          GRACE_MS,
         );
         await expect(run(native, first, host)).rejects.toThrow(
           'did not stop the cancelled turn in time',
         );
-        await terminated(fake);
+        expect(fake.launches[0]!.terminate.aborted).toBe(true);
       });
 
       it.each([

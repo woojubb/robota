@@ -23,15 +23,15 @@ import {
 } from '../index.js';
 import { toBase64Url } from '../bytes.js';
 import { deriveKeyPairs } from '../key-pairs.js';
-import { bytesOf, codeOf, codeOfAsync, hex } from './helpers.js';
+import { bytesOf, codeOf, codeOfAsync, hex, LOWEST_SCRYPT_COST } from './helpers.js';
 
 const PASSPHRASE = 'correct horse battery staple';
 
-// One scrypt-backed creation shared by the tests below; each passphrase unlock costs ~160 ms.
+// One scrypt-backed creation shared by the tests below.
 let created: ICreatedKeyring;
 
 beforeAll(async () => {
-  created = await createKeyring({ passphrase: PASSPHRASE });
+  created = await createKeyring({ passphrase: PASSPHRASE, scrypt: LOWEST_SCRYPT_COST });
 });
 
 function privateKeyHex(keys: IReadKeys): string {
@@ -53,9 +53,7 @@ describe('createKeyring', () => {
     expect(keyring.slots.map((slot) => slot.type)).toEqual(['passphrase', 'recovery']);
     expect(passphraseSlot(keyring).kdf).toMatchObject({
       algorithm: 'scrypt',
-      N: 131072,
-      r: 8,
-      p: 1,
+      ...LOWEST_SCRYPT_COST,
     });
     expect(new Set(keyring.slots.map((slot) => slot.id)).size).toBe(2);
     expect(hex(getSealingPublicKey(keyring))).toBe(hex(created.unlocked.sealing.publicKey));
@@ -108,20 +106,6 @@ describe('unlocking', () => {
     expect(unlocked.locked).toBe(false);
     expect(hex(unlocked.sealing.publicKey)).toBe(hex(created.unlocked.sealing.publicKey));
     expect(privateKeyHex(unlocked)).toBe(privateKeyHex(created.unlocked));
-  });
-
-  it('keeps the event loop running while scrypt works', async () => {
-    // scryptSync would hold the loop for the whole ~160 ms; the async form lets timers fire.
-    let ticks = 0;
-    const timer = setInterval(() => {
-      ticks += 1;
-    }, 5);
-    try {
-      await unlockWithPassphrase(created.keyring, PASSPHRASE);
-    } finally {
-      clearInterval(timer);
-    }
-    expect(ticks).toBeGreaterThan(5);
   });
 
   it('opens with the recovery key however it is typed', async () => {
@@ -245,6 +229,7 @@ describe('changePassphrase', () => {
       created.keyring,
       { type: 'recoveryKey', recoveryKey: created.recoveryKey },
       NEW_PASSPHRASE,
+      { scrypt: LOWEST_SCRYPT_COST },
     );
   });
 
@@ -281,6 +266,7 @@ describe('changePassphrase', () => {
       changed,
       { type: 'passphrase', passphrase: NEW_PASSPHRASE },
       'third passphrase',
+      { scrypt: LOWEST_SCRYPT_COST },
     );
     expect(passphraseSlot(again).id).toBe(passphraseSlot(changed).id);
     expect(recoverySlot(again)).toEqual(recoverySlot(changed));

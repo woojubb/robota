@@ -26,7 +26,6 @@ export default mergeConfig(
       environment: 'node',
       include: ['src/**/*.test.ts'],
       exclude: ['node_modules', 'dist'],
-      testTimeout: 60_000,
       pool: 'forks',
       fileParallelism: false,
       // The MCP client loads `eventsource`, which exports a `source` condition that names TypeScript;

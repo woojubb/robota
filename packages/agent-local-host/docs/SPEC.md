@@ -50,7 +50,7 @@ Gives Node composition roots the local authority they need to keep owner-protect
 ### Workspace-root broker, trust and fence
 
 - The broker retains the exact folder object a person approved, and every project file operation compares its opened root with it.
-- It lives only as long as the user-state root its approvals belong to and leaves nothing under its shared directory, so removing that root, like a broker or OS restart, requires one new approval per root.
+- It lives at most as long as the user-state root its approvals belong to, ending sooner when the same user asks it to stop; once that root is gone it leaves nothing under its shared directory. Removing that root, like a stop or a broker or OS restart, requires one new approval per root.
 - It also takes the checkpoint writer's exclusive lease, its atomic directory claims and the removals that let deleting a project session take everything the session left. A lease ends when its trust lease is revoked, the broker closes or the process that took it is gone.
 - A start attaches to a live broker instead of launching a second, and only to an endpoint that answers.
 - The trust service grants only a root a person approved through a prepared candidate. Every read, write, directory operation and writer lease of a trusted root crosses the broker, so the host never touches a project file directly, and a guarded checkpoint operation runs only while the broker still holds its lease.

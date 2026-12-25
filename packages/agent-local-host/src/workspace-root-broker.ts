@@ -63,8 +63,35 @@ export function isRemovalBudget(value: unknown): value is number {
   return Number.isSafeInteger(value) && Number(value) > 0;
 }
 
+/** The repeating timers the broker runs its checks on, injectable so a test fires them by hand. */
+export interface IWorkspaceRootBrokerTimers {
+  setRepeating(callback: () => void, intervalMs: number): { clear(): void; unref(): void };
+}
+
+export interface IWorkspaceRootBrokerOptions {
+  readonly timers?: IWorkspaceRootBrokerTimers;
+}
+
+export interface IWorkspaceRootBroker {
+  close(): Promise<void>;
+  /**
+   * Settles as `close()` does once a close, whoever asked for it, has finished; a failure left
+   * unobserved here is not an unhandled rejection.
+   */
+  readonly closed: Promise<void>;
+}
+
+const NODE_TIMERS: IWorkspaceRootBrokerTimers = {
+  setRepeating(callback, intervalMs) {
+    const timer = setInterval(callback, intervalMs);
+    return { clear: () => clearInterval(timer), unref: () => void timer.unref() };
+  },
+};
+
 export type TWorkspaceRootBrokerRequest =
   | { readonly op: 'ping' }
+  /** Answered once the broker has closed. */
+  | { readonly op: 'stop' }
   | { readonly op: 'prepare'; readonly root: string }
   | { readonly op: 'approve'; readonly candidate: string; readonly root: string }
   | { readonly op: 'inspect'; readonly root: string }
@@ -110,6 +137,7 @@ export type TWorkspaceRootBrokerResponse =
   | { readonly status: 'restricted-held'; readonly hold: string; readonly tag: string }
   | { readonly status: 'restricted-root'; readonly tag: string }
   | { readonly status: 'released' }
+  | { readonly status: 'stopped' }
   | { readonly status: 'refused'; readonly reason: string };
 
 type TRequest = TWorkspaceRootBrokerRequest;
@@ -184,7 +212,9 @@ function parseRequest(frame: string): { version: number; request: TRequest } | u
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   const row = value as Record<string, unknown>;
   if (!Number.isSafeInteger(row.version)) return undefined;
-  if (row.op === 'ping') return { version: Number(row.version), request: { op: 'ping' } };
+  if (row.op === 'ping' || row.op === 'stop') {
+    return { version: Number(row.version), request: { op: row.op } };
+  }
   if (row.op === 'prepare' && rootPath(row.root)) {
     return { version: Number(row.version), request: { op: 'prepare', root: row.root } };
   }
@@ -350,7 +380,8 @@ export async function startWorkspaceRootBroker(
   endpoint: string,
   lockDirectory: string = dirname(endpoint),
   historyFile?: string,
-): Promise<{ close(): Promise<void> }> {
+  { timers = NODE_TIMERS }: IWorkspaceRootBrokerOptions = {},
+): Promise<IWorkspaceRootBroker> {
   privateEndpoint(endpoint, false);
   const lock = createProcessOperationLock(lockDirectory).tryAcquire(BROKER_LOCK_NAME);
   if (lock === undefined) throw new Error('A root broker already owns this namespace.');
@@ -393,7 +424,7 @@ export async function startWorkspaceRootBroker(
   const nodeFiles = createNodeWorkspaceProjectFiles();
   const history = historyFile === undefined ? undefined : createNodeWorkspaceTrustStore(historyFile);
   const sockets = new Set<Socket | IControlChannel>();
-  let closed = false;
+  let stopping = false;
   const boundaryOf = (approved: { readonly root: string; readonly reader: IStableRootedFileReader }) => {
     const identity: IWorkspaceIdentity = {
       worktreeRoot: approved.root, displayPath: approved.root, repositoryKey: approved.root,
@@ -406,7 +437,7 @@ export async function startWorkspaceRootBroker(
     return nodeFiles.createMutationBoundary(identity, resolver);
   };
   const handle = async (frame: string): Promise<TResponse> => {
-    if (closed) return refuse('broker-closing');
+    if (stopping) return refuse('broker-closing');
     for (const [id, pending] of prepared) {
       if (Date.now() - pending.createdAt < PREPARED_ROOT_TTL_MS) continue;
       try { pending.reader.close(); }
@@ -418,6 +449,8 @@ export async function startWorkspaceRootBroker(
     if (parsed.version !== PROTOCOL_VERSION) return refuse('version');
     const request = parsed.request;
     if (request.op === 'ping') return { status: 'ready', pid: process.pid };
+    // The connection that asked sends this only after the close; see `answerStop`.
+    if (request.op === 'stop') return { status: 'stopped' };
     if (request.op === 'prepare') {
       if (prepared.size >= MAX_PREPARED_ROOTS) return refuse('capacity');
       let root: IStableRootedFileReader | undefined;
@@ -813,7 +846,9 @@ export async function startWorkspaceRootBroker(
         return;
       }
       void dispatch(frame.subarray(0, newline).toString('utf8')).then(
-        (response) => socket.end(frameResponse(response)),
+        (response) => response.status === 'stopped'
+          ? answerStop(socket, response)
+          : socket.end(frameResponse(response)),
         () => socket.end(frameResponse(refuse('operation-unavailable'))),
       );
     });
@@ -855,68 +890,96 @@ export async function startWorkspaceRootBroker(
     if (cleanupConfirmed) lock.release();
     throw error;
   }
-  let closing: Promise<void> | undefined;
   // Set when the broker ends because the state it serves is gone: nothing will ever use its namespace
   // directory again, so it takes the directory with it instead of leaving one behind per state root.
   let removeNamespaceDirectory = false;
-  const broker = {
-    close(): Promise<void> {
-      return closing ??= (async () => {
-        if (closed) return;
-        closed = true;
-        clearInterval(ownerCheck);
-        clearInterval(leaseSweep);
-        owner?.close();
-        for (const socket of sockets) socket.destroy();
-        await tail;
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-        for (const root of prepared.values()) root.reader.close();
-        prepared.clear();
-        for (const root of restricted.values()) { closeSync(root.descriptor); root.reader.close(); }
-        restricted.clear();
-        releaseWriterLeases(() => true);
-        for (const root of active.values()) root.reader.close();
-        active.clear();
-        for (const writer of writers.values()) writer.authority.close();
-        writers.clear();
-        if (bound !== undefined) {
-          try {
-            const now = lstatSync(endpoint);
-            if (now.dev !== bound.dev || now.ino !== bound.ino) {
-              throw new Error('Root broker endpoint cleanup is unconfirmed.');
-            }
-            unlinkSync(endpoint);
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-          }
+  let releasing: Promise<void> | undefined;
+  let unlistened: Promise<void> | undefined;
+  /** Every step of a close up to the lock release; only the last connections may still be ending. */
+  const release = (): Promise<void> => releasing ??= (async () => {
+    stopping = true;
+    ownerCheck?.clear();
+    leaseSweep.clear();
+    owner?.close();
+    // Awaited, because a Windows pipe keeps its name until each connection's handle is closed.
+    await Promise.all([...sockets].map((socket) => new Promise<void>((resolve) => {
+      socket.once('close', () => resolve());
+      socket.destroy();
+    })));
+    await tail;
+    // No new connection is accepted from here on. The callback also waits for open connections,
+    // so a `stop` is answered before it is awaited.
+    unlistened = new Promise<void>((resolve) => server.close(() => resolve()));
+    // The Windows callback waits only for the pending accept, which still holds the pipe name.
+    if (process.platform === 'win32') await unlistened;
+    for (const root of prepared.values()) root.reader.close();
+    prepared.clear();
+    for (const root of restricted.values()) { closeSync(root.descriptor); root.reader.close(); }
+    restricted.clear();
+    releaseWriterLeases(() => true);
+    for (const root of active.values()) root.reader.close();
+    active.clear();
+    for (const writer of writers.values()) writer.authority.close();
+    writers.clear();
+    if (bound !== undefined) {
+      try {
+        const now = lstatSync(endpoint);
+        if (now.dev !== bound.dev || now.ino !== bound.ino) {
+          throw new Error('Root broker endpoint cleanup is unconfirmed.');
         }
-        if (removeNamespaceDirectory) {
-          try {
-            // Still holding the guard, so no other broker is serving this directory while it is removed.
-            removeBrokerNamespaceDirectory(lockDirectory, process.getuid?.() ?? -1);
-          } catch {
-            // The directory only holds two empty entries; a failed removal is retried by the next start's sweep.
-          }
-        }
-        lock.release();
-      })();
-    },
+        unlinkSync(endpoint);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
+    }
+    if (removeNamespaceDirectory) {
+      try {
+        // Still holding the guard, so no other broker is serving this directory while it is removed.
+        removeBrokerNamespaceDirectory(lockDirectory, process.getuid?.() ?? -1);
+      } catch {
+        // The directory only holds two empty entries; a failed removal is retried by the next start's sweep.
+      }
+    }
+    lock.release();
+  })();
+  let closing: Promise<void> | undefined;
+  let settleClosed: (result: Promise<void>) => void;
+  const closed = new Promise<void>((resolve) => { settleClosed = resolve; });
+  closed.catch(() => undefined);
+  const close = (): Promise<void> => {
+    if (closing === undefined) {
+      closing = release().then(() => unlistened);
+      settleClosed(closing);
+    }
+    return closing;
+  };
+  /**
+   * Closes, keeping this connection, and answers it last: whoever receives the answer finds the
+   * endpoint gone and the lock free.
+   */
+  const answerStop = (socket: Socket | IControlChannel, response: TResponse): void => {
+    sockets.delete(socket);
+    void close().catch(() => undefined);
+    void release()
+      .then(() => response, () => refuse('cleanup-unconfirmed'))
+      // Destroyed here rather than left to the peer: a Windows pipe keeps its name while this end is open.
+      .then((answer) => socket.end(frameResponse(answer), () => socket.destroy()));
   };
   // Unreferenced: the check never keeps a host alive; a broker process stays up on its server alone.
-  const ownerCheck = owner === undefined ? undefined : setInterval(() => {
+  const ownerCheck = owner === undefined ? undefined : timers.setRepeating(() => {
     if (owner?.present() !== false) return;
     removeNamespaceDirectory = true;
-    void broker.close().catch(() => undefined);
+    void close().catch(() => undefined);
   }, OWNER_CHECK_MS);
   ownerCheck?.unref();
   // A client that ended without releasing its checkpoint writer leases must not keep them alive in this
   // longer-lived process: the marker would still name a running owner, and the next session of the same
   // project would find its checkpoint directory held.
-  const leaseSweep = setInterval(() => {
+  const leaseSweep = timers.setRepeating(() => {
     releaseWriterLeases((entry) => !processRunning(entry.owner));
   }, OWNER_CHECK_MS);
   leaseSweep.unref();
-  return broker;
+  return { close, closed };
 }
 
 /** One bounded request to a live, owner-private broker endpoint. */
@@ -941,6 +1004,7 @@ export async function requestWorkspaceRootBroker(
     socket.setTimeout(REQUEST_TIMEOUT_MS, () => finish(new Error('Root broker timed out.')));
     socket.once('error', (error) => finish(error));
     socket.once('connect', () => socket.write(`${JSON.stringify({ version, ...request })}\n`));
+    let answer: TResponse | undefined;
     socket.on('data', (chunk: Buffer) => {
       length += chunk.length;
       if (length > MAX_RESPONSE_FRAME_BYTES) return finish(new Error('Root broker response exceeded its bound.'));
@@ -953,11 +1017,17 @@ export async function requestWorkspaceRootBroker(
         const value: unknown = JSON.parse(frame.subarray(0, newline).toString('utf8'));
         if (typeof value !== 'object' || value === null || !('status' in value) ||
             typeof value.status !== 'string') throw new Error('Root broker response is malformed.');
-        finish(undefined, value as TResponse);
+        // A `stop` is over when the broker has also let the connection go, which on Windows frees the
+        // pipe name for the next broker.
+        if (request.op === 'stop') answer = value as TResponse;
+        else finish(undefined, value as TResponse);
       } catch (error) {
         finish(error instanceof Error ? error : new Error('Root broker response is malformed.'));
       }
     });
-    socket.once('end', () => finish(new Error('Root broker closed without a response.')));
+    socket.once('end', () => finish(
+      answer === undefined ? new Error('Root broker closed without a response.') : undefined,
+      answer,
+    ));
   });
 }

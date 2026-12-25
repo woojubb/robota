@@ -7,6 +7,7 @@
 import { clearRegisteredToolProfiles, registerToolPermissionProfile } from '@robota-sdk/agent-core';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { BackgroundHooks } from '../background-hooks.js';
 import { PermissionEnforcer } from '../permission-enforcer.js';
 
 import type { IPermissionEnforcerOptions } from '../permission-types.js';
@@ -33,6 +34,8 @@ function makeNoopTerminal(): ITerminalOutput {
 function makeRecordingExecutor(exitCode = 0): {
   executor: IHookTypeExecutor;
   inputs: IHookInput[];
+  /** Handed the hooks the enforcer fires without awaiting them. */
+  background: BackgroundHooks;
 } {
   const inputs: IHookInput[] = [];
   const executor: IHookTypeExecutor = {
@@ -44,7 +47,7 @@ function makeRecordingExecutor(exitCode = 0): {
         : { outcome: 'allow', source: 'command', stdout: '' };
     }),
   };
-  return { executor, inputs };
+  return { executor, inputs, background: new BackgroundHooks() };
 }
 
 const PERMISSION_DECISION_HOOK: IPermissionEnforcerOptions['config']['hooks'] = {
@@ -53,7 +56,7 @@ const PERMISSION_DECISION_HOOK: IPermissionEnforcerOptions['config']['hooks'] = 
 
 function makeEnforcer(
   executor: IHookTypeExecutor,
-  overrides: Partial<IPermissionEnforcerOptions> = {},
+  background: BackgroundHooks,
 ): PermissionEnforcer {
   return new PermissionEnforcer({
     sessionId: 'test-session',
@@ -65,12 +68,8 @@ function makeEnforcer(
     },
     terminal: makeNoopTerminal(),
     hookTypeExecutors: [executor],
-    ...overrides,
+    trackBackground: background.track,
   });
-}
-
-async function flushMicrotasks(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe('PermissionDecision hook', () => {
@@ -95,11 +94,11 @@ describe('PermissionDecision hook', () => {
   });
 
   it('fires exactly once after evaluatePermission, carrying the reported decision (auto)', async () => {
-    const { executor, inputs } = makeRecordingExecutor();
-    const enforcer = makeEnforcer(executor);
+    const { executor, inputs, background } = makeRecordingExecutor();
+    const enforcer = makeEnforcer(executor, background);
 
     await enforcer.checkPermission('Read', { path: '/x' } as TToolArgs);
-    await flushMicrotasks();
+    await background.whenSettled();
 
     const decisions = inputs.filter((i) => i.hook_event_name === 'PermissionDecision');
     expect(decisions).toHaveLength(1);
@@ -108,11 +107,11 @@ describe('PermissionDecision hook', () => {
   });
 
   it('reports a deny decision', async () => {
-    const { executor, inputs } = makeRecordingExecutor();
-    const enforcer = makeEnforcer(executor);
+    const { executor, inputs, background } = makeRecordingExecutor();
+    const enforcer = makeEnforcer(executor, background);
 
     const allowed = await enforcer.checkPermission('Bash', { command: 'ls' } as TToolArgs);
-    await flushMicrotasks();
+    await background.whenSettled();
 
     expect(allowed).toBe(false);
     const decisions = inputs.filter((i) => i.hook_event_name === 'PermissionDecision');
@@ -121,11 +120,11 @@ describe('PermissionDecision hook', () => {
   });
 
   it('is informational-only: an exit-code-2 hook does not change the (auto) outcome', async () => {
-    const { executor } = makeRecordingExecutor(2);
-    const enforcer = makeEnforcer(executor);
+    const { executor, background } = makeRecordingExecutor(2);
+    const enforcer = makeEnforcer(executor, background);
 
     const allowed = await enforcer.checkPermission('Read', { path: '/x' } as TToolArgs);
-    await flushMicrotasks();
+    await background.whenSettled();
 
     // The hook "denied", but the outcome is decided solely by evaluatePermission → still allowed.
     expect(allowed).toBe(true);

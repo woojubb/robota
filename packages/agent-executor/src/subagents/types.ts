@@ -62,6 +62,13 @@ export interface ISubagentJobHandle {
    */
   readonly transcriptSealed?: true;
   result: Promise<ISubagentJobResult>;
+  /**
+   * Settles once nothing of the job is left: its process is gone, and everything the runner held for
+   * it (the lease of its record, its watches of the parent's sandbox and sealing key) is let go. It
+   * settles after `result`, which a job can give while its process is still leaving, and never
+   * rejects. Optional: a runner whose jobs have no process of their own leaves it out.
+   */
+  readonly released?: Promise<void>;
   cancel(reason?: string): Promise<void>;
   /**
    * Hands the job a follow-up prompt, to run as its next turn after the one in flight. The job ends

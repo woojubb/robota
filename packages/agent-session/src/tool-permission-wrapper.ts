@@ -21,6 +21,7 @@ import {
   truncateToolResult,
 } from './tool-hook-helpers.js';
 
+import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { TPreToolHookDecision } from './tool-hook-helpers.js';
 import type { IPermissionEnforcerOptions, IPermissionRefusal } from './permission-types.js';
 import type { TSessionLogData } from './session-logger.js';
@@ -74,6 +75,8 @@ export interface IToolWrapperDeps {
   readonly transcriptPath?: string;
   readonly onToolExecution?: IPermissionEnforcerOptions['onToolExecution'];
   readonly hookTypeExecutors: readonly IHookTypeExecutor[];
+  /** Owns the PostToolUse hook, which the call does not await. */
+  readonly trackBackground?: TTrackBackgroundHook;
   getPermissionMode: IPermissionEnforcerOptions['getPermissionMode'];
   log(event: string, detail: TSessionLogData): void;
   checkPermission(
@@ -92,7 +95,7 @@ export interface IToolWrapperDeps {
 /**
  * Wrap one tool so every call passes the permission gate, the hooks and the truncation limit.
  *
- * It takes what it needs as `deps` rather than the `PermissionEnforcer` itself: the ten members it
+ * It takes what it needs as `deps` rather than the `PermissionEnforcer` itself: the members it
  * reads are the honest surface of this function, and naming them is what makes it a boundary rather
  * than a move.
  */
@@ -402,13 +405,14 @@ export function wrapToolWithPermission(
         dataChars: dataSize,
         truncated: truncatedResult !== result,
       });
-      firePostToolHook(
+      const postToolHook = firePostToolHook(
         enforcer.config.hooks,
         hookInput,
         truncatedResult,
         enforcer.hookTypeExecutors,
         context?.hookTraceEnv,
       );
+      enforcer.trackBackground?.(postToolHook);
       return truncatedResult;
     } catch (err) {
       if (isExecutionControlError(err)) throw err;

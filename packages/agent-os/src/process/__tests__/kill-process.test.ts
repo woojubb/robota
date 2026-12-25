@@ -22,23 +22,50 @@ function track(child: ChildProcess): ChildProcess {
   return child;
 }
 
-/** Resolve when the child prints `ready` on stdout (its trap/grandchild is installed) or after `ms`. */
-function waitForReady(child: ChildProcess, ms: number): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    child.stdout?.on('data', (chunk: Buffer) => {
-      if (chunk.toString('utf8').includes('ready')) {
-        clearTimeout(timer);
-        resolve();
-      }
-    });
+/**
+ * Resolves once the child prints its `ready` line, to the pid on that line if there is one. Rejects
+ * if the child ends first. It keeps both pipes flowing afterwards, so `close` can arrive.
+ */
+function readyOf(child: ChildProcess): Promise<number> {
+  return new Promise<number>((resolve, reject) => {
+    let output = '';
+    const read = (chunk: Buffer): void => {
+      output += chunk.toString('utf8');
+      const match = /ready(?: (\d+))?\n/.exec(output);
+      if (match) resolve(Number(match[1]));
+    };
+    child.stdout?.on('data', read);
+    child.stderr?.on('data', read);
+    child.once('close', (code, signal) =>
+      reject(new Error(`child ended (${signal ?? code}) before it was ready: ${output}`)),
+    );
   });
 }
 
+function exitedOf(child: ChildProcess): Promise<void> {
+  return new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
+    else child.once('exit', () => resolve());
+  });
+}
+
+/**
+ * `close` follows the exit of the child and of every descendant holding its pipes, reaped or not.
+ * Call it before the kill.
+ */
+function closedOf(child: ChildProcess): Promise<void> {
+  return new Promise<void>((resolve) => child.once('close', () => resolve()));
+}
+
+const IDLE = 'setInterval(() => {}, 1000)';
+
 afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   for (const child of spawned) {
     try {
-      if (child.pid && child.exitCode === null) process.kill(-child.pid, 'SIGKILL');
+      // The group can still have members after the child is gone.
+      if (child.pid) process.kill(-child.pid, 'SIGKILL');
     } catch {
       /* best effort */
     }
@@ -69,116 +96,88 @@ describe('killProcessTree', () => {
   });
 
   it('resolves immediately for an already-exited child without signalling', async () => {
-    const child = track(spawn('true', [], { detached: isPosix }));
-    await new Promise<void>((resolve) => child.on('exit', () => resolve()));
+    const child = track(spawn(process.execPath, ['-e', ''], { detached: isPosix }));
+    await exitedOf(child);
+    const processKill = vi.spyOn(process, 'kill');
+    const childKill = vi.spyOn(child, 'kill');
 
-    const start = Date.now();
     await killProcessTree(child);
-    expect(Date.now() - start).toBeLessThan(200);
+
+    expect(processKill).not.toHaveBeenCalled();
+    expect(childKill).not.toHaveBeenCalled();
   });
 
-  it('a cooperative child exits on SIGTERM well before the grace window', async () => {
-    const child = track(spawn('sleep', ['30'], { detached: isPosix }));
-    // give it a beat to actually start
-    await new Promise((r) => setTimeout(r, 100));
+  it('a cooperative child exits on SIGTERM without the escalation', async () => {
+    const child = track(spawn(process.execPath, ['-e', IDLE], { detached: isPosix }));
+    // The grace timer never advances, so only the child's exit can resolve the call.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-    const start = Date.now();
     await killProcessTree(child, { graceMs: 5000, processGroup: isPosix });
-    // Resolved on real exit, and long before the 5s grace → SIGTERM did it.
-    expect(Date.now() - start).toBeLessThan(2000);
-    expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
+
+    // Windows ends the tree with taskkill, which leaves an exit code and no signal.
+    if (isPosix) expect(child.signalCode).toBe('SIGTERM');
+    else expect(child.exitCode).not.toBeNull();
   });
 
   it.runIf(isPosix)('a SIGTERM-ignoring child is SIGKILLed after the grace window', async () => {
-    // trap '' TERM ignores SIGTERM; only SIGKILL can end it.
-    // `echo ready` fires only AFTER the trap is installed, so we never signal before the child
-    // is ignoring SIGTERM (a fixed sleep raced under parallel-suite load and got SIGTERM-killed).
+    // trap '' TERM ignores SIGTERM; only SIGKILL can end it. `echo ready` runs after the trap is
+    // installed.
     const child = track(
       spawn('sh', ['-c', "trap '' TERM; echo ready; while true; do sleep 0.2; done"], {
         detached: true,
       }),
     );
-    await waitForReady(child, 2000);
+    await readyOf(child);
+    const group = -(child.pid as number);
+    const processKill = vi.spyOn(process, 'kill');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 
-    const start = Date.now();
-    await killProcessTree(child, { graceMs: 400, processGroup: true });
-    const elapsed = Date.now() - start;
-    // SIGKILL is the meaningful outcome: SIGTERM was ignored, only the escalation ended it.
-    // The elapsed lower bound is a loose sanity that it did not resolve instantly.
+    const killed = killProcessTree(child, { graceMs: 400, processGroup: true });
+    vi.advanceTimersByTime(399);
+    expect(processKill).not.toHaveBeenCalledWith(group, 'SIGKILL');
+    vi.advanceTimersByTime(1);
+    expect(processKill).toHaveBeenCalledWith(group, 'SIGKILL');
+    vi.useRealTimers();
+
+    await killed;
     expect(child.signalCode).toBe('SIGKILL');
-    expect(elapsed).toBeGreaterThanOrEqual(200);
   });
 
   it.runIf(isPosix)('reaps a grandchild via the process-group kill', async () => {
-    // The shell (direct child) backgrounds `sleep` (grandchild) and prints its PID. A non-group
-    // SIGTERM would kill only the shell and orphan the sleep; a process-group kill reaps both.
-    // Asserting on the exact grandchild PID (not a pgrep pattern) is collision-free under load.
+    // The shell (direct child) backgrounds `sleep` (grandchild), which holds the shell's stdout. A
+    // non-group SIGTERM would kill only the shell and orphan the sleep; a process-group kill reaps
+    // both.
     const child = track(spawn('sh', ['-c', `sleep 120 & echo ready $!; wait`], { detached: true }));
-
-    let grandchildPid = 0;
-    child.stdout?.on('data', (chunk: Buffer) => {
-      const match = /ready (\d+)/.exec(chunk.toString('utf8'));
-      if (match) grandchildPid = Number(match[1]);
-    });
-    for (let i = 0; i < 20 && grandchildPid === 0; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    expect(grandchildPid).toBeGreaterThan(0);
+    await readyOf(child);
+    const closed = closedOf(child);
 
     await killProcessTree(child, { graceMs: 600, processGroup: true });
 
-    // The grandchild PID must disappear — kill -0 throws ESRCH once a killed process is reaped, which a
-    // loaded runner can delay.
-    await vi.waitFor(() => expect(() => process.kill(grandchildPid, 0)).toThrow(), {
-      timeout: 5000,
-      interval: 50,
-    });
+    await closed;
   });
 
   it('ends a descendant that holds the stdio pipes open, so the child closes', async () => {
     // A shell that runs a program leaves that program holding the shell's stdout. Ending only the
     // direct child leaves it running and the pipes open, so `close` never arrives and a caller that
     // waits on it (a scheduled fire, a background process) waits forever.
-    const grandchildScript = 'setInterval(() => {}, 1000)';
     const parentScript = [
       "const { spawn } = require('node:child_process');",
-      `const g = spawn(process.execPath, ['-e', ${JSON.stringify(grandchildScript)}], { stdio: 'inherit' });`,
+      `const g = spawn(process.execPath, ['-e', ${JSON.stringify(IDLE)}], { stdio: 'inherit' });`,
       "process.stdout.write('ready ' + g.pid + '\\n');",
-      'setInterval(() => {}, 1000);',
+      `${IDLE};`,
     ].join('\n');
     const child = track(spawn(process.execPath, ['-e', parentScript], { detached: isPosix }));
+    await readyOf(child);
+    const closed = closedOf(child);
 
-    let grandchildPid = 0;
-    child.stdout?.on('data', (chunk: Buffer) => {
-      const match = /ready (\d+)/.exec(chunk.toString('utf8'));
-      if (match) grandchildPid = Number(match[1]);
-    });
-    for (let i = 0; i < 50 && grandchildPid === 0; i++) {
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    expect(grandchildPid).toBeGreaterThan(0);
-
-    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
     await killProcessTree(child, { graceMs: 5000, processGroup: isPosix });
-    await Promise.race([
-      closed,
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('child never closed: a descendant survived')), 5000),
-      ),
-    ]);
 
-    // A killed grandchild stays visible to `kill(pid, 0)` as a zombie until its new parent reaps it, which
-    // a loaded or containerized runner can delay, so wait for it to disappear.
-    await vi.waitFor(() => expect(() => process.kill(grandchildPid, 0)).toThrow(), {
-      timeout: 5000,
-      interval: 50,
-    });
+    await closed;
   });
 
   it('runs preKill before signalling and tolerates a throwing preKill', async () => {
     const order: string[] = [];
-    const child = track(spawn('sleep', ['30'], { detached: isPosix }));
-    await new Promise((r) => setTimeout(r, 100));
+    const child = track(spawn(process.execPath, ['-e', IDLE], { detached: isPosix }));
     child.on('exit', () => order.push('exit'));
 
     await killProcessTree(child, {
@@ -214,71 +213,47 @@ describe('killProcessTree', () => {
         leaderTail,
       ].join('\n');
       const child = track(spawn(process.execPath, ['-e', leader], { detached: true }));
-      const grandchildPid = await new Promise<number>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error('leader never reported')), 10_000);
-        child.stdout?.on('data', (chunk: Buffer) => {
-          const match = /ready (\d+)/.exec(chunk.toString('utf8'));
-          if (match) {
-            clearTimeout(timer);
-            resolve(Number(match[1]));
-          }
-        });
-      });
-      return { child, grandchildPid };
+      return { child, grandchildPid: await readyOf(child) };
     }
 
-    const exitedOf = (child: ChildProcess): Promise<void> =>
-      new Promise<void>((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null) resolve();
-        else child.once('exit', () => resolve());
-      });
-
-    const expectGone = (pid: number): Promise<void> =>
-      vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow(), {
-        timeout: 5000,
-        interval: 50,
-      });
-
     it('ends a grandchild that remains after the child exited before the call', async () => {
-      const { child, grandchildPid } = await spawnGroup('setInterval(() => {}, 1000)', '');
+      const { child, grandchildPid } = await spawnGroup(IDLE, '');
       await exitedOf(child);
       expect(() => process.kill(grandchildPid, 0)).not.toThrow();
+      const closed = closedOf(child);
 
       await killProcessTree(child, { graceMs: 1000, processGroup: true });
 
-      await expectGone(grandchildPid);
+      await closed;
     });
 
     it('kills a SIGTERM-ignoring grandchild left behind by an exited child', async () => {
-      const { child, grandchildPid } = await spawnGroup(
-        `${IGNORE_TERM} setInterval(() => {}, 1000)`,
-        '',
-      );
+      const { child } = await spawnGroup(`${IGNORE_TERM} ${IDLE}`, '');
       await exitedOf(child);
+      const closed = closedOf(child);
 
       await killProcessTree(child, { graceMs: 300, processGroup: true });
 
-      await expectGone(grandchildPid);
+      await closed;
     });
 
     it('ends a grandchild that ignores SIGTERM when the child exits during the grace', async () => {
       // The child obeys SIGTERM a moment later, so it is gone well before the grace ends while the
       // grandchild keeps ignoring the request; only the escalation can end it.
-      const { child, grandchildPid } = await spawnGroup(
-        `${IGNORE_TERM} setInterval(() => {}, 1000)`,
-        "process.on('SIGTERM', () => setTimeout(() => process.exit(0), 50)); setInterval(() => {}, 1000);",
+      const { child } = await spawnGroup(
+        `${IGNORE_TERM} ${IDLE}`,
+        `process.on('SIGTERM', () => setTimeout(() => process.exit(0), 50)); ${IDLE};`,
       );
-      const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+      const closed = closedOf(child);
 
       await killProcessTree(child, { graceMs: 500, processGroup: true });
 
-      await exited;
-      await expectGone(grandchildPid);
+      await closed;
     });
 
     it('resolves quietly when the group never existed', async () => {
-      const child = track(spawn('true', [], { detached: false }));
-      await new Promise<void>((resolve) => child.on('exit', () => resolve()));
+      const child = track(spawn(process.execPath, ['-e', ''], { detached: false }));
+      await exitedOf(child);
 
       await expect(killProcessTree(child, { processGroup: true })).resolves.toBeUndefined();
     });

@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { FileSessionLogger } from '../session-logger.js';
 import { NodeSessionLogSink } from '../node-session-log-sink.js';
 import { NodeSessionLogSource } from '../session-log-sources.js';
@@ -22,6 +22,18 @@ const assistantMessage = {
   timestamp: logEnvelope.timestamp,
 };
 
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+function logDirectory(): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-log-')));
+  roots.push(root);
+  return root;
+}
+
 describe('session log replay support', () => {
   it('rejects an empty Node session-log path before deriving sidecar authority', () => {
     expect(() => new NodeSessionLogSource('', { sealing: 'plain' })).toThrow(/log-file path/i);
@@ -29,28 +41,24 @@ describe('session log replay support', () => {
   });
 
   it('loads and replays a persisted refused tool handoff', () => {
-    const logDir = realpathSync(mkdtempSync(join(tmpdir(), 'handoff-log-')));
-    try {
-      const logger = new FileSessionLogger(new NodeSessionLogSink(logDir, { sealing: 'plain' }));
-      logger.log('session_1', 'tool_call_handoff_refused', {
-        toolName: 'search',
-        reason: 'manager stopped',
-      });
-      logger.flush?.();
-      const entries = loadSessionLogEntries(
-        new NodeSessionLogSource(join(logDir, 'session_1.jsonl'), { sealing: 'plain' }),
-      );
-      expect(entries).toMatchObject([
-        { event: 'tool_call_handoff_refused', toolName: 'search', reason: 'manager stopped' },
-      ]);
-      expect(replaySessionLogEntries(entries).sessionId).toBe('session_1');
-    } finally {
-      rmSync(logDir, { recursive: true, force: true });
-    }
+    const logDir = logDirectory();
+    const logger = new FileSessionLogger(new NodeSessionLogSink(logDir, { sealing: 'plain' }));
+    logger.log('session_1', 'tool_call_handoff_refused', {
+      toolName: 'search',
+      reason: 'manager stopped',
+    });
+    logger.flush?.();
+    const entries = loadSessionLogEntries(
+      new NodeSessionLogSource(join(logDir, 'session_1.jsonl'), { sealing: 'plain' }),
+    );
+    expect(entries).toMatchObject([
+      { event: 'tool_call_handoff_refused', toolName: 'search', reason: 'manager stopped' },
+    ]);
+    expect(replaySessionLogEntries(entries).sessionId).toBe('session_1');
   });
 
   it('redacts sensitive fields and stores large payloads by content-addressed reference', () => {
-    const logDir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-log-')));
+    const logDir = logDirectory();
     const logger = new FileSessionLogger(new NodeSessionLogSink(logDir, { sealing: 'plain' }), {
       externalPayloadThresholdBytes: 32,
     });
@@ -85,36 +93,32 @@ describe('session log replay support', () => {
     expect(JSON.parse(payload)).toBe('x'.repeat(128));
   });
 
-  // Containment: external-payload reads refuse off Linux (see external-payload-resolver.test.ts).
-  it.skipIf(process.platform !== 'linux')(
-    'loadSessionLogEntries hydrates externalized values before replay',
-    () => {
-      const logDir = realpathSync(mkdtempSync(join(tmpdir(), 'agent-log-hydration-')));
-      const logger = new FileSessionLogger(new NodeSessionLogSink(logDir, { sealing: 'plain' }), {
-        externalPayloadThresholdBytes: 32,
-      });
+  it('loadSessionLogEntries hydrates externalized values before replay', () => {
+    const logDir = logDirectory();
+    const logger = new FileSessionLogger(new NodeSessionLogSink(logDir, { sealing: 'plain' }), {
+      externalPayloadThresholdBytes: 32,
+    });
 
-      logger.log('hydrated_session', 'history_mutation', {
-        mutation: 'append_message',
-        index: 0,
-        message: {
-          id: 'a1',
-          role: 'assistant',
-          content: 'x'.repeat(128),
-          state: 'complete',
-          timestamp: '2026-08-15T00:00:00.000Z',
-        },
-      });
+    logger.log('hydrated_session', 'history_mutation', {
+      mutation: 'append_message',
+      index: 0,
+      message: {
+        id: 'a1',
+        role: 'assistant',
+        content: 'x'.repeat(128),
+        state: 'complete',
+        timestamp: '2026-08-15T00:00:00.000Z',
+      },
+    });
 
-      const [entry] = loadSessionLogEntries(
-        new NodeSessionLogSource(join(logDir, 'hydrated_session.jsonl'), { sealing: 'plain' }),
-      );
+    const [entry] = loadSessionLogEntries(
+      new NodeSessionLogSource(join(logDir, 'hydrated_session.jsonl'), { sealing: 'plain' }),
+    );
 
-      expect(entry?.message).toEqual(
-        expect.objectContaining({ role: 'assistant', content: 'x'.repeat(128) }),
-      );
-    },
-  );
+    expect(entry?.message).toEqual(
+      expect.objectContaining({ role: 'assistant', content: 'x'.repeat(128) }),
+    );
+  });
 
   it('replays append-only history mutation events into messages and chat history', () => {
     const entries: ISessionLogEntry[] = [

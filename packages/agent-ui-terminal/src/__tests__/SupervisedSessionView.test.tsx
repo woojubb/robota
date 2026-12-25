@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { ScreenReaderProvider } from '../screen-reader-context.js';
 import SupervisedSessionView, { type ISupervisedViewRow } from '../SupervisedSessionView.js';
+import { driveClock, mount, passTime, press, settle } from './helpers/ink-input.js';
 
 const FIRST: ISupervisedViewRow = {
   id: '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4',
@@ -289,7 +290,7 @@ describe('supervised session view', () => {
       view.stdin.write('g');
       await vi.waitFor(() => expect(view.lastFrame()).toContain('Dir 1: projects/a'));
       expect(view.lastFrame()).not.toContain('Escape to cancel 1');
-      view.stdin.write('\r');
+      await press(view.stdin, '\r');
       expect(view.lastFrame()).toContain(`Selected ${FIRST.id}`);
     } finally {
       view.unmount();
@@ -311,23 +312,21 @@ describe('supervised session view', () => {
   });
 
   it('shows an observed loop eligibility countdown without changing idle into a process state', async () => {
+    driveClock();
     const nextLoopAt = new Date(Date.now() + 1_200).toISOString();
-    const view = render(
+    const view = await mount(
       <SupervisedSessionView
         loadRows={async () => [{ ...THIRD, nextLoopAt }]}
         stateFilter="idle"
         refreshMs={100}
       />,
     );
-    try {
-      await vi.waitFor(() => expect(view.lastFrame()).toContain('loop eligible in'));
-      expect(view.lastFrame()).toContain('activity idle');
-      await vi.waitFor(() => expect(view.lastFrame()).toContain('loop eligible now'), {
-        timeout: 3_000,
-      });
-    } finally {
-      view.unmount();
-    }
+    await passTime(1_100);
+    expect(view.lastFrame()).toContain('loop eligible in');
+    expect(view.lastFrame()).toContain('activity idle');
+    await passTime(100);
+    expect(view.lastFrame()).toContain('loop eligible now');
+    expect(view.lastFrame()).toContain('activity idle');
   });
 
   it('includes the loop eligibility label in screen-reader output', async () => {
@@ -645,19 +644,17 @@ describe('supervised session view', () => {
       signals.push(signal);
       return signals.length === 1 ? Promise.resolve([FIRST]) : pending;
     });
-    const view = render(<SupervisedSessionView loadRows={loadRows} refreshMs={20} />);
-    try {
-      await vi.waitFor(() => expect(loadRows).toHaveBeenCalledTimes(2));
-      await new Promise<void>((resolve) => setTimeout(resolve, 80));
-      expect(loadRows).toHaveBeenCalledTimes(2);
-      view.stdin.write('q');
-      await vi.waitFor(() => expect(signals[1]?.aborted).toBe(true));
-      resolveSecond?.([SECOND]);
-      await new Promise<void>((resolve) => setTimeout(resolve, 40));
-      expect(loadRows).toHaveBeenCalledTimes(2);
-    } finally {
-      view.unmount();
-    }
+    driveClock();
+    const view = await mount(<SupervisedSessionView loadRows={loadRows} refreshMs={20} />);
+    await passTime(20);
+    expect(loadRows).toHaveBeenCalledTimes(2);
+    await passTime(80);
+    expect(loadRows).toHaveBeenCalledTimes(2);
+    await press(view.stdin, 'q');
+    expect(signals[1]?.aborted).toBe(true);
+    await settle(() => resolveSecond?.([SECOND]));
+    await passTime(40);
+    expect(loadRows).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the selected session when activity changes reorder the groups', async () => {
@@ -797,34 +794,30 @@ describe('supervised session view', () => {
           finishStop = resolve;
         }),
     );
-    const view = render(
+    driveClock();
+    const view = await mount(
       <SupervisedSessionView loadRows={async () => [FIRST, SECOND]} onStop={stop} />,
     );
-    try {
-      await vi.waitFor(() => expect(view.lastFrame()).toContain(`Selected ${FIRST.id}`));
-      view.stdin.write('s');
-      await vi.waitFor(() => expect(view.lastFrame()).toContain('y Yes / n No'));
-      expect(stop).not.toHaveBeenCalled();
-      view.stdin.write('n');
-      expect(stop).not.toHaveBeenCalled();
-      await vi.waitFor(() => expect(view.lastFrame()).not.toContain('y Yes / n No'));
-      view.stdin.write('s');
-      await vi.waitFor(() => expect(view.lastFrame()).toContain('y Yes / n No'));
-      view.stdin.write('y');
-      await vi.waitFor(() => expect(stop).toHaveBeenCalledExactlyOnceWith(FIRST.id, FIRST.generation));
-      await vi.waitFor(() => expect(view.lastFrame()).toContain('Stopping'));
-      expect(view.lastFrame()).toContain('Stop in progress; wait for result.');
-      expect(view.lastFrame()).not.toContain('q/Esc Close');
-      view.stdin.write('q');
-      view.stdin.write('\x1B');
-      view.stdin.write('\x03');
-      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    expect(view.lastFrame()).toContain(`Selected ${FIRST.id}`);
+    await press(view.stdin, 's');
+    expect(view.lastFrame()).toContain('y Yes / n No');
+    expect(stop).not.toHaveBeenCalled();
+    await press(view.stdin, 'n');
+    expect(stop).not.toHaveBeenCalled();
+    expect(view.lastFrame()).not.toContain('y Yes / n No');
+    await press(view.stdin, 's');
+    expect(view.lastFrame()).toContain('y Yes / n No');
+    await press(view.stdin, 'y');
+    expect(stop).toHaveBeenCalledExactlyOnceWith(FIRST.id, FIRST.generation);
+    expect(view.lastFrame()).toContain('Stop in progress; wait for result.');
+    expect(view.lastFrame()).not.toContain('q/Esc Close');
+    // Closing the view ends its frames, so the one still shown says that the key did not close it.
+    for (const closeKey of ['q', '\x1B', '\x03']) {
+      await press(view.stdin, closeKey);
       expect(view.lastFrame()).toContain('Stopping');
-      finishStop?.();
-      await vi.waitFor(() => expect(view.lastFrame()).toContain(`Stopped ${FIRST.id}`));
-    } finally {
-      view.unmount();
     }
+    await settle(() => finishStop?.());
+    expect(view.lastFrame()).toContain(`Stopped ${FIRST.id}`);
   });
 
   it('refuses a stop when polling removes control while confirmation is open', async () => {

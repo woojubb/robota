@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PermissionEnforcer } from '../permission-enforcer.js';
 import { createNodeWorkspacePathResolver } from '../workspace-path-resolver.js';
+import { canSymlink } from './can-symlink.js';
 
 import type { IPermissionEnforcerOptions } from '../permission-types.js';
 import type { ITerminalOutput } from '@robota-sdk/agent-core';
@@ -32,7 +33,11 @@ function makeEnforcer(overrides: Partial<IPermissionEnforcerOptions> = {}): Perm
   return new PermissionEnforcer({
     hookTypeExecutors: [],
     sessionId: 'test-session',
-    pathProtection: { protectedDirectoryNames: ['.test-product'], protectedPaths: [], writableWorktreeContainers: ['.test-product/worktrees'] },
+    pathProtection: {
+      protectedDirectoryNames: ['.test-product'],
+      protectedPaths: [],
+      writableWorktreeContainers: ['.test-product/worktrees'],
+    },
     cwd: '/w/project',
     homeDirectory: '/home/me',
     getPermissionMode: () => 'bypassPermissions',
@@ -295,32 +300,37 @@ describe('read-only commands follow symlinks before trusting a path', () => {
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-  it('reads a workspace file without asking, and asks for a link that leaves the workspace', async () => {
-    const handler = vi.fn().mockResolvedValue(false);
-    const enforcer = makeEnforcer({
-      cwd: join(root, 'ws'),
-      getPermissionMode: () => 'default',
-      permissionHandler: handler,
-      resolveInWorkspace: createNodeWorkspacePathResolver(join(root, 'ws')),
-    });
-    await expect(enforcer.checkPermission('Bash', { command: 'cat notes.txt' })).resolves.toBe(
-      true,
-    );
-    await expect(enforcer.checkPermission('Bash', { command: 'cat missing.txt' })).resolves.toBe(
-      true,
-    );
-    expect(handler).not.toHaveBeenCalled();
-    await expect(enforcer.checkPermission('Bash', { command: 'cat link' })).resolves.toBe(false);
-    await expect(enforcer.checkPermission('Bash', { command: 'cat -- link' })).resolves.toBe(false);
-    await expect(enforcer.checkPermission('Bash', { command: 'ls l*' })).resolves.toBe(false);
-    await expect(enforcer.checkPermission('Bash', { command: 'cat notes.txt -sl' })).resolves.toBe(
-      false,
-    );
-    await expect(
-      enforcer.checkPermission('Bash', { command: 'grep -r --deref SECRET .' }),
-    ).resolves.toBe(false);
-    expect(handler).toHaveBeenCalledTimes(5);
-  });
+  it.runIf(canSymlink)(
+    'reads a workspace file without asking, and asks for a link that leaves the workspace',
+    async () => {
+      const handler = vi.fn().mockResolvedValue(false);
+      const enforcer = makeEnforcer({
+        cwd: join(root, 'ws'),
+        getPermissionMode: () => 'default',
+        permissionHandler: handler,
+        resolveInWorkspace: createNodeWorkspacePathResolver(join(root, 'ws')),
+      });
+      await expect(enforcer.checkPermission('Bash', { command: 'cat notes.txt' })).resolves.toBe(
+        true,
+      );
+      await expect(enforcer.checkPermission('Bash', { command: 'cat missing.txt' })).resolves.toBe(
+        true,
+      );
+      expect(handler).not.toHaveBeenCalled();
+      await expect(enforcer.checkPermission('Bash', { command: 'cat link' })).resolves.toBe(false);
+      await expect(enforcer.checkPermission('Bash', { command: 'cat -- link' })).resolves.toBe(
+        false,
+      );
+      await expect(enforcer.checkPermission('Bash', { command: 'ls l*' })).resolves.toBe(false);
+      await expect(
+        enforcer.checkPermission('Bash', { command: 'cat notes.txt -sl' }),
+      ).resolves.toBe(false);
+      await expect(
+        enforcer.checkPermission('Bash', { command: 'grep -r --deref SECRET .' }),
+      ).resolves.toBe(false);
+      expect(handler).toHaveBeenCalledTimes(5);
+    },
+  );
 });
 
 describe('a host with no filesystem resolver', () => {

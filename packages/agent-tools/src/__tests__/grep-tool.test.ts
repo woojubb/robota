@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createGrepTool } from '../builtins/grep-tool.js';
+import { NO_DEADLINE } from './grep-timers.js';
 
 interface IGrepResult {
   success: boolean;
@@ -17,7 +18,7 @@ interface IGrepResult {
  * each case created.
  */
 async function runGrep(root: string, args: Record<string, unknown>): Promise<IGrepResult> {
-  const tool = createGrepTool({ cwd: root });
+  const tool = createGrepTool({ cwd: root, timers: NO_DEADLINE });
   const wrapper = await tool.execute(args as Parameters<typeof tool.execute>[0]);
   const data = (wrapper as { data: unknown }).data;
   return (typeof data === 'string' ? JSON.parse(data) : data) as IGrepResult;
@@ -147,7 +148,7 @@ describe('grepTool', () => {
   it('directory output preserves per-file blocks in file-enumeration order', async () => {
     // The path result gives the actual enumeration order. Build an independent
     // expectation from the known fixture instead of starting another worker for
-    // every file in each mode; the latter makes this test depend on CI load.
+    // every file in each mode.
     const filesResult = await runGrep(bulkDir, { pattern: 'alpha', path: bulkDir });
     const fileOrder = filesResult.output.split('\n');
     expect(fileOrder).toHaveLength(80);
@@ -197,5 +198,27 @@ describe('grepTool', () => {
     await expect(
       runGrep(fixtureDir, { pattern: 'x', path: file, outputMode: 'content' }),
     ).rejects.toThrow('Grep search exceeded its byte limit');
+  });
+
+  it('fails with a timeout when the deadline its options set passes', async () => {
+    // The match backtracks for years, so nothing but the deadline can end it.
+    const file = join(fixtureDir, 'runaway.txt');
+    writeFileSync(file, `${'a'.repeat(60)}!`);
+    const delays: number[] = [];
+    const tool = createGrepTool({
+      cwd: fixtureDir,
+      deadlineMs: 750,
+      timers: {
+        setTimer: (passDeadline, delayMs) => {
+          delays.push(delayMs);
+          queueMicrotask(passDeadline);
+          return { clear: () => undefined };
+        },
+      },
+    });
+    await expect(tool.execute({ pattern: '^(a+)+$', path: file })).rejects.toMatchObject({
+      reason: 'timeout',
+    });
+    expect(delays).toEqual([750]);
   });
 });

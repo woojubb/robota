@@ -8,6 +8,7 @@ import { Text } from 'ink';
 import { cleanup, render } from 'ink-testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mount, press } from '../../__tests__/helpers/ink-input.js';
 import { useAppInputBindings } from '../useAppInputBindings.js';
 
 type TOptions = Parameters<typeof useAppInputBindings>[0];
@@ -64,9 +65,8 @@ describe('Ctrl-] detach', () => {
 
   it('does nothing on a terminal running its own session', async () => {
     const own = options();
-    const view = render(<Probe options={own} />);
-    view.stdin.write(CTRL_RIGHT_BRACKET);
-    await new Promise<void>((resolve) => setTimeout(resolve, 200));
+    const view = await mount(<Probe options={own} />);
+    await press(view.stdin, CTRL_RIGHT_BRACKET);
     expect(own.shutdown).not.toHaveBeenCalled();
   });
 });

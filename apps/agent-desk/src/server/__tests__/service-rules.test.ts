@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { extractHtml } from '@robota-sdk/service-kit';
+import { PAGE_WORK, extractHtml } from '@robota-sdk/service-kit';
 import { nodeSql } from '@robota-sdk/service-kit/testing/node';
 
 import { LIMITS } from '../../shared/contract';
@@ -43,6 +43,12 @@ const DAY = 86_400_000;
 const OPERATOR = { authorization: 'Bearer operator-token-value' };
 const count = (h: IHarness, table: string) =>
   (h.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+/** Reads a page and says what that cost, in the units its budget is kept in. */
+const measured = (html: string) => {
+  const budget = { left: PAGE_WORK };
+  const { text } = extractHtml(html, 60_000, budget);
+  return { text, work: PAGE_WORK - budget.left };
+};
 
 describe('a page cannot run the Worker out of memory', () => {
   const table = (header: number, rows: number) =>
@@ -51,10 +57,9 @@ describe('a page cannot run the Worker out of memory', () => {
   it('stops building text once it passes the limit of an entry', () => {
     const html = table(50_000, 5_000);
     expect(html.length).toBeLessThan(100_000);
-    const started = Date.now();
-    const { text } = extractHtml(html, 60_000);
+    const { text, work } = measured(html);
     expect(text.length).toBeLessThanOrEqual(60_000 + 2_000);
-    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(work).toBeLessThanOrEqual(3 * html.length);
   });
 
   it('caps a heading that is repeated in front of each row', () => {
@@ -1118,9 +1123,10 @@ describe('an answer the desk shortens', () => {
   });
 });
 
-describe('a page of a million characters is read fast, whatever it is made of', () => {
+describe('a page of a million characters costs a bounded amount of work, whatever it is made of', () => {
   const MB = 1_000_000;
   const repeated = (unit: string) => unit.repeat(Math.ceil(MB / unit.length));
+
   it.each([
     ['crossed-out words', repeated('<s>a</s> b ')],
     ['crossed-out and never closed', repeated('<s>a<p>')],
@@ -1128,10 +1134,6 @@ describe('a page of a million characters is read fast, whatever it is made of', 
     ['inline elements in one line', repeated('<span>a</span>')],
     ['numbers from two elements', repeated('<b>1</b><b>2</b>')],
     ['rows of one cell', `<table>${repeated('<tr><td>x</td></tr>')}</table>`],
-    [
-      'cells merged over a large grid',
-      `<table>${repeated('<tr><td rowspan=16 colspan=16>x</td></tr>')}</table>`,
-    ],
     [
       'tables inside cells',
       repeated('<table><tr><td>a</td><td><table><tr><td>b</td></tr></table></td></tr></table>'),
@@ -1149,17 +1151,41 @@ describe('a page of a million characters is read fast, whatever it is made of', 
       `<table>${repeated('<tr style="text-decoration:line-through"><td>x</td></tr>')}</table>`,
     ],
     ['blocks inside del', repeated('<del><p>a</p></del>')],
-    [
-      'cells merged over two hundred places',
-      `<table><tr>${repeated('<td rowspan=200 colspan=200>x</td>')}</tr></table>`,
-    ],
+    ['blocks inside del in one cell', `<table><tr><td>${repeated('<del><p>a</p></del>')}</table>`],
     ['buttons and asides', repeated('<button>b</button><aside>a</aside>')],
     ['pictures', repeated('<img alt="a">')],
     ['forms', repeated('<form><p>a</p></form>')],
-  ])('%s', (_name, html) => {
-    const started = Date.now();
-    extractHtml(`<body>${html}</body>`, 60_000);
-    expect(Date.now() - started).toBeLessThan(1_500);
+    ['comments', repeated('<!-- a -->')],
+    ['scripts', repeated('<script>a</script>')],
+  ])('%s: no more than three times its length', (_name, html) => {
+    expect(measured(`<body>${html}</body>`).work).toBeLessThanOrEqual(3 * html.length);
+  });
+
+  // A merged cell stands in up to forty thousand places, so only the budget bounds these.
+  it.each([
+    [
+      'over a large grid',
+      `<table>${repeated('<tr><td rowspan=16 colspan=16>x</td></tr>')}</table>`,
+    ],
+    [
+      'over two hundred places',
+      `<table><tr>${repeated('<td rowspan=200 colspan=200>x</td>')}</tr></table>`,
+    ],
+    [
+      'down from the end of a very wide row',
+      `<table><tr>${'<td>'.repeat(249_000)}<td rowspan=200>x${'<tr><td>'.repeat(200)}</table>`,
+    ],
+    [
+      'with a long text in each',
+      repeated(
+        `<table><tr><td rowspan=200 colspan=200>${'y'.repeat(1_000)}${'<tr><td>'.repeat(199)}</table>`,
+      ),
+    ],
+  ])('cells merged %s: the budget and the step that used it up', (_name, html) => {
+    const { text, work } = measured(`<body>${html}</body>`);
+    expect(work).toBeGreaterThan(PAGE_WORK);
+    expect(work).toBeLessThanOrEqual(PAGE_WORK + html.length);
+    expect(text.length).toBeLessThanOrEqual(PAGE_WORK);
   });
 });
 

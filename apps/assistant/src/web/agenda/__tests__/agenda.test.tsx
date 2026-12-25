@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';
@@ -92,12 +92,20 @@ describe('the agenda', () => {
       { refresh },
       { 'PATCH /agenda/:id': () => ({ entry: entries.quilt }) },
     );
+    const takeBack = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Take back Send the parcel',
+    });
+    // The buttons rest while a change is on its way.
+    const over = () => waitFor(() => expect(takeBack.disabled).toBe(false));
     fireEvent.click(
       screen.getByRole('button', { name: 'Take the winter quilt to the cleaners: done' }),
     );
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Take back Send the parcel' }));
-    await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
+    expect(takeBack.disabled).toBe(true);
+    await over();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    fireEvent.click(takeBack);
+    await over();
+    expect(refresh).toHaveBeenCalledTimes(2);
     expect(calls).toEqual([
       { route: 'PATCH /agenda/:id', params: ['e7'], body: { state: 'done' } },
       { route: 'PATCH /agenda/:id', params: ['e9'], body: { state: 'open' } },

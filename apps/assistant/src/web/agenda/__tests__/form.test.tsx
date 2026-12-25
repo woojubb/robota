@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LIMITS, type IEntryInput, type IEntryView } from '../../../shared/contract';
@@ -22,18 +23,21 @@ const wrongAt = (label: string): string => {
   return document.getElementById(field.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
 };
 
-function open(
-  entry: IEntryView | Partial<IEntryInput>,
-  refusal?: CallError['code'],
-  more: readonly IEntryView[] = [],
-) {
-  const onClose = vi.fn();
+type TEntry = IEntryView | Partial<IEntryInput>;
+/** The dialog as the page has it: there until it closes itself. */
+function Opened({ entry }: { entry: TEntry }) {
+  const [isOpen, setOpen] = useState(true);
+  return isOpen ? <EntryDialog entry={entry} onClose={() => setOpen(false)} /> : null;
+}
+const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+function open(entry: TEntry, refusal?: CallError['code'], more: readonly IEntryView[] = []) {
   const answer = () => {
     if (refusal) throw new CallError(refusal);
     return { entry: entries.tax };
   };
   const shown = renderOnDesk(
-    <EntryDialog entry={entry} onClose={onClose} />,
+    <Opened entry={entry} />,
     { entries: more },
     {
       'POST /agenda': answer,
@@ -42,7 +46,7 @@ function open(
       'PATCH /profile': () => ({ profile: shown.desk.profile }),
     },
   );
-  return { ...shown, onClose };
+  return shown;
 }
 
 beforeAll(dialogGaps);
@@ -56,11 +60,11 @@ afterEach(() => {
 
 describe('writing an entry', () => {
   it('needs little: a title, at the next full hour today', async () => {
-    const { calls, onClose } = open({});
+    const { calls } = open({});
     write('What is it?', '  Call mother ');
     expect(screen.getByText('I will speak up: Today, 10:00 AM.')).toBeTruthy();
     press('Save');
-    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    await closed();
     expect(calls).toEqual([
       {
         route: 'POST /agenda',
@@ -82,9 +86,8 @@ describe('writing an entry', () => {
     write('When should I tell you?', '1440');
     expect(screen.getByText('I will tell you ahead: Monday, 3:00 PM.')).toBeTruthy();
     press('Save');
-    await vi.waitFor(() =>
-      expect(calls[0]?.body).toMatchObject({ kind: 'appointment', leadMinutes: 1_440 }),
-    );
+    await closed();
+    expect(calls[0]?.body).toMatchObject({ kind: 'appointment', leadMinutes: 1_440 });
   });
 
   it('says so when an appointment is too near to be told as early as that', () => {
@@ -101,9 +104,8 @@ describe('writing an entry', () => {
     pick('Tue');
     expect(screen.getByText('I will speak up: Thursday, 7:00 PM.')).toBeTruthy();
     press('Save');
-    await vi.waitFor(() =>
-      expect(calls[0]?.body).toMatchObject({ repeat: { every: 'week', days: [2, 4] } }),
-    );
+    await closed();
+    expect(calls[0]?.body).toMatchObject({ repeat: { every: 'week', days: [2, 4] } });
   });
 
   it('asks a task for nothing but its title', async () => {
@@ -113,7 +115,8 @@ describe('writing an entry', () => {
     expect(at('Day').value).toBe('');
     write('What is it?', 'Buy milk');
     press('Save');
-    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ kind: 'todo', title: 'Buy milk' }));
+    await closed();
+    expect(calls[0]?.body).toEqual({ kind: 'todo', title: 'Buy milk' });
   });
 
   it('says at the field what is missing, and sends nothing', () => {
@@ -144,7 +147,7 @@ describe('writing an entry', () => {
     cleanup();
     open({ title: 'Call', date: '2026-12-19', time: '09:42' }, 'past');
     press('Save');
-    await vi.waitFor(() => expect(wrongAt('Time')).toMatch(/^That time has passed/u));
+    await waitFor(() => expect(wrongAt('Time')).toMatch(/^That time has passed/u));
   });
 
   it('says what is full, and how to go on', async () => {
@@ -170,8 +173,9 @@ describe('changing an entry', () => {
       const { calls } = open(task);
       change();
       press('Save');
-      await vi.waitFor(() => expect(calls).toHaveLength(1));
+      await closed();
       cleanup();
+      expect(calls).toHaveLength(1);
       return calls[0]?.body;
     };
     expect(await bodyAfter(() => write('Day', '2026-12-23'))).toEqual({
@@ -191,30 +195,30 @@ describe('changing an entry', () => {
     expect(at('Day').value).toBe('2026-12-24');
     write('Time', '20:00');
     press('Save');
-    await vi.waitFor(() =>
-      expect(calls).toEqual([
-        { route: 'PATCH /agenda/:id', params: ['e5'], body: { time: '20:00' } },
-      ]),
-    );
+    await closed();
+    expect(calls).toEqual([
+      { route: 'PATCH /agenda/:id', params: ['e5'], body: { time: '20:00' } },
+    ]);
   });
 
   it('renames one whose time has passed without touching the time', async () => {
     const { calls } = open(entries.left);
     write('What is it?', 'Call the dentist');
     press('Save');
-    await vi.waitFor(() => expect(calls[0]?.body).toEqual({ title: 'Call the dentist' }));
+    await closed();
+    expect(calls[0]?.body).toEqual({ title: 'Call the dentist' });
   });
 
   it('finishes or deletes it, and cannot finish what repeats', async () => {
-    const { calls, onClose } = open(entries.tax);
+    const { calls } = open(entries.tax);
     press('Done');
-    await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
+    await closed();
     expect(calls[0]).toMatchObject({ route: 'PATCH /agenda/:id', body: { state: 'done' } });
     cleanup();
     const repeating = open(entries.yoga);
     expect(screen.queryByRole('button', { name: 'Done' })).toBeNull();
     press('Delete');
-    await vi.waitFor(() => expect(repeating.onClose).toHaveBeenCalled());
+    await closed();
     expect(repeating.calls[0]).toMatchObject({ route: 'DELETE /agenda/:id', params: ['e5'] });
   });
 
@@ -222,10 +226,9 @@ describe('changing an entry', () => {
     const { calls } = open(entries.briefing);
     write('Time', '07:30');
     press('Save');
-    await vi.waitFor(() =>
-      expect(calls).toEqual([
-        { route: 'PATCH /profile', body: { briefing: { on: true, at: '07:30' } } },
-      ]),
-    );
+    await closed();
+    expect(calls).toEqual([
+      { route: 'PATCH /profile', body: { briefing: { on: true, at: '07:30' } } },
+    ]);
   });
 });

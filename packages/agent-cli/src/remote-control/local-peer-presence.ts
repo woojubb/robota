@@ -32,6 +32,7 @@ import {
   sameClaim,
   type IWorkspaceClaim,
   type IWorkspaceVerdict,
+  type TRunGit,
 } from './local-peer-workspace.js';
 
 import type { ICommandHostAdapters } from '@robota-sdk/agent-framework';
@@ -87,6 +88,8 @@ export interface IPresenceOptions {
   readonly guardedDirectory?: string;
   /** Where this session works, for its workspace claim. Defaults to the process cwd. */
   readonly workspaceDirectory?: string;
+  /** How workspace claims are read, this session's and a peer's. Defaults to the local-only git. */
+  readonly git?: TRunGit;
 }
 
 /**
@@ -163,7 +166,8 @@ function scheduleBirthSecondCertification(
  * publish this session into a place the guard never approved.
  */
 export function announceLocalPeerPresence(options: IPresenceOptions): ILocalPeerPresence {
-  const guardedDirectory = options.guardedDirectory ?? resolveGuardedDirectory(options.productRuntime);
+  const guardedDirectory =
+    options.guardedDirectory ?? resolveGuardedDirectory(options.productRuntime);
   const registry: IRegistryOptions = { guardedDirectory, ...options.registry };
   pruneDeadPeers(registry);
   const announcement = {
@@ -193,11 +197,14 @@ export function announceLocalPeerPresence(options: IPresenceOptions): ILocalPeer
     () => withdrawn,
   );
 
+  const readClaim = (directory: string): Promise<IWorkspaceClaim | undefined> =>
+    readWorkspaceClaim(directory, options.git);
+
   // The claim is re-read rather than fixed at start: a first commit, a checkout or a new origin
   // would otherwise leave an honest peer looking mismatched for the rest of its life.
   let refreshing: Promise<void> | undefined;
   const refreshWorkspace = (): Promise<void> => {
-    refreshing ??= readWorkspaceClaim(options.workspaceDirectory ?? process.cwd())
+    refreshing ??= readClaim(options.workspaceDirectory ?? process.cwd())
       .then((next) => {
         if (withdrawn || sameClaim(next, workspace)) return;
         workspace = next;
@@ -259,7 +266,7 @@ export function announceLocalPeerPresence(options: IPresenceOptions): ILocalPeer
     ]);
     const cached = verdicts.get(discovered.entry.sessionId);
     if (cached?.key === key) return cached.verdict;
-    const verdict = judgeWorkspaceRelation(workspace, discovered.entry.workspace);
+    const verdict = judgeWorkspaceRelation(workspace, discovered.entry.workspace, readClaim);
     verdicts.set(discovered.entry.sessionId, { key, verdict });
     return verdict;
   };
