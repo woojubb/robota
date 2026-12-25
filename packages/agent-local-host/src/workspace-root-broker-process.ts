@@ -146,22 +146,32 @@ async function removeIfBrokerIsGone(directory: string, owner: number): Promise<b
   }
 }
 
+/** Claims the directory of the broker that serves this product state, and names what its child needs. */
+export function claimWorkspaceRootBroker(start: IWorkspaceRootBrokerStart): IWorkspaceRootBrokerServe {
+  return {
+    lockDirectory: brokerDirectory(start.userRoot, start.sharedDirectory ?? SHARED_DIRECTORY, true),
+    endpoint: workspaceRootBrokerEndpoint(start.userRoot, start.sharedDirectory),
+    historyFile: start.historyFile,
+  };
+}
+
 /** Start a detached broker once; it serves leases past host exits until its user-state root is gone. */
 export async function ensureWorkspaceRootBroker(
   start: IWorkspaceRootBrokerStart,
   launcher: TWorkspaceRootBrokerLauncher,
 ): Promise<string> {
   // Claiming the directory comes first: it is what keeps a sweep from reading a leftover as a broker that is gone.
-  const sharedDirectory = start.sharedDirectory ?? SHARED_DIRECTORY;
-  const directory = brokerDirectory(start.userRoot, sharedDirectory, true);
-  const endpoint = workspaceRootBrokerEndpoint(start.userRoot, sharedDirectory);
+  const serve = claimWorkspaceRootBroker(start);
+  const { endpoint } = serve;
   if (await isReady(endpoint)) return endpoint;
   // A new broker is being started, so directories of brokers that are gone are the leftovers of earlier
   // ones; sweeping them is off the start's path, and a failed sweep never fails the start.
-  const sweep = removeStaleBrokerDirectories({ parent: sharedDirectory, keep: directory });
+  const sweep = removeStaleBrokerDirectories({
+    parent: start.sharedDirectory, keep: serve.lockDirectory,
+  });
   void sweep.catch(() => undefined);
   start.onSweep?.(sweep);
-  const launch = launcher({ endpoint, lockDirectory: directory, historyFile: start.historyFile });
+  const launch = launcher(serve);
   // A persistent child must not pin a disposable workspace or user-state tree as its cwd on Windows.
   const child = spawn(launch.executable, [...launch.args], {
     cwd: parse(launch.executable).root,

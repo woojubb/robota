@@ -5,12 +5,18 @@
  * instead of keeping its own copy.
  */
 import { spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
 
 import { createKeyring, serializeKeyring, type IKeyring } from '@robota-sdk/agent-keyring';
 
 import { KeyringStoreError } from './keyring-store.js';
+import { claimWorkspaceRootBroker } from './workspace-root-broker-process.js';
 
 import type { IKeyringFileState, IKeyringStore, TKeyringLoadResult } from './keyring-store.js';
+import type {
+  IWorkspaceRootBrokerStart,
+  TWorkspaceRootBrokerLauncher,
+} from './workspace-root-broker-process.js';
 
 export const FIXTURE_PASSPHRASE = 'correct horse battery staple';
 export const OTHER_PASSPHRASE = 'a different long passphrase';
@@ -84,7 +90,9 @@ export function withSwappedSealingKey(keyring: IKeyring, other: IKeyring): IKeyr
 }
 
 export interface ITestBrokerProcess {
+  /** Ends the process; settles once it is gone. */
   close(): Promise<void>;
+  /** Settles once the process is gone, whoever ended it. */
   readonly exited: Promise<void>;
 }
 
@@ -92,47 +100,52 @@ export interface ITestBrokerProcess {
  * Runs a workspace-root broker in another process, so a synchronous project operation, which blocks
  * the event loop of the process that asks, can reach it. `argv` is everything after the Node
  * executable: the program that starts the broker and sends `ready` over its IPC channel. The host
- * names its own launcher, so this package never knows a product entry point.
+ * names its own launcher, so this package never knows a product entry point. A start has no time
+ * bound of its own: it follows the child's `ready` or its end.
  */
 export async function startTestBrokerProcess(argv: readonly string[]): Promise<ITestBrokerProcess> {
   const child = spawn(process.execPath, [...argv], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
-  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  // `close` rather than `exit`: by then everything the broker said about its end has been read.
+  const exited = new Promise<void>((resolve) => child.once('close', () => resolve()));
   let stderr = '';
   child.stderr?.on('data', (chunk: Buffer) => {
     stderr += chunk.toString();
   });
+  const close = (): Promise<void> => {
+    child.kill('SIGTERM');
+    return exited;
+  };
   try {
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(new Error(`Broker startup timed out: ${stderr}`)),
-        15_000,
-      );
-      const finish = (error?: Error) => {
-        clearTimeout(timer);
-        if (error) reject(error);
-        else resolve();
-      };
       child.once('message', (message) =>
-        finish(message === 'ready' ? undefined : new Error(stderr)),
+        message === 'ready' ? resolve() : reject(new Error(`Broker did not start: ${stderr}`)),
       );
-      child.once('exit', () => finish(new Error(`Broker exited: ${stderr}`)));
-      child.once('error', finish);
+      child.once('error', reject);
+      void exited.then(() => reject(new Error(`Broker exited: ${stderr}`)));
     });
   } catch (error) {
-    child.kill('SIGTERM');
+    if (child.pid !== undefined) await close();
     throw error;
   }
-  let closing: Promise<void> | undefined;
+  return { exited, close };
+}
+
+/**
+ * Runs the broker of a product state before the product needs it, so the product's own start attaches
+ * to it instead of launching a detached one that nobody follows. `close` also removes the broker's
+ * directory.
+ */
+export async function startTestWorkspaceRootBroker(
+  start: IWorkspaceRootBrokerStart,
+  launcher: TWorkspaceRootBrokerLauncher,
+): Promise<ITestBrokerProcess> {
+  const serve = claimWorkspaceRootBroker(start);
+  const { exited, close } = await startTestBrokerProcess(launcher(serve).args);
   return {
     exited,
-    close: () =>
-      (closing ??= new Promise<void>((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null) {
-          resolve();
-          return;
-        }
-        child.once('close', () => resolve());
-        child.kill('SIGTERM');
-      })),
+    close: async () => {
+      await close();
+      rmSync(serve.lockDirectory, { recursive: true, force: true });
+    },
   };
 }
