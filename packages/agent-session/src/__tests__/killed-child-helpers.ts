@@ -42,7 +42,7 @@ export function sourceModule(path: string): string {
 export function runSourceChild(script: string, args: readonly string[]): ISourceChild {
   const child = spawn(
     process.execPath,
-    ['--import', TSX, '--input-type=module', '-e', script, ...args],
+    ['--conditions=source', '--import', TSX, '--input-type=module', '-e', script, ...args],
     { cwd: PACKAGE_ROOT, stdio: ['ignore', 'pipe', 'pipe'], timeout: CHILD_HANG_BOUND_MS },
   );
   let stdout = '';

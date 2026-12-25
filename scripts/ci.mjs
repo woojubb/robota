@@ -350,7 +350,10 @@ async function main() {
   assertSkippedPlan(plan);
   const archive = path.join(process.env.RUNNER_TEMP, 'workspace-build.tgz');
   if (kind === 'build') {
-    if (plan.build.length) run('-r', ...filters(plan.build), 'run', 'build');
+    if (plan.build.length) {
+      run('-r', ...filters(plan.build), 'run', 'build');
+      run('-r', ...filters(plan.build), '--if-present', 'run', 'test:dist');
+    }
     writeFileSync(
       '.ci-build.json',
       JSON.stringify({ sha: git(cwd, 'rev-parse', 'HEAD'), build: plan.build, product: 'cedar' }),

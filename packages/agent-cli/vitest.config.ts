@@ -1,9 +1,9 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 
-import { resourceCeiling } from '../../vitest.shared';
+import { fromProductSource } from '../../vitest.shared';
 
 export default mergeConfig(
-  resourceCeiling,
+  fromProductSource,
   defineConfig({
     test: {
       environment: 'node',

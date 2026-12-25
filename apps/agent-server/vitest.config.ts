@@ -1,11 +1,9 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 
-import { resourceCeiling } from '../../vitest.shared';
+import { fromSource } from '../../vitest.shared';
 export default mergeConfig(
-  resourceCeiling,
+  fromSource,
   defineConfig({
-    resolve: { conditions: ['source'] },
-    ssr: { resolve: { conditions: ['source'], externalConditions: ['source'] } },
     test: {
       globals: true,
       environment: 'node',
@@ -13,17 +11,7 @@ export default mergeConfig(
       exclude: ['node_modules', 'dist'],
       pool: 'forks',
       fileParallelism: false,
-      server: {
-        deps: {
-          inline: [
-            /@robota-sdk\//,
-            /@modelcontextprotocol\//,
-            /@ai-sdk\//,
-            /\/ai\//,
-            /eventsource/,
-          ],
-        },
-      },
+      server: { deps: { inline: [/@ai-sdk\/|\/ai\//] } },
     },
   }),
 );
