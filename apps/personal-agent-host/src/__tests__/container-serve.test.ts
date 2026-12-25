@@ -6,9 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { HostError } from '../errors.js';
 import { FakeRuntime } from '../runtime/fake.js';
 import { type IRunningHost, startServe } from '../serve.js';
-import { hostEnv } from './admin-harness.js';
+import { hostEnv, RECONCILE_MS } from './admin-harness.js';
 import { FakeEngine } from './fake-engine.js';
-import { addInput, cleanTempDirs, KEY, tempDir } from './harness.js';
+import { addInput, cleanTempDirs, KEY, manualTimers, tempDir } from './harness.js';
 
 const engines: FakeEngine[] = [];
 const hosts: IRunningHost[] = [];
@@ -40,7 +40,7 @@ async function serveOnFakeEngine(
       PERSONAL_AGENT_HOST_ENGINE_ENDPOINT: engine.endpoint,
       PERSONAL_AGENT_HOST_DNS_SERVERS: '10.0.0.2, 10.0.0.3',
     }),
-    { log: (line) => lines.push(line), reconcileMs: 3_600_000 },
+    { log: (line) => lines.push(line), reconcileMs: RECONCILE_MS },
   );
   hosts.push(host);
   return { engine, host };
@@ -61,7 +61,7 @@ describe('serve with the vm backend', () => {
         PERSONAL_AGENT_HOST_ENGINE_ENDPOINT: engine.endpoint,
         PERSONAL_AGENT_HOST_DNS_SERVERS: '10.0.0.2',
       }),
-      { log: (line) => lines.push(line), reconcileMs: 3_600_000 },
+      { log: (line) => lines.push(line), reconcileMs: RECONCILE_MS },
     );
     hosts.push(host);
     expect(lines.join('\n')).toContain(
@@ -138,15 +138,16 @@ describe('serve with the container backend', () => {
     expect(engine.containerNames()).toEqual([]);
   });
 
-
   it('logs audit write failure while a scheduled pass still stops every unit', async () => {
     const dir = await tempDir();
     const runtime = new FakeRuntime();
     const lines: string[] = [];
+    const timers = manualTimers();
     const host = await startServe(hostEnv(dir), {
       runtime,
       log: (line) => lines.push(line),
-      reconcileMs: 20,
+      reconcileMs: RECONCILE_MS,
+      schedule: timers.schedule,
     });
     hosts.push(host);
     await host.plane.add(addInput('alice'));
@@ -155,10 +156,8 @@ describe('serve with the container backend', () => {
     await mkdir(join(dir, 'audit.log'));
     runtime.setGuard('unverified');
 
-    for (let attempt = 0; attempt < 200; attempt += 1) {
-      if (lines.includes('reconcile: audit log write failed')) break;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-    }
+    expect(timers.expire(RECONCILE_MS)).toBe(1);
+    await host.passEnded();
     expect(lines).toContain('reconcile: audit log write failed');
     expect((await runtime.list()).every((unit) => unit.state === 'stopped')).toBe(true);
     expect(lines.join('\n')).not.toContain('alice');

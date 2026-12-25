@@ -10,13 +10,15 @@ import { adminPaths } from '../admin/paths.js';
 import { bindAdminSocket } from '../admin/socket.js';
 import { HostError } from '../errors.js';
 import { FakeRuntime } from '../runtime/fake.js';
-import { FAKE_RUNTIME_SETTING, startServe } from '../serve.js';
-import { cleanTempDirs, tempDir } from './harness.js';
+import { DRAIN_MS, FAKE_RUNTIME_SETTING, startServe } from '../serve.js';
+import { cleanTempDirs, manualTimers, tempDir } from './harness.js';
 import {
   hostEnv,
   JSON_HEADERS,
   rawRequest,
+  RECONCILE_MS,
   runCli,
+  runServe,
   startHost,
   stopHosts,
 } from './admin-harness.js';
@@ -53,8 +55,9 @@ async function leaveStaleSocket(socket: string): Promise<void> {
     ],
     { stdio: ['ignore', 'pipe', 'inherit'] },
   );
-  await new Promise<void>((resolve) => child.stdout.once('data', () => resolve()));
-  const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+  const exited = once(child, 'exit');
+  const listening = await Promise.race([once(child.stdout, 'data'), exited.then(() => undefined)]);
+  if (!listening) throw new Error('the process that leaves the socket ended before listening');
   child.kill('SIGKILL');
   await exited;
   expect((await lstat(socket)).isSocket()).toBe(true);
@@ -109,7 +112,7 @@ describe('admin socket', () => {
       startServe(hostEnv(dir), {
         log: () => undefined,
         runtime: new FakeRuntime(),
-        reconcileMs: 3_600_000,
+        reconcileMs: RECONCILE_MS,
       });
     const umask = 0o022;
     const previous = process.umask(umask);
@@ -183,7 +186,7 @@ describe('serve', () => {
     const lines: string[] = [];
     const host = await startServe(hostEnv(dir, { [FAKE_RUNTIME_SETTING]: 'true' }), {
       log: (line) => lines.push(line),
-      reconcileMs: 3_600_000,
+      reconcileMs: RECONCILE_MS,
     });
     try {
       expect(lines.join('\n')).toContain('WARNING');
@@ -261,7 +264,8 @@ describe('serve', () => {
   });
 
   it('releases the writer lock after cutting a request that never sends its body', async () => {
-    const first = await startHost();
+    const timers = manualTimers();
+    const first = await startHost({ schedule: timers.schedule });
     const upload = request({
       socketPath: first.socket,
       method: 'POST',
@@ -277,41 +281,41 @@ describe('serve', () => {
         upload.on('error', () => undefined);
         upload.once('close', resolve);
       });
-      await Promise.all([first.host.stop(), disconnected]);
+      const stopped = first.host.stop();
+      expect(timers.expire(DRAIN_MS)).toBe(1);
+      await Promise.all([stopped, disconnected]);
       expect(await exists(first.socket)).toBe(false);
     } finally {
       upload.destroy();
     }
-  }, 10_000);
+  });
 
   it('shuts down on SIGTERM and on SIGINT through the real entry point', async () => {
     for (const signal of ['SIGTERM', 'SIGINT']) {
       const dir = await tempDir();
       const env = hostEnv(dir, { [FAKE_RUNTIME_SETTING]: 'true' });
       const signals = new EventEmitter();
-      const done = runCli(env, ['serve'], '', signals);
-      const socket = adminPaths(env).socket;
-      for (let i = 0; i < 200 && !(await exists(socket)); i += 1) {
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
+      const { serving, done } = runServe(env, signals);
+      await serving;
       expect((await runCli(env, ['list'])).code).toBe(0);
       signals.emit(signal);
       const result = await done;
       expect(result.code).toBe(0);
       expect(result.err).toContain(`${signal} received`);
-      expect(await exists(socket)).toBe(false);
+      expect(await exists(adminPaths(env).socket)).toBe(false);
     }
   });
 
   it('keeps reconciling: a unit that exits is started again', async () => {
-    const host = await startHost({ reconcileMs: 20 });
+    const timers = manualTimers();
+    const host = await startHost({ schedule: timers.schedule });
     expect((await host.cli(['add', 'vera', '--provider', 'anthropic'], 'sk-x-1')).code).toBe(0);
-    host.runtime.crash('vera');
-    for (let i = 0; i < 200; i += 1) {
-      if ((await host.runtime.inspect('vera')).state === 'running') break;
-      await new Promise((resolve) => setTimeout(resolve, 10));
+    for (const exit of ['first', 'second']) {
+      host.runtime.crash('vera');
+      expect(timers.expire(RECONCILE_MS), exit).toBe(1);
+      await host.host.passEnded();
+      expect((await host.runtime.inspect('vera')).state, exit).toBe('running');
     }
-    expect((await host.runtime.inspect('vera')).state).toBe('running');
   });
 
   it('finishes a crashed add at start and audits it as recovered', async () => {
