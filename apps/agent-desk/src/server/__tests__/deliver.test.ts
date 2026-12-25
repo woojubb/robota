@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { schemaOfSource } from '@robota-sdk/service-kit/delivery';
 
@@ -18,8 +18,17 @@ describe('what a delivery looks at on the live site', () => {
   const QUICK = { every: 1, within: 5_000 };
   const servers: Server[] = [];
   afterEach(() => {
+    vi.restoreAllMocks();
     for (const server of servers.splice(0)) server.close();
   });
+
+  /** The time of a check runs out once the site has given this many answers, however long each one took. */
+  function outOfTimeAfter(answers: number, asked: readonly unknown[]) {
+    const started = Date.now();
+    return vi
+      .spyOn(Date, 'now')
+      .mockImplementation(() => started + (asked.length < answers ? 0 : QUICK.within));
+  }
 
   /** A site that gives these answers in turn, the last one again and again. */
   async function site(...answers: [number, unknown][]) {
@@ -97,17 +106,20 @@ describe('what a delivery looks at on the live site', () => {
     );
     await expect(askGuide(failed.url, 'e1', QUICK)).rejects.toThrow(/ended failed unavailable/u);
     const down = await site([202, working], [503, unavailable]);
-    await expect(askGuide(down.url, 'e1', { every: 1, within: 20 })).rejects.toThrow(
-      /in time, with \d+ errors: unavailable/u,
+    outOfTimeAfter(3, down.asked);
+    await expect(askGuide(down.url, 'e1', QUICK)).rejects.toThrow(
+      /in time, with 2 errors: unavailable/u,
     );
   });
 
   it('does not take the limit it runs into by asking again for a service that works', async () => {
     const limited: [number, unknown] = [429, { error: { code: 'rate_limited' } }];
     const broken = await site([503, unavailable], limited);
-    await expect(askGuide(broken.url, 'e1', { every: 1, within: 20 })).rejects.toThrow(
+    const clock = outOfTimeAfter(2, broken.asked);
+    await expect(askGuide(broken.url, 'e1', QUICK)).rejects.toThrow(
       /in time, with 1 errors: rate_limited/u,
     );
+    clock.mockRestore();
     const recovered = await site([503, unavailable], limited, [202, working], [200, done]);
     expect(await askGuide(recovered.url, 'e1', QUICK)).toBe('answered after 1 errors');
   });
