@@ -1,3 +1,5 @@
+import { EventEmitter, once } from 'node:events';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import { createOutboundDelivery, DEFAULT_MAX_PENDING_BYTES } from '../outbound-delivery.js';
@@ -38,9 +40,21 @@ function frames(sink: { calls: string[] }): { type: string; seq?: number; delta?
 
 function sink(): TResumeSinkStub {
   const calls: string[] = [];
-  return Object.assign((data: string) => void calls.push(data), { calls });
+  const arrivals = new EventEmitter();
+  const receive = (data: string): void => {
+    calls.push(data);
+    arrivals.emit('frame');
+  };
+  const received = async (count: number): Promise<void> => {
+    while (calls.length < count) await once(arrivals, 'frame');
+  };
+  return Object.assign(receive, { calls, received });
 }
-type TResumeSinkStub = ((data: string) => void) & { calls: string[] };
+type TResumeSinkStub = ((data: string) => void) & {
+  calls: string[];
+  /** Settles once `count` frames have been sent. */
+  received: (count: number) => Promise<void>;
+};
 const TEST_ATTACH_OPTIONS = { onDeliveryError: vi.fn() };
 
 describe('SessionResumeBridge', () => {
@@ -53,10 +67,11 @@ describe('SessionResumeBridge', () => {
       driverId: 'device-sha256',
       surface: 'remote',
     });
-    bridge.attach(sink(), TEST_ATTACH_OPTIONS);
+    const output = sink();
+    bridge.attach(output, TEST_ATTACH_OPTIONS);
 
     bridge.onClientMessage(JSON.stringify({ type: 'submit', prompt: 'paired turn' }));
-    await vi.waitFor(() => expect(submit).toHaveBeenCalled());
+    await output.received(1);
 
     expect(submit).toHaveBeenCalledWith('paired turn', undefined, undefined, {
       driverId: 'device-sha256',
@@ -81,7 +96,7 @@ describe('SessionResumeBridge', () => {
         timezone: 'UTC',
       }),
     );
-    await vi.waitFor(() => expect(output.calls).toHaveLength(1));
+    await output.received(1);
 
     expect(personalUsageReporter).toHaveBeenCalledWith({ period: '7d', timezone: 'UTC' });
     expect(frames(output)[0]).toMatchObject({
@@ -421,13 +436,13 @@ describe('app view messages through the resume bridge', () => {
   };
 
   it('cancels a call waiting on its prompt when the host gives up on the bridge, not when a channel drops', async () => {
-    let signal: AbortSignal | undefined;
+    const invoked = Promise.withResolvers<AbortSignal | undefined>();
     const base = fakeSession().session;
     const session = Object.assign(base, {
       readToolAppView: vi.fn().mockReturnValue(view),
       invokeRuntimeTool: vi.fn(
         (_name: string, _arguments: unknown, options?: { signal?: AbortSignal }) => {
-          signal = options?.signal;
+          invoked.resolve(options?.signal);
           return new Promise(() => undefined);
         },
       ),
@@ -436,7 +451,8 @@ describe('app view messages through the resume bridge', () => {
     bridge.attach(sink(), TEST_ATTACH_OPTIONS);
 
     bridge.onClientMessage(JSON.stringify(call));
-    await vi.waitFor(() => expect(signal).toBeDefined());
+    const signal = await invoked.promise;
+    expect(signal).toBeDefined();
 
     // A channel drop leaves the session reconnectable: the call keeps waiting for its prompt.
     bridge.detach();
