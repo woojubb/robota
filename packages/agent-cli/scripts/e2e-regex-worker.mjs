@@ -10,12 +10,15 @@
  *   2. a quadratic pattern on a hostile input ends as the node's timeout refusal: not a hang, a crash, an
  *      isolation error or a silent pass;
  *   3. during such a run the executable had a child process carrying the worker bootstrap, so the path under
- *      test is the child-process worker and not something that merely looks like it. A run that ended before a
- *      look at the process table fell into it is followed by one with a longer timeout;
+ *      test is the child-process worker and not something that merely looks like it;
  *   4. no worker process is left behind, and a following independent run succeeds.
  *
- * No run is judged by how long it took. Unless something stops it, the hostile match goes on far past the hang
- * bound, so a run that ends was stopped, and so was a worker that is gone.
+ * No run is judged by how long it took. Unless something stops it, the hostile match goes on far past every limit
+ * here, so a run that ends was stopped, and so was a worker that was matching and is gone.
+ *
+ * The product offers no signal of its worker's start that a check could rely on, so the worker is looked for in the
+ * process table. It is there for as long as the node's timeout lets it. When a short run ended unseen, the next one
+ * keeps its worker for the whole hang bound: only a table that cannot be read within that bound hides it.
  *
  * The pattern is quadratic on purpose. JavaScriptCore gives up on an exponential pattern such as `^(a+)+$` after
  * about half a second and reports "no match", so that pattern races any timeout instead of exercising it.
@@ -42,13 +45,15 @@ import { fixtureProcessEnvironment } from './product-fixture-environment.mjs';
 /** Appears in a child's command line only through the regex worker bootstrap (`boundedRegexReplace`). */
 export const WORKER_MARKER = 'boundedRegexReplace';
 
-/** The node's own limit in each hostile run, until a look at the process table has fallen into one. */
-const HOSTILE_TIMEOUTS_MS = [3_000, 12_000, 48_000];
+/** A node's own timeout may be the hang bound, and its run has as long again for everything else. */
+const RUN_LIMIT_MS = 2 * HANG_BOUND_MS;
+/** The node's timeout in the hostile run, and in the one that follows when nobody saw the worker of the first. */
+const HOSTILE_TIMEOUTS_MS = [3_000, HANG_BOUND_MS];
 /**
  * `\s*$` retries from every leading space and scans to the end each time: the work grows with the square of the
- * run. A third of this keeps a fast machine busy for the hang bound, and this takes nine times as long.
+ * run. A fifth of this keeps a fast machine busy for the hang bound, and this takes 25 times as long.
  */
-const HOSTILE_INPUT = `${' '.repeat(2_000_000)}x`;
+const HOSTILE_INPUT = `${' '.repeat(3_000_000)}x`;
 
 /**
  * One node between an input and an output, as the workflow file holds it. `timeoutMs` is the node's own limit.
@@ -101,26 +106,34 @@ const WINDOWS_QUERY = [
 
 const execute = promisify(execFile);
 
+async function readProcessTable(command, args, options) {
+  try {
+    return (await execute(command, args, { timeout: HANG_BOUND_MS, ...options })).stdout;
+  } catch (error) {
+    throw failure('The process table could not be read.', `${error.message}\n${error.stdout}\n${error.stderr}`);
+  }
+}
+
 /** The processes of `binary` that carry the regex worker bootstrap: `[{ pid, ppid }]`. */
 export async function workerProcesses(binary) {
   const image = basename(binary);
   if (process.platform === 'win32') {
     const encoded = Buffer.from(WINDOWS_QUERY, 'utf16le').toString('base64');
-    const { stdout } = await execute(
+    const stdout = await readProcessTable(
       'powershell.exe',
       ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
       {
         windowsHide: true,
-        timeout: HANG_BOUND_MS,
         env: { ...process.env, E2E_WORKER_IMAGE: image, E2E_WORKER_MARKER: WORKER_MARKER },
       },
     );
     return stdout.trim() === '' ? [] : JSON.parse(stdout);
   }
-  const { stdout } = await execute('ps', ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='], {
-    maxBuffer: 64 * 1024 * 1024,
-    timeout: HANG_BOUND_MS,
-  });
+  const stdout = await readProcessTable(
+    'ps',
+    ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='],
+    { maxBuffer: 64 * 1024 * 1024 },
+  );
   return parseProcessTable(stdout)
     .filter(({ command }) => command.includes(WORKER_MARKER) && command.includes(image))
     .map(({ pid, ppid }) => ({ pid, ppid }));
@@ -166,23 +179,25 @@ async function runWorkflow(context, file) {
   child.stderr.setEncoding('utf8');
   child.stdout.on('data', (chunk) => (stdout += chunk));
   child.stderr.on('data', (chunk) => (stderr += chunk));
-  let exited = false;
-  const closed = new Promise((resolveClosed) => {
-    child.once('error', (error) => {
-      stderr += String(error);
-      exited = true;
-      resolveClosed({ status: null, signal: null });
-    });
-    child.once('close', (status, signal) => {
-      exited = true;
-      resolveClosed({ status, signal });
-    });
-  });
   let overran = false;
   const cancelLimit = context.schedule(() => {
     overran = true;
     if (child.pid !== undefined) killProcess(child.pid);
-  }, HANG_BOUND_MS, 'run');
+  }, RUN_LIMIT_MS, 'run');
+  let exited = false;
+  const closed = new Promise((resolveClosed) => {
+    // A look at the process table may still be under way: the limit is off as soon as the run has ended.
+    const end = (outcome) => {
+      cancelLimit();
+      exited = true;
+      resolveClosed(outcome);
+    };
+    child.once('error', (error) => {
+      stderr += String(error);
+      end({ status: null, signal: null });
+    });
+    child.once('close', (status, signal) => end({ status, signal }));
+  });
   const workers = new Set();
   while (!exited) {
     for (const { pid, ppid } of await context.listWorkers(context.binary)) {
@@ -191,7 +206,6 @@ async function runWorkflow(context, file) {
     await Promise.race([closed, sleep(100)]);
   }
   const { status, signal } = await closed;
-  cancelLimit();
   return { status, signal, stdout, stderr, overran, workers };
 }
 
@@ -208,7 +222,7 @@ function envelopeOf(run, label) {
 function describe(run) {
   return (
     `status ${String(run.status)} signal ${String(run.signal)}` +
-    `${run.overran ? ` (killed: it did not end within ${HANG_BOUND_MS}ms)` : ''}\n` +
+    `${run.overran ? ` (killed: it did not end within ${RUN_LIMIT_MS}ms)` : ''}\n` +
     `stdout:\n${run.stdout.slice(0, 2000)}\nstderr:\n${run.stderr.slice(0, 2000)}`
   );
 }

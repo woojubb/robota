@@ -212,6 +212,39 @@ describe('regex worker e2e verdicts', () => {
       }
     });
 
+    it('ends the limit of a run with the run, while the process table is still being read', async () => {
+      const { fake, options, remove } = standIn('ok');
+      let limitOff;
+      let slow = true;
+      try {
+        await expect(
+          runRegexWorkerE2e(fake, {
+            ...options,
+            schedule(expire, ms, step) {
+              const cancel = options.schedule(expire, ms, step);
+              if (step !== 'run') return cancel;
+              let off;
+              limitOff = new Promise((resolve) => (off = resolve));
+              return () => {
+                cancel();
+                off();
+              };
+            },
+            // The first look of the first run returns only once that run's limit is off.
+            async listWorkers(binary) {
+              if (slow) {
+                slow = false;
+                await limitOff;
+              }
+              return options.listWorkers(binary);
+            },
+          }),
+        ).resolves.toMatch(/^regex-worker=passed/u);
+      } finally {
+        remove();
+      }
+    });
+
     it('repeats a run that no look at the process table fell into, with a longer timeout', async () => {
       const { fake, options, remove } = standIn('ok');
       const seen = [];
@@ -222,7 +255,7 @@ describe('regex worker e2e verdicts', () => {
       };
       try {
         await expect(
-          runRegexWorkerE2e(fake, { ...options, hostileTimeoutsMs: [600, 700, 800], listWorkers: unseen }),
+          runRegexWorkerE2e(fake, { ...options, hostileTimeoutsMs: [600, 700], listWorkers: unseen }),
         ).resolves.toMatch(/^regex-worker=passed/u);
         expect(new Set(seen).size).toBe(2);
         await expect(
