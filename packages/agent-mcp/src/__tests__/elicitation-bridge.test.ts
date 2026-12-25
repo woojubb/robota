@@ -142,8 +142,9 @@ async function startModernHost(): Promise<string> {
 }
 
 /**
- * The legacy host: one 1.x server per `Mcp-Session-Id`, so a server→client request can reach the
- * client over the call's stream and the client's answer can find its way back.
+ * The legacy host: one 1.x server per `Mcp-Session-Id`, so the client's answer to a server→client
+ * request can find its way back. The request goes out on the session's standalone stream, which the
+ * client opens on its own time, and a request sent before that is dropped: so the host waits for it.
  */
 const legacyAnswers: unknown[] = [];
 let legacyAnswered: () => void = () => undefined;
@@ -162,24 +163,36 @@ async function startLegacyHost(
     readonly wait?: () => Promise<void>;
   } = {},
 ): Promise<string> {
-  const transports = new Map<string, StreamableHTTPServerTransport>();
+  interface ILegacySession {
+    readonly transport: StreamableHTTPServerTransport;
+    readonly streamOpened: () => void;
+  }
+  const sessions = new Map<string, ILegacySession>();
   return listen(async (request, response, parsed) => {
     const sessionId = request.headers['mcp-session-id'];
-    let transport = typeof sessionId === 'string' ? transports.get(sessionId) : undefined;
-    if (transport === undefined) {
-      const created = new StreamableHTTPServerTransport({
+    let known = typeof sessionId === 'string' ? sessions.get(sessionId) : undefined;
+    if (known === undefined) {
+      let streamOpened!: () => void;
+      const streamOpen = new Promise<void>((resolve) => {
+        streamOpened = resolve;
+      });
+      const transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
-          transports.set(id, created);
+          sessions.set(id, created);
         },
       });
-      legacyTransports.add(created);
+      const created: ILegacySession = { transport, streamOpened };
+      legacyTransports.add(transport);
       const server = new LegacyServer(
         { name: 'eliciting-host', version: '1.0.0' },
         { capabilities: { tools: {} } },
       );
       server.setRequestHandler(ListToolsRequestSchema, async () => {
-        await during.list?.(server);
+        if (during.list) {
+          await streamOpen;
+          await during.list(server);
+        }
         return { tools: [confirmTool, waitTool] };
       });
       server.setRequestHandler(CallToolRequestSchema, async (request) => {
@@ -188,6 +201,7 @@ async function startLegacyHost(
           return { content: [{ type: 'text', text: 'waited' }] };
         }
         try {
+          await streamOpen;
           const answer = await server.elicitInput({ message: MESSAGE, requestedSchema });
           legacyAnswers.push(answer);
           return { content: [{ type: 'text', text: JSON.stringify({ answer }) }] };
@@ -201,10 +215,13 @@ async function startLegacyHost(
           legacyAnswered();
         }
       });
-      await server.connect(created);
-      transport = created;
+      await server.connect(transport);
+      known = created;
     }
-    await transport.handleRequest(request, response, parsed);
+    const handled = known.transport.handleRequest(request, response, parsed);
+    // Promises only lie between the call and the stream being registered; it ends with the stream.
+    if (request.method === 'GET') setImmediate(known.streamOpened);
+    await handled;
   });
 }
 
