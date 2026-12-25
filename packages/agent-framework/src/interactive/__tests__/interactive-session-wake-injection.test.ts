@@ -84,20 +84,28 @@ function getExecCtrl(session: InteractiveSession): SessionExecutionController {
   return (session as unknown as { execCtrl: SessionExecutionController }).execCtrl;
 }
 
-function holdExecution(execCtrl: SessionExecutionController): () => void {
+/** Holds the session as a running command does; the returned function ends it. */
+function holdExecution(execCtrl: SessionExecutionController): () => Promise<void> {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
-  void execCtrl.executeForegroundCommand(
+  const command = execCtrl.executeForegroundCommand(
     async () => {
       await held;
       return { success: true, message: 'released' };
     },
     () => Promise.resolve(),
   );
-  return release;
+  return async () => {
+    release();
+    await command;
+  };
 }
+
+/** Every wake fired so far has been queued or refused. */
+const wakesAnswered = (execCtrl: SessionExecutionController): Promise<void> =>
+  execCtrl.executionClaim.submissionsSettled;
 
 async function setupSession(): Promise<{
   session: InteractiveSession;
@@ -115,7 +123,6 @@ async function setupSession(): Promise<{
   });
   // Touch a background API so the tracker subscribes to the manager.
   session.listBackgroundTasks();
-  await Promise.resolve();
   return { session, manager, started };
 }
 
@@ -126,9 +133,8 @@ describe('session wake injection', () => {
     holdExecution(execCtrl);
 
     const created = await manager.spawn(scheduledWakeRequest('check the build'));
-    await Promise.resolve();
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'check the build' });
-    await Promise.resolve();
+    await wakesAnswered(execCtrl);
 
     expect(execCtrl.pending.contents).toHaveLength(1);
     expect(execCtrl.pending.contents[0]).toMatchObject({
@@ -147,13 +153,12 @@ describe('session wake injection', () => {
     holdExecution(execCtrl);
 
     await manager.spawn(scheduledWakeRequest('do X'));
-    await Promise.resolve();
     // Two real fire cycles (sleeping → waking) for the same task while the first wake is
     // still in flight (the first wake is queued, so its task id remains claimed).
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'do X' });
-    await Promise.resolve();
+    await wakesAnswered(execCtrl);
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'do X' });
-    await Promise.resolve();
+    await wakesAnswered(execCtrl);
 
     expect(execCtrl.pending.contents).toHaveLength(1);
     expect(execCtrl.pendingPrompt).toBe('do X');
@@ -165,9 +170,8 @@ describe('session wake injection', () => {
     holdExecution(execCtrl); // simulate an in-flight turn
 
     await manager.spawn(scheduledWakeRequest('queued instruction'));
-    await Promise.resolve();
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'queued instruction' });
-    await Promise.resolve();
+    await wakesAnswered(execCtrl);
 
     expect(execCtrl.pendingPrompt).toBe('queued instruction');
     // The queue entry preserves the wake's turn options (agent-wakeup source).
@@ -180,9 +184,8 @@ describe('session wake injection', () => {
     const releaseExecution = holdExecution(execCtrl); // a turn is in flight, so the wake queues instead of running
 
     const created = await manager.spawn(scheduledWakeRequest('follow up'));
-    await Promise.resolve();
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'follow up' });
-    await Promise.resolve();
+    await wakesAnswered(execCtrl);
 
     // The wake is queued and its id tracked.
     expect(execCtrl.pendingPrompt).toBe('follow up');
@@ -194,8 +197,7 @@ describe('session wake injection', () => {
     expect(execCtrl.wakeTaskIds.has(created.id)).toBe(false);
 
     // A brand-new wake for the same task id is now accepted (not locked out).
-    releaseExecution();
-    await Promise.resolve();
+    await releaseExecution();
     expect(session.requestWakeup('later', created.id)).toBe(true);
   });
 
@@ -206,10 +208,9 @@ describe('session wake injection', () => {
 
     const first = await manager.spawn(scheduledWakeRequest('first'));
     const second = await manager.spawn(scheduledWakeRequest('second'));
-    await Promise.resolve();
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'first' });
     fire(started[1]?.emit, { type: 'background_task_waking', instruction: 'second' });
-    await Promise.resolve();
+    await wakesAnswered(execCtrl);
     expect(execCtrl.pending.contents.map((queued) => queued.input)).toEqual(['first', 'second']);
 
     await session.cancelBackgroundTask(first.id);
@@ -223,13 +224,12 @@ describe('session wake injection', () => {
     const execCtrl = getExecCtrl(session);
     holdExecution(execCtrl);
     const created = await manager.spawn(scheduledWakeRequest('too late'));
-    await Promise.resolve();
 
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'too late' });
     const cancellation = session.cancelBackgroundTask(created.id);
     fire(started[0]?.emit, { type: 'background_task_waking', instruction: 'too late again' });
     await cancellation;
-    await Promise.resolve();
+    await wakesAnswered(execCtrl);
 
     expect(execCtrl.pending.contents).toHaveLength(0);
     expect(execCtrl.wakeTaskIds.has(created.id)).toBe(false);

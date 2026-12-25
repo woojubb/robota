@@ -8,6 +8,8 @@ export interface IExecutionClaim {
 /** Identity-bound owner for the interactive foreground execution lifecycle. */
 export class InteractiveExecutionClaimOwner {
   private pendingSubmissions = 0;
+  private submissionsEnded: Promise<void> = Promise.resolve();
+  private announceSubmissionsEnded: (() => void) | undefined;
   private activeClaim: IExecutionClaim | undefined;
   private released: Promise<void> = Promise.resolve();
   private announceRelease: (() => void) | undefined;
@@ -35,10 +37,23 @@ export class InteractiveExecutionClaimOwner {
    */
   beginSubmission(): void {
     this.pendingSubmissions += 1;
+    if (this.pendingSubmissions > 1) return;
+    this.submissionsEnded = new Promise((resolve) => {
+      this.announceSubmissionsEnded = resolve;
+    });
   }
 
   endSubmission(): void {
     this.pendingSubmissions -= 1;
+    if (this.pendingSubmissions === 0) this.announceSubmissionsEnded?.();
+  }
+
+  /**
+   * Resolves once no submission is on its way: each has been refused, queued, or has run its turn. A
+   * wake is submitted detached, so this is what says that one asked for before has had its answer.
+   */
+  get submissionsSettled(): Promise<void> {
+    return this.submissionsEnded;
   }
 
   acquire(kind: TExecutionClaimKind): IExecutionClaim {
