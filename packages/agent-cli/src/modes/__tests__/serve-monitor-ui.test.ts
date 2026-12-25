@@ -312,8 +312,8 @@ describe('startMonitorUiServer', () => {
   });
 
   it('rejects a bare-dot path instead of crashing on webRoot itself', async () => {
-    // `/.` resolves to webRoot, and readFileSync(<dir>) on it would be an uncaught EISDIR. A `.` is
-    // not a plain path segment, so it is refused up front (403 rather than 404).
+    // `/.` resolves to webRoot, a directory and not a file to read. A `.` is not a plain path
+    // segment, so it is refused up front (403 rather than 404).
     const res = await rawGet(server.url, '/.');
     expect(res.status).toBe(403);
     expect((await fetch(`${server.url}/`)).status).toBe(200);

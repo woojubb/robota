@@ -754,7 +754,7 @@ describe('loop visibility and stop routing', () => {
     }
   });
 
-  it('omitting selfPacedLoops entirely keeps every pre-existing caller working', () => {
+  it('lists the main thread and the tasks when selfPacedLoops is omitted', () => {
     const snapshot = createExecutionWorkspaceSnapshot({
       sessionId: 'session_parent',
       mainThread: idleMainThread,

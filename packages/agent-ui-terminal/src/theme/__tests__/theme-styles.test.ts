@@ -94,7 +94,7 @@ describe('theme colour grammar', () => {
   });
 });
 
-describe('the dark theme reproduces todays rendering', () => {
+describe('the dark theme', () => {
   it('keeps every Ink colour value the package shipped', () => {
     expect(DARK_THEME.colors).toEqual({
       text: {

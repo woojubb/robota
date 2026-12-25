@@ -11,8 +11,8 @@ import {
 /**
  * Every diagnostic `agent-core` emits can reach a destination.
  *
- * `createLogger(name, sink?)` with no sink writes to the global one, which a host installs with
- * `setGlobalLoggerSink`. Were it to fall back to `SilentLogger` for good, no `logger.*` call —
+ * `createLogger(name, { sink })` without a sink writes to the global one, which a host installs
+ * with `setGlobalLoggerSink`. Were it to fall back to `SilentLogger` for good, no `logger.*` call —
  * "ConversationAgent initialization failed" and every catch-and-log-only path included — would have
  * a reachable destination.
  *

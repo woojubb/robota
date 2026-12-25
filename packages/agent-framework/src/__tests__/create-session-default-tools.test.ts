@@ -243,7 +243,7 @@ describe('tool residency through session assembly', () => {
     expect(names).toEqual(['Read', 'postgres_query', 'ToolSearch']);
   });
 
-  it("adds NO search tool when nothing is deferred — today's sessions are unchanged", async () => {
+  it('adds NO search tool when nothing is deferred', async () => {
     // The other half: a session of resident tools gets exactly those tools, with no search tool
     // appearing in a prompt that has nothing to load.
     const { names } = await assembleToolNames({

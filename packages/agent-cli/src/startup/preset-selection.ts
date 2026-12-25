@@ -4,11 +4,11 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * The CLI only selects the preset id and forwards CLI flags as overrides; the
  * precedence merge lives entirely inside the resolver (agent-product/preset), never here.
  *
- * The shell resolves over the kernel's PER-CALL instance registry (`createPresetRegistry`). {@link
- * resolveShellPreset} returns the registry it resolved over together with the id and the override
- * context, and `createSelectedProductProfile` takes that whole result, so `assembleProduct` adopts
- * the SAME registry and replays the SAME context. One registry, one resolution: the shell and
- * `product.defaultPreset` cannot drift apart.
+ * The shell resolves over the kernel's PER-CALL instance registry (`createPresetRegistry`).
+ * {@link resolveShellPreset} returns the registry it resolved over together with the id and the
+ * override context, and `createSelectedProductProfile` takes that whole result, so
+ * `assembleProduct` adopts the SAME registry and replays the SAME context. One registry, one
+ * resolution: the shell and `product.defaultPreset` cannot drift apart.
  */
 
 import { join } from 'node:path';

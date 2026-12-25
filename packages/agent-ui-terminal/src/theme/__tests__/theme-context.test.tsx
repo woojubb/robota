@@ -130,7 +130,7 @@ describe('syntax highlighting travels with the theme', () => {
     return <Text>{`syntax:${String(useSyntaxHighlighting())}`}</Text>;
   }
 
-  it('defaults to on outside a provider, so today s rendering is unchanged', () => {
+  it('defaults to on outside a provider', () => {
     expect(render(<Probe />).lastFrame()).toContain('syntax:true');
   });
 

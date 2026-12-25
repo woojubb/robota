@@ -301,7 +301,7 @@ describe('live metric semantic-convention modes', () => {
     }
   });
 
-  it('prints the GenAI metrics on the console under a GenAI mode, and today\'s record in agent mode', async () => {
+  it('prints the GenAI metrics on the console under a GenAI mode, and the agent metrics in agent mode', async () => {
     const print = async (naming?: ILiveMetricNaming) => {
       const lines: string[] = [];
       const port = createNodeLiveConsolePort('metrics', (line) => { lines.push(line); }, undefined, FIXED_RESOURCE, new Set(), naming);

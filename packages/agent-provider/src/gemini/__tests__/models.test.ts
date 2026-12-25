@@ -24,7 +24,7 @@ const PREVIOUS_EFFORT_TABLE: IProviderModelEffortTable = {
 };
 
 describe('Gemini model rows', () => {
-  it('projects the effort table the adapter published before the rows existed', () => {
+  it('projects the effort table from the rows', () => {
     expect(GEMINI_TABLES.effort).toEqual(PREVIOUS_EFFORT_TABLE);
   });
 

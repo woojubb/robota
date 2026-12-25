@@ -26,7 +26,7 @@ describe('CONTROL_ACCESS', () => {
     }
   });
 
-  it('keeps plain mode as it answers today: the owner commands open, lock, link and the daemon role absent', () => {
+  it('plain mode: the owner commands open, lock, link and the daemon role absent', () => {
     const open = COMMANDS.filter((command) => CONTROL_ACCESS[command].plain === 'open').sort();
     expect(open).toEqual(
       [

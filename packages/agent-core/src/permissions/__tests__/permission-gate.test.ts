@@ -443,7 +443,7 @@ describe('path kind: `*` stays inside a segment and the path is normalised', () 
   });
 });
 
-describe("command and text kinds keep today's glob; the declaration is one object", () => {
+describe('command and text kinds match by a plain glob; the declaration is one object', () => {
   it('`Bash(git *)` still matches a command with a slash in it', () => {
     for (const command of ['git status', 'git add src/x']) {
       expect(
