@@ -81,6 +81,17 @@ export async function startHarness(
   };
 }
 
+/** The work a host hands on through `defer`; `settled` waits for it, and for what it starts in turn. */
+export function deferredWork(): { defer: TDefer; settled: () => Promise<void> } {
+  const pending: Promise<unknown>[] = [];
+  return {
+    defer: (work) => void pending.push(work),
+    settled: async () => {
+      while (pending.length > 0) await Promise.all(pending.splice(0));
+    },
+  };
+}
+
 export const CONSOLE_URL = 'https://console.example';
 
 /** A mailer that keeps what it was given, for tests that read the links. */

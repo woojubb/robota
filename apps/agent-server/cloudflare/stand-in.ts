@@ -66,7 +66,11 @@ export function startWorker(overrides: Record<string, unknown> = {}) {
   const mails: { to: string; text: string }[] = [];
   const restores: string[] = [];
   let restarts = 0;
-  const ctx = { storage: storage(restores), abort: () => void (restarts += 1) };
+  const ctx = {
+    storage: storage(restores),
+    abort: () => void (restarts += 1),
+    waitUntil: (work: Promise<unknown>) => void deferred.push(work),
+  };
   const env: Record<string, unknown> = {
     CF_VERSION_METADATA: { id: 'fixture-version' },
     OPERATOR_TOKENS: OPERATOR,

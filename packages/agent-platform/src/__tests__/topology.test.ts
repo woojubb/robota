@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { IMailer, IRunDispatcher } from '../application/ports.js';
 import { PlatformApiError, PlatformClient } from '../client/client.js';
@@ -6,8 +6,14 @@ import { COMMAND_PROTOCOL_VERSION, EXECUTOR_DISPATCH_PATH } from '../contracts/i
 import { createExecutorHost } from '../hosts/executor.js';
 import { createDataHost, createGatewayHost } from '../hosts/split.js';
 import { createStandaloneHost } from '../hosts/standalone.js';
-import type { TClock } from '../kernel/clock.js';
-import { CONSOLE_URL, SESSION_SECRET, TEST_KEYRING, capturingMailer, linkIn } from './helpers.js';
+import {
+  CONSOLE_URL,
+  SESSION_SECRET,
+  TEST_KEYRING,
+  capturingMailer,
+  deferredWork,
+  linkIn,
+} from './helpers.js';
 import { sqliteStorage } from './storages.js';
 import {
   CONFIRMED_ADD,
@@ -20,6 +26,7 @@ import {
   TextEchoExecutor,
   confirmedAdd,
   confirmedAddBinding,
+  createGate,
   textEcho,
   textEchoBinding,
 } from './toy.js';
@@ -34,12 +41,14 @@ const OPERATOR = 'operator-token-0123456789';
  * a stateless gateway and an executor, linked by fetch-compatible functions instead of a network.
  */
 describe('split deployment', () => {
-  const pending: Promise<unknown>[] = [];
-  afterEach(async () => {
-    await Promise.all(pending.splice(0));
-  });
+  const { defer, settled } = deferredWork();
+  afterEach(settled);
+  const clock = () => new Date('2026-12-19T10:00:00.000Z');
 
-  function build(mailer?: IMailer, clock?: TClock) {
+  function build({
+    mailer,
+    gate,
+  }: { mailer?: IMailer; gate?: ReturnType<typeof createGate> } = {}) {
     const storage = sqliteStorage();
     const posted: { status: number; body: string }[] = [];
     let receiverStatus = 500;
@@ -52,7 +61,8 @@ describe('split deployment', () => {
       },
       gatewayTokens: [GATEWAY_TOKEN],
       executorTokens: [EXECUTOR_DATA_TOKEN],
-      ...(clock ? { clock } : {}),
+      defer,
+      clock,
     });
     const link = (token: string) => (body: string) =>
       data.fetch(
@@ -66,11 +76,11 @@ describe('split deployment', () => {
       data: link(EXECUTOR_DATA_TOKEN),
       dispatchTokens: [DISPATCH_TOKEN],
       executors: [
-        new TextEchoExecutor(),
+        new TextEchoExecutor(gate ? { gate } : {}),
         new ConfirmedAddExecutor(),
         new ConnectionReadExecutor(),
       ],
-      defer: (work) => void pending.push(work),
+      defer,
     });
     const dispatcher: IRunDispatcher = {
       dispatch: async (ref) => {
@@ -106,7 +116,8 @@ describe('split deployment', () => {
       ...(mailer
         ? { sessionSecret: SESSION_SECRET, accountMail: { mailer, publicUrl: CONSOLE_URL } }
         : {}),
-      defer: (work) => void pending.push(work),
+      defer,
+      clock,
     });
     const viaGateway = ((input: URL | RequestInfo, init?: RequestInit) =>
       gateway.fetch(new Request(input, init))) as typeof fetch;
@@ -192,14 +203,11 @@ describe('split deployment', () => {
       capability: TEXT_ECHO,
       request: { text: 'hook' },
     });
-    await Promise.all(pending.splice(0));
-    // The data host tries at once, without waiting for a sweep, and the receiver refuses.
-    const failed = async () =>
-      (await storage.transaction((tx) => tx.getWebhook(project.id)))?.failures === 1;
-    for (let i = 0; i < 200 && !(await failed()); i += 1)
-      await new Promise((resolve) => setTimeout(resolve, 5));
+    await settled();
+    // The data host tried at once, without waiting for a sweep, and the receiver refused.
     const stored = await storage.transaction((tx) => tx.getWebhook(project.id));
     expect(stored).toMatchObject({ failures: 1, lastError: 'HTTP 500' });
+    expect(posted).toHaveLength(1);
     // The sweep retries once the pause is over.
     await storage.transaction((tx) => tx.putWebhook({ ...stored!, nextAttemptAt: undefined }));
     receiverOk();
@@ -229,15 +237,24 @@ describe('split deployment', () => {
   });
 
   it('waits for a run with one data-host command instead of polling', async () => {
-    const { client, gatewayOps } = build();
+    const gate = createGate();
+    const { client, gatewayOps, ledger } = build({ gate });
     const project = await client.createProject('wait');
     const runner = client.withToken((await client.issueKey(project.id, 'k')).secret);
     await runner.putRun('run-split-wait', {
       capability: TEXT_ECHO,
       request: { text: 'x'.repeat(60) },
     });
+    await gate.reached;
+    // The run goes on only once the command that waits for it has begun to.
+    const watch = ledger.watch.bind(ledger);
+    vi.spyOn(ledger, 'watch').mockImplementation((...asked) => {
+      const answer = watch(...asked);
+      gate.open();
+      return answer;
+    });
     gatewayOps.length = 0;
-    const run = await runner.getRun('run-split-wait', 5);
+    const run = await runner.getRun('run-split-wait', 20);
     expect(run.status).toBe('succeeded');
     expect(gatewayOps).toEqual(['directory.resolveKey', 'intake.watch']);
   });
@@ -268,7 +285,7 @@ describe('split deployment', () => {
 
   it('proves addresses, recovers passwords and deletes through the data host', async () => {
     const { mailer, sent } = capturingMailer();
-    const { client, gateway, call, storage } = build(mailer);
+    const { client, gateway, call, storage } = build({ mailer });
     const same = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' };
     const ask = (path: string, body: unknown, method = 'POST', cookie = '') =>
       gateway.fetch(
@@ -280,7 +297,7 @@ describe('split deployment', () => {
       );
     const up = await ask('/v1/accounts', { email: 'ada@example.com' });
     expect(up.status).toBe(202);
-    await Promise.all(pending.splice(0));
+    await settled();
     expect(sent).toHaveLength(1);
     expect((await client.listAccounts())[0]?.status).toBe('unconfirmed');
     // The private mail ledger is stored but never leaves the data host's rules.
@@ -327,13 +344,12 @@ describe('split deployment', () => {
   });
 
   it('answers a run and an answer a limit refuses as one process does', async () => {
-    const clock = () => new Date('2026-12-19T10:00:00.000Z');
     const one = createStandaloneHost({
       capabilities: [textEchoBinding(), confirmedAddBinding()],
       operatorTokens: [OPERATOR],
       clock,
     });
-    const split = build(undefined, clock);
+    const split = build();
     for (const { fetch, ledger } of [one, { ...split.gateway, ledger: split.ledger }]) {
       const client = new PlatformClient({
         baseUrl: 'http://gateway.test',
