@@ -552,7 +552,8 @@ describe('root broker lifetime', () => {
 
   it('ends the broker process once it is asked to stop', async () => {
     const f = owned();
-    const broker = await startTestBrokerProcess(['--import', tsx, fixturePath, f.endpoint]);
+    // The directory is named because a Windows pipe path has none to hold the lock.
+    const broker = await startTestBrokerProcess(['--import', tsx, fixturePath, f.endpoint, f.privateDirectory]);
     servers.push(broker);
     expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'stop' }))
       .toEqual({ status: 'stopped' });
