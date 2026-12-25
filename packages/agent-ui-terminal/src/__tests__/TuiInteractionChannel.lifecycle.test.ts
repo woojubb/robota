@@ -90,7 +90,7 @@ import type {
 
 const testHost = createTestFrameworkHost();
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// ── Helpers ──────────────────────────────────────────────────────────────────
 
 type MockSession = {
   getFullHistory: ReturnType<typeof vi.fn>;
@@ -190,10 +190,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// ── Group A: channel.start() / channel.stop() lifecycle ───────────────────────
+// ── channel.start() / channel.stop() lifecycle ───────────────────────────────
 
-describe('Group A — channel.start() / channel.stop() lifecycle', () => {
-  it('A1: text_delta after start() updates stateManager.streamingText', async () => {
+describe('channel.start() / channel.stop() lifecycle', () => {
+  it('text_delta after start() updates stateManager.streamingText', async () => {
     const channel = makeChannel();
     await channel.start();
 
@@ -203,7 +203,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A2: complete after start() clears streaming state and updates contextState', async () => {
+  it('complete after start() clears stateManager.streamingText and updates contextState', async () => {
     const channel = makeChannel();
     await channel.start();
 
@@ -216,7 +216,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A3: tool_start after start() adds entry to stateManager.activeTools', async () => {
+  it('tool_start after start() adds entry to stateManager.activeTools', async () => {
     const channel = makeChannel();
     await channel.start();
 
@@ -227,7 +227,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A4: error after start() clears stateManager.streamingText', async () => {
+  it('error after start() clears stateManager.streamingText', async () => {
     const channel = makeChannel();
     await channel.start();
 
@@ -238,7 +238,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A5: calling start() twice does not duplicate subscriptions', async () => {
+  it('calling start() twice does not duplicate subscriptions', async () => {
     const channel = makeChannel();
     await channel.start();
     await channel.start(); // second call is a no-op (sessionStarted guard)
@@ -249,7 +249,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A6: stop() calls transportRegistry.stopAll exactly once', async () => {
+  it('stop() calls transportRegistry.stopAll exactly once', async () => {
     const { registry, stopAll } = makeMockTransportRegistry();
     const channel = makeChannel({ transportRegistry: registry });
     await channel.start();
@@ -292,7 +292,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A7: rolls back a failed transport start before retrying the real channel', async () => {
+  it('rolls back a failed transport start, after which the channel starts again', async () => {
     const { registry, startAll, stopAll } = makeMockTransportRegistry();
     startAll.mockRejectedValueOnce(new Error('transport start failed'));
     const channel = makeChannel({ transportRegistry: registry });
@@ -309,7 +309,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A8: treats returned transport stop errors as retryable teardown failures', async () => {
+  it('treats returned transport stop errors as retryable teardown failures', async () => {
     const { registry, stopAll } = makeMockTransportRegistry();
     stopAll.mockResolvedValueOnce({ errors: [new Error('transport stop failed')] });
     const channel = makeChannel({ transportRegistry: registry });
@@ -321,7 +321,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     expect(stopAll).toHaveBeenCalledTimes(2);
   });
 
-  it('A9: unwires a partially connected event projector before start retry', async () => {
+  it('unwires a partially connected event projector, after which the channel starts again', async () => {
     const channel = makeChannel();
     const session = getMockSession(channel);
     const on = session.on.getMockImplementation();
@@ -338,7 +338,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     await channel.stop();
   });
 
-  it('A10: reports both startup and returned rollback errors', async () => {
+  it('reports the startup error and the returned rollback error, and refuses a later start', async () => {
     const { registry, startAll, stopAll } = makeMockTransportRegistry();
     startAll.mockRejectedValueOnce(new Error('transport start failed'));
     stopAll.mockResolvedValueOnce({ errors: [new Error('transport rollback failed')] });
@@ -356,10 +356,10 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
   });
 });
 
-// ── Group B: handleInput() AI-response roundtrip ──────────────────────────────
+// ── handleInput() AI-response roundtrip ──────────────────────────────────────
 
-describe('Group B — handleInput() roundtrip', () => {
-  it('B1: handleInput("hello") calls session.submit with "hello"', async () => {
+describe('handleInput() roundtrip', () => {
+  it('handleInput("hello") calls session.submit with "hello"', async () => {
     const channel = makeChannel();
     await channel.start();
 
@@ -370,7 +370,7 @@ describe('Group B — handleInput() roundtrip', () => {
     await channel.stop();
   });
 
-  it('B2: text_delta + complete syncs history to stateManager', async () => {
+  it('text_delta + complete syncs history to stateManager', async () => {
     const channel = makeChannel();
     const mockSession = getMockSession(channel);
     const historyEntry = {
@@ -392,7 +392,7 @@ describe('Group B — handleInput() roundtrip', () => {
     await channel.stop();
   });
 
-  it('B3: handleInput("/help") calls executeCommand, not session.submit', async () => {
+  it('handleInput("/help") calls executeCommand, not session.submit', async () => {
     const channel = makeChannel();
     await channel.start();
 
@@ -404,7 +404,7 @@ describe('Group B — handleInput() roundtrip', () => {
     await channel.stop();
   });
 
-  it('B4: handleInput("hello") triggers channel.onChange at least once', async () => {
+  it('handleInput("hello") triggers channel.onChange at least once', async () => {
     const channel = makeChannel();
     const onChange = vi.fn();
     channel.onChange = onChange;
@@ -419,10 +419,10 @@ describe('Group B — handleInput() roundtrip', () => {
   });
 });
 
-// ── Group C: onChange propagation invariant ───────────────────────────────────
+// ── onChange propagation invariant ───────────────────────────────────────────
 
-describe('Group C — onChange propagation invariant', () => {
-  it('C1: session event after start() causes channel.onChange to fire', async () => {
+describe('onChange propagation invariant', () => {
+  it('session event after start() causes channel.onChange to fire', async () => {
     const channel = makeChannel();
     const onChange = vi.fn();
     channel.onChange = onChange;
@@ -436,7 +436,7 @@ describe('Group C — onChange propagation invariant', () => {
     await channel.stop();
   });
 
-  it('C2: channel.onChange does not fire for events before start()', () => {
+  it('channel.onChange does not fire for events before start()', () => {
     const channel = makeChannel();
     const onChange = vi.fn();
     channel.onChange = onChange;
@@ -447,7 +447,7 @@ describe('Group C — onChange propagation invariant', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('C3: channel.onChange does not fire for events after stop()', async () => {
+  it('channel.onChange does not fire for events after stop()', async () => {
     const channel = makeChannel();
     const onChange = vi.fn();
     channel.onChange = onChange;
@@ -462,10 +462,10 @@ describe('Group C — onChange propagation invariant', () => {
   });
 });
 
-// ── Group D: teardown hygiene ───────────────────────────────────────
+// ── teardown hygiene ─────────────────────────────────────────────────────────
 
-describe('Group D — teardown hygiene', () => {
-  it('D1: stop() unwires every session listener', async () => {
+describe('teardown hygiene', () => {
+  it('stop() unwires every session listener', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -479,7 +479,7 @@ describe('Group D — teardown hygiene', () => {
     expect(channel.stateManager.streamingText).toBe('');
   });
 
-  it('D2: stop() shuts the underlying session down on discard/switch', async () => {
+  it('stop() shuts the underlying session down', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -489,7 +489,7 @@ describe('Group D — teardown hygiene', () => {
     expect(session.shutdown).toHaveBeenCalledTimes(1);
   });
 
-  it('D3: stop() after a graceful shutdown() does not shut the session down twice', async () => {
+  it('stop() after a graceful shutdown() does not shut the session down twice', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -500,7 +500,7 @@ describe('Group D — teardown hygiene', () => {
     expect(session.shutdown).toHaveBeenCalledTimes(1);
   });
 
-  it('D4: stop() is idempotent — a second stop() does not repeat teardown', async () => {
+  it('a second stop() does not stop the transports again', async () => {
     const { registry, stopAll } = makeMockTransportRegistry();
     const channel = makeChannel({ transportRegistry: registry });
     await channel.start();
@@ -511,7 +511,7 @@ describe('Group D — teardown hygiene', () => {
     expect(stopAll).toHaveBeenCalledOnce();
   });
 
-  it('D5: shutdown() drains a pending permission as deny (false)', async () => {
+  it('shutdown() drains a pending permission as deny (false)', async () => {
     const channel = makeChannel();
     await channel.start();
     const pending = requestPermission(channel, 'bash', {});
@@ -523,7 +523,7 @@ describe('Group D — teardown hygiene', () => {
     expect(channel.permissionRequest).toBeNull();
   });
 
-  it('D6: abort() drains a pending permission as deny (false)', async () => {
+  it('abort() drains a pending permission as deny (false)', async () => {
     const channel = makeChannel();
     await channel.start();
     channel.setBusy(true);
@@ -573,7 +573,7 @@ describe('Group D — teardown hygiene', () => {
     });
   });
 
-  it('D7: shutdown() resolves even if the session shutdown hangs (timeout-bounded)', async () => {
+  it('shutdown() resolves even if the session shutdown hangs (timeout-bounded)', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -591,7 +591,7 @@ describe('Group D — teardown hygiene', () => {
     expect(resolved).toBe(true);
   });
 
-  it('D8: a shutdown that outlasts its bound still lets the session’s record claim go', async () => {
+  it('a shutdown that outlasts its bound still lets the session’s record claim go', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -607,8 +607,8 @@ describe('Group D — teardown hygiene', () => {
   });
 });
 
-describe('Group E — canonical prompt request settlement', () => {
-  it('E1: permission_request renders locally and settles through resolvePermission', async () => {
+describe('canonical prompt request settlement', () => {
+  it('permission_request becomes channel.permissionRequest and settles through resolvePermission', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -627,7 +627,7 @@ describe('Group E — canonical prompt request settlement', () => {
     expect(session.resolvePermission).toHaveBeenCalledOnce();
   });
 
-  it('E2: ask_request callback rejection settles cancelled through resolveAsk', async () => {
+  it('ask_request settles cancelled through resolveAsk when askUser rejects', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -645,8 +645,8 @@ describe('Group E — canonical prompt request settlement', () => {
   });
 });
 
-describe('Group F — total session-event surface delivery', () => {
-  it('F1: actual channel subscriptions exactly match the exhaustive channel classification', async () => {
+describe('total session-event surface delivery', () => {
+  it('actual channel subscriptions exactly match the exhaustive channel classification', async () => {
     const channel = makeChannel();
     await channel.start();
     const session = getMockSession(channel);
@@ -663,7 +663,7 @@ describe('Group F — total session-event surface delivery', () => {
     for (const [event, handler] of onCalls) expect(offCalls).toContainEqual([event, handler]);
   });
 
-  it('F2: plan, context refresh, and branch events append deterministic render notices', async () => {
+  it('plan, context refresh, and branch events each append their notice, in order', async () => {
     const channel = makeChannel();
     await channel.start();
 
@@ -683,7 +683,7 @@ describe('Group F — total session-event surface delivery', () => {
     await channel.stop();
   });
 
-  it('F3: a render handler failure is isolated and reported to the TUI owner callback', async () => {
+  it('a failing event handler is reported to the callback, and neither it nor the callback throws into the session', async () => {
     const onDeliveryError = vi.fn(() => {
       throw new Error('diagnostic callback failed');
     });
@@ -706,7 +706,7 @@ describe('Group F — total session-event surface delivery', () => {
     await channel.stop();
   });
 
-  it('F4: a render handler failure becomes a visible notice when no observer is injected', async () => {
+  it('a failing event handler becomes a notice when no callback is given', async () => {
     const channel = makeChannel();
     await channel.start();
     vi.spyOn(channel.stateManager, 'addSessionEventNotice').mockImplementation(() => {

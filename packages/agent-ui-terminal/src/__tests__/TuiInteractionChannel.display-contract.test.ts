@@ -150,9 +150,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// ── Group D: display contract (what the user sees) ────────────────────────────
+// ── display contract (what the user sees) ────────────────────────────────────
 
-describe('Group D — display contract: history entries and active tools', () => {
+describe('display contract: history entries and active tools', () => {
   it('leaves naming to the session: a first prompt asks the provider for no name', async () => {
     const chat = vi.fn().mockResolvedValue({ role: 'assistant', content: 'Event summary' });
     const channel = makeChannel({ chat } as unknown as IAIProvider);
@@ -207,7 +207,7 @@ describe('Group D — display contract: history entries and active tools', () =>
     await channel.stop();
   });
 
-  it('D2: complete syncs assistant entry into history', async () => {
+  it('complete syncs assistant entry into history', async () => {
     const channel = makeChannel();
     const mockSession = getMockSession(channel);
     const assistantEntry = messageToHistoryEntry(createAssistantMessage('Hi!'));
@@ -295,7 +295,7 @@ describe('Group D — display contract: history entries and active tools', () =>
     await channel.stop();
   });
 
-  it('D6: full turn — user entry appears first, assistant entry follows after complete', async () => {
+  it('full turn — user entry appears first, assistant entry follows after complete', async () => {
     const channel = makeChannel();
     const mockSession = getMockSession(channel);
     const userEntry = messageToHistoryEntry(createUserMessage('hello'));

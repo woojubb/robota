@@ -174,7 +174,7 @@ describe('real cursor positioning (interactive ink render)', () => {
     expect(new Set(rowsSeen).size).toBe(2);
   });
 
-  it('I4: unfocused input never positions the cursor (and keeps the fallback drawn-cursor path off)', async () => {
+  it('an unfocused input never positions the cursor', async () => {
     const { stdin, terminal, screenShows, rerender, exit } = renderScenario({ focus: false });
     await screenShows('status line');
     stdin.send('x'); // ignored — not focused
@@ -186,7 +186,7 @@ describe('real cursor positioning (interactive ink render)', () => {
     await exit();
   });
 
-  it('I4: blur withdraws the position (no shows after focus loss) and unmount leaves the cursor visible', async () => {
+  it('blur withdraws the position (no shows after focus loss) and unmount leaves the cursor visible', async () => {
     const { stdout, stdin, terminal, shownAt, screenShows, rerender, exit } = renderScenario();
     await stdin.listening;
     stdin.send(korean.greetingFirstSyllable);

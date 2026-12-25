@@ -61,7 +61,7 @@ describe('prompt footers through the real binary', () => {
     await removeCliFixture(projectDir);
   });
 
-  it('S1: slash autocomplete shows the unified footer and the > indicator on the selected row', async () => {
+  it('slash autocomplete shows the unified footer and the > indicator on the selected row', async () => {
     session = spawnTui({ projectDir, homeDir: join(projectDir, 'home') });
     await session.waitFor(PROMPT);
 
@@ -74,7 +74,7 @@ describe('prompt footers through the real binary', () => {
     expect(session.snapshotSince(opened)).toMatch(/> \/\w+/);
   });
 
-  it('S2: single-select, multi-select (dynamic min segment), and free-text asks share the grammar', async () => {
+  it('single-select, multi-select (dynamic min segment), and free-text asks share the grammar', async () => {
     session = spawnTui({
       projectDir,
       homeDir: join(projectDir, 'home'),
@@ -107,7 +107,7 @@ describe('prompt footers through the real binary', () => {
     await session.waitForSince(answered, thenIdle(/ALL_SHAPES_DONE/));
   });
 
-  it('S3: permission prompt names the real keys and Esc resolves nothing (explicit hard-stop)', async () => {
+  it('permission prompt names the real keys and Esc resolves nothing (explicit hard-stop)', async () => {
     session = spawnTui({
       projectDir,
       homeDir: join(projectDir, 'home'),
