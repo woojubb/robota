@@ -150,6 +150,42 @@ describe('the git remotes the classifier names', () => {
     }
   });
 
+  it('are the first list read, and each of two calls waits only for its own read', async () => {
+    const provider = providerAnswering('{"decision":"allow","reason":"local"}');
+    const reads: Array<{ list: (remotes: string[]) => void; signal: AbortSignal | undefined }> = [];
+    const classifier = createModelPermissionClassifier({
+      cwd: '/w/project',
+      readGitRemotes: (_cwd, signal) =>
+        new Promise((resolve, reject) => {
+          reads.push({ list: resolve, signal });
+          signal?.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+        }),
+    });
+    const { sideCall } = createSideCallPort(provider);
+    const judge = (signal?: AbortSignal) =>
+      classifier.classify({ toolName: 'Bash', toolArgs: {}, cwd: '/w/project' }, sideCall, signal);
+    const cancelled = new AbortController();
+
+    const slow = judge();
+    const stopped = judge(cancelled.signal);
+    const quick = judge();
+    expect(reads.map((read) => read.signal)).toEqual([undefined, cancelled.signal, undefined]);
+
+    // Neither of the two others has ended: a cancelled call waits for nobody.
+    cancelled.abort();
+    await expect(stopped).rejects.toMatchObject({ name: 'AbortError' });
+    reads[2]?.list(['first']);
+    await quick;
+    // What the quick call was allowed to do may have added this one.
+    reads[0]?.list(['first', 'added-since']);
+    await slow;
+
+    expect(provider.chat).toHaveBeenCalledTimes(2);
+    for (const [messages] of provider.chat.mock.calls as unknown as [TUniversalMessage[]][]) {
+      expect(messages[1]!.content).toContain('the git remotes first.');
+    }
+  });
+
   it('are none when the host lists none', async () => {
     const provider = providerAnswering('{"decision":"allow","reason":"local"}');
     const classifier = createModelPermissionClassifier({

@@ -40,7 +40,7 @@ export interface IModelCommandToolProjection {
 
 export interface IProjectedCommandExecutionToolsDeps {
   isModelInvocable: (command: string) => boolean;
-  execute: (command: string, args: string) => Promise<ICommandResult | null>;
+  execute: (command: string, args: string, signal?: AbortSignal) => Promise<ICommandResult | null>;
   commandDescriptors: readonly TModelCommandDescriptor[];
   toolNamePrefix?: string;
 }
@@ -172,7 +172,7 @@ export function createProjectedCommandExecutionTools(
       projectedTool.toolName,
       projectedTool.description,
       schema,
-      async (params) => {
+      async (params, context) => {
         const parsedParams: IProjectedCommandArgs = schema.parse(params);
         if (!deps.isModelInvocable(projectedTool.commandName)) {
           return JSON.stringify({
@@ -183,7 +183,7 @@ export function createProjectedCommandExecutionTools(
         }
         return stringifyModelCommandResult(
           projectedTool.commandName,
-          await deps.execute(projectedTool.commandName, parsedParams.args ?? ''),
+          await deps.execute(projectedTool.commandName, parsedParams.args ?? '', context?.signal),
         );
       },
     );
