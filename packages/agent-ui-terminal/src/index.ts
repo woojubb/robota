@@ -62,7 +62,9 @@ export type { ITuiTheme, TThemeSource } from './theme/theme-contracts.js';
 export type {
   IKeybindingsFilePort,
   IKeybindingsSource,
+  INodeKeybindingsSource,
   INodeKeybindingsSourceOptions,
+  TWatchDirectory,
 } from './keybindings/node-keybindings-source.js';
 export type {
   IKeybindingDiagnostic,
