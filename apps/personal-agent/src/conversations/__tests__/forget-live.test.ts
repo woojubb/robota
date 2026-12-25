@@ -12,7 +12,13 @@ import { createFixtureWebRoot, loginClient, startHarness } from '../../testing/h
 
 import type { IHarness } from '../../testing/harness.js';
 
-const FACT = 'The vault code is 4471-ZETA';
+const CODE = '4471-ZETA';
+const FACT = `The vault code is ${CODE}`;
+
+/** Looks for the whole code: a shorter digit run can turn up in a generated message id. */
+function carriesCode(text: string): boolean {
+  return text.toLowerCase().includes(CODE.toLowerCase());
+}
 
 let harness: IHarness | undefined;
 afterEach(async () => {
@@ -27,9 +33,7 @@ function filesUnder(dir: string): string[] {
 }
 
 function holders(dir: string): string[] {
-  return filesUnder(dir).filter((file) =>
-    readFileSync(file, 'utf8').toLowerCase().includes('4471-zeta'),
-  );
+  return filesUnder(dir).filter((file) => carriesCode(readFileSync(file, 'utf8')));
 }
 
 const remember = {
@@ -70,15 +74,15 @@ describe('forgetting in a running agent', () => {
     expect(body.stays.join(' ')).toMatch(/paraphrase/u);
     expect(body.stays.join(' ')).toMatch(/file paths, addresses, folders/u);
     expect(body.stays.join(' ')).toMatch(/feed.*cases/u);
-    expect(JSON.stringify(answer.body)).not.toMatch(/4471/u);
+    expect(carriesCode(JSON.stringify(answer.body))).toBe(false);
 
     expect(holders(harness.stateDir)).toEqual([]);
-    expect(JSON.stringify(harness.local.primary.getMessages())).not.toContain('4471');
+    expect(carriesCode(JSON.stringify(harness.local.primary.getMessages()))).toBe(false);
 
     harness.model.script({ text: 'Hello again.' });
     await harness.submit('What did I tell you?');
     const request = harness.model.requests.at(-1)!;
-    expect(JSON.stringify(request.messages)).not.toContain('4471');
+    expect(carriesCode(JSON.stringify(request.messages))).toBe(false);
     expect(JSON.stringify(request.messages)).toContain('[forgotten]');
     await settled(() => holders(harness!.stateDir).length === 0);
     expect(holders(harness.stateDir)).toEqual([]);
@@ -101,7 +105,7 @@ describe('forgetting in a running agent', () => {
       .join('\n');
     expect(results).toContain('"pending":1');
     const memoryClean = (): boolean =>
-      !JSON.stringify(harness!.local.primary.getMessages()).includes('4471');
+      !carriesCode(JSON.stringify(harness!.local.primary.getMessages()));
     await settled(() => holders(harness!.stateDir).length === 0 && memoryClean());
     expect(holders(harness.stateDir)).toEqual([]);
     expect(memoryClean()).toBe(true);
