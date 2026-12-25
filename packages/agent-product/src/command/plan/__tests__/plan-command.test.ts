@@ -23,8 +23,8 @@ function plan(overrides: Partial<IPlanArtifact> = {}): IPlanArtifact {
 }
 
 function host(overrides: ICreateTestCommandHostOptions['overrides'] = {}) {
-  // The partial is now an OVERRIDE over a conformant host, not a cast that turns the
-  // check off. A fixture that names three members no longer claims to satisfy 46.
+  // The partial is an OVERRIDE over a conformant host, not a cast that turns the check off: a
+  // fixture that names three members does not claim to satisfy the whole contract.
   return createTestCommandHost({ overrides });
 }
 

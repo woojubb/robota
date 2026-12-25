@@ -101,9 +101,9 @@ export interface IPresetSurfaceOptions {
    * shell that does not, while the help text lists them with no hint of that.
    *
    * **Named `cliAppendSystemPrompt`, deliberately.** A preset has its own `appendSystemPrompt`
-   * (`IPresetOptions`), which this projection does not carry. Putting the CLI text on that name
-   * would silently decide the merge order between the two — CLI wins, preset dropped — and that is
-   * not decided. Two origins, two names, and the merge stays expressible.
+   * (`IResolvedPresetOptions`), which this projection does not carry. Putting the CLI text on that
+   * name would silently decide the merge order between the two — CLI wins, preset dropped — and
+   * that is not decided. Two origins, two names, and the merge stays expressible.
    */
   cliAppendSystemPrompt?: string;
   /**

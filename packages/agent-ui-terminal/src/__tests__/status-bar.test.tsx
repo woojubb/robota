@@ -281,7 +281,7 @@ describe('the status line in screen-reader mode', () => {
     expect(frame).toContain('test-model');
   });
 
-  it('renders all four exactly as today outside the mode', () => {
+  it('renders the context, mode, preset and model fields outside the mode', () => {
     const frame = renderStatus(false, {
       isThinking: true,
       activeToolCount: 2,

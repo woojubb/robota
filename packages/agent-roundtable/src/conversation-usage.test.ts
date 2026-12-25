@@ -995,8 +995,8 @@ describe('per-turn usage services and the admission ledger', () => {
           select: () => ({ kind: 'parallel', participantIds: ['silent', 'metered'] }),
         },
       });
-      // Before the fix, 'silent' counted toward the needed allowance and the group was refused
-      // whole even though only 'metered' would ever spend it.
+      // Were 'silent' to count toward the needed allowance, the group would be refused whole even
+      // though only 'metered' ever spends it.
       const result = await room.run();
       expect(result).toMatchObject({ status: 'limited', reason: 'turns' });
       expect(

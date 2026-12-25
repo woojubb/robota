@@ -29,10 +29,8 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
 
 /**
  * The envelope type and its version constant are the codec's (`session-record-codec/`).
- * They used to be declared here as `ISessionArtifact` and a local constant, which was a second name
- * and a second number for one shape — the envelope the codec decodes and the envelope this module
- * writes were always the same `{ schemaVersion, record }`. Nothing on disk changed when they were
- * unified, because there was nothing to change.
+ * Declared here as well, one shape would have two names and two version numbers: the envelope the
+ * codec decodes and the envelope this module writes are the same `{ schemaVersion, record }`.
  */
 
 export interface ISerializeSessionArtifactOptions {

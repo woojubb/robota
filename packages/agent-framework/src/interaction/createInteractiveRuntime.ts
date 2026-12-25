@@ -89,10 +89,9 @@ function wireSessionEvents(session: IInteractiveSession, channel: IInteractionCh
   };
 
   // This runtime is a subscribed surface. It answers the transport-neutral `ask_request`
-  // by rendering through the channel's unified `askUser` and replying via `resolveAsk` — replacing the
-  // old injected `askHandler`. Subscribing makes `getUserInteraction()` present, so commands that ask
-  // reach the channel exactly as before. (This runtime injects no permission surface, so
-  // permission prompts fail closed just as they did without a permissionHandler.)
+  // by rendering through the channel's unified `askUser` and replying via `resolveAsk`. Subscribing
+  // makes `getUserInteraction()` present, so commands that ask reach the channel. (This runtime
+  // injects no permission surface, so permission prompts fail closed.)
   const onAskRequest: IInteractiveSessionEvents['ask_request'] = ({ id, request }) => {
     void Promise.resolve(channel.askUser(request))
       .then((response) => session.resolveAsk(id, response))

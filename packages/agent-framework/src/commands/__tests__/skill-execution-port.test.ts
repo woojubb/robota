@@ -10,8 +10,8 @@ import { createDefaultUserContributionSources, createNodeHostContributionSource 
 
 /**
  * The concrete skill-execution port must reproduce the REAL inject-prompt shape
- * (XML wrap + `$ARGUMENTS` substitution + empty-shell strip). This test HOLDS the coverage that the
- * dag-node-skill tests previously carried by exercising the real `executeSkill` (they now use a stub port).
+ * (XML wrap + `$ARGUMENTS` substitution + empty-shell strip). It is exercised here with the real
+ * `executeSkill`, because a consumer of the port can be tested with a stub.
  */
 function injectSkill(skillContent: string): ICommand {
   return {

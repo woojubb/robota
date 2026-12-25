@@ -81,7 +81,7 @@ describe('OpenAI Responses call that searched', () => {
     expect(await costs('gpt-4o', 2)).toEqual([expected, expected]);
   });
 
-  it('prices a reply that did not search as before', async () => {
+  it('prices a reply that did not search without a search charge', async () => {
     const expected = { status: 'estimated', amountMicroUsd: 6500 };
     expect(await costs('gpt-4o', 0)).toEqual([expected, expected]);
   });

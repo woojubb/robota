@@ -125,7 +125,7 @@ interface IBaseBackgroundTaskHandle {
  * starts a known-kind runner gets a correctly-narrowed result without a cast, and accessing a
  * cross-kind field on it is a compile error. The manager's dynamic dispatch (a heterogeneous
  * registry of runners looked up by kind at runtime) uses the default `K` and keeps the handle typed
- * to the full result union, exactly as before.
+ * to the full result union.
  */
 export type IBackgroundTaskHandle<K extends TBackgroundTaskKind = TBackgroundTaskKind> =
   K extends TBackgroundTaskKind
@@ -164,11 +164,10 @@ interface IKindedBackgroundTaskRunner<K extends TBackgroundTaskKind> {
   ): IPreparedBackgroundTaskHandle<K>;
   /**
    * How the manager admits a spawned task of this runner's kind. `'queued'` (the
-   * default when absent) enqueues and waits for a concurrency slot, as every runner did before this
-   * unit. `'already-running'` declares that `start()` adopts work that is ALREADY running outside
-   * the manager (nothing to queue, no manager-provisioned resource to bound) — `spawn` starts it
-   * directly, without a queue or a slot, so `cancel()` always reaches the handle
-   * (`background-task-manager.ts`).
+   * default when absent) enqueues and waits for a concurrency slot. `'already-running'` declares
+   * that `start()` adopts work that is ALREADY running outside the manager (nothing to queue, no
+   * manager-provisioned resource to bound) — `spawn` starts it directly, without a queue or a slot,
+   * so `cancel()` always reaches the handle (`background-task-manager.ts`).
    */
   readonly admission?: 'queued' | 'already-running';
   start(task: IBackgroundTaskStart<K>): IBackgroundTaskHandle<K>;

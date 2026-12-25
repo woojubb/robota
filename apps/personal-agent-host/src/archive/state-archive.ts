@@ -61,7 +61,7 @@ export interface IBackupManifest {
     instanceProof?: string;
   };
   createdAt: string;
-  /** SHA-256 over the state entries as normalized by `digestEntry`; mtimes and owners excluded. */
+  /** SHA-256 over the state entries as `Checker` normalizes them; mtimes and owners excluded. */
   contentSha256: string;
   entries: number;
   bytes: number;

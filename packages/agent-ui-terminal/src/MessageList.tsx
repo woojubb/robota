@@ -28,7 +28,8 @@ interface IProps {
 
 /**
  * One transcript label. In screen-reader mode it speaks the shared vocabulary and drops
- * the colour — the searchable word IS the cue there — and outside it renders exactly as before.
+ * the colour — the searchable word IS the cue there — and outside it shows the given text in its
+ * colour.
  */
 function EntryLabel({
   kind,

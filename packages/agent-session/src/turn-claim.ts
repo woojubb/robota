@@ -19,15 +19,14 @@ export class SessionBusyError extends Error {
 /**
  * The identity of the turn a session is currently running.
  *
- * A session used to express "is something running?" as a bare `AbortController | null` field that
- * `run()` overwrote on entry. That field was doing three jobs at once — cancellation channel, busy
- * flag, and turn identity — and it could only do them for ONE turn, so a second concurrent `run()`
- * orphaned the first: `abort()` reached only whichever turn held the field, and the first turn to
- * finish cleared it in its `finally`, making `abort()` on the survivor a silent no-op. `isRunning()`
- * read the same field, so it answered about whichever turn happened to own it. That is why consumers
- * of this library grew their own busy flags rather than trusting it.
+ * A bare `AbortController | null` field that `run()` overwrites on entry would do three jobs at
+ * once — cancellation channel, busy flag, and turn identity — and could only do them for ONE turn.
+ * A second concurrent `run()` would orphan the first: `abort()` would reach only whichever turn
+ * holds the field, and the first turn to finish would clear it in its `finally`, making `abort()`
+ * on the survivor a silent no-op. `isRunning()` would answer about whichever turn happens to own
+ * the field.
  *
- * The fix is to give the unit of work an OWNER. A claim is taken synchronously, it belongs to the
+ * So the unit of work has an OWNER. A claim is taken synchronously, it belongs to the
  * caller that took it, and ONLY that caller releases it.
  *
  * REFUSAL, not pre-emption. A session is a single conversation: two turns interleaving on it produce

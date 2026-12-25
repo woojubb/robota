@@ -1,14 +1,14 @@
 /**
  * `provider_request` must describe the request that was actually sent.
  *
- * The event was emitted BEFORE the provider call, carrying the caller's `conversationMessages`. The
- * structured-output transport guard adds a system instruction that array does not contain — so for a
- * provider with no schema parameter, the session log recorded a request the model never received,
- * and a replay driven from that log could not reproduce the turn.
+ * The structured-output transport guard adds a system instruction that the caller's
+ * `conversationMessages` do not contain. An event that carried those would, for a provider with no
+ * schema parameter, record a request the model never received, and a replay driven from that log
+ * could not reproduce the turn.
  *
- * This drives a real `ConversationAgent` turn rather than calling the round helper directly, because the defect
- * lives in the ORDER of two calls in `execution-round-streaming.ts`: emit, then assemble. A test that
- * calls the assembler cannot see that ordering, which is exactly why the emit path had no guard.
+ * This drives a real `ConversationAgent` turn rather than calling the round helper directly,
+ * because what matters is the ORDER in `execution-round-provider.ts`: assemble the request, then
+ * report it. A test that calls the assembler cannot see that ordering.
  */
 
 import { describe, expect, it } from 'vitest';

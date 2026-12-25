@@ -3,11 +3,10 @@ import { isAbsolutePath } from '@robota-sdk/agent-core';
 /**
  * The session's execution root.
  *
- * `Session` used to read `process.cwd()` in its constructor, and that ambient value became the
- * session's identity everywhere it matters — every hook input, `CLAUDE_PROJECT_DIR`, the permission
- * enforcer's root, the persisted record. A session could not be TOLD where it ran, so a subagent ran
- * in its parent's directory rather than its own workspace, while the subagent spawn contract had
- * declared `cwd` required all along.
+ * It is the session's identity everywhere it matters — every hook input, `CLAUDE_PROJECT_DIR`, the
+ * permission enforcer's root, the persisted record. With an ambient `process.cwd()` in its place a
+ * session could not be TOLD where it runs, and a subagent would run in its parent's directory
+ * rather than its own workspace.
  *
  * Making it a required TypeScript field is necessary and not sufficient. This package's tsconfig
  * excludes `*.test.ts`, and a JavaScript consumer is not type-checked at all — so without a runtime

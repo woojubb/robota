@@ -168,8 +168,7 @@ function startScheduledTask(
     cancel: async () => {
       state.cancelled = true;
       state.job.stop();
-      // Kill an in-flight fired child instead of orphaning it (the child was
-      // previously a local var with no reference held anywhere).
+      // Kill an in-flight fired child instead of orphaning it.
       if (state.currentChild) {
         await killProcessTree(state.currentChild, { processGroup: SPAWN_DETACHED });
       }

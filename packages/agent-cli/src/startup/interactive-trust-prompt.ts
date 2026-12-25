@@ -2,7 +2,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 /**
  * An interactive start in an untrusted workspace asks whether to trust it, the way the
  * headless refusal tells a run with no one to ask. It asks before anything from the project is
- * composed, so "no" starts Restricted exactly as before and "yes" starts Trusted with no restart.
+ * composed, so "no" starts Restricted and "yes" starts Trusted, with no restart.
  */
 import { createInterface } from 'node:readline/promises';
 

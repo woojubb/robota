@@ -169,7 +169,7 @@ export interface ISessionNotice {
   /**
    * A `session-error` classified at the wire boundary — present only when the host could
    * tell what kind of failure this was. `SessionNotices` maps it to one plain sentence and keeps
-   * `message` behind a "Details" disclosure; absent, it shows `message` as before.
+   * `message` behind a "Details" disclosure; absent, it shows `message`.
    */
   code?: 'auth' | 'rate_limit' | 'model_unavailable' | 'network' | 'provider';
   provider?: string;

@@ -29,9 +29,8 @@ const ACTION_DELETE = 'delete';
 const ACTION_RECONNECT = 'reconnect';
 
 /**
- * Ask the user to pick a provider profile, then drive its action menu. Replaces
- * the former returned choice→submit continuation chain — the picker's own option list is the rendered
- * profile list, so the caller no longer prepends a separate list message.
+ * Ask the user to pick a provider profile, then drive its action menu. The picker's own option list
+ * is the rendered profile list, so the caller prepends no separate list message.
  */
 export async function askProviderProfileSelection(
   ui: IUserInteraction,

@@ -464,7 +464,7 @@ describe('host-action executor over ICommandHostAdapters', () => {
 
     // Exactly one emission; a local 'user' command defaults to the owner driver.
     expect(intents).toEqual([{ intent: { type: 'show-settings' }, requesterDriverId: 'owner' }]);
-    // The intent is delivered as an event — the returned result no longer carries it.
+    // The intent is delivered as an event; the returned result does not carry it.
     expect(result?.uiIntents).toBeUndefined();
   });
 

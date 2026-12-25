@@ -50,7 +50,7 @@ const EMPTY_DRAFT: IStoredDraft = { text: '', attachments: [] };
  * it at once (its `ui_intent` opens the screen the normal way) instead of filling the draft and
  * waiting for Enter, since there is nothing useful to type after it. `help` never reaches the
  * session at all (`useSessionClient.ts`'s `send` opens the Help sheet locally). Every other command
- * still "runs as today": chosen or Tab-completed, it fills the draft for its arguments.
+ * waits for Enter: chosen or Tab-completed, it fills the draft for its arguments.
  */
 const IMMEDIATE_SCREEN_COMMANDS: ReadonlySet<string> = new Set(['settings', 'resume', 'help']);
 

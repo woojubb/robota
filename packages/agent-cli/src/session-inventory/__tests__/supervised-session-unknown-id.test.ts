@@ -80,7 +80,7 @@ describe('an id-addressed supervised session command given an id that is not reg
     ['session rename', ['session', 'rename', '../escape', 'Evening review']],
     ['session events list', ['session', 'events', 'list', '../escape']],
     ['session events revoke', ['session', 'events', 'revoke', '../escape', 'grant-1']],
-  ] as const)('%s still refuses an id that is not well-formed with the same words as before', async (_name, args) => {
+  ] as const)('%s refuses an id that is not well-formed as invalid', async (_name, args) => {
     const result = await run(args);
     expect(result.exit).toBe(1);
     expect(result.err).toBe('Invalid supervised session ID.\n');

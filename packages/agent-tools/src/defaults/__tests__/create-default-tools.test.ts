@@ -49,16 +49,11 @@ describe('createDefaultTools', () => {
     ]);
   });
 
-  // The reachability floor for the ENUMERATING tools. `Glob`/`Grep` used to be registered
-  // here as the module-level singletons, which take no `cwd` at all: the assembly's containment root
-  // reached `Read`/`Write`/`Edit` and stopped. A per-call instance is the whole fix, so the property
-  // asserted is that the assembly produces a CONTAINED tool, not merely that a factory can accept a
-  // `cwd` nobody passes.
+  // The reachability floor for the ENUMERATING tools. The property asserted is that the assembly
+  // produces a CONTAINED tool, not merely that a factory can accept a `cwd` nobody passes.
   it('Glob and Grep are bound to the assembly cwd, not context-free singletons', async () => {
     const contained = createDefaultTools({ cwd: join(PRIVATE_BASE, 'assembly-scope') });
-    // This used to be `createDefaultTools()` with no root at all, which is no longer
-    // constructible. A SECOND root serves the same purpose and states it better: one shared singleton
-    // could not carry two different roots either way.
+    // A SECOND root: one shared singleton could not carry two different roots.
     const otherRoot = createDefaultTools({ cwd: join(PRIVATE_BASE, 'other-scope') });
 
     for (const name of ['Glob', 'Grep']) {
@@ -89,7 +84,7 @@ describe('createDefaultTools', () => {
   // concurrently open sessions, each built from `createDefaultTools({cwd})`, would then share it
   // and trip a resource guard's `resource-reused`, though nothing about the tool needs sharing
   // across sessions.
-  it('MUST 4: WebFetch is a fresh instance per call, not a context-free singleton', () => {
+  it('WebFetch is a fresh instance per call, not a context-free singleton', () => {
     const first = createDefaultTools({ cwd: ASSEMBLY_ROOT });
     const second = createDefaultTools({ cwd: ASSEMBLY_ROOT });
     const a = first.find((tool) => tool.getName() === 'WebFetch');

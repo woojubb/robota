@@ -49,8 +49,8 @@ describe('isWorkspacePathContained', () => {
     },
   );
 
-  // The case that changed: two relative paths used to be resolved against the process directory, so
-  // `repo` held `repo/a`. Neither is anchored here, so nothing is contained, not even the root itself.
+  // Two relative paths are not resolved against the process directory. Neither is anchored here, so
+  // nothing is contained, not even the root itself.
   it.each([
     ['repo', 'repo/a'],
     ['repo', 'repo'],

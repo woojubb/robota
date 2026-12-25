@@ -6,16 +6,15 @@ import type { IRunOptions } from '../agent';
  * IRunOptions threading audit.
  *
  * Every field advertised on the public run-options surface must be consumed by the
- * execution pipeline; a typed-but-ignored option is a contract lie (the defect class behind
- * a `maxTokens` report and the removed `stream`/`toolChoice` dead fields).
+ * execution pipeline; a typed-but-ignored option is a contract lie.
  *
  * The Record below is keyed by `keyof Required<IRunOptions>`: adding a field to IRunOptions
  * without registering its consumer seam here is a COMPILE error. Register the field only
  * after wiring it end-to-end and covering it with a threading test.
  */
 const RUN_OPTION_CONSUMERS: Record<keyof Required<IRunOptions>, string> = {
-  // These named `execution-stream.ts` alongside the round path, from when the streaming
-  // entry built its own chat options. It no longer builds any -- there is one construction site.
+  // Both entry points build a round's chat options at one site; the forced-summary call builds its
+  // own.
   temperature: 'execution-round-provider.ts chatOptions',
   maxTokens: 'execution-round-provider.ts chatOptions',
   toolChoice: 'execution-round-provider.ts chatOptions',

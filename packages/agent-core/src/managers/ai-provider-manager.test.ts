@@ -348,13 +348,11 @@ describe('AIProviders (AI Provider Manager)', () => {
   // 6. Error States
   // ----------------------------------------------------------------
   describe('Lifecycle refusals', () => {
-    // These cases used to assert the opposite: that every method throws
-    // `AIProviders is not initialized` on a freshly constructed manager. That was the DEFECT, pinned
-    // as a contract. `doInitialize` only emits a debug log, so there was no asynchronous state a
-    // caller could race and the refusal protected nothing -- while making `ConversationAgent.swapDefaultProvider`
-    // unusable on a fresh agent, because nothing initialized the manager except the first run.
+    // A freshly constructed manager does not refuse. `doInitialize` only emits a debug log, so
+    // there is no asynchronous state a caller could race and a refusal would protect nothing --
+    // while making `ConversationAgent.swapDefaultProvider` unusable on a fresh agent.
     //
-    // What the flag genuinely marks is teardown, so that is what is asserted now.
+    // What the flag genuinely marks is teardown, so that is what is asserted.
     it('is usable from construction, with no initialize() call', () => {
       const manager = new AIProviders();
       const provider = new MockAIProvider();

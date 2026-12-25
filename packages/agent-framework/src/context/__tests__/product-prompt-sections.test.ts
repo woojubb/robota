@@ -211,7 +211,7 @@ describe('a product section followed by a preset prompt', () => {
   const CORE = 'CORE HARNESS TEXT\nsecond line';
   const PRESET = 'PRESET OWN PROMPT';
 
-  /** The text a product used to fold into the one preset section it had. */
+  /** The prompt with a product's text folded into the one preset section. */
   function folded(presetSystemPrompt: string): string {
     return buildSystemPrompt(params({ presetSystemPrompt }));
   }

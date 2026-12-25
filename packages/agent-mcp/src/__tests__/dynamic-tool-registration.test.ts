@@ -66,7 +66,7 @@ const REQUIRED = ['getName', 'setEventService'] as const;
 
 describe('a discovered MCP tool satisfies the runtime tool slot', () => {
   for (const method of REQUIRED) {
-    it(`implements ${method}, which registration calls unconditionally`, () => {
+    it(`has the ${method} method the runtime tool slot requires`, () => {
       const tool = createDiscoveredTool(buildToolEntry(), { callTool: async () => okResult() });
       expect(typeof (tool as unknown as Record<string, unknown>)[method]).toBe('function');
     });

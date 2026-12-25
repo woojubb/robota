@@ -409,7 +409,7 @@ describe('assembleProduct — instance-scoped preset resolution', () => {
     expect(product.presets.getPreset('default')).toBeDefined();
   });
 
-  it('does NOT mutate the module-global preset registry (no cross-contamination)', () => {
+  it('does not add its preset to a registry built later (no cross-contamination)', () => {
     const profile: IProductProfile = {
       id: 'acme',
       providerDefinitions: [],
@@ -420,9 +420,7 @@ describe('assembleProduct — instance-scoped preset resolution', () => {
     assembleProduct(profile);
     assembleProduct(profile); // a second call must not accumulate / throw duplicate-id
 
-    // This used to ask the `preset` subpath's module-global readers whether the assembly had leaked
-    // into them. There is no global left to leak into, so the question is now asked of a registry
-    // built after the two assemblies — the property that mattered, and one that can still fail.
+    // Asked of a registry built after the two assemblies: it does not know the product's preset.
     const later = createPresetRegistry();
     expect(later.getPreset('acme-reviewer')).toBeUndefined();
     expect(() => later.resolvePreset('acme-reviewer')).toThrow(/Unknown preset/);

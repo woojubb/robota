@@ -26,9 +26,9 @@ export async function applyWorkspaceManifest(
   }
 
   // Past this point the built-in applicator is what runs, and it applies
-  // ENTRIES only — it has no mechanism for `environment` or `permissions`. Before this check it
-  // applied the entries and returned success, so a caller that had asked for an environment
-  // allowlist or a read/write policy got a sandbox with neither and no way to find out.
+  // ENTRIES only — it has no mechanism for `environment` or `permissions`. Applying the entries and
+  // returning success would give a caller that asked for an environment allowlist or a read/write
+  // policy a sandbox with neither and no way to find out.
   //
   // A control that is requested and not applied must not be reported as applied, and the failure
   // direction matters: this is a SECURITY surface, so the unenforceable request fails closed rather

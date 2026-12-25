@@ -30,8 +30,7 @@ export interface IContainedBuiltinToolOptions
    * search root is refused, no entry whose CANONICAL path escapes the root is enumerated, and relative
    * paths the model supplies resolve against this root rather than `process.cwd()`.
    *
-   * Required rather than optional because the guard used to be fail-open when it was absent, so
-   * omitting it produced an unbounded enumerator rather than an error.
+   * Required rather than optional, so that a caller that leaves it out does not compile.
    */
   cwd: string;
 }

@@ -260,9 +260,9 @@ export class SecureSurfaceRefusedError extends Error {
 /**
  * Open a listener under its row. `secure` is the product's own secure-mode decision, taken where the
  * listener is started. In plain mode this is `open()` itself, so the listener binds, fails and
- * resolves exactly as it did before the gate existed. In secure mode a refused row is a rejected
- * promise (never a throw, so a caller that only attaches `.catch` still sees it) and `open` never
- * runs; how each surface reports that is the surface's own decision.
+ * resolves as `open` does. In secure mode a refused row is a rejected promise (never a throw, so a
+ * caller that only attaches `.catch` still sees it) and `open` never runs; how each surface reports
+ * that is the surface's own decision.
  */
 export function startListener<T>(
   rule: TListenerRule,

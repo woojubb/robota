@@ -14,10 +14,6 @@ import type {
 /**
  * The interaction-channel and interactive-session contract assertions, kept beside their
  * declarations.
- *
- * They were the last thing in `agent-interface/transport`'s own contract test naming a type that
- * package no longer owns — a test asserting a foreign contract, which is the same coupling the
- * decomposition removed everywhere else and the last place it survived.
  */
 describe('session contract surface', () => {
   it('exports the interaction-channel contracts', () => {

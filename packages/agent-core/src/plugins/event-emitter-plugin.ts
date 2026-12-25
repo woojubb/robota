@@ -33,7 +33,7 @@ import type {
   IEventEmitterPluginStats,
 } from './event-emitter/plugin-types';
 
-// Re-export types that were originally exported from this file
+// The types a consumer of this plugin names
 export type { TEventName };
 export type {
   TEventExecutionValue,

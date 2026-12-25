@@ -73,11 +73,10 @@ export class BundlePluginLoader {
   /**
    * Load all discovered and enabled bundle plugins (sync).
    *
-   * a projection of {@link inspectPluginsSync} — the discovery runs once and the
-   * skipped plugins are reported here by name, out loud, exactly as before; a diagnostic that wants the
-   * skip records instead of log lines reads the inspection. Behaviour is unchanged: a plugin whose
-   * `hooks/hooks.json` fails the settings hooks schema still loads (report-only; runtime enforcement
-   * is a separate item).
+   * A projection of {@link inspectPluginsSync}: the discovery runs once and the skipped plugins are
+   * reported here by name, out loud; a diagnostic that wants the skip records instead of log lines
+   * reads the inspection. A plugin whose `hooks/hooks.json` fails the settings hooks schema loads
+   * all the same; the inspection reports it.
    */
   loadPluginsSync(): ILoadedBundlePlugin[] {
     const inspection = this.inspectPluginsSync();

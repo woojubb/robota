@@ -8,11 +8,9 @@ class MockAIProvider extends AbstractAIProvider {
   override readonly version = '1.0.0';
 
   /**
-   * This double used to answer `chat()` and `chatStream()` DIFFERENTLY (`offline:` vs
-   * `stream:`), because the agent had two execution engines and the scenario pinned which one ran.
-   * There is one turn now, so it implements the `IChatOptions.onTextDelta` contract the way a real
-   * provider does -- emit each chunk, and still return the complete assembled message -- and the
-   * scenario below checks the property that actually matters: both entry points answer the same.
+   * Implements the `IChatOptions.onTextDelta` contract the way a real provider does -- emit each
+   * chunk, and still return the complete assembled message -- so that the scenario below checks the
+   * property that matters: both entry points answer the same.
    */
   override async chat(
     messages: TUniversalMessage[],
@@ -69,7 +67,7 @@ async function main(): Promise<void> {
   }
 
   // The two entry points are two entries into ONE turn, so the same input must produce
-  // the same answer through either. That is the property six copied capabilities failed to hold.
+  // the same answer through either.
   const viaRun = await agent.run('same-input');
   const viaStream = await collectStream(agent, 'same-input');
   if (viaRun !== viaStream) {

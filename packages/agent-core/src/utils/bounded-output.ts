@@ -2,9 +2,8 @@
  * The bounded output-retention contract for child-process execution.
  *
  * Every path that reads a child's stdout/stderr must bound memory WHILE the output is being read —
- * not cap a summary afterwards while retaining the whole log. Before this existed, `shell-tool`
- * could buffer for ten minutes, the hook `CommandExecutor` repeated the pattern, and a subagent
- * runner had rediscovered a 4 KiB tail on its own. This module names the policy once:
+ * not cap a summary afterwards while retaining the whole log. This module names the policy once,
+ * for every caller:
  *
  * - **Budget.** `maxBytes` is the most that is ever RETAINED; bytes beyond it are dropped as they
  *   arrive, so memory is bounded by the budget, not by the child's lifetime.

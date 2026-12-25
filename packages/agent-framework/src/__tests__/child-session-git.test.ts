@@ -1,7 +1,7 @@
 /**
  * Every git this package starts — the `/git` verbs, the workspace trust check, the remote read —
  * runs repository configuration (hooks, fsmonitor, credential helpers) and is found on `PATH`. In
- * secure mode it runs in its own session; in plain mode exactly as before.
+ * secure mode it runs in its own session; in plain mode in this process's group.
  *
  * A stub `git` reports whether it leads a process group, so the session is observed, not assumed: the
  * leader of a session leads its group too, and a child started without one is in the group of whoever

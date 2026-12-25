@@ -151,7 +151,7 @@ describe('starting the terminal UI on a session the store will not claim', () =>
     expect(stdout.frames.join('')).not.toContain('ERROR');
   });
 
-  it('leaves any other failure of the first channel to Ink, as before', async () => {
+  it('leaves any other failure of the first channel to Ink', async () => {
     const failure = new Error('the provider could not be built');
 
     const instance = start(

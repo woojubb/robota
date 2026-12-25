@@ -117,10 +117,9 @@ describe('HttpExecutor', () => {
 
   // ── The truthiness coercion, in BOTH directions ──────────────────────
   //
-  // These are the regression rows. Reverse-apply this executor's diff and both blocks go red on a
-  // value, not on a type: the pre-fix code answers `exitCode: 0` for the first group (gate silently
-  // disabled) and `exitCode: 2` for the second (a tool call blocked by a verdict no endpoint
-  // issued). Neither is `outcome: 'error'`.
+  // A truthiness test of `ok` would answer `allow` for the first group (gate silently disabled) and
+  // `deny` for an object in the second (a tool call blocked by a verdict no endpoint issued). Both
+  // must be `outcome: 'error'`.
   describe('a truthy non-boolean `ok` must NOT read as allow', () => {
     it.each(['{"ok":"false"}', '{"ok":1}', '{"ok":"true"}', '{"ok":{}}'])(
       '%s is error/malformed-response',
@@ -141,7 +140,8 @@ describe('HttpExecutor', () => {
         const outcome = await executor.execute({ type: 'http', url }, input);
         expect(outcome.outcome).toBe('error');
         // Stated as its own assertion rather than left implicit in the line above: `deny` is the
-        // specific wrong answer this row exists to forbid, and it is what the pre-fix code returns.
+        // specific wrong answer this row exists to forbid, and it is what a truthiness test would
+        // return.
         expect(outcome.outcome).not.toBe('deny');
         expect(outcome.outcome === 'error' && outcome.kind).toBe('malformed-response');
       },

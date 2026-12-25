@@ -134,8 +134,7 @@ describe('group-chat orchestration', () => {
     expect(typeof createInProcessSubagentRunner).toBe('function');
   });
 
-  // --- Pins for the roundtable-core facade: each of these must pass against the
-  // current while-loop implementation before the facade lands, and continue to pass after.
+  // --- Pins for the facade over the roundtable core.
 
   it('threads turn 3s prompt with every prior turns output, including the same steps own', async () => {
     const { manager, spawns } = fakeManager(outByType);
@@ -326,10 +325,10 @@ describe('group-chat orchestration', () => {
 });
 
 // The facade sits on top of a core with its own admission checks (safe-integer limits, JSON-only
-// usage persistence, a model-call identity check, a wall-clock store lease); the old `while` loop had
-// none of those, so an input it happily ran can hit one of them unless the facade absorbs the gap.
-// Each of these pins one such input.
-describe('group-chat: inputs the old while-loop accepted', () => {
+// usage persistence, a model-call identity check, a wall-clock store lease); an input a plain loop
+// would run can hit one of them unless the facade absorbs the gap. Each of these pins one such
+// input.
+describe('group-chat: inputs that could hit the checks of the core', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -369,7 +368,7 @@ describe('group-chat: inputs the old while-loop accepted', () => {
     });
   });
 
-  it('keeps every reported usage value the legacy loop returned, as plain data', async () => {
+  it('keeps every reported usage value that can be stored, as plain data', async () => {
     class ReportedUsage {
       promptTokens = 1;
       completionTokens = 1;
@@ -453,7 +452,7 @@ describe('group-chat: inputs the old while-loop accepted', () => {
     expect(spawns).toHaveLength(1);
   });
 
-  it('completes a turn after the wall clock jumps forward well past the old default lease', async () => {
+  it('completes a turn when the wall clock jumps past the default lease of the core', async () => {
     const { manager } = fakeManager(outByType, {
       onWait: () => {
         vi.setSystemTime(Date.now() + 45_000);

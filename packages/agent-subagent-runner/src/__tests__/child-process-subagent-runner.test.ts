@@ -196,11 +196,9 @@ describe('ChildProcessSubagentRunner', () => {
   });
 
   it('reports why a worker died instead of only its exit code', async () => {
-    // This is the defect's own diagnosability. A dead worker presents as
-    // `Subagent worker exited before result: exit code 1` because stderr was `'ignore'`, so the
-    // real cause — `Cannot find module …` — went to a stream nothing read, and the failure had
-    // to be bisected by hand. Pointing the entry at a module that does not exist reproduces
-    // exactly that shape.
+    // `Subagent worker exited before result: exit code 1` alone does not say why. The cause —
+    // `Cannot find module …` — is on the worker's stderr, so the report carries it. Pointing the
+    // entry at a module that does not exist produces exactly that shape.
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: {
@@ -252,8 +250,7 @@ describe('ChildProcessSubagentRunner', () => {
     // `startCli` is a public export and the SPEC advertises alternate embeddings, so an embedder
     // can wire `workerEntry` to an entry that does NOT dispatch worker mode. Self-fork then starts
     // a second copy of THEIR app with an IPC channel and no `ready`. `request.timeoutMs` is
-    // optional, so without a handshake deadline the parent waits forever — a silent hang, where
-    // the seam this replaced failed loudly.
+    // optional, so without a handshake deadline the parent would wait forever — a silent hang.
     const silentEntry = join(temporaryDirectory('agent-silent-'), 'silent.mjs');
     writeFileSync(silentEntry, 'setTimeout(() => {}, 60_000);\n', 'utf8');
 
@@ -416,9 +413,8 @@ describe('ChildProcessSubagentRunner', () => {
   });
 });
 
-// A background agent's permission requests reach the person. Before this change
-// `deps.permissionHandler` was never read here at all, so every one of the child's asks failed
-// closed silently — these pin the forwarding, the fail-closed regression, and the cancellation path.
+// A background agent's permission requests reach the person. These pin the forwarding, that an ask
+// with no approver fails closed, and the cancellation path.
 describe('ChildProcessSubagentRunner forwards a child permission request to the parent approver', () => {
   it('an allow from the parent approver lets the tool proceed, and names this task as the requester', async () => {
     const requesters: unknown[] = [];
@@ -636,11 +632,10 @@ describe('subagent worker IPC guards', () => {
 });
 
 describe('ChildProcessSubagentRunner — injected built-in agents', () => {
-  // An injected `builtInAgents` set REPLACES the module built-ins, and an empty array
-  // remove them entirely. The in-process sibling honoured it; this runner read only
-  // `customAgentRegistry`, so the composition root's choice reached one runner and not the other.
-  // Every case here drives the real runner, because the defect was that a field on the shared deps
-  // type was never read — an assertion on a helper would not have caught it either.
+  // With no roster (`agentDefinitions`) this runner knows only the injected `builtInAgents`, so an
+  // empty array leaves no built-in; the in-process runner still falls back to them. Every case here
+  // drives the real runner: an assertion on a helper would not notice a field on the shared deps
+  // type that the runner never reads.
   const jobFor = (agentType: string): ISubagentJobStart => ({
     ...createJob(),
     request: { ...createJob().request, agentType },
@@ -688,10 +683,9 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
   });
 
   it('resolves from the PARENT’s roster when nothing is injected', async () => {
-    // This used to fall back to `getBuiltInAgent` imported from `agent-framework`'s barrel — the
-    // "compose from imported defaults instead of from the product" shape already closed on the
-    // provider axis and on the tool axis. The parent already computes its roster
-    // (`buildAgentRuntime` sets `agentDefinitions`), so the child reads THAT.
+    // The definition comes from the parent's roster and not from `getBuiltInAgent` of
+    // `agent-framework`: the parent already computes its roster (`buildAgentRuntime` sets
+    // `agentDefinitions`), so the child reads THAT.
     const roster = [
       { name: 'general-purpose', description: 'the parent’s own', systemPrompt: 'do the thing' },
     ] as unknown as IInProcessSubagentRunnerDeps['agentDefinitions'];

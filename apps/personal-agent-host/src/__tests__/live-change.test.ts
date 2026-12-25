@@ -685,7 +685,7 @@ describe('a unit whose stop fails after it closed its listeners', () => {
 });
 
 describe('a unit of the basic contract', () => {
-  it('has no maintenance identity, and every provider change is refused as before', async () => {
+  it('has no maintenance identity, and every provider change is refused', async () => {
     const host = await makeHost();
     host.config.releaseCatalog = [
       {
@@ -782,7 +782,7 @@ describe('the direct provider change drains the unit in the same way', () => {
     expect(host.store.get(ID)?.provider).toEqual(RELAY);
   });
 
-  it('restores the previous unit as before when the change fails after the unit stopped', async () => {
+  it('restores the previous unit when the change fails after the unit stopped', async () => {
     const { host, generation } = await account();
     host.runtime.failNext('verifyProvider');
     await expect(host.plane.changeProvider(ID, change)).rejects.toMatchObject({

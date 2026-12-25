@@ -149,7 +149,7 @@ describe('the command in secure mode', () => {
 });
 
 describe('the command in plain mode', () => {
-  it('asks for the project store and lists as before, with no sealed flag', async () => {
+  it('asks for the project store and lists with no sealed flag', async () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), 'session-list-plain-')));
     homes.push(home);
     const runtime = createTestProductRuntime('test-product', { HOME: home });

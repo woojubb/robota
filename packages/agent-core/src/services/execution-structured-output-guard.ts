@@ -88,8 +88,8 @@ export function applyStructuredOutputTransport(
     return { messages, outcome: { capability, sent: 'json_schema', schemaInPrompt: false } };
   }
 
-  // The shape cannot ride on the wire, so it rides in the prompt — on the FIRST attempt, which is
-  // the attempt that previously had no statement of the requirement at all.
+  // The shape cannot ride on the wire, so it rides in the prompt — on the FIRST attempt too, which
+  // would otherwise say nothing of the requirement.
   const instruction: ISystemMessage = {
     role: 'system',
     content: schemaInstruction(requested.schema),

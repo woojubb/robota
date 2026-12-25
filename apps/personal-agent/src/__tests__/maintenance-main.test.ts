@@ -390,7 +390,7 @@ describe('the state directory cannot configure maintenance', () => {
 });
 
 describe('a start that is not managed', () => {
-  it('binds nothing, gates nothing and serves as before', async () => {
+  it('binds nothing, gates nothing and serves', async () => {
     const binder = recordingBinder();
     const exited = run(baseEnvironment(), binder.bind);
     await output.serving(exited);

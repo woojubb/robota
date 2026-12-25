@@ -13,17 +13,14 @@ import type {
 import type { IToolWithEventService, ITerminalOutput, TToolArgs } from '@robota-sdk/agent-core';
 
 /**
- * `abort()` reaches the provider but not the wait.
+ * `abort()` reaches the wait for an approval, not only the provider.
  *
- * `promptForApproval` awaits a consumer-supplied handler with no signal and no timeout, so a turn
- * parked on a human-approval prompt runs until that prompt resolves on its own — which, for a prompt
- * nobody answers, is never. The session's claim is held until the turn unwinds
- * (correctly), so the consequence is a permanently busy session the caller cannot clear except by
- * discarding it.
+ * A prompt nobody answers never resolves on its own. The session's claim is held until the turn
+ * unwinds, so a turn parked there past its abort would leave a permanently busy session the caller
+ * cannot clear except by discarding it.
  *
- * The compensating guard lives one layer up: `agent-framework` drains its prompt registry before
- * calling `session.abort()`. A direct `agent-session` consumer has no equivalent — the
- * guard-above-the-library shape.
+ * `agent-framework` drains its prompt registry before it calls `session.abort()`. A direct
+ * `agent-session` consumer has no such registry, so the library itself has to end the wait.
  *
  * Every case awaits the call itself: once the turn aborts there is nothing left that could settle it
  * late, so how long it takes says nothing and only a wait that is never released does not end.
@@ -115,9 +112,8 @@ describe('an approval prompt observes the turn abort', () => {
 /**
  * Through the wrapper, which is how a real turn reaches the prompt.
  *
- * `checkPermission` taking a signal is only half the fix: the signal has to arrive. It reaches the
- * tool wrapper as `context.signal` and stopped there, so wiring only the enforcer would
- * have left the defect exactly as it was — the shape this session has hit repeatedly.
+ * `checkPermission` taking a signal is only half of it: the signal has to arrive. It reaches the
+ * tool wrapper as `context.signal`, and the wrapper has to pass it on.
  */
 describe('the turn signal reaches the prompt through the tool wrapper', () => {
   function makeTool(): IToolWithEventService {

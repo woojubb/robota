@@ -21,14 +21,9 @@ import {
   loadedRecordOrMissing,
 } from '../interactive/__tests__/session-load-helpers.js';
 
-// The store is no longer opaque. It used to persist and return the record without
-// inspecting it, so these tests crossed the same `as` trust boundary `load` did and asserted the
-// store's indifference to what it held. `load` now decodes —
-// distinguishing corrupt from valid IS inspection — so a payload that is not a session record is a
-// `corrupt` outcome rather than a value the store hands back.
-//
-// The literals below are therefore real records; an unreadable payload is a first-class `corrupt`
-// outcome rather than a cast.
+// `load` decodes — distinguishing corrupt from valid IS inspection — so a payload that is not a
+// session record is a `corrupt` outcome rather than a value the store hands back. The literals
+// below are therefore real records, not casts.
 
 /** A message that satisfies the contract, for tests whose subject is persistence rather than shape. */
 function testMessage(id: string, role: 'user' | 'assistant', content: string) {

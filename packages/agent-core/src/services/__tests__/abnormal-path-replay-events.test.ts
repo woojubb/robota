@@ -1,23 +1,19 @@
 /**
  * The abnormal paths must emit the REQUIRED replay event families.
  *
- * `agent-core/docs/SPEC.md` declares `provider_request`, `assistant_message_committed` and
- * `history_mutation` REQUIRED, and `agent-session` builds its session log from them. The ordinary
- * round emits all three. Three sites did not, so a replay driven from the log diverged from the
- * store at exactly the moments a reader most needs it to agree — the round cap, the capacity block,
- * and a provider failure.
+ * `agent-session` builds its session log from `provider_request`, `assistant_message_committed` and
+ * `history_mutation`. The ordinary round emits all three, and so must the forced summary at the
+ * round cap; the capacity block and a provider failure must announce the message they append. A
+ * replay driven from the log would otherwise diverge from the store at exactly the moments a reader
+ * most needs it to agree.
  *
- * Worse than a missing event, the forced-summary path performed a mutation the log could not have
- * described even in principle: it appended a synthetic user instruction to the conversation store,
- * called the provider, then removed it with `clear()` + re-add — a non-append rewrite of an
- * append-only history, announced to nobody. The instruction is a per-call prompt artifact, not
- * conversation, so it no longer enters the store at all; it is appended to the OUTGOING array only,
- * the same shape the structured-output guard uses for the schema instruction.
+ * The synthetic instruction of the forced summary is a per-call prompt artifact, not conversation,
+ * so it never enters the store; it is appended to the OUTGOING array only, the same shape the
+ * structured-output guard uses for the schema instruction. Added to the store and removed again, it
+ * would be a non-append rewrite of an append-only history, which no event can describe.
  *
  * The streaming path emits the families too, because there is no second engine —
- * `runStream` runs the same `execute()`. That is
- * asserted here rather than assumed, because "it is covered by another change" is exactly the claim
- * that should be checked.
+ * `runStream` runs the same `execute()`. That is asserted here rather than assumed.
  */
 
 import { describe, expect, it } from 'vitest';

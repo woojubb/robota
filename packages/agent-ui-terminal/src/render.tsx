@@ -650,7 +650,7 @@ async function renderStartedApp(
   const pacing = resolvePacing({ enabled: screenReader, overrides: options.screenReaderPacing });
   // The pre-write park. Constructed only when the mode is on AND the interval is
   // non-zero, so with the mode off `stdout` is not passed at all and Ink defaults to
-  // `process.stdout` — the object it keys its instance map by — exactly as today.
+  // `process.stdout` — the object it keys its instance map by.
   const parked =
     screenReader && pacing.preparkMs > 0
       ? createParkedStdout({ stdout: process.stdout, preparkMs: pacing.preparkMs })

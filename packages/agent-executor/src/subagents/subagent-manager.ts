@@ -37,8 +37,8 @@ type TCarriedSubagentStateKey = Exclude<
   | 'result'
   | 'error'
   // Withheld — task-only, with no subagent-job meaning.
-  // `commandPreview`/`nextFireAt`/`schedule` no longer need excluding by name — they are
-  // structurally absent from `IBackgroundTaskState<'agent'>` now (process/scheduled-only members).
+  // `commandPreview`/`nextFireAt`/`schedule` need no excluding by name: they are structurally
+  // absent from `IBackgroundTaskState<'agent'>` (process/scheduled-only members).
   | 'kind'
   | 'parentTaskId'
   | 'lastActivityAt'
@@ -175,20 +175,19 @@ export class SubagentManager implements ISubagentManager {
   /**
    * A spread, not a 20-key hand-copy. `ISubagentSpawnRequest` IS
    * `Omit<IAgentBackgroundTaskRequest, 'kind'>`, so the only thing this hop adds is the discriminant
-   * the seam fixes. The copy this replaced dropped `parentTaskId` and `providerProfile` and would have
-   * dropped the next field added too — nothing checked it for totality.
+   * the seam fixes. A copy that lists the keys could drop a field, and the next one added too —
+   * nothing would check it for totality.
    */
   private toBackgroundRequest(request: ISubagentSpawnRequest): IAgentBackgroundTaskRequest {
     return { kind: 'agent', ...request };
   }
 
   /**
-   * The state hop of the same seam, and the last hand-written literal on it. It was a
-   * 24-key copy into a `Pick`-derived type, so the ~17 optional keys could be dropped silently —
-   * adding one to `ISubagentJobState`'s `Pick<>` list compiled clean and carried nothing. Now the
-   * pass-through half is the rest of the destructuring, so it is total by construction: only the
-   * keys this hop genuinely TRANSFORMS or deliberately WITHHOLDS are named, and each one that is
-   * withheld is a task-only concept a subagent job has no reader for.
+   * The state hop of the same seam. A key-by-key copy into a `Pick`-derived type could drop an
+   * optional key silently: one added to `ISubagentJobState`'s `Pick<>` list would compile clean and
+   * carry nothing. So the pass-through half is the rest of the destructuring, total by
+   * construction: only the keys this hop genuinely TRANSFORMS or deliberately WITHHOLDS are named,
+   * and each one that is withheld is a task-only concept a subagent job has no reader for.
    *
    * The spread makes the pass-through a blacklist, so the floor below closes the other direction: a
    * field added to `IBackgroundTaskState` and NOT added to `ISubagentJobState`'s `Pick<>` would flow

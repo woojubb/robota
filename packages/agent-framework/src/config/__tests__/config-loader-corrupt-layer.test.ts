@@ -1,18 +1,17 @@
 /**
  * A corrupt settings layer is an error, not an absence.
  *
- * `readJsonSource` returned `undefined` for a file it could not parse, and `loadConfig` skips a
- * layer whose raw value is `undefined`. So a corrupt layer never reached `SettingsSchema`: shape
- * validation is fail-closed and the JSON step beneath it was fail-open, which meant the fail-open
- * path routed around the fail-closed one INSIDE one function.
+ * Were a file that cannot be parsed read as `undefined`, `loadConfig` would skip it as an absent
+ * layer and it would never reach `SettingsSchema`: a fail-open JSON step would route around the
+ * fail-closed shape validation above it.
  *
- * The consequence is the reason this is filed as security rather than tidiness. `toResolvedConfig`
- * reads `merged.permissions?.deny ?? DEFAULTS.permissions.deny`, and that default is `[]` — so a
- * project settings file that carried a deny list and then got truncated came back as a config with
- * NO deny list, and nothing said so.
+ * That is a security matter rather than tidiness. `toResolvedConfig` reads
+ * `merged.permissions?.deny ?? DEFAULTS.permissions.deny`, and that default is `[]` — so a project
+ * settings file that carried a deny list and then got truncated would come back as a config with NO
+ * deny list, and nothing would say so.
  *
- * Every case here drives the real `loadConfig` over real sources. Calling `readJsonSource` directly
- * would prove the reader throws and say nothing about whether the loader still swallows it.
+ * Every case here drives the real `loadConfig` over real sources. Calling the reader directly would
+ * prove what it answers and say nothing about whether the loader still swallows it.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
@@ -78,9 +77,8 @@ describe('a corrupt layer is an error, not an absence', () => {
   });
 
   it('does not lose a deny list to a corrupt sibling layer', async () => {
-    // The defect stated as the user meets it: a readable layer carrying a deny rule, and a corrupt
-    // one beside it. Before this, the corrupt layer vanished and the merge produced a config whose
-    // deny list came from DEFAULTS — empty — with no error anywhere.
+    // A readable layer carrying a deny rule, and a corrupt one beside it. Skipping the corrupt
+    // layer would produce a config without the deny list it holds, with no error anywhere.
     const good = hostSourceWith('{"permissions":{"deny":["Bash(rm -rf /)"]}}');
     const corrupt = hostSourceWith('{"permissions":{"deny":[');
 

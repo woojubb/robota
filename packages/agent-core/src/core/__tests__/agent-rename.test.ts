@@ -1,13 +1,13 @@
 /**
  * An agent can be renamed while it is live.
  *
- * A preset carries `agentName`, and it reached the agent only at construction: starting with a
- * preset set the name while switching to the SAME preset mid-session left the old one. One preset,
- * two answers, decided by WHEN it was chosen.
+ * A preset carries `agentName`. Reaching the agent only at construction, it would set the name of a
+ * session started with the preset, while switching to the SAME preset mid-session left the old one:
+ * one preset, two answers, decided by WHEN it was chosen.
  *
- * `name` reads THROUGH `config` now, so `updateConfiguration({ name })` is the whole rename. These
- * assert that every reader agrees afterwards — a rename that moved one and not the others would be
- * the divergence with extra steps, which is exactly what a copied field on the instance produced.
+ * `name` reads THROUGH `config`, so `updateConfiguration({ name })` is the whole rename. These
+ * assert that every reader agrees afterwards — with a copy of the name on the instance, a rename
+ * could move one and not the others.
  */
 
 import { describe, expect, it } from 'vitest';

@@ -293,9 +293,9 @@ export interface ICreateSessionOptionsBase {
    */
   effort?: TModelEffortSelection;
   /**
-   * Sampling temperature and output cap. Same shape as `effort` one line up, and the same
-   * cause — the live `/preset` path applied both through `applyModelOptions` and startup applied
-   * neither, so one session held two answers for the same preset depending on when it was chosen.
+   * Sampling temperature and output cap. Startup applies both, as the live `/preset` path does
+   * through `applyModelOptions`: otherwise one session would hold two answers for the same preset
+   * depending on when it was chosen.
    */
   temperature?: number;
   maxOutputTokens?: number;

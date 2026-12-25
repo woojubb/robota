@@ -6,11 +6,9 @@ import { AGENT_TOOL_PERMISSION_PROFILES } from '../tool-permission-profiles.js';
 /**
  * What THIS package says its tools do.
  *
- * The classification used to live in `@robota-sdk/agent-core`'s permission matrix, keyed on a closed
- * union of product tool names. That put a product's tool inventory in the vendor-neutral foundation
- * with nothing coupling the two lists, and they had drifted — `CodebaseRetrieval` is defined here
- * and the matrix had never heard of it, so a read-only search prompted on every call and was refused
- * in plan mode.
+ * The classification lives with the tools. In `@robota-sdk/agent-core`, keyed on product tool
+ * names, nothing would couple the list to the tools, and a read-only search the list had not heard
+ * of would prompt on every call and be refused in plan mode.
  *
  * Importing this package registers these profiles, which is why `evaluatePermission` below answers
  * without any setup: the registration is a side effect of the tools existing.
@@ -32,8 +30,8 @@ describe('this package classifies every tool it defines', () => {
     ).toBe('deny');
   });
 
-  it('CodebaseRetrieval specifically — the tool the old matrix had never heard of', () => {
-    // Named on its own because it is the concrete cost of the drift: read-only, and it used to be
+  it('CodebaseRetrieval specifically — read-only, so it runs in plan mode too', () => {
+    // Named on its own because it shows what a missing classification would cost: read-only, and
     // refused in the one mode where reading is all you can do.
     expect(evaluatePermission('CodebaseRetrieval', {}, 'plan')).toBe('auto');
     expect(evaluatePermission('CodebaseRetrieval', {}, 'default')).toBe('auto');

@@ -248,7 +248,7 @@ describe('createDefaultCommandModules — module-selection delta', () => {
     });
     // Known-name filtering is unchanged — only the matched module survives.
     expect(result.modules.map((module) => module.name)).toEqual([HELP]);
-    // The unmatched name is surfaced (no longer silently dropped).
+    // The unmatched name is surfaced, not silently dropped.
     expect(result.unknownModuleNames).toEqual([{ name: 'does-not-exist', kind: 'enabled' }]);
   });
 

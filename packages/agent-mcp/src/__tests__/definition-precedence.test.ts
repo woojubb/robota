@@ -153,10 +153,9 @@ describe('resolveByPrecedence', () => {
   });
 
   // A container-level problem has no name, so it cannot become
-  // an `IMCPResolvedEntry` — but it must not simply vanish either. Before this carrier existed,
-  // `resolveByPrecedence` returned only `IMCPResolvedEntry[]` and `continue`d past these problems,
-  // so an entirely unreadable managed policy reached `statusOf` as `{total: 0, unresolved: 0}` while
-  // lower-trust sources resolved normally — the highest-trust source failing open exactly where the
+  // an `IMCPResolvedEntry` — but it must not simply vanish either. Without this carrier, an
+  // entirely unreadable managed policy would reach `statusOf` as `{total: 0, unresolved: 0}` while
+  // lower-trust sources resolve normally — the highest-trust source failing open exactly where the
   // operator most needs it to fail closed.
   it('surfaces an unreadable managed source as a source-level problem, never silently', () => {
     const { entries, sourceProblems } = resolveByPrecedence(

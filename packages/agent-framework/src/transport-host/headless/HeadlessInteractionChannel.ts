@@ -107,7 +107,7 @@ export interface IHeadlessInteractionChannelOptionsBase {
   forkSession?: boolean;
   sessionName?: string;
   bare?: boolean;
-  /** See `IInteractiveSessionOptions.skipConfiguredHooks`. */
+  /** See `IInteractiveSessionStandardOptionsBase.skipConfiguredHooks`. */
   skipConfiguredHooks?: boolean;
   allowedTools?: readonly string[];
   deniedTools?: readonly string[];

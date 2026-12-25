@@ -1,10 +1,9 @@
 /**
  * A session record is not readable by another account on the host.
  *
- * These assert the MODE ON DISK after the real writers run, which is how the defect was measured in
- * the first place. Asserting that a helper was called would be a claim about source text, and the
- * defect was never that no mode was requested — `NodeSessionLogSink` requested 0700 and got 0777,
- * because `mkdirSync` does not touch a directory that already exists.
+ * These assert the MODE ON DISK after the real writers run, because requesting a mode is not
+ * getting it: `mkdirSync` does not touch a directory that already exists. Asserting that a helper
+ * was called would be a claim about source text.
  *
  * Every case sets a permissive umask explicitly: under a restrictive one these pass whether the mode
  * is requested or not.
@@ -83,7 +82,7 @@ function record(id: string): IInteractiveSessionRecord {
 
 describe('NodeSessionStore', () => {
   it('a fresh store is 0700 and its records 0600 under umask 022', () => {
-    // Measured before this change: 0755 and 0644.
+    // The defaults under umask 022 would be 0755 and 0644.
     const base = join(root, 'sessions');
     new NodeSessionStore(base, { sealing: 'plain' }).save(record('a'));
     expectMode(base, OWNER_ONLY_DIRECTORY);

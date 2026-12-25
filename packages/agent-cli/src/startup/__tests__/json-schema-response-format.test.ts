@@ -42,7 +42,7 @@ describe('buildJsonSchemaResponseFormat', () => {
 });
 
 describe('buildAppendSystemPrompt', () => {
-  it('no longer authors a JSON-only behavioral instruction from --json-schema', () => {
+  it('authors no JSON-only behavioral instruction from --json-schema', () => {
     const prompt = buildAppendSystemPrompt('/tmp', args({ jsonSchema: JSON.stringify(SCHEMA) }));
     expect(prompt).toBeUndefined();
   });

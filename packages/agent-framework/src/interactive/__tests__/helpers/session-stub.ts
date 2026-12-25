@@ -26,9 +26,8 @@ export const EMPTY_TURN_RESULT: IExecutionResult = {
 /**
  * A `TSubmitFn` for a case that does not exercise submission.
  *
- * `TSubmitFn` promises a handle — narrowed from `ITurnHandle | void` once every path actually
- * returned one — so `async () => {}` no longer stands in for it. That is the point of the narrowing:
- * a stub that answers with nothing was describing a submission shape the code no longer has.
+ * `TSubmitFn` promises a handle, so `async () => {}` does not stand in for it: a stub that answers
+ * with nothing would describe a submission shape the code does not have.
  */
 export const stubSubmit: TSubmitFn = async () => ({
   turnId: 'stub-turn',

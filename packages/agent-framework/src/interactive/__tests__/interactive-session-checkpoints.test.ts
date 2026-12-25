@@ -173,8 +173,8 @@ describe.runIf(process.platform === 'linux')('InteractiveSession edit checkpoint
     await session.rollbackEditCheckpoint(firstCheckpoint!.id);
 
     expect(readFileSync(filePath, 'utf8')).toBe('initial');
-    // Rollback reverts the files but no longer deletes the checkpoints — they
-    // remain on disk as a sibling branch (capability-preservation: the linear revert still works).
+    // Rollback reverts the files but does not delete the checkpoints — they remain on disk as a
+    // sibling branch (capability-preservation: the linear revert still works).
     expect(session.listEditCheckpoints().length).toBeGreaterThanOrEqual(1);
   });
 });

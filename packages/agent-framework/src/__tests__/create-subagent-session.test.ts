@@ -943,7 +943,7 @@ describe('the residency contract crosses into the child', () => {
     ).toThrow(DEFERRED_WITHOUT_LOADER_MESSAGE);
   });
 
-  it('leaves a child with no deferred tool exactly as before — no roster, no loader added', () => {
+  it('gives a child with no deferred tool neither the roster nor the loader', () => {
     createSubagentSession({
       host: testHost,
       agentDefinition: makeAgentDef({ tools: ['Read'] }),

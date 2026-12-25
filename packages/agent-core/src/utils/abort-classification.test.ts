@@ -3,13 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { isAbortFailure } from './abort-classification';
 
 /**
- * The classification that stood at three call sites was
- *
- *   error.name === 'AbortError' || error.message.includes('aborted') || error.message.includes('abort')
- *
- * and `execution-service.ts` returned `success: true, interrupted: true` when it said yes. The
- * cases below that must answer FALSE are all real provider-failure wordings; each one of them was
- * previously reported to the caller as a successfully interrupted run.
+ * An abort is reported as `success: true, interrupted: true`, so a failure taken for one would
+ * reach the caller as a run that was interrupted successfully. Looking for the word in the message
+ * would do that: the cases below that must answer FALSE are all real provider-failure wordings that
+ * contain it.
  */
 describe('isAbortFailure', () => {
   describe('a real failure is not an abort because its prose contains the word', () => {

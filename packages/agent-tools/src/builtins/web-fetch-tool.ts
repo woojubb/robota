@@ -88,10 +88,10 @@ function stripElement(html: string, tag: string): string {
 /**
  * Replace every `<…>` tag with a space — the linear equivalent of `replace(/<[^>]+>/g, ' ')`.
  *
- * Same defect, same input: `[^>]+` cannot cross a `>`, so a `<` with no `>` after it consumed the rest of the
- * document and then backtracked over it, once per `<`. A page of 200 K `<` characters took 12.6 s; the 5 MB the
- * fetch allows would have taken hours. `close === open + 1` reproduces the regex's `+` (a tag body must be at
- * least one character), so a literal `<>` is left in the text exactly as before.
+ * In that regex `[^>]+` cannot cross a `>`, so a `<` with no `>` after it consumes the rest of the
+ * document and then backtracks over it, once per `<`: quadratic on a page of `<` characters. `close
+ * === open + 1` reproduces the regex's `+` (a tag body must be at least one character), so a
+ * literal `<>` is left in the text.
  */
 function stripTags(html: string): string {
   const parts: string[] = [];

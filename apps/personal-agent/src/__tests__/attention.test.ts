@@ -418,7 +418,7 @@ describe('a sync run raises cases under the person’s attention words', () => {
     expect(kinds).toEqual(['question', 'report']);
   });
 
-  it('is reported when no read worked and no case was opened, as before', async () => {
+  it('is reported when no read worked and no case was opened', async () => {
     const w = await mailWorld([NEWSLETTER]);
     w.harness.model.script({ text: 'I did not look.' });
     await w.sync();

@@ -65,7 +65,7 @@ export class NodeSessionLogSink implements ISessionLogSink, IExternalPayloadSink
     const stored = this.lines.encode(text, sessionId);
     // `mode` on a write applies only when the file is CREATED, so a log an older version
     // left at 0644 keeps 0644 for its whole life however many times it is appended to. Tightening
-    // first is the repair path for a store written before this change.
+    // first repairs it.
     tightenExistingFile(path);
     appendFileSync(path, stored, { mode: OWNER_ONLY_FILE_MODE });
   }

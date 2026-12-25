@@ -2,8 +2,8 @@
  * Which provider and model a run's request is actually on.
  *
  * A provider that can answer on another model decides the move itself; this only keeps the loop's
- * records honest about it. Without such a provider the route stays empty and every record keeps
- * naming the configured provider and model, exactly as before.
+ * records honest about it. Without such a provider the route stays empty and every record names the
+ * configured provider and model.
  */
 
 import type { IResolvedProviderInfo } from './execution-types';

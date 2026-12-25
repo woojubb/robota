@@ -122,9 +122,8 @@ export type TSessionProvenance = 'owner' | 'unverified';
 /**
  * One entry in a store listing, carrying WHY it cannot be read when it cannot.
  *
- * A store that distinguishes four outcomes on `load` and then hides two of them from the surface a
- * person browses has moved the defect rather than removed it: the difference a user experiences is
- * between "my session vanished" and "my session needs a different build".
+ * A listing that left out what cannot be read would hide the difference a user experiences between
+ * "my session vanished" and "my session needs a different build".
  */
 export interface ISessionListEntry {
   readonly id: string;

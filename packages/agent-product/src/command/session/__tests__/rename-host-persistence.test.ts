@@ -52,7 +52,7 @@ describe('/rename persists host-side without any TUI handler', () => {
 
     expect(result?.success).toBe(true);
     expect(result?.message).toBe('Session renamed to "My Renamed Session".');
-    // The HOST executed the mutation — no surface handler involved (the defect this TC pins).
+    // The HOST executed the mutation — no surface handler involved.
     expect(session.getName()).toBe('My Renamed Session');
     // Broadcast so every attached surface (incl. co-driving ones) updates its title.
     expect(renamedEvents).toEqual([{ name: 'My Renamed Session' }]);

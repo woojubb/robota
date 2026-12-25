@@ -265,13 +265,11 @@ describe('resolveMcpDefinitions', () => {
   });
 
   // A managed file that parses CLEANLY to something other than a plain object
-  // (`null`, `[]`, a bare string, ...) previously read as "absent" (`!isPlainObject(parsed) ||
-  // parsed['mcpServers'] === undefined` short-circuited on the FIRST branch and returned `undefined`)
-  // — fail-open, because a truncated write or the wrong file swapped in for the managed policy still
-  // "successfully" produced no source problem at all, and a lower-trust definition activated exactly
-  // where the highest-trust source most needed to fail closed. It must instead reach `decodeSource`
-  // and become the same "the configuration root is not an object" source problem an unparseable file
-  // gets, blocking lower tiers the same way.
+  // (`null`, `[]`, a bare string, ...) must not read as "absent": a truncated write or the wrong
+  // file swapped in for the managed policy would then produce no source problem at all, and a
+  // lower-trust definition would activate exactly where the highest-trust source most needs to fail
+  // closed. It reaches `decodeSource` and becomes the same "the configuration root is not an
+  // object" source problem an unparseable file gets, blocking lower tiers the same way.
   for (const [label, root] of [
     ['null', 'null'],
     ['an array', '[]'],

@@ -202,8 +202,8 @@ describe('truncateToolResult', () => {
 // A hook that reached NO verdict does not read as approval at an enforcing event.
 //
 // The failure is representable; these are the cases where that starts costing something.
-// Every one of them ALLOWED the tool call before this change, which is what the fixture comments
-// below record — a regression test whose pre-fix behaviour is not stated is a test nobody can check.
+// A gate that read "no verdict" as "no objection" would ALLOW the tool call wherever a hook below
+// reaches no verdict.
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 describe('PreToolUse fails closed when a hook cannot evaluate', () => {
   const hooks: THooksConfig = {
@@ -221,12 +221,10 @@ describe('PreToolUse fails closed when a hook cannot evaluate', () => {
         outcome: 'error',
         source,
         kind,
-        // Deliberately shares NO substring with `kind` or `source`. It used to be
-        // `simulated ${kind}`, which meant a `toContain(kind)` assertion was satisfied by the
-        // REASON interpolation — so replacing `${failure.kind}` in the message with a literal
-        // passed every case, and so did deleting `${failure.reason}`. Each field masked the other,
-        // and neither half of the documented shape was pinned. A fixture whose fields can stand in
-        // for each other cannot discriminate between them.
+        // Deliberately shares NO substring with `kind` or `source`. With `simulated ${kind}` a
+        // `toContain(kind)` assertion would be satisfied by the REASON interpolation, and a message
+        // with a literal in place of `${failure.kind}` would pass every case. A fixture whose
+        // fields can stand in for each other cannot discriminate between them.
         reason: 'stub failure text',
       }),
     };
@@ -314,10 +312,10 @@ describe('PreToolUse fails closed when a hook cannot evaluate', () => {
   });
 
   it('a turn with BOTH causes reports both in one denial, not one per attempt', async () => {
-    // The error branch returns before the unregistered-type branch, so a config carrying both used
-    // to surface only the error. The operator fixes the named cause, retries, and is stopped again
-    // by a cause that was already known at the first denial. A fail-closed gate that reveals its
-    // reasons one attempt at a time is a gate you debug by being repeatedly stopped.
+    // The error branch returns before the unregistered-type branch, so for a config carrying both
+    // it must name both. Otherwise the operator fixes the named cause, retries, and is stopped
+    // again by a cause that was already known at the first denial. A fail-closed gate that reveals
+    // its reasons one attempt at a time is a gate you debug by being repeatedly stopped.
     const both: THooksConfig = {
       PreToolUse: [
         {

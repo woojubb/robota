@@ -5,15 +5,14 @@ import { Session } from '../session.js';
 /**
  * The session's execution root is a required field, and required is enforced at RUNTIME.
  *
- * `Session` used to read `process.cwd()` in its constructor. That ambient value became the session's
- * identity everywhere it matters — every hook input, `CLAUDE_PROJECT_DIR`, the permission enforcer's
- * root, the persisted record — so a subagent ran in its parent's directory rather than its own
- * workspace, while the subagent spawn contract had declared `cwd` required all along.
+ * It is the session's identity everywhere it matters — every hook input, `CLAUDE_PROJECT_DIR`, the
+ * permission enforcer's root, the persisted record. An ambient `process.cwd()` in its place would
+ * run a subagent in its parent's directory rather than its own workspace.
  *
  * Making it a required TypeScript field is necessary and not sufficient. This package's tsconfig
  * EXCLUDES `*.test.ts`, and a JavaScript consumer is not type-checked at all — so without a runtime
  * check the field would simply be `undefined`, and the session would report a root it does not have
- * while everything downstream quietly used nothing. That is the silent shape the whole task is about.
+ * while everything downstream quietly used nothing.
  */
 const MOCK_TERMINAL = {
   write: vi.fn(),

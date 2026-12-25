@@ -151,9 +151,9 @@ export async function* agentRunStream(
     const messages = deps.getHistory();
     const executionConfig: IAgentConfig = { ...deps.config, ...configOverrides };
 
-    // The streaming context is built by the SAME buildRunContext as the round
-    // path — the historical inline construction dropped signal/onTextDelta/onExecutionEvent
-    // (and every run option added after it), making the public streaming API uncancellable.
+    // The streaming context is built by the SAME buildRunContext as the round path, so that no run
+    // option is dropped here: without the signal, say, the public streaming API could not be
+    // cancelled.
     const stream = deps
       .getExecutionService()
       .executeStream(input, messages, executionConfig, buildRunContext(deps, options));
@@ -165,10 +165,9 @@ export async function* agentRunStream(
     const result = yield* stream;
 
     if (!result.success) {
-      // The SAME rule holds on both entry points: `execute` reports a
-      // failed turn by resolving with `success: false` and an error, and the caller throws it. The
-      // streaming path used to reject from inside its own engine instead, which is how the two
-      // could disagree about what a failed run looks like.
+      // The SAME rule holds on both entry points, so they cannot disagree about what a failed run
+      // looks like: `execute` reports a failed turn by resolving with `success: false` and an
+      // error, and the caller throws it.
       throw (
         result.error ??
         new Error(

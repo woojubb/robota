@@ -153,7 +153,7 @@ export interface ICommandInvocation {
 }
 
 export interface ISandboxClient {
-  /** Absent means `separate`: every client before this field existed had its own filesystem. */
+  /** Absent means `separate`: a client that says nothing has a filesystem of its own. */
   readonly filesystem?: TSandboxFilesystem;
   /**
    * A `shared` client that confines a host process in place: the shell tool starts the returned
@@ -199,11 +199,9 @@ export interface ISandboxToolOptions {
    * boundary — a cwd guard on arbitrary command execution is undone by the first `cd` (see the
    * shell-tool file header).
    *
-   * It is required because it was optional: with no root the containment guard used to answer
-   * "allowed", so a construction site that simply forgot supplied an unsandboxed `Read`. The audit
-   * found three layers that had. Optional here means the boundary is a convention each caller may or
-   * may not follow, and a boundary nobody is obliged to supply is not a boundary. Callers that
-   * genuinely mean "this process's directory" now say `process.cwd()` where a reader can see it.
+   * It is required because an optional one is a convention each caller may or may not follow, and a
+   * boundary nobody is obliged to supply is not a boundary. Callers that genuinely mean "this
+   * process's directory" say `process.cwd()` where a reader can see it.
    */
   cwd: string;
 }

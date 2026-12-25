@@ -1,7 +1,7 @@
 /**
  * The point of children in their own session, observed on a real terminal: a process with a
  * controlling terminal (a pty here) starts a command hook, a stdio MCP server and a handover child,
- * and each tries to open `/dev/tty`. In plain mode all three can, as before. In secure mode the hook
+ * and each tries to open `/dev/tty`. In plain mode all three can. In secure mode the hook
  * and the server cannot — the hook fails with its own error — while the handover child, which the
  * owner gave the terminal, still can.
  *
@@ -129,7 +129,7 @@ function runOnTerminal(mode: 'plain' | 'secure'): Promise<Record<string, string>
 
 // Windows has no controlling terminal a child could open, and children keep the console there.
 describe.skipIf(process.platform === 'win32')('children and the controlling terminal', () => {
-  it('all reach the terminal in plain mode, as before (guard)', async () => {
+  it('all reach the terminal in plain mode (guard)', async () => {
     expect(await runOnTerminal('plain')).toEqual({
       hook: 'opened',
       server: 'opened',

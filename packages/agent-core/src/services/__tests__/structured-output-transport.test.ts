@@ -209,9 +209,9 @@ describe('applyStructuredOutputTransport', () => {
 
 describe('the session log records the request that was actually sent', () => {
   it('reports messages including the added instruction, not the caller history', async () => {
-    // `provider_request` used to be emitted BEFORE the transport guard ran, carrying
-    // `conversationMessages`. When the guard adds a system instruction, that log describes a request
-    // the model never received — and `agent-session/docs/SPEC.md` promises this event carries the
+    // `provider_request` must describe what the transport guard sends. The guard can add a system
+    // instruction, and an event with the `conversationMessages` alone would describe a request the
+    // model never received — and `agent-session/docs/SPEC.md` promises this event carries the
     // request envelope, so a replay has to be able to reproduce it.
     const { callProviderWithCache } = await import('../execution-round-provider');
 

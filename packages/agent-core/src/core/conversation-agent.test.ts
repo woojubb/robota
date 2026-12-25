@@ -80,15 +80,14 @@ class SecondProvider extends AbstractAIProvider {
   }
 }
 
-// A provider whose stream ends with a usage-bearing chunk (stream_options.include_usage parity)
+// A provider that streams its text and states its usage when the call settles
 class UsageStreamProvider extends AbstractAIProvider {
   readonly name = 'usage-stream-provider';
   readonly version = '1.0.0';
 
   // A streaming provider emits its text through `options.onTextDelta` and STILL returns
   // the complete assembled message, and states its usage through the settlement port -- that is
-  // what `IChatOptions.onTextDelta` requires. This double used to carry usage only on `chatStream`'s final chunk, which modelled the
-  // second engine rather than the contract.
+  // what `IChatOptions.onTextDelta` requires.
   async chat(_messages: TUniversalMessage[], options?: IChatOptions): Promise<TUniversalMessage> {
     options?.onTextDelta?.('streamed ');
     options?.onTextDelta?.('answer');
@@ -961,8 +960,8 @@ describe('ConversationAgent Core', () => {
     );
 
     it('a run() after a runStream() does not add a second system head', async () => {
-      // The mixed case is the one the defect was reported from: the streaming turn
-      // carried no system message and the first run() injected one MID-CONVERSATION.
+      // The mixed case: were the streaming turn to carry no system message, the first run() would
+      // add the head only then, after a turn the model answered without it.
       //
       // The assertion is on the STREAMING turn's own request. Asserting only the later run() or the
       // final getHistory() is accidental-green: `setSystemPrompt` normalizes to exactly one head
@@ -1023,13 +1022,10 @@ describe('ConversationAgent Core', () => {
   // ----------------------------------------------------------------
   describe('cancellation contract', () => {
     it('runStream(): aborting the run signal aborts the in-flight provider call', async () => {
-      // This used to assert that the provider received the caller's signal OBJECT. That
-      // identity held only because the deleted streaming engine called the provider directly and so
-      // skipped `callProviderWithIdleTimeout`, which hands the provider a linked controller of its
-      // own (execution-round-provider.ts:132) and detaches it once the call settles. Identity was a
-      // property of the second engine, not of the cancellation contract -- and asserting it would
-      // forbid the round path. What must hold, and what a caller actually depends on, is that an
-      // abort reaches the provider while the call is still in flight.
+      // Not that the provider received the caller's signal OBJECT: `callProviderWithIdleTimeout`
+      // hands the provider a linked controller of its own and detaches it once the call settles.
+      // What must hold, and what a caller actually depends on, is that an abort reaches the
+      // provider while the call is still in flight.
       let started: () => void = () => {};
       const inFlight = new Promise<void>((resolve) => {
         started = resolve;

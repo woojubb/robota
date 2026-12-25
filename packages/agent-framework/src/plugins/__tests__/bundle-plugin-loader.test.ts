@@ -464,10 +464,9 @@ Just content, no frontmatter.
   });
 
   it('skips a plugin whose plugin.json is invalid JSON, and still loads its neighbours', async () => {
-    // This case used to assert `rejects.toThrow()` — the defect written down as a
-    // contract. The throw escaped discovery, and the only caller answered it with a bare
-    // `catch {}`, so ONE malformed manifest silently disabled EVERY installed plugin and the user's
-    // hooks simply did not run. A broken plugin is now skipped, by name, out loud.
+    // Discovery does not throw for a malformed manifest: the throw would silently disable EVERY
+    // installed plugin for a caller that swallows it, and the user's hooks would simply not run.
+    // The broken plugin is skipped, by name, out loud.
     const warnings: string[] = [];
     const sink: ILogger = {
       debug: () => undefined,

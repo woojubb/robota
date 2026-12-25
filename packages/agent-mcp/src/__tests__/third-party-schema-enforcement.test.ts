@@ -372,8 +372,9 @@ describe('narrowing projects every node onto the subset keywords', () => {
   );
 
   it('replaces an inexpressible union branch, so the tool still registers and accepts the value', () => {
-    // The shape Parallel `web_decisions.advanced_settings` declares. Stripping `$ref` used to leave
-    // `{}` in the union, which registration refuses: with that server connected, every turn failed.
+    // The shape a real server declares for an optional settings object. Stripping `$ref` alone
+    // would leave `{}` in the union, which registration refuses, and with that server connected
+    // every turn would fail.
     const declared = {
       type: 'object',
       properties: {

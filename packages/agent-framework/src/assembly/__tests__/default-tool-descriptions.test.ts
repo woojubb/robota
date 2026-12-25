@@ -22,7 +22,6 @@ const testHost = createTestFrameworkHost();
  *
  * What these cases do NOT check, stated because the gap is the point: nothing here ties a description
  * to a tool that is actually assembled. The list is hard-coded and the coupling is cross-package.
- * Filed separately; asserting it here would be asserting the defect.
  *
  * The deferred roster below is the one part that IS derived. It has to be: which tools
  * a session withholds is a per-session fact, and a deferred tool the model is never told about

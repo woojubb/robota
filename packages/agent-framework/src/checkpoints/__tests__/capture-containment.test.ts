@@ -76,7 +76,7 @@ async function createStore(cwd: string): Promise<EditCheckpointStore> {
 describe.runIf(process.platform === 'linux')('EditCheckpointStore.captureFile containment', () => {
   // captureFile runs BEFORE the contained tool refuses, so without containment the snapshot IS the
   // read the sandbox denied: the bytes land inside the working directory and stay there for a later
-  // in-sandbox Read. Proven end-to-end before the fix.
+  // in-sandbox Read.
   it('does not pull a file outside the working directory into the sandbox', async () => {
     const { sandbox, outside } = scratch();
     const store = await createStore(sandbox);
@@ -103,7 +103,7 @@ describe.runIf(process.platform === 'linux')('EditCheckpointStore.captureFile co
   });
 
   // The guard must not break what checkpoints are for: an in-sandbox file still gets its snapshot,
-  // otherwise a restore point silently stops existing and the fix costs more than the hole.
+  // otherwise a restore point silently stops existing and the guard costs more than the hole.
   it('still snapshots a file inside the working directory', async () => {
     const { sandbox } = scratch();
     const target = join(sandbox, 'tracked.txt');

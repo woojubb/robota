@@ -178,8 +178,7 @@ async function grepFileTool(args: TGrepArgs, options: IGrepToolOptions): Promise
       } catch (error) {
         if (error instanceof GrepIsolationError) throw error;
         over.throwIfAborted();
-        // allow-fallback: an unreadable file is skipped (pre-existing sequential
-        // semantics — same as the old `continue`), not a logic fallback
+        // allow-fallback: an unreadable file is skipped, and the search goes on with the others
         return [];
       }
 

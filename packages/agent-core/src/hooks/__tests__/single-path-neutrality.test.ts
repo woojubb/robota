@@ -2,8 +2,8 @@
  * Single path (no new tier) and neutrality.
  *
  * Every catalogued event dispatches through the ONE `runHooks` engine and the ONE
- * `deny → blocked` contract (formerly `exitCode: 2 → blocked`) — there is no second
- * parallel hook/registry system and no second block-decision point.
+ * `deny → blocked` contract — there is no second parallel hook/registry system and no second
+ * block-decision point.
  *
  * The hook engine + event catalog stay a NEUTRAL mechanism — no product/domain hook policy is
  * baked into `packages/` (policy lives in the consumer, keyed off config-provided groups/matchers).
@@ -47,7 +47,7 @@ describe('single runHooks path, no second tier', () => {
     const runner = readFileSync(path.join(HOOKS_DIR, 'hook-runner.ts'), 'utf8');
     expect(runner).toMatch(/interface\s+IRunHooksResult\b/);
     expect(runner).toMatch(/blocked:\s*boolean/);
-    // The one EXECUTOR-driven block trigger (formerly `exitCode === 2`).
+    // The one EXECUTOR-driven block trigger.
     expect(runner).toMatch(/outcome\.outcome === 'deny'/);
     // And the trigger stays singular: an `error` outcome must NOT also be wired to block here.
     // The decision lives in a per-event policy (`HOOK_ENFORCEMENT_POLICY`, read at the boundary via `isEnforcing`) rather

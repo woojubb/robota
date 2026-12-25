@@ -1,10 +1,10 @@
 /**
  * The four built-in themes, as data.
  *
- * `dark` is today's colour, gathered from the four places that used to decide it: `PALETTE`/`MOTION`
- * (Ink), `ANSI` (the markdown diff rows), `marked-terminal`'s own chalk defaults and `cli-highlight`'s
- * `DEFAULT_THEME`. Making those defaults explicit is what lets a theme change them at all; it is also
- * why a user who sets nothing sees the same colours as before.
+ * `dark` holds the colours of the Ink components and of the markdown diff rows, and states
+ * `marked-terminal`'s own chalk defaults and `cli-highlight`'s `DEFAULT_THEME`. Making those
+ * defaults explicit is what lets a theme change them at all; a user who sets nothing sees those
+ * very colours.
  *
  * One file, deliberately. The file is ONE concern — four colour tables of the same shape. Splitting
  * per theme would put the dark and light values that must correspond in different files, which is
@@ -20,7 +20,7 @@
  */
 import type { ITuiTheme } from './theme-contracts.js';
 
-/** Today's values, name for name. */
+/** The default theme. */
 export const DARK_THEME: ITuiTheme = {
   id: 'dark',
   name: 'Dark',
@@ -65,7 +65,7 @@ export const DARK_THEME: ITuiTheme = {
     blockquote: 'gray',
     del: 'gray',
     html: 'gray',
-    // The former `ANSI.lightGreen` / `lightRed` / `darkGreenBackground` / `darkRedBackground`.
+    // Light green and light red text on dark green and dark red rows.
     diffAdded: 'ansi256(120)',
     diffRemoved: 'ansi256(210)',
     diffAddedBackground: 'ansi256(22)',

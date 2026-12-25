@@ -383,7 +383,7 @@ describe('what a message-triggered turn does is decided by the ordinary permissi
 });
 
 describe('operator turns', () => {
-  it('are offered their tools as before, and no reply tool', async () => {
+  it('are offered their tools, and no reply tool', async () => {
     const h = harness([{ text: 'done' }]);
     try {
       await run(h, 'hello');

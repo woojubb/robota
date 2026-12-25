@@ -71,7 +71,7 @@ export function checkSameToolInputLimit(
     const count = (roundState.sameToolInputCounts.get(key) ?? 0) + 1;
     roundState.sameToolInputCounts.set(key, count);
     // `maxSameToolInputs` names a MAXIMUM, so the Nth identical call is allowed and the
-    // N+1th trips. The SPEC used to say "N or more times", contradicting its own option name.
+    // N+1th trips.
     if (count > maxSameToolInputs) {
       throw new SameToolInputLoopError(name, count, maxSameToolInputs);
     }

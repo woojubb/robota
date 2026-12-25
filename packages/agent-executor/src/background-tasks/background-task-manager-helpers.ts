@@ -177,10 +177,9 @@ export function createQueuedBackgroundTaskState(
   now: string,
   previewLength: number,
   /**
-   * `'queued'` for every runner as before; a runner declaring
-   * `admission: 'already-running'` constructs its state as `'running'` from the start, so
-   * `background_task_created` is emitted with a state that is already running — `spawn` never
-   * enqueues or transitions it (`background-task-manager.ts`).
+   * `'queued'`, except that a runner declaring `admission: 'already-running'` constructs its state
+   * as `'running'` from the start, so `background_task_created` is emitted with a state that is
+   * already running — `spawn` never enqueues or transitions it (`background-task-manager.ts`).
    */
   status: TBackgroundTaskStatus = 'queued',
 ): IBackgroundTaskState {

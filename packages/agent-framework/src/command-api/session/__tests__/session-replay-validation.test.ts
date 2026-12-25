@@ -25,15 +25,13 @@ afterEach(() => {
 /**
  * One computed path, one owner.
  *
- * `validateCurrentSessionReplayLog` used to be an OPTIONAL override with a framework-computed
- * default. Measured before this change: no production host implemented it, so the framework's
- * `else` branch was the only code that ever ran. That is not a capability — it is two declared
- * paths, one of them dead, and the dead one is exactly where the two would silently diverge once
- * someone finally implemented the hook.
+ * The host must have `validateCurrentSessionReplayLog`, and the framework delegates to it. An
+ * OPTIONAL override with a framework-computed default would be two declared paths, and with no host
+ * that implements the override one of them is dead, which is exactly where the two would silently
+ * diverge once someone does.
  *
- * The member is now required and the framework delegates. These cases pin BOTH halves of that:
- * the caller returns the host's report untouched, and the extracted helper still computes the
- * report the deleted branch computed — so "delegate" did not quietly become "recompute".
+ * These cases pin BOTH halves of that: the caller returns the host's report untouched, and the
+ * extracted helper computes the report — so "delegate" does not quietly become "recompute".
  */
 function writeLog(
   sessionId: string,
@@ -67,12 +65,12 @@ describe('session replay validation has one owner', () => {
     expect(validateCommandSessionReplayLog(host)).toBe(sentinel);
   });
 
-  it('the caller carries no second computation — the branch is gone, not merely unreachable', () => {
-    // Measured limitation of the case above, and the reason this one exists: restoring the
-    // `if (hostReport !== undefined) … else recompute` fallback leaves all three behavioural
-    // cases GREEN, because a required member never returns undefined so the branch never runs.
-    // An unreachable second path is still a second path — it is what the two implementations
-    // would drift between the moment someone makes it reachable again. So this reads the source.
+  it('the caller carries no second computation, not even an unreachable one', () => {
+    // Measured limitation of the case above, and the reason this one exists: an `if (hostReport !==
+    // undefined) … else recompute` fallback would leave every behavioural case GREEN, because
+    // a required member never returns undefined so the branch would never run. An unreachable
+    // second path is still a second path — it is where two implementations would drift apart the
+    // moment someone makes it reachable. So this reads the source.
     const source = readFileSync(
       fileURLToPath(new URL('../session-command-api.ts', import.meta.url)),
       'utf8',
@@ -87,7 +85,7 @@ describe('session replay validation has one owner', () => {
     expect(body).not.toContain('computeSessionReplayValidationReport');
   });
 
-  it('the extracted helper still computes what the deleted branch computed', () => {
+  it('the helper reports the log reference, the entry count and a validation', () => {
     const entry = JSON.stringify({
       schemaVersion: 1,
       sessionId: 'session-a',

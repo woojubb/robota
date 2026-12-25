@@ -30,7 +30,7 @@ function readAll(): Array<[unknown, unknown, Record<string, unknown>]> {
 }
 
 describe('the readers of a start time and of the boot', () => {
-  it('give each probe the options it always had in plain mode', () => {
+  it('start each probe in no session of its own in plain mode', () => {
     const calls = readAll();
 
     expect(calls.map(([file, , options]) => [file, options])).toEqual([

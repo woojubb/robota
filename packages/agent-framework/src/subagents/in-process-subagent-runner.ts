@@ -95,9 +95,10 @@ export interface IInProcessSubagentRunnerDeps {
   }) => void;
   customAgentRegistry?: (name: string) => IAgentDefinition | undefined;
   /**
-   * Injectable built-in agent set. When supplied it REPLACES the module
-   * built-ins (`BUILT_IN_AGENTS`) for type resolution; an empty array removes all
-   * built-ins. Omitted keeps the documented default three.
+   * Injectable built-in agent set, consulted after `customAgentRegistry` and before
+   * `agentDefinitions`. A type it does not name is looked up in `agentDefinitions` next, so it
+   * removes no built-in that roster holds. After that the child-process runner fails, and the
+   * in-process runner falls back to `BUILT_IN_AGENTS`.
    */
   builtInAgents?: readonly IAgentDefinition[];
   /**
@@ -158,8 +159,9 @@ export type TSubagentRunnerFactory = (deps: IInProcessSubagentRunnerDeps) => ISu
  *
  * This runner keeps `getBuiltInAgent` as the last resort, and that is not the axis violation: it is
  * the framework's own runner reading the framework's own built-ins, in the package that owns them.
- * The violation was a NEUTRAL package importing them across a process boundary to compose a surface
- * the product had already decided — which is why `agent-subagent-runner` fails closed instead.
+ * The violation would be a NEUTRAL package importing them across a process boundary to compose a
+ * surface the product has already decided — which is why `agent-subagent-runner` fails closed
+ * instead.
  */
 function resolveAgentDefinition(
   agentType: string,
@@ -390,8 +392,7 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
       parentTools: deps.tools,
       provider: deps.provider,
       terminal: deps.terminal,
-      // The spawn request has always declared `cwd` required; there was simply no option
-      // to pass it to, so the child session read `process.cwd()` — the PARENT's directory.
+      // The root the job runs in. `process.cwd()` is the PARENT's directory.
       cwd: subagentExecutionRoot(job),
       ...(resumeSessionId !== undefined ? { sessionId: resumeSessionId } : {}),
       ...(resumeSessionId !== undefined && resumed.store !== undefined

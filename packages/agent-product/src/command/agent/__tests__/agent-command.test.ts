@@ -70,9 +70,7 @@ function createMockSession(overrides?: Record<string, unknown>) {
     closeAgentJob: vi.fn(),
     ...overrides,
   };
-  // The literal this replaced injected `getAgentJobCapability` at RUNTIME through a
-  // `Record<string, unknown>` cast, then asserted the result satisfied two contracts. Statically the
-  // object did not have that member at all. It is now declared, and checked.
+  // `getAgentJobCapability` is declared by the host contract, so the compiler checks it here.
   return createTestCommandHost({
     overrides: {
       ...session,

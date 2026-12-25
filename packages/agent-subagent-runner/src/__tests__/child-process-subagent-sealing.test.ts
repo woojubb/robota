@@ -2,9 +2,7 @@
  * The child-process subagent path with a sealing parent, on the real spawn and IPC
  * path (the fixtures enter `runSubagentWorkerMain`).
  *
- * - The transcript the parent reads is the file the child wrote, by one rule, with worktree isolation
- *   too (a fork job used to log under the fork id while the parent read `<taskId>.jsonl`, and the
- *   worktree runner dropped the read altogether).
+ * - The transcript the parent reads is the file the child wrote, by one rule, also in a worktree.
  * - A sealing parent hands its child a write grant, and a fork job the record it holds — only as the
  *   top-level `resumeHeld`, never on the request, the task state, its events or its result.
  * - What cannot be handed over fails before anything is spawned; a child whose parent seals never

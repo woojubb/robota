@@ -116,8 +116,8 @@ describe('per-model tool gating', () => {
   });
 
   it('keeps offering tools when the catalog says nothing at all', async () => {
-    // Silence is not denial. Without this, consuming the vocabulary would have taken tools away from
-    // every model no catalog happens to describe — a far larger regression than the defect fixed.
+    // Silence is not denial. Without this, consuming the vocabulary would take tools away from
+    // every model no catalog happens to describe.
     const provider = new SilentCatalogProvider();
     await buildAgent(provider, 'some-unlisted-model').run('hello');
 

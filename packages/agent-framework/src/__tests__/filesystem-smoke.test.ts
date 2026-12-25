@@ -446,7 +446,7 @@ describe('Filesystem smoke: hook config loading', () => {
       },
     };
 
-    // Local settings ADD hooks (they used to replace them entirely)
+    // Local settings ADD hooks; they do not replace those of the layers before them
     const localSettings = {
       hooks: {
         PreToolUse: [
