@@ -99,7 +99,7 @@ describe.skipIf(!POSIX)('git and the terminal session', () => {
     await running.close();
   });
 
-  it('runs the trust check git with the options it always had in plain mode, and in its own session in secure mode', () => {
+  it('runs the trust check git without a console window, and in its own session in secure mode', () => {
     const resolve = (): void => {
       try {
         createNodeWorkspaceIdentityResolver().resolve(bin);
@@ -114,12 +114,14 @@ describe.skipIf(!POSIX)('git and the terminal session', () => {
     resolve();
     const secure = vi.mocked(execFileSync).mock.calls[0]?.[2];
 
-    expect(plain).toEqual({ cwd: bin, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    expect(secure).toEqual({
+    // Hidden: a process without a console, as a background session on Windows is, opens one otherwise.
+    const options = {
       cwd: bin,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
-      detached: true,
-    });
+      windowsHide: true,
+    };
+    expect(plain).toEqual(options);
+    expect(secure).toEqual({ ...options, detached: true });
   });
 });
