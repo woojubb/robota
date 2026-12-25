@@ -119,9 +119,9 @@ Git and filesystem work:
   works on a detached `HEAD`, and retries with a new short id on a branch or path collision;
 - records the base revision and the parent's `git status --porcelain`, so a dirty parent checkout is
   allowed and reported;
-- reports the worktree as clean only when removing it with its branch loses nothing: no local changes,
-  and neither `HEAD` nor the branch has moved off the base revision. A committed worktree has an empty
-  `git status`, so its reported status says how many commits it has;
+- reports the worktree as clean only while it has no local changes and `HEAD` and the branch, which a
+  removal drops, are still the base revision. A committed worktree has an empty `git status`, so its
+  reported status says how many commits it has;
 - runs Git without inherited `GIT_*` variables, so a Git hook's environment cannot redirect it.
 
 ### Commands and rendering

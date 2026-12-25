@@ -162,6 +162,20 @@ describe('GitWorktreeIsolationAdapter', () => {
     expect(adapter.getStatus(worktree)).toContain('commits since: 0');
   });
 
+  it.each([
+    ['its branch went with it', [['update-ref', '-d', 'HEAD']]],
+    ['its branch is still at the base', [['checkout', '--orphan', 'fresh'], ['rm', '-rf', '.']]],
+  ])('counts a worktree whose HEAD names no commit as changed when %s', (_where, steps) => {
+    const repo = createGitRepo();
+    const adapter = new GitWorktreeIsolationAdapter({ worktreeDir: '.test-product/worktrees', branchPrefix: 'test-product', environment: createGitEnvironment() });
+
+    const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
+    for (const step of steps) runGit(worktree.worktreePath, step);
+
+    expect(adapter.isClean(worktree)).toBe(false);
+    expect(adapter.getStatus(worktree)).toContain('No longer at base');
+  });
+
   it(
     'resolves the repository root from a nested directory',
     () => {
