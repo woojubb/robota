@@ -348,22 +348,21 @@ describe('createSettingsReporter', () => {
     expect(settings.read()).toEqual({ language: 'en' });
   });
 
-  it('leaves the language to /language with no process adapter too, and writes nothing itself', async () => {
-    // A served host wires its process adapter only once it has started, and a client may connect before.
-    const refusal = 'Command /language is blocked by your organization policy.';
-    const executeCommand = vi.fn(async () => ({ success: false, message: refusal }));
+  it('changes no language before the host has a process adapter, by command or by itself', async () => {
+    const executeCommand = vi.fn(async () => ({ success: true, message: 'ok' }));
     const settings = fakeSettingsAdapter({ language: 'en' });
-    const { session, reporter, commandHostAdapters } = setup({
-      executeCommand,
-      commandHostAdapters: { settings },
-    });
+    const { session, reporter } = setup({ executeCommand, commandHostAdapters: { settings } });
 
     const outcome = await reporter.updateSettings(session, { field: 'language', language: 'ko' });
 
-    expect(executeCommand).toHaveBeenCalledWith('language', 'ko', 'remote');
-    expect(outcome).toEqual({ ok: false, code: 'invalid', message: refusal });
+    expect(outcome).toEqual({
+      ok: false,
+      code: 'not_available',
+      message:
+        'The language cannot be changed before this session has started. Try again in a moment.',
+    });
     expect(settings.read()).toEqual({ language: 'en' });
-    expect(commandHostAdapters.process).toBeUndefined();
+    expect(executeCommand).not.toHaveBeenCalled();
   });
 
   it('removes a permission rule through the adapter and leaves other rules and files untouched', async () => {
