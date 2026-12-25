@@ -209,31 +209,6 @@ describe('TURN server (RFC 8656 over UDP)', () => {
     expect((await arrived).map((data) => String(data.payload))).toEqual(['still serving']);
   });
 
-  it('tells onError of a send towards a peer that fails, from an indication or a channel', async () => {
-    const errors = new Arrivals<Error>();
-    const server = await serve({ onError: (error) => errors.add(error) });
-    const turn = await client(server, 'user-a1');
-    expect((await turn.allocate()).ok).toBe(true);
-    const remote = await peer();
-    expect((await turn.bindChannel(0x4001, remote.address)).ok).toBe(true);
-    const { allocations } = server as unknown as { allocations: Map<string, { socket: Socket }> };
-    const [allocation] = allocations.values();
-    const failure = new Error('no route to the peer');
-    vi.spyOn(
-      allocation!.socket as unknown as {
-        send(data: Buffer, port: number, address: string, done?: (error: Error) => void): void;
-      },
-      'send',
-    ).mockImplementation((_data, _port, _address, done) => done?.(failure));
-
-    const failed = errors.next(2);
-    const outcomes = handled.next(2);
-    turn.sendTo(remote.address, Buffer.from('indicated'));
-    turn.sendOnChannel(0x4001, Buffer.from('on a channel'));
-    expect(await outcomes).toEqual(['relayed', 'relayed']);
-    expect(await failed).toEqual([failure, failure]);
-  });
-
   it('private and link-local peers can be ruled out; they are allowed by default', async () => {
     const lan = { address: '192.168.1.20', port: 5000 };
     const open = await client(await serve(), 'user-a1');

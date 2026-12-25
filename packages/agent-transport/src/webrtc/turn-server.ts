@@ -91,7 +91,10 @@ export const DEFAULT_UNAUTHENTICATED_LIMITS: IUnauthenticatedLimits = {
 /** What became of one datagram: it was answered, relayed, or dropped for the reason named. */
 export type TTurnDatagramOutcome =
   | 'answered'
-  /** It was handed to the socket; a send that fails after that goes to `onError`. */
+  /**
+   * It was handed to the socket. That a send towards a peer then failed is told to nobody: clients
+   * try addresses that cannot be reached as a matter of course.
+   */
   | 'relayed'
   /** It does not parse, or lacks what its kind has to carry. */
   | 'malformed'
@@ -478,9 +481,9 @@ export class TurnServer {
     }
   }
 
-  private send(data: Buffer, to: ITransportAddress, from: Socket = this.socket): void {
+  private send(data: Buffer, to: ITransportAddress): void {
     if (this.closed) return;
-    from.send(data, to.port, to.address, (error) => {
+    this.socket.send(data, to.port, to.address, (error) => {
       if (error) this.options.onError?.(error);
     });
   }
@@ -1041,7 +1044,7 @@ export class TurnServer {
     if (!this.permitted(allocation, peer.address)) return 'no-permission';
     if (this.isServerItself(peer)) return 'own-socket';
     if (!this.spend(allocation.owner, data.length)) return 'byte-quota';
-    this.send(data, peer, allocation.socket);
+    allocation.socket.send(data, peer.port, peer.address);
     return 'relayed';
   }
 
@@ -1055,7 +1058,7 @@ export class TurnServer {
     if (!this.permitted(allocation, channel.peer.address)) return 'no-permission';
     if (this.isServerItself(channel.peer)) return 'own-socket';
     if (!this.spend(allocation.owner, frame.payload.length)) return 'byte-quota';
-    this.send(frame.payload, channel.peer, allocation.socket);
+    allocation.socket.send(frame.payload, channel.peer.port, channel.peer.address);
     return 'relayed';
   }
 
