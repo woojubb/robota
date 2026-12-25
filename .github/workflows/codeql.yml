@@ -8,16 +8,12 @@ permissions:
   contents: read
   security-events: write
 
-concurrency:
-  group: codeql-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   analyze:
     if: github.event.repository.private == false || github.event.repository.owner.type == 'Organization'
     name: Analyze (javascript-typescript)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45 # ends a hang only: an analysis takes up to fifteen minutes
     steps:
       - uses: actions/checkout@v7
       - name: Initialize CodeQL
