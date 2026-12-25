@@ -52,6 +52,7 @@ export { answerSpawnerPairOrExit, startSecureRuntimeOrExit } from './secure-runt
 export type { ISecureRuntimeStart, ISecureServeRuntime } from './secure-runtime-startup.js';
 export { readProductConversationMode, writeProductConversationMode } from './conversation-mode-state.js';
 export type { TProductConversationMode } from './conversation-mode-state.js';
+export { canonicalDirectory } from './canonical-directory.js';
 export { secureWorkspaceRoot } from './workspace-root-selection.js';
 export { LOOPBACK_GUI_API_HEADER, startLoopbackGuiServer } from './loopback-gui-server.js';
 export type {

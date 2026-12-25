@@ -1,4 +1,3 @@
-import { realpathSync } from 'node:fs';
 import { isAbsolute, relative, sep } from 'node:path';
 
 import {
@@ -17,6 +16,7 @@ import {
   createNodeHostSettingsStore,
   supportsWorkspaceProjectMutation,
 } from '@robota-sdk/agent-framework/node';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { createBrokeredWorkspaceTrust } from './workspace-root-broker-composition.js';
 
 import type {
@@ -284,7 +284,7 @@ export function createInitialCliWorkspaceSettingsSources(
   if (projectAccess.status !== 'trusted') return user;
   const authority = projectAccess.authority;
   const trustedRoot = getWorkspaceProjectIdentity(authority).worktreeRoot;
-  const remainder = relative(trustedRoot, realpathSync(cwd));
+  const remainder = relative(trustedRoot, canonicalDirectory(cwd));
   if (remainder === '..' || remainder.startsWith(`..${sep}`) || isAbsolute(remainder)) {
     throw new WorkspaceAuthorityRequiredError('Trusted project access does not cover the requested working directory.');
   }
@@ -343,7 +343,7 @@ export function createCliWorkspaceSources(
     const trustedRoot = getWorkspaceProjectIdentity(projectAccess.authority).worktreeRoot;
     let resolvedCwd: string;
     try {
-      resolvedCwd = realpathSync(options.cwd);
+      resolvedCwd = canonicalDirectory(options.cwd);
     } catch {
       throw new WorkspaceAuthorityRequiredError(
         'Trusted project access cannot validate the requested working directory.',

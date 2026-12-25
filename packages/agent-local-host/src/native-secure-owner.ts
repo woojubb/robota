@@ -1,7 +1,7 @@
-import { realpathSync } from 'node:fs';
 
 import { openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
 
+import { canonicalDirectory } from './canonical-directory.js';
 import { launchAndCertifyRuntime } from './certified-runtime-launch.js';
 import { readProductConversationMode } from './conversation-mode-state.js';
 import { createKeyringFileStore } from './keyring-store.js';
@@ -98,7 +98,7 @@ export async function openNativeSecureOwner(options: INativeSecureOwnerOptions):
     throw new Error('Secure conversations are not active for this product state.');
   }
   if (options.signal.aborted) throw new Error('The desktop window is no longer available.');
-  const workspace = realpathSync(options.workspace);
+  const workspace = canonicalDirectory(options.workspace);
   const fencedRoot = secureWorkspaceRoot(workspace);
   if (options.restricted && !options.restrictedHold) {
     throw new Error('A live native Restricted folder choice is required.');
