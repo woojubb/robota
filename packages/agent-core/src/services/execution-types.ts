@@ -101,7 +101,7 @@ export interface IResolvedProviderInfo {
   /**
    * The tools the model is offered, read PER ROUND — never a per-run snapshot. A deferred
    * tool loaded by a round-N tool call is on the wire in round N+1, which is what a search tool
-   * needs and what the snapshot this replaced made impossible.
+   * needs and what a snapshot would make impossible.
    */
   readAvailableTools: () => IToolSchema[];
   /** The catalog a forcing `toolChoice` loads through before the request is asserted. */

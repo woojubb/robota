@@ -99,9 +99,9 @@ describe('no turn double-start', () => {
     await Promise.race([parked, first]);
     expect(session.isExecuting(), 'a turn parked at the refresh owns execution').toBe(true);
 
-    // Second concurrent submit: on the FIXED code `executing` is already set (claimed synchronously at
-    // executePrompt entry, before the refresh await), so this coalesces → pending 1. On the pre-fix code the
-    // flag is not set until AFTER the refresh, so this would pass the gate and double-start → pending 0.
+    // Second concurrent submit: `executing` is already set (claimed synchronously at
+    // `executePrompt` entry, before the refresh await), so this coalesces → pending 1. Set only
+    // after the refresh, it would let this pass the gate and double-start → pending 0.
     await accepted(session, 'two');
     expect(session.getPendingCount()).toBe(1);
 

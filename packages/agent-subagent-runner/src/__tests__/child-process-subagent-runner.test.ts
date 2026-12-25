@@ -252,8 +252,7 @@ describe('ChildProcessSubagentRunner', () => {
     // `startCli` is a public export and the SPEC advertises alternate embeddings, so an embedder
     // can wire `workerEntry` to an entry that does NOT dispatch worker mode. Self-fork then starts
     // a second copy of THEIR app with an IPC channel and no `ready`. `request.timeoutMs` is
-    // optional, so without a handshake deadline the parent waits forever — a silent hang, where
-    // the seam this replaced failed loudly.
+    // optional, so without a handshake deadline the parent would wait forever — a silent hang.
     const silentEntry = join(temporaryDirectory('agent-silent-'), 'silent.mjs');
     writeFileSync(silentEntry, 'setTimeout(() => {}, 60_000);\n', 'utf8');
 

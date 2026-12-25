@@ -155,18 +155,14 @@ describe('the built-in executors survive a non-empty executor array', () => {
 
     const types = executorTypesOf(sessionCtorCalls[0]!);
     expect(types).toContain('guardrail');
-    // The regression: before the fix these two were absent precisely BECAUSE 'guardrail' was present.
+    // A list of the optional executors alone would leave these two out.
     expect(types).toContain('command');
     expect(types).toContain('http');
   });
 
   it('registers command and http when NO optional executor is supplied', async () => {
-    // Be precise about what this pins, because it fails at base for a reason worth stating. The
-    // EFFECTIVE executor set was already correct here: the empty array collapsed to `undefined` and
-    // `runHooks` resolved its own defaults later. What changed is WHERE that resolution happens —
-    // the composition root now states the built-ins instead of leaving them to be filled in
-    // downstream. So this test observes the hand-over, not the behaviour, and it goes red at base
-    // because the hand-over was `undefined` there, not because a hook failed to run.
+    // The hook runner has no default executors: a list left empty here would run no `command` or
+    // `http` hook. This test observes the list that is handed over, not a hook that runs.
     const { createSession } = await import('../assembly/create-session.js');
 
     await createSession({
@@ -185,8 +181,7 @@ describe('the built-in executors survive a non-empty executor array', () => {
 
   it('lets a caller-supplied executor override a built-in of the same type', async () => {
     // Seeding must not make the built-ins unoverridable. `runHooks` builds its map by `set()` in
-    // array order, so the caller's entry — pushed after the seeds — wins. Without this, seeding
-    // would trade a fail-open for a different loss of control.
+    // array order, so the caller's entry — pushed after the seeds — wins.
     const { createSession } = await import('../assembly/create-session.js');
     const custom = { type: 'command' as const, execute: vi.fn() };
 
@@ -360,7 +355,7 @@ describe('createSession registers the guardrail machinery (pre-existing, previou
   });
 });
 
-describe('the PUBLIC surface carries the guardrail port (this is what guards the fix)', () => {
+describe('the PUBLIC surface carries the guardrail port', () => {
   beforeEach(() => {
     sessionCtorCalls.length = 0;
   });

@@ -3,12 +3,11 @@
  *
  * ## Why an outcome and not an exception or `undefined`
  *
- * The defect this codec replaces is a store that answers "is this a valid record?" by returning
- * `undefined`, which its caller then reads as "no such session" and repairs by replaying a partial
- * reconstruction. Corruption and absence became the same answer, and the repair silently dropped
- * fields. A type that cannot spell that confusion is the fix: this outcome distinguishes a value
- * that failed to decode (`corrupt`) from one written by a build this one does not implement
- * (`unsupported`), and deliberately has NO `missing` member.
+ * A store that answered "is this a valid record?" with `undefined` would have its caller read that
+ * as "no such session" and repair by replaying a partial reconstruction: corruption and absence
+ * would be the same answer, and the repair would silently drop fields. This type cannot spell that
+ * confusion: it distinguishes a value that failed to decode (`corrupt`) from one written by a build
+ * this one does not implement (`unsupported`), and deliberately has NO `missing` member.
  *
  * `missing` is a property of a STORE, not of a value — a file that is not there never reaches a
  * decoder. The store composes its own `missing` with these three.

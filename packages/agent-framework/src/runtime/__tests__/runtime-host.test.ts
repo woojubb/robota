@@ -170,10 +170,6 @@ describe('startRuntimeHost', () => {
     // become a reason to stay alive: the losing side of a `Promise.race` is not cancelled, so an
     // un-unref'd bound keeps the process alive for its full 5s even when shutdown finished in 1ms.
     //
-    // Measured on `agent --serve` before the fix: teardown done at 1ms, process exit at 5006ms,
-    // with zero handles and a single `Timeout` as the only live resource. The bintest's 8s budget
-    // was passing with a 3s margin over a cost paid on every shutdown.
-    //
     // Asserted on the identity of the timers armed during the host's lifetime rather than on elapsed
     // time: a timer armed while the host lived — by the host or the session it built — that has
     // neither run nor been cancelled and still holds the event loop after `shutdown()`. An unref'd

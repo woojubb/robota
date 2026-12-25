@@ -318,9 +318,9 @@ export function projectProviderConnection(
  * asking it for a snapshot and `snapshot()` returns a promise.
  *
  * NOT an `async` function, deliberately. `resolveAgentDefinition` throws for an unknown agent type,
- * and `start()` surfaces that SYNCHRONOUSLY — an `async` body would turn it into a rejected result
- * promise, which the synchronous-throw cases catch. Everything that can be known now is computed
- * now; only the sandbox half waits.
+ * and this function throws it synchronously, so `start()` refuses the job in the same turn: it
+ * cancels the child and returns a handle whose result rejects. Everything that can be known now is
+ * computed now; only the sandbox half waits.
  *
  * `request` crosses VERBATIM — for a fork job that means `resumeSessionId` and
  * nothing more. For a plain parent the conversation the id names stays in the session store on the

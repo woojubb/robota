@@ -80,9 +80,7 @@ function createMockSession(
     ...overrides?.session,
   });
 
-  // Overrides over a conformant host. The literal this replaced also carried
-  // `_underlying`, a field the contract does not declare and nothing in this file reads —
-  // the cast hid surplus as readily as it hid omissions.
+  // Overrides over a conformant host.
   return createTestCommandHost({
     overrides: {
       getSession: () => underlying,
@@ -94,9 +92,7 @@ function createMockSession(
       listEditCheckpoints: spies.listEditCheckpoints,
       restoreEditCheckpoint: spies.restoreEditCheckpoint,
       rollbackEditCheckpoint: spies.rollbackEditCheckpoint,
-      // The agent-job members are `IAgentJobHostContext`'s, reached through this getter —
-      // the cast let the fixture hang them directly off `ICommandHostContext`, so it had the contract
-      // STRUCTURE wrong and nothing could tell.
+      // The agent-job members are `IAgentJobHostContext`'s, reached through this getter.
       getAgentJobCapability: () => createTestAgentJobHost(spies),
       ...overrides?.host,
       getCwd: () => cwd,

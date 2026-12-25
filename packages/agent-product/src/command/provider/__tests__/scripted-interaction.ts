@@ -31,8 +31,7 @@ export function scriptedContext(
     },
   };
   // The double answers "no capability of that kind" for everything else, so this fixture
-  // states exactly the one capability it scripts. The double cast it replaced —
-  // `as Partial<…> as ICommandHostContext` — asserted conformance twice over one member.
+  // states exactly the one capability it scripts.
   const context = createTestCommandHost({
     overrides: { getUserInteraction: () => ui, isSetupRequired: () => isSetupRequired },
   });

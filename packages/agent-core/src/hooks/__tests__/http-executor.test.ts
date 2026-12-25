@@ -117,9 +117,9 @@ describe('HttpExecutor', () => {
 
   // ── The truthiness coercion, in BOTH directions ──────────────────────
   //
-  // A truthiness test would answer `allow` for the first group (gate silently disabled) and `deny`
-  // for the second (a tool call blocked by a verdict no endpoint issued). Both must be `outcome:
-  // 'error'`.
+  // A truthiness test of `ok` would answer `allow` for the first group (gate silently disabled) and
+  // `deny` for an object in the second (a tool call blocked by a verdict no endpoint issued). Both
+  // must be `outcome: 'error'`.
   describe('a truthy non-boolean `ok` must NOT read as allow', () => {
     it.each(['{"ok":"false"}', '{"ok":1}', '{"ok":"true"}', '{"ok":{}}'])(
       '%s is error/malformed-response',

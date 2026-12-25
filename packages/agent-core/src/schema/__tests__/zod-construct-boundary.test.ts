@@ -133,8 +133,9 @@ describe('constructs it cannot, and the published boundary', () => {
 
       const message = (caught as Error | undefined)?.message ?? '';
       expect(caught).toBeInstanceOf(Error);
-      // A message such as `Unsupported Zod type: ZodTuple` fails everything below this line: it
-      // tells a consumer the name of their own construct and nothing they can act on.
+      // A message such as `Unsupported Zod type: ZodTuple` passes the first check below and fails
+      // the other two: it tells a consumer the name of their own construct and nothing they can act
+      // on.
       expect(message).toMatch(mentions);
       expect(message).toMatch(/universal (JSON-)?schema subset/i);
       // Names something the consumer can WRITE instead — a Zod API, not a restatement of the

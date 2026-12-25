@@ -300,7 +300,7 @@ async function runInitialPrompt(
       parentConfig: payload.parentConfig,
       ...(composition.modelAliases !== undefined ? { modelAliases: composition.modelAliases } : {}),
       parentContext: restoreParentContext(payload.parentContext),
-      // The product's tool surface, built at the root the spawn request carries. Same reader as the
+      // The product's tool surface, built at THIS child's execution root. Same reader as the
       // session root below — the tools and the session being told DIFFERENT roots is the same class
       // of defect as neither being told one. With `createDefaultTools(...)` instead, dropping a
       // pack would not drop its tools from a child-process subagent — the pack-owned-tools

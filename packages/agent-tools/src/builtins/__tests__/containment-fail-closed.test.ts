@@ -39,7 +39,7 @@ describe('containment is fail-closed without a root', () => {
 
   it('a Read built with no containment root REFUSES an absolute path instead of returning it', async () => {
     // The end-to-end shape of the defect: the `Read` a context-free construction would produce.
-    // Reaching past the type on purpose: `cwd` is REQUIRED now, so a TypeScript caller cannot build
+    // Reaching past the type on purpose: `cwd` is REQUIRED, so a TypeScript caller cannot build
     // this. A JavaScript consumer can, which is why the guard refuses at runtime rather than trusting
     // the type to be the boundary.
     const read = createReadTool({} as never);
@@ -48,8 +48,8 @@ describe('containment is fail-closed without a root', () => {
 
     expect(parsed.success).toBe(false);
     expect(parsed.error).toMatch(/no containment root/i);
-    // The measured failure before the fix was not an assertion about a flag — it was the file. This
-    // returned `[File: /etc/hostname (1 lines)]\n1\tserver`.
+    // The file must not come back either: without the guard this returns `[File: /etc/hostname (1
+    // lines)]` and what the file holds.
     expect(parsed.output ?? '').not.toMatch(/etc\/hostname/);
   });
 });

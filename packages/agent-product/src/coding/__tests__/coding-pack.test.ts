@@ -117,11 +117,8 @@ describe('codingPack — the file tools are SCOPED to the supplied cwd', () => {
     expect(result.error).toContain('outside the working directory');
   });
 
-  // The reachability floor. Glob and Grep were registered as MODULE-LEVEL SINGLETONS here,
-  // which are context-free by construction: this pack made `cwd` required so the file-tool guard
-  // could not be disarmed by omission, and then contributed two tools that could enumerate (and, in
-  // Grep's `content` mode, READ) anywhere on the host. Asserting the containment through the PACK,
-  // not through the tool factory, is what pins that the fix is actually wired up.
+  // The reachability floor. Asserting the containment through the PACK, not through the tool
+  // factory, is what pins that the pack hands its `cwd` to Glob and Grep too.
   it('DENIES a Glob rooted outside the working directory', async () => {
     const result = await invoke(createCodingPack({ cwd: CWD }), 'Glob', {
       pattern: '*',

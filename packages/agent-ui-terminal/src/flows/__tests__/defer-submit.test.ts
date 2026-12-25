@@ -9,8 +9,8 @@ import korean from '../../__tests__/__fixtures__/korean-text.json';
 
 /**
  * The deferred-submit orchestration. The load-bearing property: at fire time the submit reads
- * `readLatest()` (the LIVE value), so a trailing IME character applied AFTER the schedule is included. The
- * pre-fix path submitted the value captured at Enter time — this test fails against that.
+ * `readLatest()` (the LIVE value), so a trailing IME character applied AFTER the schedule is
+ * included. Submitting the value captured at Enter time would lose it, and fails this test.
  */
 describe('scheduleDeferredSubmit', () => {
   /** A synchronous "scheduler" that captures the callback so the test fires it deterministically. */
@@ -40,7 +40,7 @@ describe('scheduleDeferredSubmit', () => {
     sched.fire();
 
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(submit).toHaveBeenCalledWith(korean.greeting); // FULL value — fails on the pre-fix immediate submit
+    expect(submit).toHaveBeenCalledWith(korean.greeting); // FULL value, not the one at Enter time
   });
 
   it('ignores a second submit while one is in flight (no double-submit)', () => {

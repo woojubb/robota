@@ -8,18 +8,15 @@ import { directSideCall } from './direct-side-call.js';
 import type { IAIProvider, IChatOptions, TUniversalMessage } from '@robota-sdk/agent-core';
 
 /**
- * Aborting a turn during auto-compaction destroyed the conversation.
+ * Aborting a turn during auto-compaction leaves the conversation as it is.
  *
- * `executeRun` compacts at the head of a turn, with the turn's `abortSignal` in scope and not passed.
- * `compact()` took no signal and called `provider.chat(…, { model })`, so the provider ran to
- * completion after the user had cancelled — and then `session-history-ops` unconditionally did
- * `clearHistory()` → re-inject system → inject `[Context Summary]`.
+ * `executeRun` compacts at the head of a turn, with the turn's `abortSignal` in scope. Were the
+ * signal not to reach the provider call of `compact()`, the provider would run to completion after
+ * the user had cancelled, and the whole conversation would be replaced with a summary the user had
+ * asked not to produce.
  *
- * So a cancel during compaction did not cancel, and did not leave things as they were: it replaced
- * the whole conversation with a summary the user had asked not to produce. History is append-only
- * source data; a FAILED compaction must leave it untouched
- * (`compaction-failure-preservation.test.ts`). An ABORTED one is the same requirement, and the rest of
- * `agent-session` already honours cancellation — which makes this an asymmetry, not an omission.
+ * History is append-only source data; a FAILED compaction must leave it untouched
+ * (`compaction-failure-preservation.test.ts`), and an ABORTED one is the same requirement.
  */
 function createProvider(
   onChat: (options: IChatOptions | undefined) => void = () => undefined,

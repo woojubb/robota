@@ -175,8 +175,8 @@ export class SubagentManager implements ISubagentManager {
   /**
    * A spread, not a 20-key hand-copy. `ISubagentSpawnRequest` IS
    * `Omit<IAgentBackgroundTaskRequest, 'kind'>`, so the only thing this hop adds is the discriminant
-   * the seam fixes. The copy this replaced dropped `parentTaskId` and `providerProfile` and would have
-   * dropped the next field added too — nothing checked it for totality.
+   * the seam fixes. A copy that lists the keys could drop a field, and the next one added too —
+   * nothing would check it for totality.
    */
   private toBackgroundRequest(request: ISubagentSpawnRequest): IAgentBackgroundTaskRequest {
     return { kind: 'agent', ...request };

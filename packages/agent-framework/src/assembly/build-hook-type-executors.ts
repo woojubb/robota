@@ -24,17 +24,12 @@ import type { IHookTypeExecutor } from '@robota-sdk/agent-core';
  * and `assertConfiguredHookTypesExecutable` then refuses a config that declares a hook only they run.
  *
  * The session runs exactly the executors it is given — it has no built-ins of its own: an empty
- * array runs no hook handler and a non-empty array is the whole registry. So without this seeding,
- * supplying any one of `providerFactory` / `sessionFactory` / `guardrails` /
- * `additionalHookExecutors` would make the array non-empty and silently deregister `command` and
- * `http` — two executors the caller never named. Under a fail-open PreToolUse that was a silent
- * skip; once PreToolUse fails closed on an unregistered executor, the same config denies
- * EVERY tool call.
+ * array runs no hook handler and a non-empty array is the whole registry. So the built-ins have to
+ * be in the list, whatever other executors the caller supplies.
  *
  * Order is load-bearing: `runHooks` builds its lookup with `Map.set` in array order, so a later
  * entry of the same type wins. Built-ins are seeded FIRST precisely so a caller-supplied executor
- * can still override one. Seeding last would make the built-ins unoverridable, trading a fail-open
- * for a different loss of caller control.
+ * can still override one. Seeding last would make the built-ins unoverridable.
  *
  * Seeding keeps the defaults from being dropped. The public InteractiveSession
  * option can explicitly omit the command and HTTP built-ins without affecting additive executors.

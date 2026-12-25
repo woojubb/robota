@@ -115,9 +115,8 @@ describe('an approval prompt observes the turn abort', () => {
 /**
  * Through the wrapper, which is how a real turn reaches the prompt.
  *
- * `checkPermission` taking a signal is only half the fix: the signal has to arrive. It reaches the
- * tool wrapper as `context.signal` and stopped there, so wiring only the enforcer would
- * have left the defect exactly as it was — the shape this session has hit repeatedly.
+ * `checkPermission` taking a signal is only half of it: the signal has to arrive. It reaches the
+ * tool wrapper as `context.signal`, and the wrapper has to pass it on.
  */
 describe('the turn signal reaches the prompt through the tool wrapper', () => {
   function makeTool(): IToolWithEventService {

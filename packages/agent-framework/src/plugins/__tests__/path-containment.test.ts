@@ -14,13 +14,12 @@ import {
 } from '../plugin-paths.js';
 
 /**
- * Plugin identifiers are path segments arriving from a remote manifest or a
- * file on disk, and they reached `renameSync`, `cpSync` and a recursive `rmSync` after only
- * `typeof === 'string'`.
+ * Plugin identifiers are path segments arriving from a remote manifest or a file on disk, and they
+ * reach `renameSync`, `cpSync` and a recursive `rmSync`.
  *
- * These assert the two properties the fix rests on: a malformed identifier is REFUSED rather than
- * sanitised, and containment is judged on the CANONICAL path so a symlink cannot redirect a mutation
- * out of a root it appears to be inside.
+ * These assert two properties: a malformed identifier is REFUSED rather than sanitised, and
+ * containment is judged on the CANONICAL path so a symlink cannot redirect a mutation out of a root
+ * it appears to be inside.
  */
 describe('an identifier that is not a safe path segment is refused', () => {
   // Each is a real escape or injection, not a stylistic complaint.

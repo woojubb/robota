@@ -68,7 +68,7 @@ export function readSessionEffort(session: IHeadlessSession): IModelEffortResolu
 /**
  * A level carries the same plain label `/effort` uses (`EFFORT_LEVEL_LABELS`). `not-applied` means
  * the model has no matching native control at all, which gets its own plain sentence instead of a
- * label, exactly as `/effort`'s own outcome text does.
+ * label.
  */
 export function formatEffortResolution(resolution: IModelEffortResolution): string {
   if (resolution.disposition === 'not-applied') {

@@ -52,7 +52,7 @@ describe('formatEffortResolution', () => {
     expect(text).toBe('Effort: Extra high');
   });
 
-  it('reports the same plain not-applied sentence /effort uses, for a model with no matching control', () => {
+  it('reports a plain not-applied sentence for a model with no matching control', () => {
     const text = formatEffortResolution(
       resolution({ selection: 'low', effective: null, disposition: 'not-applied' }),
     );

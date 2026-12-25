@@ -6,9 +6,9 @@
  * completion fail — that case already resolves normally (asserted below as a contrast). But a round
  * that produces NEITHER a tool call NOR any text is genuinely unanswered: without the flag it is
  * recovered by one more provider call (`forceSummaryCall`), and the flag is exactly what turns that
- * rescue off. Before the fix, that combination reached `agentRun`'s invariant — "every
- * failed result must carry its error" — with no error attached, and threw the internal
- * `[STRICT-POLICY]` message instead of a typed, catchable error.
+ * rescue off. That combination must end in a typed, catchable error: a failed result with no error
+ * attached would meet `agentRun`'s invariant — "every failed result must carry its error" — and
+ * throw the internal `[STRICT-POLICY]` message.
  *
  * Every case below runs through the public `ConversationAgent` API only (`run`/`runStream`), the same surface
  * an external consumer (e.g. a tool-calling decision agent) uses.
