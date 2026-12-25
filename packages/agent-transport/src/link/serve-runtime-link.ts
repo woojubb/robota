@@ -299,14 +299,19 @@ export function serveRuntimeLink(stream: Duplex, deps: IRuntimeLinkDeps): void {
     close(): void {
       if (closing || stream.destroyed) return;
       closing = true;
-      // Not destroyed once flushed: that would reset the connection if the client's bytes were still
-      // unread, and a reset can lose what was just written. The client's end closes it, or the grace.
+      // Where `end` reaches the peer (the stream has a `_final`, as a socket does), not destroyed once
+      // flushed: that would reset the connection if the client's bytes were still unread, and a reset
+      // can lose what was just written. The client's end closes it, or the grace.
       flushTimer = setTimeout(
         () => stream.destroy(),
         deps.closeFlushTimeoutMs ?? DEFAULT_CLOSE_FLUSH_TIMEOUT_MS,
       );
       flushTimer.unref?.();
-      stream.end(release);
+      stream.end(() => {
+        release();
+        // Without one (a Windows control pipe), the peer learns of the end from `destroy` alone.
+        if (stream._final === undefined) stream.destroy();
+      });
     },
   };
 

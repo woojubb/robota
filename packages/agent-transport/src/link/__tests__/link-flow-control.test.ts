@@ -190,8 +190,10 @@ describe('closing a link', () => {
 /**
  * A connection in memory with a socket's reset: a runtime end destroyed while bytes sent to it are
  * unread loses the connection. `hold` keeps what the client sends, its close included, in flight.
+ * Without `halfClose` it is a Windows control pipe: ending the runtime's side tells the client
+ * nothing, destroying it does.
  */
-function connection() {
+function connection(halfClose = true) {
   let inFlight: Array<Buffer | null> | undefined;
   let reset = false;
   const arrive = (chunk: Buffer | null): void => {
@@ -215,12 +217,17 @@ function connection() {
       clientSide.push(chunk);
       done();
     },
-    final: (done) => {
-      clientSide.push(null);
-      done();
-    },
+    ...(halfClose
+      ? {
+          final: (done: () => void) => {
+            clientSide.push(null);
+            done();
+          },
+        }
+      : {}),
     destroy: (error, done) => {
       reset = (inFlight?.length ?? 0) > 0;
+      if (!halfClose) clientSide.push(null);
       done(error);
     },
   });
@@ -244,7 +251,11 @@ function connection() {
 
 /** A spawner link over a connection in memory. */
 async function linkedInMemory(
-  options: { readonly closeFlushTimeoutMs?: number; readonly closeOnMessage?: boolean } = {},
+  options: {
+    readonly closeFlushTimeoutMs?: number;
+    readonly closeOnMessage?: boolean;
+    readonly halfClose?: boolean;
+  } = {},
 ) {
   const identity = createRuntimeIdentity();
   const exchange = startSpawnerExchange();
@@ -261,7 +272,7 @@ async function linkedInMemory(
     };
     return { ...ports, session: { receive } };
   };
-  const wire = connection();
+  const wire = connection(options.halfClose);
   controlEndpoint(identity, admit, options)(wire.runtimeSide as Socket);
   const client = await openSpawner(wire.clientSide, spawnerKey, instancePublicKey);
   return { ...wire, client, link: runtime.record.links[0]!, record: runtime.record };
@@ -298,6 +309,18 @@ describe('closing a link the client is writing to', () => {
     const closed = once(runtimeSide, 'close');
     link.close();
     await closed;
+  });
+
+  it('ends without the flush grace on a stream whose end does not reach the client', async () => {
+    const { client, link } = await linkedInMemory({ halfClose: false });
+    const received: unknown[] = [];
+    client.session.onMessage((message) => received.push(message));
+    link.sendSession(JSON.stringify({ type: 'text_delta', delta: 'last' }));
+
+    link.close();
+    await client.closed;
+
+    expect(received).toEqual([{ type: 'text_delta', delta: 'last' }]);
   });
 
   it('hears nothing behind the message that made the runtime close', async () => {
