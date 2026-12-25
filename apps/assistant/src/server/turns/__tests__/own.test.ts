@@ -127,10 +127,22 @@ describe("a run of the assistant's own", () => {
 });
 
 describe('leaving', () => {
+  /** Until nothing is left it is asked again after a while, in another life of the object. */
+  async function gone(t: ReturnType<typeof talk>, first: boolean): Promise<boolean> {
+    let done = first;
+    for (let tries = 0; !done && tries < 5; tries += 1) {
+      t.s.restart();
+      t.s.world.now += MINUTE;
+      done = await t.s.person.leave();
+    }
+    return done;
+  }
+
   it('waits for a held ready request and deletes its run before leaving', async () => {
     const t = talk();
     t.s.platform.state.script = () => [{ pause: true }];
     const fetch = t.s.fetch;
+    const happened: string[] = [];
     let release = (): void => undefined;
     const held = new Promise<void>((resolve) => {
       t.s.fetch = async (input, init) => {
@@ -144,28 +156,25 @@ describe('leaving', () => {
     await t.post('Hello');
     await held;
     const deleteRuns = t.s.host.platform.deleteEndUserRuns.bind(t.s.host.platform);
-    let sweeps = 0;
     t.s.host.platform.deleteEndUserRuns = (id) => {
-      sweeps += 1;
+      happened.push('swept');
       return deleteRuns(id);
     };
-    let resolved = false;
     const leaving = t.s.person.leave().then((done) => {
-      resolved = true;
+      happened.push('answered');
       return done;
     });
-    await Promise.resolve();
-    expect(resolved).toBe(false);
-    expect(sweeps).toBe(0);
+    // Somebody whose request is not held begins to leave later and is gone before the release: whoever
+    // did not wait for the held one would be as far by then.
+    const other = talk();
+    other.s.platform.state.script = () => [{ pause: true }];
+    await other.say('Hello');
+    expect(await gone(other, await other.s.person.leave())).toBe(true);
+    happened.push('released');
     release();
-    let done = await leaving;
-    for (let tries = 0; !done && tries < 5; tries += 1) {
-      t.s.restart();
-      t.s.world.now += MINUTE;
-      done = await t.s.person.leave();
-    }
-    expect(done).toBe(true);
-    expect(sweeps).toBeGreaterThan(0);
+    expect(await gone(t, await leaving)).toBe(true);
+    expect(happened[0]).toBe('released');
+    expect(happened).toContain('swept');
     expect(t.s.platform.runs.size).toBe(0);
     expect(t.rows('drops')).toEqual([]);
   });
@@ -189,13 +198,7 @@ describe('leaving', () => {
     expect(await t.s.person.leave()).toBe(false);
     expect(sweeps).toBe(0);
     expect(t.rows('drops')).not.toEqual([]);
-    let done = false;
-    for (let tries = 0; !done && tries < 5; tries += 1) {
-      t.s.restart();
-      t.s.world.now += MINUTE;
-      done = await t.s.person.leave();
-    }
-    expect(done).toBe(true);
+    expect(await gone(t, false)).toBe(true);
     expect(calls).toBeGreaterThan(1);
     expect(sweeps).toBeGreaterThan(0);
     expect(t.s.platform.runs.size).toBe(0);

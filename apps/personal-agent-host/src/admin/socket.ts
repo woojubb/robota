@@ -1,5 +1,6 @@
 import { connect } from 'node:net';
 import type { Server } from 'node:http';
+import { mkdirSync } from 'node:fs';
 import { chmod, lstat, mkdir, rmdir, stat, unlink } from 'node:fs/promises';
 
 import { HostError } from '../errors.js';
@@ -63,9 +64,10 @@ async function probe(socket: string): Promise<Probe> {
 
 /** Creates the socket directory owner-only, or checks the one that exists; never loosens it. */
 async function prepareDir(dir: string): Promise<void> {
+  // The umask is the whole process's, so nothing else may run while it is changed.
   const previous = process.umask(0o077);
   try {
-    await mkdir(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
+    mkdirSync(dir, { recursive: true, mode: PRIVATE_DIR_MODE });
   } finally {
     process.umask(previous);
   }

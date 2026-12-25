@@ -5,10 +5,10 @@
  * streaming (`isDisabled`) state (where the flicker appeared) and the idle state.
  */
 import React from 'react';
-import { render } from 'ink-testing-library';
 import { describe, expect, it, vi } from 'vitest';
 
 import InputArea from '../InputArea.js';
+import { mount } from './helpers/ink-input.js';
 
 // Built from the code point rather than a literal ESC in the pattern (no-control-regex).
 const ANSI_SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
@@ -22,15 +22,10 @@ function borderLines(frame: string): { first: string; last: string; all: string[
   return { first: nonEmpty[0], last: nonEmpty[nonEmpty.length - 1], all: nonEmpty };
 }
 
-async function tick(ms = 25): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 describe('InputArea bottom border stability', () => {
   for (const isDisabled of [true, false]) {
     it(`renders a full-width \`─\` bottom border row (isDisabled=${isDisabled})`, async () => {
-      const { lastFrame } = render(<InputArea onSubmit={vi.fn()} isDisabled={isDisabled} />);
-      await tick();
+      const { lastFrame } = await mount(<InputArea onSubmit={vi.fn()} isDisabled={isDisabled} />);
 
       const { first, last } = borderLines(lastFrame() ?? '');
 

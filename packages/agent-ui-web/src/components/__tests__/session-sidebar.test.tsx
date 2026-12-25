@@ -2,7 +2,7 @@
 import { render } from '../../testing/product-provider.js';
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SessionSidebar, SessionSidebarRail } from '../SessionSidebar.js';
 
@@ -102,10 +102,14 @@ describe('SessionSidebar — live sessions and their clients', () => {
 });
 
 describe('SessionSidebar rows have a clean accessible name and a description', () => {
+  const now = new Date('2026-09-26T12:00:00.000Z');
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now }));
+  afterEach(() => void vi.useRealTimers());
+
   it('names the row by its title alone, not the run-together visible text', () => {
     renderSidebar({
       currentSessionId: 'x',
-      sessions: [row('x', 'Title validation fix', {}, new Date().toISOString())],
+      sessions: [row('x', 'Title validation fix', {}, now.toISOString())],
       unreadableSessionIds: [],
     });
     const button = sessionRow(/Title validation fix/);
@@ -120,7 +124,7 @@ describe('SessionSidebar rows have a clean accessible name and a description', (
   it('describes the row with its relative time, reachable via aria-describedby', () => {
     renderSidebar({
       currentSessionId: 'y',
-      sessions: [row('y', 'plain session', {}, new Date().toISOString())],
+      sessions: [row('y', 'plain session', {}, now.toISOString())],
       unreadableSessionIds: [],
     });
     const button = sessionRow(/plain session/);
@@ -136,7 +140,7 @@ describe('SessionSidebar rows have a clean accessible name and a description', (
     renderSidebar({
       currentSessionId: 'shared',
       sessions: [
-        row('shared', 'shared session', { live: true, clients: 3 }, new Date().toISOString()),
+        row('shared', 'shared session', { live: true, clients: 3 }, now.toISOString()),
       ],
       unreadableSessionIds: [],
     });

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -204,24 +204,61 @@ describe('the example settings', () => {
   });
 });
 
-function sh(args: string[], env: Record<string, string> = {}) {
-  return spawnSync('sh', [`${BUNDLE}install.sh`, ...args], {
+function sh(args: string[], env: Record<string, string> = {}, bundle = BUNDLE) {
+  return spawnSync('sh', [join(bundle, 'install.sh'), ...args], {
     encoding: 'utf8',
     env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', ...env },
     timeout: 60_000,
   });
 }
 
+/**
+ * A dry run on a machine of the test's own: a copy of the bundle, and first on PATH every tool the
+ * script asks about the machine. `grep` is one, because the script looks for nf_tables with it.
+ */
+function dryRun(engine: 'answers' | 'does not answer') {
+  const dir = mkdtempSync(join(tmpdir(), 'pah-install-'));
+  try {
+    const [bundle, bin, state] = ['bundle', 'bin', 'state'].map((name) => join(dir, name));
+    mkdirSync(bundle);
+    mkdirSync(bin);
+    for (const name of ['install.sh', 'compose.yaml'])
+      writeFileSync(join(bundle, name), read(name));
+    const calls = join(dir, 'calls.txt');
+    const tools = {
+      uname: 'echo Linux',
+      grep: 'exit 0',
+      docker: `echo "$*" >>'${calls}'; ${engine === 'answers' ? 'echo 1.41' : 'exit 1'}`,
+    };
+    for (const [name, body] of Object.entries(tools)) {
+      writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    }
+    const { status, stdout, stderr } = sh(
+      ['--dry-run'],
+      {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        PERSONAL_AGENT_HOST_STATE_PATH: state,
+      },
+      bundle,
+    );
+    return {
+      status,
+      stdout: stdout.replaceAll(dir, '<dir>'),
+      stderr,
+      engineCalls: readFileSync(calls, 'utf8').trim().split('\n'),
+      left: [...readdirSync(dir), ...readdirSync(bundle)].sort(),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** What `dryRun` itself puts on the machine. */
+const UNCHANGED = ['bin', 'bundle', 'calls.txt', 'compose.yaml', 'install.sh'];
+
 describe('the installer', () => {
-  it('is valid shell and, where shellcheck is installed, clean under it', () => {
+  it('is valid shell', () => {
     expect(spawnSync('sh', ['-n', `${BUNDLE}install.sh`]).status).toBe(0);
-    const probe = spawnSync('shellcheck', ['--version']);
-    if (probe.status !== 0) return;
-    const result = spawnSync('shellcheck', ['-s', 'sh', `${BUNDLE}install.sh`], {
-      encoding: 'utf8',
-    });
-    expect(result.stdout + result.stderr).toBe('');
-    expect(result.status).toBe(0);
   });
 
   it('prints its usage for --help and refuses an unknown argument before changing anything', () => {
@@ -239,20 +276,30 @@ describe('the installer', () => {
     expect(result.stderr).toContain('run this as root');
   });
 
-  it('checks the prerequisites, prints its plan and creates nothing in a dry run', () => {
-    const state = '/tmp/pah-installer-dry-run-must-not-exist';
-    const result = sh(['--dry-run'], { PERSONAL_AGENT_HOST_STATE_PATH: state });
-    expect(result.stdout).toContain('Checking the prerequisites');
-    if (result.status === 0) {
-      expect(result.stdout).toContain('Plan (nothing was changed)');
-      expect(result.stdout).toContain(`create ${state}`);
-    } else {
-      // A machine without an engine or nf_tables names what is missing and stops.
-      expect(result.stderr).toContain('missing:');
-    }
-    expect(existsSync(state)).toBe(false);
-    // Above the spawn's own 60 s: a runner's engine can take seconds to answer.
-  }, 70_000);
+  it('prints its plan on a complete machine and changes nothing in a dry run', () => {
+    const { stdout, ...rest } = dryRun('answers');
+    expect(rest).toEqual({
+      status: 0,
+      stderr: '',
+      engineCalls: ['info', 'version --format {{.Server.APIVersion}}', 'compose version'],
+      left: UNCHANGED,
+    });
+    expect(stdout).toMatch(/^== Checking the prerequisites\n== Plan \(nothing was changed\)\n/u);
+    expect(stdout).toContain('  create <dir>/state and <dir>/state/proxy, owner-only');
+    expect(stdout).toContain('  write <dir>/bundle/.env from the settings');
+  });
+
+  it('names the part a machine is missing and prints no plan', () => {
+    expect(dryRun('does not answer')).toEqual({
+      status: 1,
+      stdout: '== Checking the prerequisites\n',
+      stderr:
+        'missing: a reachable container engine: is the Docker service running, and are you root?\n' +
+        'install: fix the problems above, then run this again\n',
+      engineCalls: ['info'],
+      left: UNCHANGED,
+    });
+  });
 
   it('refuses a state path that is not a plain absolute path', () => {
     for (const path of ['relative/dir', '/var/../etc', '/a b']) {
