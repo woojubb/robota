@@ -140,6 +140,5 @@ describe('supervised transport token pipe', () => {
       const { resolved, realPath } = JSON.parse(run.stdout) as { resolved: string; realPath: string };
       expect(resolved).toBe(realPath);
     },
-    30_000,
   );
 });
