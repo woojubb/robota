@@ -2,7 +2,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeCanonicalTempDir } from '../../testing/canonical-temp-dir.js';
 import { createInteractiveSession } from '../interactive-session-init.js';
@@ -17,7 +17,6 @@ const testHost = createTestFrameworkHost();
 let root: string;
 let cwd: string;
 let home: string;
-const originalHome = process.env.HOME;
 
 function writeJson(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -72,11 +71,11 @@ describe('startup hook diagnostics retain effective plugin sources', () => {
     home = join(root, 'home');
     mkdirSync(cwd, { recursive: true });
     mkdirSync(home, { recursive: true });
-    process.env.HOME = home;
+    vi.stubEnv('HOME', home);
   });
 
   afterEach(() => {
-    process.env.HOME = originalHome;
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
   });
 

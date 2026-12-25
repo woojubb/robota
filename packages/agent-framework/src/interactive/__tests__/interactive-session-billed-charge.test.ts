@@ -79,9 +79,12 @@ describe('InteractiveSession billed charges', () => {
     });
 
     try {
+      const named = new Promise<string>((resolve) => {
+        session.on('session_renamed', ({ name }) => resolve(name));
+      });
       const turn = await session.submit('A private first prompt');
       await turn.completed;
-      await vi.waitFor(() => expect(session.getName()).toBe('fixture-session'));
+      expect(await named).toBe('fixture-session');
 
       expect(requests.mock.calls).toEqual([[true], [false]]);
 
