@@ -78,7 +78,7 @@ describe.each(scenarios.map((scenario) => [scenario.name, scenario] as const))(
     it('recovers from kills spread over the run and at the journal ends', async () => {
       const ref = await reference(scenario);
       for (const plan of sampled(ref)) await recover(scenario, ref, [plan]);
-    }, 60_000);
+    });
 
     it('recovers when the recovery itself is killed again', async () => {
       const ref = await reference(scenario);
@@ -86,6 +86,6 @@ describe.each(scenarios.map((scenario) => [scenario.name, scenario] as const))(
       const first = plans[Math.floor(plans.length / 2)]!;
       await recover(scenario, ref, [first, { at: 'append', k: 1, written: true }]);
       await recover(scenario, ref, [first, { at: 'append', k: 2, written: false }]);
-    }, 60_000);
+    });
   },
 );

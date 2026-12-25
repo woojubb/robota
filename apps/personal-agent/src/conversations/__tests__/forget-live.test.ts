@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createFixtureWebRoot, loginClient, startHarness } from '../../testing/harness.js';
+import { debtPaid } from '../../testing/owed-redactions.js';
 
 import type { IHarness } from '../../testing/harness.js';
 
@@ -40,11 +41,6 @@ const remember = {
   tool: 'WikiRemember',
   args: { page: 'Home', kind: 'matter', claim: FACT, origin: 'owner' },
 } as const;
-
-async function settled(check: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 100 && !check(); attempt += 1)
-    await new Promise((resolve) => setTimeout(resolve, 50));
-}
 
 describe('forgetting in a running agent', () => {
   it('cleans an idle chat in memory and on disk, and the next request never carries the fact', async () => {
@@ -84,7 +80,6 @@ describe('forgetting in a running agent', () => {
     const request = harness.model.requests.at(-1)!;
     expect(carriesCode(JSON.stringify(request.messages))).toBe(false);
     expect(JSON.stringify(request.messages)).toContain('[forgotten]');
-    await settled(() => holders(harness!.stateDir).length === 0);
     expect(holders(harness.stateDir)).toEqual([]);
   });
 
@@ -95,6 +90,9 @@ describe('forgetting in a running agent', () => {
       { tool: 'WikiForget', args: { text: 'vault code' } },
       { text: 'Forgotten.' },
     );
+    const { owed } = harness.local.conversations;
+    const chat = harness.local.primary.sessionId;
+    const paid = debtPaid(owed, chat);
     const turn = await harness.submit(`Remember this, then forget it: ${FACT}`);
     expect(turn.text).toContain('Forgotten');
     // The forget found the chat busy: it was owed, not reached, while the turn ran.
@@ -104,13 +102,10 @@ describe('forgetting in a running agent', () => {
       )
       .join('\n');
     expect(results).toContain('"pending":1');
-    const memoryClean = (): boolean =>
-      !carriesCode(JSON.stringify(harness!.local.primary.getMessages()));
-    await settled(() => holders(harness!.stateDir).length === 0 && memoryClean());
+    await paid;
     expect(holders(harness.stateDir)).toEqual([]);
-    expect(memoryClean()).toBe(true);
+    expect(carriesCode(JSON.stringify(harness.local.primary.getMessages()))).toBe(false);
     // Paid in full: nothing is held for later.
-    const [id] = harness.local.conversations.live().map((session) => session.sessionId);
-    expect(harness.local.conversations.owed.redactorFor(id!)).toBeUndefined();
+    expect(owed.redactorFor(chat)).toBeUndefined();
   });
 });

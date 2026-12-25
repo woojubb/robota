@@ -62,7 +62,7 @@ it('hides the previous code before reissue when the replacement response is lost
   fireEvent.click(screen.getByRole('button', { name: 'Get pairing code' }));
   expect(await screen.findByLabelText('One-use pairing code')).toBeTruthy();
   const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Get pairing code' });
-  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(button.disabled).toBe(false);
   fireEvent.click(button);
   expect(await screen.findByRole('alert')).toBeTruthy();
   expect(screen.queryByLabelText('One-use pairing code')).toBeNull();
