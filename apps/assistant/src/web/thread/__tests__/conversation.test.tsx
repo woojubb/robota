@@ -12,6 +12,7 @@ import { DeskContext } from '../../app/desk';
 import { createLive, type ILive } from '../../app/live';
 import { LocaleContext } from '../../app/words';
 import { dialogGaps } from '../../dev/render';
+import { NOW } from '../../dev/sample-desk';
 import { words } from '../../messages/thread';
 import { keepFocus } from '../../ui/focus';
 import korean from './__fixtures__/korean.json';
@@ -305,8 +306,9 @@ describe('what was said', () => {
   });
 
   it('names the next thing to come, or says that there is none', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: NOW });
     const { live } = await open(
-      { next: { title: 'Yoga', at: new Date(Date.now() + 86_400_000).toISOString() } },
+      { next: { title: 'Yoga', at: new Date(NOW + 86_400_000).toISOString() } },
       {},
     );
     expect(screen.getByText('Yoga').parentElement?.textContent).toMatch(/^tomorrow .* Yoga$/u);
