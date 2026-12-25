@@ -130,12 +130,10 @@ function asyncInitDeps(): Parameters<
 }
 
 describe('the built-in executors survive a non-empty executor array', () => {
-  // `runHooks` resolves executors as `executors ?? createDefaultExecutors()` — the fallback is
-  // UNDEFINED-only, so a non-empty array REPLACES the built-ins instead of extending them. Supplying
-  // guardrails (or providerFactory / sessionFactory / additionalHookExecutors) made the array
-  // non-empty and silently deregistered `command` and `http`. That was a fail-open: the hook was
-  // skipped. Once PreToolUse fails closed on an unregistered executor, the same config denies EVERY
-  // tool call — so this is an availability assertion, not a tidiness one.
+  // `runHooks` runs exactly the executors it is given. A list holding only the guardrail executor
+  // (or those of `providerFactory` / `sessionFactory` / `additionalHookExecutors`) would leave
+  // `command` and `http` unregistered, and `assertConfiguredHookTypesExecutable` would refuse every
+  // config that declares such a hook — this is an availability assertion, not a tidiness one.
   beforeEach(() => {
     sessionCtorCalls.length = 0;
   });
@@ -272,7 +270,7 @@ describe('explicit built-in hook executor restriction', () => {
   });
 });
 
-describe('createSession registers the guardrail machinery (pre-existing, previously untested)', () => {
+describe('createSession registers the guardrail machinery', () => {
   beforeEach(() => {
     sessionCtorCalls.length = 0;
   });

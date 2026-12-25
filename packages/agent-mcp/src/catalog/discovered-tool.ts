@@ -155,7 +155,7 @@ function toObjectParameterSchema(schema: IParameterSchema): IObjectParameterSche
   return { additionalProperties: true, ...root, type: 'object', properties: {} };
 }
 
-/** Joins every text content block, in order — the same convention `processMCPResponse` uses. */
+/** Joins every text content block, in order. */
 function joinTextContent(content: readonly IUniversalObjectValue[]): string {
   const parts: string[] = [];
   for (const block of content) {

@@ -431,10 +431,8 @@ export class NodeSessionStore implements IInteractiveSessionStore {
   /**
    * Every session this directory holds, each with what the store concluded about it.
    *
-   * Unreadable entries are REPORTED rather than skipped. A store that distinguishes four outcomes on
-   * `load` and then hides two of them from the surface a person browses has moved the defect rather
-   * than removed it: the difference a user experiences is between "my session vanished" and "my
-   * session needs a different build".
+   * Unreadable entries are REPORTED rather than skipped. Skipped, they would hide the difference a
+   * user experiences between "my session vanished" and "my session needs a different build".
    *
    * The one exception is a sealed session this process cannot open: there is no record to describe
    * (no title, no time, no workspace), so it is not an entry, and {@link scan} is how a surface

@@ -6,8 +6,7 @@ import type { IRunOptions } from '../agent';
  * IRunOptions threading audit.
  *
  * Every field advertised on the public run-options surface must be consumed by the
- * execution pipeline; a typed-but-ignored option is a contract lie (the defect class behind
- * a `maxTokens` report and the removed `stream`/`toolChoice` dead fields).
+ * execution pipeline; a typed-but-ignored option is a contract lie.
  *
  * The Record below is keyed by `keyof Required<IRunOptions>`: adding a field to IRunOptions
  * without registering its consumer seam here is a COMPILE error. Register the field only

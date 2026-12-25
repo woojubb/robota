@@ -452,10 +452,9 @@ describe('execution-round helpers', () => {
       }
     });
 
-    // An explicit-effort run reaches the cache and, when served from it, must still emit a
-    // 'cache-hit' dispatch — the dispatch-observation contract (`onDispatch`) applies uniformly,
-    // not only to the implicit `auto` path.
-    it('emits a cache-hit dispatch when an explicit-effort run is served from cache', async () => {
+    // An explicit-effort run reaches the cache and, when served from it, must still be reported to
+    // its call scope (`answeredFromCache`), not only on the implicit `auto` path.
+    it('reports a cache hit when an explicit-effort run is served from cache', async () => {
       const chat = vi.fn().mockResolvedValue({
         role: 'assistant',
         content: 'high answer',
@@ -492,9 +491,9 @@ describe('execution-round helpers', () => {
 
       scope.invoke.mockClear();
 
-      // Second call with the SAME explicit effort selection: must hit the cache (an explicit selection
-      // is not exempt) and emit 'cache-hit', not
-      // 'invoked' — and the provider must not be called again.
+      // Second call with the SAME explicit effort selection: must hit the cache (an explicit
+      // selection is not exempt) and be reported as answered from it, not as invoked — and the
+      // provider must not be called again.
       const second = await callProviderWithCache(
         messages,
         config as any,

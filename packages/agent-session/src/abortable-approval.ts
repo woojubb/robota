@@ -8,10 +8,9 @@ import type { ITerminalOutput, TToolArgs } from '@robota-sdk/agent-core';
 /**
  * Wait for an approval, or for the turn to be cancelled — whichever happens first.
  *
- * A human-approval prompt is a wait with no natural end. `abort()` reached the provider
- * and the tool-start check but not this, so a turn parked here ran until somebody answered, and since
- * the session's claim is held until the turn unwinds, the session stayed busy with no way
- * for the caller to clear it short of discarding it.
+ * A human-approval prompt is a wait with no natural end. A turn parked here past its abort would
+ * run until somebody answered, and since the session's claim is held until the turn unwinds, the
+ * session would stay busy with no way for the caller to clear it short of discarding it.
  *
  * A cancelled approval resolves to `false`, NOT to a rejection and never to `true`. Two reasons, and
  * the first is the load-bearing one:

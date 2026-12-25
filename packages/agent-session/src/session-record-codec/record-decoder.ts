@@ -30,16 +30,15 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
  *
  * Bump it when the shape changes in a way an older reader would decode WRONGLY rather than not at
  * all. A reader that meets a version it does not implement reports `unsupported` and stops — it does
- * not decode the members it recognises, because a partially decoded session is the silent
- * field-loss this codec replaces.
+ * not decode the members it recognises, because a partially decoded session is a silent loss of
+ * fields.
  *
  * ONE concept, not two: the envelope `{ schemaVersion, record }` and the record it
  * wraps version together — a change to either shape bumps this number, and every consumer of the
  * envelope reads it: the portable session artifact (`serializeSessionArtifact`) and the session
- * store (`NodeSessionStore.save`, `WorkspaceSessionStore`). Two constants would let an envelope-only
- * change reject records that are fine, and the two shapes have never moved apart. The constant is
- * therefore named for the pair it versions, not for its first consumer: it replaces the
- * `SESSION_ARTIFACT_SCHEMA_VERSION` name, and there is no alias.
+ * store (`NodeSessionStore.save`, `WorkspaceProjectSessionStore`). Two constants would let an
+ * envelope-only change reject records that are fine, and the two shapes have never moved apart. The
+ * constant is therefore named for the pair it versions, not for its first consumer.
  *
  * Its DECLARATION lives here rather than beside the artifact functions because `session-artifact.ts`
  * imports this module; declaring it there and importing it back would be a module cycle. The export

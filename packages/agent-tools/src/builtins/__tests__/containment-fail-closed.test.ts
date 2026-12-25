@@ -16,7 +16,7 @@ const OUTSIDE = '/etc/hostname';
 
 describe('containment is fail-closed without a root', () => {
   it('isWithinCwd REFUSES when no containment root is configured', () => {
-    // Was `true`. Nothing about "I do not know where the boundary is" means "inside it".
+    // Nothing about "I do not know where the boundary is" means "inside it".
     expect(isWithinCwd(OUTSIDE, undefined)).toBe(false);
   });
 
@@ -49,7 +49,7 @@ describe('containment is fail-closed without a root', () => {
     expect(parsed.success).toBe(false);
     expect(parsed.error).toMatch(/no containment root/i);
     // The file must not come back either: without the guard this returns `[File: /etc/hostname (1
-    // lines)]` and what the file holds.
+    // lines)]` and what the file holds, on a host that has it.
     expect(parsed.output ?? '').not.toMatch(/etc\/hostname/);
   });
 });

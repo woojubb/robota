@@ -497,12 +497,13 @@ describe('headline is one bounded line', () => {
  *   not remove the record (only `close()` does), so an ordinary background task stays listed
  *   (queryable) after cancellation; a loop's is filtered out of the snapshot instead, since a loop
  *   the operator stopped is not "background work in progress" any more.
- * - A self-paced loop (never itself a `BackgroundTaskState` — see `ISessionLoopState`) is projected
- *   directly from `input.selfPacedLoops` for its `pending`/`running` phases, when it has no
- *   background-task representation of its own. Its `waiting` phase already has one: the disposable
- *   wake timer `armSelfPacedTimer` spawns (`kind: 'scheduled'`, `sessionLoopSelfPaced: true`) is
- *   itself a task in `input.tasks`, so projecting it again here would duplicate the row. `stopped`/
- *   `expired` loops are never projected, for the same "does not linger" reason as a cancelled task.
+ * - A self-paced loop (never itself an `IBackgroundTaskState` — see `ISessionLoopState`) is
+ *   projected directly from `input.selfPacedLoops` for its `pending`/`running` phases, when it has
+ *   no background-task representation of its own. Its `waiting` phase already has one: the
+ *   disposable wake timer `armSelfPacedTimer` spawns (`kind: 'scheduled'`, `sessionLoopSelfPaced:
+ *   true`) is itself a task in `input.tasks`, so projecting it again here would duplicate the row.
+ *   `stopped`/ `expired` loops are never projected, for the same "does not linger" reason as a
+ *   cancelled task.
  */
 describe('loop visibility and stop routing', () => {
   const idleMainThread = {

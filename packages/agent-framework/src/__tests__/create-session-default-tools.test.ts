@@ -8,8 +8,8 @@
  *  - `defaultTools` REPLACES the framework's `createDefaultTools()` tier (`[]` suppresses it entirely),
  *    exactly as `builtInAgents` replaces `BUILT_IN_AGENTS`;
  *  - the assembled list is deduped BY TOOL NAME, first occurrence wins, over the fixed tier order
- *    `defaultTier ⊕ additionalTools ⊕ goalTool` — the same "first entry for a name wins" rule
- *    `AgentDefinitionLoader` already applies within the built-in tier.
+ *    "default tier, additional tools, the session's own" — the same "first entry for a name wins"
+ *    rule `AgentDefinitionLoader` already applies within the built-in tier.
  *
  * Absent `defaultTools` and absent a duplicate name, the list starts with the framework's defaults
  * and then the additional tools; the session's own tools follow.

@@ -3,8 +3,8 @@
  *
  * This lives in its own module because the rename must not sit inside a
  * `try { … } catch { /* Session not initialized yet *\/ }`: a thrown report of "this record
- * cannot be written" would be swallowed by a catch meant for an uninitialised session — silence
- * replacing silence, which is the defect this leaf exists to remove.
+ * cannot be written" would be swallowed by a catch meant for an uninitialised session, and nobody
+ * would hear of it.
  *
  * The split here is between the two things such a catch would cover: obtaining the session id may
  * legitimately fail before initialisation and is handled; the STORE outcome may not be swallowed.

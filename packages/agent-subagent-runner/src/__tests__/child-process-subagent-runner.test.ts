@@ -196,11 +196,9 @@ describe('ChildProcessSubagentRunner', () => {
   });
 
   it('reports why a worker died instead of only its exit code', async () => {
-    // This is the defect's own diagnosability. A dead worker presents as
-    // `Subagent worker exited before result: exit code 1` because stderr was `'ignore'`, so the
-    // real cause — `Cannot find module …` — went to a stream nothing read, and the failure had
-    // to be bisected by hand. Pointing the entry at a module that does not exist reproduces
-    // exactly that shape.
+    // `Subagent worker exited before result: exit code 1` alone does not say why. The cause —
+    // `Cannot find module …` — is on the worker's stderr, so the report carries it. Pointing the
+    // entry at a module that does not exist produces exactly that shape.
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: {
@@ -634,11 +632,10 @@ describe('subagent worker IPC guards', () => {
 });
 
 describe('ChildProcessSubagentRunner — injected built-in agents', () => {
-  // An injected `builtInAgents` set REPLACES the module built-ins, and an empty array
-  // remove them entirely. The in-process sibling honoured it; this runner read only
-  // `customAgentRegistry`, so the composition root's choice reached one runner and not the other.
-  // Every case here drives the real runner, because the defect was that a field on the shared deps
-  // type was never read — an assertion on a helper would not have caught it either.
+  // An injected `builtInAgents` set REPLACES the module built-ins, and an empty array removes them
+  // entirely, in this runner as in the in-process one. Every case here drives the real runner: an
+  // assertion on a helper would not notice a field on the shared deps type that the runner never
+  // reads.
   const jobFor = (agentType: string): ISubagentJobStart => ({
     ...createJob(),
     request: { ...createJob().request, agentType },

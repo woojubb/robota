@@ -62,8 +62,8 @@ export function setCommandAutoCompactThreshold(
   source: TAutoCompactThresholdSource,
 ): void {
   // One path. `getSession().setAutoCompactThreshold(threshold)` is NOT the same operation: it takes
-  // no `source`, so a session-scoped change made through it would be recorded as whatever the
-  // reader assumes.
+  // no `source`, so after a change made through it the host would still report the source of the
+  // earlier threshold.
   context.setAutoCompactThreshold(threshold, source);
 }
 

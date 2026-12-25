@@ -11,9 +11,9 @@ import type { IAIProvider, IChatOptions, TUniversalMessage } from '@robota-sdk/a
  * Aborting a turn during auto-compaction leaves the conversation as it is.
  *
  * `executeRun` compacts at the head of a turn, with the turn's `abortSignal` in scope. Were the
- * signal not to reach the provider call of `compact()`, the provider would run to completion after
- * the user had cancelled, and the whole conversation would be replaced with a summary the user had
- * asked not to produce.
+ * signal not to reach `compact()`, the provider would run to completion after the user had
+ * cancelled, and the whole conversation would be replaced with a summary the user had asked not to
+ * produce. Were it only not to reach the provider call, the request in flight would run on.
  *
  * History is append-only source data; a FAILED compaction must leave it untouched
  * (`compaction-failure-preservation.test.ts`), and an ABORTED one is the same requirement.
@@ -61,8 +61,8 @@ function createOrchestrator(): CompactionOrchestrator {
 
 describe('compaction honours the turn abort', () => {
   it('passes the signal through to the provider call', async () => {
-    // Against the defect the provider is called with `{ model }` only, so a cancel mid-request
-    // cannot reach the request that is in flight.
+    // Without the signal in the options, a cancel mid-request could not reach the request that is
+    // in flight.
     const seen: Array<IChatOptions | undefined> = [];
     const controller = new AbortController();
 
@@ -182,7 +182,7 @@ describe('the turn signal reaches compaction through the run context', () => {
 
     await executeRun('hello', undefined, ctx, controller.signal).catch(() => undefined);
 
-    // Against the defect this is `undefined` — the signal was in scope and simply not passed.
+    // Were the signal in scope and not passed, this would be `undefined`.
     expect(received).toBe(controller.signal);
   });
 });

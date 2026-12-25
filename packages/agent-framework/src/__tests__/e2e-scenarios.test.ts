@@ -332,12 +332,9 @@ describe('E2E: Hook configuration to execution', () => {
 
     // 4. Both survive, in layer order.
     //
-    // This test asserted length 1 and called itself "should merge". The title was right and the
-    // assertion pinned the defect: `hooks` fell through mergeSettings' top-level spread, so the
-    // later layer replaced the whole object and the base Bash hook vanished. Two project layers
-    // rather than user-vs-project makes the trust gap smaller, not the behaviour different — and
-    // there is no way to express "remove that hook", so replacement was never an override anyone
-    // asked for. It was the only thing a spread could do.
+    // `mergeSettings` merges `hooks` per event. A top-level spread would let the later layer
+    // replace the whole object, and the base Bash hook would vanish — with no way to express
+    // "remove that hook", that would be no override anyone asked for.
     expect(config.hooks).toBeDefined();
     expect(config.hooks!.PreToolUse).toHaveLength(2);
     expect(config.hooks!.PreToolUse![0]!.matcher).toBe('Bash');

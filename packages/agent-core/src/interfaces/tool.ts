@@ -78,7 +78,7 @@ export type TToolMetadata = Record<
  *
  * IMPORTANT:
  * - This must support structured tool outputs without resorting to `any`.
- * - Prefer `ToolResultData` (derived from the canonical `UniversalValue` axis).
+ * - Prefer `TUniversalValue`, the canonical axis.
  */
 /**
  * Tool execution result - extended for ToolExecutionData compatibility

@@ -294,9 +294,9 @@ export function matchesAnyPattern(
 /**
  * Whether an argument-scoped pattern for this tool cannot be evaluated at all.
  *
- * `matchesPattern` answers `false` when the argument is unknowable, and `false` from a DENY list
- * means "not denied" — so `MyTool(secrets/**)` lost to a broader `allow: ['MyTool']` and the
- * invocation was auto-approved. "I cannot tell" is not "no".
+ * `matchesAnyPattern` answers `false` when the argument is unknowable, and `false` from a DENY list
+ * means "not denied" — so `MyTool(secrets/**)` would lose to a broader `allow: ['MyTool']` and the
+ * invocation would be auto-approved. "I cannot tell" is not "no".
  */
 export function hasUnevaluableArgumentPattern(
   toolName: string,

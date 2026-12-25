@@ -183,12 +183,11 @@ export class SubagentManager implements ISubagentManager {
   }
 
   /**
-   * The state hop of the same seam, and the last hand-written literal on it. It was a
-   * 24-key copy into a `Pick`-derived type, so the ~17 optional keys could be dropped silently —
-   * adding one to `ISubagentJobState`'s `Pick<>` list compiled clean and carried nothing. Now the
-   * pass-through half is the rest of the destructuring, so it is total by construction: only the
-   * keys this hop genuinely TRANSFORMS or deliberately WITHHOLDS are named, and each one that is
-   * withheld is a task-only concept a subagent job has no reader for.
+   * The state hop of the same seam. A key-by-key copy into a `Pick`-derived type could drop an
+   * optional key silently: one added to `ISubagentJobState`'s `Pick<>` list would compile clean and
+   * carry nothing. So the pass-through half is the rest of the destructuring, total by
+   * construction: only the keys this hop genuinely TRANSFORMS or deliberately WITHHOLDS are named,
+   * and each one that is withheld is a task-only concept a subagent job has no reader for.
    *
    * The spread makes the pass-through a blacklist, so the floor below closes the other direction: a
    * field added to `IBackgroundTaskState` and NOT added to `ISubagentJobState`'s `Pick<>` would flow

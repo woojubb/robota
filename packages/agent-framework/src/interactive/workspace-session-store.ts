@@ -355,9 +355,9 @@ export class WorkspaceProjectSessionStore implements IInteractiveSessionStore {
   /**
    * Every session this project holds, each with what the store concluded about it.
    *
-   * An entry it cannot read is REPORTED rather than filtered away — hiding two of four outcomes from
-   * the surface a person browses moves the defect instead of removing it. Replay-only sessions
-   * (a log with no snapshot) still appear, as they did before.
+   * An entry it cannot read is REPORTED rather than filtered away — hidden, "my session needs a
+   * different build" would look like "my session vanished". Replay-only sessions (a log with no
+   * snapshot) appear too.
    *
    * The one exception is a sealed snapshot the keys cannot open: there is no record to describe, so
    * it is not an entry, and {@link scan} says how many were left out. It still counts as present

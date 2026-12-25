@@ -125,14 +125,14 @@ describe('malformed tool-call arguments are isolated within a batch', () => {
     const agent = buildAgent(provider, tool);
 
     try {
-      // The defect made this reject with a ValidationError instead of resolving.
+      // Resolves: the call that cannot be decoded does not reject the run with a ValidationError.
       await agent.run('go');
 
       // The valid call executed exactly once, with its decoded parameters — not zero times.
       expect(tool.calls).toHaveLength(1);
       expect(tool.calls[0]).toEqual({ q: 'x' });
 
-      // The provider was called a second time with the tool results (the defect: it never was).
+      // The provider was called a second time with the tool results.
       expect(requests).toHaveLength(2);
 
       const history = agent.getHistory();

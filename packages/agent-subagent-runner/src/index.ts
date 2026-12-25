@@ -28,9 +28,8 @@ export type {
   TSubagentWorkerWireValue,
 } from './child-process-subagent-ipc.js';
 
-// `getDefaultSubagentWorkerPath` is gone, not renamed. It answered "where is my worker
-// file on disk?" from a library that cannot know — the answer is a property of the packaging step —
-// and it was wrong twice. The composition root now states how to start a copy of itself.
+// No default worker path: "where is my worker file on disk?" is a property of the packaging step,
+// which a library cannot know. The composition root states how to start a copy of itself.
 export {
   SUBAGENT_WORKER_MODE_FLAG,
   isSubagentWorkerModeArgv,

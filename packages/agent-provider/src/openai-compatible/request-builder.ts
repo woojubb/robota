@@ -67,15 +67,13 @@ export interface IOpenAICompatibleRequestInput {
 /**
  * Build the Chat-Completions request fields every OpenAI-compatible sibling sends.
  *
- * This is the ONE place that decides what a compat request carries. It exists because deepseek,
- * qwen and gemma each held a private `buildRequestParams` with the same body, so a field added to
- * one of them reached the model on that provider only — and `IChatOptions.responseFormat` is the
- * field that was added to none of them. A per-provider extra (deepseek's
- * `thinking` / `reasoning_effort`) is spread onto the result by its own provider, so what lives
- * here stays the part that is genuinely shared.
+ * This is the ONE place that decides what a compat request carries. Were each sibling (deepseek,
+ * qwen, gemma) to build its own, a field added to one of them would reach the model on that
+ * provider only. A per-provider extra (deepseek's `thinking` / `reasoning_effort`) is spread onto
+ * the result by its own provider, so what lives here stays the part that is genuinely shared.
  *
  * `validateTools` is deliberately NOT called here: it is a provider method, gemma does not call it,
- * and folding it in would change behaviour rather than preserve it.
+ * and folding it in would impose it there.
  */
 export function buildOpenAICompatibleRequestParams({
   messages,
