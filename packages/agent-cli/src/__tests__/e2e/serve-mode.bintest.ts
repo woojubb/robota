@@ -1,6 +1,7 @@
 import { announcedWebSocketPort } from '../../modes/websocket-listening-line.js';
-import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
+import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../helpers/product-runtime.js';
 import { endSourceRuns, spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
+import { removeTestHome } from '../helpers/test-home.js';
 /**
  * Black-box e2e for the real `the product --serve` headless runtime host.
  *
@@ -147,7 +148,8 @@ describe('built-in --serve black-box runtime host', () => {
 
   afterAll(async () => {
     await endSourceRuns();
-    for (const d of [binCwd, homeDir]) rmSync(d, { recursive: true, force: true });
+    rmSync(binCwd, { recursive: true, force: true });
+    await removeTestHome(homeDir, createBuiltInBinaryRuntime(homeDir));
   });
 
   it('rejects an unauthenticated connection before emitting any session data', async () => {
@@ -176,11 +178,15 @@ describe('built-in --serve black-box runtime host', () => {
     expect(complete?.result?.response).toBe(RECORDED_REPLY);
   });
 
-  it('SIGTERM shuts the runtime host down cleanly (graceful exit, no hang)', async () => {
-    run.child.kill('SIGTERM');
-    const { status } = await run.ended;
-    // Graceful shutdown path (serve-mode awaits host.shutdown then returns → exit 0), not a SIGKILL/crash.
-    expect(run.child.signalCode).not.toBe('SIGKILL');
-    expect(status === 0 || status === null).toBe(true);
-  });
+  // Windows delivers no SIGTERM: the process ends there without running a handler.
+  it.skipIf(process.platform === 'win32')(
+    'SIGTERM shuts the runtime host down cleanly (graceful exit, no hang)',
+    async () => {
+      run.child.kill('SIGTERM');
+      const { status } = await run.ended;
+      // The host's own shutdown ran and the process returned: the signal itself would leave no status.
+      expect(run.child.signalCode).toBeNull();
+      expect(status).toBe(0);
+    },
+  );
 });

@@ -1,5 +1,11 @@
-import { createBuiltInBinaryEnvironment, createTestBinaryEnvironment } from '../helpers/product-runtime.js';
+import {
+  createBuiltInBinaryEnvironment,
+  createBuiltInBinaryRuntime,
+  createTestBinaryEnvironment,
+} from '../helpers/product-runtime.js';
+import { fromSource } from '../helpers/source-run.js';
 import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
+import { removeTestHome } from '../helpers/test-home.js';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -22,7 +28,6 @@ const BIDIRECTIONAL_LOG = join(
   'fixtures',
   'mcp-bidirectional.jsonl',
 );
-const TSX = fileURLToPath(new URL('../../../node_modules/.bin/tsx', import.meta.url));
 
 async function startExternalMcpProbe(): Promise<{
   url: string;
@@ -141,10 +146,9 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       }),
     );
     const transport = new StdioClientTransport({
-      command: TSX,
+      command: process.execPath,
       args: [
-        '--conditions=product-source',
-        BIDIRECTIONAL_HOST,
+        ...fromSource(BIDIRECTIONAL_HOST),
         '--allowed-tools',
         'probe__echo,Read',
         'mcp',
@@ -211,7 +215,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       if (!carrierClosed) await client.close();
       await server.close();
       rmSync(cwd, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home);
     }
   });
 
@@ -287,7 +291,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     } finally {
       await client.close();
       rmSync(cwd, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home, createBuiltInBinaryRuntime(home));
     }
   });
 
@@ -305,7 +309,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     expect(exit).toBe(1);
     expect(stdout).toBe('');
     expect(stderr).toContain('cannot be combined');
-    rmSync(home, { recursive: true, force: true });
+    await removeTestHome(home, createBuiltInBinaryRuntime(home));
   });
 
   it('refuses an untrusted Git workspace before connecting the carrier', async () => {
@@ -329,11 +333,12 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
       rmSync(cwd, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home, createBuiltInBinaryRuntime(home));
     }
   });
 
-  it('exits cleanly on SIGTERM after the carrier is ready', async () => {
+  // Windows delivers no SIGTERM: the process ends there without running a handler.
+  it.skipIf(process.platform === 'win32')('exits cleanly on SIGTERM after the carrier is ready', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'test-product-mcp-signal-cwd-'));
     const home = mkdtempSync(join(tmpdir(), 'test-product-mcp-signal-home-'));
     mkdirSync(join(home, '.robota'));
@@ -389,7 +394,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
       rmSync(cwd, { recursive: true, force: true });
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home, createBuiltInBinaryRuntime(home));
     }
   });
 });
