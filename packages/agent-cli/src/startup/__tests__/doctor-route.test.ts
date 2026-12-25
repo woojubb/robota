@@ -1,7 +1,7 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import {
   enableSecureConversations,
-  resolveSecureRuntime,
+  resolveRuntimeAgain,
 } from '../../__tests__/helpers/secure-product-state.js';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -265,7 +265,7 @@ describe('test-product doctor route', () => {
     expect(storageOf(plain)).toEqual({ root, sessions: join(root, 'sessions') });
 
     await enableSecureConversations(plain);
-    expect(storageOf(resolveSecureRuntime(plain))).toEqual({
+    expect(storageOf(resolveRuntimeAgain(plain))).toEqual({
       root,
       sessions: join(root, 'secure-v1', 'sessions'),
     });

@@ -144,7 +144,7 @@ async function inspectRealWorkspaceTrust(
   try {
     response = await requestWorkspaceRootBroker(endpoint, {
       op: 'inspect', root: identity.worktreeRoot,
-    });
+    }, undefined, { timeoutMs: runtime.brokerTimeoutMs });
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ECONNREFUSED') {

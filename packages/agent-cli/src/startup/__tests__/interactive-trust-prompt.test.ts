@@ -257,7 +257,10 @@ describe('test-product trust status --json', () => {
       SYNTHETIC_DESTINATION: 'https://fixture.invalid',
       UNRELATED_PRIVATE_TOKEN: 'unrelated-secret-value',
     }).map(([key, value]) => `${key}=${value}`).join('\n'));
-    const selected = resolveCliRuntimeContext({ environment: { HOME: home, PRODUCT_CONFIG_FILE: selectedFile } });
+    const selected = resolveCliRuntimeContext({
+      environment: { HOME: home, PRODUCT_CONFIG_FILE: selectedFile },
+      brokerTimeoutMs: runtime.brokerTimeoutMs,
+    });
     const projectSettings = join(repo, selected.layout.projectDirectory, 'settings.json');
     mkdirSync(join(repo, selected.layout.projectDirectory));
     writeFileSync(projectSettings, '{ malformed until trusted }');

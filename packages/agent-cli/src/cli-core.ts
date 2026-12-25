@@ -146,7 +146,7 @@ import {
 import { runPreparsedCliCommand } from './startup/preparsed-command-routing.js';
 import { isEarlyForwardedDaemon, runEarlyForwardedDaemon, validateForwardedEnvironment } from './startup/early-forwarded-daemon.js';
 import { forwardedEnvironmentRequested, receiveForwardedEnvironment } from './startup/forwarded-environment.js';
-import { createCliRuntimeContext } from './product/runtime-context.js';
+import { deriveCliRuntimeContext } from './product/runtime-context.js';
 import { assertProductConversationLaunch, copyProductSecureMode, productSecureMode } from './product/session-sealing.js';
 import { applyLaunchInvocation } from './launch-intent/open-invocation-host.js';
 import {
@@ -269,7 +269,7 @@ export async function startCliCore(
     installProductChildSessions(initialRuntime);
     await validateForwardedEnvironment(initialRuntime, startProviderDefinitions(initialOptions, initialRuntime), process.cwd(), optionArgv(process.argv).includes('--restricted-workspace'), forwarded.environment, forwarded.availableCredentialNames);
     reportedCredentialNames = forwarded.availableCredentialNames;
-    productRuntime = createCliRuntimeContext(initialRuntime.config, { ...initialRuntime.environment, ...forwarded.environment }, initialRuntime.artifact, initialRuntime.conversationMode, initialRuntime.forwardedEnvironment);
+    productRuntime = deriveCliRuntimeContext(initialRuntime, { environment: { ...initialRuntime.environment, ...forwarded.environment } });
     copyProductSecureMode(initialRuntime, productRuntime);
   }
   if (earlyForwardedDaemon) {

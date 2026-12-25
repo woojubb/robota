@@ -26,10 +26,11 @@ export async function enableSecureConversations(
     writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
 }
 
-/** The runtime a process started now would resolve for `runtime`'s state root, once it is secure. */
-export function resolveSecureRuntime(runtime: ICliRuntimeContext): ICliRuntimeContext {
+/** The runtime a process of the same host, started now, would resolve for `runtime`'s state root. */
+export function resolveRuntimeAgain(runtime: ICliRuntimeContext): ICliRuntimeContext {
   return resolveCliRuntimeContext({
     productConfig: runtime.config,
     environment: runtime.environment,
+    brokerTimeoutMs: runtime.brokerTimeoutMs,
   });
 }

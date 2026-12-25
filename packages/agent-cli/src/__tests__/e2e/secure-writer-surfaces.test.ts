@@ -41,7 +41,7 @@ import { createTestProductRuntime } from '../helpers/product-runtime.js';
 import { probeArgs } from '../helpers/probe-tool-args.js';
 import {
   enableSecureConversations,
-  resolveSecureRuntime,
+  resolveRuntimeAgain,
 } from '../helpers/secure-product-state.js';
 import { createTrustedWorkspaceProjectAccess } from '../helpers/trusted-workspace-project-access.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
@@ -188,7 +188,7 @@ describe('the writer surfaces in secure conversations', () => {
   async function secureRuntime(options: { keyring?: boolean } = {}): Promise<ICliRuntimeContext> {
     const plain = createTestProductRuntime('test-product', { HOME: home });
     await enableSecureConversations(plain, options);
-    return resolveSecureRuntime(plain);
+    return resolveRuntimeAgain(plain);
   }
 
   /** Runs `argv` as a process would, over a fresh scripted provider; the exit code, or the error it threw. */
@@ -356,7 +356,7 @@ describe('the writer surfaces in secure conversations', () => {
       HOME: join(TMP_BASE, 'no-keyring-home'),
     });
     await enableSecureConversations(gone, { keyring: false });
-    const withoutKeyring = resolveSecureRuntime(gone);
+    const withoutKeyring = resolveRuntimeAgain(gone);
     mkdirSync(join(TMP_BASE, 'no-keyring-home'), { recursive: true });
 
     const result = await run(['-p', PROMPT], { productRuntime: withoutKeyring });
@@ -619,7 +619,7 @@ describe('the writer surfaces in secure conversations', () => {
         HOME: join(TMP_BASE, 'no-keyring-terminal-home'),
       });
       await enableSecureConversations(gone, { keyring: false });
-      const withoutKeyring = resolveSecureRuntime(gone);
+      const withoutKeyring = resolveRuntimeAgain(gone);
       mkdirSync(join(TMP_BASE, 'no-keyring-terminal-home'), { recursive: true });
       const mounted = mountedPresentation();
 

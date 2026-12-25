@@ -37,6 +37,11 @@ export interface IStartCliOptions {
    * client; the launcher's own limit without it. Host-owned, never chosen by settings or arguments.
    */
   forwardedStartDeadline?: AbortSignal;
+  /**
+   * How long the workspace-root broker may stay silent on each request this process makes of it: ten
+   * seconds without it, no limit at 0. Host-owned, never chosen by settings or arguments.
+   */
+  brokerTimeoutMs?: number;
   /** Host-owned product configuration resolved once per invocation. */
   productConfig?: IProductConfig;
   /** Explicit source/development environment snapshot; never retained across invocations. */

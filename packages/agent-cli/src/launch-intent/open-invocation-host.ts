@@ -63,7 +63,7 @@ function createLaunchInvocationDeps(runtime: ICliRuntimeContext): IResolveLaunch
         const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
         const response = await requestWorkspaceRootBroker(endpoint, {
           op: 'inspect', root: identity.worktreeRoot,
-        });
+        }, undefined, { timeoutMs: runtime.brokerTimeoutMs });
         return response.status === 'trusted' || response.status === 'untrusted' ||
           response.status === 'revoked' || response.status === 'stale/replaced'
           ? response.status : 'unknown';

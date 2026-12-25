@@ -42,10 +42,10 @@ import {
 import { NodePromptHistoryFile, NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { resolveRuntimeAgain } from '../../__tests__/helpers/secure-product-state.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { compactProductPromptHistory } from '../../product/session-stores.js';
 import { overrideProductSecureMode, productSecureMode } from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
@@ -424,10 +424,7 @@ describeSealing('secure migrate', () => {
     );
     mkdirSync(scaffold, { mode: 0o700, recursive: true });
     const current = () =>
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      });
+      resolveRuntimeAgain(runtime);
 
     const { code, questions } = await secure(['enable'], undefined, undefined, {
       productRuntime: current(),
@@ -472,10 +469,7 @@ describeSealing('secure migrate', () => {
       const transcript = join(legacy, 'transcript');
       writeFileSync(transcript, CANARY);
       writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
-      const sealed = resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      });
+      const sealed = resolveRuntimeAgain(runtime);
 
       const { code } = await secure(
         dryRun ? ['migrate', '--dry-run'] : ['migrate'],
@@ -522,10 +516,7 @@ describeSealing('secure migrate', () => {
 
     expect(code, out()).toBe(EXIT_INCOMPLETE);
     expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
+      resolveRuntimeAgain(runtime).conversationMode,
     ).toBe('preparing');
     expect(out()).toContain(spill);
     expect(readFileSync(join(spill, 'result.json'), 'utf8')).toBe(CANARY);
@@ -539,19 +530,13 @@ describeSealing('secure migrate', () => {
     const first = await secure(['enable'], 'y', undefined, { interactive: false });
     expect(first.code).toBe(0);
     expect(
-      resolveCliRuntimeContext({
-        productConfig: runtime.config,
-        environment: runtime.environment,
-      }).conversationMode,
+      resolveRuntimeAgain(runtime).conversationMode,
     ).toBe('secure');
     expect((await readBack(archive)).texts).toEqual(texts);
     expect(readFileSync(historyPath(), 'utf8')).not.toContain(CANARY);
     expect(readFileSync(archive, 'utf8')).not.toContain(CANARY);
 
-    const selected = resolveCliRuntimeContext({
-      productConfig: runtime.config,
-      environment: runtime.environment,
-    });
+    const selected = resolveRuntimeAgain(runtime);
     expect((await secure(['disable'], 'yes', undefined, { productRuntime: selected })).code).toBe(
       0,
     );

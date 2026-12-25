@@ -21,7 +21,7 @@ import {
 } from '../../__tests__/helpers/product-runtime.js';
 import {
   enableSecureConversations,
-  resolveSecureRuntime,
+  resolveRuntimeAgain,
 } from '../../__tests__/helpers/secure-product-state.js';
 import {
   DEBUGGER_ATTACH_OPT_OUT_ENV,
@@ -76,7 +76,7 @@ async function secureRuntime(options: { readonly keyring?: boolean } = {}) {
   homes.push(home);
   const plain = createTestProductRuntime('test-product', { HOME: home });
   await enableSecureConversations(plain, options);
-  return resolveSecureRuntime(plain);
+  return resolveRuntimeAgain(plain);
 }
 
 const REFUSAL = /sealing key holder is unavailable; no conversation store may open/u;
@@ -370,7 +370,7 @@ describe('refusing debugger attach in the processes that can hold read keys', ()
       TEST_PRODUCT_ALLOW_DEBUGGER_ATTACH: '1',
     });
     await enableSecureConversations(plain);
-    const runtime = resolveSecureRuntime(plain);
+    const runtime = resolveRuntimeAgain(plain);
     expect(runtime.environment[DEBUGGER_ATTACH_OPT_OUT_ENV]).toBe('1');
 
     const holder = registerLockedKeyHolder(runtime, ['node', 'cli'], undefined);
@@ -393,7 +393,7 @@ describe('refusing debugger attach in the processes that can hold read keys', ()
       TEST_PRODUCT_ALLOW_DEBUGGER_ATTACH: '1',
     });
     await enableSecureConversations(plain);
-    const runtime = resolveSecureRuntime(plain);
+    const runtime = resolveRuntimeAgain(plain);
 
     const started = startSecureRuntimeOrExit(runtime, SUPERVISED, createRuntimeIdentity());
 

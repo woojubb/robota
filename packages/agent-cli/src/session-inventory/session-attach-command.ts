@@ -192,7 +192,7 @@ export async function runSessionAttachCommand(
           if (generation === undefined) throw new Error('Secure attach needs a runtime generation.');
           if (!row.cwd) throw new Error('The secure runtime workspace is unavailable.');
           return openSecureAttach({ id: selectedId, mode: selectedMode, root: selectedRoot, generation, handover, deadline,
-            workspace: row.cwd, brokerEndpoint: await ensureWorkspaceRootBroker(product),
+            workspace: row.cwd, brokerEndpoint: await ensureWorkspaceRootBroker(product), brokerTimeoutMs: product.brokerTimeoutMs,
             onMismatch: () => process.stderr.write('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
         },
         render: (open) => render({ ...open, mode, sessionLabel: id, screenReaderFlag }),
