@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
 import { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -13,7 +14,7 @@ import {
   parseDesktopDaemonStart,
 } from '../../desktop-host.js';
 import { createTestProductEnvironment } from '../../__tests__/helpers/product-runtime.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { launchCliBroker } from '../workspace-root-broker-composition.js';
 
 const home = mkdtempSync(join(tmpdir(), 'desktop-consumer-'));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
@@ -143,7 +144,7 @@ describe('public desktop CLI attachment', () => {
   });
 });
 
-describe.skipIf(process.platform === 'win32')('the default approval of a trust answer', () => {
+describe('the default approval of a trust answer', () => {
   it('approves the prepared candidate at the broker of the product state root', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'desktop-approval-'));
     const folder = join(parent, 'folder');
@@ -165,9 +166,11 @@ describe.skipIf(process.platform === 'win32')('the default approval of a trust a
           : JSON.stringify({ askable: true, workspace: folder, loads: [], candidate }) };
       },
     });
-    endpoint = workspaceRootBrokerEndpoint(controller.config.storage.userRoot);
-    mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-    const broker = await startTestBroker(endpoint, dirname(endpoint), join(controller.config.storage.userRoot, 'workspace-trust.json'));
+    const { userRoot } = controller.config.storage;
+    endpoint = workspaceRootBrokerEndpoint(userRoot);
+    const broker = await startTestWorkspaceRootBroker(
+      { userRoot, historyFile: join(userRoot, 'workspace-trust.json') }, launchCliBroker,
+    );
     try {
       const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: folder });
       if (prepared.status !== 'prepared') throw new Error('The test folder could not be prepared.');
@@ -176,7 +179,6 @@ describe.skipIf(process.platform === 'win32')('the default approval of a trust a
       expect(await requestWorkspaceRootBroker(endpoint, { op: 'inspect', root: folder })).toMatchObject({ status: 'trusted' });
     } finally {
       await broker.close();
-      rmSync(dirname(endpoint), { recursive: true, force: true });
       rmSync(parent, { recursive: true, force: true });
     }
   }, 30_000);

@@ -49,6 +49,7 @@ afterEach(() => {
   rmSync(home, { recursive: true, force: true });
 });
 
+// Windows has no mode bits: the access list the user's profile inherits keeps others out.
 describe.runIf(posix)('owner-only file credential store: permissions', () => {
   it('writes each secret as a 0600 file in a 0700 directory', async () => {
     await createFileCredentialStore(directory, { withinRoot: root }).set(KEY, SECRET);

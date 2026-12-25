@@ -42,12 +42,17 @@ export class TestTerminal {
       if (this.exited !== undefined) return;
       // A wait still open now never got what it waited for: show what there was instead.
       if (this.watchers.size > 0) process.stderr.write(`still waiting; shown:\n${this.tail()}\n`);
-      this.pty.kill('SIGKILL');
+      this.kill();
     });
   }
 
   get pid(): number {
     return this.pty.pid;
+  }
+
+  /** Ends the process at once, unless it has ended. A Windows pseudo-terminal passes no signal on. */
+  kill(): void {
+    if (this.exited === undefined) process.kill(this.pid, 'SIGKILL');
   }
 
   /** Everything shown since the last wait matched, as text. */

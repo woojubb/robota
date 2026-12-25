@@ -6,9 +6,11 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
+  copyFileSync,
   createReadStream,
   mkdtempSync,
   openSync,
@@ -17,6 +19,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
@@ -28,6 +31,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openInBrowser } from '../browser-opener.js';
 
 import type { ChildProcess } from 'node:child_process';
+import type { Socket } from 'node:net';
 
 // The real spawn, kept so a test can follow the opener's process and read how it was started.
 vi.mock('node:child_process', async (importOriginal) => {
@@ -35,10 +39,9 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, spawn: vi.fn(actual.spawn) };
 });
 
-const POSIX = process.platform !== 'win32';
 const url = new URL('https://example.test/authorize');
 let bin: string;
-let originalPath: string | undefined;
+let originalEnvironment: { PATH?: string; NODE_OPTIONS?: string };
 let opener: IForegroundOpener | undefined;
 
 interface IForegroundOpener {
@@ -53,7 +56,7 @@ interface IForegroundOpener {
 beforeEach(() => {
   vi.mocked(spawn).mockClear();
   bin = realpathSync(mkdtempSync(join(tmpdir(), 'opener-stub-')));
-  originalPath = process.env.PATH;
+  originalEnvironment = { PATH: process.env.PATH, NODE_OPTIONS: process.env.NODE_OPTIONS };
 });
 
 afterEach(async () => {
@@ -63,7 +66,10 @@ afterEach(async () => {
     opener = undefined;
     vi.useRealTimers();
     resetChildSessionsForTesting();
-    process.env.PATH = originalPath;
+    for (const [name, value] of Object.entries(originalEnvironment)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
     rmSync(bin, { recursive: true, force: true });
   }
 });
@@ -72,7 +78,66 @@ afterEach(async () => {
  * Puts an opener on PATH that stays in the foreground, as `xdg-open` can, until the test releases it.
  * It writes what it does into a pipe, whose end is the end of the opener.
  */
-function installForegroundOpener(): IForegroundOpener {
+function installForegroundOpener(): Promise<IForegroundOpener> | IForegroundOpener {
+  return process.platform === 'win32' ? installWindowsOpener() : installPosixOpener();
+}
+
+/**
+ * Windows starts nothing but programs by name, so the opener there is Node under that name. A preload
+ * does the opener's work before Node looks at the address it was given, and ends it.
+ */
+async function installWindowsOpener(): Promise<IForegroundOpener> {
+  const channel = `\\\\.\\pipe\\opener-${randomUUID()}`;
+  let said = '';
+  let connection: Socket | undefined;
+  let start!: () => void;
+  const started = new Promise<void>((resolve) => (start = resolve));
+  const server = createServer((socket) => {
+    connection = socket;
+    socket.on('data', (chunk) => {
+      said += String(chunk);
+      start();
+    });
+    socket.on('error', () => socket.destroy());
+  });
+  server.listen(channel);
+  await once(server, 'listening');
+  const work = join(bin, 'opener.cjs');
+  writeFileSync(
+    work,
+    `const { openSync, readSync, writeSync } = require('node:fs');
+const channel = openSync(${JSON.stringify(channel)}, 'r+');
+writeSync(channel, 'started\\n');
+readSync(channel, Buffer.alloc(1));
+writeSync(channel, 'released\\n');
+process.exit(0);
+`,
+  );
+  copyFileSync(process.execPath, join(bin, 'xdg-open.exe'));
+  process.env.PATH = bin;
+  process.env.NODE_OPTIONS = `--require ${JSON.stringify(work)}`;
+  let gone: Promise<unknown> = Promise.resolve();
+  return {
+    // Its program file can be removed only once the process is gone.
+    watch: (child) => {
+      gone = new Promise((resolve) => {
+        child.once('exit', resolve);
+        child.once('error', resolve);
+      });
+      void gone.then(start);
+    },
+    started,
+    release: async () => {
+      if (connection?.writable) connection.write('\n');
+      await gone;
+      if (connection !== undefined && !connection.closed) await once(connection, 'close');
+      server.close();
+      return said;
+    },
+  };
+}
+
+function installPosixOpener(): IForegroundOpener {
   const report = join(bin, 'report');
   const release = join(bin, 'release');
   execFileSync('mkfifo', [report, release]);
@@ -129,7 +194,7 @@ async function openWithForegroundOpener(): Promise<{
   exitListenersAdded: number;
   spawnOptions: unknown;
 }> {
-  const installed = installForegroundOpener();
+  const installed = await installForegroundOpener();
   opener = installed;
   // Any clock the call set to end the opener is run out below, before the opener is released.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
@@ -152,7 +217,7 @@ function expectNothingToEndIt(spawnOptions: unknown): void {
   expect(spawnOptions).not.toHaveProperty('signal');
 }
 
-describe.skipIf(!POSIX)('opening the browser', () => {
+describe('opening the browser', () => {
   it('resolves as soon as the opener starts in plain mode, while the opener stays in the foreground', async () => {
     const { report, spawnOptions } = await openWithForegroundOpener();
 

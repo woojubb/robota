@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -283,14 +284,11 @@ it('shows an owner-side manifest example without contacting Desk or revealing th
   expect(output).not.toContain(c.token);
 });
 
-it.runIf(process.platform !== 'win32')('rejects a public local execution manifest', () => {
+it('rejects a public local execution manifest', () => {
   const c = setup();
   const path = join(c.local, 'manifest.json');
-  const mode = statSync(path).mode;
-  try {
-    chmodSync(path, 0o644);
-    expect(() => readDeskManifest(c.userRoot)).toThrow(/private/);
-  } finally {
-    chmodSync(path, mode);
-  }
+  // S-1-1-0 is everyone, whatever the language of the machine calls them.
+  if (process.platform === 'win32') execFileSync('icacls', [path, '/grant', '*S-1-1-0:R']);
+  else chmodSync(path, 0o644);
+  expect(() => readDeskManifest(c.userRoot)).toThrow(/private/);
 });

@@ -54,6 +54,7 @@ afterEach(async () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 25 });
 });
 
+// Only Linux can prove that a project write stays under the trusted root, so only there is a session the project's.
 it.runIf(process.platform === 'linux')(
   'forks a project session into a real child that claims the lease and completes its turn',
   async () => {

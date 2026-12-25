@@ -959,6 +959,7 @@ describeSealing('secure migrate', () => {
     expect(readFileSync(join(editor, 'buffer.md'), 'utf8')).toBe(CANARY);
   });
 
+  // Only Linux can prove that a project write stays under the trusted root, so only there does a project hold records.
   it.skipIf(process.platform !== 'linux')(
     'is incomplete, exit 5, when a project record has another name or its pending memory candidates are a link',
     async () => {
@@ -1050,6 +1051,7 @@ describeSealing('secure migrate', () => {
     },
   );
 
+  // Only Linux can prove that a project write stays under the trusted root, so only there does a project hold records.
   it.runIf(process.platform === 'linux')(
     'ends incomplete when proceed past an unchecked process leaves only pending memory candidates',
     async () => {

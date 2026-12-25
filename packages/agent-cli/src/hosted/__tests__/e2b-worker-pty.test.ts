@@ -51,6 +51,7 @@ function interactiveBash(home: string) {
   };
 }
 
+// The shell here stands for the one inside an E2B sandbox, which is always a Linux machine's.
 describe.skipIf(process.platform === 'win32')('E2B bootstrap through an actual Bash PTY', () => {
   it.each([
     'prefix\u0015printf PTY_ARGUMENT_INJECTION\n#',

@@ -12,7 +12,8 @@ import { unlessEnded } from './unless-ended.js';
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 
-const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+const { resolve } = createRequire(import.meta.url);
+const tsxLoader = pathToFileURL(resolve('tsx')).href;
 
 /**
  * What Node is given to run a TypeScript entry of this checkout, on every platform. The loader is
@@ -22,8 +23,20 @@ export function fromSource(entry: string): readonly string[] {
   return ['--import', tsxLoader, '--conditions=product-source', entry];
 }
 
+const cliEntry = fileURLToPath(new URL('../../bin.ts', import.meta.url));
+
 /** What Node is given to run the configured CLI from source. */
-export const SOURCE_CLI = fromSource(fileURLToPath(new URL('../../bin.ts', import.meta.url)));
+export const SOURCE_CLI = fromSource(cliEntry);
+
+/** What Node is given to run it on the SDK of this checkout, as the launcher's `--workspace-sdk` does. */
+export const WORKSPACE_SDK_CLI: readonly string[] = [
+  '--import',
+  pathToFileURL(resolve('tsx/esm')).href,
+  '--import',
+  new URL('../../../../../scripts/dev/workspace-sdk.mjs', import.meta.url).href,
+  '--conditions=product-source',
+  cliEntry,
+];
 
 export interface ISourceRunResult {
   status: number | null;
