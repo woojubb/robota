@@ -12,14 +12,21 @@
  * Runs under `test:pty` against the built CLI (`pnpm build` first).
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { PROMPT, spawnTui, thenIdle, thenPrompt, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  thenIdle,
+  thenPrompt,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -44,7 +51,7 @@ describe('screen-reader mode through the real binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('--screen-reader emits no box-drawing chrome, role labels, and OSC 133 marks', async () => {
@@ -85,7 +92,7 @@ describe('the same fixture with the mode off', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('the SAME fixture without the flag still renders the bordered UI (default-off)', async () => {
@@ -120,7 +127,7 @@ describe('configured turn-mark override through the real binary', () => {
 
   afterEach(async () => {
     await session?.disposeAsync();
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   for (const [label, env, expected] of [
@@ -141,6 +148,20 @@ describe('configured turn-mark override through the real binary', () => {
   }
 });
 
+/**
+ * The announcement is the first thing on the terminal. On Windows one notice of the host stands before
+ * it: a start says there that sessions of this machine cannot find each other.
+ */
+function expectAnnouncedFirst(shown: string, announcement: string): void {
+  expect(shown).toContain(announcement);
+  const before = shown.slice(0, shown.indexOf(announcement)).trim();
+  expect(before).toMatch(
+    process.platform === 'win32'
+      ? /^Local peer discovery is off for this session: [\s\S]*\.$/
+      : /^$/,
+  );
+}
+
 describe('the channel the mode was enabled through', () => {
   let projectDir: string;
   let session: IPtySession | undefined;
@@ -153,7 +174,7 @@ describe('the channel the mode was enabled through', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('PRODUCT_SCREEN_READER=1 with no flag announces the env channel first', async () => {
@@ -165,9 +186,7 @@ describe('the channel the mode was enabled through', () => {
 
     await session.waitFor(PROMPT);
 
-    expect(session.snapshot().trimStart().startsWith('[Screen reader mode: on via env]')).toBe(
-      true,
-    );
+    expectAnnouncedFirst(session.snapshot(), '[Screen reader mode: on via env]');
   });
 
   it('--screen-reader beats PRODUCT_SCREEN_READER=0 and says so', async () => {
@@ -180,8 +199,6 @@ describe('the channel the mode was enabled through', () => {
 
     await session.waitFor(PROMPT);
 
-    expect(session.snapshot().trimStart().startsWith('[Screen reader mode: on via flag]')).toBe(
-      true,
-    );
+    expectAnnouncedFirst(session.snapshot(), '[Screen reader mode: on via flag]');
   });
 });

@@ -6,6 +6,7 @@ import { useNumberedSelection } from './hooks/useNumberedSelection.js';
 import { useTerminalSize } from './hooks/useTerminalSize.js';
 import { useKeyInput } from './key-input.js';
 import { formatNumberedSelectionPrompt, numberedRowPrefix } from './numbered-list.js';
+import { openTerminalInput } from './open-terminal-input.js';
 import { Text } from './SafeText.js';
 import {
   writeScreenReaderAnnouncement,
@@ -872,9 +873,9 @@ export async function renderSupervisedSessionView(
   let attach: ISupervisedAttachRequest | undefined;
   let start: { readonly choice?: TSupervisedStartTrustChoice } | undefined;
   let pr: { readonly id: string; readonly generation: string } | undefined;
-  // The attached App pauses stdin when it unmounts. A view reopened after detach must resume it
-  // before Ink subscribes again, otherwise the view paints but ignores q/Escape and other keys.
-  process.stdin.resume();
+  // The attached App pauses stdin when it unmounts. A view reopened after detach must open it again
+  // before Ink subscribes, otherwise the view paints but ignores q/Escape and other keys.
+  openTerminalInput();
   const instance = render(
     <ScreenReaderProvider enabled={options.screenReader}>
       <SupervisedSessionView

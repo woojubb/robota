@@ -1,5 +1,5 @@
 /**
- * Where a passphrase or recovery key is typed: a terminal, and nothing else.
+ * Where a passphrase, a recovery key or the yes of a person is typed: a terminal, and nothing else.
  *
  * On macOS and Linux that is `openSecretTerminal` — the controlling terminal opened as streams of its
  * own, raw and silent, with no fallback to a pipe or a file. That path does not exist on Windows (no
@@ -44,7 +44,7 @@ function consoleIsInteractive(streams: IConsoleStreams): boolean {
  * The console variant of a secret terminal. It cannot switch to an alternate screen the way the
  * controlling-terminal path does, so what it shows stays in the console's scrollback until the
  * screen is cleared (best effort: Windows consoles that do not interpret the control sequence print
- * them instead). Everything typed is read hidden, whatever `echo` asks for.
+ * them instead).
  */
 function openConsoleTerminal(streams: IConsoleStreams): ISecretTerminalSession | undefined {
   if (!consoleIsInteractive(streams)) return undefined;
@@ -61,6 +61,7 @@ function openConsoleTerminal(streams: IConsoleStreams): ISecretTerminalSession |
           try {
             return await promptHiddenLine(prompt, streams, {
               requireTty: true,
+              echo: options?.echo === true,
               ...(options?.signal === undefined ? {} : { signal: options.signal }),
             });
           } catch (error) {

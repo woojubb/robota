@@ -1,6 +1,6 @@
 /** The pre-write park on the built CLI, observed through a real PTY. */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import {
   FRAME_END,
   FRAME_START,
   PROMPT,
+  removeCliFixture,
   REPORTED_ENTER,
   spawnTui,
   writeTuiProviderSettings,
@@ -79,7 +80,7 @@ describe('the pre-write park through the real binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('under the park the chunks of a commit are contiguous, and the marks stay in order', async () => {

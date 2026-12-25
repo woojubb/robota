@@ -17,7 +17,6 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
-  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,8 +26,8 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createPtyEnv } from './isolated-home.js';
-import { grantWorkspaceTrust, spawnTui } from './pty-driver.js';
-import { drawnInput } from './spawn-pty.js';
+import { grantWorkspaceTrust, removeCliFixture, spawnTui } from './pty-driver.js';
+import { drawnInput, ptyHangBoundMs } from './spawn-pty.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -119,7 +118,7 @@ function openHeadless(
     cwd,
     env: { ...fixture.env, TERM: 'dumb' },
     encoding: 'utf8',
-    timeout: 60_000,
+    timeout: ptyHangBoundMs(),
   });
 }
 
@@ -177,7 +176,7 @@ describe('configured open deep link through the CLI binary', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    if (fixture) rmSync(fixture.root, { recursive: true, force: true });
+    if (fixture) await removeCliFixture(fixture.root);
     fixture = undefined;
   });
 

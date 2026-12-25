@@ -9,13 +9,19 @@
  * test:pty`) against `packages/agent-cli/bin/agent.cjs`.
  */
 
-import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, it } from 'vitest';
 
-import { ESCAPE, PROMPT, spawnTui, writeTuiProviderSettings } from './pty-driver.js';
+import {
+  ESCAPE,
+  PROMPT,
+  removeCliFixture,
+  spawnTui,
+  writeTuiProviderSettings,
+} from './pty-driver.js';
 
 import type { IPtySession } from './pty-driver.js';
 
@@ -33,7 +39,7 @@ describe('Background-work drill-in entry point through a real PTY', () => {
   afterEach(async () => {
     await session?.disposeAsync();
     session = undefined;
-    rmSync(projectDir, { recursive: true, force: true });
+    await removeCliFixture(projectDir);
   });
 
   it('Ctrl+B opens the execution-workspace switcher, Esc returns to the prompt', async () => {

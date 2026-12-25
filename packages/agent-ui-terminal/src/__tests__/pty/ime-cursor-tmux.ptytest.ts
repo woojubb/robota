@@ -20,7 +20,6 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
-  rmSync,
   writeFileSync,
   realpathSync,
 } from 'node:fs';
@@ -31,7 +30,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import korean from '../__fixtures__/korean-text.json';
 
 import { fixtureProductEnvironment } from './isolated-home.js';
-import { completeFrames, grantWorkspaceTrust, PROMPT } from './pty-driver.js';
+import { completeFrames, grantWorkspaceTrust, PROMPT, removeCliFixture } from './pty-driver.js';
 import { ptyHangBoundMs, stripAnsi } from './spawn-pty.js';
 
 const REPO_ROOT = resolve(__dirname, '../../../../..');
@@ -205,11 +204,11 @@ describe.skipIf(TMUX === undefined)(
       run = { root, socket: join(root, 'sock') };
     });
 
-    afterEach(() => {
+    afterEach(async () => {
       if (TMUX !== undefined) {
         spawnSync(TMUX, ['-S', run.socket, 'kill-server'], { stdio: 'ignore' });
       }
-      rmSync(run.root, { recursive: true, force: true });
+      await removeCliFixture(run.root);
     });
 
     it('24-row pane: tmux reports the cursor VISIBLE on the input row at the composition column', async () => {
