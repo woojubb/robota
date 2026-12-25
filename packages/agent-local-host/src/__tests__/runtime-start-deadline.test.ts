@@ -9,11 +9,11 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: spawnMock,
 }));
 
-import { startPlainRuntime } from '../runtime-process-launch.js';
+import { startPlainRuntime, type IStartedRuntime } from '../runtime-process-launch.js';
 
 const NOT_READY = 'Supervised session did not become ready in time.';
 
-function start(deadline?: AbortSignal): Promise<string> {
+function start(deadline?: AbortSignal): Promise<IStartedRuntime> {
   return startPlainRuntime('/work', {
     command: { executable: 'fixture-runtime', execArgs: [], entryArgs: ['runtime-entry.js'] },
     layout: {
@@ -101,7 +101,7 @@ describe('the deadline of a runtime start', () => {
     const id = launchedId();
     child.emit('message', { kind: 'ready', id });
     child.emit('message', { kind: 'acknowledged', id });
-    await expect(launched).resolves.toBe(id);
+    await expect(launched).resolves.toEqual({ id });
     deadline.abort();
     expect(child.kill).not.toHaveBeenCalled();
   });

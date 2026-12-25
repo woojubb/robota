@@ -7,7 +7,7 @@ export { proveWorkspaceDaemon } from './prove-workspace-daemon.js';
 export { launchAndCertifyRuntime } from './certified-runtime-launch.js';
 export type { ICertifiedRuntimeLaunch } from './certified-runtime-launch.js';
 export { MAX_FORWARDED_ENVIRONMENT_BYTES, startForwardedRuntime, startPlainRuntime, startSpawnerRuntime } from './runtime-process-launch.js';
-export type { IRuntimeStartCommand, IRuntimeStartHandoff, IRuntimeStartLayout, IRuntimeStartRequest, TPreparedForwardedEnvironment } from './runtime-process-launch.js';
+export type { IRuntimeStartCommand, IRuntimeStartHandoff, IRuntimeStartLayout, IRuntimeStartRequest, IStartedRuntime, TPreparedForwardedEnvironment } from './runtime-process-launch.js';
 export { openNativeSecureOwner } from './native-secure-owner.js';
 export type { INativeSecureOwner, INativeSecureOwnerOptions, TNativeOwnerSecret } from './native-secure-owner.js';
 export { acquireSupervisedDaemonStartLock, removeSupervisedDaemonStartLock } from './supervised-start-lock.js';

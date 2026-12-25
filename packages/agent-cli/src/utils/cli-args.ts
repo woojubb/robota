@@ -597,7 +597,8 @@ export function parseCliArgs(argv = process.argv.slice(2)): IParsedCliArgs {
       '--external-event-port and --external-event-trusted-proxy go only with external event grants',
     );
   }
-  if (hasGrants && args.externalEventPort === undefined) {
+  // A supervised launch may leave the port to the runtime, which reports the one it is bound to.
+  if ((args.externalEventGrantFiles?.length ?? 0) > 0 && args.externalEventPort === undefined) {
     throw new Error(
       "--external-event-grant needs --external-event-port: the loopback port the owner's proxy forwards to",
     );

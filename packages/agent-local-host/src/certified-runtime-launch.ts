@@ -31,8 +31,9 @@ export interface ICertifiedRuntimeLaunch {
   /** The runtime takes its workspace's daemon role once it is certified. */
   readonly daemonRole?: boolean;
   /**
-   * Until when the started runtime may complete its owner's admission. Without it each step of the
-   * admission has 5 seconds. The start itself is bounded by what `start` passes on.
+   * Until when the started runtime may answer on its control and complete its owner's admission.
+   * Without it the answer has 2 seconds and each step of the admission 5. The start itself is
+   * bounded by what `start` passes on.
    */
   readonly deadline?: AbortSignal;
   /**
@@ -55,9 +56,10 @@ export async function launchAndCertifyRuntime(
   const started = await launch.start();
   let provenGeneration: string | undefined;
   try {
-    const runtimes = await listSupervisedRuntimes(root);
-    const runtime = runtimes.find((item) => item.id === started.id && item.liveness === 'alive' && item.control === 'available');
-    if (runtime?.generation === undefined) throw new Error('The started runtime has no live registration.');
+    const runtimes = await listSupervisedRuntimes(root, { deadline });
+    const runtime = runtimes.find((item) => item.id === started.id);
+    if (runtime?.timedOut) throw new Error('The started runtime did not answer on its control in time.');
+    if (runtime?.generation === undefined || runtime.liveness !== 'alive' || runtime.control !== 'available') throw new Error('The started runtime has no live registration.');
     const registration = { root, id: started.id, generation: runtime.generation };
     const spawner = await openRegisteredSpawnerLink({ ...registration, spawnerKey: started.spawnerKey, instancePublicKey: started.instancePublicKey });
     provenGeneration = runtime.generation;

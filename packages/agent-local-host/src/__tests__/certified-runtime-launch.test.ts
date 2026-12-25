@@ -77,7 +77,7 @@ describe('certified runtime launch', () => {
   it('proves the runtime, installs the owner trust root, then opens the owner link, wiping the key last', async () => {
     await expect(launch()).resolves.toEqual({ id: ID, generation: GENERATION });
     expect(calls).toEqual(['start', 'list', 'open-spawner', 'install-trust-root', 'close-spawner', 'open-owner', 'close-owner', 'wipe']);
-    expect(control.list).toHaveBeenCalledWith(ROOT);
+    expect(control.list).toHaveBeenCalledWith(ROOT, { deadline: undefined });
     expect(links.openSpawner).toHaveBeenCalledWith({ root: ROOT, id: ID, generation: GENERATION, spawnerKey, instancePublicKey: INSTANCE_KEY });
     expect(handover.certify).toHaveBeenCalledWith(INSTANCE_KEY, BINDING);
     expect(spawner.installTrustRoot).toHaveBeenCalledWith('certificate');
@@ -161,6 +161,15 @@ describe('certified runtime launch', () => {
   });
 
   describe('before the runtime was proved', () => {
+    it('listens for the runtime no longer than the deadline, and says that it was late', async () => {
+      const deadline = new AbortController().signal;
+      control.list.mockResolvedValue([{ id: ID, liveness: 'alive', control: 'unavailable', timedOut: true }]);
+      await expect(launch({ deadline })).rejects.toThrow('The started runtime did not answer on its control in time.');
+      expect(control.list).toHaveBeenCalledExactlyOnceWith(ROOT, { deadline });
+      expect(control.stop).not.toHaveBeenCalled();
+      expect(spawnerKey.wipe).toHaveBeenCalledOnce();
+    });
+
     it.each([
       ['no registration at all', async () => []],
       ['only registrations of other runtimes', async () => [alive('another', 'generation-x')]],

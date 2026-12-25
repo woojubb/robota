@@ -122,7 +122,7 @@ vi.mock('../../external-events/tui-external-event-grants.js', () => ({
   }),
 }));
 vi.mock('../../external-events/external-event-http-host.js', () => ({
-  createExternalEventHttpHost: () => ({ start: async () => undefined, stop: async () => undefined }),
+  createExternalEventHttpHost: () => ({ start: async () => ({ port: 8123 }), stop: async () => undefined }),
 }));
 vi.mock('../../external-events/external-event-audit-ring.js', () => ({
   createExternalEventAuditRing: () => () => undefined,

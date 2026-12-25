@@ -72,6 +72,6 @@ describe('supervised launch transport token', () => {
     const id = args[args.indexOf('--supervised-session-id') + 1];
     child.emit('message', { kind: 'ready', id });
     child.emit('message', { kind: 'acknowledged', id });
-    await expect(launched).resolves.toMatch(/^[0-9a-f-]{36}$/u);
+    await expect(launched).resolves.toEqual({ id: expect.stringMatching(/^[0-9a-f-]{36}$/u) });
   });
 });

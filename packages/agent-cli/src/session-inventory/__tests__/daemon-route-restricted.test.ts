@@ -30,7 +30,7 @@ async function route(
   options: { readonly git?: boolean; readonly launchSucceeds?: boolean } = {},
 ): Promise<{ code: unknown; err: string; out: string }> {
   vi.mocked(launchSupervisedSession).mockReset();
-  if (options.launchSucceeds) vi.mocked(launchSupervisedSession).mockResolvedValue('synthetic-session');
+  if (options.launchSucceeds) vi.mocked(launchSupervisedSession).mockResolvedValue({ id: 'synthetic-session' });
   else vi.mocked(launchSupervisedSession).mockRejectedValue(new Error('launch reached'));
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'rs-daemon-restricted-')));
   const cwd = join(scratch, 'project');

@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events';
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   acknowledgeSupervisedStartup,
@@ -29,7 +29,29 @@ function channel(): {
   };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('supervised serve readiness', () => {
+  it('reports the grants it opened and the port it serves them on', async () => {
+    const parent = channel();
+    const opened = { grants: ['ci'], eventPort: 8123 };
+    const result = acknowledgeSupervisedStartup(ID, new AbortController().signal, parent.port, opened);
+    expect(parent.sent).toEqual([{ kind: 'ready', id: ID, ...opened }]);
+    parent.events.emit('message', { kind: 'ack', id: ID });
+    await result;
+  });
+
+  it('leaves how long the acknowledgement may take to its launcher, and gives up when that is gone', async () => {
+    vi.useFakeTimers();
+    const parent = channel();
+    const result = acknowledgeSupervisedStartup(ID, new AbortController().signal, parent.port);
+    expect(vi.getTimerCount()).toBe(0);
+    parent.events.emit('disconnect');
+    await expect(result).rejects.toThrow('Supervised launcher closed before acknowledgement.');
+  });
+
   it('does not acknowledge launch after runtime shutdown has begun', async () => {
     const parent = channel();
     const abort = new AbortController();

@@ -39,7 +39,7 @@ describe('supervised session telemetry handover', () => {
     process.env['HOME'] = home;
     process.env['RS_HANDOVER_MARKER'] = 'kept';
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
-    vi.mocked(launchSupervisedSession).mockResolvedValue(ID);
+    vi.mocked(launchSupervisedSession).mockResolvedValue({ id: ID });
     vi.mocked(runSessionViewCommand).mockImplementation(async (_argv, options) => {
       await expect(options?.start?.(cwd)).resolves.toBe(ID);
       return 0;

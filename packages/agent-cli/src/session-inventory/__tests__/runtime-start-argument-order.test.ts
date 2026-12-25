@@ -11,6 +11,7 @@ import { childProductEnvironment } from '../../product/child-environment.js';
 
 import type { ISubagentWorkerEntry } from '@robota-sdk/agent-subagent-runner';
 import type { IExternalEventGrant } from '@robota-sdk/agent-interface/transport';
+import type { IStartedRuntime } from '@robota-sdk/agent-local-host';
 
 const FORWARDED_FD = 57;
 const hoisted = vi.hoisted(() => ({
@@ -62,6 +63,8 @@ const INSPECTOR_FLAG =
     ? ['--disable-sigusr1']
     : [];
 const LOADER = ['--import', 'loader.mjs'];
+/** The port a fake runtime says it serves its grants on. */
+const EVENT_PORT = 8123;
 
 /** What the launcher drives of a spawned child: its channels, its signals and its exit. */
 class FakeChild extends EventEmitter {
@@ -128,7 +131,11 @@ function argumentList(): string[] {
 /** The child reports ready and acknowledges, as a runtime that started does. */
 function completeHandshake(child: FakeChild, grants?: readonly string[]): void {
   const id = launchedId();
-  child.emit('message', { kind: 'ready', id, ...(grants === undefined ? {} : { grants }) });
+  child.emit('message', {
+    kind: 'ready',
+    id,
+    ...(grants === undefined ? {} : { grants, eventPort: EVENT_PORT }),
+  });
   child.emit('message', { kind: 'acknowledged', id });
 }
 
@@ -148,7 +155,7 @@ function grant(grantId: string): IExternalEventGrant {
 
 type TPlainOptions = Parameters<typeof launchSupervisedSession>[1];
 
-function start(options: Partial<TPlainOptions> = {}): Promise<string> {
+function start(options: Partial<TPlainOptions> = {}): Promise<IStartedRuntime> {
   return launchSupervisedSession('/work', {
     productRuntime: createTestProductRuntime(),
     entrypoint: 'runtime-entry.ts',
@@ -197,7 +204,7 @@ describe('the arguments a supervised launch spawns', () => {
     expect(options.stdio).toEqual(['ignore', 'ignore', 'pipe', 'ipc']);
     expect(options.env).toEqual({ PATH: '/bin', KEPT: 'yes' });
     completeHandshake(child);
-    await expect(launched).resolves.toBe(launchedId());
+    await expect(launched).resolves.toEqual({ id: launchedId() });
   });
 
   it('names the runtime', async () => {
@@ -332,8 +339,22 @@ describe('the arguments a supervised launch spawns', () => {
     ).toEqual(['g1', 'g2']);
     // The child must open exactly the grants it was given, in any order.
     completeHandshake(child, ['g2', 'g1']);
-    await expect(launched).resolves.toBe(id);
+    await expect(launched).resolves.toEqual({ id, eventPort: EVENT_PORT });
     expect(existsSync(file)).toBe(true);
+  });
+
+  it('leaves the port to the runtime when it is asked for any, and returns the one it reports', async () => {
+    const launched = start({
+      grants: [grant('g1')],
+      eventEndpoint: { port: 0, trustedProxies: ['10.0.0.1'] },
+      root: handoffRoot(),
+    });
+    expect(argumentList().slice(-2)).toEqual([
+      '--supervised-external-event-grants',
+      '--external-event-trusted-proxy=10.0.0.1',
+    ]);
+    completeHandshake(child, ['g1']);
+    await expect(launched).resolves.toEqual({ id: launchedId(), eventPort: EVENT_PORT });
   });
 
   it('adds no trusted-proxy flag when there are none', async () => {
