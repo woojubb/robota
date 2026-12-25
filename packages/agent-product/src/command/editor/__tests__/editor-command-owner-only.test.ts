@@ -6,7 +6,6 @@
  * A permissive umask is set explicitly, so a mode assertion cannot pass on an inherited restrictive one.
  */
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -22,6 +21,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeEditorCommand } from '../editor-command.js';
+
+import type { IResolvedEditor } from '../resolve-editor.js';
 
 interface IObservedBuffer {
   readonly file: string;
@@ -46,7 +47,10 @@ afterEach(() => {
 });
 
 /** An editor that records what its buffer looks like while it is open, then saves a message. */
-function installObservingEditor(): { editor: string; observation: () => IObservedBuffer } {
+function installObservingEditor(): {
+  editor: IResolvedEditor;
+  observation: () => IObservedBuffer;
+} {
   const script = join(base, 'observing-editor.cjs');
   const capture = join(base, 'observation.json');
   writeFileSync(
@@ -66,11 +70,8 @@ function installObservingEditor(): { editor: string; observation: () => IObserve
       "fs.writeFileSync(file, 'composed message');",
     ].join('\n'),
   );
-  chmodSync(script, 0o644);
-  vi.stubEnv('VISUAL', undefined);
-  vi.stubEnv('EDITOR', `${process.execPath} ${script}`);
   return {
-    editor: script,
+    editor: { command: process.execPath, args: [script] },
     observation: () => JSON.parse(readFileSync(capture, 'utf8')) as IObservedBuffer,
   };
 }
@@ -90,12 +91,13 @@ describe('/editor buffer location and mode', () => {
       vi.stubEnv('TMPDIR', sharedTemporary);
       const hostParent = join(base, 'state', 'editor');
       mkdirSync(hostParent, { recursive: true, mode: 0o755 });
-      const { observation } = installObservingEditor();
+      const { editor, observation } = installObservingEditor();
 
       const result = await executeEditorCommand(
         hostWithTerminal,
         'a prefilled draft',
         join(hostParent, 'product-editor-'),
+        editor,
       );
 
       const seen = observation();
@@ -116,9 +118,9 @@ describe('/editor buffer location and mode', () => {
       const sharedTemporary = join(base, 'shared-tmp');
       mkdirSync(sharedTemporary);
       vi.stubEnv('TMPDIR', sharedTemporary);
-      const { observation } = installObservingEditor();
+      const { editor, observation } = installObservingEditor();
 
-      await executeEditorCommand(hostWithTerminal, 'draft', 'product-editor-');
+      await executeEditorCommand(hostWithTerminal, 'draft', 'product-editor-', editor);
 
       const seen = observation();
       expect(seen.file.startsWith(`${sharedTemporary}/product-editor-`)).toBe(true);
@@ -130,16 +132,17 @@ describe('/editor buffer location and mode', () => {
 
   it('removes the buffer directory when the editor exits without saving', async () => {
     const hostParent = join(base, 'state', 'editor');
-    vi.stubEnv('VISUAL', undefined);
-    vi.stubEnv('EDITOR', 'false');
+    const script = join(base, 'giving-up-editor.cjs');
+    writeFileSync(script, 'process.exit(1);');
 
     const result = await executeEditorCommand(
       hostWithTerminal,
       'unsent draft',
       join(hostParent, 'product-editor-'),
+      { command: process.execPath, args: [script] },
     );
 
-    expect(result.success).toBe(false);
+    expect(result).toMatchObject({ success: false, data: { exitCode: 1 } });
     expect(existsSync(hostParent) ? readdirSync(hostParent) : []).toEqual([]);
   });
 });

@@ -3,7 +3,6 @@
  * must not cost the message: it is returned, and the folder goes with the process, through the
  * removal that was registered for its exit when the buffer was made.
  */
-import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -13,17 +12,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
-const editorModule = pathToFileURL(
-  fileURLToPath(new URL('../editor-command.ts', import.meta.url)),
-).href;
+import { runEditorProcess } from './editor-process.js';
 
 let base: string;
 let hostParent: string;
@@ -61,29 +55,22 @@ describe.skipIf(!modesBind)('/editor when its buffer folder cannot be removed', 
     const script = [
       "import { chmodSync, readdirSync } from 'node:fs';",
       "import { join } from 'node:path';",
-      `import { executeEditorCommand } from ${JSON.stringify(editorModule)};`,
       'const host = {',
       '  canHandoffTerminal: () => true,',
       '  getCwd: () => process.cwd(),',
       '  runWithTerminal: async (run) => run(),',
       '};',
       'const parent = process.argv[1];',
-      "const result = await executeEditorCommand(host, 'a draft', join(parent, 'product-editor-'));",
+      'const editor = { command: process.execPath, args: [process.argv[2]] };',
+      "const prefix = join(parent, 'product-editor-');",
+      "const result = await executeEditorCommand(host, 'a draft', prefix, editor);",
       'const left = readdirSync(parent);',
       // What stood in the way is gone before the process ends, so the removal at its exit can work.
       'for (const name of left) chmodSync(join(parent, name), 0o700);',
       'process.stdout.write(JSON.stringify({ result, left: left.length }));',
     ].join('\n');
 
-    const child = spawnSync(
-      process.execPath,
-      ['--import', tsx, '--conditions=source', '--input-type=module', '-e', script, hostParent],
-      {
-        encoding: 'utf8',
-        timeout: 30_000,
-        env: { ...process.env, VISUAL: '', EDITOR: `${process.execPath} ${editor}` },
-      },
-    );
+    const child = runEditorProcess(script, hostParent, editor);
 
     expect(child.status, child.stderr).toBe(0);
     expect(JSON.parse(child.stdout)).toEqual({

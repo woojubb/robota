@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -172,6 +172,7 @@ describe('createSkillsCommandModule', () => {
 
   it('lets the SDK normalize virtual /skill-name commands into the composed skills command', async () => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-skills-command-module-')));
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
     createTempSkill(cwd);
     const parentSession = makeParentSession();
     const session = new InteractiveSession({

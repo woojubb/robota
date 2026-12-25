@@ -17,6 +17,7 @@ import { createProcessScopedDirectory } from '@robota-sdk/agent-session/node';
 import { resolveEditor } from './resolve-editor.js';
 import { spawnInherited } from '../shell/spawn-inherited.js';
 
+import type { IResolvedEditor } from './resolve-editor.js';
 import type {
   ICommandHostTerminalHandoff,
   ICommandHostWorkspace,
@@ -41,6 +42,8 @@ export async function executeEditorCommand(
   context: ICommandHostTerminalHandoff & ICommandHostWorkspace,
   args: string,
   temporaryDirectoryPrefix: string = DEFAULT_EDITOR_TEMPORARY_DIRECTORY_PREFIX,
+  /** The program to open. Default: the one the environment names (`resolveEditor`). */
+  editor: IResolvedEditor = resolveEditor(),
 ): Promise<ICommandResult> {
   if (!context.canHandoffTerminal()) {
     return {
@@ -49,7 +52,6 @@ export async function executeEditorCommand(
     };
   }
 
-  const editor = resolveEditor();
   const directory = createEditorDirectory(temporaryDirectoryPrefix);
   // A hangup or interrupt while the editor is open ends the process without reaching `finally`.
   const cancelExitRemoval = removeDirectoryOnProcessExit(directory.path);
