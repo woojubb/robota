@@ -18,13 +18,14 @@ import {
   UNVERIFIED_SESSION_QUESTION,
   unverifiedSessionNotice,
 } from '@robota-sdk/agent-framework';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import App from '../App.js';
 import { localPickerDecisions } from '../session-picker-decisions.js';
+import { driveClock, press, settle } from './helpers/ink-input.js';
+import { renderApp, type IRenderedApp } from './helpers/render-app.js';
 
 import type { ITuiAppChannelPort, ITuiChannelSnapshot } from '../tui-app-channel-port.js';
 import type { ITuiCliAdapter } from '../tui-cli-adapter.js';
@@ -37,8 +38,6 @@ import type {
   TSessionLoadOutcome,
 } from '@robota-sdk/agent-interface/session';
 
-const TICK_MS = 30;
-const FRAME_DEADLINE_MS = 3000;
 const DOWN = '\x1b[B';
 const LEFT = '\x1b[D';
 const ENTER = '\r';
@@ -55,19 +54,6 @@ const PLANTED_NAME = 'PLANTED-NAME';
 const PLANTED_TITLE = 'PLANTED-TITLE';
 const PLANTED_PREVIEW = 'PLANTED-PREVIEW';
 
-function tick(ms = TICK_MS): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitFor(predicate: () => boolean, describeFailure: () => string): Promise<void> {
-  const deadline = Date.now() + FRAME_DEADLINE_MS;
-  while (Date.now() < deadline) {
-    if (predicate()) return;
-    await tick(10);
-  }
-  throw new Error(`waitFor timeout\n${describeFailure()}`);
-}
-
 /** A frame as one line of words: the prompt's border and the terminal's wrapping do not matter. */
 function words(text: string): string {
   return text
@@ -79,9 +65,9 @@ function words(text: string): string {
 interface IFakeChannel extends ITuiAppChannelPort {
   /** Every system message written to this channel's transcript, as JSON. */
   readonly said: () => string[];
-  /** The operator runs `/resume`. */
-  readonly openResumePicker: () => void;
-  readonly setHostSessions: (sessions: readonly ISessionListingEntry[]) => void;
+  /** The operator runs `/resume`. Resolves, like the next one, once the app has shown it. */
+  readonly openResumePicker: () => Promise<void>;
+  readonly setHostSessions: (sessions: readonly ISessionListingEntry[]) => Promise<void>;
 }
 
 function fakeChannel(hostSessions?: readonly ISessionListingEntry[]): IFakeChannel {
@@ -145,15 +131,17 @@ function fakeChannel(hostSessions?: readonly ISessionListingEntry[]): IFakeChann
     sendAgentJob: idle,
     resolveUserAction: vi.fn(),
     said: () => history.map((entry) => JSON.stringify(entry)),
-    setHostSessions: (sessions) => {
-      currentHostSessions = sessions;
-      for (const listener of [...listeners]) listener();
-    },
-    openResumePicker: () => {
-      for (const handler of [...intentHandlers]) {
-        handler({ intent: { type: 'show-session-picker' }, requesterDriverId: 'owner' });
-      }
-    },
+    setHostSessions: (sessions) =>
+      settle(() => {
+        currentHostSessions = sessions;
+        for (const listener of [...listeners]) listener();
+      }),
+    openResumePicker: () =>
+      settle(() => {
+        for (const handler of [...intentHandlers]) {
+          handler({ intent: { type: 'show-session-picker' }, requesterDriverId: 'owner' });
+        }
+      }),
   };
 }
 
@@ -243,15 +231,13 @@ describe('resuming an unverified record from the picker', () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
-  type TView = ReturnType<typeof render>;
-
   function openPicker(
     store: IInteractiveSessionStore,
     requestSessionSwitch?: (sessionId: string) => Promise<void>,
     ownerSessions?: IOwnerSessionDirectory,
     onOwnerInvalidated?: (listener: () => void) => () => void,
-  ): TView {
-    return render(
+  ): Promise<IRenderedApp> {
+    return renderApp(
       <App
         cwd={cwd}
         createChannel={createChannel}
@@ -265,41 +251,29 @@ describe('resuming an unverified record from the picker', () => {
     );
   }
 
-  async function pickerShown(view: TView): Promise<string> {
-    await waitFor(
-      () => (view.lastFrame() ?? '').includes('Select a session to resume'),
-      () => view.lastFrame() ?? '<none>',
-    );
-    await tick();
-    return view.lastFrame() ?? '';
+  function pickerShown(view: IRenderedApp): string {
+    expect(view.lastFrame()).toContain('Select a session to resume');
+    return view.lastFrame();
   }
 
   /** Verified records list first, so the unverified one is the second row. */
-  async function pickUnverified(view: TView): Promise<void> {
-    view.stdin.write(DOWN);
-    await tick();
-    view.stdin.write(ENTER);
+  async function pickUnverified(view: IRenderedApp): Promise<void> {
+    await press(view.stdin, DOWN);
+    await press(view.stdin, ENTER);
   }
 
-  async function questionShown(view: TView): Promise<string> {
-    await waitFor(
-      () => (view.lastFrame() ?? '').includes(UNVERIFIED_SESSION_QUESTION),
-      () => view.lastFrame() ?? '<none>',
-    );
-    await tick();
-    return view.lastFrame() ?? '';
+  function questionShown(view: IRenderedApp): string {
+    expect(view.lastFrame()).toContain(UNVERIFIED_SESSION_QUESTION);
+    return view.lastFrame();
   }
 
-  async function saidInTranscript(view: TView, text: string): Promise<void> {
-    await waitFor(
-      () => channels[0]!.said().some((entry) => entry.includes(text)),
-      () => view.lastFrame() ?? '<none>',
-    );
+  function saidInTranscript(text: string): void {
+    expect(channels[0]!.said().join('\n')).toContain(text);
   }
 
   it('marks the unverified record in the picker and no other', async () => {
-    const view = openPicker(sealingStore(cwd));
-    const frame = await pickerShown(view);
+    const view = await openPicker(sealingStore(cwd));
+    const frame = pickerShown(view);
     view.unmount();
 
     const rowOf = (text: string): string =>
@@ -310,10 +284,10 @@ describe('resuming an unverified record from the picker', () => {
 
   it('asks in fixed text, with no word the record supplied, and writes nothing before the answer', async () => {
     const store = sealingStore(cwd);
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    const frame = await questionShown(view);
+    const frame = questionShown(view);
     view.unmount();
 
     expect(words(frame)).toContain(words(unverifiedSessionNotice(UNVERIFIED_ID)));
@@ -328,10 +302,10 @@ describe('resuming an unverified record from the picker', () => {
 
   it('reads the record it will ask about with a plain load of that id', async () => {
     const store = sealingStore(cwd);
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    await questionShown(view);
+    questionShown(view);
     view.unmount();
 
     expect(store.load).toHaveBeenCalledWith(UNVERIFIED_ID);
@@ -339,17 +313,16 @@ describe('resuming an unverified record from the picker', () => {
 
   it('opens on No, so a bare Enter writes nothing, switches nothing and says it was cancelled', async () => {
     const store = sealingStore(cwd);
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    const frame = await questionShown(view);
+    const frame = questionShown(view);
     expect(frame).toContain('> No');
     expect(frame).not.toContain('> Yes');
 
-    view.stdin.write(ENTER);
-    await saidInTranscript(view, 'Session resume cancelled.');
-    await tick();
-    const after = view.lastFrame() ?? '';
+    await press(view.stdin, ENTER);
+    saidInTranscript('Session resume cancelled.');
+    const after = view.lastFrame();
     view.unmount();
 
     expect(store.adopt).not.toHaveBeenCalled();
@@ -360,36 +333,32 @@ describe('resuming an unverified record from the picker', () => {
 
   it('writes nothing for n either, and asks afresh the next time the picker opens', async () => {
     const store = sealingStore(cwd);
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    await questionShown(view);
+    questionShown(view);
 
-    view.stdin.write('n');
-    await saidInTranscript(view, 'Session resume cancelled.');
-    await tick();
+    await press(view.stdin, 'n');
+    saidInTranscript('Session resume cancelled.');
     expect(store.adopt).not.toHaveBeenCalled();
     expect(createChannel).toHaveBeenCalledTimes(1);
 
     // `/resume` again: the list, not the answered question.
-    channels[0]!.openResumePicker();
-    const reopened = await pickerShown(view);
+    await channels[0]!.openResumePicker();
+    const reopened = pickerShown(view);
     view.unmount();
     expect(reopened).not.toContain(UNVERIFIED_SESSION_QUESTION);
   });
 
   it('switches carrying exactly the digest of the bytes the probe read on yes, raising nothing itself', async () => {
     const store = sealingStore(cwd);
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    await questionShown(view);
+    questionShown(view);
 
-    view.stdin.write('y');
-    await waitFor(
-      () => createChannel.mock.calls.length === 2,
-      () => view.lastFrame() ?? '<none>',
-    );
+    await press(view.stdin, 'y');
+    expect(createChannel).toHaveBeenCalledTimes(2);
     view.unmount();
 
     // The session that opens the record raises the accepted bytes, once it has restored from them.
@@ -399,18 +368,14 @@ describe('resuming an unverified record from the picker', () => {
 
   it('does the same on an arrow to Yes and Enter', async () => {
     const store = sealingStore(cwd);
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    await questionShown(view);
+    questionShown(view);
 
-    view.stdin.write(LEFT);
-    await tick();
-    view.stdin.write(ENTER);
-    await waitFor(
-      () => createChannel.mock.calls.length === 2,
-      () => view.lastFrame() ?? '<none>',
-    );
+    await press(view.stdin, LEFT);
+    await press(view.stdin, ENTER);
+    expect(createChannel).toHaveBeenCalledTimes(2);
     view.unmount();
 
     expect(store.adopt).not.toHaveBeenCalled();
@@ -425,12 +390,11 @@ describe('resuming an unverified record from the picker', () => {
         authorship: 'unverified',
       }),
     });
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    await saidInTranscript(view, unacceptableSessionMessage(UNVERIFIED_ID));
-    await tick();
-    const frame = view.lastFrame() ?? '';
+    saidInTranscript(unacceptableSessionMessage(UNVERIFIED_ID));
+    const frame = view.lastFrame();
     view.unmount();
 
     expect(frame).not.toContain(UNVERIFIED_SESSION_QUESTION);
@@ -441,13 +405,10 @@ describe('resuming an unverified record from the picker', () => {
 
   it('switches at once, with only the id, to a record the owner wrote', async () => {
     const store = sealingStore(cwd);
-    const view = openPicker(store);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await waitFor(
-      () => createChannel.mock.calls.length === 2,
-      () => view.lastFrame() ?? '<none>',
-    );
+    const view = await openPicker(store);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    expect(createChannel).toHaveBeenCalledTimes(2);
     view.unmount();
 
     expect(createChannel.mock.calls[1]).toEqual([VERIFIED_ID]);
@@ -463,14 +424,11 @@ describe('resuming an unverified record from the picker', () => {
         digest: DIGEST,
       }),
     });
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    await waitFor(
-      () => createChannel.mock.calls.length === 2,
-      () => view.lastFrame() ?? '<none>',
-    );
-    const frame = view.lastFrame() ?? '';
+    expect(createChannel).toHaveBeenCalledTimes(2);
+    const frame = view.lastFrame();
     view.unmount();
 
     expect(frame).not.toContain(UNVERIFIED_SESSION_QUESTION);
@@ -488,22 +446,15 @@ describe('resuming an unverified record from the picker', () => {
       channels.push(channel);
       return channel;
     });
-    const view = openPicker(store);
-    await pickerShown(view);
+    const view = await openPicker(store);
+    pickerShown(view);
     await pickUnverified(view);
-    await questionShown(view);
+    questionShown(view);
 
-    view.stdin.write('y');
-    await waitFor(
-      () => (view.lastFrame() ?? '').includes('Session switch failed: boom'),
-      () => view.lastFrame() ?? '<none>',
-    );
-    await tick();
-    view.stdin.write(ENTER);
-    await waitFor(
-      () => createChannel.mock.calls.length === 3,
-      () => view.lastFrame() ?? '<none>',
-    );
+    await press(view.stdin, 'y');
+    expect(view.lastFrame()).toContain('Session switch failed: boom');
+    await press(view.stdin, ENTER);
+    expect(createChannel).toHaveBeenCalledTimes(3);
     view.unmount();
 
     expect(createChannel).toHaveBeenNthCalledWith(2, UNVERIFIED_ID, DIGEST);
@@ -526,14 +477,11 @@ describe('resuming an unverified record from the picker', () => {
     ];
     const store = sealingStore(cwd);
     const requestSessionSwitch = vi.fn(async () => undefined);
-    const view = openPicker(store, requestSessionSwitch);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await waitFor(
-      () => requestSessionSwitch.mock.calls.length === 1,
-      () => view.lastFrame() ?? '<none>',
-    );
-    const frame = view.lastFrame() ?? '';
+    const view = await openPicker(store, requestSessionSwitch);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    expect(requestSessionSwitch).toHaveBeenCalledTimes(1);
+    const frame = view.lastFrame();
     view.unmount();
 
     expect(requestSessionSwitch).toHaveBeenCalledWith(UNVERIFIED_ID);
@@ -551,22 +499,23 @@ describe('resuming an unverified record from the picker', () => {
       openAccepted: vi.fn(async () => undefined),
       cancelQuestion: vi.fn(async () => undefined),
     };
-    const view = openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    const frame = await questionShown(view);
+    const view = await openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    const frame = questionShown(view);
     expect(words(frame)).toContain(words(unverifiedSessionNotice(UNVERIFIED_ID)));
     expect(frame).not.toContain('PLANTED-NOTICE');
     expect(frame).not.toContain('PLANTED-QUESTION');
     expect(frame).toContain('> No');
-    view.stdin.write('y');
-    await waitFor(() => vi.mocked(ownerSessions.openAccepted).mock.calls.length === 1, () => view.lastFrame() ?? '<none>');
+    await press(view.stdin, 'y');
+    expect(vi.mocked(ownerSessions.openAccepted)).toHaveBeenCalledTimes(1);
     expect(ownerSessions.openAccepted).toHaveBeenCalledWith(UNVERIFIED_ID, DIGEST, QUESTION_ID);
     expect(requestSessionSwitch).not.toHaveBeenCalled();
     view.unmount();
   });
 
   it('discards a late owner question after the picker is cancelled', async () => {
+    driveClock();
     hostSessions = [{ id: UNVERIFIED_ID, cwd, updatedAt: '2026-09-07T00:00:00.000Z', messageCount: 0, preview: '', authorship: 'unverified' }];
     let reply!: (value: Awaited<ReturnType<IOwnerSessionDirectory['question']>>) => void;
     const ownerSessions = {
@@ -575,15 +524,13 @@ describe('resuming an unverified record from the picker', () => {
       cancelQuestion: vi.fn(async () => undefined),
     };
     const requestSessionSwitch = vi.fn(async () => undefined);
-    const view = openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await tick();
-    view.stdin.write('\u001b');
-    await saidInTranscript(view, 'Session resume cancelled.');
+    const view = await openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    await press(view.stdin, '\u001b');
+    saidInTranscript('Session resume cancelled.');
     expect(ownerSessions.cancelQuestion).toHaveBeenCalledOnce();
-    reply({ kind: 'open' });
-    await tick();
+    await settle(() => reply({ kind: 'open' }));
     expect(requestSessionSwitch).not.toHaveBeenCalled();
     expect(ownerSessions.openAccepted).not.toHaveBeenCalled();
     view.unmount();
@@ -604,20 +551,19 @@ describe('resuming an unverified record from the picker', () => {
       cancelQuestion: vi.fn(() => new Promise<void>((resolve) => { finishCancel = resolve; })),
     };
     const requestSessionSwitch = vi.fn(async () => undefined);
-    const view = openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await tick();
-    view.stdin.write(DOWN);
-    await tick();
-    view.stdin.write(ENTER);
-    await waitFor(() => requestSessionSwitch.mock.calls.length === 1, () => view.lastFrame() ?? '<none>');
+    const view = await openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    await press(view.stdin, DOWN);
+    await press(view.stdin, ENTER);
+    expect(requestSessionSwitch).toHaveBeenCalledTimes(1);
     expect(ownerSessions.cancelQuestion).toHaveBeenCalledOnce();
     expect(ownerSessions.question.mock.invocationCallOrder[0]).toBeLessThan(ownerSessions.cancelQuestion.mock.invocationCallOrder[0]!);
     expect(ownerSessions.cancelQuestion.mock.invocationCallOrder[0]).toBeLessThan(ownerSessions.question.mock.invocationCallOrder[1]!);
-    firstReply(lateReply);
-    finishCancel();
-    await tick();
+    await settle(() => {
+      firstReply(lateReply);
+      finishCancel();
+    });
     expect(requestSessionSwitch).toHaveBeenCalledExactlyOnceWith(UNVERIFIED_ID);
     expect(ownerSessions.openAccepted).not.toHaveBeenCalled();
     view.unmount();
@@ -630,12 +576,12 @@ describe('resuming an unverified record from the picker', () => {
       openAccepted: vi.fn(),
       cancelQuestion: vi.fn(async () => undefined),
     };
-    const view = openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await questionShown(view);
-    view.stdin.write(ENTER);
-    await saidInTranscript(view, 'Session resume cancelled.');
+    const view = await openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    questionShown(view);
+    await press(view.stdin, ENTER);
+    saidInTranscript('Session resume cancelled.');
     expect(ownerSessions.cancelQuestion).toHaveBeenCalledOnce();
     expect(ownerSessions.openAccepted).not.toHaveBeenCalled();
     view.unmount();
@@ -648,12 +594,12 @@ describe('resuming an unverified record from the picker', () => {
       openAccepted: vi.fn(),
       cancelQuestion: vi.fn(async () => undefined),
     };
-    const view = openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await questionShown(view);
+    const view = await openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    questionShown(view);
     view.unmount();
-    await waitFor(() => ownerSessions.cancelQuestion.mock.calls.length === 1, () => 'owner question was not cancelled');
+    expect(ownerSessions.cancelQuestion).toHaveBeenCalledTimes(1);
   });
 
   it('refuses an unsafe session id without displaying it or sending an owner question', async () => {
@@ -661,10 +607,10 @@ describe('resuming an unverified record from the picker', () => {
     hostSessions = [{ id: unsafeId, name: 'unsafe', cwd, updatedAt: '2026-09-07T00:00:00.000Z', messageCount: 0, preview: '', authorship: 'unverified' }];
     const ownerSessions: IOwnerSessionDirectory = { question: vi.fn(), openAccepted: vi.fn(), cancelQuestion: vi.fn() };
     const requestSessionSwitch = vi.fn(async () => undefined);
-    const view = openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await saidInTranscript(view, 'The session could not be resumed.');
+    const view = await openPicker(sealingStore(cwd), requestSessionSwitch, ownerSessions);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    saidInTranscript('The session could not be resumed.');
     expect(ownerSessions.question).not.toHaveBeenCalled();
     expect(requestSessionSwitch).not.toHaveBeenCalled();
     view.unmount();
@@ -678,15 +624,14 @@ describe('resuming an unverified record from the picker', () => {
       cancelQuestion: vi.fn(),
     };
     let invalidate!: () => void;
-    const view = openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions,
+    const view = await openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions,
       (listener) => { invalidate = listener; return () => undefined; });
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await questionShown(view);
-    invalidate();
-    await waitFor(() => !(view.lastFrame() ?? '').includes(UNVERIFIED_SESSION_QUESTION), () => view.lastFrame() ?? '<none>');
-    view.stdin.write('y');
-    await tick();
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    questionShown(view);
+    await settle(() => invalidate());
+    expect(view.lastFrame()).not.toContain(UNVERIFIED_SESSION_QUESTION);
+    await press(view.stdin, 'y');
     expect(ownerSessions.openAccepted).not.toHaveBeenCalled();
     view.unmount();
   });
@@ -701,16 +646,14 @@ describe('resuming an unverified record from the picker', () => {
     const replacement: IOwnerSessionDirectory = { question: vi.fn(), cancelQuestion: vi.fn(), openAccepted: vi.fn() };
     const store = sealingStore(cwd);
     const requestSessionSwitch = vi.fn(async () => undefined);
-    const view = openPicker(store, requestSessionSwitch, original);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await questionShown(view);
-    view.rerender(<App cwd={cwd} createChannel={createChannel} sessionStore={store} showSessionPickerOnStart requestSessionSwitch={requestSessionSwitch} ownerSessions={replacement} cliAdapter={cliAdapter(join(cwd, 'settings.json'))} />);
-    await tick();
+    const view = await openPicker(store, requestSessionSwitch, original);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    questionShown(view);
+    await view.rerender(<App cwd={cwd} createChannel={createChannel} sessionStore={store} showSessionPickerOnStart requestSessionSwitch={requestSessionSwitch} ownerSessions={replacement} cliAdapter={cliAdapter(join(cwd, 'settings.json'))} />);
     expect(original.cancelQuestion).toHaveBeenCalledOnce();
     expect(view.lastFrame()).not.toContain(UNVERIFIED_SESSION_QUESTION);
-    view.stdin.write('y');
-    await tick();
+    await press(view.stdin, 'y');
     expect(original.openAccepted).not.toHaveBeenCalled();
     expect(replacement.openAccepted).not.toHaveBeenCalled();
     view.unmount();
@@ -719,15 +662,13 @@ describe('resuming an unverified record from the picker', () => {
   it('withdraws a local question when the session store changes', async () => {
     const firstStore = sealingStore(cwd);
     const secondStore = sealingStore(cwd);
-    const view = openPicker(firstStore);
-    await pickerShown(view);
+    const view = await openPicker(firstStore);
+    pickerShown(view);
     await pickUnverified(view);
-    await questionShown(view);
-    view.rerender(<App cwd={cwd} createChannel={createChannel} sessionStore={secondStore} showSessionPickerOnStart cliAdapter={cliAdapter(join(cwd, 'settings.json'))} />);
-    await tick();
+    questionShown(view);
+    await view.rerender(<App cwd={cwd} createChannel={createChannel} sessionStore={secondStore} showSessionPickerOnStart cliAdapter={cliAdapter(join(cwd, 'settings.json'))} />);
     expect(view.lastFrame()).not.toContain(UNVERIFIED_SESSION_QUESTION);
-    view.stdin.write('y');
-    await tick();
+    await press(view.stdin, 'y');
     expect(createChannel).toHaveBeenCalledTimes(1);
     expect(secondStore.adopt).not.toHaveBeenCalled();
     view.unmount();
@@ -740,12 +681,11 @@ describe('resuming an unverified record from the picker', () => {
       cancelQuestion: vi.fn(),
       openAccepted: vi.fn(),
     };
-    const view = openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions);
-    await pickerShown(view);
-    view.stdin.write(ENTER);
-    await questionShown(view);
-    channels[0]!.setHostSessions([...hostSessions]);
-    await tick();
+    const view = await openPicker(sealingStore(cwd), vi.fn(async () => undefined), ownerSessions);
+    pickerShown(view);
+    await press(view.stdin, ENTER);
+    questionShown(view);
+    await channels[0]!.setHostSessions([...hostSessions]);
     expect(view.lastFrame()).toContain(UNVERIFIED_SESSION_QUESTION);
     expect(ownerSessions.cancelQuestion).not.toHaveBeenCalled();
     view.unmount();
@@ -784,7 +724,7 @@ describe('a startup resume', () => {
   });
 
   function startWith(createChannel: React.ComponentProps<typeof App>['createChannel'], acceptedDigest?: string) {
-    return render(
+    return renderApp(
       <App
         cwd={cwd}
         createChannel={createChannel}
@@ -795,17 +735,17 @@ describe('a startup resume', () => {
     );
   }
 
-  it('opens the first channel with the digest the product shell was handed', () => {
+  it('opens the first channel with the digest the product shell was handed', async () => {
     const createChannel = vi.fn(() => fakeChannel());
-    startWith(createChannel, DIGEST).unmount();
+    await startWith(createChannel, DIGEST);
 
     expect(createChannel).toHaveBeenCalledTimes(1);
     expect(createChannel).toHaveBeenNthCalledWith(1, UNVERIFIED_ID, DIGEST);
   });
 
-  it('opens it with only the id when there is none', () => {
+  it('opens it with only the id when there is none', async () => {
     const createChannel = vi.fn(() => fakeChannel());
-    startWith(createChannel).unmount();
+    await startWith(createChannel);
 
     expect(createChannel.mock.calls[0]).toEqual([UNVERIFIED_ID]);
   });

@@ -16,7 +16,6 @@ import { join } from 'node:path';
 
 import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
@@ -24,6 +23,8 @@ import type { Mock } from 'vitest';
 import App from '../App.js';
 import { ScreenReaderProvider } from '../screen-reader-context.js';
 import { TuiStateManager } from '../tui-state-manager.js';
+import { press, settle } from './helpers/ink-input.js';
+import { renderApp } from './helpers/render-app.js';
 
 import type { ITuiCliAdapter } from '../tui-cli-adapter.js';
 import type { ITuiAppChannelPort } from '../tui-app-channel-port.js';
@@ -33,30 +34,9 @@ import type {
   IInteractiveSessionStore,
 } from '@robota-sdk/agent-interface/session';
 
-const TICK_MS = 30;
-const FRAME_DEADLINE_MS = 3000;
-
-function tick(ms = TICK_MS): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitForFrame(
-  lastFrame: () => string | undefined,
-  predicate: (frame: string) => boolean,
-): Promise<void> {
-  const deadline = Date.now() + FRAME_DEADLINE_MS;
-  while (Date.now() < deadline) {
-    const frame = lastFrame();
-    if (frame !== undefined && predicate(frame)) return;
-    await tick(10);
-  }
-  throw new Error(`waitForFrame timeout\n--- frame ---\n${lastFrame() ?? '<none>'}`);
-}
-
-async function waitForSessionPicker(lastFrame: () => string | undefined): Promise<void> {
-  await waitForFrame(lastFrame, (frame) => frame.includes('Select a session to resume'));
-  await tick();
-}
+const PICKER = 'Select a session to resume';
+/** What the session of a channel emits when the operator runs `/resume` there. */
+const SHOW_PICKER = { intent: { type: 'show-session-picker' }, requesterDriverId: 'owner' };
 
 interface IFakeChannel {
   sessionName: string | undefined;
@@ -77,6 +57,8 @@ interface IFakeChannel {
   getRegistry: () => unknown;
   /** Test handle: emit a session event to this channel's subscribers (`ui_intent` path). */
   emitSessionEvent: (event: string, payload: unknown) => void;
+  /** Test handle: how many subscribers `event` has. */
+  subscribers: (event: string) => number;
   /** Test handle: which resumeSessionId this channel was created for. */
   createdFor: string | undefined;
 }
@@ -171,6 +153,7 @@ function createFakeChannel(createdFor: string | undefined): IFakeChannel & ITuiA
     emitSessionEvent: (event, payload) => {
       for (const handler of [...(sessionListeners.get(event) ?? [])]) handler(payload);
     },
+    subscribers: (event) => sessionListeners.get(event)?.size ?? 0,
     createdFor,
   };
   return fake;
@@ -224,6 +207,12 @@ function createCliAdapter(settingsPath: string): ITuiCliAdapter {
   };
 }
 
+/** Runs `/resume` on `channel`, once the app has subscribed to its session. */
+async function openResumePicker(channel: IFakeChannel): Promise<void> {
+  expect(channel.subscribers('ui_intent')).toBe(1);
+  await settle(() => channel.emitSessionEvent('ui_intent', SHOW_PICKER));
+}
+
 describe('App session-switch channel ownership', () => {
   let cwd: string;
   let created: IFakeChannel[];
@@ -242,10 +231,7 @@ describe('App session-switch channel ownership', () => {
         fake.start.mockRejectedValueOnce(initialStartError);
       } else if (created.length === 0 && initialStartIntent) {
         fake.start.mockImplementationOnce(async () => {
-          fake.emitSessionEvent('ui_intent', {
-            intent: { type: 'show-session-picker' },
-            requesterDriverId: 'owner',
-          });
+          fake.emitSessionEvent('ui_intent', SHOW_PICKER);
         });
       }
       created.push(fake);
@@ -257,11 +243,11 @@ describe('App session-switch channel ownership', () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
-  function renderApp(options?: { sessionIds?: string[]; showSessionPickerOnStart?: boolean }) {
+  async function openApp(options?: { sessionIds?: string[]; showSessionPickerOnStart?: boolean }) {
     const ids = options?.sessionIds ?? ['session-aaaaaaaa', 'session-bbbbbbbb'];
     const records = ids.map((id) => sessionRecord(id, cwd));
     const store = createFakeStore(records);
-    const instance = render(
+    const view = await renderApp(
       <App
         cwd={cwd}
         createChannel={createChannel}
@@ -270,13 +256,12 @@ describe('App session-switch channel ownership', () => {
         cliAdapter={createCliAdapter(join(cwd, 'settings.json'))}
       />,
     );
-    return { ...instance, records };
+    return { ...view, records };
   }
 
   it('asks before continuing a fork when another job is running', async () => {
     const forkId = 'session-aaaaaaaa';
-    const { stdin, lastFrame, unmount } = renderApp({ showSessionPickerOnStart: false });
-    await tick();
+    const { stdin, lastFrame, unmount } = await openApp({ showSessionPickerOnStart: false });
     const initial = created[0]!;
     const base = {
       kind: 'background_task' as const,
@@ -313,34 +298,30 @@ describe('App session-switch channel ownership', () => {
         },
       ],
     };
-    initial.onChange?.();
-    await tick();
-    stdin.write('\x02');
-    await waitForFrame(lastFrame, (frame) => frame.includes('Execution workspace'));
-    stdin.write('a');
-    await waitForFrame(lastFrame, (frame) => frame.includes('1 background job is still running'));
-    stdin.write('\x02');
-    await tick();
+    await settle(() => initial.onChange?.());
+    await press(stdin, '\x02');
+    expect(lastFrame()).toContain('Execution workspace');
+    await press(stdin, 'a');
+    expect(lastFrame()).toContain('1 background job is still running');
+    await press(stdin, '\x02');
     expect(lastFrame()).not.toContain('Execution workspace');
-    stdin.write('\r'); // Default is No.
-    await tick();
+    await press(stdin, '\r'); // Default is No.
     expect(initial.stop).not.toHaveBeenCalled();
     expect(createChannel).toHaveBeenCalledTimes(1);
 
-    stdin.write('\x02');
-    await waitForFrame(lastFrame, (frame) => frame.includes('Execution workspace'));
-    stdin.write('a');
-    await waitForFrame(lastFrame, (frame) => frame.includes('1 background job is still running'));
-    stdin.write('y');
-    await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+    await press(stdin, '\x02');
+    expect(lastFrame()).toContain('Execution workspace');
+    await press(stdin, 'a');
+    expect(lastFrame()).toContain('1 background job is still running');
+    await press(stdin, 'y');
+    expect(createChannel).toHaveBeenCalledTimes(2);
     expect(initial.stop).toHaveBeenCalledTimes(1);
     expect(createChannel).toHaveBeenLastCalledWith(forkId);
     unmount();
   });
 
   it('reads earlier fork output from the actual background view on the user key', async () => {
-    const { stdin, lastFrame, unmount } = renderApp({ showSessionPickerOnStart: false });
-    await tick();
+    const { stdin, lastFrame, unmount } = await openApp({ showSessionPickerOnStart: false });
     const initial = created[0]!;
     initial.readExecutionWorkspaceDetail.mockImplementation(async (_id, cursor) => ({
       entryId: 'task:fork',
@@ -370,46 +351,52 @@ describe('App session-switch channel ownership', () => {
       ],
     };
     initial.stateManager.selectedExecutionEntryId = 'task:fork';
-    initial.onChange?.();
-    await waitForFrame(lastFrame, (frame) => frame.includes('Earlier output'));
-    await vi.waitFor(() =>
-      expect(initial.readExecutionWorkspaceDetail).toHaveBeenCalledWith('task:fork', undefined),
-    );
-    await tick();
-    stdin.write('\x0f');
-    await vi.waitFor(() =>
-      expect(initial.readExecutionWorkspaceDetail).toHaveBeenCalledWith('task:fork', { offset: 0 }),
-    );
-    await waitForFrame(lastFrame, (frame) => frame.includes('earlier fork output'));
+    await settle(() => initial.onChange?.());
+    expect(lastFrame()).toContain('Earlier output');
+    expect(initial.readExecutionWorkspaceDetail).toHaveBeenCalledWith('task:fork', undefined);
+    await press(stdin, '\x0f');
     expect(initial.readExecutionWorkspaceDetail).toHaveBeenCalledWith('task:fork', { offset: 0 });
+    expect(lastFrame()).toContain('earlier fork output');
     unmount();
   });
 
   it('the factory is the sole channel source — once at mount, once per switch with the selected sessionId', async () => {
-    const { stdin, lastFrame } = renderApp();
-    await waitForSessionPicker(lastFrame);
-    expect(lastFrame()).toContain('Select a session to resume');
+    const { stdin, lastFrame } = await openApp();
+    expect(lastFrame()).toContain(PICKER);
 
     // Initial channel from the useState initializer, exactly once.
     expect(createChannel).toHaveBeenCalledTimes(1);
     expect(createChannel).toHaveBeenNthCalledWith(1, undefined);
 
-    stdin.write('\r'); // select first item (newest first — equal timestamps keep list order)
-    await tick();
+    await press(stdin, '\r'); // select first item (newest first — equal timestamps keep list order)
 
     // The switch asks the factory for exactly one channel with the id.
     expect(createChannel).toHaveBeenCalledTimes(2);
     expect(createChannel).toHaveBeenNthCalledWith(2, 'session-aaaaaaaa');
   });
 
+  it('a key typed as the picker appears picks from it', async () => {
+    const { stdin, atFrame } = await openApp({ showSessionPickerOnStart: false });
+    await new Promise<void>((switched) => {
+      createChannel.mockImplementationOnce((resumeSessionId) => {
+        switched();
+        return createFakeChannel(resumeSessionId);
+      });
+      atFrame(PICKER, () => stdin.write('\r'));
+      // Outside `settle`: React then attaches the picker's listener a turn after the frame, as it does
+      // for a real session event, and the key is typed in between.
+      created[0]!.emitSessionEvent('ui_intent', SHOW_PICKER);
+    });
+    expect(createChannel).toHaveBeenLastCalledWith('session-aaaaaaaa');
+  });
+
   it('the previous channel is stopped before the new one becomes active', async () => {
-    const { stdin, lastFrame } = renderApp();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame } = await openApp();
+    expect(lastFrame()).toContain(PICKER);
     const initialChannel = created[0]!;
     expect(initialChannel.start).toHaveBeenCalled();
 
-    stdin.write('\r');
-    await tick();
+    await press(stdin, '\r');
 
     // Old channel released by the switch handler; final App teardown belongs to renderApp's
     // awaitable composition boundary.
@@ -427,60 +414,52 @@ describe('App session-switch channel ownership', () => {
   });
 
   it('waits for the prior stop to finish before constructing the replacement', async () => {
-    const { stdin, lastFrame } = renderApp();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame } = await openApp();
+    expect(lastFrame()).toContain(PICKER);
     const initialChannel = created[0]!;
     let releaseStop: (() => void) | undefined;
     initialChannel.stop.mockImplementationOnce(
       () => new Promise<void>((resolve) => (releaseStop = resolve)),
     );
 
-    stdin.write('\r');
-    await tick();
+    await press(stdin, '\r');
     expect(initialChannel.stop).toHaveBeenCalledTimes(1);
     expect(createChannel).toHaveBeenCalledTimes(1);
-    expect(lastFrame()).not.toContain('Select a session to resume');
+    expect(lastFrame()).not.toContain(PICKER);
 
-    releaseStop?.();
-    await waitForFrame(
-      () => '',
-      () => createChannel.mock.calls.length === 2,
-    );
+    await settle(() => releaseStop?.());
+    expect(createChannel).toHaveBeenCalledTimes(2);
     expect(createChannel).toHaveBeenNthCalledWith(2, 'session-aaaaaaaa');
   });
 
   it('does not construct a replacement after App unmounts during an in-flight switch', async () => {
-    const { stdin, lastFrame, unmount } = renderApp();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame, unmount } = await openApp();
+    expect(lastFrame()).toContain(PICKER);
     let releaseStop: (() => void) | undefined;
     created[0]!.stop.mockImplementationOnce(
       () => new Promise<void>((resolve) => (releaseStop = resolve)),
     );
 
-    stdin.write('\r');
-    await tick();
+    await press(stdin, '\r');
     unmount();
-    releaseStop?.();
-    await tick();
+    await settle(() => releaseStop?.());
 
     expect(createChannel).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the old channel selected and renders a stop failure', async () => {
-    const { stdin, lastFrame } = renderApp();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame } = await openApp();
+    expect(lastFrame()).toContain(PICKER);
     created[0]!.stop.mockRejectedValueOnce(new Error('transport stop failed'));
 
-    stdin.write('\r');
-    await waitForFrame(lastFrame, (frame) =>
-      frame.includes('Session switch failed: transport stop failed'),
-    );
+    await press(stdin, '\r');
+    expect(lastFrame()).toContain('Session switch failed: transport stop failed');
 
     expect(createChannel).toHaveBeenCalledTimes(1);
     expect(lastFrame()).toContain('Press Enter to retry.');
 
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+    await press(stdin, '\r');
+    expect(createChannel).toHaveBeenCalledTimes(2);
     // One failed switch and one successful retry.
     expect(created[0]!.stop).toHaveBeenCalledTimes(2);
   });
@@ -490,8 +469,7 @@ describe('App session-switch channel ownership', () => {
     // is required and `channel` is no longer a prop (enforced at the type level —
     // passing one is a compile error). This pins the runtime half: a render with
     // only the factory boots, starts the initial channel, and keeps rendering.
-    const { lastFrame } = renderApp();
-    await tick();
+    const { lastFrame } = await openApp();
 
     expect(lastFrame()).toBeTruthy();
     expect(createChannel).toHaveBeenCalledTimes(1);
@@ -500,89 +478,72 @@ describe('App session-switch channel ownership', () => {
 
   it('renders a start failure, blocks normal input, and retries on Enter', async () => {
     initialStartError = new Error('transport start failed');
-    const { stdin, lastFrame } = renderApp();
-    await waitForFrame(lastFrame, (frame) =>
-      frame.includes('TUI start failed: transport start failed'),
-    );
+    const { stdin, lastFrame } = await openApp();
+    expect(lastFrame()).toContain('TUI start failed: transport start failed');
     expect(lastFrame()).toContain('Press Enter to retry.');
 
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => created[0]!.start.mock.calls.length === 2);
-    await tick();
+    await press(stdin, '\r');
+    expect(created[0]!.start).toHaveBeenCalledTimes(2);
     expect(createChannel).toHaveBeenCalledTimes(1);
-    expect(lastFrame()).toContain('Select a session to resume');
+    expect(lastFrame()).toContain(PICKER);
   });
 
   it('ignores workspace shortcuts while recovery owns input', async () => {
     initialStartError = new Error('transport start failed');
-    const { stdin, lastFrame } = renderApp({ showSessionPickerOnStart: false });
-    await waitForFrame(lastFrame, (frame) =>
-      frame.includes('TUI start failed: transport start failed'),
-    );
+    const { stdin, lastFrame } = await openApp({ showSessionPickerOnStart: false });
+    expect(lastFrame()).toContain('TUI start failed: transport start failed');
 
-    stdin.write('\x02'); // Ctrl+B must not mutate hidden overlay state.
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => created[0]!.start.mock.calls.length === 2);
-    await tick();
+    await press(stdin, '\x02'); // Ctrl+B must not mutate hidden overlay state.
+    await press(stdin, '\r');
+    expect(created[0]!.start).toHaveBeenCalledTimes(2);
 
     expect(lastFrame()).not.toContain('Execution workspace');
   });
 
   it('subscribes to UI events before channel startup', async () => {
     initialStartIntent = true;
-    const { lastFrame } = renderApp({ showSessionPickerOnStart: false });
+    const { lastFrame } = await openApp({ showSessionPickerOnStart: false });
 
-    await waitForSessionPicker(lastFrame);
-    expect(lastFrame()).toContain('Select a session to resume');
+    expect(lastFrame()).toContain(PICKER);
   });
 
   it('consecutive switches A→B→C create one channel per switch and stop each prior channel', async () => {
     // Selection always takes the top (newest) entry; arrow-key navigation itself
     // is covered by ListPicker.test.tsx. updatedAt ordering decides the target.
     const ids = ['aaaaaaaa-1111', 'bbbbbbbb-2222', 'cccccccc-3333'];
-    const { stdin, lastFrame, records } = renderApp({ sessionIds: ids });
+    const { stdin, lastFrame, records } = await openApp({ sessionIds: ids });
     touch(records, 'aaaaaaaa-1111', '2026-06-13T01:00:00.000Z'); // A on top
-    await waitForSessionPicker(lastFrame);
+    expect(lastFrame()).toContain(PICKER);
 
     // Mount creates the initial channel (factory call 1, undefined).
     expect(createChannel).toHaveBeenNthCalledWith(1, undefined);
     const channelInitial = created[0]!;
 
     // Switch 1: pick A (top) from the startup picker.
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+    await press(stdin, '\r');
+    expect(createChannel).toHaveBeenCalledTimes(2);
     expect(createChannel).toHaveBeenNthCalledWith(2, 'aaaaaaaa-1111');
     expect(channelInitial.stop).toHaveBeenCalled();
     const channelA = created[1]!;
-    await tick(); // allow the replacement view's session-event subscription to attach
 
     // Switch 2: reopen the picker via the requester-routed ui_intent (real /resume path since
     // The session emits `ui_intent` and the owner surface renders it).
     touch(records, 'bbbbbbbb-2222', '2026-06-13T02:00:00.000Z'); // B on top
-    channelA.emitSessionEvent('ui_intent', {
-      intent: { type: 'show-session-picker' },
-      requesterDriverId: 'owner',
-    });
-    await waitForFrame(lastFrame, (f) => f.includes('> bbbbbbbb'));
-    await tick(); // settle: let the reopened picker's useInput subscription attach
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 3);
+    await openResumePicker(channelA);
+    expect(lastFrame()).toContain('> bbbbbbbb');
+    await press(stdin, '\r');
+    expect(createChannel).toHaveBeenCalledTimes(3);
     expect(createChannel).toHaveBeenNthCalledWith(3, 'bbbbbbbb-2222');
     expect(channelA.stop).toHaveBeenCalled();
     const channelB = created[2]!;
     expect(channelB.start).toHaveBeenCalled();
-    await tick(); // allow the replacement view's session-event subscription to attach
 
     // Switch 3: same drill from B to C.
     touch(records, 'cccccccc-3333', '2026-06-13T03:00:00.000Z'); // C on top
-    channelB.emitSessionEvent('ui_intent', {
-      intent: { type: 'show-session-picker' },
-      requesterDriverId: 'owner',
-    });
-    await waitForFrame(lastFrame, (f) => f.includes('> cccccccc'));
-    await tick(); // settle: let the reopened picker's useInput subscription attach
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 4);
+    await openResumePicker(channelB);
+    expect(lastFrame()).toContain('> cccccccc');
+    await press(stdin, '\r');
+    expect(createChannel).toHaveBeenCalledTimes(4);
     expect(createChannel).toHaveBeenNthCalledWith(4, 'cccccccc-3333');
     expect(channelB.stop).toHaveBeenCalled();
 
@@ -602,7 +563,7 @@ describe('App session-switch channel ownership', () => {
     const JOBS_QUESTION = /background jobs? (is|are) still running and will be stopped/;
 
     /** The jobs the session reports, one per status, as its workspace shows them. */
-    function reportJobs(channel: IFakeChannel, statuses: readonly string[]): void {
+    async function reportJobs(channel: IFakeChannel, statuses: readonly string[]): Promise<void> {
       const entries = statuses.map((status, index) => ({
         id: `task:job_${index}`,
         sourceId: `job_${index}`,
@@ -625,29 +586,17 @@ describe('App session-switch channel ownership', () => {
         updatedAt: '2026-11-14T00:00:00.000Z',
         entries,
       };
-      channel.onChange?.();
+      await settle(() => channel.onChange?.());
     }
 
     const said = (channel: IFakeChannel): string => JSON.stringify(channel.stateManager.history);
 
-    /** The question is on screen and its keys are listening: an answer typed now is not lost. */
-    async function waitForQuestion(
-      lastFrame: () => string | undefined,
-      wording: RegExp | string = JOBS_QUESTION,
-    ): Promise<void> {
-      await waitForFrame(lastFrame, (frame) =>
-        typeof wording === 'string' ? frame.includes(wording) : wording.test(frame),
-      );
-      await tick();
-    }
-
     /** The startup picker is open and the first channel reports `statuses` as its jobs. */
     async function pickerWithJobs(statuses: readonly string[]) {
-      const view = renderApp();
-      await waitForSessionPicker(view.lastFrame);
+      const view = await openApp();
+      expect(view.lastFrame()).toContain(PICKER);
       const initial = created[0]!;
-      reportJobs(initial, statuses);
-      await tick();
+      await reportJobs(initial, statuses);
       return { ...view, initial };
     }
 
@@ -658,15 +607,13 @@ describe('App session-switch channel ownership', () => {
         'completed',
       ]);
 
-      stdin.write('\r'); // the first row of the picker
-      await tick();
+      await press(stdin, '\r'); // the first row of the picker
 
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
-      await waitForQuestion(lastFrame, '2 background jobs are still running and will be stopped');
+      expect(lastFrame()).toContain('2 background jobs are still running and will be stopped');
 
-      stdin.write('n');
-      await tick();
+      await press(stdin, 'n');
 
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
@@ -678,10 +625,9 @@ describe('App session-switch channel ownership', () => {
     it('a bare Enter declines: the question opens on No', async () => {
       const { stdin, lastFrame, initial } = await pickerWithJobs(['running']);
 
-      stdin.write('\r');
-      await waitForQuestion(lastFrame, '1 background job is still running and will be stopped');
-      stdin.write('\r');
-      await tick();
+      await press(stdin, '\r');
+      expect(lastFrame()).toContain('1 background job is still running and will be stopped');
+      await press(stdin, '\r');
 
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
@@ -690,11 +636,11 @@ describe('App session-switch channel ownership', () => {
     it('stops the jobs with the channel and switches when the person confirms', async () => {
       const { stdin, lastFrame, initial } = await pickerWithJobs(['running', 'waiting_permission']);
 
-      stdin.write('\r');
-      await waitForQuestion(lastFrame);
+      await press(stdin, '\r');
+      expect(lastFrame()).toMatch(JOBS_QUESTION);
       expect(initial.stop).not.toHaveBeenCalled();
-      stdin.write('y');
-      await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+      await press(stdin, 'y');
+      expect(createChannel).toHaveBeenCalledTimes(2);
 
       expect(initial.stop).toHaveBeenCalledTimes(1);
       expect(createChannel).toHaveBeenNthCalledWith(2, FIRST_ROW);
@@ -703,8 +649,8 @@ describe('App session-switch channel ownership', () => {
     it('asks nothing when no job is running', async () => {
       const { stdin, lastFrame, initial } = await pickerWithJobs(['completed', 'failed']);
 
-      stdin.write('\r');
-      await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+      await press(stdin, '\r');
+      expect(createChannel).toHaveBeenCalledTimes(2);
 
       expect(lastFrame()).not.toMatch(JOBS_QUESTION);
       expect(initial.stop).toHaveBeenCalledTimes(1);
@@ -712,21 +658,16 @@ describe('App session-switch channel ownership', () => {
     });
 
     it('asks on the picker `/resume` opens, not only on the startup picker', async () => {
-      const { stdin, lastFrame } = renderApp({ showSessionPickerOnStart: false });
-      await tick();
+      const { stdin, lastFrame } = await openApp({ showSessionPickerOnStart: false });
       const initial = created[0]!;
-      reportJobs(initial, ['running']);
-      initial.emitSessionEvent('ui_intent', {
-        intent: { type: 'show-session-picker' },
-        requesterDriverId: 'owner',
-      });
-      await waitForSessionPicker(lastFrame);
+      await reportJobs(initial, ['running']);
+      await openResumePicker(initial);
+      expect(lastFrame()).toContain(PICKER);
 
-      stdin.write('\r');
-      await waitForQuestion(lastFrame);
+      await press(stdin, '\r');
+      expect(lastFrame()).toMatch(JOBS_QUESTION);
       expect(initial.stop).not.toHaveBeenCalled();
-      stdin.write('n');
-      await tick();
+      await press(stdin, 'n');
 
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
@@ -735,17 +676,15 @@ describe('App session-switch channel ownership', () => {
     it('asks again when more jobs started while the question was open, on a fresh No', async () => {
       const { stdin, lastFrame, initial } = await pickerWithJobs(['running']);
 
-      stdin.write('\r');
-      await waitForQuestion(lastFrame, '1 background job is still');
-      reportJobs(initial, ['running', 'running']);
-      await tick();
-      stdin.write('y');
-      await waitForQuestion(lastFrame, '2 background jobs are still');
+      await press(stdin, '\r');
+      expect(lastFrame()).toContain('1 background job is still');
+      await reportJobs(initial, ['running', 'running']);
+      await press(stdin, 'y');
+      expect(lastFrame()).toContain('2 background jobs are still');
       expect(initial.stop).not.toHaveBeenCalled();
 
       // The new question is its own: the earlier yes does not carry into it.
-      stdin.write('\r');
-      await tick();
+      await press(stdin, '\r');
       expect(initial.stop).not.toHaveBeenCalled();
       expect(createChannel).toHaveBeenCalledTimes(1);
     });
@@ -754,13 +693,12 @@ describe('App session-switch channel ownership', () => {
       const { stdin, lastFrame, initial } = await pickerWithJobs(['running']);
       initial.stop.mockRejectedValueOnce(new Error('transport stop failed'));
 
-      stdin.write('\r');
-      await waitForQuestion(lastFrame);
-      stdin.write('y');
-      await waitForFrame(lastFrame, (frame) => frame.includes('Session switch failed'));
-      await tick();
-      stdin.write('\r');
-      await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+      await press(stdin, '\r');
+      expect(lastFrame()).toMatch(JOBS_QUESTION);
+      await press(stdin, 'y');
+      expect(lastFrame()).toContain('Session switch failed');
+      await press(stdin, '\r');
+      expect(createChannel).toHaveBeenCalledTimes(2);
 
       expect(initial.stop).toHaveBeenCalledTimes(2);
       expect(lastFrame()).not.toMatch(JOBS_QUESTION);
@@ -770,14 +708,13 @@ describe('App session-switch channel ownership', () => {
       const { stdin, lastFrame, initial } = await pickerWithJobs(['running']);
       initial.stop.mockRejectedValueOnce(new Error('transport stop failed'));
 
-      stdin.write('\r');
-      await waitForQuestion(lastFrame);
-      stdin.write('y');
-      await waitForFrame(lastFrame, (frame) => frame.includes('Session switch failed'));
-      reportJobs(initial, ['running', 'queued']);
-      await tick();
-      stdin.write('\r');
-      await waitForQuestion(lastFrame, '2 background jobs are still');
+      await press(stdin, '\r');
+      expect(lastFrame()).toMatch(JOBS_QUESTION);
+      await press(stdin, 'y');
+      expect(lastFrame()).toContain('Session switch failed');
+      await reportJobs(initial, ['running', 'queued']);
+      await press(stdin, '\r');
+      expect(lastFrame()).toContain('2 background jobs are still');
 
       expect(lastFrame()).not.toContain('Session switch failed');
       expect(initial.stop).toHaveBeenCalledTimes(1);
@@ -785,7 +722,7 @@ describe('App session-switch channel ownership', () => {
 
     it('in screen-reader mode the question is plain text, answered by typing y or n', async () => {
       const store = createFakeStore([sessionRecord(FIRST_ROW, cwd)]);
-      const { stdin, lastFrame } = render(
+      const { stdin, lastFrame } = await renderApp(
         <ScreenReaderProvider enabled={true}>
           <App
             cwd={cwd}
@@ -796,44 +733,35 @@ describe('App session-switch channel ownership', () => {
           />
         </ScreenReaderProvider>,
       );
-      await waitForSessionPicker(lastFrame);
+      expect(lastFrame()).toContain(PICKER);
       const initial = created[0]!;
-      reportJobs(initial, ['running']);
-      await tick();
+      await reportJobs(initial, ['running']);
 
-      stdin.write('1');
-      await tick();
-      stdin.write('\r');
-      await waitForQuestion(lastFrame);
+      await press(stdin, '1');
+      await press(stdin, '\r');
+      expect(lastFrame()).toMatch(JOBS_QUESTION);
       expect(lastFrame()).toContain('Answer y or n and press Enter');
       expect(lastFrame()).not.toMatch(/[╭╮╰╯│]/u);
-      stdin.write('n');
-      await tick();
-      stdin.write('\r');
-      await tick();
+      await press(stdin, 'n');
+      await press(stdin, '\r');
       expect(initial.stop).not.toHaveBeenCalled();
       expect(said(initial)).toContain('session not switched');
 
-      initial.emitSessionEvent('ui_intent', {
-        intent: { type: 'show-session-picker' },
-        requesterDriverId: 'owner',
-      });
-      await waitForSessionPicker(lastFrame);
-      stdin.write('1');
-      await tick();
-      stdin.write('\r');
-      await waitForQuestion(lastFrame);
-      stdin.write('y');
-      await tick();
-      stdin.write('\r');
-      await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+      await openResumePicker(initial);
+      expect(lastFrame()).toContain(PICKER);
+      await press(stdin, '1');
+      await press(stdin, '\r');
+      expect(lastFrame()).toMatch(JOBS_QUESTION);
+      await press(stdin, 'y');
+      await press(stdin, '\r');
+      expect(createChannel).toHaveBeenCalledTimes(2);
       expect(initial.stop).toHaveBeenCalledTimes(1);
     });
 
     it('asks nothing of a terminal attached to a host: the host keeps its jobs', async () => {
       const requestSessionSwitch = vi.fn(async () => {});
       const records = [sessionRecord(FIRST_ROW, cwd)];
-      const { stdin, lastFrame } = render(
+      const { stdin, lastFrame } = await renderApp(
         <App
           cwd={cwd}
           createChannel={createChannel}
@@ -843,12 +771,11 @@ describe('App session-switch channel ownership', () => {
           cliAdapter={createCliAdapter(join(cwd, 'settings.json'))}
         />,
       );
-      await waitForSessionPicker(lastFrame);
-      reportJobs(created[0]!, ['running']);
-      await tick();
+      expect(lastFrame()).toContain(PICKER);
+      await reportJobs(created[0]!, ['running']);
 
-      stdin.write('\r');
-      await waitForFrame(lastFrame, () => requestSessionSwitch.mock.calls.length === 1);
+      await press(stdin, '\r');
+      expect(requestSessionSwitch).toHaveBeenCalledTimes(1);
 
       expect(requestSessionSwitch).toHaveBeenCalledWith(FIRST_ROW);
       expect(lastFrame()).not.toMatch(JOBS_QUESTION);
@@ -935,7 +862,7 @@ describe('picking a session the store will not claim', () => {
   });
 
   function renderPicker() {
-    return render(
+    return renderApp(
       <App
         cwd={directory}
         createChannel={createChannel}
@@ -950,15 +877,12 @@ describe('picking a session the store will not claim', () => {
   const saidIn = (channel: IFakeChannel): string => JSON.stringify(channel.stateManager.history);
 
   it('leaves the person on their session with the store’s words, not a blocked UI', async () => {
-    const { stdin, lastFrame } = renderPicker();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame } = await renderPicker();
+    expect(lastFrame()).toContain(PICKER);
     holdBy(HELD_ID);
 
-    stdin.write('\r'); // the newest row: the held session
-    await waitForFrame(
-      () => saidIn(created[0]!),
-      (said) => said.includes(`pid ${OTHER_PID}`),
-    );
+    await press(stdin, '\r'); // the newest row: the held session
+    expect(saidIn(created[0]!)).toContain(`pid ${OTHER_PID}`);
 
     // Nothing was stopped or built over the held id, and the notice is the store's.
     expect(created[0]!.stop).not.toHaveBeenCalled();
@@ -968,22 +892,18 @@ describe('picking a session the store will not claim', () => {
     expect(lastFrame()).not.toContain('Press Enter to retry');
 
     // The UI is not blocked: the person picks the other session from the same terminal.
-    created[0]!.emitSessionEvent('ui_intent', {
-      intent: { type: 'show-session-picker' },
-      requesterDriverId: 'owner',
-    });
-    await waitForSessionPicker(lastFrame);
-    stdin.write(DOWN);
-    await tick();
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+    await openResumePicker(created[0]!);
+    expect(lastFrame()).toContain(PICKER);
+    await press(stdin, DOWN);
+    await press(stdin, '\r');
+    expect(createChannel).toHaveBeenCalledTimes(2);
     expect(createChannel).toHaveBeenNthCalledWith(2, FREE_ID);
     expect(created[0]!.stop).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a held session before asking about jobs: nothing would be stopped, so nothing is asked', async () => {
-    const { stdin, lastFrame } = renderPicker();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame } = await renderPicker();
+    expect(lastFrame()).toContain(PICKER);
     created[0]!.stateManager.executionWorkspaceSnapshot = {
       sessionId: CURRENT_ID,
       selectedEntryId: 'task:job',
@@ -1006,15 +926,11 @@ describe('picking a session the store will not claim', () => {
         },
       ],
     };
-    created[0]!.onChange?.();
-    await tick();
+    await settle(() => created[0]!.onChange?.());
     holdBy(HELD_ID);
 
-    stdin.write('\r'); // the newest row: the held session
-    await waitForFrame(
-      () => saidIn(created[0]!),
-      (said) => said.includes(`pid ${OTHER_PID}`),
-    );
+    await press(stdin, '\r'); // the newest row: the held session
+    expect(saidIn(created[0]!)).toContain(`pid ${OTHER_PID}`);
 
     expect(lastFrame()).not.toContain('will be stopped');
     expect(created[0]!.stop).not.toHaveBeenCalled();
@@ -1022,15 +938,13 @@ describe('picking a session the store will not claim', () => {
 
   it('still reopens the session the person is on when they pick it again, though its own claim holds the id', async () => {
     const running = store.claim(CURRENT_ID);
-    const { stdin, lastFrame } = renderPicker();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame } = await renderPicker();
+    expect(lastFrame()).toContain(PICKER);
 
-    stdin.write(DOWN);
-    await tick();
-    stdin.write(DOWN);
-    await tick();
-    stdin.write('\r'); // the oldest row: the session the person is on
-    await waitForFrame(lastFrame, () => createChannel.mock.calls.length === 2);
+    await press(stdin, DOWN);
+    await press(stdin, DOWN);
+    await press(stdin, '\r'); // the oldest row: the session the person is on
+    expect(createChannel).toHaveBeenCalledTimes(2);
 
     expect(createChannel).toHaveBeenNthCalledWith(2, CURRENT_ID);
     expect(created[0]!.stop).toHaveBeenCalledTimes(1);
@@ -1038,13 +952,13 @@ describe('picking a session the store will not claim', () => {
   });
 
   it('returns to the session the person was on when the claim is lost after it ended, and does not try the same id again', async () => {
-    const { stdin, lastFrame } = renderPicker();
-    await waitForSessionPicker(lastFrame);
+    const { stdin, lastFrame } = await renderPicker();
+    expect(lastFrame()).toContain(PICKER);
     // The id was free when it was asked about, and a writer took it before the new session claimed it.
     beforeClaim = () => holdBy(HELD_ID);
 
-    stdin.write('\r');
-    await waitForFrame(lastFrame, () => created.length === 2);
+    await press(stdin, '\r');
+    expect(created).toHaveLength(2);
 
     // The previous session is open again, under its own id, with the store's words in its transcript.
     expect(created[0]!.stop).toHaveBeenCalledTimes(1);

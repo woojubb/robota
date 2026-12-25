@@ -67,7 +67,10 @@ export async function passTime(ms: number): Promise<void> {
 }
 
 /** Writes `keys` as one read of the terminal. Resolves once they were handled and rendered. */
-export async function press(stdin: TInkView['stdin'], keys: string): Promise<void> {
+export async function press(
+  stdin: { readonly write: (keys: string) => void },
+  keys: string,
+): Promise<void> {
   await settle(() => {
     stdin.write(keys);
   });
