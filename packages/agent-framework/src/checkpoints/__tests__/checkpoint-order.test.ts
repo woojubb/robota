@@ -9,21 +9,16 @@ import { createTrustedProjectAccessFixture } from '../../testing/trusted-project
 import { createWorkspaceProjectMutation } from '../../workspace-trust/index.js';
 import { createDirectoryEditCheckpointState } from '../edit-checkpoint-state-storage.js';
 import { EditCheckpointStore } from '../edit-checkpoint-store.js';
+import { nextMessage } from './contender-process.js';
+
+import type { IContenderMessage } from './contender-process.js';
 
 const roots: string[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
-type Message = { type: 'ready' | 'captured' | 'done' | 'refused'; id?: string; message?: string };
-function next(child: ChildProcess): Promise<Message> {
-  return new Promise((resolve, reject) => {
-    child.once('error', reject);
-    child.once('exit', (code) => reject(new Error(`contender exited before message: ${code}`)));
-    child.once('message', (message) => resolve(message as Message));
-  });
-}
-async function send(child: ChildProcess, message: string): Promise<Message> {
-  const reply = next(child);
+async function send(child: ChildProcess, message: string): Promise<IContenderMessage> {
+  const reply = nextMessage(child);
   child.send(message);
   return reply;
 }
@@ -53,15 +48,15 @@ it.runIf(process.platform === 'linux').each(['directory', 'project'] as const)(
     let second: ChildProcess | undefined;
     let retry: ChildProcess | undefined;
     try {
-      const a = await next(first);
+      const a = await nextMessage(first);
       second = start('C');
-      const refused = await next(second);
+      const refused = await nextMessage(second);
       expect(refused.type).toBe('refused');
       expect(refused.message).toContain('Another checkpoint writer');
       await send(first, 'capture');
       await send(first, 'finish');
       retry = start('C');
-      const b = await next(retry);
+      const b = await nextMessage(retry);
       expect(b.type).toBe('ready');
       expect(a.id).toBeDefined();
       expect(b.id).toBeDefined();
