@@ -205,7 +205,7 @@ export interface IPersonalApi {
   stopBrowser(): Promise<unknown>;
   /** The person's tab order: fixed tab ids and `space:<id>`. */
   tabs(): Promise<readonly string[]>;
-  saveTabs(tabs: readonly string[]): Promise<{ tabs: readonly string[] }>;
+  saveTabs(tabs: readonly string[], signal?: AbortSignal): Promise<{ tabs: readonly string[] }>;
   recordSideChat(input: {
     id: string;
     parentId?: string;
@@ -417,7 +417,7 @@ export function createPersonalApi(
     browserScreenshot: async () => (await call(BROWSER_ROUTES.screenshot, {})).screenshot,
     stopBrowser: () => call(BROWSER_ROUTES.stop, {}),
     tabs: async () => (await call(MENU_ROUTES.tabs, {})).tabs,
-    saveTabs: (tabs) => call(MENU_ROUTES.save, { input: { tabs } }),
+    saveTabs: (tabs, signal) => call(MENU_ROUTES.save, { input: { tabs }, ...forSignal(signal) }),
     removeSideChat: (chatId) => call(CONVERSATION_ROUTES.remove, { params: { chatId } }),
     pinPage: (spaceId, pageId, pinned) =>
       call(SPACE_ROUTES[pinned ? 'pin' : 'unpin'], { params: { spaceId }, input: { pageId } }),
