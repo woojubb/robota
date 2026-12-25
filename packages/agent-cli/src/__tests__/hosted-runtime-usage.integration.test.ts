@@ -24,7 +24,7 @@ it('the stock hosted CLI collects broker accounting through completion instead o
 it('the stock hosted CLI refuses exhausted accounting before worker connection or model execution', async () => {
   const fixture = await hostedWorkerCliFixture();
   try {
-    fixture.f.writeConfig({ ...fixture.f.config, lifetimeMs: 55_000,
+    fixture.f.writeConfig({ ...fixture.f.config,
       limits: { ...fixture.f.config.limits, modelCalls: 0 } });
     fixture.f.setUsage({ sessions: 1, modelCalls: 1, modelTokens: 2, costMicros: 3 });
     const calls = scriptedHostedBroker(fixture.f, () => ({ content: 'MUST_NOT_RUN' }));

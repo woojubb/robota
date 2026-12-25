@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { Sandbox } from 'e2b/dist/index.mjs';
-import { expect, it, vi } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
 import { organizationOwnerAuditFixture, organizationOwnerFixture, signed } from '../hosted/__tests__/organization-owner-fixture.js';
@@ -19,6 +19,9 @@ import { createHostedOrganizationGateway } from '../hosted/hosted-organization-g
 it('revokes old authority, restores task files through the stock CLI, and uses fresh workload credentials under current accounting', async () => {
   const token = 'fresh-task-only-'.padEnd(48, 'x');
   const fixture = await hostedWorkerCliFixture({ providers: { openai: { type: 'openai', model: 'gpt-test', apiKey: '$ENV:OPENAI_API_KEY', options: { durableOperations: true, apiSurface: 'chat-completions' } } } }, { taskToken: token });
+  // The company side of this test runs here and signs for the runtime: both read the same instant.
+  vi.setSystemTime(fixture.now);
+  onTestFinished(() => void vi.useRealTimers());
   const custody = mkdtempSync(join(tmpdir(), 'recovery-authority-'));
   const content = mkdtempSync(join(tmpdir(), 'recovery-payload-'));
   const original = fixture.f.config;
@@ -51,7 +54,7 @@ it('revokes old authority, restores task files through the stock CLI, and uses f
     const worker = await provisionE2BTaskWorker({ identity: original.identity, epoch: original.epoch, templateId: 'fixture-template', apiKey: 'private-management-canary', brokerEndpoint: original.broker.endpoint,
       lifetimeMs: 55_000, requestTimeoutMs: 1000, signal: new AbortController().signal, snapshot, checkpoint, organization: { controlPlane: 'company', grantId: grant.id } });
     writeFileSync(fixture.providerInfo, JSON.stringify(info));
-    const config = { ...original, snapshot, lifetimeMs: 55_000 };
+    const config = { ...original, snapshot };
     fixture.f.writeConfig(config);
     const execution = JSON.parse(readFileSync(fixture.execution, 'utf8')) as Record<string, unknown>;
     writeFileSync(fixture.execution, JSON.stringify({ ...execution, workspaceRoot: worker.workspaceRoot }));

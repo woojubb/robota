@@ -1,19 +1,23 @@
 import { generateKeyPair, exportJWK, SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer as httpsServer, request as httpsRequest } from 'node:https';
 import { createServer as httpServer, request as httpRequest } from 'node:http';
-import { createServer as netServer } from 'node:net';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { expect, it } from 'vitest';
-import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
+import { expect, it, onTestFinished, vi } from 'vitest';
+import {
+  OrganizationAudit,
+  OrganizationFileLedgerAnchor,
+} from '@robota-sdk/agent-organization-host';
 import { hostedWorkerCliFixture } from '../../__tests__/helpers/hosted-worker-cli.js';
 import { scriptedHostedBroker } from '../../__tests__/helpers/hosted-scripted-broker.js';
+import { followFrames, type ISocketFrame } from '../../__tests__/helpers/socket-frames.js';
+import { createTestCertificate } from '../../__tests__/helpers/test-certificate.js';
 import {
   organizationOwnerFixture,
   organizationOwnerAuditFixture,
@@ -24,18 +28,10 @@ import { HostedDesktopAuthorityStore } from '../desktop/authority-store.js';
 import { desktopPromptDigest, HostedDesktopWorkerPort } from '../desktop/worker-port.js';
 import { HostedDesktopGateway } from '../desktop/gateway.js';
 
-async function port(): Promise<number> {
-  const server = netServer();
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const port = (server.address() as { port: number }).port;
-  await new Promise<void>((done) => server.close(() => done()));
-  return port;
-}
 async function listen(server: ReturnType<typeof httpsServer>): Promise<number> {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   return (server.address() as { port: number }).port;
 }
-const pause = () => new Promise((done) => setTimeout(done, 100));
 
 it.each(['/desktop/', '/'])(
   'connects the stock CLI worker through real TLS, pins its session, rejects hostile ingress, rotates reconnect credentials and withdraws active access',
@@ -44,31 +40,15 @@ it.each(['/desktop/', '/'])(
     const custody = mkdtempSync(join(tmpdir(), 'desktop-company-anchor-'));
     const storeDirectory = mkdtempSync(join(tmpdir(), 'desktop-store-'));
     const storeCustody = mkdtempSync(join(tmpdir(), 'desktop-store-anchor-'));
-    execFileSync(
-      'openssl',
-      [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-keyout',
-        join(directory, 'key.pem'),
-        '-out',
-        join(directory, 'cert.pem'),
-        '-days',
-        '1',
-        '-subj',
-        '/CN=127.0.0.1',
-        '-addext',
-        'subjectAltName=IP:127.0.0.1,DNS:localhost',
-      ],
-      { stdio: 'ignore' },
-    );
-    execFileSync('chmod', ['644', join(directory, 'cert.pem')]);
-    const ca = readFileSync(join(directory, 'cert.pem'));
-    const key = readFileSync(join(directory, 'key.pem'));
-    const f = await hostedWorkerCliFixture({}, { runTimeoutMs: 90_000 });
+    const { cert: ca, key } = createTestCertificate();
+    const f = await hostedWorkerCliFixture();
+    const nativeApp = process.env.PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE;
+    if (!nativeApp) {
+      // Credentials last a minute. Their clock stands still, except beside the native app, which
+      // compares them with the real one.
+      vi.setSystemTime(f.now);
+      onTestFinished(() => void vi.useRealTimers());
+    }
     const owner = organizationOwnerFixture(
       new OrganizationFileLedgerAnchor({ directory: custody, ledger: 'company' }),
       {
@@ -179,19 +159,26 @@ it.each(['/desktop/', '/'])(
       });
     }) as typeof fetch;
     try {
-      const runtimePort = await port();
-      const taskPort = await port();
       const token = 'synthetic-private-runtime-token-123456789';
       const config = JSON.parse(readFileSync(f.execution, 'utf8'));
       writeFileSync(
         f.execution,
-        JSON.stringify({ ...config, serve: { port: runtimePort, workerPort: taskPort, token } }),
+        JSON.stringify({ ...config, serve: { port: 0, workerPort: 0, token } }),
       );
       const effect = join(f.worker, 'approved.txt');
       let requestTool = false;
       let toolEffect = effect;
-      const calls = scriptedHostedBroker(f.f, () => {
-        if (requestTool) {
+      let toolReturned = (): void => undefined;
+      /** Settles when the worker answers the model with the result of its tool, so the tool is done. */
+      const toolResult = (): Promise<void> =>
+        new Promise((resolve) => {
+          toolReturned = resolve;
+        });
+      const calls = scriptedHostedBroker(f.f, (body) => {
+        const last = ((body.input ?? body.messages) as { type?: string; role?: string }[]).at(-1);
+        if (last?.type === 'function_call_output' || last?.role === 'tool') toolReturned();
+        // Only a turn offers tools; the call that names the session offers none and gets text.
+        if (requestTool && (body.tools as unknown[] | undefined)?.length) {
           requestTool = false;
           return {
             tool: {
@@ -202,20 +189,18 @@ it.each(['/desktop/', '/'])(
         }
         return { content: 'REMOTE_DESKTOP_RESPONSE' };
       });
-      running = f.run(['--serve', '--no-session-persistence'], abort.signal);
-      for (let attempt = 0; attempt < 300 && workerPort === undefined; attempt++) {
-        try {
-          workerPort = await HostedDesktopWorkerPort.connect({
-            endpoint: `ws://127.0.0.1:${runtimePort}/`,
-            token,
-            worker,
-            control,
-          });
-        } catch {
-          await pause();
-        }
-      }
-      expect(workerPort).toBeDefined();
+      const daemon = f.start(['--serve', '--no-session-persistence'], abort.signal);
+      running = daemon.result;
+      const [, endpoint] = await daemon.line(
+        /^Hosted runtime daemon: (ws:\/\/127\.0\.0\.1:[1-9]\d*\/)$/u,
+      );
+      workerPort = await HostedDesktopWorkerPort.connect({
+        endpoint: endpoint!,
+        token,
+        worker,
+        control,
+        clock: { now: () => f.now, setTimeout: () => 0, clearTimeout: () => undefined },
+      });
       issuerUrl = `https://127.0.0.1:${await listen(issuer)}`;
       const publicUrl = `https://127.0.0.1:${await listen(server)}${route}`;
       const baseUrl = publicUrl.replace(/\/$/u, '');
@@ -313,9 +298,13 @@ it.each(['/desktop/', '/'])(
       };
       const halfOpen = tlsConnect(upgradeOptions);
       rawClients.push(halfOpen);
-      let rejection = '';
-      halfOpen.on('data', (bytes) => {
-        rejection += String(bytes);
+      const rejection = new Promise<string>((done) => {
+        let text = '';
+        halfOpen.on('data', (bytes) => {
+          text += String(bytes);
+          if (text.includes('\r\n')) done(text);
+        });
+        halfOpen.once('end', () => done(text));
       });
       await new Promise<void>((done, fail) => {
         halfOpen.once('secureConnect', done);
@@ -324,7 +313,7 @@ it.each(['/desktop/', '/'])(
       halfOpen.write(
         `GET ${new URL(`${baseUrl}/connect`).pathname}?binding=${binding.id}&generation=0 HTTP/1.1\r\nHost: ${new URL(publicUrl).host}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\r\n`,
       );
-      await expect.poll(() => rejection).toContain('403');
+      expect(await rejection).toContain('403');
       const jwt = await mint();
       for (const headers of [
         { host: 'wrong.example' },
@@ -373,35 +362,27 @@ it.each(['/desktop/', '/'])(
           { ca, headers: { authorization: `Bearer ${credentials.token}` } },
         );
         clients.add(ws);
-        const messages: Record<string, unknown>[] = [];
-        ws.on('message', (data) => messages.push(JSON.parse(String(data))));
+        const frames = followFrames(ws);
         ws.on('error', () => undefined);
-        await new Promise<void>((resolve, reject) => {
-          ws.once('open', resolve);
-          ws.once('error', reject);
-        });
-        return { ws, messages };
+        await once(ws, 'open');
+        return { ws, frames };
       };
+      const ofPinnedSession = (frame: ISocketFrame): boolean =>
+        frame.type === 'session_status' &&
+        (frame.status as { sessionId: string }).sessionId === binding.session;
       const first = await open(access);
       // A session client reads its role the moment it connects; the worker answers it through the port.
       first.ws.send(JSON.stringify({ type: 'get-surface-role' }));
-      await expect
-        .poll(() => first.messages.find((frame) => frame.type === 'surface_role'))
-        .toEqual({ type: 'surface_role', role: 'drive' });
-      await expect
-        .poll(() =>
-          first.messages.some(
-            (frame) =>
-              frame.type === 'session_status' &&
-              (frame.status as { sessionId: string }).sessionId === binding.session,
-          ),
-        )
-        .toBe(true);
+      expect(await first.frames.first((frame) => frame.type === 'surface_role')).toEqual({
+        type: 'surface_role',
+        role: 'drive',
+      });
+      await first.frames.first(ofPinnedSession);
       expect(first.ws.readyState).toBe(WebSocket.OPEN);
       first.ws.send(JSON.stringify({ type: 'submit', prompt: 'Hello remote worker' }));
-      await expect
-        .poll(() => JSON.stringify(first.messages), { timeout: 15_000 })
-        .toContain('REMOTE_DESKTOP_RESPONSE');
+      await first.frames.first((frame) =>
+        JSON.stringify(frame).includes('REMOTE_DESKTOP_RESPONSE'),
+      );
       expect(calls.length).toBeGreaterThan(0);
       const activeClosed = new Promise<void>((resolve) => first.ws.once('close', () => resolve()));
       const updated = await pair(await mint());
@@ -409,15 +390,7 @@ it.each(['/desktop/', '/'])(
       await activeClosed;
       await expect(open(access)).rejects.toThrow();
       const second = await open(JSON.parse(updated.body));
-      await expect
-        .poll(() =>
-          second.messages.some(
-            (frame) =>
-              frame.type === 'session_status' &&
-              (frame.status as { sessionId: string }).sessionId === binding.session,
-          ),
-        )
-        .toBe(true);
+      await second.frames.first(ofPinnedSession);
       const removed = new Promise<void>((resolve) => second.ws.once('close', () => resolve()));
       second.ws.send(JSON.stringify({ type: 'permission-response', id: 'forged', result: true }));
       await removed;
@@ -438,13 +411,9 @@ it.each(['/desktop/', '/'])(
       operatorClient.ws.send(
         JSON.stringify({ type: 'submit', prompt: 'Write the requested file' }),
       );
-      await expect
-        .poll(() => operatorClient.messages.find((frame) => frame.type === 'permission_request'), {
-          timeout: 15_000,
-        })
-        .toBeDefined();
-      const prompt = operatorClient.messages.find((frame) => frame.type === 'permission_request')!
-        .event as Record<string, unknown>;
+      const prompt = (
+        await operatorClient.frames.first((frame) => frame.type === 'permission_request')
+      ).event as Record<string, unknown>;
       const approval = {
         binding: binding.id,
         generation: operatorAccess.generation,
@@ -463,16 +432,19 @@ it.each(['/desktop/', '/'])(
         (await approve(operatorAccess.approvalToken, { ...approval, digest: '0'.repeat(64) }))
           .status,
       ).toBe(403);
+      const written = toolResult();
       expect((await approve(operatorAccess.approvalToken)).status).toBe(204);
       expect((await approve(operatorAccess.approvalToken)).status).toBe(403);
-      await expect.poll(() => existsSync(effect)).toBe(true);
+      await written;
       expect(readFileSync(effect, 'utf8')).toBe('APPROVED_ONCE');
-      if (process.env.PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE) {
+      if (nativeApp) {
         const nativeModule = fileURLToPath(
           new URL('../../../../../apps/agent-app/e2e/remote-runtime-e2e.mjs', import.meta.url),
         );
         const { exerciseDesktopRemote } = await import(nativeModule);
         const nativeEffect = join(f.worker, 'native-approved.txt');
+        writeFileSync(join(directory, 'cert.pem'), ca);
+        const nativeWritten = toolResult();
         await exerciseDesktopRemote({
           directory,
           publicUrl,
@@ -485,7 +457,7 @@ it.each(['/desktop/', '/'])(
             requestTool = true;
           },
         });
-        await expect.poll(() => existsSync(nativeEffect)).toBe(true);
+        await nativeWritten;
         expect(readFileSync(nativeEffect, 'utf8')).toBe('APPROVED_ONCE');
       }
       const current = await pair(await mint());
@@ -502,21 +474,13 @@ it.each(['/desktop/', '/'])(
       owner.ledger.revokeGrant(owner.grant.id);
       await revoked;
       expect((await pair(await mint())).status).toBe(403);
-      expect(JSON.stringify(first.messages)).not.toContain(token);
-      expect(JSON.stringify(first.messages)).not.toContain(access.token);
+      expect(JSON.stringify(first.frames.received)).not.toContain(token);
+      expect(JSON.stringify(first.frames.received)).not.toContain(access.token);
       outage = true;
       expect((await pair(await mint())).status).toBe(403);
       await gateway.close();
-      await Promise.race([
-        new Promise<void>((done) => server.close(() => done())),
-        new Promise<never>((_done, fail) => {
-          const timer = setTimeout(
-            () => fail(new Error('Raw upgrade prevented gateway teardown')),
-            1000,
-          );
-          timer.unref();
-        }),
-      ]);
+      // The raw upgrade above still holds its half of the socket; the gateway must have let go of it.
+      await new Promise<void>((done) => server.close(() => done()));
     } finally {
       for (const raw of rawClients) raw.destroy();
       for (const ws of clients) ws.terminate();
