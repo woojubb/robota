@@ -114,10 +114,8 @@ describe('driving the whole pipeline contacts nothing', () => {
   it('spawns no process and opens no socket from decode through status', async () => {
     // `node:child_process`, `node:net`, `node:tls`, `node:http` and `node:https` are replaced at
     // module scope above by implementations that THROW; `fetch` is a global property and is
-    // replaced here the same way. An earlier version of this case replaced only `fetch` and then
-    // leaned on `process.getActiveResourcesInfo()`, which is empty after a `spawnSync`, after a
-    // child that already exited, and after a socket that connected and closed — so it would have
-    // passed over a pipeline that spawned a helper or connected, read and hung up.
+    // replaced here the same way. They see what this pipeline calls and nothing else, where the
+    // process's list of active resources names those of everyone and forgets the ones that ended.
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (() => {
       throw new Error('the definition pipeline must not fetch');
@@ -167,12 +165,6 @@ describe('driving the whole pipeline contacts nothing', () => {
       expect(got.found).toBe(true);
       expect(status.unresolved).toBe(1);
       expect(requests.map((request) => request.serverId)).toEqual(['alpha']);
-
-      // Nothing was created: no child process and no socket exist for this run to have opened.
-      const active = process.getActiveResourcesInfo();
-      expect(active.filter((resource) => resource === 'ChildProcess')).toEqual([]);
-      expect(active.filter((resource) => resource === 'TCPSocketWrap')).toEqual([]);
-      expect(active.filter((resource) => resource === 'TLSWrap')).toEqual([]);
     } finally {
       globalThis.fetch = originalFetch;
     }
