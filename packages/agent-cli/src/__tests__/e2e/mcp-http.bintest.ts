@@ -1,5 +1,5 @@
 import { createBuiltInBinaryEnvironment } from '../helpers/product-runtime.js';
-import { endSourceRuns, spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
+import { endSourceRuns, spawnSourceRun } from '../helpers/source-run.js';
 import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
@@ -31,21 +31,6 @@ afterEach(async () => {
   await endSourceRuns();
   for (const directory of scratch.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
-
-/** Resolves once the server's diagnostics match; rejects when it ends first. */
-function diagnosed(run: ISourceRun, pattern: RegExp): Promise<void> {
-  return run.whileRunning(
-    new Promise((resolve) => {
-      const look = (): void => {
-        if (!pattern.test(run.stderr())) return;
-        run.child.stderr.off('data', look);
-        resolve();
-      };
-      run.child.stderr.on('data', look);
-      look();
-    }),
-  );
-}
 
 describe('built-in mcp serve loopback HTTP binary', () => {
   it('issues a private token, serves a real client, and cleans up on SIGTERM', async () => {
@@ -86,7 +71,7 @@ describe('built-in mcp serve loopback HTTP binary', () => {
     });
     const client = new Client({ name: 'http-binary-test', version: '1' });
     try {
-      await diagnosed(run, /MCP HTTP listening at http:\/\/127\.0\.0\.1:\d+\/mcp/);
+      await run.said(/MCP HTTP listening at http:\/\/127\.0\.0\.1:\d+\/mcp/);
       // Opened once (which fails if the file is missing): the mode checked is the file read.
       // 0o600 is a no-op without O_CREAT; it states an owner-only mode for static analysis.
       const tokenFd = openSync(tokenFile, 'r', 0o600);
@@ -227,7 +212,7 @@ describe('built-in mcp serve remote authorization binary', () => {
       { cwd, env: createBuiltInBinaryEnvironment(home) },
     );
     try {
-      await diagnosed(run, /MCP HTTP listening on 127\.0\.0\.1:\d+ for https:/);
+      await run.said(/MCP HTTP listening on 127\.0\.0\.1:\d+ for https:/);
       const port = Number(run.stderr().match(/127\.0\.0\.1:(\d+)/)?.[1]);
       const metadata = await get(port, '/.well-known/oauth-protected-resource/test-product/mcp', 'GET');
       expect(metadata.status).toBe(200);
@@ -242,7 +227,7 @@ describe('built-in mcp serve remote authorization binary', () => {
       expect(refused.challenge).toBe(
         'Bearer resource_metadata="https://agents.example.test/.well-known/oauth-protected-resource/test-product/mcp"',
       );
-      await diagnosed(run, /MCP HTTP refused: missing-token \(loopback\)/);
+      await run.said(/MCP HTTP refused: missing-token \(loopback\)/);
     } finally {
       run.child.kill('SIGTERM');
       await run.ended;

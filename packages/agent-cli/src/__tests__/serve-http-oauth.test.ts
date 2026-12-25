@@ -6,7 +6,7 @@
  * CLI against the issuer's published key set.
  */
 
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, request, type Server } from 'node:http';
 import { createServer as createHttpsServer, type Server as HttpsServer } from 'node:https';
@@ -19,7 +19,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
 import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
 import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
-import { SOURCE_CLI } from './helpers/source-run.js';
+import {
+  SOURCE_CLI,
+  endSourceRuns,
+  spawnSourceRun,
+  type ISourceRun,
+} from './helpers/source-run.js';
 import { removeTestHome } from './helpers/test-home.js';
 import { createTestCertificate } from './helpers/test-certificate.js';
 
@@ -37,13 +42,11 @@ let provider: Server;
 let issuerServer: HttpsServer;
 let issuer = '';
 let signingKey: CryptoKey;
-let serve: ChildProcess;
+let serve: ISourceRun;
 let apiPort = 0;
-let serveExit: Promise<number | null>;
-let serveStderr = '';
 const minted: string[] = [];
 
-function baseEnvironment(): Record<string, string> {
+function baseEnvironment(): Record<string, string> & { HOME: string } {
   const environment = Object.fromEntries(
     ['PATH', 'SystemRoot', 'SYSTEMROOT', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL'].flatMap(
       (key) => (process.env[key] === undefined ? [] : [[key, process.env[key]!]]),
@@ -176,7 +179,7 @@ async function startServedCli(): Promise<void> {
   );
   expect(trust.status, trust.stderr).toBe(0);
 
-  serve = spawn(
+  serve = spawnSourceRun(
     process.execPath,
     [
       ...SOURCE_CLI,
@@ -194,36 +197,18 @@ async function startServedCli(): Promise<void> {
       '--permission-mode',
       'bypassPermissions',
     ],
-    {
-      cwd: workspace,
-      env: { ...environment, NODE_EXTRA_CA_CERTS: cert },
-      stdio: ['ignore', 'ignore', 'pipe'],
-    },
+    { cwd: workspace, env: { ...environment, NODE_EXTRA_CA_CERTS: cert } },
   );
-  serveExit = new Promise((resolve) => serve.once('close', (code) => resolve(code)));
-  await new Promise<void>((resolve, reject) => {
-    serve.stderr!.on('data', (chunk: Buffer) => {
-      serveStderr += chunk.toString();
-      const listening = /HTTP API listening on 127\.0\.0\.1:(\d+) for https:/.exec(serveStderr);
-      if (listening) {
-        apiPort = Number(listening[1]);
-        resolve();
-      }
-    });
-    serve.once('error', reject);
-    serve.once('close', (code) => {
-      reject(new Error(`serve exited ${code} before serving:\n${serveStderr}`));
-    });
-  });
+  serve.child.stdin.end();
+  apiPort = Number((await serve.said(/HTTP API listening on 127\.0\.0\.1:(\d+) for https:/))[1]);
 }
 
 async function stopEverything(): Promise<void> {
   try {
-    // A start the hook's own limit cut short keeps its reason.
-    if (apiPort === 0) process.stderr.write(`serve never said it listens:\n${serveStderr}\n`);
-    if (serve && serve.exitCode === null) serve.kill('SIGKILL');
+    // A start that never said so keeps its reason.
+    if (apiPort === 0) process.stderr.write(`serve never said it listens:\n${serve?.stderr()}\n`);
     // It runs in the workspace, which Windows removes only once the process is gone.
-    await serveExit;
+    await endSourceRuns();
     for (const server of [provider, issuerServer]) {
       server?.closeAllConnections();
       await new Promise<void>((resolve) => (server ? server.close(() => resolve()) : resolve()));
@@ -235,7 +220,7 @@ async function stopEverything(): Promise<void> {
 }
 
 describe('--serve --http-port as an OAuth resource server', () => {
-  beforeAll(startServedCli, 180_000);
+  beforeAll(startServedCli);
   afterAll(stopEverything);
 
   it('serves its RFC 9728 metadata', async () => {
@@ -255,12 +240,12 @@ describe('--serve --http-port as an OAuth resource server', () => {
       token: await mint(),
       body: { prompt: 'Verify the OAuth HTTP API prompt.' },
     });
-    expect(reply.status, `${reply.body}\n${serveStderr}`).toBe(200);
+    expect(reply.status, `${reply.body}\n${serve.stderr()}`).toBe(200);
     expect(reply.headers['content-type']).toContain('text/event-stream');
     expect(reply.body).toContain('event: complete');
     expect(reply.body).toContain('SERVE_HTTP_OAUTH_OK');
     expect(reply.body).toContain('"surface":"remote"');
-  }, 90_000);
+  });
 
   it('challenges a request without a token', async () => {
     const reply = await call('/agent/executing');
@@ -311,19 +296,20 @@ describe('--serve --http-port as an OAuth resource server', () => {
     expect(wrongHost).toBe(403);
   });
 
-  it('reports refusals by reason and never prints token text', () => {
-    expect(serveStderr).toMatch(/HTTP API refused: missing-token \(loopback\)/);
-    expect(serveStderr).toMatch(/HTTP API refused: missing-scope/);
-    for (const token of minted) expect(serveStderr).not.toContain(token);
+  it('reports refusals by reason and never prints token text', async () => {
+    await call('/agent/executing');
+    await call('/agent/executing', { token: await mint({ scope: 'other' }) });
+    await serve.said(/HTTP API refused: missing-token \(loopback\)/);
+    await serve.said(/HTTP API refused: missing-scope/);
+    for (const token of minted) expect(serve.stderr()).not.toContain(token);
   });
 
   // Windows has no signals: `kill` ends a process at once, and no handler of the CLI runs.
   it.skipIf(process.platform === 'win32')(
     'stops serving and exits cleanly on SIGTERM',
     async () => {
-      serve.kill('SIGTERM');
-      expect(await serveExit).toBe(0);
+      serve.child.kill('SIGTERM');
+      expect((await serve.ended).status).toBe(0);
     },
-    60_000,
   );
 });
