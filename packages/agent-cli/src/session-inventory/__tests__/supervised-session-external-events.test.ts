@@ -58,6 +58,9 @@ async function freePort(): Promise<number> {
   return address.port;
 }
 
+/** Only what the runtime does ends these listings: never how long it takes to answer one. */
+const PATIENT = { deadline: new AbortController().signal };
+
 function post(
   port: number,
   grantId: string,
@@ -159,7 +162,7 @@ describe('external event grants on a supervised session', () => {
       await vi.waitFor(
         async () => {
           expect(
-            await listSupervisedSessions(root, undefined, { includeExternalEvents: true }),
+            await listSupervisedSessions(root, undefined, { ...PATIENT, includeExternalEvents: true }),
           ).toEqual([
             expect.objectContaining({
               id,
@@ -181,7 +184,7 @@ describe('external event grants on a supervised session', () => {
         { timeout: 15_000, interval: 100 },
       );
       const listed = JSON.stringify(
-        await listSupervisedSessions(root, undefined, { includeExternalEvents: true }),
+        await listSupervisedSessions(root, undefined, { ...PATIENT, includeExternalEvents: true }),
       );
       expect(listed).not.toContain(PRINCIPAL);
       expect(listed).not.toContain('issuer.example');

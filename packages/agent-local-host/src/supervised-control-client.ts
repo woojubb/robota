@@ -38,8 +38,9 @@ export interface ISupervisedControlDeadline {
 export function watchControlDeadline(deadline: AbortSignal | undefined, expired: () => void): () => void {
   let judging: NodeJS.Immediate | undefined;
   // What has already arrived is read before the deadline is judged: a process that was too busy to
-  // look must not take its own delay for its peer's. The sockets are certain to have been looked at
-  // only between two immediates, wherever in the event loop the deadline ended.
+  // look must not take its own delay for its peer's. A socket is certain to have been looked at only
+  // between two immediates, wherever in the event loop the deadline ended. A Windows pipe looks at
+  // its I/O from a timer of 10 ms, so what arrived there since its last look can still be missed.
   const judge = (): void => {
     judging = setImmediate(() => { judging = setImmediate(expired); });
   };
