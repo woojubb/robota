@@ -54,11 +54,12 @@ const OUTPUT_TAIL_LENGTH = 2000;
 const PTY_KILL_GRACE_MS = 2000;
 
 /**
- * A console host on Windows asks who its terminal is before it shows anything, and waits seconds for one
- * that keeps silent. The answer is the plainest there is: a VT100 with advanced video.
+ * A console host on Windows asks who its terminal is before it shows anything, and holds the child's
+ * output back for seconds until it knows. It passes over the answer of a plain VT100 as if none had
+ * come, so this one names a conformance level (61) and a feature (22, colour), as current terminals do.
  */
 const DEVICE_ATTRIBUTES_REQUEST = '\x1b[c';
-const DEVICE_ATTRIBUTES = '\x1b[?1;2c';
+const DEVICE_ATTRIBUTES = '\x1b[?61;22c';
 
 export interface IPtyRunOptions {
   command: string;

@@ -26,8 +26,12 @@ import {
 
 import type { IPtySession } from './pty-driver.js';
 
-/** The shell works the number out, so what the child prints is never what was typed. */
-const COMMAND = '/shell echo HANDOFF_$((40+2))';
+/**
+ * The child works the number out, so what it prints is never what was typed. A program rather than
+ * `echo`: that is a cmdlet in PowerShell, which looks through every module of the machine for it when it
+ * has no cache of them.
+ */
+const COMMAND = `/shell node -p "'HANDOFF_'+(40+2)"`;
 /** The child's own line, then the command's report, which follows the return of the terminal. */
 const CHILD_OUTPUT = /HANDOFF_42[\s\S]*Command exited \(code 0\)/;
 
