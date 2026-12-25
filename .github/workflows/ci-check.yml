@@ -11,6 +11,12 @@ on:
       artifact-id:
         type: string
         default: ''
+      runner:
+        type: string
+        default: ubuntu-latest
+      ref:
+        type: string
+        default: ''
     outputs:
       artifact-id:
         value: ${{ jobs.check.outputs.artifact-id }}
@@ -20,7 +26,7 @@ jobs:
   check:
     name: ${{ inputs.kind }}
     if: inputs.kind != 'tests-cli-wire-macos' || fromJSON(inputs.plan).cliWireReplay
-    runs-on: ${{ inputs.kind == 'tests-cli-wire-macos' && 'macos-26' || 'ubuntu-latest' }}
+    runs-on: ${{ inputs.kind == 'tests-cli-wire-macos' && 'macos-26' || inputs.runner }}
     timeout-minutes: 25
     outputs:
       artifact-id: ${{ steps.archive.outputs.artifact-id }}
@@ -35,6 +41,8 @@ jobs:
       PERSONAL_AGENT_CHROMIUM: /usr/bin/google-chrome
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/ci-setup
       - name: Require the successful build's artifact ID
         if: inputs.kind != 'tests-cli-wire-macos' && (inputs.kind == 'static' || startsWith(inputs.kind, 'tests-')) && !fromJSON(inputs.plan).developerDocs
@@ -51,9 +59,7 @@ jobs:
       - if: inputs.kind == 'tests-cli-wire-macos'
         run: pnpm --filter './packages/agent-cli' exec vitest run src/__tests__/cli-wire-replay.test.ts
       - if: inputs.kind != 'tests-cli-wire-macos'
-        run: node scripts/ci.mjs "${CI_KIND}"
-        env:
-          CI_KIND: ${{ inputs.kind }}
+        run: node scripts/ci.mjs ${{ inputs.kind }}
       - uses: actions/upload-artifact@v4
         id: archive
         if: inputs.kind == 'build'

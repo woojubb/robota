@@ -1,3 +1,4 @@
+// @runs-on win32 (and Linux): process start, pipes and ownership differ by platform.
 import { createTestBinaryEnvironment } from './helpers/product-runtime.js';
 /**
  * A supervised runtime told to read its WebSocket transport token from the pipe its launcher

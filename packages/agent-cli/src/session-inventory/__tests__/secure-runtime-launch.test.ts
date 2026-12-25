@@ -1,3 +1,4 @@
+// @runs-on darwin (and Linux): process start, pipes and ownership differ by platform.
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { Duplex } from 'node:stream';

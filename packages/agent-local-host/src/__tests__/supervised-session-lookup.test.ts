@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
-  SupervisedSessionNotFoundError, readRegisteredProcessStartTime, sessionDirectory, verifyLiveOwner,
+  SupervisedSessionNotFoundError, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory, verifyLiveOwner,
 } from '../supervised-control-carrier.js';
 import {
   lockSupervisedSession, openSupervisedAttachSocket, stopStartedSupervisedSession, stopSupervisedSession,
@@ -75,7 +75,7 @@ describe('registration lookup of a well-formed id that is not registered', () =>
   });
 
   it('says so when the registration directory holds no record, as it does while a runtime leaves', () => {
-    mkdirSync(sessionDirectory(root, ID), { mode: 0o700 });
+    ensurePrivateDirectory(sessionDirectory(root, ID));
     expectPlainSentence(lookup(ID), NOT_FOUND);
   });
 

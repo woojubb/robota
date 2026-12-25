@@ -35,7 +35,7 @@ describe('test-product Agent user paths', () => {
     expect(second.sessions).toBe(join('/second-home', '.test-product', 'sessions'));
     expect(
       userLocalStorageRoot(createTestProductRuntime('test-product', { HOME: '/first-home' })),
-    ).toBe(join('/first-home', '.test-product'));
+    ).toBe(resolve('/first-home', '.test-product'));
   });
 
   // The framework takes only a root it can place without the process directory, so the Node root
@@ -44,7 +44,7 @@ describe('test-product Agent user paths', () => {
   it('resolves the user-local storage root against the platform before the framework sees it', () => {
     expect(userLocalStorageRoot(runtimeWithUserRoot('state'))).toBe(resolve('state'));
     expect(userLocalStorageRoot(runtimeWithUserRoot(`${join('/home/me', '.state')}/`))).toBe(
-      join('/home/me', '.state'),
+      resolve('/home/me', '.state'),
     );
   });
 

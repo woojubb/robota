@@ -27,7 +27,7 @@ runs:
         while IFS= read -r dir || [ -n "$dir" ]; do
           [ -z "$dir" ] && continue
           build_filters+=(--filter "{$dir}...")
-          [ "$dir" = packages/agent-os ] || test_filters+=(--filter "./$dir")
+          test_filters+=(--filter "./$dir")
         done < "$RUNNER_TEMP/windows-sdk-paths"
         if [ "$INSTALL_SDK" = true ]; then
           # The native modules' install scripts download prebuilt binaries from GitHub release assets, and
@@ -39,9 +39,7 @@ runs:
           done
         fi
         pnpm -r "${build_filters[@]}" run build
-        pnpm --filter './packages/agent-os' exec vitest run --no-file-parallelism
         pnpm --filter './packages/agent-os' qualify:native
-        pnpm --filter './packages/agent-transport' exec vitest run --no-file-parallelism src/link/__tests__/spawner-pair-process.test.ts
         qualifier="$RUNNER_TEMP/native-qualification.exe"
         pnpm --filter './packages/agent-os' qualify:bun:build -- "$qualifier"
         "$qualifier"
