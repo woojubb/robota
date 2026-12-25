@@ -1,9 +1,8 @@
 import { chmodSync, renameSync, writeFileSync } from 'node:fs';
-import { performance } from 'node:perf_hooks';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OrganizationBroker, OrganizationLedger } from '../index.js';
 import type { IOrganizationAction, IOrganizationGrant, IOrganizationRequest } from '../index.js';
-import { fixture, keys, signed } from './fixtures.js';
+import { fixture, keys, reached, signed } from './fixtures.js';
 
 const fixtures: ReturnType<typeof fixture>[] = [];
 function setup(options: Parameters<typeof fixture>[0] = {}) {
@@ -18,10 +17,10 @@ afterEach(() => {
 describe('operator-owned organization authority', () => {
   it('executes a signed operation and returns its durable receipt on a fresh proof without repeating its effect', async () => {
     const f = setup();
-    const execute = vi.fn(async () => ({
-      value: 'done',
-      usage: { tokens: 2, timeMs: 0, costMicros: 2 },
-    }));
+    const execute = vi.fn(async () => {
+      f.scheduler.advance(2.5);
+      return { value: 'done', usage: { tokens: 2, timeMs: 0, costMicros: 2 } };
+    });
     const broker = f.broker([
       {
         resource: 'asset',
@@ -45,7 +44,7 @@ describe('operator-owned organization authority', () => {
     ] as const) {
       const state = f.ledger.budgetState(kind, ...identity);
       expect(state.spent.tokens).toBe(2);
-      expect(state.spent.timeMs).toBeGreaterThanOrEqual(1);
+      expect(state.spent.timeMs).toBe(3);
       expect(state.held).toEqual({ tokens: 0, timeMs: 0, costMicros: 0 });
       expect(state.active).toBe(0);
     }
@@ -240,10 +239,7 @@ describe('operator-owned organization authority', () => {
     'signals an outstanding action on %s revocation and retains every unknown hold',
     async (kind) => {
       const f = setup();
-      let enter!: (signal: AbortSignal) => void;
-      const entered = new Promise<AbortSignal>((resolve) => {
-        enter = resolve;
-      });
+      const entered = Promise.withResolvers<AbortSignal>();
       const broker = f.broker([
         {
           resource: 'asset',
@@ -252,7 +248,7 @@ describe('operator-owned organization authority', () => {
           requiresApproval: false,
           reserve: () => ({ tokens: 10, timeMs: 1000, costMicros: 10 }),
           execute: async (_, context) => {
-            enter(context.signal);
+            entered.resolve(context.signal);
             return new Promise(() => {});
           },
         },
@@ -260,8 +256,7 @@ describe('operator-owned organization authority', () => {
       const request = f.request();
       const controller = new AbortController();
       const pending = broker.apply(f.call(request), controller.signal);
-      const rejection = expect(pending).rejects.toThrow('outcome-unknown');
-      const effectSignal = await entered;
+      const effectSignal = await reached(entered.promise, pending);
       if (kind === 'parent') f.ledger.revokeGrant('root');
       if (kind === 'task') f.ledger.stopTask('company', 'task');
       if (kind === 'tenant') f.ledger.stopTenant('company');
@@ -270,8 +265,10 @@ describe('operator-owned organization authority', () => {
       if (kind === 'outage') f.ledger.close();
       if (kind === 'caller') controller.abort();
       if (kind === 'broker') broker.close();
-      await rejection;
+      // A caller or a host shutdown signals at once, a policy change at the next recheck.
+      if (kind !== 'caller' && kind !== 'broker') f.scheduler.advance(100);
       expect(effectSignal.aborted).toBe(true);
+      await expect(pending).rejects.toThrow('outcome-unknown');
       if (kind === 'outage') {
         const reopened = new OrganizationLedger(f.ledgerOptions);
         expect(reopened.budgetState('global').held.tokens).toBe(10);
@@ -289,11 +286,46 @@ describe('operator-owned organization authority', () => {
     },
   );
 
-  it('retains the admission hold if the deadline expires before dispatch', async () => {
-    const clock = vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(30);
-    try {
+  it.each([
+    ['has passed the deadline', 21],
+    ['went back', -1],
+    ['is no number', Number.NaN],
+  ])('retains the admission hold if the clock %s before dispatch', async (_, elapsed) => {
+    const f = setup();
+    const execute = vi.fn();
+    const readings = [0];
+    const broker = f.broker(
+      [
+        {
+          resource: 'asset',
+          operation: 'read',
+          roles: ['operator'],
+          requiresApproval: false,
+          reserve: () => ({ tokens: 10, timeMs: 20, costMicros: 10 }),
+          execute,
+        },
+      ],
+      { scheduler: { ...f.scheduler, monotonicNow: () => readings.shift() ?? elapsed } },
+    );
+    const request = f.request();
+    await expect(broker.apply(f.call(request))).rejects.toThrow('outcome-unknown');
+    expect(execute).not.toHaveBeenCalled();
+    expect(f.ledger.budgetState('global').active).toBe(1);
+    await expect(broker.apply(f.call({ ...request, nonce: 'fresh-proof' }))).rejects.toThrow(
+      'outcome-unknown',
+    );
+  });
+
+  it('refuses blind retry after a timed-out, throwing or over-budget effect, including after disk reopen', async () => {
+    for (const mode of ['timeout', 'throw', 'usage'] as const) {
       const f = setup();
-      const execute = vi.fn();
+      const entered = Promise.withResolvers<AbortSignal>();
+      const execute = vi.fn<IOrganizationAction['execute']>(async (_, context) => {
+        entered.resolve(context.signal);
+        if (mode === 'timeout') return new Promise<never>(() => {});
+        if (mode === 'throw') throw new Error('sensitive provider response');
+        return { value: 'side-effect', usage: { tokens: 11, timeMs: 0, costMicros: 1 } };
+      });
       const broker = f.broker([
         {
           resource: 'asset',
@@ -305,81 +337,37 @@ describe('operator-owned organization authority', () => {
         },
       ]);
       const request = f.request();
-      await expect(broker.apply(f.call(request))).rejects.toThrow('outcome-unknown');
-      expect(execute).not.toHaveBeenCalled();
-      expect(f.ledger.budgetState('global').active).toBe(1);
-      await expect(broker.apply(f.call({ ...request, nonce: 'fresh-proof' }))).rejects.toThrow(
-        'outcome-unknown',
-      );
-    } finally {
-      clock.mockRestore();
-    }
-  });
-
-  it('refuses blind retry after a timed-out, throwing or over-budget effect, including after disk reopen', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
-    try {
-      for (const mode of ['timeout', 'throw', 'usage'] as const) {
-        const f = setup();
-        let entered!: () => void;
-        const effectEntered = new Promise<void>((resolve) => {
-          entered = resolve;
-        });
-        const execute = vi.fn(async () => {
-          entered();
-          if (mode === 'timeout') return new Promise<never>(() => {});
-          if (mode === 'throw') throw new Error('sensitive provider response');
-          return { value: 'side-effect', usage: { tokens: 11, timeMs: 0, costMicros: 1 } };
-        });
-        const broker = f.broker([
-          {
-            resource: 'asset',
-            operation: 'read',
-            roles: ['operator'],
-            requiresApproval: false,
-            reserve: () => ({ tokens: 10, timeMs: 20, costMicros: 10 }),
-            execute,
-          },
-        ]);
-        const request = f.request();
-        const pending = broker.apply(f.call(request));
-        const rejection = expect(pending).rejects.toThrow('outcome-unknown');
-        await effectEntered;
-        if (mode === 'timeout') await vi.advanceTimersByTimeAsync(20);
-        await rejection;
-        expect(f.ledger.budgetState('global').active).toBe(1);
-        f.ledger.close();
-        const reopened = new OrganizationLedger(f.ledgerOptions);
-        expect(() =>
-          reopened.reserve(
-            f.call({ ...request, nonce: 'fresh' }).request,
-            { tokens: 1, timeMs: 10, costMicros: 1 },
-            null,
-            false,
-          ),
-        ).toThrow('outcome-unknown');
-        expect(reopened.budgetState('global').held.tokens).toBe(10);
-        reopened.close();
-        expect(execute).toHaveBeenCalledTimes(1);
+      const pending = broker.apply(f.call(request));
+      if (mode === 'timeout') {
+        const effectSignal = await reached(entered.promise, pending);
+        f.scheduler.advance(19);
+        expect(effectSignal.aborted).toBe(false);
+        f.scheduler.advance(1);
+        expect(effectSignal.aborted).toBe(true);
       }
-    } finally {
-      clock.mockRestore();
-      vi.useRealTimers();
+      await expect(pending).rejects.toThrow('outcome-unknown');
+      expect(f.ledger.budgetState('global').active).toBe(1);
+      f.ledger.close();
+      const reopened = new OrganizationLedger(f.ledgerOptions);
+      expect(() =>
+        reopened.reserve(
+          f.call({ ...request, nonce: 'fresh' }).request,
+          { tokens: 1, timeMs: 10, costMicros: 1 },
+          null,
+          false,
+        ),
+      ).toThrow('outcome-unknown');
+      expect(reopened.budgetState('global').held.tokens).toBe(10);
+      reopened.close();
+      expect(execute).toHaveBeenCalledTimes(1);
     }
   });
 
   it('snapshots nested arguments before the action port and refuses mutation of approved parameters', async () => {
     const f = setup();
     const parameters = { nested: { amount: 1 } };
-    let enter!: () => void;
-    let finish!: () => void;
-    const entered = new Promise<void>((resolve) => {
-      enter = resolve;
-    });
-    const waiting = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
+    const entered = Promise.withResolvers<void>();
+    const waiting = Promise.withResolvers<void>();
     const broker = f.broker([
       {
         resource: 'asset',
@@ -393,17 +381,17 @@ describe('operator-owned organization authority', () => {
           return { tokens: 1, timeMs: 1000, costMicros: 1 };
         },
         execute: async (operation) => {
-          enter();
-          await waiting;
+          entered.resolve();
+          await waiting.promise;
           return { value: operation.parameters, usage: { tokens: 1, timeMs: 0, costMicros: 1 } };
         },
       },
     ]);
     const request = f.request({ operation: { ...f.request().operation, parameters } });
     const pending = broker.apply(f.call(request));
-    await entered;
+    await reached(entered.promise, pending);
     parameters.nested.amount = 99;
-    finish();
+    waiting.resolve();
     expect((await pending).value).toEqual({ nested: { amount: 1 } });
   });
 

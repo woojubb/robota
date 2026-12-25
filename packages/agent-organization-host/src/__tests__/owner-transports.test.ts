@@ -56,18 +56,15 @@ it('uses authenticated owner HTTP ports and detects deletion without disclosing 
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const input = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     requests.push(input);
+    const { signal } = new AbortController();
     let result: unknown;
     try {
-      if (request.url === '/read') result = await a.sink.read(input, AbortSignal.timeout(1000));
+      if (request.url === '/read') result = await a.sink.read(input, signal);
       else if (request.url === '/append')
-        result = await a.sink.append(input.expected, input.event, AbortSignal.timeout(1000));
-      else if (request.url === '/load') result = await a.anchor.load(AbortSignal.timeout(1000));
+        result = await a.sink.append(input.expected, input.event, signal);
+      else if (request.url === '/load') result = await a.anchor.load(signal);
       else if (request.url === '/cas')
-        result = await a.anchor.compareAndSet(
-          input.expected,
-          input.next,
-          AbortSignal.timeout(1000),
-        );
+        result = await a.anchor.compareAndSet(input.expected, input.next, signal);
       else throw new Error('unknown route');
       response.end(JSON.stringify(result));
     } catch (error) {
@@ -82,12 +79,13 @@ it('uses authenticated owner HTTP ports and detects deletion without disclosing 
     sink: { endpoint, token },
     anchor: { endpoint, token },
   });
+  const f = fixture();
   const audit = new OrganizationAudit({
     ...ports,
     stream: a.stream,
     publicKey: a.signer.publicKey,
+    scheduler: f.scheduler,
   });
-  const f = fixture();
   try {
     const secret = 'payload-secret-canary';
     const { organizationAuditEvent } = await import('../audit.js');

@@ -100,6 +100,8 @@ it('refuses a restored old database instead of recovering already consumed autho
     const current = new OrganizationLedger({ ...f.ledgerOptions, anchor: retained });
     const broker = new OrganizationBroker({
       ledger: current,
+      now: f.now,
+      scheduler: f.scheduler,
       actions: [
         {
           resource: 'asset',
