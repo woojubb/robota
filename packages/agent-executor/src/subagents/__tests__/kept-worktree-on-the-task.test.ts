@@ -12,12 +12,12 @@ import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution
 import type { ISubagentJobHandle, ISubagentJobResult, ISubagentSpawnRequest } from '../types.js';
 import type { IPreparedSubagentWorktree } from '../worktree-subagent-runner.js';
 
-const WORKTREE: IPreparedSubagentWorktree = {
+const WORKTREE = {
   repoRoot: '/repo',
   worktreePath: '/repo/.worktrees/agent_1-ab',
   branchName: 'agent/agent_1-ab',
   baseRevision: '0123456789abcdef',
-};
+} satisfies IPreparedSubagentWorktree;
 
 /** The fields of a task that name a kept worktree. */
 const NAMED = {
