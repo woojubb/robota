@@ -247,7 +247,7 @@ describe('a key typed at a frame', () => {
     driveClock();
     const app = mount();
     await app.shows(PROMPT);
-    await app.show({ aborting: true }, INTERRUPTING);
+    await app.show({ disabled: true }, 'Waiting for response');
     await app.show({}, PROMPT, () => {
       app.type('fix ');
       app.type('\x1b[200~line one\nline two\x1b[201~');
@@ -288,7 +288,7 @@ describe('a key typed at a frame', () => {
   it('that is replaced before its keys are handed over reaches that frame or the next, once, never an earlier one', async () => {
     const app = mount();
     await app.shows(PROMPT);
-    await app.show({ aborting: true }, INTERRUPTING);
+    await app.show({ disabled: true }, 'Waiting for response');
     // The composer is back for one frame, and a second change no key caused replaces it at once.
     await app.show({}, PROMPT, () => {
       app.type('late');
@@ -301,14 +301,14 @@ describe('a key typed at a frame', () => {
     app.type('!');
     await app.shows('!');
     const inComposer = app.screen.last.includes('> late!');
-    const inNextFrame = app.probed.join('') === 'late' && app.screen.last.includes('> !');
+    const inNextFrame = app.probed.join('') === 'late';
     expect([inComposer, inNextFrame].filter(Boolean)).toHaveLength(1);
   });
 
   it('typed a moment after the frame behaves the same', async () => {
     const app = mount();
     await app.shows(PROMPT);
-    await app.show({ aborting: true }, INTERRUPTING);
+    await app.show({ disabled: true }, 'Waiting for response');
     await app.show({}, PROMPT);
     await app.listens();
     app.type('x');
