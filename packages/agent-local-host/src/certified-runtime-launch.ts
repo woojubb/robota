@@ -50,7 +50,7 @@ export async function launchAndCertifyRuntime(
     if (runtime?.timedOut) throw new Error('The started runtime did not answer on its control in time.');
     if (runtime?.generation === undefined || runtime.liveness !== 'alive' || runtime.control !== 'available') throw new Error('The started runtime has no live registration.');
     const registration = { root, id: started.id, generation: runtime.generation };
-    const spawner = await openRegisteredSpawnerLink({ ...registration, spawnerKey: started.spawnerKey, instancePublicKey: started.instancePublicKey });
+    const spawner = await openRegisteredSpawnerLink({ ...registration, deadline, spawnerKey: started.spawnerKey, instancePublicKey: started.instancePublicKey });
     provenGeneration = runtime.generation;
     try {
       await withinDeadline((async () => {
@@ -60,7 +60,7 @@ export async function launchAndCertifyRuntime(
     } finally {
       spawner.close();
     }
-    const owner = await openRegisteredOwnerLink({ ...registration, handover });
+    const owner = await openRegisteredOwnerLink({ ...registration, deadline, handover });
     try {
       if (launch.daemonRole === true) {
         const result = await withinDeadline(owner.control({ command: 'take-daemon-role', fields: {} }), { ...ADMISSION, deadline });

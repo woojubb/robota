@@ -17,6 +17,7 @@ import { withChildSession } from '@robota-sdk/agent-core/node';
 
 import { SupervisedControlPathTooLongError } from './supervised-control-carrier.js';
 import { isSupervisedTransportToken, SUPERVISED_TRANSPORT_TOKEN_FD } from './supervised-transport-token.js';
+import { watchLimit, type IStepDeadline } from './within-deadline.js';
 
 /** How long a start may take when its caller sets no deadline: a runtime loads its whole module graph first. */
 const DEFAULT_START_DEADLINE_MS = 20_000;
@@ -24,6 +25,8 @@ const DEFAULT_START_DEADLINE_MS = 20_000;
 const LONGEST_TIMER_MS = 2 ** 31 - 1;
 /** How long a descendant that inherited the child's stderr can delay the report of a failure. */
 const HELD_STDERR_MS = 1_000;
+/** How long a child may take to end once it was asked to, and at least once it was made to. */
+const EXIT_AFTER_SIGNAL_MS = 2_000;
 
 /** What a runtime process receives on its private channel: the whole admitted environment, no more. */
 export const MAX_FORWARDED_ENVIRONMENT_BYTES = 128 * 1024;
@@ -205,13 +208,13 @@ function stderrRead(child: ChildProcess): Promise<void> {
   });
 }
 
-async function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
+async function waitForExit(child: ChildProcess, limit: IStepDeadline): Promise<boolean> {
   if (hasExited(child)) return true;
   return new Promise<boolean>((resolve) => {
-    const timer = setTimeout(() => finish(false), timeoutMs);
+    const stop = watchLimit({ ...limit, defaultMs: EXIT_AFTER_SIGNAL_MS }, () => finish(false));
     const onExit = (): void => finish(true);
     const finish = (exited: boolean): void => {
-      clearTimeout(timer);
+      stop();
       child.off('exit', onExit);
       resolve(exited);
     };
@@ -219,13 +222,16 @@ async function waitForExit(child: ChildProcess, timeoutMs: number): Promise<bool
   });
 }
 
-/** Ends the child, first by asking. True once it is gone, as is a child that never got a process. */
-async function endProcess(child: ChildProcess): Promise<boolean> {
+/**
+ * Ends the child, first by asking. True once it is gone, as is a child that never got a process. How
+ * long it is asked is no limit of the caller's: a child that does not listen has to be made to end.
+ */
+async function endProcess(child: ChildProcess, deadline: AbortSignal | undefined): Promise<boolean> {
   if (child.pid === undefined || hasExited(child)) return true;
   try { child.kill('SIGTERM'); } catch { /* exit raced the signal */ }
-  if (await waitForExit(child, 2_000)) return true;
+  if (await waitForExit(child, {})) return true;
   try { child.kill('SIGKILL'); } catch { /* exit raced the signal */ }
-  return waitForExit(child, 2_000);
+  return waitForExit(child, { deadline, cleanup: true });
 }
 
 function release(child: ChildProcess): void {
@@ -236,8 +242,8 @@ function release(child: ChildProcess): void {
 }
 
 /** A refused start never leaves a detached runtime running without an owner. */
-async function terminateFailedStart(child: ChildProcess): Promise<boolean> {
-  const exited = await endProcess(child);
+async function terminateFailedStart(child: ChildProcess, deadline: AbortSignal | undefined): Promise<boolean> {
+  const exited = await endProcess(child, deadline);
   release(child);
   return exited;
 }
@@ -304,7 +310,8 @@ export interface IRuntimeStartRequest {
   readonly handoff?: IRuntimeStartHandoff;
   /**
    * Until when the runtime may become ready: its readiness, its acknowledgement and a spawner's pair.
-   * A start still waiting when this aborts has failed. Without it a start has 20 seconds.
+   * A start still waiting when this aborts has failed. Without it a start has 20 seconds. The end of
+   * a process whose start failed is waited for until this aborts too, and at least for two seconds.
    */
   readonly deadline?: AbortSignal;
   /** The caller's own rules for what it asked to start; runs before any check of the launcher's. */
@@ -429,7 +436,7 @@ async function launchRuntime(
   try {
     request.onSpawn?.(child);
   } catch {
-    await terminateFailedStart(child);
+    await terminateFailedStart(child, request.deadline);
     discardHandoff();
     throw new Error('Supervised session launch observer failed.');
   }
@@ -478,7 +485,7 @@ async function launchRuntime(
         else reject(new Error('The secure runtime did not complete its spawner exchange.'));
       } catch {
         pair?.spawnerKey.wipe();
-        void terminateFailedStart(child).then(() => reject(new Error('Supervised session could not detach.')));
+        void terminateFailedStart(child, request.deadline).then(() => reject(new Error('Supervised session could not detach.')));
       }
     };
     const childsWords = (): string => sanitizeStderrTail(stderrTail.read(), childEnv, handedOverSecrets);
@@ -494,7 +501,7 @@ async function launchRuntime(
         pair?.spawnerKey.wipe();
         // A child that never read its grants must not leave them behind.
         discardHandoff();
-        const exited = await endProcess(child);
+        const exited = await endProcess(child, request.deadline);
         const message = await reason();
         child.stderr?.destroy();
         release(child);

@@ -102,6 +102,7 @@ const LANDING_URL_LIMIT = 4096;
 export const LOOPBACK_GUI_API_HEADER = 'x-robota-api';
 
 const API_BODY_LIMIT = 1024 * 1024;
+const BODY_TIMEOUT_MS = 10_000;
 
 export interface ILoopbackGuiServerOptions {
   /** The built GUI; its `index.html` is served only after the access code. */
@@ -121,6 +122,11 @@ export interface ILoopbackGuiServerOptions {
   readonly port?: number;
   /** A kept access code (at least 32 characters) instead of a new one for each start. */
   readonly accessCode?: string;
+  /**
+   * How long a client may stay silent within the body of a request, and take over the whole access
+   * code, before its connection ends: ten seconds, or without end at 0.
+   */
+  readonly bodyTimeoutMs?: number;
   /**
    * One path a browser reaches when another site sends it back, such as an authorization server's
    * redirect. It is served without the access cookie, because a strict cookie is not sent on a
@@ -156,11 +162,11 @@ function sendJson(res: import('node:http').ServerResponse, status: number, body:
 }
 
 /** Read and parse a JSON request body, bounded in size and time; undefined when there is none. */
-function readJsonBody(req: import('node:http').IncomingMessage): Promise<unknown> {
+function readJsonBody(req: import('node:http').IncomingMessage, timeoutMs: number): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let body = '';
     req.setEncoding('utf8');
-    req.setTimeout(10_000, () => req.destroy());
+    req.setTimeout(timeoutMs, () => req.destroy());
     req.on('error', reject);
     // A request destroyed before it ended (timeout, client gone) settles as a failure.
     req.on('close', () => {
@@ -174,6 +180,8 @@ function readJsonBody(req: import('node:http').IncomingMessage): Promise<unknown
       }
     });
     req.on('end', () => {
+      // The limit is on the body: how long the handler takes for its answer is its own.
+      req.setTimeout(0);
       if (body === '') {
         resolve(undefined);
         return;
@@ -196,7 +204,7 @@ function injectHead(html: string, headHtml: string): string {
  * Start the server on an OS-assigned loopback port.
  */
 export async function startLoopbackGuiServer(options: ILoopbackGuiServerOptions): Promise<ILoopbackGuiServer> {
-  const { webRoot, headHtml } = options;
+  const { webRoot, headHtml, bodyTimeoutMs = BODY_TIMEOUT_MS } = options;
   const labels = { ...DEFAULT_LABELS, ...options.labels };
   // Canonicalized once: webRoot is a fixed build output for the life of the server, and every
   // request's containment decision is made against this resolved form.
@@ -247,11 +255,13 @@ export async function startLoopbackGuiServer(options: ILoopbackGuiServerOptions)
     }
     if (req.method === 'POST' && req.url === '/__monitor_login') {
       let body = '';
-      const deadline = setTimeout(() => req.destroy(), 10_000);
-      deadline.unref();
-      req.once('close', () => clearTimeout(deadline));
+      if (bodyTimeoutMs > 0) {
+        const deadline = setTimeout(() => req.destroy(), bodyTimeoutMs);
+        deadline.unref();
+        req.once('close', () => clearTimeout(deadline));
+      }
       req.setEncoding('utf8');
-      req.setTimeout(10_000, () => req.destroy());
+      req.setTimeout(bodyTimeoutMs, () => req.destroy());
       req.on('error', () => {});
       req.on('data', (chunk: string) => {
         body += chunk;
@@ -458,7 +468,7 @@ export async function startLoopbackGuiServer(options: ILoopbackGuiServerOptions)
       }
       let body: unknown;
       try {
-        body = isRead ? undefined : await readJsonBody(req);
+        body = isRead ? undefined : await readJsonBody(req, bodyTimeoutMs);
       } catch {
         sendJson(res, 400, { error: 'bad JSON body' });
         return;
