@@ -168,6 +168,7 @@ describe('secure setup', () => {
     (await unlockWithRecoveryKey(keyring, recoveryKey!)).lock();
   });
 
+  // Windows has no mode bits: the access list the user's profile inherits keeps others out.
   it.skipIf(isWindows)(
     'writes the directory 0700 and the file 0600 under a permissive umask',
     async () => {
@@ -294,7 +295,7 @@ describe('secure setup', () => {
     expect(existsSync(secureDirectory())).toBe(false);
   });
 
-  it.skipIf(isWindows)('refuses a symbolic link where the keyring should be', async () => {
+  it('refuses a symbolic link where the keyring should be', async () => {
     mkdirSync(secureDirectory(), { recursive: true });
     const elsewhere = join(home, 'elsewhere.json');
     writeFileSync(elsewhere, '{}');
@@ -352,6 +353,7 @@ describe('secure status', () => {
     expect(err()).toBe('');
   });
 
+  // Windows has no mode bits, so there is no wide mode to tighten or to report.
   it.skipIf(isWindows)('tightens a group-readable file and says so', async () => {
     await installFixtureKeyring();
     chmodSync(keyringPath(), 0o644);
@@ -363,6 +365,7 @@ describe('secure status', () => {
     expect(mode(keyringPath())).toBe(0o600);
   });
 
+  // Windows reports no owner id, so the store does not compare owners there.
   it.skipIf(isWindows)('refuses a file owned by another account', async () => {
     await installFixtureKeyring();
     const foreign = createKeyringFileStore({
@@ -375,7 +378,7 @@ describe('secure status', () => {
     expect(err()).toMatch(/another account/);
   });
 
-  it.skipIf(isWindows)('refuses a symbolic link', async () => {
+  it('refuses a symbolic link', async () => {
     mkdirSync(secureDirectory(), { recursive: true });
     symlinkSync(join(home, 'elsewhere.json'), keyringPath());
     const { code } = await secure(['status']);

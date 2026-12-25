@@ -149,25 +149,22 @@ async function spillOneResult(
 }
 
 describe('a spilled MCP tool result', () => {
-  it.skipIf(process.platform === 'win32')(
-    'is spilled through a store the CLI gave the state root as its parent, never the temporary directory the store defaults to',
-    async () => {
-      const { spillParent, sharedTemporary, mcp } = await spillOneResult();
-      try {
-        expect(readdirSync(sharedTemporary)).toEqual([]);
-        expect(readdirSync(spillParent)).toEqual([
-          expect.stringMatching(
-            new RegExp(`^agent-tool-results-${process.pid}-[A-Za-z0-9]{6}$`, 'u'),
-          ),
-        ]);
-      } finally {
-        await mcp.shutdown();
-      }
+  it('is spilled through a store the CLI gave the state root as its parent, never the temporary directory the store defaults to', async () => {
+    const { spillParent, sharedTemporary, mcp } = await spillOneResult();
+    try {
       expect(readdirSync(sharedTemporary)).toEqual([]);
-    },
-    30_000,
-  );
+      expect(readdirSync(spillParent)).toEqual([
+        expect.stringMatching(
+          new RegExp(`^agent-tool-results-${process.pid}-[A-Za-z0-9]{6}$`, 'u'),
+        ),
+      ]);
+    } finally {
+      await mcp.shutdown();
+    }
+    expect(readdirSync(sharedTemporary)).toEqual([]);
+  }, 30_000);
 
+  // Windows has no mode bits to read that privacy from.
   it.skipIf(process.platform === 'win32')(
     'lives in an owner-only directory of the state root and is removed at shutdown',
     async () => {
@@ -192,6 +189,7 @@ describe('a spilled MCP tool result', () => {
     30_000,
   );
 
+  // Secure conversations are unavailable on Windows, so no run seals there.
   it.skipIf(process.platform === 'win32')(
     'is sealed once the run seals, and the model still reads it back while the keys are locked',
     async () => {
