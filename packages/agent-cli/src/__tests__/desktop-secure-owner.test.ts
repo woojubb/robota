@@ -8,11 +8,11 @@ import { serializeKeyring } from '@robota-sdk/agent-keyring';
 import {
   openNativeSecureOwner,
   readProductConversationMode,
-  requestWorkspaceRootBroker,
   stopSupervisedSession,
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
+import { TEST_BROKER_TIMEOUT_MS, askTestBroker } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
@@ -46,9 +46,9 @@ it.skipIf(process.platform === 'win32').each([
   expect(readProductConversationMode(runtime.layout.userRoot)).toBe('secure');
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
   const broker = await startTestRuntimeBroker(runtime);
-  const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: workspaceRoot });
+  const prepared = await askTestBroker(endpoint, { op: 'prepare', root: workspaceRoot });
   if (prepared.status !== 'prepared') throw new Error('Restricted test folder preparation failed.');
-  const retained = await requestWorkspaceRootBroker(endpoint, { op: 'retainRestricted', root: workspaceRoot, candidate: prepared.candidate });
+  const retained = await askTestBroker(endpoint, { op: 'retainRestricted', root: workspaceRoot, candidate: prepared.candidate });
   if (retained.status !== 'restricted-held') throw new Error('Restricted test folder hold failed.');
 
   const fixture = fileURLToPath(new URL('../testing/secure-runtime-entry.ts', import.meta.url));
@@ -56,8 +56,10 @@ it.skipIf(process.platform === 'win32').each([
     executable: process.execPath,
     args: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source', fixture],
   };
+  const layout = resolveDesktopSecureLayout({ config: runtime.config, environment: runtime.environment });
   const options = {
-    ...resolveDesktopSecureLayout({ config: runtime.config, environment: runtime.environment }),
+    ...layout,
+    broker: { ...layout.broker, requestTimeoutMs: TEST_BROKER_TIMEOUT_MS },
     workspace,
     restricted: true,
     restrictedHold: retained.hold,
@@ -82,7 +84,7 @@ it.skipIf(process.platform === 'win32').each([
     expect((await reused.link.control({ command: 'attach', fields: { mode: 'observe' } })).status).toBe('attached');
     expect(await owner.link.control({ command: 'owner-detach', fields: {} })).toEqual({ status: 'detached' });
     if (revokeBeforeLock) {
-      expect((await requestWorkspaceRootBroker(endpoint, { op: 'revoke', root: workspaceRoot })).status).toBe('revoked');
+      expect((await askTestBroker(endpoint, { op: 'revoke', root: workspaceRoot })).status).toBe('revoked');
     }
     const lockReported = new Promise<void>((resolve) => {
       reused.link.onCustody((state) => {

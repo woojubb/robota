@@ -28,6 +28,8 @@ export interface IWorkspaceRootBrokerStart {
    * would run two brokers for that root. Unused on Windows. A socket path is limited to about 100 bytes.
    */
   readonly sharedDirectory?: string;
+  /** How long a broker may stay silent on a ping, the sweep's included, before it counts as gone: ten seconds, or without end at 0. */
+  readonly requestTimeoutMs?: number;
   /** Receives the sweep a launching start begins and does not wait for: how many directories it removed. */
   readonly onSweep?: (done: Promise<number>) => void;
 }
@@ -92,9 +94,9 @@ export function workspaceRootBrokerEndpoint(
   return join(brokerDirectory(userRoot, sharedDirectory), BROKER_SOCKET_NAME);
 }
 
-async function isReady(endpoint: string): Promise<boolean> {
+async function isReady(endpoint: string, timeoutMs: number | undefined): Promise<boolean> {
   try {
-    return (await requestWorkspaceRootBroker(endpoint, { op: 'ping' })).status === 'ready';
+    return (await requestWorkspaceRootBroker(endpoint, { op: 'ping' }, undefined, { timeoutMs })).status === 'ready';
   } catch {
     return false;
   }
@@ -110,6 +112,8 @@ export async function removeStaleBrokerDirectories(options: {
   readonly parent?: string;
   readonly owner?: number;
   readonly keep?: string;
+  /** See `IWorkspaceRootBrokerStart`. */
+  readonly requestTimeoutMs?: number;
 } = {}): Promise<number> {
   const owner = options.owner ?? process.getuid?.();
   if (process.platform === 'win32' || owner === undefined) return 0;
@@ -120,7 +124,7 @@ export async function removeStaleBrokerDirectories(options: {
     const directory = join(parent, name);
     if (directory === options.keep) continue;
     try {
-      if (await removeIfBrokerIsGone(directory, owner)) removed += 1;
+      if (await removeIfBrokerIsGone(directory, owner, options.requestTimeoutMs)) removed += 1;
     } catch {
       // Another start changed or removed it meanwhile; a directory that cannot be proven stale is kept.
     }
@@ -128,12 +132,16 @@ export async function removeStaleBrokerDirectories(options: {
   return removed;
 }
 
-async function removeIfBrokerIsGone(directory: string, owner: number): Promise<boolean> {
+async function removeIfBrokerIsGone(
+  directory: string,
+  owner: number,
+  requestTimeoutMs: number | undefined,
+): Promise<boolean> {
   const listed = lstatSync(directory);
   if (!isOwnerPrivateDirectory(listed, owner) || Date.now() - listed.mtimeMs < STALE_DIRECTORY_MS) {
     return false;
   }
-  if (await isReady(join(directory, BROKER_SOCKET_NAME))) return false;
+  if (await isReady(join(directory, BROKER_SOCKET_NAME), requestTimeoutMs)) return false;
   const guard = createProcessOperationLock(directory).tryAcquire(BROKER_LOCK_NAME);
   if (guard === undefined) return false;
   try {
@@ -164,11 +172,12 @@ export async function ensureWorkspaceRootBroker(
   // Claiming the directory comes first: it is what keeps a sweep from reading a leftover as a broker that is gone.
   const serve = claimWorkspaceRootBroker(start);
   const { endpoint } = serve;
-  if (await isReady(endpoint)) return endpoint;
+  const { requestTimeoutMs } = start;
+  if (await isReady(endpoint, requestTimeoutMs)) return endpoint;
   // A new broker is being started, so directories of brokers that are gone are the leftovers of earlier
   // ones; sweeping them is off the start's path, and a failed sweep never fails the start.
   const sweep = removeStaleBrokerDirectories({
-    parent: start.sharedDirectory, keep: serve.lockDirectory,
+    parent: start.sharedDirectory, keep: serve.lockDirectory, requestTimeoutMs,
   });
   void sweep.catch(() => undefined);
   start.onSweep?.(sweep);
@@ -203,9 +212,9 @@ export async function ensureWorkspaceRootBroker(
   if (child.connected) child.disconnect();
   child.stderr?.destroy();
   child.unref();
-  if (outcome === 'ready' && await isReady(endpoint)) return endpoint;
+  if (outcome === 'ready' && await isReady(endpoint, requestTimeoutMs)) return endpoint;
   // A concurrent host may have won the namespace lock. Only attach to its proved live endpoint.
-  if (await isReady(endpoint)) return endpoint;
+  if (await isReady(endpoint, requestTimeoutMs)) return endpoint;
   const detail = startupError.trim();
   throw new Error(detail === ''
     ? 'The workspace broker could not be attached.'

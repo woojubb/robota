@@ -1,10 +1,12 @@
 import {
+  TEST_BROKER_TIMEOUT_MS,
   startTestBrokerProcess,
   startTestWorkspaceRootBroker,
 } from '@robota-sdk/agent-local-host/testing';
 
-import { launchCliBroker } from '../../startup/workspace-root-broker-composition.js';
+import { createBrokeredWorkspaceTrust, launchCliBroker } from '../../startup/workspace-root-broker-composition.js';
 
+import type { BrokeredWorkspaceTrustService } from '@robota-sdk/agent-local-host';
 import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
@@ -12,6 +14,11 @@ import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 export function startTestBroker(endpoint: string, lockDirectory: string, history: string): Promise<ITestBrokerProcess> {
   const { args } = launchCliBroker({ endpoint, lockDirectory, historyFile: history });
   return startTestBrokerProcess(args);
+}
+
+/** The CLI's trust service for a test's own requests: a slow broker ends none of them. */
+export function openTestTrust(runtime: ICliRuntimeContext): Promise<BrokeredWorkspaceTrustService> {
+  return createBrokeredWorkspaceTrust(runtime, { requestTimeoutMs: TEST_BROKER_TIMEOUT_MS });
 }
 
 /**

@@ -9,6 +9,7 @@ import {
 
 import { SyncWorkspaceRootBrokerClient } from './workspace-root-broker-sync.js';
 
+import type { IWorkspaceRootBrokerRequestOptions } from './workspace-root-broker.js';
 import type { IStableRootedFileReader } from '@robota-sdk/agent-os/file-authority';
 
 /** Independent live root held by a secure owner or runtime, with the broker generation at admission. */
@@ -24,13 +25,19 @@ export class SecureWorkspaceRootFence {
   readonly #restrictedHold: string | undefined;
   #closed = false;
 
-  constructor(root: string, brokerEndpoint: string, requireTrusted: boolean, restrictedHold?: string) {
+  constructor(
+    root: string,
+    brokerEndpoint: string,
+    requireTrusted: boolean,
+    restrictedHold?: string,
+    requests?: IWorkspaceRootBrokerRequestOptions,
+  ) {
     if (process.platform !== 'darwin' && process.platform !== 'linux') {
       throw new Error('Secure workspace identity is unavailable on this platform.');
     }
     const reader = createStableRootedFileReader(root);
     let descriptor: number | undefined;
-    const broker = new SyncWorkspaceRootBrokerClient(brokerEndpoint);
+    const broker = new SyncWorkspaceRootBrokerClient(brokerEndpoint, requests);
     try {
       descriptor = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
       assertSameStablePosixRootDescriptor(reader, descriptor);

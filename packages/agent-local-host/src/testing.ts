@@ -12,12 +12,17 @@ import { createKeyring, serializeKeyring, type IKeyring } from '@robota-sdk/agen
 
 import { KeyringStoreError } from './keyring-store.js';
 import { claimWorkspaceRootBroker } from './workspace-root-broker-process.js';
+import { requestWorkspaceRootBroker } from './workspace-root-broker.js';
 
 import type { IKeyringFileState, IKeyringStore, TKeyringLoadResult } from './keyring-store.js';
 import type {
   IWorkspaceRootBrokerStart,
   TWorkspaceRootBrokerLauncher,
 } from './workspace-root-broker-process.js';
+import type {
+  TWorkspaceRootBrokerRequest,
+  TWorkspaceRootBrokerResponse,
+} from './workspace-root-broker.js';
 
 export { replyOf, startControlEndpoint, writeRegistration } from './testing/control-endpoint.js';
 export type {
@@ -98,6 +103,20 @@ export function createMemoryKeyringStore(initial?: IKeyring): IMemoryKeyringStor
 export function withSwappedSealingKey(keyring: IKeyring, other: IKeyring): IKeyring {
   return { ...keyring, sealingPublicKey: other.sealingPublicKey };
 }
+
+/**
+ * How long a broker may stay silent on a test's own requests. A synchronous one blocks the thread the
+ * test runs on, so the runner's bound on a hang cannot end it: this is that bound, and no allowance
+ * for a slow broker.
+ */
+export const TEST_BROKER_TIMEOUT_MS = 120_000;
+
+/** What a test asks a broker itself, under that limit. */
+export const askTestBroker = (
+  endpoint: string,
+  request: TWorkspaceRootBrokerRequest,
+): Promise<TWorkspaceRootBrokerResponse> =>
+  requestWorkspaceRootBroker(endpoint, request, undefined, { timeoutMs: TEST_BROKER_TIMEOUT_MS });
 
 export interface ITestBrokerProcess {
   /** Ends the process; settles once it is gone. */

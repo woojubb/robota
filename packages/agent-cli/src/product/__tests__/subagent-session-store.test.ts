@@ -8,8 +8,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { removeTestHome } from '../../__tests__/helpers/test-home.js';
+import { openTestTrust } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
-import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import { createProductSubagentComposition } from '../subagent-composition.js';
 
 import type { BrokeredWorkspaceTrustService } from '@robota-sdk/agent-local-host';
@@ -28,7 +28,7 @@ async function fixture() {
   const cwd = join(root, 'project');
   execFileSync('git', ['init', '-q', cwd]);
   const runtime = createTestProductRuntime('test-product', { HOME: root });
-  const trust = await createBrokeredWorkspaceTrust(runtime);
+  const trust = await openTestTrust(runtime);
   trustServices.push(trust);
   const access = await trust.grant(cwd, await trust.prepare(cwd));
   if (access.status !== 'trusted') throw new Error('Could not grant fixture trust');

@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
+import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { askTestBroker, startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -160,7 +160,7 @@ describe('the default approval of a trust answer', () => {
         if (args[0] !== 'trust') {
           return { exitCode: 0, stdout: '{"id":"daemon","url":"ws://127.0.0.1:4106/?token=secret"}', stderr: '' };
         }
-        const held = await requestWorkspaceRootBroker(endpoint, { op: 'inspect', root: folder });
+        const held = await askTestBroker(endpoint, { op: 'inspect', root: folder });
         return { exitCode: 0, stderr: '', stdout: held.status === 'trusted'
           ? '{"state":"trusted","askable":false,"providerEnvRefs":[]}'
           : JSON.stringify({ askable: true, workspace: folder, loads: [], candidate }) };
@@ -172,11 +172,11 @@ describe('the default approval of a trust answer', () => {
       { userRoot, historyFile: join(userRoot, 'workspace-trust.json') }, launchCliBroker,
     );
     try {
-      const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: folder });
+      const prepared = await askTestBroker(endpoint, { op: 'prepare', root: folder });
       if (prepared.status !== 'prepared') throw new Error('The test folder could not be prepared.');
       candidate = prepared.candidate;
       expect((await controller.start()).ok).toBe(true);
-      expect(await requestWorkspaceRootBroker(endpoint, { op: 'inspect', root: folder })).toMatchObject({ status: 'trusted' });
+      expect(await askTestBroker(endpoint, { op: 'inspect', root: folder })).toMatchObject({ status: 'trusted' });
     } finally {
       await broker.close();
       rmSync(parent, { recursive: true, force: true });

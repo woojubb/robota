@@ -8,10 +8,10 @@ import { PassThrough } from 'node:stream';
 import { openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
 import {
   openNativeSecureOwner,
-  requestWorkspaceRootBroker,
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
+import { TEST_BROKER_TIMEOUT_MS, askTestBroker } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
@@ -96,15 +96,15 @@ describe.skipIf(process.platform === 'win32')('the sidecar a desktop owner openi
       const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
       mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
       brokers.push(await startTestBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust));
-      const prepared = await requestWorkspaceRootBroker(endpoint, { op: 'prepare', root: workspace });
+      const prepared = await askTestBroker(endpoint, { op: 'prepare', root: workspace });
       if (prepared.status !== 'prepared') throw new Error('The test folder could not be prepared.');
       let restrictedHold: string | undefined;
       if (restricted) {
-        const retained = await requestWorkspaceRootBroker(endpoint, { op: 'retainRestricted', root: workspace, candidate: prepared.candidate });
+        const retained = await askTestBroker(endpoint, { op: 'retainRestricted', root: workspace, candidate: prepared.candidate });
         if (retained.status !== 'restricted-held') throw new Error('Restricted test folder hold failed.');
         restrictedHold = retained.hold;
       } else {
-        const approved = await requestWorkspaceRootBroker(endpoint, { op: 'approve', root: workspace, candidate: prepared.candidate });
+        const approved = await askTestBroker(endpoint, { op: 'approve', root: workspace, candidate: prepared.candidate });
         if (approved.status !== 'trusted') throw new Error('The test folder could not be approved.');
       }
 
@@ -135,6 +135,7 @@ describe.skipIf(process.platform === 'win32')('the sidecar a desktop owner openi
       hoisted.spawn.mockReturnValueOnce(new FakeChild());
       await expect(openNativeSecureOwner({
         ...layout,
+        broker: { ...layout.broker, requestTimeoutMs: TEST_BROKER_TIMEOUT_MS },
         workspace,
         restricted,
         ...(restrictedHold === undefined ? {} : { restrictedHold }),

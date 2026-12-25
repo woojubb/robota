@@ -1,17 +1,17 @@
-import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import { spawn } from '@homebridge/node-pty-prebuilt-multiarch';
-import { requestWorkspaceRootBroker, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { askTestBroker } from '@robota-sdk/agent-local-host/testing';
 import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { createBuiltInBinaryRuntime } from './product-runtime.js';
-import { startTestRuntimeBroker } from './test-workspace-root-broker.js';
+import { openTestTrust, startTestRuntimeBroker } from './test-workspace-root-broker.js';
 
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 /** Supplies a test-owned approval directly to the brokered service. */
 export async function approveTestWorkspace(cwd: string, runtime: ICliRuntimeContext): Promise<number> {
-  const brokered = await createBrokeredWorkspaceTrust(runtime);
+  const brokered = await openTestTrust(runtime);
   try {
     const candidate = await brokered.prepare(cwd);
     return (await brokered.grant(cwd, candidate)).status === 'trusted' ? 0 : 1;
@@ -29,7 +29,7 @@ export async function approveTestWorkspace(cwd: string, runtime: ICliRuntimeCont
 export async function stopTestWorkspaceBroker(runtime: ICliRuntimeContext | string): Promise<void> {
   const endpoint = workspaceRootBrokerEndpoint(typeof runtime === 'string' ? runtime : runtime.layout.userRoot);
   try {
-    const answer = await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
+    const answer = await askTestBroker(endpoint, { op: 'stop' });
     if (answer.status !== 'stopped') throw new Error(`The test broker did not stop: ${JSON.stringify(answer)}.`);
   } catch (error) {
     // No broker was started for this state, or it has ended.
