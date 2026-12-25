@@ -35,6 +35,11 @@ const THEME_FIXTURE = join(FIXTURES, 'themes.jsonl');
 
 const DOWN = '\x1b[B';
 const ACCENT = '#56b4e9';
+/**
+ * {@link ACCENT} as the CLI encodes it for this terminal. `xterm-256color` without `COLORTERM` has 256
+ * colours, and the nearest one is 117; a Windows console takes every colour as it is.
+ */
+const ACCENT_SGR = process.platform === 'win32' ? '38;2;86;180;233' : '38;5;117';
 
 /** More than the single reset a plain frame carries. */
 const MINIMUM_SGR_VARIETY = 1;
@@ -158,11 +163,8 @@ describe('themes through the real binary', () => {
     // `raw()` with it lands at an unrelated byte.
     const applyRawMark = session.raw().length;
     await session.waitForSince(applyMark, /Applied: theme Mine/);
-    // `#56b4e9` as this terminal encodes it. The PTY is `xterm-256color` with no `COLORTERM`, so
-    // the depth is 256 and the hex downsamples to index 117 — asserting truecolor here would be
-    // asserting the harness's terminal rather than the theme.
     await session.waitUntil('the accent colour of the applied theme', () =>
-      session!.raw().slice(applyRawMark).includes('38;5;117'),
+      session!.raw().slice(applyRawMark).includes(ACCENT_SGR),
     );
   });
 
