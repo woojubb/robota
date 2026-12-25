@@ -1,8 +1,5 @@
-import { readFileSync, readdirSync, rmSync } from 'node:fs';
-import { createServer, type Server, type Socket } from 'node:net';
-import { join } from 'node:path';
-
-import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
+import { ensurePrivateDirectory } from '@robota-sdk/agent-local-host';
+import { createSupervisedTestRoot, replyOf, startControlEndpoint } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
@@ -13,7 +10,6 @@ import {
   listSupervisedSessions,
   renameSupervisedSession,
   revokeSupervisedExternalEventGrant,
-  startSupervisedControl,
   unlinkSupervisedPr,
 } from '../supervised-session-control.js';
 
@@ -40,34 +36,19 @@ afterEach(() => {
 
 /**
  * The product's clients write the request lines a running endpoint reads, byte for byte, so an
- * endpoint of an earlier build keeps understanding them. A recording socket stands in for the
- * endpoint, and the lines are what each client wrote.
+ * endpoint of an earlier build keeps understanding them. A recording endpoint answers in place of a
+ * runtime, and the lines are what each client wrote.
  */
 it('writes exactly one request line per command, with its product field after the generation', async () => {
   const { root, remove } = createSupervisedTestRoot();
-  const control = await startSupervisedControl({ id: ID, onStop: () => undefined, root });
-  const generation = (JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation: string }).generation;
-  const socketPath = join(root, readdirSync(root).find((name) => name.endsWith('.sock'))!);
-  rmSync(socketPath);
-  const lines: string[] = [];
-  const sockets = new Set<Socket>();
-  const recorder: Server = createServer((socket) => {
-    sockets.add(socket);
-    socket.setEncoding('utf8');
-    let received = '';
-    socket.on('data', (chunk: string) => {
-      received += chunk;
-      const end = received.indexOf('\n');
-      if (end === -1) return;
-      const line = received.slice(0, end);
-      lines.push(line);
-      const { command } = JSON.parse(line) as { command: string };
-      socket.end(`${JSON.stringify({ id: ID, ...REPLIES[command], generation })}\n`);
-    });
+  ensurePrivateDirectory(root);
+  const endpoint = await startControlEndpoint({
+    root,
+    id: ID,
+    answer: ({ command }, { id, generation }) => replyOf(id, generation, REPLIES[String(command)]!),
   });
-  await new Promise<void>((resolve) => recorder.listen(socketPath, resolve));
   const line = (command: string, field = ''): string =>
-    `{"command":"${command}","id":"${ID}","generation":"${generation}"${field}}`;
+    `{"command":"${command}","id":"${ID}","generation":"${endpoint.generation}"${field}}`;
   try {
     await renameSupervisedSession(ID, 'Evening review', root);
     await linkSupervisedPr(ID, PR, root);
@@ -77,7 +58,7 @@ it('writes exactly one request line per command, with its product field after th
     await listSupervisedExternalEvents(ID, root);
     await revokeSupervisedExternalEventGrant(ID, 'grant-1', root);
     await listSupervisedSessions(root);
-    expect(lines).toEqual([
+    expect(endpoint.lines).toEqual([
       line('rename', ',"name":"Evening review"'),
       line('link-pr', `,"url":"${PR}"`),
       line('unlink-pr'),
@@ -88,9 +69,7 @@ it('writes exactly one request line per command, with its product field after th
       line('status'),
     ]);
   } finally {
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((resolve) => recorder.close(() => resolve()));
-    await control.close();
+    await endpoint.close();
     remove();
   }
 });

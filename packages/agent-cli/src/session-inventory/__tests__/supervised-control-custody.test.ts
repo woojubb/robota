@@ -4,9 +4,7 @@
  * and the open `lock` command, which needs no proof. The custody's own rules are the local host's
  * tests; here the endpoint is the product's real one, on a real socket, with the real link clients.
  */
-import { readFileSync, readdirSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
-import { join } from 'node:path';
 
 import {
   createRuntimeIdentity,
@@ -14,7 +12,12 @@ import {
   startSpawnerExchange,
   type IOwnerHandover,
 } from '@robota-sdk/agent-keyring';
-import { KeyHolder, RuntimeCustody, type TLockReason } from '@robota-sdk/agent-local-host';
+import {
+  KeyHolder,
+  RuntimeCustody,
+  controlSocketPath,
+  type TLockReason,
+} from '@robota-sdk/agent-local-host';
 import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import {
   openOwnerLink,
@@ -29,6 +32,7 @@ import {
   fixtureKeyring,
 } from '../../secure/__tests__/helpers.js';
 import { startSupervisedControl, type ISupervisedControl } from '../supervised-session-control.js';
+import { generationOf } from './control-client.js';
 
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 
@@ -96,10 +100,7 @@ async function certified(): Promise<IStarted> {
       admission: custody.admission,
     }),
   );
-  const socketPath = join(
-    root,
-    readdirSync(root).find((name) => name.endsWith('.sock'))!,
-  );
+  const socketPath = controlSocketPath(root, ID);
   const socket = await connectTo(socketPath);
   const spawner = await openSpawnerLink(socket, spawnerKey, instancePublicKey);
   clients.push(spawner);
@@ -170,11 +171,7 @@ describe.skipIf(process.platform === 'win32')(
 
       const socket = await connectTo(started.socketPath);
       socket.setEncoding('utf8');
-      const generation = (
-        JSON.parse(readFileSync(join(started.root, ID, 'state.json'), 'utf8')) as {
-          generation: string;
-        }
-      ).generation;
+      const generation = generationOf(started.root, ID);
       socket.write(`${JSON.stringify({ command: 'lock', id: ID, generation })}\n`);
       await new Promise<void>((resolve) => socket.once('data', () => resolve()));
 

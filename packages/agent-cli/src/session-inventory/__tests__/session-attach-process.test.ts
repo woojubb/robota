@@ -35,11 +35,16 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
     const scratch = mkdtempSync(join(tmpdir(), 'rs-cp-'));
     const root = join(scratch, 'supervised');
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const err = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    /** What the command came to: the exit code, and why when it is not 0. */
+    const attach = async (...run: Parameters<typeof runSessionAttachCommand>) =>
+      ({ code: await runSessionAttachCommand(...run), said: err.mock.calls.map(([text]) => String(text)).join('') });
     let id: string | undefined;
     let child: ChildProcess | undefined;
     // Not a `finally`: a case whose awaited frame never comes is still waiting when the test limit ends it.
     onTestFinished(async () => {
       out.mockRestore();
+      err.mockRestore();
       if (id) {
         try { await stopSupervisedSession(id, root); } catch { /* already stopped */ }
       }
@@ -61,9 +66,9 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
       await log.until(() => log.frames.find((frame) => frame.type === 'complete' || frame.type === 'error'));
       return 'user';
     };
-    expect(await runSessionAttachCommand([id], { productRuntime: createTestProductRuntime(),
+    expect(await attach([id], { productRuntime: createTestProductRuntime(),
       isTTY: true, root, confirm: async () => true, render: first,
-    })).toBe(0);
+    })).toEqual({ code: 0, said: '' });
     expect(await listSupervisedSessions(root)).toEqual([
       expect.objectContaining({ id, liveness: 'alive', control: 'available' }),
     ]);
@@ -77,9 +82,9 @@ describe('attach to a detached supervised runtime from the CLI command', () => {
       expect(JSON.stringify(snapshot)).toContain('hello from the attached terminal');
       return 'user';
     };
-    expect(await runSessionAttachCommand([id, '--observe'], { productRuntime: createTestProductRuntime(),
+    expect(await attach([id, '--observe'], { productRuntime: createTestProductRuntime(),
       isTTY: true, root, confirm: async () => true, render: again,
-    })).toBe(0);
+    })).toEqual({ code: 0, said: '' });
     await stopSupervisedSession(id, root);
     id = undefined;
   }, 60_000);

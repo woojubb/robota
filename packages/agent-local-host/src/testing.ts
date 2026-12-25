@@ -1,9 +1,9 @@
 /**
  * Test doubles for what this package provides: a keyring made once per test file, an in-memory
  * store that follows the file store's write rules, a workspace-root broker run in a child process,
- * and a directory short enough for supervised runtimes to register in. A host that seals with this
- * package, asks its broker or runs its runtimes tests against the same doubles instead of keeping
- * its own copy.
+ * a directory short enough for supervised runtimes to register in, and a control endpoint that answers
+ * as the test says. A host that seals with this package, asks its broker or runs its runtimes tests
+ * against the same doubles instead of keeping its own copy.
  */
 import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
@@ -19,6 +19,12 @@ import type {
   TWorkspaceRootBrokerLauncher,
 } from './workspace-root-broker-process.js';
 
+export { replyOf, startControlEndpoint, writeRegistration } from './testing-control-endpoint.js';
+export type {
+  IControlEndpoint,
+  IControlEndpointOptions,
+  TControlAnswer,
+} from './testing-control-endpoint.js';
 export { createSupervisedTestRoot } from './testing-supervised-root.js';
 export type { ISupervisedTestRoot } from './testing-supervised-root.js';
 

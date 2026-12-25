@@ -11,7 +11,7 @@ import {
 import {
   lockSupervisedSession, openSupervisedAttachSocket, stopStartedSupervisedSession, stopSupervisedSession,
 } from '../supervised-control-client.js';
-import { FIXTURE_GENERATION, startControlEndpoint, writeRegistration, type IControlEndpoint } from './helpers/control-endpoint.js';
+import { FIXTURE_GENERATION, startControlEndpoint, writeRegistration, type IControlEndpoint } from '../testing-control-endpoint.js';
 
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const GENERATION = FIXTURE_GENERATION;

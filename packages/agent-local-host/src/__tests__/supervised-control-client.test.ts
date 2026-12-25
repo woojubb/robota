@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { controlSocketPath, ensurePrivateDirectory } from '../supervised-control-carrier.js';
+import { ensurePrivateDirectory, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
 import {
   SupervisedControlTimeoutError,
   lockSupervisedSession,
@@ -16,7 +16,7 @@ import {
   type TControlCommand,
 } from '../supervised-control-client.js';
 import { createSupervisedTestRoot, type ISupervisedTestRoot } from '../testing-supervised-root.js';
-import { FIXTURE_GENERATION, replyOf, startControlEndpoint, type IControlEndpoint, type TControlAnswer } from './helpers/control-endpoint.js';
+import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from '../testing-control-endpoint.js';
 import { steppedClock, type ISteppedClock } from './helpers/stepped-clock.js';
 
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
@@ -48,6 +48,14 @@ async function endpointAnswering(
   const endpoint = await startControlEndpoint({ root, id: ID, answer, ...options });
   endpoints.push(endpoint);
   return endpoint;
+}
+
+/** This process stays registered, and its control endpoint is not there any more. */
+async function leaveOnlyTheRegistration(endpoint: IControlEndpoint): Promise<void> {
+  await endpoint.close();
+  writeRegistration(root, ID, {
+    id: ID, pid: process.pid, startedAt: readRegisteredProcessStartTime(process.pid), generation: GENERATION,
+  });
 }
 
 const statusOnly = (status: string) => (_request: Record<string, unknown>, context: { readonly id: string; readonly generation: string }) =>
@@ -154,7 +162,7 @@ describe('control request replies', () => {
     const endpoint = await endpointAnswering(() => undefined);
     await expect(requestSupervisedControl(endpoint.directory, ID, GENERATION, 'status', PATIENT))
       .rejects.toThrow(/closed before replying/i);
-    rmSync(controlSocketPath(root, ID), { force: true });
+    await leaveOnlyTheRegistration(endpoint);
     await expect(requestSupervisedControl(endpoint.directory, ID, GENERATION, 'status', PATIENT)).rejects.toThrow();
   });
 
@@ -190,13 +198,11 @@ describe('the deadline of a control request', () => {
     const failure = (): Promise<unknown> =>
       requestSupervisedControl(endpoint.directory, ID, GENERATION, 'status', PATIENT).catch((error: unknown) => error);
     expect(await failure()).not.toBeInstanceOf(SupervisedControlTimeoutError);
-    rmSync(controlSocketPath(root, ID), { force: true });
+    await leaveOnlyTheRegistration(endpoint);
     expect(await failure()).not.toBeInstanceOf(SupervisedControlTimeoutError);
   });
 
-  // A Windows pipe learns of its own I/O from a timer: the first of these two tests holds timers
-  // still, and the second reads in the turn of the event loop after the reply was sent.
-  it.skipIf(process.platform === 'win32')('is two seconds, unless the caller brought its own', async () => {
+  it('is two seconds, unless the caller brought its own', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
       const release = Promise.withResolvers<void>();
@@ -221,6 +227,7 @@ describe('the deadline of a control request', () => {
     }
   });
 
+  // A Windows pipe looks at its I/O from a timer, so what arrived since its last look can be missed.
   it.skipIf(process.platform === 'win32')('is judged only after what has already arrived was read', async () => {
     const { endpoint, asked } = await silentEndpoint();
     const deadline = new AbortController();
