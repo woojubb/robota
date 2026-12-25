@@ -4,10 +4,9 @@ import type { ISubagentWorkerEntry } from '@robota-sdk/agent-subagent-runner';
  * How `the product` starts a copy of ITSELF in subagent-worker mode.
  *
  * This is composition-root knowledge by construction: the only party that knows how a process is
- * packaged is that process. The seam this replaced asked a library to find a worker file on disk,
- * which is a fact about the packaging step, and it was wrong twice — once when the file was never
- * emitted, and again when bundling `agent-subagent-runner` into this package moved the resolver's
- * notion of "next to me" one package along.
+ * packaged is that process. A library that looks for a worker file on disk guesses at the packaging
+ * step: the file may not be emitted, and bundling `agent-subagent-runner` into this package moves
+ * the library's notion of "next to me" one package along.
  *
  * `the product` ships in three artifact shapes and this answers for all of them:
  *

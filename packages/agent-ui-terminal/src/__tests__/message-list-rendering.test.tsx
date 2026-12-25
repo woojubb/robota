@@ -488,10 +488,10 @@ describe('MessageList rendering', () => {
 /**
  * A co-driven transcript must say WHO drove each turn.
  *
- * Before this, every user message rendered `You:`, so a peer session's message was
- * indistinguishable from the operator's own — the transcript asserted something false about who
- * spoke. The label reads the DERIVED driver id (`peer:<session-id>`) carried on the message; it is
- * display attribution and never an authorization signal.
+ * Labelled `You:` like the operator's own, a peer session's message would make the transcript
+ * assert something false about who spoke. The label reads the DERIVED driver id
+ * (`peer:<session-id>`) carried on the message; it is display attribution and never an
+ * authorization signal.
  */
 describe('MessageList driver attribution', () => {
   it("labels a peer-driven message with the peer's id instead of You:", () => {

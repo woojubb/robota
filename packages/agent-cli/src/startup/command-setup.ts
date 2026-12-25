@@ -151,19 +151,15 @@ export interface ICliSetup {
    */
   callerSuppliedProviderDefinitions: boolean;
   /**
-   * The org policy read from `the configured user root/org-policy.json`, `null` when there
-   * is none. Surfaced because it feeds TWO destinations and only one of them is inside this file:
-   * the command-module chain built here (provider `allowedProviders` / `requireApiKeyFromEnv`), and
-   * the SESSION, which `cli.ts` assembles for both the served and TUI paths.
-   *
-   * Loading it here and not returning it left three of the four enforcement sites dead while
-   * looking wired — the "the chain exists but is not fed" shape this item is about, recurring one
-   * level up. Found in review of the change that restored the loader.
+   * The org policy read from `the configured user root/org-policy.json`, absent when there is none.
+   * Surfaced because it feeds TWO destinations and only one of them is inside this file: the
+   * command-module chain built here (provider `allowedProviders` / `requireApiKeyFromEnv`), and the
+   * SESSION, which `cli-core.ts` assembles for every mode. Loading it here without returning it
+   * would leave the session's enforcement dead while looking wired.
    *
    * Optional rather than `| null` so callers forward it as a plain `orgPolicy,` instead of a
-   * conditional spread. A spread bypasses TypeScript's excess-property check, which is how a third
-   * recurrence reached the TUI layer and was dropped there in silence. Written plainly, a target
-   * that does not declare the field fails to compile.
+   * conditional spread. A spread bypasses TypeScript's excess-property check, so a target that does
+   * not declare the field drops it in silence; written plainly, that target fails to compile.
    */
   orgPolicy?: IOrgPolicy | undefined;
   /**
@@ -418,15 +414,12 @@ export function buildCommandSetup(
     providerDefinitions,
     callerSuppliedProviderDefinitions: options.providerDefinitions !== undefined,
     baseCommandModules,
-    // Returned, not just consumed above: the command-module chain reaches the
-    // provider checks, and the SESSION-level `blockedCommands` enforcement is fed from `cli.ts`
-    // instead. Loading it here and not surfacing it left three of the four enforcement sites dead
-    // and looked wired — the "chain exists but is not fed" shape, one
-    // level up.
+    // Returned, not just consumed above: the command-module chain reaches the provider checks, and
+    // the SESSION-level `blockedCommands` enforcement is fed from `cli-core.ts` instead.
     //
-    // Normalised to `undefined` here so every downstream forward is a plain `orgPolicy,` rather than
-    // a conditional spread: a spread bypasses the excess-property check, which is how the third
-    // recurrence reached the TUI layer and was dropped in silence.
+    // Normalised to `undefined` here so a downstream forward can be a plain `orgPolicy,` rather
+    // than a conditional spread, which bypasses the excess-property check and lets a target drop
+    // the field in silence.
     orgPolicy: orgPolicy ?? undefined,
     fixedCommandModules: [workflowsModule, ...(options.commandModules ?? [])],
     startupUpdateNoticePromise,
@@ -439,15 +432,15 @@ export function buildCommandSetup(
  * `buildCommandSetup`, with the one startup failure that is terminal presented rather than thrown.
  *
  * An org policy file that EXISTS and cannot be read means the policy is NOT applied.
- * Starting anyway would fail open, and crashing with a stack trace would defeat the aim that CLI
- * startup must not crash — an administrator needs to see which file to fix, not a trace.
+ * Starting anyway would fail open, so startup ends here, and the message says which file an
+ * administrator has to fix.
  *
  * Presented the way `resolveShellPreset` presents an unknown preset id: message to stderr, exit 1.
  * It lives HERE rather than in `cli.ts` because the presentation of a setup failure belongs beside
  * the setup rather than in the shell that calls it.
  *
- * **Narrow on purpose.** A broad catch would turn every unrelated startup defect into a clean exit
- * carrying someone else's message, which is a worse failure than the one being fixed.
+ * **Narrow on purpose.** A broad catch would end the process here for every unrelated startup
+ * defect, before the caller that has to present it.
  */
 export function buildCommandSetupOrExit(
   ...args: Parameters<typeof buildCommandSetup>

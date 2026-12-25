@@ -3,11 +3,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { resolveSelfForkWorkerEntry } from '../self-fork-worker-entry.js';
 
 /**
- * This function decides the arguments every subagent spawn uses, and it is the successor
- * to a seam that was wrong twice. The built-binary bintest cannot cover it: that test hardcodes
- * `[bundle, flag]` and never calls this resolver, so breaking it — returning `args: []`
- * unconditionally, say — leaves the bintest green while every shipped subagent spawns a bare `node`
- * REPL and waits out the handshake deadline.
+ * This function decides the arguments every subagent spawn uses. The built-binary bintest cannot
+ * cover it: that test hardcodes `[bundle, flag]` and never calls this resolver, so breaking it —
+ * returning `args: []` unconditionally, say — leaves the bintest green while every shipped subagent
+ * spawns a bare `node` REPL and waits out the handshake deadline.
  *
  * Each case pins one branch decision, including the Windows one, which is UNVERIFIED against a real
  * Windows binary (none available). Recording it here at least makes the intended contract

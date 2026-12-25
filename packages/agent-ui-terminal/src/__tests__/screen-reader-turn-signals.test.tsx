@@ -1,11 +1,11 @@
 /**
  * The long-tool bell, at the hook that decides when a tool finished.
  *
- * `attention-bell.ts` already has its own tests, and they pass whatever this hook feeds it. The
- * defect the review found lives HERE: completion was inferred from an entry leaving `activeTools`,
- * while the session replaces the finished entry in place (`tui-state-manager.ts` `onToolEnd`) and
- * empties the array only at turn end. Under that reading a one-second tool inside a ten-second turn
- * rings, and every tool rings at once when the turn ends.
+ * `attention-bell.ts` has its own tests, and they pass whatever this hook feeds it. What counts as
+ * a tool's completion is decided HERE. The session replaces the finished entry in place
+ * (`tui-state-manager.ts` `onToolEnd`) and empties the array only at turn end, so completion read
+ * from an entry leaving `activeTools` would ring for a one-second tool inside a ten-second turn,
+ * and for every tool at once when the turn ends.
  *
  * So this drives the hook with the state sequence the session actually produces — running, then the
  * same entry with `isRunning: false` — and asserts the bell against the clock.

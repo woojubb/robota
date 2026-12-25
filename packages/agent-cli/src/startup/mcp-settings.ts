@@ -5,7 +5,6 @@
  * `agent-framework`'s `SettingsSchema` does not declare `mcp` (same reason `mcpServers` is read this
  * way — see `mcp-definition-sources.ts`'s module doc), so this module reads each source's raw text
  * itself via `readSettingsSourceText` + `JSON.parse`, exactly mirroring `mcp-definition-sources.ts`.
- * `SettingsSchema` is NOT touched by this unit.
  *
  * Layering is PER KEY, not whole-object like `mcpServers` (the agent-mcp SPEC's rule that entries
  * are never field-merged is about one server DEFINITION; `autoBackgroundMs` and `callTimeoutMs` are two independent

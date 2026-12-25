@@ -238,7 +238,8 @@ describe('a command in a served runtime', () => {
       expect(shutdown).not.toHaveBeenCalled();
       release(started);
       await unlessEnded(installed, run);
-      // Before the fix, stop the host after startup so the failed assertion leaves no live runtime.
+      // Without so early a handler, stop the host after startup: the failed assertion then leaves
+      // no live runtime.
       if (!early)
         process.listeners(signal).find((listener) => !before.get(signal)!.has(listener))?.(signal);
       await run;

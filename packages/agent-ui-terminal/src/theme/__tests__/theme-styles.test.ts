@@ -2,7 +2,7 @@
  * The token model and the style builder.
  *
  * The load-bearing assertion is the `dark` theme against the values the package shipped before the
- * theme existed: the whole unit is only safe if a user who sets nothing sees the same colours. The
+ * theme existed: themes are only safe if a user who sets nothing sees the same colours. The
  * four recorded byte exceptions (chalk's paired closers, the builder's SGR chain order, `type` keeping
  * `dim`, and `strong`/`em`/`listitem` not being theme tokens) are asserted by name here rather than
  * discovered later.

@@ -414,7 +414,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
     const result = await this.interactiveSession.executeCommand(cmd, args);
     if (result) {
       // `data.sessionExecution` is the requester-local "a session turn is now
-      // running" hint (formerly the `session-execution-started` effect).
+      // running" hint.
       if (result.data?.['sessionExecution'] === true) {
         this.stateManager.setPendingPrompt(this.interactiveSession.getPendingPrompt());
         return;

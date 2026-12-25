@@ -1,15 +1,13 @@
 /**
  * The toggle surface tells the truth about what it did.
  *
- * Two defects, one place. `registry.setEnabled` writes a settings file and returns; nothing on that
- * path starts a transport, and `startAll` reads `getEnabled()` at session start. So the row used to
- * report a transport as running because a file had changed. And the failure branch was
- * `.catch(() => setSaving(false))` — the error taken and discarded, so an unwritable settings file
- * looked exactly like a successful save.
+ * `registry.setEnabled` writes a settings file and returns; nothing on that path starts a
+ * transport, and `startAll` reads `getEnabled()` at session start. So the row must not report a
+ * transport as running because a file has changed. And an error the failure branch discards makes
+ * an unwritable settings file look exactly like a successful save.
  *
  * The assertions are on what the COMPONENT RENDERS, not on whether the registry was called. A test
- * that asserts `setEnabled` was invoked passes against both the old code and the new one, because
- * the call was never the defect.
+ * that asserts `setEnabled` was invoked passes whatever the row then says.
  */
 import { render } from 'ink-testing-library';
 import React from 'react';

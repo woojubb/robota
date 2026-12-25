@@ -2,14 +2,12 @@ import { createTestProductRuntime } from './helpers/product-runtime.js';
 /**
  * The org policy is actually LOADED, not merely forwardable.
  *
- * The projection tests assert that each shell carries an `orgPolicy` it is given. They are all green
- * when nobody gives one — which was the state of this repository for three months: `48ebec353` added
- * `const orgPolicy = loadOrgPolicy()` and `92596bc6f` removed it two days later, and four implemented
- * enforcement sites went unreachable without a single test turning red.
+ * The projection tests assert that each shell carries an `orgPolicy` it is given. They are all
+ * green when nobody gives one: the field is optional, so a CLI that never calls `loadOrgPolicy()`
+ * looks to them like one with no policy file, and every enforcement site behind it is unreachable.
  *
- * Measured while writing this: replacing the restored `loadOrgPolicy()` call with `null` left all 432
- * agent-cli tests green. **A chain being present is not the chain being fed**, and only a case that
- * puts a real `org-policy.json` on disk and drives the real entry point can tell those apart.
+ * **A chain being present is not the chain being fed**, and only a case that puts a real
+ * `org-policy.json` on disk and drives the real command setup can tell those apart.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
@@ -70,14 +68,12 @@ afterEach(() => {
 
 describe('the loaded policy is SURFACED, not only consumed in place', () => {
   it('returns the policy from `buildCommandSetup`, so the session path can be fed', () => {
-    // Found in review: the first version of this change loaded the policy and handed it only to
-    // `createDefaultCommandModules`. That reaches the provider checks and leaves the SESSION-level
-    // `blockedCommands` enforcement dead — three of the four sites — while looking wired.
+    // The policy has two destinations. The command modules built here take it for the provider
+    // checks, and the SESSION needs it for `blockedCommands`: a policy handed only to the modules
+    // leaves that enforcement dead while looking wired.
     //
-    // This case is the source half of that hop. The `cli.ts` half (forwarding it into
-    // `runServeMode` and `renderApp`) is NOT covered by any test: `cli.ts` has no seam that a test
-    // can drive, and extracting one is not this item's change. That gap is named here rather than
-    // papered over, because it is exactly the gap that let the defect through review-stage once.
+    // This case is the source half of that hop. The other half, `cli-core.ts` forwarding what is
+    // returned here into each mode, is not covered by this file.
     const home = homeWithPolicy({ blockedCommands: ['clear'], adminContact: 'ops@x' });
     vi.stubEnv('HOME', home);
 
@@ -109,8 +105,8 @@ describe('a policy file on disk reaches the enforcement', () => {
     );
 
     // Nothing in this test hands a policy to anything. The only path from that file to this refusal
-    // is the `loadOrgPolicy()` call, so removing it turns this red — which the weaker version of
-    // this case (`not.toThrow`, `toBeDefined`) did not: it survived that mutant and proved nothing.
+    // is the `loadOrgPolicy()` call, so removing it turns this red. `not.toThrow` or `toBeDefined`
+    // would stay green without it.
     expect(result?.success).toBe(false);
     expect(result?.message).toContain('"openai" is not allowed');
     expect(result?.message).toContain('anthropic');
@@ -137,9 +133,8 @@ describe('a policy file on disk reaches the enforcement', () => {
 
 describe('an unreadable policy is presented, not thrown at the user', () => {
   it('writes the message and exits 1 instead of escaping as an unhandled exception', () => {
-    // `loadOrgPolicy` throws, and its only production caller must catch it — otherwise a corrupted
-    // `the configured user root/org-policy.json` crashes the CLI with a stack trace, which does
-    // not tell an administrator which file to fix.
+    // `loadOrgPolicy` throws for a policy it cannot read, and the command setup presents that:
+    // which file to fix, that the policy is NOT applied, and exit 1.
     const home = homeWithRawPolicy('{"allowedProviders": ["anthropic"');
     vi.stubEnv('HOME', home);
     const written: string[] = [];
@@ -159,14 +154,13 @@ describe('an unreadable policy is presented, not thrown at the user', () => {
   });
 
   it("lets an unrelated startup failure through, rather than presenting someone else's message", () => {
-    // The companion the case above needs. A broad catch would turn every unrelated startup defect
-    // into a clean exit carrying the org-policy message — a worse failure than the one being fixed,
-    // and one that would still pass the assertion above.
+    // The companion the case above needs. A broad catch would end the process here for every
+    // unrelated startup defect, before the caller that has to present it, and would still pass the
+    // assertion above.
     //
-    // The first version of this case used a nonexistent cwd, which turns out not to fail at all, so
-    // it asserted nothing: a mutant removing the `instanceof` narrowing survived it. Measured, what
-    // `buildCommandSetup` actually throws for an unrelated reason is `SettingsParseError` — a
-    // corrupt `settings.json` beside a perfectly good policy. That mutant now dies.
+    // What `buildCommandSetup` throws for an unrelated reason is `SettingsParseError` — a corrupt
+    // `settings.json` beside a perfectly good policy — so removing the `instanceof` narrowing turns
+    // this red.
     const home = homeWithRawPolicy(JSON.stringify({ allowedProviders: ['anthropic'] }));
     writeFileSync(join(home, '.test-product', 'settings.json'), '{ not json', 'utf8');
     vi.stubEnv('HOME', home);

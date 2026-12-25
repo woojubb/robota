@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 /**
  * The runtime's diagnostics reach a user in this product.
  *
- * A review made the point that mattered: `agent-core` defaults to a silent sink and nothing
- * in the repository installed one, so adding a WARNING for an unregistered model changed nothing an
- * operator could observe. A guard nobody can hear is the same defect as no guard.
+ * `agent-core` defaults to a silent sink, so a warning a library raises changes nothing an operator
+ * can observe until the product installs a destination for it. A guard nobody can hear is the same
+ * defect as no guard.
  *
  * This asserts the wiring exists at the entry point, and that a diagnostic emitted by the runtime
  * actually arrives — not merely that a function was called.

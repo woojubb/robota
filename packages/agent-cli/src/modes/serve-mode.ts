@@ -111,7 +111,7 @@ import type { IInteractiveSession, ISessionLoopState } from '@robota-sdk/agent-i
 
 /** Preset-resolved identity/posture the thin-shell CLI forwards into the headless runtime session. */
 /**
- * ONE declaration — see the note on `IPrintModePresetOptions`. This was the third copy.
+ * ONE declaration — see the note on `IPrintModePresetOptions`.
  */
 export type IServeModePresetOptions = Partial<IPresetSurfaceOptions>;
 
@@ -248,9 +248,8 @@ export interface IServeModeOptions {
  * The session options a served runtime starts with.
  *
  * Extracted so a case can assert what serve mode forwards WITHOUT starting a server. The reason:
- * a field can be declared on the projection, forwarded by two shells and dropped by the
- * third, and nothing would have said so — `buildAppendSystemPrompt` had exactly one caller for that
- * whole time. A test of the helper is green in that state; a test of this is not.
+ * a field can be declared on the projection, forwarded by two shells and dropped by the third, and
+ * nothing says so. A test of the helper is green in that state; a test of this is not.
  */
 export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveSessionOptions {
   const { args, preset } = opts;
@@ -314,8 +313,6 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
         }
       : {}),
     baselinePermissionAllow: opts.productRuntime.layout.baselinePermissionAllow,
-    // The CLI-sourced prompt addition, composed once at the projection. Before this it
-    // was built at print mode only, so these flags did nothing in a served session.
     maxTurns: args.maxTurns,
     sessionStore: args.noSessionPersistence ? undefined : opts.sessionStore,
     disableSessionLoops: areSessionLoopsDisabled(opts.productRuntime.environment),

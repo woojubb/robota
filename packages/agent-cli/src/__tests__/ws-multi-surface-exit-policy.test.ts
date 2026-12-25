@@ -1,7 +1,7 @@
 /**
  * WS e2e: the MULTI-SURFACE exit/restart policy.
  *
- * The spec's deliberate decision (local == remote): host-executed `session-exit` /
+ * A remote surface is deliberately equal to a local one: host-executed `session-exit` /
  * `session-restart` invoked from a REMOTE surface terminate/restart the SHARED HOST serving ALL
  * attached surfaces — exit/restart are session-scoped semantics, not surface-scoped ones. A surface
  * that only wants to detach disconnects; `/exit` ends the session for everyone.

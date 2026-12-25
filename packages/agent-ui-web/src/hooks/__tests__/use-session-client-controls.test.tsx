@@ -233,15 +233,15 @@ describe('sendCommandSilently suppresses the conversation card', () => {
   });
 
   it('attributes by requestId, not arrival order: a later-sent silent reply landing FIRST does not swallow the earlier typed command', () => {
-    // Reviewer-mandated regression test: a send-order-based FIFO was tried first and is
-    // exactly as wrong as a bare count — both assume replies arrive in send order, which a slow host
-    // or a race can violate. The wire already correlates a `command` with its `command_result` by
-    // `requestId` (`packages/agent-transport/src/wire-messages.ts`), so attribution must use THAT,
-    // never position. Proof: send the typed command first, the silent one second, but deliver the
-    // SILENT one's reply first — the reverse of send order. A FIFO shifts its front (the typed
-    // command's `false` entry) for this first-arriving reply, misreading the silent reply as
-    // non-silent (wrongly gives it a card) and the later typed reply as silent (wrongly swallows its
-    // card). requestId correlation gets both right regardless of arrival order.
+    // A send-order-based FIFO is exactly as wrong as a bare count: both assume replies arrive in
+    // send order, which a slow host or a race can violate. The wire correlates a `command` with its
+    // `command_result` by `requestId` (`packages/agent-transport/src/wire-messages.ts`), so
+    // attribution must use THAT, never position. Proof: send the typed command first, the silent
+    // one second, but deliver the SILENT one's reply first — the reverse of send order. A FIFO
+    // shifts its front (the typed command's `false` entry) for this first-arriving reply,
+    // misreading the silent reply as non-silent (wrongly gives it a card) and the later typed reply
+    // as silent (wrongly swallows its card). requestId correlation gets both right regardless of
+    // arrival order.
     const { result, deliver, wire } = setup();
 
     // Not `/help` — the GUI answers that one with its own Help sheet, never sent to the session.

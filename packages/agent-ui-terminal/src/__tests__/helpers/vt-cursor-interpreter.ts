@@ -3,8 +3,7 @@
  *
  * Tracks the hardware cursor row/col on a rows x cols screen while consuming a raw ANSI stream,
  * recording every DECTCEM show (`ESC[?25h`) event with the cursor cell it lands on and its byte
- * offset in the stream. This is the same evidence a terminal emulator (and the OS IME) acts on —
- * ported from the IME cursor investigation PoC.
+ * offset in the stream. This is the same evidence a terminal emulator (and the OS IME) acts on.
  *
  * Screen bookkeeping treats every printable as width 1 (wide-char display-column math is exercised
  * by the production x computation, which the recorded `cursorTo` columns reflect directly).

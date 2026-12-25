@@ -340,11 +340,11 @@ export interface IProductRuntimeOptions {
 /**
  * Route `the product` through the composition kernel's RUNTIME SEAM.
  *
- * Before this, `cli.ts` consumed the kernel's MATERIALS but hand-threaded them into
- * `runPrintMode` / `runServeMode` / `renderApp`, so the overlay — pack tools → `additionalTools`, pack
- * subagents → `agentDefinitions`, the default preset's `permissionMode` — was exercised only by tests and
- * by external Mode-A consumers, never by the reference product. Now the shell resolves its own session
- * inputs, the kernel lays the product-owned materials on top, and every surface binds to that ONE result.
+ * The shell resolves its own session inputs, the kernel lays the product-owned materials on top —
+ * pack tools → `additionalTools`, pack subagents → `agentDefinitions`, the default preset's
+ * `permissionMode` — and every surface binds to that ONE result. A shell that threaded the
+ * materials into `runPrintMode` / `runServeMode` / `renderApp` by hand would leave the kernel's
+ * overlay to other consumers, never exercised by the reference product.
  */
 export function buildProductRuntimeOptions(
   input: IProductRuntimeSeamInput,

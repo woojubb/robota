@@ -1,8 +1,8 @@
 /**
  * Session-switch channel ownership at the App boundary.
  *
- * The 2026-05-31 context-loss bug lived between render.tsx, App.tsx and
- * TuiInteractionChannel — InteractiveSession-level tests stayed green through it.
+ * A switch can lose the conversation context between render.tsx, App.tsx and
+ * TuiInteractionChannel, and InteractiveSession-level tests stay green through that.
  * These tests render the REAL App with a mocked createChannel factory and drive
  * switches through the real SessionPicker, pinning the factory-call contract.
  * The factory is the SOLE channel source: App creates the initial

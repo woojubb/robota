@@ -6,13 +6,12 @@
  * speaking the confirmation line before the first prompt frame overwrites the region it is reading.
  * A keypress ends it early.
  *
- * THE PRE-WRITE PARK is the second wait § Decision verdict (i) adopted. It lives in
- * `screen-reader-stdout.ts`: an owned write path handed to Ink as `stdout`, which separates COMMITS
- * in time so a diff-based reader's snapshot can fall between two of them. This module only resolves
- * its interval. The default is PROVISIONAL: screen-reader mode runs Ink unthrottled, so no frame
- * interval derives it, and the governing timescale — the reader's own sampling cadence — is not
- * measurable from this harness. `50` matches the sole product precedent until it is measured
- * against a real reader (recorded as an open item in this package's SPEC).
+ * THE PRE-WRITE PARK is the second wait. It lives in `screen-reader-stdout.ts`: an owned write path
+ * handed to Ink as `stdout`, which separates COMMITS in time so a diff-based reader's snapshot can
+ * fall between two of them. This module only resolves its interval. The default is PROVISIONAL:
+ * screen-reader mode runs Ink unthrottled, so no frame interval derives it, and the governing
+ * timescale — the reader's own sampling cadence — is not measurable from this harness. `50` matches
+ * the sole product precedent until it is measured against a real reader.
  *
  * The DEFAULT IS MEASURED AGAINST THIS RENDER LOOP, not copied: `DEFAULT_STARTUP_QUIET_MS` is the
  * observed boot-to-first-prompt interval of this binary (~450 ms in the PTY harness) doubled, so the
@@ -29,7 +28,7 @@ export const STARTUP_QUIET_MS_MAX = 600_000;
 /** Boot-to-first-prompt of this binary, doubled. */
 export const DEFAULT_STARTUP_QUIET_MS = 900;
 
-/** Sanity bound on the pre-write park (5 seconds), matching the product precedent verdict (i) adopted. */
+/** Sanity bound on the pre-write park (5 seconds), matching the product precedent. */
 export const PREPARK_MS_MAX = 5000;
 /** PROVISIONAL — taken to match the sole product precedent, pending measurement against a reader. */
 export const DEFAULT_PREPARK_MS = 50;

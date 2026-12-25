@@ -15,19 +15,18 @@ export type TRenderMarkdownExtras = Omit<
  *
  * The three inputs every render site needs — the theme, the syntax-highlighting setting and
  * screen-reader mode — are bound here instead of at each call. That is a deliberate removal of an
- * obligation rather than a convenience.
+ * obligation rather than a convenience: a call site that left out the syntax-highlighting setting
+ * would make `/theme syntax off` report success and change nothing, and a check that every call
+ * site passes it can only look for something that stands in for that — the prop appears in the
+ * file, the identifier occurs N times.
  *
- * The obligation was forgotten once and guarded four times. `/theme syntax off` shipped persisting
- * a setting no call site passed, so the command reported success and changed nothing; each guard
- * written afterwards measured a PROXY for "every call site passes it" — the prop appears in the
- * file, the file matched the regex, the identifier occurs N times — and each held for exactly one
- * review round. A binding removes the thing being proxied: there is no per-call-site argument left
- * to forget, and the floor collapses to a single-consumer ratchet (nothing outside this module
- * imports `renderMarkdown`), which is a property rather than a proxy for one.
+ * With the binding there is no per-call-site argument left to forget. What remains to check is that
+ * nothing outside this module imports `renderMarkdown`, which is a property rather than a proxy for
+ * one (`palette-consistency.test.ts`).
  *
- * Screen-reader mode is bound too, uniformly. `StreamingIndicator` previously omitted it, which was
- * correct but only incidentally: it returns its collapsed line before reaching any markdown, so the
- * flag never applied. Binding it removes that coincidence as something a reader has to reconstruct.
+ * Screen-reader mode is bound too, uniformly. `StreamingIndicator` does not need it — it returns
+ * its collapsed line before it reaches any markdown — but binding it for everyone leaves a reader
+ * no such coincidence to reconstruct.
  */
 export function useRenderMarkdown(): (md: string, extras?: TRenderMarkdownExtras) => string {
   const theme = useTheme();

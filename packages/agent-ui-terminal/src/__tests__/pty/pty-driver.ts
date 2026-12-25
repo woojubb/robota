@@ -194,7 +194,7 @@ export function spawnTui(options: ISpawnTuiOptions): IPtySession {
 
   // An explicit session name suppresses LLM auto-naming, which fires a provider call on the first
   // user message — with a replay/scripted provider that call silently CONSUMES the next recorded
-  // response and desyncs the fixture (lesson 2026-07-02). Tests that assert naming pass their own.
+  // response and desyncs the fixture. Tests that assert naming pass their own.
   const args = options.args ?? [];
   const namedArgs = args.includes('--name') ? args : [...args, '--name', 'pty-fixture'];
 

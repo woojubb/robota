@@ -1,10 +1,10 @@
 /**
  * Direct unit coverage for `isSameSurface` / `humanDriverLabel` / `driverAttributionText`.
- * Component tests (`ConversationView`, `PermissionPrompt`) exercise these indirectly; this file pins
- * the rule itself, including a regression a review round caught: `'remote:ws'` (a plain WS viewer's
- * own id) and `'peer:<sessionId>'` (an unrelated mesh peer's turn) must NEVER compare equal
- * under `isSameSurface`, even though both render the same "a remote device" label text — collapsing
- * them into one kind would hide a peer's turn on a plain remote-WS viewer as if it were this
+ * Component tests (`ConversationView`, `PermissionPrompt`) exercise these indirectly; this file
+ * pins the rule itself, above all this part of it: `'remote:ws'` (a plain WS viewer's own id) and
+ * `'peer:<sessionId>'` (an unrelated mesh peer's turn) must NEVER compare equal under
+ * `isSameSurface`, even though both render the same "a remote device" label text — collapsing them
+ * into one kind would hide a peer's turn on a plain remote-WS viewer as if it were this
  * connection's own, the exact class of bug this module exists to prevent.
  */
 

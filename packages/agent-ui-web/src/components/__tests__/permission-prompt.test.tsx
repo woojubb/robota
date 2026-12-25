@@ -474,8 +474,9 @@ describe("the ask prompt's free-text field", () => {
   /**
    * A masked question (an API key) cancelled mid-type must never let that text reach the field of
    * the next question, even for a single frame — the risk being an unmasked field, where it would
-   * render in plaintext. The fix is a per-prompt field whose state is remounted (not merely reset)
-   * on the next `prompt.id`, so there is no render in which the old value and the new prompt coexist.
+   * render in plaintext. What prevents it is a per-prompt field whose state is remounted (not
+   * merely reset) on the next `prompt.id`, so there is no render in which the old value and the new
+   * prompt coexist.
    */
   it('cancelling a masked answer (Cancel button) never carries it into the next, unmasked field', () => {
     const onAnswerAsk = vi.fn();
@@ -565,11 +566,11 @@ describe("the ask prompt's free-text field", () => {
   });
 
   /**
-   * The free-text field is now its own component, remounted (not merely updated) on every new
-   * `prompt.id` — the fix above for the leaked-secret defect. Removing a focused DOM node drops
-   * `document.activeElement` to `<body>` as an intrinsic side effect (verified in both jsdom and
-   * Chromium): a reused button never triggered this, since answering left it in place for the
-   * existing container-refocus effect to find. A remounted field must be caught the same way, or the
+   * The free-text field is its own component, remounted (not merely updated) on every new
+   * `prompt.id`, which is what keeps a masked answer out of the next field. Removing a focused DOM
+   * node drops `document.activeElement` to `<body>` as an intrinsic side effect (verified in both
+   * jsdom and Chromium). A reused button does not trigger this, since answering leaves it in place
+   * for the container-refocus effect to find. A remounted field must be caught the same way, or the
    * dock's Esc and the arm timer's takeover both go dead until the person clicks something.
    */
   it('focus returns to the prompt, not lost to document.body, when the next prompt also has a free-text field', () => {
@@ -1032,9 +1033,9 @@ describe('the provider profile action menu separates Delete', () => {
 });
 
 /**
- * Profile deletion is confirmed on the shared `ConfirmDialog`, now that
- * it exists, instead of the generic Yes/No ask grid: a destructive-styled "Delete" button, Cancel
- * focused by default, and no accidental backdrop-click dismissal.
+ * Profile deletion is confirmed on the shared `ConfirmDialog` instead of the generic Yes/No ask
+ * grid: a destructive-styled "Delete" button, Cancel focused by default, and no accidental
+ * backdrop-click dismissal.
  */
 describe('profile delete is confirmed on ConfirmDialog', () => {
   afterEach(cleanup);

@@ -6,10 +6,9 @@
  * THAT into the same `TConversationEntry[]` shapes ('tools' rows with diffs, a 'changed-files' row per
  * turn) a live turn's `finishTurn` produces — reusing the SAME components, not a parallel rendering.
  *
- * On `develop` (before this file's change), `case 'messages'` only ever read `msg.messages` and built
- * bare `{role, content}` text bubbles — it had no `display` branch at all, so every test below that
- * asserts a `'tools'`/`'changed-files'` entry would fail (the array would contain only `'user'` /
- * `'assistant'` text entries).
+ * `msg.messages` alone gives bare `{role, content}` text bubbles, so without the `display` branch
+ * the array holds only `'user'` / `'assistant'` text entries and every test below that asserts a
+ * `'tools'`/`'changed-files'` entry fails.
  */
 
 import { renderHook } from '../../testing/product-provider.js';

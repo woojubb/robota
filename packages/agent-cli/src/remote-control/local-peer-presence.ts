@@ -1,10 +1,8 @@
 /**
  * The composition leaf that makes this session discoverable, and reads the others.
  *
- * The rendezvous directory and the registry were both built and called by
- * nothing: measured on this tree before this file existed, no source outside those modules and their
- * tests referenced `announcePeer` or `openLocalPeerRendezvous`. A discovery layer nobody can reach is
- * one nobody can catch being wrong, so this is the piece that turns two landed leaves into behaviour.
+ * The rendezvous directory and the registry do nothing by themselves. This is the piece that calls
+ * them, and so turns the two into behaviour.
  *
  * ## Withdrawal is bound to the process ending, not to a timeout
  *

@@ -1,9 +1,9 @@
 /**
  * Headless/programmatic HOST-ACTION PARITY for the transport core.
  *
- * The LSP `workspace/executeCommand` model the spec adopts: a command's host actions are executed
- * by the SESSION (the host) via the injected `ICommandHostAdapters` — with ZERO surfaces attached.
- * A headless or programmatic embedder therefore gets the SAME command semantics as the TUI/GUI:
+ * The model is LSP's `workspace/executeCommand`: a command's host actions are executed by the
+ * SESSION (the host) via the injected `ICommandHostAdapters` — with ZERO surfaces attached. A
+ * headless or programmatic embedder therefore gets the SAME command semantics as the TUI/GUI:
  * `/language ko` writes settings and requests a restart with no renderer anywhere in the process.
  * The no-fallback floor also holds headless: an action whose adapter is not wired yields an
  * EXPLICIT failure in the command result — never a silent skip.

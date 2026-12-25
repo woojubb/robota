@@ -10,22 +10,20 @@ import type { TSettingsData } from '@robota-sdk/agent-framework';
  *
  * `readSettings` throws `SettingsParseError` for a file that EXISTS and does not parse —
  * deliberately, because an existing settings file that fails to parse is an error
- * condition and never silently equated with a missing one. That decision is right and this does not
- * change it.
+ * condition and never silently equated with a missing one.
  *
- * What was missing is the presentation. The throw escaped to the top-level handler, which re-throws
- * anything that is not an IME hint, so a stray trailing comma in the settings file reached the user
- * as a **stack trace** — and almost none of the message `SettingsParseError` was written to carry
- * survives that:
+ * This is its presentation for a stray trailing comma in the settings file: the error's own
+ * message, followed by the product command to run next, which the library that raises the error
+ * cannot name.
  *
  * > `Settings file <path> contains invalid JSON: <reason>. Fix or delete the file. Run ${runtime.vocabulary.cliName} doctor
  * > for diagnostics.`
  *
  * It names the file and the remedy, which is the whole point of having a typed error.
  *
- * **Narrowed to `SettingsParseError` on purpose.** A broad catch would turn every unrelated startup
- * defect into a clean exit wearing the settings message — a worse failure than the one being fixed,
- * and one that still passes a test asserting only the happy refusal.
+ * **Narrowed to `SettingsParseError` on purpose.** A broad catch would end the process for every
+ * unrelated defect with advice meant for a file that does not parse, and it still passes a test
+ * asserting only the happy refusal.
  *
  * It lives here rather than at the call site because the presentation of a read failure belongs
  * beside the read rather than in the shell that happens to call it.
