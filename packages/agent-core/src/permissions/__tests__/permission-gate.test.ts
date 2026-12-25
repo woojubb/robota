@@ -506,7 +506,9 @@ describe('a command pattern names ONE command by a glob, a text pattern is a pla
       evaluatePermission('Tool', { query: 'a/b/c' }, 'default', { allow: ['Tool(a/*)'] }),
     ).toBe('auto');
   });
+});
 
+describe('the bare wildcard covers a tool that declares no argument', () => {
   it('a keyless tool under `Tool(*)` is denied — the bare wildcard names no argument', () => {
     registerToolPermissionProfile('Keyless', { riskClass: 'inspect' });
     expect(
@@ -524,7 +526,9 @@ describe('a command pattern names ONE command by a glob, a text pattern is a pla
       decideByPolicy('preapproved', 'Keyless', {}, { taskAllow: ['Keyless(*)'] }),
     ).toBe('allow');
   });
+});
 
+describe('the argument a tool declares', () => {
   it('the type refuses a key declared without a kind', () => {
     // If the kind is ever made optional again this line stops being an error and `pnpm typecheck`
     // goes red — the requirement is observed by the compiler, not by a runtime.

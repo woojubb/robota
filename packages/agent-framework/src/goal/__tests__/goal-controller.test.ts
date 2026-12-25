@@ -169,7 +169,7 @@ describe('extractGoalSignal — outcome-aware (issue: denied/invalid call must n
       args: 'not-valid-json',
       outcome: 'executed',
     };
-    // parseSignalArgs returns null on bad JSON — this was already the existing behaviour
+    // parseSignalArgs returns null on bad JSON.
     expect(extractGoalSignal([badArgs])).toBeNull();
   });
 
@@ -252,30 +252,20 @@ describe('GoalController.onTurnComplete — denied completion report does not sa
   });
 });
 
-describe('extractToolSummaries — a reused call ID, seen through extractGoalSignal', () => {
-  // This group tests the OUTCOME produced by extractToolSummaries when a provider reuses the same
-  // tool-call ID across rounds. The function is private, so we drive it through buildResult
-  // (interactive-session-execution.ts) in the companion test file
-  // `interactive-session-tool-summary-outcome.test.ts`. Here we verify that
-  // extractGoalSignal rejects the outcome a refused signal gets.
-
-  it('a signal whose outcome is not-executed is rejected even if a prior call with the same ID succeeded', () => {
-    // Simulates what extractToolSummaries must produce when:
-    //   round A: Read(id="x")  → tool message id="x", success=true
-    //   round B: report_goal_status(id="x") → tool message id="x", success=false (denied)
-    // The Nth-occurrence matching assigns outcome='executed' to Read and 'not-executed' to signal.
+// How a call gets its outcome, also when a provider reuses a call ID, is what
+// `interactive/__tests__/interactive-session-tool-summary-outcome.test.ts` tests.
+describe("extractGoalSignal — the signal call's own outcome decides, not another call's", () => {
+  it('rejects a signal that was not executed, though an earlier call was', () => {
     const readSummary: IToolSummary = { name: 'Read', args: '{}', outcome: 'executed' };
     const signalSummary: IToolSummary = {
       name: GOAL_SIGNAL_TOOL_NAME,
       args: JSON.stringify({ status: 'satisfied', reason: 'done' }),
-      outcome: 'not-executed', // correctly assigned by per-ID queue matching
+      outcome: 'not-executed',
     };
     expect(extractGoalSignal([readSummary, signalSummary])).toBeNull();
   });
 
-  it('a signal is accepted when it has outcome executed even if another call shares the ID', () => {
-    // round A: Read(id="x")  → success=false
-    // round B: report_goal_status(id="x") → success=true (actually executed)
+  it('accepts a signal that was executed, though an earlier call was not', () => {
     const readSummary: IToolSummary = { name: 'Read', args: '{}', outcome: 'not-executed' };
     const signalSummary: IToolSummary = {
       name: GOAL_SIGNAL_TOOL_NAME,
