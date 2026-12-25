@@ -4,6 +4,9 @@
  * handshake, so what is admitted and what is refused is what a program on the socket meets. The
  * socket is served by the smallest endpoint the custody needs; a product's own control endpoint is
  * tested with a real custody where it lives.
+ *
+ * No case runs on Windows: the product refuses secure conversations there, so no runtime is ever
+ * certified or unlocked.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';

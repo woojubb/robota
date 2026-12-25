@@ -46,7 +46,7 @@ it('retains invalid and legacy registrations as unproved candidates', async () =
   expect(rows[1]).toMatchObject({ id: ids[1], liveness: 'unknown', control: 'unavailable', problem: 'invalid-registration' });
 });
 
-it.skipIf(process.platform === 'win32')('refuses linked registration files rather than hiding the candidate', async () => {
+it('refuses linked registration files rather than hiding the candidate', async () => {
   const f = fixture();
   f.write(ids[0]!, { id: ids[0], pid: process.pid, startedAt: f.startedAt, generation });
   const original = join(f.root, ids[0]!, 'state.json');

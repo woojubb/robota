@@ -30,6 +30,7 @@ async function brokeredHome(prefix: string) {
   return { home, endpoint: workspaceRootBrokerEndpoint(userRoot, sharedDirectory) };
 }
 
+// The fence belongs to secure conversations, which the product refuses on every other platform.
 it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuses a replacement at the same workspace path', async () => {
   const { home, endpoint } = await brokeredHome('secure-root-fence-');
   const root = join(home, 'workspace');
@@ -48,6 +49,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('refuse
   }
 }, 30_000);
 
+// The broker holds a Restricted choice only on the platforms that can keep the folder open.
 it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')('binds a native Restricted choice to the displayed folder through a replacement', async () => {
   const { home, endpoint } = await brokeredHome('restricted-root-fence-');
   const root = join(home, 'workspace');
