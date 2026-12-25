@@ -5,6 +5,7 @@ import type { IPathProtectionPolicy, TResolveInWorkspace } from '@robota-sdk/age
  */
 
 import type { IPermissionClassifier } from './auto-mode-gate.js';
+import type { TTrackBackgroundHook } from './background-hooks.js';
 import type { ISessionLogger } from './session-logger.js';
 import type { TPermissionMode, TSideCall, TToolArgs } from '@robota-sdk/agent-core';
 import type {
@@ -133,6 +134,8 @@ export interface IPermissionEnforcerOptions {
   }) => void;
   /** The executors that run hook handlers; required, there is no host default. */
   hookTypeExecutors: readonly IHookTypeExecutor[];
+  /** Owns the hooks fired without awaiting them (PermissionDecision, PostToolUse). */
+  trackBackground?: TTrackBackgroundHook;
   /** Absolute path to session transcript file — passed to PreToolUse hook inputs as transcript_path */
   transcriptPath?: string;
   /** Called when the user selects "allow for project" — persists the tool pattern to project settings. */

@@ -40,6 +40,7 @@ export function configureProvider(
 /**
  * Fire SessionStart hook asynchronously.
  * Calls onStdout when the hook produces stdout (used to seed the first run()).
+ * The promise settles when the hook has ended and never rejects.
  */
 export function fireSessionStartHook(
   sessionId: string,
@@ -49,7 +50,7 @@ export function fireSessionStartHook(
   onStdout: (stdout: string) => void,
   permissionMode?: string,
   transcriptPath?: string,
-): void {
+): Promise<void> {
   const hookInput: IHookInput = {
     session_id: sessionId,
     cwd,
@@ -61,7 +62,7 @@ export function fireSessionStartHook(
       CLAUDE_SESSION_ID: sessionId,
     },
   };
-  runHooks(hooks as THooksConfig | undefined, 'SessionStart', hookInput, hookTypeExecutors)
+  return runHooks(hooks as THooksConfig | undefined, 'SessionStart', hookInput, hookTypeExecutors)
     .then((result) => {
       if (result.stdout) {
         onStdout(result.stdout);

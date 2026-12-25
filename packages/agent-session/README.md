@@ -220,6 +220,7 @@ durable Roundtable execution. Unresolved forks and workspace copies are refused 
 | `getMessageCount()`                                       | Messages the conversation holds now                                             |
 | `getSessionAllowedTools()` / `clearSessionAllowedTools()` | Approvals remembered for this session                                           |
 | `getRecentPermissionDenials()`                            | Calls this session refused, most recent first, with the reason                  |
+| `whenBackgroundHooksSettled()`                            | Resolves when the hooks fired without being awaited have ended                  |
 | `shutdown()`                                              | Fire `SessionEnd`, save the record and release the agent                        |
 
 ## Public API
