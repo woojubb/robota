@@ -4,6 +4,7 @@ import {
   Stat,
   StoredSessionPanel,
 } from './PersonalUsageDashboardDetails.js';
+import { number } from '../format-number.js';
 
 import type { Dispatch, SetStateAction } from 'react';
 import type {
@@ -12,7 +13,6 @@ import type {
   TUsageBreakdown,
 } from './personal-usage-dashboard-types.js';
 
-const number = new Intl.NumberFormat('en-US');
 const PERCENT = 100;
 const MINIMUM_BAR_PERCENT = 2;
 const MONTH_DAY_OFFSET = 'YYYY-'.length;

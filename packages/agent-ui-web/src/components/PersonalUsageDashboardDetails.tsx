@@ -1,3 +1,4 @@
+import { number } from '../format-number.js';
 import { sessionTitle } from './SessionSidebar.js';
 
 import type { Dispatch, SetStateAction } from 'react';
@@ -8,7 +9,6 @@ import type {
   TUsageBreakdown,
 } from './personal-usage-dashboard-types.js';
 
-const number = new Intl.NumberFormat('en-US');
 const PERCENT = 100;
 
 /** Breakdown tabs backed by a dimension list (never "activity", which has no "unknown" bucket). */
