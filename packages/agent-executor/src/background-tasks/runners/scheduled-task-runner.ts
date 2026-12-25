@@ -9,8 +9,10 @@ const SPAWN_DETACHED = process.platform !== 'win32';
 
 import {
   appendPrefixedLogLines,
-  createBackgroundTaskLogPage,
   createLimitedOutputCapture,
+  createLogLineAssembler,
+  createStreamingTaskLogPage,
+  type ILogLineAssembler,
 } from '../log-pages.js';
 import {
   BackgroundTaskError,
@@ -41,6 +43,8 @@ interface IScheduledTaskState {
   request: IScheduledBackgroundTaskRequest;
   shellExecutable?: string;
   logs: string[];
+  /** The latest fire's stdout and stderr. */
+  streams: readonly ILogLineAssembler[];
   cancelled: boolean;
   /** Non-destructively paused via croner `.pause()`; a paused schedule fires nothing. */
   paused: boolean;
@@ -146,6 +150,7 @@ function startScheduledTask(
     request,
     shellExecutable: options.shellExecutable,
     logs,
+    streams: [],
     cancelled: false,
     paused: restore?.paused ?? false,
     fired: false,
@@ -213,7 +218,7 @@ function startScheduledTask(
       return Promise.resolve();
     },
     readLog: (cursor?: IBackgroundTaskLogCursor): Promise<IBackgroundTaskLogPage> =>
-      Promise.resolve(createBackgroundTaskLogPage(taskId, logs, cursor)),
+      Promise.resolve(createStreamingTaskLogPage(taskId, logs, state.streams, cursor)),
   };
 
   const failPreparedTask = (error: unknown): void => {
@@ -311,10 +316,6 @@ function runOneFire(state: IScheduledTaskState): void {
     return;
   }
 
-  const capture = createLimitedOutputCapture({
-    limitBytes: state.request.outputLimitBytes ?? DEFAULT_OUTPUT_LIMIT_BYTES,
-  });
-
   const shell = resolveBackgroundTaskShellCommand(
     { ...state.request, command },
     { executable: state.shellExecutable },
@@ -353,19 +354,24 @@ function runOneFire(state: IScheduledTaskState): void {
     if (fireTimeout) clearTimeout(fireTimeout);
   };
 
+  const stdout = createLogLineAssembler(state.logs, 'stdout');
+  const stderr = createLogLineAssembler(state.logs, 'stderr');
+  state.streams = [stdout, stderr];
+  const flushOutput = (): void => {
+    stdout.flush();
+    stderr.flush();
+  };
+
   child.stdout?.on('data', (chunk: Buffer) => {
-    const text = chunk.toString('utf8');
-    capture.appendOutput(text);
-    appendPrefixedLogLines(state.logs, 'stdout', text);
+    stdout.push(chunk);
   });
 
   child.stderr?.on('data', (chunk: Buffer) => {
-    const text = chunk.toString('utf8');
-    capture.appendOutput(text);
-    appendPrefixedLogLines(state.logs, 'stderr', text);
+    stderr.push(chunk);
   });
 
   child.on('close', () => {
+    flushOutput();
     clearFireTimeout();
     const tracked = state.currentChild === child;
     if (tracked) state.currentChild = undefined;
@@ -378,6 +384,7 @@ function runOneFire(state: IScheduledTaskState): void {
   });
 
   child.on('error', (error) => {
+    flushOutput();
     clearFireTimeout();
     const tracked = state.currentChild === child;
     if (tracked) state.currentChild = undefined;
