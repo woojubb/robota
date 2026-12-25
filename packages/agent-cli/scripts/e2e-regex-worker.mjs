@@ -26,7 +26,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { approveOnTerminal, resolveNativeFixtureWorkspace, stopFixtureBroker } from './e2e-native-file-authority.mjs';
+import { approveOnTerminal, limitTimer, resolveNativeFixtureWorkspace, stopFixtureBroker } from './e2e-native-file-authority.mjs';
 import { fixtureProcessEnvironment } from './product-fixture-environment.mjs';
 
 /** Appears in a child's command line only through the regex worker bootstrap (`boundedRegexReplace`). */
@@ -267,14 +267,9 @@ export function assertHostileRun(run, { timeoutMs, marginMs, baselineMs }) {
   }
 }
 
-function limitTimer(expire, ms) {
-  const timer = setTimeout(expire, ms);
-  return () => clearTimeout(timer);
-}
-
 /**
  * `listWorkers(binary)` reads the process table, `now()` times a run and `schedule(expire, ms)` arms the limit of
- * one run, returning its cancel.
+ * the trust question and of each run, returning its cancel.
  */
 export async function runRegexWorkerE2e(binaryPath, options = {}) {
   const { listWorkers = workerProcesses, now = Date.now, schedule = limitTimer } = options;
@@ -306,7 +301,7 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
     workspace = resolveNativeFixtureWorkspace(workspace, env);
     context.workspace = workspace;
 
-    const trust = await approveOnTerminal(binary, ['trust', '--yes'], workspace, env);
+    const trust = await approveOnTerminal(binary, ['trust', '--yes'], workspace, env, schedule);
     // The terminal can be torn down before its last output is read, so the outcome is asked for through a pipe.
     const trusted = trust.status === 0 ? cli(['trust', 'status']) : undefined;
     if (!/Workspace trust: trusted/u.test(trusted?.stdout ?? '')) {
