@@ -33,7 +33,7 @@ describe('CjkTextInput defer-submit (integration)', () => {
     await passTime(1); // the defer window elapses → the deferred submit fires, re-reading the LATEST value
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith(korean.greeting);
-  }, 10_000);
+  });
 
   it('a second Enter within the window does not double-submit', async () => {
     const onSubmit = vi.fn();
@@ -48,5 +48,5 @@ describe('CjkTextInput defer-submit (integration)', () => {
     await passTime(IME_SUBMIT_DEFER_MS * 2);
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledWith('hi');
-  }, 10_000);
+  });
 });
