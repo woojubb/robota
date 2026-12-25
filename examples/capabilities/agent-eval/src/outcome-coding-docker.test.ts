@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -10,17 +9,18 @@ import { materializeTask, runContainerVerifier } from './outcome-coding-verify.j
 /**
  * Opt-in: runs the exact broken and solved controls through the locked-down verifier container.
  * Set EVAL_DOCKER=1 with a local Docker daemon and an image that has Node already pulled
- * (EVAL_DOCKER_IMAGE, default node:22). EVAL_DOCKER_TMP selects a host directory the
- * daemon can mount (default: the home directory).
+ * (EVAL_DOCKER_IMAGE, default node:22). EVAL_DOCKER_TMP names a host directory the daemon can
+ * mount. It has no default: only whoever runs the daemon knows which directories it shares.
  */
 const enabled = process.env.EVAL_DOCKER === '1';
 const image = process.env.EVAL_DOCKER_IMAGE ?? 'node:22';
-const base = process.env.EVAL_DOCKER_TMP ?? homedir();
+const base = process.env.EVAL_DOCKER_TMP;
 
 test(
   'controls in the verifier container: broken fails, solved passes, for every task',
-  { skip: enabled ? false : 'set EVAL_DOCKER=1 to run', timeout: 300_000 },
+  { skip: enabled ? false : 'set EVAL_DOCKER=1 and EVAL_DOCKER_TMP to run', timeout: 300_000 },
   async () => {
+    assert.ok(base, 'set EVAL_DOCKER_TMP to a writable directory the Docker daemon can mount');
     for (const definition of ALL_CODING_TASKS) {
       for (const kind of ['broken', 'solved'] as const) {
         const root = mkdtempSync(join(base, '.coding-docker-'));
