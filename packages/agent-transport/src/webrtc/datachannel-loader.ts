@@ -52,6 +52,7 @@ export interface INdcPeerConnection {
   iceState?(): string;
   gatheringState?(): string;
   signalingState?(): string;
+  onIceStateChange?(callback: (state: string) => void): void;
   onLocalDescription(callback: (sdp: string, type: string) => void): void;
   onLocalCandidate(callback: (candidate: string, mid: string) => void): void;
   onStateChange(callback: (state: string) => void): void;

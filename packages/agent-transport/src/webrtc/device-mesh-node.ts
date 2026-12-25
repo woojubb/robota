@@ -382,6 +382,11 @@ export class DeviceMeshNode {
     this.sessionDescriptor = options.sessionDescriptor;
   }
 
+  /** From the first signal of an attempt to its admission. */
+  private get attemptMs(): number {
+    return this.options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  }
+
   public get deviceId(): string {
     return this.identity.deviceCertificate.deviceId;
   }
@@ -603,12 +608,10 @@ export class DeviceMeshNode {
   /**
    * An admitted link to `deviceId`: the existing one, or a new one once the peer is reachable.
    * Rejects for a device this node will not talk to, when an attempt is refused, on timeout, or when
-   * the node stops.
+   * the node stops. With no `timeoutMs` it waits 20 s, and then for an attempt under way to end within
+   * its own time, so that the attempt's reason is the one reported.
    */
-  public connect(
-    deviceId: string,
-    timeoutMs = DEFAULT_CONNECT_TIMEOUT_MS,
-  ): Promise<IDeviceMeshLink> {
+  public connect(deviceId: string, timeoutMs?: number): Promise<IDeviceMeshLink> {
     if (this.stopped) return Promise.reject(new Error('device mesh node stopped'));
     const state = this.peers.get(deviceId);
     if (state === undefined) {
@@ -627,10 +630,16 @@ export class DeviceMeshNode {
         done();
         reject(error);
       };
-      const timer = setTimeout(
-        () => fail(new Error('peer device did not connect in time')),
-        timeoutMs,
-      );
+      const expire = (): void => fail(new Error('peer device did not connect in time'));
+      let timer = setTimeout(() => {
+        if (timeoutMs !== undefined || state.pending === undefined) {
+          expire();
+          return;
+        }
+        // Still bounded: whoever reaches the inbox can replace the attempt before it ends.
+        timer = setTimeout(expire, this.attemptMs);
+        timer.unref?.();
+      }, timeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS);
       timer.unref?.();
       const offLink = this.onLink((link) => {
         if (link.admission.deviceId !== deviceId) return;
@@ -792,7 +801,7 @@ export class DeviceMeshNode {
             ? { timeoutMs: this.options.handshakeTimeoutMs }
             : {}),
         }),
-      connectTimeoutMs: this.options.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS,
+      connectTimeoutMs: this.attemptMs,
       // The inbox the peer reached is the pair's: only that device is taken, before it is told so.
       accepts: (result) => result.admission.deviceId === state.device.deviceId,
       onAdmitted: (result) => this.admitted(state, link, result),
@@ -899,21 +908,22 @@ export class DeviceMeshNode {
     const stage = state.pending.relayStage;
     state.pending = undefined;
     // This side took the peer's description, so the peer is up and paths were being tried, and
-    // still none connected: ICE failed, or was still checking when time ran out. (An answer lost on
-    // its way looks the same to the answerer; the cause attached says which.) Only this calls for
-    // a relay; an attempt that ended before paths were tried, or after one connected, is reported
-    // as it ended.
-    const unreachable =
+    // still it never connected: ICE failed, or was still checking when time ran out. (An answer lost
+    // on its way looks the same to the answerer; the cause attached says which.) An attempt that
+    // ended before paths were tried, or after it connected, is reported as it ended. So is one that
+    // failed on a path ICE had found: a relay would not cure it, though the next relay is tried.
+    const neverConnected =
       error.stage === 'connecting' &&
       (end === 'timeout' || error.peer?.state === 'failed') &&
       error.peer?.history.includes('connected') !== true;
     let reported: unknown = error;
     if (error.cause instanceof MeshRelayNeededError) reported = error.cause;
-    else if (unreachable && stage === 'direct') {
+    else if (neverConnected && stage !== 'direct') state.relayFailures += 1;
+    else if (neverConnected && error.peer?.pathFound !== true) {
       reported = new MeshRelayNeededError(state.device.deviceId, 'no-direct-path', {
         cause: error,
       });
-    } else if (unreachable) state.relayFailures += 1;
+    }
     const refusal: IDeviceMeshRefusal = {
       deviceId: state.device.deviceId,
       end,

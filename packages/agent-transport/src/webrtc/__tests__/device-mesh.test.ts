@@ -19,6 +19,7 @@ import { createInMemoryMeshRelayHub, type IInMemoryMeshRelayHub } from '../mesh-
 import { inProcessDataChannel, loopbackDataChannel } from './in-process-datachannel.js';
 import {
   CLOSE_GRACE_MS,
+  CONNECT_MS,
   PACE_MS,
   holdClock,
   nextLink,
@@ -47,8 +48,6 @@ vi.mock('@robota-sdk/agent-remote-pairing', async (original) => {
 
 let world: IMeshTestWorld;
 const nodes: DeviceMeshNode[] = [];
-/** How long an attempt has when nobody says otherwise. */
-const CONNECT_MS = 20_000;
 
 beforeAll(async () => {
   world = await buildMeshWorld();
@@ -94,6 +93,17 @@ function node(
   });
   nodes.push(created);
   return created;
+}
+
+/** The topic at which the pair's lower device takes what the higher one sends. */
+async function inboxOfLow(): Promise<string> {
+  const pair = await derivePairRendezvous(testIdentity, {
+    ownKaPrivateKey: world.high.ka.privateKey,
+    own: world.high.cert,
+    peerDeviceId: world.low.cert.deviceId,
+    lists: world.identity(world.high),
+  });
+  return (await pair.relayInbox()).outbound;
 }
 
 describe('DeviceMeshNode — CLI↔CLI connection over WebRTC', () => {
@@ -403,6 +413,36 @@ describe('DeviceMeshNode — CLI↔CLI connection over WebRTC', () => {
       allowed: false,
       reason: 'declined',
     });
+  });
+
+  it('a bound the caller names is kept, whatever is under way', async () => {
+    const hub = createInMemoryMeshRelayHub();
+    const low = node(hub, world.low);
+    await low.start();
+    const outcome = expect(low.connect(world.high.cert.deviceId, PACE_MS)).rejects.toThrow(
+      /in time/,
+    );
+    hub.connect().send(await inboxOfLow(), { v: 1, kind: 'hello', from: 'F'.repeat(22) });
+    await pass(PACE_MS);
+    await outcome;
+  });
+
+  it('forged announcements that replace the attempt under way do not keep a connect waiting', async () => {
+    const hub = createInMemoryMeshRelayHub();
+    const lowRtc = countingDataChannel();
+    const low = node(hub, world.low, { loadDataChannel: lowRtc.load });
+    await low.start();
+    const topic = await inboxOfLow();
+    const forger = hub.connect();
+    const outcome = low.connect(world.high.cert.deviceId).catch((error: Error) => error.message);
+    let elapsed = 0;
+    for (; elapsed < 2 * CONNECT_MS; elapsed += PACE_MS) {
+      const from = `${String(elapsed / PACE_MS).padStart(2, '0')}${'F'.repeat(20)}`;
+      forger.send(topic, { v: 1, kind: 'hello', from });
+      await pass(PACE_MS);
+    }
+    expect(lowRtc.created()).toBe(2 * (CONNECT_MS / PACE_MS));
+    await expect(outcome).resolves.toMatch(/in time/);
   });
 
   it('stopping rejects a pending connect at once', async () => {

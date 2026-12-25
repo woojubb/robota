@@ -37,6 +37,7 @@ import { TurnServer } from '../turn-server.js';
 import { inProcessDataChannel, loopbackDataChannel } from './in-process-datachannel.js';
 import {
   CLOSE_GRACE_MS,
+  CONNECT_MS,
   holdClock,
   nextMessage,
   nextRefusal,
@@ -52,11 +53,7 @@ import {
 
 import type { IDataChannelModule, INdcPeerConnection } from '../datachannel-loader.js';
 
-/**
- * What an attempt has where one must fail: less than `connect` waits, so the attempt's own end is
- * reported. The clock is held, so it runs out only where the test lets it.
- */
-const ATTEMPT_MS = 4_000;
+const OTHER_FINGERPRINT = Array.from({ length: 32 }, () => 'AB').join(':');
 
 let world: IMeshTestWorld;
 const nodes: DeviceMeshNode[] = [];
@@ -365,8 +362,8 @@ describe('DeviceMeshNode — relay fallback order', () => {
       relayOnly: true,
     };
     const log = natLog();
-    const low = node(hub, world.low, log, { relays, connectTimeoutMs: ATTEMPT_MS });
-    const high = node(hub, world.high, log, { relays, connectTimeoutMs: ATTEMPT_MS });
+    const low = node(hub, world.low, log, { relays });
+    const high = node(hub, world.high, log, { relays });
     const asked = once(gone, 'message');
     await Promise.all([low.start(), high.start()]);
 
@@ -375,7 +372,7 @@ describe('DeviceMeshNode — relay fallback order', () => {
       high.connect(world.low.cert.deviceId),
     ]);
     await Promise.all([asked, log.answered]);
-    await pass(ATTEMPT_MS);
+    await pass(CONNECT_MS);
     expect((await first).map((r) => r.status)).toEqual(['rejected', 'rejected']);
     expect(configured.server.allocationCount()).toBe(0);
 
@@ -406,7 +403,7 @@ describe('DeviceMeshNode — relay fallback order', () => {
   it('with no relay at all, a direct attempt the network defeats ends in the explicit relay error, not a silent failure', async () => {
     const hub = createInMemoryMeshRelayHub();
     const log = natLog();
-    const over = { connectTimeoutMs: ATTEMPT_MS, loadDataChannel: () => inProcessDataChannel };
+    const over = { loadDataChannel: () => inProcessDataChannel };
     const low = node(hub, world.low, log, over);
     const high = node(hub, world.high, log, over);
     await Promise.all([low.start(), high.start()]);
@@ -416,7 +413,7 @@ describe('DeviceMeshNode — relay fallback order', () => {
       high.connect(world.low.cert.deviceId),
     ]);
     await log.answered;
-    await pass(ATTEMPT_MS);
+    await pass(CONNECT_MS);
     const [atLow, atHigh] = await outcome;
 
     expect(atLow.status === 'rejected' && atLow.reason).toBeInstanceOf(MeshRelayNeededError);
@@ -431,6 +428,53 @@ describe('DeviceMeshNode — relay fallback order', () => {
     expect(log.candidates.length).toBeGreaterThan(0);
   });
 
+  it('a peer that comes late: what defeated the attempt is reported, not that time ran out', async () => {
+    const hub = createInMemoryMeshRelayHub();
+    const log = natLog();
+    const over = { loadDataChannel: () => inProcessDataChannel };
+    const low = node(hub, world.low, log, over);
+    const high = node(hub, world.high, log, over);
+    await low.start();
+    let settled = false;
+    const outcome = low.connect(world.high.cert.deviceId).finally(() => (settled = true));
+    outcome.catch(() => undefined);
+    await pass(CONNECT_MS / 2);
+    await high.start();
+    await log.answered;
+
+    // The attempt began halfway through the time `connect` waits, so its own time ends that much later.
+    await pass(CONNECT_MS - 1);
+    expect(settled).toBe(false);
+    await pass(1);
+    await expect(outcome).rejects.toThrow(/no direct path was found/);
+  });
+
+  it('a connection that fails once a path was found is reported as it failed, not as a missing relay', async () => {
+    const hub = createInMemoryMeshRelayHub();
+    // The answer names another certificate than the one its sender shows, so DTLS fails on the path.
+    const otherCertificate = (relay: IMeshRelay): IMeshRelay => ({
+      ...relay,
+      send: (topic, data) => {
+        const signal = data as { kind?: string; sdp?: string };
+        const sdp = signal.sdp?.replace(/(a=fingerprint:sha-256 )\S+/, `$1${OTHER_FINGERPRINT}`);
+        relay.send(topic, signal.kind === 'answer' ? { ...signal, sdp } : data);
+      },
+    });
+    const over = { loadDataChannel: () => inProcessDataChannel };
+    const low = node(hub, world.low, natLog(), { ...over, relay: hub.connect() });
+    const high = node(hub, world.high, natLog(), {
+      ...over,
+      relay: otherCertificate(hub.connect()),
+    });
+    const refused = nextRefusal(low);
+    await Promise.all([low.start(), high.start()]);
+
+    const { error } = await refused;
+    expect(error).toBeInstanceOf(MeshLinkEndedError);
+    expect((error as MeshLinkEndedError).stage).toBe('connecting');
+    expect((error as MeshLinkEndedError).message).toMatch(/connection failed.*a path was found/);
+  });
+
   it('a direct attempt that fails before any path is tried is not called a missing relay', async () => {
     const hub = createInMemoryMeshRelayHub();
     const log = natLog();
@@ -442,7 +486,7 @@ describe('DeviceMeshNode — relay fallback order', () => {
         else relay.send(topic, data);
       },
     });
-    const over = { connectTimeoutMs: ATTEMPT_MS, loadDataChannel: () => inProcessDataChannel };
+    const over = { loadDataChannel: () => inProcessDataChannel };
     const low = node(hub, world.low, log, over);
     const high = node(hub, world.high, log, { ...over, relay: dropAnswers(hub.connect()) });
     await Promise.all([low.start(), high.start()]);
@@ -452,7 +496,7 @@ describe('DeviceMeshNode — relay fallback order', () => {
       high.connect(world.low.cert.deviceId),
     ]);
     await log.answered;
-    await pass(ATTEMPT_MS);
+    await pass(CONNECT_MS);
     const [atLow] = await outcome;
 
     expect(atLow.status).toBe('rejected');

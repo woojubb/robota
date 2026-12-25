@@ -8,6 +8,8 @@ import type { DeviceMeshNode, IDeviceMeshLink, IDeviceMeshRefusal } from '../dev
 
 /** At most one attempt per pair in this time. */
 export const PACE_MS = 1_000;
+/** How long an attempt has, and `connect` waits for one to begin, when nobody says otherwise. */
+export const CONNECT_MS = 20_000;
 /** How long a closed link holds its channel open for what it sent last. */
 export const CLOSE_GRACE_MS = 250;
 
