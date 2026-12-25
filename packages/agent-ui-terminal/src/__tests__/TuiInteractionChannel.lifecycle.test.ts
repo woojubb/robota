@@ -76,6 +76,7 @@ vi.mock('@robota-sdk/agent-framework', async () => {
 
 import { TuiInteractionChannel } from '../TuiInteractionChannel.js';
 import { TUI_SESSION_EVENT_CLASSIFICATION } from '../tui-session-events.js';
+import { STREAMING_DEBOUNCE_MS } from '../tui-state-manager.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
@@ -126,6 +127,13 @@ function requestPermission(
       handlePermissionRequest: (n: string, a: unknown) => Promise<unknown>;
     }
   ).handlePermissionRequest(toolName, toolArgs);
+}
+
+/** Resolves with the arguments of the next call to `mock`. */
+function nextCall(mock: ReturnType<typeof vi.fn>): Promise<unknown[]> {
+  return new Promise((resolve) => {
+    mock.mockImplementationOnce((...args: unknown[]) => resolve(args));
+  });
 }
 
 function makeMockTransportRegistry(): {
@@ -275,7 +283,7 @@ describe('Group A — channel.start() / channel.stop() lifecycle', () => {
     });
     const channel = makeChannel({ transportRegistry: registry, bindTransports: () => pending });
     const starting = channel.start();
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(0); // every promise that is not held back settles
     expect(startAll).not.toHaveBeenCalled();
     release?.();
     await starting;
@@ -433,6 +441,7 @@ describe('Group C — onChange propagation invariant', () => {
     channel.onChange = onChange;
     // Do NOT call channel.start() — handlers not registered yet
     emitSessionEvent(channel, 'text_delta', 'hello'); // no-op: no handlers
+    vi.advanceTimersByTime(STREAMING_DEBOUNCE_MS); // streamed text is announced this much later
 
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -446,6 +455,7 @@ describe('Group C — onChange propagation invariant', () => {
     onChange.mockClear();
 
     emitSessionEvent(channel, 'text_delta', 'hello');
+    vi.advanceTimersByTime(STREAMING_DEBOUNCE_MS);
 
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -572,10 +582,10 @@ describe('Group D — teardown hygiene', () => {
     const done = channel.shutdown({ timeoutMs: 5_000 }).then(() => {
       resolved = true;
     });
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(4_999);
     expect(resolved).toBe(false);
 
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1);
     await done;
     expect(resolved).toBe(true);
   });
@@ -587,10 +597,10 @@ describe('Group D — teardown hygiene', () => {
     session.shutdown.mockReturnValue(new Promise<void>(() => undefined)); // never resolves
 
     const done = channel.shutdown({ timeoutMs: 5_000 });
-    await Promise.resolve();
+    await vi.advanceTimersByTimeAsync(4_999);
     expect(session.releaseSessionClaim).not.toHaveBeenCalled();
 
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(1);
     await done;
     expect(session.releaseSessionClaim).toHaveBeenCalledTimes(1);
   });
@@ -608,12 +618,12 @@ describe('Group E — canonical prompt request settlement', () => {
       toolArgs: { command: 'pwd' },
     });
     expect(channel.permissionRequest).toMatchObject({ toolName: 'Bash' });
+    const settled = nextCall(session.resolvePermission);
     channel.permissionRequest!.resolve(true);
 
-    await vi.waitFor(() => {
-      expect(session.resolvePermission).toHaveBeenCalledWith('permission-1', true);
-    });
+    expect(await settled).toEqual(['permission-1', true]);
     await channel.stop();
+    expect(session.resolvePermission).toHaveBeenCalledOnce();
   });
 
   it('E2: ask_request callback rejection settles cancelled through resolveAsk', async () => {
@@ -621,16 +631,16 @@ describe('Group E — canonical prompt request settlement', () => {
     await channel.start();
     const session = getMockSession(channel);
     vi.spyOn(channel, 'askUser').mockRejectedValueOnce(new Error('render failed'));
+    const settled = nextCall(session.resolveAsk);
 
     emitSessionEvent(channel, 'ask_request', {
       id: 'ask-1',
       request: { id: 'request-1', title: 'Choose' },
     });
 
-    await vi.waitFor(() => {
-      expect(session.resolveAsk).toHaveBeenCalledWith('ask-1', { type: 'cancelled' });
-    });
+    expect(await settled).toEqual(['ask-1', { type: 'cancelled' }]);
     await channel.stop();
+    expect(session.resolveAsk).toHaveBeenCalledOnce();
   });
 });
 

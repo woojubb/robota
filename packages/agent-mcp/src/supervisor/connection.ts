@@ -380,6 +380,8 @@ export class MCPConnectionSupervisor {
   private idleTimerHandle: TMCPTimerHandle | undefined;
   private unsubscribeListChanged: (() => void) | undefined;
   private shutdownPromise: Promise<void> | undefined;
+  /** Closes in flight that no caller awaits; a shutdown that meets one waits for it and shares its failure. */
+  private readonly backgroundCloses = new Set<Promise<void>>();
   /** Work in flight that no caller awaits; only `trackBackground` adds to it, and no entry rejects. */
   private readonly backgroundWork = new Set<Promise<void>>();
 
@@ -563,7 +565,8 @@ export class MCPConnectionSupervisor {
   /**
    * The most recent close failure recorded from a background close — one with no caller awaiting
    * it directly, e.g. the idle-timeout close (`handleIdleTimeout`) or the close of a session that
-   * finished opening after `shutdown()` already moved the state to `closed` (`runOpenAttempt`).
+   * finished opening after its start had timed out, or after `shutdown()` already moved the state to
+   * `closed` (`runOpenAttempt`).
    * Never thrown, for the same reason as `lastRefreshFailure`.
    */
   get lastCloseFailure(): { readonly message: string; readonly at: number } | undefined {
@@ -631,18 +634,17 @@ export class MCPConnectionSupervisor {
     this.liveSession = undefined;
     this.setState({ kind: 'closed' });
 
-    if (session) {
-      await session.close();
-    }
-    if (this.options.awaitOpenCleanupOnTimeout && pending) {
-      const outcome = await pending;
-      if (
-        !outcome.ok &&
-        outcome.error.cause instanceof MCPStdioError &&
-        outcome.error.cause.reason === 'cleanup'
-      ) {
-        throw outcome.error;
-      }
+    // Both are waited for before either failure is reported: a rejection must not leave a process behind.
+    const closes = await Promise.allSettled([session?.close(), ...this.backgroundCloses]);
+    const opened = this.options.awaitOpenCleanupOnTimeout ? await pending : undefined;
+    const failedClose = closes.find((close) => close.status === 'rejected');
+    if (failedClose) throw failedClose.reason;
+    if (
+      opened?.ok === false &&
+      opened.error.cause instanceof MCPStdioError &&
+      opened.error.cause.reason === 'cleanup'
+    ) {
+      throw opened.error;
     }
   }
 
@@ -718,6 +720,8 @@ export class MCPConnectionSupervisor {
       promise.then(
         (value) => {
           if (settled) {
+            // The timeout has been reported; what arrived after it still has to be let go.
+            if (onLateValue) this.trackBackground(this.closeInBackground(() => onLateValue(value)));
             return;
           }
           settled = true;
@@ -976,6 +980,19 @@ export class MCPConnectionSupervisor {
     };
   }
 
+  private async closeInBackground(close: () => Promise<void>): Promise<void> {
+    let closing: Promise<void> | undefined;
+    try {
+      closing = close();
+      this.backgroundCloses.add(closing);
+      await closing;
+    } catch (error) {
+      this.recordBackgroundCloseFailure(error);
+    } finally {
+      if (closing) this.backgroundCloses.delete(closing);
+    }
+  }
+
   private recordBackgroundCloseFailure(error: unknown): void {
     this.lastBackgroundCloseFailure = {
       message: extractErrorMessage(error),
@@ -1077,10 +1094,7 @@ export class MCPConnectionSupervisor {
       // No caller is awaiting this close (armed by a timer, not a request) — mirrors
       // `refreshInBackground`: the failure is recorded as state (`lastCloseFailure`) rather than
       // left to reject an unhandled promise.
-      await session.close().then(
-        () => undefined,
-        (error: unknown) => this.recordBackgroundCloseFailure(error),
-      );
+      await this.closeInBackground(() => session.close());
     }
   }
 }

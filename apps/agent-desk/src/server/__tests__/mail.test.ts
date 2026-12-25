@@ -44,10 +44,13 @@ describe('mail', () => {
       from: 'desk@m.com',
       slug: 'abcdefghjk',
       url: 'https://desk.test/a/abcdefghjk',
+      ownerId: 'owner-7',
       reason: 'harmful',
       detail: '<i>x</i>',
     });
     expect(mail.subject).toBe('Report on abcdefghjk: harmful');
     expect(mail.html).toContain('&lt;i&gt;x&lt;/i&gt;');
+    // With this id the operator can act on the owner.
+    expect(mail.text).toContain('id is owner-7.');
   });
 });

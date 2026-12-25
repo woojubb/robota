@@ -175,7 +175,8 @@ describe('host-owned batch scheduling', () => {
       scheduling.get('queued')!.dependsOn.push('missing');
       scheduling.get('sibling')!.resources.push({ key: 'shared', access: 'write' });
       failure.resolve();
-      await vi.waitFor(() => expect(effects).toEqual(['first', 'sibling']));
+      // A whole turn in which a scheduler that did not fail fast would start the queued call.
+      await new Promise<void>((resolve) => setImmediate(resolve));
     } finally {
       failure.resolve();
       sibling.resolve();
@@ -214,6 +215,7 @@ describe('host-owned batch scheduling', () => {
 
   it('serializes unknown resources and settles queued cancellation without losing a started result', async () => {
     const first = gate();
+    const firstStarted = gate();
     const abort = new AbortController();
     const tool = {
       executeTool: vi.fn(
@@ -222,6 +224,7 @@ describe('host-owned batch scheduling', () => {
           _parameters: unknown,
           context?: IToolExecutionContext,
         ): Promise<IToolExecutionResult> => {
+          firstStarted.resolve();
           await first.promise;
           return { executionId: context!.executionId!, success: true, result: 'actual completion' };
         },
@@ -240,7 +243,7 @@ describe('host-owned batch scheduling', () => {
       createLogger('schedule-fixture'),
     );
     try {
-      await vi.waitFor(() => expect(tool.executeTool).toHaveBeenCalledTimes(1));
+      await firstStarted.promise;
       abort.abort();
     } finally {
       first.resolve();

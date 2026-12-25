@@ -28,7 +28,8 @@ export interface IUseExecutionDetailPageInputs {
   read: (entryId: string) => Promise<IExecutionDetailPage>;
 }
 
-const REFRESH_INTERVAL_MS = 250;
+/** How long updates of the selected entry are gathered before one read shows them. */
+export const DETAIL_REFRESH_INTERVAL_MS = 250;
 
 /** Load the selected detail and coalesce updates without cancelling an in-flight read. */
 export function useExecutionDetailPage(
@@ -65,7 +66,7 @@ export function useExecutionDetailPage(
       timer = setTimeout(() => {
         timer = undefined;
         void load();
-      }, REFRESH_INTERVAL_MS);
+      }, DETAIL_REFRESH_INTERVAL_MS);
     };
     async function load(): Promise<void> {
       if (!active || busy) return;

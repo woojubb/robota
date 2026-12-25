@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
+import { outputsOf } from '@robota-sdk/agent-platform-robota/testing';
+
 import { LIMITS } from '../../shared/contract';
 import {
   START,
   harness,
   makeAgent,
+  newestRequest,
   newTurnId,
   publishAgent,
   type IHarness,
@@ -413,7 +416,7 @@ describe('a run that used up its allowance', () => {
   it('is told to write only the answer, nothing before a search', async () => {
     const { h, say } = await setup();
     await say('hello');
-    const instructions: string = [...h.platform.runs.values()].pop()?.request.instructions;
+    const { instructions } = newestRequest(h);
     expect(instructions).toMatch(/Write nothing before you search/u);
   });
 });
@@ -474,9 +477,9 @@ describe('a message for the owner', () => {
     const sent = await say('hi');
     await read(sent.body.id);
     await decide(sent.body.id, { approve: true, note: 'Edited note' });
-    const answer = h.platform.runs
-      .get(sent.body.id)
-      ?.answered[0]?.toolResults.find((result) => result.output?.includes('was sent'));
+    const answer = outputsOf(h.platform.runs.get(sent.body.id)).find((result) =>
+      result.output.includes('was sent'),
+    );
     expect(answer?.output).toContain(
       JSON.stringify({ name: 'Jo', contact: 'jo@x.com', note: 'Edited note' }),
     );
@@ -495,7 +498,7 @@ describe('a message for the owner', () => {
     h.platform.state.script = () => [{ output: 'Anything else?' }];
     const next = await say('thanks', sent.body.conversationId);
     expect(next.status).toBe(202);
-    const input: string = [...h.platform.runs.values()].pop()?.request.input;
+    const { input } = newestRequest(h);
     expect(input).toContain('"event":"message_sent"');
     expect(input).toContain('jo@x.com');
     expect(input).toContain('please tell the owner');
@@ -537,7 +540,7 @@ describe('a message for the owner', () => {
       h.platform.state.script = script({ ...GOOD, contact });
       const sent = await say(`hi ${contact}`);
       expect((await read(sent.body.id)).body.status, contact).toBe('done');
-      const results = h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults ?? [];
+      const results = outputsOf(h.platform.runs.get(sent.body.id));
       expect(
         results.some((result) => result.isError),
         contact,
@@ -740,7 +743,7 @@ describe('an agent’s own time', () => {
     ).toBe(400);
     await h.call('PATCH', `/api/agents/${agent.id}`, { cookie, body: { timeZone: 'Asia/Seoul' } });
     await say('hello');
-    const instructions: string = [...h.platform.runs.values()].pop()?.request.instructions;
+    const { instructions } = newestRequest(h);
     // Noon UTC is nine in the evening in Seoul.
     expect(instructions).toContain('21:00');
     expect(instructions).toContain('(Asia/Seoul)');

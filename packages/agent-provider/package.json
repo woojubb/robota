@@ -185,8 +185,8 @@
     "typecheck": "tsgo --noEmit && tsgo -p tsconfig.examples.json --noEmit",
     "scenario:verify": "node examples/deepseek-provider-demo.mjs",
     "scenario:verify:tool-schema-projection": "pnpm exec tsx --conditions=source examples/verify-tool-schema-projection.ts",
-    "test": "vitest run --passWithNoTests",
-    "test:coverage": "vitest run --coverage --passWithNoTests",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "lint": "eslint src/ --ext .ts",
     "clean": "rimraf dist",
     "prepublishOnly": "bash ../../scripts/check-pnpm-publish.sh"

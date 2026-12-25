@@ -7,6 +7,7 @@ import {
 
 import { GOAL_SIGNAL_TOOL_NAME } from '../goal/index.js';
 
+import { INTERRUPTED_NOTICE } from './interactive-session-execution.js';
 import {
   applyToolEnd,
   applyToolStart,
@@ -107,8 +108,12 @@ export function projectToolExecution(
   return streamingState.activeTools;
 }
 
-export function projectForkSkillResult(
-  result: string,
+/** How a forked skill ended: with its answer, or stopped before it had one. */
+export type TForkSkillEnding =
+  { readonly kind: 'complete'; readonly response: string } | { readonly kind: 'interrupted' };
+
+export function projectForkSkillEnding(
+  ending: TForkSkillEnding,
   activeTools: IToolState[],
   histTracker: SessionHistoryTracker,
   callbacks: IExecutionControllerCallbacks,
@@ -119,12 +124,18 @@ export function projectForkSkillResult(
   pushToolSummaryToHistory({ activeTools, history: histTracker.getHistory() });
   clearStreaming();
   const executionResult = {
-    response: result,
+    response: ending.kind === 'complete' ? ending.response : '',
     history: histTracker.getHistory(),
     toolSummaries: [],
     contextState: callbacks.getContextState(),
   };
-  histTracker.append(messageToHistoryEntry(createAssistantMessage(result)));
-  callbacks.emit('complete', executionResult);
+  histTracker.append(
+    messageToHistoryEntry(
+      ending.kind === 'complete'
+        ? createAssistantMessage(ending.response)
+        : createSystemMessage(INTERRUPTED_NOTICE),
+    ),
+  );
+  callbacks.emit(ending.kind, executionResult);
   callbacks.emit('context_update', callbacks.getContextState());
 }

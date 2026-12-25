@@ -14,7 +14,6 @@ export default mergeConfig(
       include: ['src/**/*.bintest.ts'],
       environment: 'node',
       globals: true,
-      fileParallelism: false,
     },
   }),
 );

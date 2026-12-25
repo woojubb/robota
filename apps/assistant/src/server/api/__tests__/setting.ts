@@ -41,6 +41,8 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
     busy: new Set<string>(),
     limited: [] as string[],
     logs: [] as string[],
+    /** By the names the platform knows them by: whose runs it was asked to delete. */
+    forgotten: [] as string[],
   };
   let ids = 0;
   const { sql } = nodeSql();
@@ -186,10 +188,11 @@ export function setting(options: { signUp?: boolean; check?: boolean } = {}) {
   const work = () =>
     directory.work({
       person,
-      runs: {
-        deleteRun: () => Promise.reject(new Error('not asked')),
-        cancelRun: () => Promise.reject(new Error('not asked')),
-        deleteRunsOf: () => Promise.resolve({ deleted: 0, stopping: 0, more: false }),
+      platform: {
+        deleteEndUserRuns: (who) => {
+          world.forgotten.push(who);
+          return Promise.resolve({ deleted: 0, stopping: 0, more: false });
+        },
       },
     });
   const codesKept = () => sql.all('SELECT 1 FROM codes').length;

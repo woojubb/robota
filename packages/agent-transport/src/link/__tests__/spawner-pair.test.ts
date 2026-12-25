@@ -14,7 +14,7 @@ import {
   createRuntimeIdentity,
   startSpawnerExchange,
 } from '@robota-sdk/agent-keyring';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   SPAWNER_PAIR_FD,
@@ -90,7 +90,7 @@ describe('the runtime end of the spawner pair', () => {
   it('reads what the spawner wrote in however many pieces, answers in however many, and closes', () => {
     const exchange = startSpawnerExchange();
     const pair = scriptedPair(exchange.message);
-    answerSpawnerPair(createRuntimeIdentity(), SPAWNER_PAIR_FD, pair);
+    answerSpawnerPair(createRuntimeIdentity(), { io: pair });
 
     const reply = Buffer.concat(pair.written);
     expect(reply.length).toBe(SPAWNER_EXCHANGE_REPLY_BYTES);
@@ -104,7 +104,7 @@ describe('the runtime end of the spawner pair', () => {
     const identity = createRuntimeIdentity();
     const exchange = startSpawnerExchange();
     const pair = scriptedPair(exchange.message);
-    answerSpawnerPair(identity, SPAWNER_PAIR_FD, pair);
+    answerSpawnerPair(identity, { io: pair });
     const { spawnerKey, instancePublicKey } = exchange.complete(Buffer.concat(pair.written));
 
     const runtime = recordingRuntime(identity);
@@ -122,7 +122,7 @@ describe('the runtime end of the spawner pair', () => {
   ])('gives the descriptor back and refuses when %s', (_name, bytes) => {
     const pair = scriptedPair(Buffer.alloc(bytes, 1));
 
-    expect(() => answerSpawnerPair(createRuntimeIdentity(), SPAWNER_PAIR_FD, pair)).toThrow(
+    expect(() => answerSpawnerPair(createRuntimeIdentity(), { io: pair })).toThrow(
       SpawnerPairError,
     );
     expect(pair.written).toEqual([]);
@@ -132,7 +132,7 @@ describe('the runtime end of the spawner pair', () => {
   it('gives the descriptor back when the identity refuses what it read', () => {
     const pair = scriptedPair(Buffer.alloc(SPAWNER_EXCHANGE_MESSAGE_BYTES, 0));
 
-    expect(() => answerSpawnerPair(createRuntimeIdentity(), SPAWNER_PAIR_FD, pair)).toThrow(
+    expect(() => answerSpawnerPair(createRuntimeIdentity(), { io: pair })).toThrow(
       LinkRefusedError,
     );
     expect(pair.written).toEqual([]);
@@ -144,19 +144,59 @@ describe('the runtime end of the spawner pair', () => {
     const pair = scriptedPair(exchange.message);
     pair.failWrite = Object.assign(new Error('broken pipe'), { code: 'EPIPE' });
 
-    expect(() => answerSpawnerPair(createRuntimeIdentity(), SPAWNER_PAIR_FD, pair)).toThrow(
+    expect(() => answerSpawnerPair(createRuntimeIdentity(), { io: pair })).toThrow(
       SpawnerPairError,
     );
     expect(pair.calls.at(-1)).toBe('close');
   });
 
+  it.each([
+    ['the spawner wrote nothing', Buffer.alloc(0), undefined],
+    ['the identity refuses what it read', Buffer.alloc(SPAWNER_EXCHANGE_MESSAGE_BYTES, 0), undefined],
+    ['the answer cannot be written', undefined, Object.assign(new Error('broken pipe'), { code: 'EPIPE' })],
+  ])('lets the runtime say why while the spawner still holds the pair when %s', (_name, incoming, failWrite) => {
+    const pair = scriptedPair(incoming ?? startSpawnerExchange().message);
+    pair.failWrite = failWrite;
+    const told: unknown[] = [];
+    let thrown: unknown;
+    try {
+      answerSpawnerPair(createRuntimeIdentity(), {
+        io: pair,
+        onFailure: (error) => { told.push(error); pair.calls.push('told'); },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(told).toEqual([thrown]);
+    expect(pair.calls.slice(-2)).toEqual(['told', 'close']);
+  });
+
+  it('closes and keeps its own reason when saying it fails', () => {
+    const pair = scriptedPair(Buffer.alloc(0));
+
+    expect(() => answerSpawnerPair(createRuntimeIdentity(), {
+      io: pair,
+      onFailure: () => { throw new Error('stderr is gone'); },
+    })).toThrow(SpawnerPairError);
+    expect(pair.calls.at(-1)).toBe('close');
+  });
+
+  it('says nothing of a failure when the exchange is done', () => {
+    const onFailure = vi.fn();
+    answerSpawnerPair(createRuntimeIdentity(), { io: scriptedPair(startSpawnerExchange().message), onFailure });
+
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
   it('answers once: a second call on the same identity is refused', () => {
     const identity = createRuntimeIdentity();
     const exchange = startSpawnerExchange();
-    answerSpawnerPair(identity, SPAWNER_PAIR_FD, scriptedPair(exchange.message));
+    answerSpawnerPair(identity, { io: scriptedPair(exchange.message) });
 
     const second = scriptedPair(startSpawnerExchange().message);
-    expect(() => answerSpawnerPair(identity, SPAWNER_PAIR_FD, second)).toThrow(LinkRefusedError);
+    expect(() => answerSpawnerPair(identity, { io: second })).toThrow(LinkRefusedError);
     expect(second.calls.at(-1)).toBe('close');
   });
 
@@ -166,10 +206,11 @@ describe('the runtime end of the spawner pair', () => {
     const pair = scriptedPair(startSpawnerExchange().message);
     pair.isPair = false;
 
-    expect(() => answerSpawnerPair(createRuntimeIdentity(), SPAWNER_PAIR_FD, pair)).toThrow(
-      SpawnerPairError,
-    );
-    expect(pair.calls).toEqual(['check']);
+    expect(() => answerSpawnerPair(createRuntimeIdentity(), {
+      io: pair,
+      onFailure: () => { pair.calls.push('told'); },
+    })).toThrow(SpawnerPairError);
+    expect(pair.calls).toEqual(['check', 'told']);
   });
 });
 
@@ -209,7 +250,7 @@ describe('the spawner end of the spawner pair', () => {
     const message = await new Promise<Buffer>((resolve) => runtime.once('data', resolve));
     expect(message.length).toBe(SPAWNER_EXCHANGE_MESSAGE_BYTES);
     const pair = scriptedPair(message);
-    answerSpawnerPair(identity, SPAWNER_PAIR_FD, pair);
+    answerSpawnerPair(identity, { io: pair });
     runtime.write(Buffer.concat(pair.written));
 
     const { spawnerKey, instancePublicKey } = await completing;

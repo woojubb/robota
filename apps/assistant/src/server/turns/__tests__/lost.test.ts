@@ -1,6 +1,7 @@
 /** The object is lost in the middle of an answer, at every call it makes, and goes on from what it kept. */
 import { describe, expect, it } from 'vitest';
 import { PlatformApiError } from '@robota-sdk/agent-platform/client';
+import { outputsOf } from '@robota-sdk/agent-platform-robota/testing';
 
 import { entry, recall, talk } from './talk';
 
@@ -101,7 +102,8 @@ describe('an object lost while the answer is written', () => {
     const run = t.run();
     await t.later(MINUTE);
     expect(t.effects()).toEqual(['tax']);
-    expect(run.answered.map(({ toolResults }) => toolResults[0]?.output)).toEqual(['Saved tax']);
+    expect(run.answered).toHaveLength(1);
+    expect(outputsOf(run)[0]?.output).toBe('Saved tax');
   });
 });
 

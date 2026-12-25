@@ -14,7 +14,6 @@ export default mergeConfig(
   defineConfig({
     test: {
       include: ['src/**/*.ptytest.ts'],
-      fileParallelism: false,
     },
   }),
 );

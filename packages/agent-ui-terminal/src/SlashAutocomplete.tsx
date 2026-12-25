@@ -1,5 +1,5 @@
-import { Box, useStdout } from 'ink';
-import React, { useState, useEffect } from 'react';
+import { Box } from 'ink';
+import React from 'react';
 
 import {
   KeyHintFooter,
@@ -7,6 +7,7 @@ import {
   SELECTION_INDICATOR_NONE,
   type IKeyHint,
 } from './key-hint-footer.js';
+import { useTerminalSize } from './hooks/useTerminalSize.js';
 import { useKeybindingHints } from './keybindings/keybindings-context.js';
 import { numberedRowPrefix } from './numbered-list.js';
 import { Text } from './SafeText.js';
@@ -39,22 +40,6 @@ const MAX_VISIBLE = 8;
 const OUTER_CHROME = 4;
 const MIN_ROW_WIDTH = 40;
 const NAME_COL_MAX = 20;
-
-function useRowWidth(): number {
-  const { stdout } = useStdout();
-  const measure = (): number => Math.max(MIN_ROW_WIDTH, (stdout.columns ?? 80) - OUTER_CHROME);
-  const [width, setWidth] = useState(measure);
-
-  useEffect(() => {
-    const onResize = (): void => setWidth(measure());
-    stdout.on('resize', onResize);
-    return () => {
-      stdout.off('resize', onResize);
-    };
-  }, [stdout]);
-
-  return width;
-}
 
 function capName(name: string, colWidth: number): string {
   return name.length > colWidth ? `${name.slice(0, colWidth - 1)}…` : name.padEnd(colWidth);
@@ -102,7 +87,7 @@ export default function SlashAutocomplete({
   isSubcommandMode,
 }: IProps): React.ReactElement | null {
   const palette = usePalette();
-  const rowWidth = useRowWidth();
+  const rowWidth = Math.max(MIN_ROW_WIDTH, useTerminalSize().columns - OUTER_CHROME);
   const screenReader = useScreenReader();
   const footerHints = useKeybindingHints('autocomplete-menu', [
     [['previous', 'next'], 'Navigate'],

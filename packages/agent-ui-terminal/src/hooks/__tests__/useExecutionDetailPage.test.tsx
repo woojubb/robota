@@ -1,9 +1,9 @@
 import { Text } from 'ink';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { useExecutionDetailPage } from '../useExecutionDetailPage.js';
+import { driveClock, mount, passTime, settle } from '../../__tests__/helpers/ink-input.js';
+import { DETAIL_REFRESH_INTERVAL_MS, useExecutionDetailPage } from '../useExecutionDetailPage.js';
 
 import type {
   IExecutionDetailPage,
@@ -36,6 +36,7 @@ const snapshot = (updatedAt: string): IExecutionWorkspaceSnapshot => ({
 
 describe('live detail refresh', () => {
   it('coalesces a burst and still renders a read already in flight', async () => {
+    driveClock();
     let finish!: (page: IExecutionDetailPage) => void;
     const read = vi
       .fn()
@@ -53,14 +54,23 @@ describe('live detail refresh', () => {
       const detail = useExecutionDetailPage({ entry, snapshot: state, read });
       return <Text>{detail.page?.records[0]?.text ?? 'empty'}</Text>;
     }
-    const view = render(<Probe state={snapshot('0')} />);
-    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
-    for (let i = 1; i <= 10; i++) view.rerender(<Probe state={snapshot(String(i))} />);
+    const view = await mount(<Probe state={snapshot('0')} />);
     expect(read).toHaveBeenCalledTimes(1);
-    finish({ entryId: entry.id, records: [{ id: 'old', kind: 'message', text: 'first' }] });
-    await vi.waitFor(() => expect(view.lastFrame()).toContain('first'));
-    await vi.waitFor(() => expect(view.lastFrame()).toContain('newest'));
+    for (let i = 1; i <= 10; i++) {
+      await settle(() => view.rerender(<Probe state={snapshot(String(i))} />));
+    }
+    await passTime(DETAIL_REFRESH_INTERVAL_MS);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await settle(() =>
+      finish({ entryId: entry.id, records: [{ id: 'old', kind: 'message', text: 'first' }] }),
+    );
+    expect(view.lastFrame()).toContain('first');
+    await passTime(DETAIL_REFRESH_INTERVAL_MS - 1);
+    expect(read).toHaveBeenCalledTimes(1);
+    await passTime(1);
+    expect(view.lastFrame()).toContain('newest');
+    await passTime(DETAIL_REFRESH_INTERVAL_MS);
     expect(read).toHaveBeenCalledTimes(2);
-    view.unmount();
   });
 });

@@ -4,7 +4,7 @@ import {
   useWsSession,
 } from '@robota-sdk/agent-ui-web/client';
 import { Globe, MessageCircle, Menu as MenuIcon } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { BrowseView } from './tasks/Browse.js';
 import { ConnectorsView } from './connectors/Connectors.js';
@@ -15,6 +15,7 @@ import { BrowserPanel } from './browser/BrowserPanel.js';
 import { SideChat, recentTurns } from './conversations/SideChat.js';
 import { CreateSpaceView, SpaceView } from './spaces/Spaces.js';
 import { Menu, initialTab, orderTabs, spaceTab } from './shell/menu.js';
+import { savesInTurn } from './shell/saves-in-turn.js';
 import { openQuestionCount, usePageNotifications } from './delivery/page-notifications.js';
 import { LibraryView } from './knowledge/Library.js';
 import { SearchView } from './knowledge/Search.js';
@@ -125,20 +126,22 @@ function Shell({
   const [spaces, setSpaces] = useState<readonly ISpaceView[]>([]);
   const [savedOrder, setSavedOrder] = useState<readonly string[]>([]);
   // Moving a tab is held until the saved order has loaded once, so a move never starts from a guess,
-  // and a load that started before the person's latest move does not undo it.
+  // and a load that started before the person's latest move was stored does not undo it.
   const [orderLoaded, setOrderLoaded] = useState(false);
   const [orderPending, setOrderPending] = useState(true);
   const moves = useRef(0);
+  const orders = useMemo(() => savesInTurn((next: TTab[]) => api.saveTabs(next)), [api]);
   const reloadTabs = useCallback(async () => {
     const movesAtStart = moves.current;
+    const stored = !orders.underWay();
     const [nextSpaces, nextOrder] = await Promise.allSettled([api.spaces(), api.tabs()]);
     if (nextSpaces.status === 'fulfilled') setSpaces(nextSpaces.value);
-    if (nextOrder.status === 'fulfilled' && moves.current === movesAtStart) {
+    if (nextOrder.status === 'fulfilled' && stored && moves.current === movesAtStart) {
       setSavedOrder(nextOrder.value);
       setOrderLoaded(true);
     }
     setOrderPending(false);
-  }, [api]);
+  }, [api, orders]);
   useEffect(() => {
     void reloadTabs();
   }, [reloadTabs]);
@@ -147,7 +150,7 @@ function Shell({
     if (!orderLoaded) return;
     moves.current += 1;
     setSavedOrder(next);
-    void api.saveTabs(next).catch(() => undefined);
+    orders.save(next);
   };
 
   // The open side chat: a new one (with the main chat's latest turns to offer) or a listed one.

@@ -1,4 +1,5 @@
 /** The turn with the agent's own words and the cards as they are, and only the platform stood in for. */
+import type { IStage } from '@robota-sdk/agent-platform-robota/testing';
 import { expect, it } from 'vitest';
 
 import type { IItem } from '../../../shared/contract';
@@ -38,8 +39,14 @@ it('a letter waits on a card under the answer, over a restart, and goes with the
 
 const [dentist, english] = done.known.claims;
 const coffee = done.known.claims.find(({ memories }) => memories);
+/** Words that say something was removed, and what still stands there. */
+interface IClaim {
+  text?: string;
+  entries?: string[];
+  memories?: string[];
+}
 const refused = { calls: [{ name: 'remove_entries', arguments: { refs: ['e9'] } }] };
-it.each([
+it.each<[string, IStage[], IClaim | undefined]>([
   ['an entry by its title', [], dentist],
   ['an entry by its title, in English', [], english],
   ['a memory by what it is about', [], coffee],

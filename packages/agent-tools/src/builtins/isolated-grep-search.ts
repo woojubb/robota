@@ -168,7 +168,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
 }
 
-/** One worker per grep invocation; a deadline or abort terminates it before the failure is exposed. */
+/** One worker per grep invocation; a deadline or abort terminates it before a pending match is rejected. */
 export class IsolatedGrepSearch {
   private readonly worker: IGrepWorker = process.versions.bun
     ? new GrepProcessWorker()
@@ -182,7 +182,12 @@ export class IsolatedGrepSearch {
     { resolve: (matches: string[]) => void; reject: (error: Error) => void }
   >();
   private nextId = 0;
-  private stopped = false;
+  private readonly ending = new AbortController();
+  /**
+   * Aborted, with the reason, the moment the search is over: its deadline passed, its caller cancelled,
+   * its worker failed, or it was stopped. Whatever still works for the search ends on it.
+   */
+  public readonly over: AbortSignal = this.ending.signal;
   private termination?: Promise<void>;
   private readonly deadline: { clear(): void };
   private readonly abort = (): void => {
@@ -195,17 +200,17 @@ export class IsolatedGrepSearch {
   ) {
     this.worker.on('message', (message) => {
       const pending = this.pending.get(message.id);
-      if (!pending || this.stopped) return;
+      if (!pending || this.over.aborted) return;
       this.pending.delete(message.id);
       if (Array.isArray(message.matches) && message.matches.every((m) => typeof m === 'string'))
         pending.resolve(message.matches);
       else pending.reject(new Error(message.error ?? 'Invalid grep worker response'));
     });
     this.worker.on('error', () => {
-      if (!this.stopped) void this.stop(new Error('Grep search worker failed'));
+      if (!this.over.aborted) void this.stop(new Error('Grep search worker failed'));
     });
     this.worker.once('exit', () => {
-      if (!this.stopped) void this.stop(new Error('Grep search worker exited'));
+      if (!this.over.aborted) void this.stop(new Error('Grep search worker exited'));
     });
     this.deadline = timers.setTimer(() => {
       void this.stop(new Error('Grep search timed out'));
@@ -219,10 +224,7 @@ export class IsolatedGrepSearch {
     contextLines: number,
     outputMode: TMode,
   ): Promise<string[]> {
-    if (this.stopped)
-      return Promise.reject(
-        new Error(this.signal?.aborted ? 'Grep search cancelled' : 'Grep search timed out'),
-      );
+    if (this.over.aborted) return Promise.reject(this.over.reason as Error);
     const id = this.nextId++;
     return new Promise<string[]>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -240,9 +242,10 @@ export class IsolatedGrepSearch {
       }
     });
   }
-  public async stop(error?: Error): Promise<void> {
+  /** The first call ends the search, for its reason; every call resolves once the worker has ended. */
+  public async stop(error = new Error('Grep search stopped')): Promise<void> {
     if (this.termination) return this.termination;
-    this.stopped = true;
+    this.ending.abort(error);
     this.deadline.clear();
     this.signal?.removeEventListener('abort', this.abort);
     this.termination = (async () => {
@@ -251,8 +254,7 @@ export class IsolatedGrepSearch {
       } catch {
         /* process is already exiting */
       }
-      for (const pending of this.pending.values())
-        pending.reject(error ?? new Error('Grep search stopped'));
+      for (const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();
     })();
     return this.termination;

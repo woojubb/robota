@@ -13,7 +13,8 @@ import legalKo from '../messages/legal/ko.json';
 import korean from './__fixtures__/korean.json';
 import { createWords } from '../words';
 
-type TNode = string | { [key: string]: TNode } | TNode[];
+/** A section has either of its parts, so the type of a whole file names both, one of them as missing. */
+type TNode = string | { [key: string]: TNode | undefined } | TNode[];
 
 /** Every path to a text, with the placeholders it fills in. */
 function leaves(node: TNode, path = ''): string[] {

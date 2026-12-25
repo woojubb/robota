@@ -5,13 +5,13 @@
  */
 
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
-import { render } from 'ink-testing-library';
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { useAppOverlays } from '../hooks/useAppOverlays.js';
 import { useForkAttach } from '../hooks/useForkAttach.js';
 import { TuiCliAdapterProvider } from '../tui-cli-adapter-context.js';
+import { mount, settle } from './helpers/ink-input.js';
 
 import type { ITuiCliAdapter } from '../tui-cli-adapter.js';
 import type { IHistoryEntry } from '@robota-sdk/agent-core';
@@ -111,15 +111,15 @@ async function pickerNotices(
       setSessionPickerVisible={setSessionPickerVisible}
     />
   );
-  const view = render(
+  const view = await mount(
     adapter === undefined ? (
       probe
     ) : (
       <TuiCliAdapterProvider value={adapter}>{probe}</TuiCliAdapterProvider>
     ),
   );
-  await vi.waitFor(() => expect(addEntry).toHaveBeenCalled());
   view.unmount();
+  expect(addEntry).toHaveBeenCalled();
   expect(setSessionPickerVisible).toHaveBeenCalledWith(false);
   return addEntry.mock.calls.map(([entry]) => JSON.stringify(entry));
 }
@@ -163,15 +163,13 @@ describe('the resume picker with sealed sessions', () => {
   it('says sealed sessions are locked even when there are readable sessions to pick from', async () => {
     const addEntry = vi.fn();
     const setSessionPickerVisible = vi.fn();
-    const view = render(
+    await mount(
       <PickerProbe
         store={storeOf(() => ({ status: 'missing' }), 2, [READABLE])}
         addEntry={addEntry}
         setSessionPickerVisible={setSessionPickerVisible}
       />,
     );
-    await vi.waitFor(() => expect(addEntry).toHaveBeenCalled());
-    view.unmount();
 
     const notices = addEntry.mock.calls.map(([entry]) => JSON.stringify(entry));
     expect(notices).toHaveLength(1);
@@ -183,9 +181,10 @@ describe('the resume picker with sealed sessions', () => {
   it('reads the store once while the picker is open, not on every render', async () => {
     const store = storeOf(() => ({ status: 'missing' }), 1, [READABLE]);
     const props = { store, addEntry: vi.fn(), setSessionPickerVisible: vi.fn() };
-    const view = render(<PickerProbe {...props} />);
-    for (let index = 0; index < 4; index += 1) view.rerender(<PickerProbe {...props} />);
-    view.unmount();
+    const view = await mount(<PickerProbe {...props} />);
+    for (let index = 0; index < 4; index += 1) {
+      await settle(() => view.rerender(<PickerProbe {...props} />));
+    }
 
     expect(store.reads.count).toBe(1);
   });
@@ -232,7 +231,7 @@ function forkEntry(resumeSessionId: string | undefined): IExecutionWorkspaceEntr
   };
 }
 
-function attachWith(store: IInteractiveSessionStore) {
+async function attachWith(store: IInteractiveSessionStore) {
   const addEntry = vi.fn();
   const onSessionSwitch = vi.fn();
   let attach!: (entry: IExecutionWorkspaceEntry) => void;
@@ -245,13 +244,13 @@ function attachWith(store: IInteractiveSessionStore) {
     }).attach;
     return <></>;
   }
-  const view = render(
+  const view = await mount(
     <TuiCliAdapterProvider value={{} as ITuiCliAdapter}>
       <Probe />
     </TuiCliAdapterProvider>,
   );
   return {
-    attach: (entry: IExecutionWorkspaceEntry) => attach(entry),
+    attach: (entry: IExecutionWorkspaceEntry) => settle(() => attach(entry)),
     addEntry,
     onSessionSwitch,
     done: () => view.unmount(),
@@ -259,9 +258,9 @@ function attachWith(store: IInteractiveSessionStore) {
 }
 
 describe('attaching to a fork that was written sealed', () => {
-  it('names the lock instead of saying the fork is gone, and does not switch', () => {
-    const probe = attachWith(storeOf(() => ({ status: 'locked' })));
-    probe.attach(forkEntry('session_fork'));
+  it('names the lock instead of saying the fork is gone, and does not switch', async () => {
+    const probe = await attachWith(storeOf(() => ({ status: 'locked' })));
+    await probe.attach(forkEntry('session_fork'));
     probe.done();
 
     expect(probe.onSessionSwitch).not.toHaveBeenCalled();
@@ -270,8 +269,8 @@ describe('attaching to a fork that was written sealed', () => {
     expect(said).not.toContain('no longer in the session store');
   });
 
-  it('still switches when the fork record is readable, and still says gone when it is missing', () => {
-    const readable = attachWith(
+  it('still switches when the fork record is readable, and still says gone when it is missing', async () => {
+    const readable = await attachWith(
       storeOf(() => ({
         status: 'valid',
         record: {
@@ -283,12 +282,12 @@ describe('attaching to a fork that was written sealed', () => {
         },
       })),
     );
-    readable.attach(forkEntry('session_fork'));
+    await readable.attach(forkEntry('session_fork'));
     readable.done();
     expect(readable.onSessionSwitch).toHaveBeenCalledWith('session_fork');
 
-    const gone = attachWith(storeOf(() => ({ status: 'missing' })));
-    gone.attach(forkEntry('session_fork'));
+    const gone = await attachWith(storeOf(() => ({ status: 'missing' })));
+    await gone.attach(forkEntry('session_fork'));
     gone.done();
     expect(gone.onSessionSwitch).not.toHaveBeenCalled();
     expect(JSON.stringify(gone.addEntry.mock.calls)).toContain('no longer in the session store');

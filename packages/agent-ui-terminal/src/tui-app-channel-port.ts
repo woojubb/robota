@@ -27,7 +27,7 @@ export interface ITuiCommandQueryPort {
   getSubcommands(commandName: string): ICommand[];
 }
 
-export type TTuiSessionUiEventName = 'ui_intent' | 'session_renamed';
+export type TTuiSessionUiEventName = 'ui_intent';
 
 export interface ITuiSessionUiEventPort {
   on<E extends TTuiSessionUiEventName>(event: E, handler: IInteractiveSessionEvents[E]): void;
@@ -94,6 +94,7 @@ export interface ITuiChannelSnapshot {
  */
 export interface ITuiAppChannelPort {
   readonly terminalHandoffController: TerminalHandoffController | undefined;
+  /** The name shown for the session; a change of it is announced like any other change. */
   readonly sessionName: string | undefined;
   start(): Promise<void>;
   stop(): Promise<void>;

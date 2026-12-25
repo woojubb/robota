@@ -64,7 +64,7 @@ interface IFakeChannel {
 }
 
 function createFakeChannel(createdFor: string | undefined): IFakeChannel & ITuiAppChannelPort {
-  // App subscribes to `ui_intent`/`session_renamed` on the session.
+  // App subscribes to `ui_intent` on the session.
   const sessionListeners = new Map<string, Set<(payload: unknown) => void>>();
   const fakeSession = {
     // Required. `useTuiChannel` reads the co-drive queue length live from the session; the

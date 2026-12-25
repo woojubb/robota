@@ -22,7 +22,6 @@ import { sourceWorkerEntry } from './worker-source-entry.js';
  * real `runSubagentWorkerMain` over IPC.
  */
 const ENTRY = sourceWorkerEntry('sandbox-worker-entry.mjs');
-const TEST_TIMEOUT_MS = 30_000;
 
 afterEach(removeAfterChildren);
 
@@ -127,85 +126,61 @@ async function runWorker(
 }
 
 describe('a child-process subagent and its composed sandbox', () => {
-  it(
-    'runs a confined command inside its ceiling, approved by the sandbox its tools run under',
-    async () => {
-      const records = await runWorker(true);
+  it('runs a confined command inside its ceiling, approved by the sandbox its tools run under', async () => {
+    const records = await runWorker(true);
 
-      expect(records).toContainEqual({ toolsGotComposedSandbox: true });
-      expect(records).toContainEqual({ bashRan: 'npm test' });
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(records).toContainEqual({ toolsGotComposedSandbox: true });
+    expect(records).toContainEqual({ bashRan: 'npm test' });
+  });
 
-  it(
-    'builds the sandbox from the parent’s settings, so a /sandbox change reaches the child',
-    async () => {
-      const records = await runWorker(true, { autoAllowBashIfSandboxed: false });
+  it('builds the sandbox from the parent’s settings, so a /sandbox change reaches the child', async () => {
+    const records = await runWorker(true, { autoAllowBashIfSandboxed: false });
 
-      expect(records).toContainEqual({ parentSettings: { autoAllowBashIfSandboxed: false } });
-      expect(records.some((record) => record.bashRan !== undefined)).toBe(false);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(records).toContainEqual({ parentSettings: { autoAllowBashIfSandboxed: false } });
+    expect(records.some((record) => record.bashRan !== undefined)).toBe(false);
+  });
 
-  it(
-    'follows a /sandbox change made while it runs, on the next command',
-    async () => {
-      const records = await runWorker(
-        true,
-        { autoAllowBashIfSandboxed: true },
-        { autoAllowBashIfSandboxed: false },
-      );
+  it('follows a /sandbox change made while it runs, on the next command', async () => {
+    const records = await runWorker(
+      true,
+      { autoAllowBashIfSandboxed: true },
+      { autoAllowBashIfSandboxed: false },
+    );
 
-      expect(records).toContainEqual({ applied: { autoAllowBashIfSandboxed: false } });
-      expect(records.some((record) => record.bashRan !== undefined)).toBe(false);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(records).toContainEqual({ applied: { autoAllowBashIfSandboxed: false } });
+    expect(records.some((record) => record.bashRan !== undefined)).toBe(false);
+  });
 
-  it(
-    'lets a running command finish, then ends the run with one error, when a change cannot be taken',
-    async () => {
-      const records = await runWorker(
-        true,
-        { autoAllowBashIfSandboxed: true },
-        { unreadable: true },
-        true,
-      );
+  it('lets a running command finish, then ends the run with one error, when a change cannot be taken', async () => {
+    const records = await runWorker(
+      true,
+      { autoAllowBashIfSandboxed: true },
+      { unreadable: true },
+      true,
+    );
 
-      // Exiting from the message handler would cut the running command short.
-      expect(records).toContainEqual({ bashFinished: 'npm test' });
-      const terminals = records.filter((record) => record.terminal !== undefined);
-      expect(terminals).toEqual([
-        { terminal: { type: 'error', message: 'fixture cannot read these settings' } },
-      ]);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    // Exiting from the message handler would cut the running command short.
+    expect(records).toContainEqual({ bashFinished: 'npm test' });
+    const terminals = records.filter((record) => record.terminal !== undefined);
+    expect(terminals).toEqual([
+      { terminal: { type: 'error', message: 'fixture cannot read these settings' } },
+    ]);
+  });
 
-  it(
-    'still runs the command after a change that keeps auto-allow on, so the wait is not what stops it',
-    async () => {
-      const records = await runWorker(
-        true,
-        { autoAllowBashIfSandboxed: false },
-        { autoAllowBashIfSandboxed: true },
-      );
+  it('still runs the command after a change that keeps auto-allow on, so the wait is not what stops it', async () => {
+    const records = await runWorker(
+      true,
+      { autoAllowBashIfSandboxed: false },
+      { autoAllowBashIfSandboxed: true },
+    );
 
-      expect(records).toContainEqual({ bashRan: 'npm test' });
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(records).toContainEqual({ bashRan: 'npm test' });
+  });
 
-  it(
-    'without a composed sandbox, the same command is not approved on a sandbox’s say-so',
-    async () => {
-      const records = await runWorker(false);
+  it('without a composed sandbox, the same command is not approved on a sandbox’s say-so', async () => {
+    const records = await runWorker(false);
 
-      expect(records).toContainEqual({ toolsGotComposedSandbox: false });
-      expect(records.some((record) => record.bashRan !== undefined)).toBe(false);
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(records).toContainEqual({ toolsGotComposedSandbox: false });
+    expect(records.some((record) => record.bashRan !== undefined)).toBe(false);
+  });
 });

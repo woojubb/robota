@@ -242,7 +242,6 @@ export function useAppController(props: IUseAppControllerOptions): IAppViewModel
   const coordination = getCoordinationState(props, lifecycle);
   const shell = useAppScreenState({
     state,
-    setSessionName: lifecycle.setSessionName,
     sessionStore: props.sessionStore,
     onSessionSwitch: props.onSessionSwitch,
     showSessionPickerOnStart: props.showSessionPickerOnStart,

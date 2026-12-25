@@ -4,15 +4,10 @@ import type { IpcMain, MessageChannelMain, WebContents } from 'electron';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
 import { registerDesktopSessionAdmission } from '../desktop-session-admission.js';
+import { deferred, heldCall } from './held-call.js';
 
 const relay = vi.hoisted(() => ({ open: vi.fn((_options: { onClosed: () => void }) => ({ dispose: vi.fn() })) }));
 vi.mock('../desktop-session-relay.js', () => ({ openDesktopSessionRelay: relay.open }));
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
 
 function setup(beforeRegistration?: (ipc: EventEmitter, sender: EventEmitter) => void) {
   relay.open.mockClear();
@@ -160,18 +155,20 @@ describe('desktop session admission', () => {
 
   it('aborts an in-flight grant and never transfers a port on navigation', async () => {
     const s = setup();
-    const pending = deferred<'verified'>();
-    s.link.unlock.mockReturnValueOnce(pending.promise);
+    const pending = heldCall<'verified'>();
+    s.link.unlock.mockImplementationOnce(pending.call);
     s.request();
     const opening = s.admission.openFromNativeAction();
-    await vi.waitFor(() => expect(s.link.unlock).toHaveBeenCalledOnce());
+    await pending.made;
+    expect(s.link.unlock).toHaveBeenCalledOnce();
     s.sender.emit('did-start-navigation', { isMainFrame: true });
     expect((await opening).kind).toBe('lock-unconfirmed');
     expect(s.link.lock).toHaveBeenCalledWith('fault');
     expect(s.link.close).toHaveBeenCalledOnce();
     expect(s.release).toHaveBeenCalledOnce();
     pending.resolve('verified');
-    await Promise.resolve();
+    // The late grant has only microtasks left to run, and they all run before the next macrotask.
+    await new Promise<void>((resolve) => { setImmediate(resolve); });
     expect(relay.open).not.toHaveBeenCalled();
     await expect(s.admission.dispose()).rejects.toThrow('The runtime lock could not be confirmed.');
     expect(s.onUnconfirmed).toHaveBeenCalledOnce();
@@ -250,12 +247,13 @@ describe('desktop session admission', () => {
     const s = setup();
     s.request();
     expect((await s.admission.openFromNativeAction()).kind).toBe('open');
-    const detach = deferred<Readonly<Record<string, unknown>>>();
+    const detach = heldCall<Readonly<Record<string, unknown>>>();
     const original = s.link.control.getMockImplementation()!;
     s.link.control.mockImplementation(async (request) =>
-      request.command === 'owner-detach' ? detach.promise : original(request));
+      request.command === 'owner-detach' ? detach.call() : original(request));
     const disposing = s.admission.dispose();
-    await vi.waitFor(() => expect(s.link.control).toHaveBeenCalledWith({ command: 'owner-detach', fields: {} }));
+    await detach.made;
+    expect(s.link.control).toHaveBeenCalledWith({ command: 'owner-detach', fields: {} });
     const revoking = s.admission.revokeGlobal('screen-lock');
     expect(s.link.revokeToCleanup).toHaveBeenCalledOnce();
     expect(s.release).toHaveBeenCalledOnce();

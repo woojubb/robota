@@ -43,7 +43,7 @@
     "build:check": "pnpm run typecheck && pnpm run build",
     "dev": "tsdown --watch",
     "clean": "rimraf dist && rimraf tsconfig.tsbuildinfo",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "lint": "eslint src --ext .ts,.tsx",

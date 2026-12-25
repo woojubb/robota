@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PlatformApiError } from '@robota-sdk/agent-platform/client';
+import { outputsOf } from '@robota-sdk/agent-platform-robota/testing';
 
 import type { ICompanionServiceView, IItem } from '../../../shared/contract';
 import { stage } from '../../__tests__/stage';
@@ -167,8 +168,8 @@ describe('paired read services', () => {
     if (!claimed.body.job) throw new Error('Job is missing');
     const answer = s.host.platform.answerRun.bind(s.host.platform);
     let lost = false;
-    s.host.platform.answerRun = async (...args) => {
-      const result = await answer(...args);
+    s.host.platform.answerRun = async <TResult>(...args: Parameters<typeof answer>) => {
+      const result = await answer<TResult>(...args);
       if (!lost) {
         lost = true;
         throw new PlatformApiError('network', 0, 'The answer receipt was lost');
@@ -212,7 +213,7 @@ describe('paired read services', () => {
     await s.until(s.world.now + 2 * 60_000 + 1);
     expect(s.sql.all('SELECT state FROM companion_jobs')).toMatchObject([{ state: 'unknown' }]);
     expect(run?.answered[0]?.toolResults[0]).toMatchObject({ isError: true });
-    expect(run?.answered[0]?.toolResults[0]?.output).toContain('Check the local service before requesting it again');
+    expect(outputsOf(run)[0]?.output).toContain('Check the local service before requesting it again');
     expect((await s.request<{ job: unknown }>('POST /companion-job-claim', {
       session: '', body: { token },
     })).body.job).toBeNull();

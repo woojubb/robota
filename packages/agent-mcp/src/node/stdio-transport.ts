@@ -70,7 +70,7 @@ export class MCPStdioTransport implements Transport {
     return this.childClosed;
   }
 
-  get stdioStartupMs(): number {
+  get stdioStartupMs(): number | undefined {
     return this.snapshot.startupMs;
   }
 

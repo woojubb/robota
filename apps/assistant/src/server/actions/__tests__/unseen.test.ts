@@ -1,6 +1,7 @@
 /** Nothing a model or a page of the web wrote is kept with characters that nobody would see. */
 import { expect, it } from 'vitest';
 
+import type { TAgentStep } from '@robota-sdk/agent-platform-robota/contract';
 import { visible } from '@robota-sdk/service-kit';
 
 import type { IItem } from '../../../shared/contract';
@@ -38,7 +39,7 @@ it('a whole turn leaves none of them behind', async () => {
   ];
   s.platform.state.onAnswer = (id) => {
     const source = { title: marked('A tea house'), url: 'https://tea.example.com/' };
-    const step = {
+    const step: TAgentStep = {
       type: 'tool_result',
       id: 'w1',
       name: 'web_search',

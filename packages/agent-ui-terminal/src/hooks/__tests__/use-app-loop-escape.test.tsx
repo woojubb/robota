@@ -1,6 +1,6 @@
 import React from 'react';
 import { Text } from 'ink';
-import { cleanup, render } from 'ink-testing-library';
+import { cleanup } from 'ink-testing-library';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { driveClock, mount, press, settle } from '../../__tests__/helpers/ink-input.js';
@@ -48,6 +48,7 @@ afterEach(cleanup);
 
 describe('Esc for a waiting self-paced loop', () => {
   it('returns from a followed job without aborting an active parent turn', async () => {
+    driveClock();
     const selectedEntry = {
       id: 'task:fork',
       sourceId: 'fork',
@@ -65,14 +66,14 @@ describe('Esc for a waiting self-paced loop', () => {
       resumeSessionId: 'fork-session',
     };
     const state = options({ isThinking: true, selectedEntry, mainThreadEntryId: 'main' });
-    const view = render(<Probe options={state} />);
-    view.stdin.write('\u001b');
-    await vi.waitFor(() => expect(state.selectWorkspaceEntry).toHaveBeenCalledWith('main'));
+    const view = await mount(<Probe options={state} />);
+    await press(view.stdin, '\u001b');
+    expect(state.selectWorkspaceEntry).toHaveBeenCalledExactlyOnceWith('main');
     expect(state.abort).not.toHaveBeenCalled();
-    view.unmount();
   });
 
   it('keeps abort behavior for an ordinary background task while the parent is thinking', async () => {
+    driveClock();
     const selectedEntry = {
       id: 'task:plain',
       sourceId: 'plain',
@@ -89,24 +90,25 @@ describe('Esc for a waiting self-paced loop', () => {
       controls: ['select' as const, 'send' as const],
     };
     const state = options({ isThinking: true, selectedEntry, mainThreadEntryId: 'main' });
-    const view = render(<Probe options={state} />);
-    view.stdin.write('\u001b');
-    await vi.waitFor(() => expect(state.abort).toHaveBeenCalledOnce());
+    const view = await mount(<Probe options={state} />);
+    await press(view.stdin, '\u001b');
+    expect(state.abort).toHaveBeenCalledOnce();
     expect(state.selectWorkspaceEntry).not.toHaveBeenCalled();
-    view.unmount();
   });
+
   it('routes idle Esc to targeted loop stop, but active-turn Esc to abort', async () => {
+    driveClock();
     const idle = options();
-    const idleView = render(<Probe options={idle} />);
-    idleView.stdin.write('\u001b');
-    await vi.waitFor(() => expect(idle.stopWaitingLoop).toHaveBeenCalledOnce());
+    const idleView = await mount(<Probe options={idle} />);
+    await press(idleView.stdin, '\u001b');
+    expect(idle.stopWaitingLoop).toHaveBeenCalledOnce();
     expect(idle.abort).not.toHaveBeenCalled();
     idleView.unmount();
 
     const thinking = options({ isThinking: true });
-    const thinkingView = render(<Probe options={thinking} />);
-    thinkingView.stdin.write('\u001b');
-    await vi.waitFor(() => expect(thinking.abort).toHaveBeenCalledOnce());
+    const thinkingView = await mount(<Probe options={thinking} />);
+    await press(thinkingView.stdin, '\u001b');
+    expect(thinking.abort).toHaveBeenCalledOnce();
     expect(thinking.stopWaitingLoop).not.toHaveBeenCalled();
   });
 

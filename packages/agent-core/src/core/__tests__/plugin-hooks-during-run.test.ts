@@ -42,7 +42,7 @@ class ScriptedTool extends AbstractTool {
   }
 }
 
-/** Records the conversation start and every streamed chunk, taking its time over each chunk. */
+/** Records the conversation start and every streamed chunk, a turn of the event loop later than it came. */
 class RecordingPlugin extends AbstractPlugin {
   readonly name = 'RecordingPlugin';
   readonly version = '1.0.0';
@@ -79,7 +79,7 @@ class RecordingPlugin extends AbstractPlugin {
   }
 
   override async onStreamingChunk(chunk: TUniversalMessage): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await new Promise((resolve) => setImmediate(resolve));
     this.chunks.push(String(chunk.content ?? ''));
   }
 }
