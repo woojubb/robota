@@ -48,11 +48,11 @@ export function SafeText(props: TInkTextProps): React.JSX.Element {
  * strings that reach this component are ones a renderer here built from sanitized text.
  *
  * PERMITTED here: a string this package's own renderer built from already-sanitized input — today
- * that is exactly `renderMarkdown(...)`, which sanitizes before it styles. FORBIDDEN here: any
- * string that has not passed a sanitizer — raw model output, tool stdout, file contents, plugin
- * names, a template that interpolates one of those — which goes through `SafeText`/`Text` instead.
- * The mirror rule holds too: `renderMarkdown(...)` must NOT be a child of `SafeText`/`Text`, whose
- * sanitizer would strip the renderer's own SGR.
+ * that is `renderMarkdown(...)` and the input line `CjkTextInput` draws, and both sanitize before
+ * they style. FORBIDDEN here: any string that has not passed a sanitizer — raw model output, tool
+ * stdout, file contents, plugin names, a template that interpolates one of those — which goes
+ * through `SafeText`/`Text` instead. The mirror rule holds too: `renderMarkdown(...)` must NOT be a
+ * child of `SafeText`/`Text`, whose sanitizer would strip the renderer's own SGR.
  */
 export function RenderedText(props: TInkTextProps): React.JSX.Element {
   return <InkText {...props} />;

@@ -133,9 +133,8 @@ describe('a policy file on disk reaches the enforcement', () => {
 
 describe('an unreadable policy is presented, not thrown at the user', () => {
   it('writes the message and exits 1 instead of escaping as an unhandled exception', () => {
-    // `loadOrgPolicy` throws, and its only production caller must catch it — otherwise a corrupted
-    // `the configured user root/org-policy.json` crashes the CLI with a stack trace, which does
-    // not tell an administrator which file to fix.
+    // `loadOrgPolicy` throws for a policy it cannot read, and the command setup presents that:
+    // which file to fix, that the policy is NOT applied, and exit 1.
     const home = homeWithRawPolicy('{"allowedProviders": ["anthropic"');
     vi.stubEnv('HOME', home);
     const written: string[] = [];
@@ -155,9 +154,9 @@ describe('an unreadable policy is presented, not thrown at the user', () => {
   });
 
   it("lets an unrelated startup failure through, rather than presenting someone else's message", () => {
-    // The companion the case above needs. A broad catch would turn every unrelated startup defect
-    // into a clean exit carrying the org-policy message — worse than a stack trace, and it would
-    // still pass the assertion above.
+    // The companion the case above needs. A broad catch would end the process here for every
+    // unrelated startup defect, before the caller that has to present it, and would still pass the
+    // assertion above.
     //
     // What `buildCommandSetup` throws for an unrelated reason is `SettingsParseError` — a corrupt
     // `settings.json` beside a perfectly good policy — so removing the `instanceof` narrowing turns

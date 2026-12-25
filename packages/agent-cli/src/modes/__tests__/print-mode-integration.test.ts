@@ -320,10 +320,9 @@ describe('print mode session resume integration', () => {
 /**
  * The CLI-sourced prompt flags must reach the surface, not just the helper.
  *
- * A mode that does not forward them parses `--append-system-prompt`, `--task-file` and
- * `--json-schema`, validates them and then drops them. A test of the helper passes in that state,
- * which is why the print case asserts what the PROVIDER received: the system message is the only
- * place the flags' effect is observable.
+ * A mode that does not forward them parses `--append-system-prompt` and `--task-file` and then
+ * drops them. A test of the helper passes in that state, which is why the print case asserts what
+ * the PROVIDER received: the system message is the only place their effect is observable.
  */
 describe('CLI-sourced prompt flags reach the session', () => {
   let cwd: string;
@@ -429,7 +428,7 @@ describe('CLI-sourced prompt flags reach the session', () => {
     expect(options.deniedTools).toEqual(['DeniedByPreset']);
   });
 
-  it('the projection carries what the three flags compose, so every surface reads one value', () => {
+  it('the projection carries what the flags compose, so every surface reads one value', () => {
     // Composed BY the projection, from the raw flags — not handed in already composed. A helper
     // that each shell has to call for itself works and still leaves out the shell that does not
     // call it.

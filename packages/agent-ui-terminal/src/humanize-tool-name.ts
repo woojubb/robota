@@ -11,9 +11,8 @@
  *
  * A tool name and its first argument come from the model, from an MCP server's manifest, or from a
  * plugin — all untrusted — and they are put on the terminal as text. Several render sites show
- * them: both branches of `MessageList` that name a tool, `StreamingIndicator`, and the label
- * `tool-summary-status` composes for the history view. Sanitizing at each of them would leave every
- * new one to remember it.
+ * them: `MessageList`, `StreamingIndicator`, and the label `tool-summary-status` composes for the
+ * history view. Sanitizing at each of them would leave every new one to remember it.
  *
  * So "make this displayable" and "make this safe to display" are one step here: a render site
  * cannot get the display name of a projected command without going through the function that

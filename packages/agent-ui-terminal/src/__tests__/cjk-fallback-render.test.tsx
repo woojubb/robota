@@ -22,7 +22,7 @@ const noop = (): void => {};
 
 const ORIGINAL_CHALK_LEVEL = chalk.level;
 
-describe('fallback rendering is byte-identical to pre-change output', () => {
+describe('fallback rendering is byte-identical to the rendering without cursor positioning', () => {
   beforeAll(() => {
     chalk.level = 3;
   });

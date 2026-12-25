@@ -92,13 +92,13 @@ export interface IPresetSurfaceOptions {
   allowedTools?: readonly string[];
   deniedTools?: readonly string[];
   /**
-   * The CLI-sourced system-prompt addition — `--append-system-prompt`, `--task-file` and
-   * `--json-schema`, composed into one block.
+   * The CLI-sourced system-prompt addition — `--append-system-prompt` and `--task-file`, composed
+   * into one block.
    *
-   * Not a preset field, and it rides here for the same reason `activePresetId` does: this is the one
-   * shape all three shells already read, and that is the property the projection exists to provide.
-   * Composed by a shell for itself, the three flags would be parsed, validated and then dropped by
-   * any shell that does not, while `cli-args.ts` advertises them with no hint of that.
+   * Not a preset field, and it rides here for the same reason `activePresetId` does: this is the
+   * one shape all three shells already read, and that is the property the projection exists to
+   * provide. Composed by a shell for itself, the flags would be parsed and then dropped by any
+   * shell that does not, while the help text lists them with no hint of that.
    *
    * **Named `cliAppendSystemPrompt`, deliberately.** A preset has its own `appendSystemPrompt`
    * (`IPresetOptions`), which this projection does not carry. Putting the CLI text on that name

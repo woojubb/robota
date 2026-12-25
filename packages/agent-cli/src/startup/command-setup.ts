@@ -432,15 +432,15 @@ export function buildCommandSetup(
  * `buildCommandSetup`, with the one startup failure that is terminal presented rather than thrown.
  *
  * An org policy file that EXISTS and cannot be read means the policy is NOT applied.
- * Starting anyway would fail open, and crashing with a stack trace would defeat the aim that CLI
- * startup must not crash — an administrator needs to see which file to fix, not a trace.
+ * Starting anyway would fail open, so startup ends here, and the message says which file an
+ * administrator has to fix.
  *
  * Presented the way `resolveShellPreset` presents an unknown preset id: message to stderr, exit 1.
  * It lives HERE rather than in `cli.ts` because the presentation of a setup failure belongs beside
  * the setup rather than in the shell that calls it.
  *
- * **Narrow on purpose.** A broad catch would turn every unrelated startup defect into a clean exit
- * carrying someone else's message, which is a worse failure than the one being fixed.
+ * **Narrow on purpose.** A broad catch would end the process here for every unrelated startup
+ * defect, before the caller that has to present it.
  */
 export function buildCommandSetupOrExit(
   ...args: Parameters<typeof buildCommandSetup>

@@ -1,10 +1,9 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 /**
- * An invalid settings file reaches the user as its message, not as a stack trace.
+ * An invalid settings file reaches the user as its message, with the command to run next.
  *
- * `readSettings` throws `SettingsParseError`, and the top-level handler re-throws what reaches it.
- * Left to escape, the message the typed error was written to carry — the file path and the remedy —
- * arrives wrapped in a trace, if it arrives legibly at all.
+ * `readSettings` throws `SettingsParseError`, whose message names the file and the remedy. The
+ * product adds its own `doctor` command, says it once, and exits 1.
  *
  * The cases assert the BEHAVIOUR. One asserting only that `readUserSettingsOrExit` is called
  * instead of `readSettings` would pass whatever that function does with the error.

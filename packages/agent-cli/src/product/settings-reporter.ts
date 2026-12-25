@@ -5,14 +5,16 @@
  * `deleteProviderProfile`) routed through `/provider switch|delete` and `/model`, same as every other
  * field here.
  *
- * Every write goes through the SAME path its slash command uses (`session.executeCommand`), so
- * "the behavior matches the TUI" is structural, not a promise kept by hand — a refusal a command
+ * Every write but one goes through the SAME path its slash command uses (`session.executeCommand`),
+ * so "the behavior matches the TUI" is structural, not a promise kept by hand — a refusal a command
  * would give (an unknown id, a guarded permission mode) is the same refusal reported here, and an
- * optional `remoteCommandPolicy` gates a Settings-screen write exactly as it would the command. The
- * one exception is language's restart: `/language`'s host action always restarts the process (the
- * language is baked into the system prompt at startup), and a Settings-screen change must not — a
- * restart would drop every connected window — so `applyPatch`'s `language` case suppresses just
- * that restart request for the duration of its one `executeCommand` call (see its own comment).
+ * optional `remoteCommandPolicy` gates a Settings-screen write exactly as it would the command.
+ * Removing a permission rule goes to the host's rule adapter instead, which that policy does not
+ * gate. And language's restart does not happen: `/language`'s host action always restarts the
+ * process (the language is baked into the system prompt at startup), and a Settings-screen change
+ * must not — a restart would drop every connected window — so `applyPatch`'s `language` case
+ * suppresses just that restart request for the duration of its one `executeCommand` call (see its
+ * own comment).
  */
 import { createPresetRegistry } from '@robota-sdk/agent-product/preset';
 import {
@@ -322,7 +324,7 @@ async function applyPatch(
         settings.write({ ...settings.read(), language: patch.language });
         return succeed(session, options, locality);
       }
-      // Routes through the SAME command path as every other field, so an optional
+      // Routes through its slash command, like the other fields that have one, so an optional
       // `remoteCommandPolicy` gates a Settings-screen language change identically to a typed
       // `/language` — the one thing still special-cased is the restart `/language`'s host action
       // always requests afterward (the language is baked into the system prompt at startup): a

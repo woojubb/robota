@@ -21,8 +21,9 @@ import type { IResolvedPresetOptions } from '@robota-sdk/agent-product/preset';
  * not by this runner. Vitest does not typecheck, so the assignment case below passes whether or not
  * a mode re-declares its own copy.
  *
- * `pnpm typecheck` owns that check. The assignment case is kept because it FAILS THE BUILD at the
- * point a copy without all the fields appears, and because it names the property in the place
+ * `pnpm typecheck` owns that check, as far as a type can tell: a copy that types a field
+ * differently, or lacks one its mode reads, does not compile, but one that only lacks a field
+ * nobody reads still does. The assignment case is kept because it names the property in the place
  * someone editing these types will look. It is documentation of a compile-time contract, not a
  * runtime assertion.
  *
@@ -33,8 +34,9 @@ const CORE_SECTIONS = [{ id: CORE_HARNESS_SECTION_ID, content: CORE_HARNESS_PROM
 
 describe('the preset surface projection is declared once', () => {
   it('both mode surfaces accept every field of the shared projection', () => {
-    // If either mode re-declares its own shape, a field the shared type has and the copy lacks makes
-    // these assignments stop compiling — which is the failure this case exists to cause.
+    // If either mode re-declares its own shape, a field it types differently makes these
+    // assignments stop compiling, and so does a copy without `model`, which is read below. A copy
+    // that lacks another field still compiles here.
     const everyField: Required<IPresetSurfaceOptions> = {
       pathProtection: createTestProductRuntime().layout.pathProtection,
       commandProductVocabulary: createTestProductRuntime().vocabulary,

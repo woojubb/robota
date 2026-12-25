@@ -106,8 +106,8 @@ describe('a control sequence in untrusted text is neutralized', () => {
   // the rest standing as text.
 
   it('removes the whole DCS sequence, not only its two-character introducer', () => {
-    // A lazy quantifier leaves this as 'beforeq#0;2;0;0;0after', and a "no control byte survives"
-    // assertion stays green on that.
+    // A lazy body with an OPTIONAL terminator leaves this as 'beforeq#0;2;0;0;0after', and a "no
+    // control byte survives" assertion stays green on that.
     const out = sanitizeTerminalText('before' + ESC + 'Pq#0;2;0;0;0' + ESC + '\\' + 'after');
     expect(out).toBe('beforeafter');
     expect(out).not.toContain('q#0');
