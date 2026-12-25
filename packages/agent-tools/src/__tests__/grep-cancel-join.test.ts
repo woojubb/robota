@@ -18,11 +18,17 @@ vi.mock('node:fs', async (importOriginal) => {
       if (!file.endsWith('slow.txt')) return actual.createReadStream(file, options);
       state.slowReadStarted = true;
       const stream = new Readable({ read() {} });
-      stream.once('close', () => { state.slowReadClosed = true; });
-      options?.signal?.addEventListener('abort', () => {
-        state.slowReadAborted = true;
-        stream.destroy(new Error('read aborted'));
-      }, { once: true });
+      stream.once('close', () => {
+        state.slowReadClosed = true;
+      });
+      options?.signal?.addEventListener(
+        'abort',
+        () => {
+          state.slowReadAborted = true;
+          stream.destroy(new Error('read aborted'));
+        },
+        { once: true },
+      );
       return stream;
     },
   };
@@ -43,7 +49,7 @@ it('aborts and joins an in-flight read before returning cancellation', async () 
     const outcome = await Promise.race([
       execution.then(
         () => 'unexpected success',
-        (error: unknown) => error instanceof Error ? error.message : String(error),
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
       ),
       new Promise<string>((resolve) => setTimeout(() => resolve('not joined'), 1000)),
     ]);

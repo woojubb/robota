@@ -12,7 +12,7 @@ it('rejects aggregate output before returning a later large match', async () => 
     }
     const outcome = await search.search(content, 'match-4.txt', 0, 'content').then(
       () => 'unexpected success',
-      (error: unknown) => error instanceof Error ? error.message : String(error),
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
     );
     expect(outcome).toBe('Grep search exceeded its byte limit');
   } finally {

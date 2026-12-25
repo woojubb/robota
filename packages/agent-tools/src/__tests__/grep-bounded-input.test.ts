@@ -53,8 +53,12 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
       { stdio: ['ignore', 'ignore', 'pipe'] },
     );
     let writerError = '';
-    writer.on('error', (error) => { writerError = error.message; });
-    writer.stderr?.on('data', (chunk: Buffer) => { writerError += chunk.toString(); });
+    writer.on('error', (error) => {
+      writerError = error.message;
+    });
+    writer.stderr?.on('data', (chunk: Buffer) => {
+      writerError += chunk.toString();
+    });
 
     const controller = new AbortController();
     let watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -64,7 +68,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'linux')(
       const outcome = await Promise.race([
         execution.then(
           () => 'unexpected success',
-          (error: unknown) => error instanceof Error ? error.message : String(error),
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
         ),
         new Promise<string>((resolve) => {
           watchdog = setTimeout(() => resolve('read waited for EOF'), 5000);
