@@ -43,6 +43,14 @@ const OTHER_HOST: IMachineIdentity = { host: 'another-host', bootId: 'another-bo
 /** As on Windows, whose system names no boot. */
 const NO_KNOWN_BOOT: IMachineIdentity = { host: 'this-host' };
 
+/**
+ * How old a lock or a temp file is before the stores of these tests call it abandoned: longer than a
+ * test may run, so what a test has just written stays fresh however long the process is held up.
+ */
+const STALE_AFTER_MS = 5 * 60_000;
+/** Well past that. */
+const LONG_AGO_MS = 2 * STALE_AFTER_MS;
+
 let root: string;
 let previousUmask: number;
 let keyringPath: string;
@@ -63,7 +71,13 @@ const mode = (path: string): number => statSync(path).mode & 0o7777;
 function storeFor(
   extra: Partial<Parameters<typeof createKeyringFileStore>[0]> = {},
 ): IKeyringStore {
-  return createKeyringFileStore({ path: keyringPath, root, machine: THIS_MACHINE, ...extra });
+  return createKeyringFileStore({
+    path: keyringPath,
+    root,
+    machine: THIS_MACHINE,
+    lockStaleAfterMs: STALE_AFTER_MS,
+    ...extra,
+  });
 }
 
 function refusal(action: () => unknown): KeyringStoreError {
@@ -321,7 +335,7 @@ describe('keyring store — saving', () => {
     for (const file of [crashed, legacy]) {
       writeFileSync(file, serializeKeyring(keyring), { mode: 0o600 });
     }
-    ageFile(legacy, 10 * 60_000);
+    ageFile(legacy, LONG_AGO_MS);
     const unrelated = join(root, 'secure', 'notes.txt');
     writeFileSync(unrelated, 'keep', { mode: 0o600 });
 
@@ -468,6 +482,26 @@ describe('keyring store — one writer at a time', () => {
     expect(existsSync(lockPath())).toBe(false);
   });
 
+  it('calls a lock of a live process abandoned after thirty seconds when it is told no other time', async () => {
+    const { keyring } = await fixtureKeyring();
+    writeKeyringFile(keyring);
+    const store = createKeyringFileStore({ path: keyringPath, root, machine: THIS_MACHINE });
+    writeFileSync(lockPath(), lockOf(process.pid, THIS_MACHINE), { mode: 0o600 });
+    const { monotonicMs } = JSON.parse(readFileSync(lockPath(), 'utf8')) as { monotonicMs: number };
+    const clock = vi.spyOn(process.hrtime, 'bigint');
+    const at = (ms: number): void =>
+      void clock.mockReturnValue(BigInt(monotonicMs + ms) * 1_000_000n);
+    try {
+      at(30_000);
+      expect(refusal(() => store.save(reordered(keyring), keyring)).code).toBe('busy');
+      at(30_001);
+      store.save(reordered(keyring), keyring);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(readFileSync(keyringPath, 'utf8')).toBe(serializeKeyring(reordered(keyring)));
+  });
+
   it('judges a lock by its age alone where the system names no boot, even its own of a process that is gone', async () => {
     const { keyring } = await fixtureKeyring();
     writeKeyringFile(keyring);
@@ -475,7 +509,7 @@ describe('keyring store — one writer at a time', () => {
     const store = storeFor({ machine: NO_KNOWN_BOOT });
 
     expect(refusal(() => store.save(reordered(keyring), keyring)).code).toBe('busy');
-    ageFile(lockPath(), 10 * 60_000);
+    ageFile(lockPath(), LONG_AGO_MS);
     store.save(reordered(keyring), keyring);
     expect(readFileSync(keyringPath, 'utf8')).toBe(serializeKeyring(reordered(keyring)));
     expect(existsSync(lockPath())).toBe(false);
@@ -500,7 +534,7 @@ describe('keyring store — one writer at a time', () => {
     let current = keyring;
     for (const held of [lockOf(process.pid, OTHER_HOST), '{"pid": 1, "cut short']) {
       writeFileSync(lockPath(), held, { mode: 0o600 });
-      ageFile(lockPath(), 10 * 60_000);
+      ageFile(lockPath(), LONG_AGO_MS);
       const next = reordered(current);
       storeFor().save(next, current);
       expect(readFileSync(keyringPath, 'utf8')).toBe(serializeKeyring(next));
@@ -560,7 +594,7 @@ describe('keyring store — one writer at a time', () => {
     for (const file of [gone, live, elsewhereFresh, elsewhereOld]) {
       writeFileSync(file, serializeKeyring(keyring), { mode: 0o600 });
     }
-    ageFile(elsewhereOld, 10 * 60_000);
+    ageFile(elsewhereOld, LONG_AGO_MS);
 
     storeFor().save(reordered(keyring), keyring);
     expect(existsSync(gone)).toBe(false);
@@ -582,7 +616,7 @@ describe('keyring store — one writer at a time', () => {
 
     store.save(reordered(keyring), keyring);
     expect(existsSync(gone)).toBe(true);
-    ageFile(gone, 10 * 60_000);
+    ageFile(gone, LONG_AGO_MS);
     store.save(keyring, reordered(keyring));
     expect(existsSync(gone)).toBe(false);
   });
