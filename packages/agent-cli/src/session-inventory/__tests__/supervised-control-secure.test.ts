@@ -5,20 +5,18 @@
  * handshake that follows them is binary.
  */
 import { Buffer } from 'node:buffer';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createRuntimeIdentity, startSpawnerExchange } from '@robota-sdk/agent-keyring';
+import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import {
   LINK_REQUEST_LINE,
   openSpawnerLink,
   serveRuntimeLink,
 } from '@robota-sdk/agent-transport/link';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-import { openDescriptorCount } from './descriptor-count.js';
 
 import type {
   IRuntimeAdmission,
@@ -36,15 +34,18 @@ import {
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const PR_URL = 'https://github.com/team/repo/pull/7';
 
-const scratch: string[] = [];
+const removals: Array<() => void> = [];
 const running: ISupervisedControl[] = [];
 const sockets: Socket[] = [];
 
 afterEach(async () => {
   for (const socket of sockets.splice(0)) socket.destroy();
   for (const control of running.splice(0)) await control.close();
-  for (const directory of scratch.splice(0)) rmSync(directory, { recursive: true, force: true });
+  for (const remove of removals.splice(0)) remove();
 });
+
+/** No connection ends because this process was slow to send its request line or to read it. */
+const NEVER = new AbortController().signal;
 
 interface IRecordingAdmission {
   readonly factory: TRuntimeAdmissionFactory;
@@ -85,15 +86,21 @@ function recordingAdmission(
 
 async function start(
   options: Partial<ISupervisedControlOptions>,
-): Promise<{ root: string; generation: string; socketPath: string }> {
-  const directory = mkdtempSync(join(tmpdir(), 'rs-secure-'));
-  scratch.push(directory);
-  const root = join(directory, 'supervised');
-  running.push(await startSupervisedControl({ id: ID, onStop: () => undefined, root, ...options }));
+): Promise<{ generation: string; socketPath: string; control: ISupervisedControl }> {
+  const { root, remove } = createSupervisedTestRoot();
+  removals.push(remove);
+  const control = await startSupervisedControl({
+    id: ID,
+    onStop: () => undefined,
+    root,
+    requestDeadline: () => NEVER,
+    ...options,
+  });
+  running.push(control);
   const generation = (
     JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation: string }
   ).generation;
-  return { root, generation, socketPath: join(root, readdirSync(root).find((n) => n.endsWith('.sock'))!) };
+  return { generation, control, socketPath: join(root, readdirSync(root).find((n) => n.endsWith('.sock'))!) };
 }
 
 async function connectTo(socketPath: string): Promise<Socket> {
@@ -135,13 +142,7 @@ async function askAndTrail(
   });
   const closed = new Promise<void>((resolve) => client.once('close', () => resolve()));
   client.end(`${JSON.stringify(frame)}\n${'x'.repeat(trailing)}`);
-  let gaveUp: NodeJS.Timeout | undefined;
-  await Promise.race([
-    closed,
-    new Promise<never>((_resolve, reject) => {
-      gaveUp = setTimeout(() => reject(new Error('The endpoint never closed the connection.')), 2_000);
-    }),
-  ]).finally(() => clearTimeout(gaveUp));
+  await closed;
   return JSON.parse(received.slice(0, received.indexOf('\n'))) as Record<string, unknown>;
 }
 
@@ -223,6 +224,7 @@ describe.skipIf(process.platform === 'win32')('a secure control socket', () => {
 
   it('stops on request and locks without a proof', async () => {
     const onStop = vi.fn();
+    const stopped = new Promise<void>((resolve) => { onStop.mockImplementation(() => resolve()); });
     const admission = recordingAdmission();
     const { socketPath, generation } = await start({ onStop, admission: admission.factory });
 
@@ -235,12 +237,13 @@ describe.skipIf(process.platform === 'win32')('a secure control socket', () => {
     expect(await ask(socketPath, { command: 'stop', id: ID, generation })).toMatchObject({
       status: 'stopping',
     });
-    await vi.waitFor(() => expect(onStop).toHaveBeenCalledTimes(1));
+    await stopped;
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it('answers a request that carries more bytes than its line, and lets go of the connection', async () => {
     const admission = recordingAdmission();
-    const { socketPath, generation } = await start({ ...observed, admission: admission.factory });
+    const { socketPath, generation, control } = await start({ ...observed, admission: admission.factory });
     // The commands any program of this user may send, and the refusals it can draw.
     const requests = [
       { command: 'status', id: ID, generation },
@@ -251,17 +254,11 @@ describe.skipIf(process.platform === 'win32')('a secure control socket', () => {
       { command: 'status', id: ID, generation: 'A'.repeat(22) },
       { command: 'status', id: 'another', generation },
     ];
-    for (const request of requests) await askAndTrail(socketPath, request, 200 * 1024);
-    const baseline = openDescriptorCount();
-
-    for (let round = 0; round < 5; round += 1) {
-      for (const request of requests) {
-        expect(await askAndTrail(socketPath, request, 200 * 1024)).toHaveProperty('status');
-      }
+    for (const request of requests) {
+      expect(await askAndTrail(socketPath, request, 200 * 1024)).toHaveProperty('status');
+      // A program that sends junk and leaves must not be able to use up the runtime's descriptors.
+      await control.idle();
     }
-
-    // A program that sends junk and leaves must not be able to use up the runtime's descriptors.
-    await vi.waitFor(() => expect(openDescriptorCount()).toBeLessThanOrEqual(baseline), { timeout: 2_000 });
   });
 
   it('still refuses a caller that does not hold the generation', async () => {
@@ -281,31 +278,47 @@ describe.skipIf(process.platform === 'win32')('the front door of the owner link'
   const hello = Buffer.from(Array.from({ length: 70 }, (_, index) => 0x80 + (index % 0x7f)));
   const frame = Buffer.concat([Buffer.from([0, 0, 0, hello.length]), hello]);
 
+  /**
+   * An admission that keeps what one link carried, however the socket cut it into chunks: `opened`
+   * settles once the endpoint handed the link over, `carried` once its client ended it.
+   */
+  function recordingLink(): { admission: IRecordingAdmission; opened: Promise<void>; carried: Promise<Buffer> } {
+    let open = (): void => undefined;
+    let end: (bytes: Buffer) => void = () => undefined;
+    const opened = new Promise<void>((resolve) => { open = resolve; });
+    const carried = new Promise<Buffer>((resolve) => { end = resolve; });
+    const admission = recordingAdmission((stream, rest) => {
+      const chunks: Buffer[] = [Buffer.from(rest)];
+      stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+      stream.once('end', () => end(Buffer.concat(chunks)));
+      stream.resume();
+      open();
+    });
+    return { admission, opened, carried };
+  }
+
   it('gives the custody the bytes after the request line exactly as they arrived', async () => {
-    const admission = recordingAdmission();
+    const { admission, carried } = recordingLink();
     const { socketPath } = await start({ admission: admission.factory });
     const client = await connectTo(socketPath);
 
-    client.write(Buffer.concat([Buffer.from(LINK_REQUEST_LINE), frame]));
-    await vi.waitFor(() => expect(admission.calls).toHaveLength(1));
+    client.end(Buffer.concat([Buffer.from(LINK_REQUEST_LINE), frame]));
 
-    expect(admission.calls[0]).toEqual({ link: frame });
+    expect(await carried).toEqual(frame);
+    expect(admission.calls).toHaveLength(1);
   });
 
   it('gives the custody the bytes that follow in a later chunk to the stream, not to the endpoint', async () => {
-    const received: Buffer[] = [];
-    const admission = recordingAdmission((stream, rest) => {
-      received.push(Buffer.from(rest));
-      stream.on('data', (chunk: Buffer) => received.push(chunk));
-      stream.resume();
-    });
+    const { admission, opened, carried } = recordingLink();
     const { socketPath } = await start({ admission: admission.factory });
     const client = await connectTo(socketPath);
 
     client.write(Buffer.from(LINK_REQUEST_LINE));
-    await vi.waitFor(() => expect(admission.calls).toHaveLength(1));
-    client.write(frame);
-    await vi.waitFor(() => expect(Buffer.concat(received).equals(frame)).toBe(true));
+    await opened;
+    client.end(frame);
+
+    expect(await carried).toEqual(frame);
+    expect(admission.calls).toEqual([{ link: Buffer.alloc(0) }]);
   });
 
   it('is not a link request unless it is exactly one, and then it is an ordinary command', async () => {

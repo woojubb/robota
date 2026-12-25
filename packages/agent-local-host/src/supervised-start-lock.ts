@@ -6,12 +6,16 @@ import {
   ensurePrivateDirectory, probeRegisteredPid as probePid, readOwnedFile,
   readRegisteredProcessStartTime as readProcessStartTime, verifyExistingDirectory,
 } from './supervised-control-carrier.js';
+import { NODE_WAIT_CLOCK, type IWaitClock } from './wait-clock.js';
+
+const START_LOCK_WAIT_MS = 30_000;
+const START_LOCK_POLL_MS = 100;
 
 export interface ISupervisedDaemonStartLockOptions {
   /** The product's command that removes a lock left behind; it is quoted in the refusal. */
   readonly removalHint: string;
-  readonly timeoutMs?: number;
-  readonly pollMs?: number;
+  /** What the wait for a live start's lock runs on. */
+  readonly clock?: IWaitClock;
 }
 
 function daemonStartLockFile(workspace: string, root: string): string {
@@ -63,7 +67,8 @@ export async function acquireSupervisedDaemonStartLock(
   const startedAt = readProcessStartTime(process.pid);
   if (!startedAt) throw new Error('Unable to prove the daemon start process identity.');
   const owner = `${process.pid} ${startedAt}`;
-  const deadline = Date.now() + (options.timeoutMs ?? 30_000);
+  const clock = options.clock ?? NODE_WAIT_CLOCK;
+  const deadline = clock.now() + START_LOCK_WAIT_MS;
   for (;;) {
     try {
       writeFileSync(file, owner, { flag: 'wx', mode: 0o600 });
@@ -83,12 +88,12 @@ export async function acquireSupervisedDaemonStartLock(
         `A daemon start lock left by process ${holder.pid}, which is no longer running, remains at ${file}. ${unlockHint(options.removalHint)}`,
       );
     }
-    if (Date.now() >= deadline) {
+    if (clock.now() >= deadline) {
       throw new Error(
         `Another daemon start is still running in ${workspace}, or its lock remains at ${file}. ${unlockHint(options.removalHint)}`,
       );
     }
-    await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? 100));
+    await clock.pause(START_LOCK_POLL_MS);
   }
 }
 

@@ -21,7 +21,7 @@ import {
 } from '../external-events/external-event-grant-file.js';
 
 import { resolveRendezvousDirectory } from '../remote-control/local-peer-rendezvous.js';
-import { CONTROL_ACCESS, CONTROL_REQUEST_TIMEOUT_MS, MAX_CONTROL_FRAME_BYTES, SUPERVISED_ID_PATTERN, WindowsControlPipeServer, controlSocketPath, createSupervisedAttachCarrier, createWindowsPrivateDirectory, ensurePrivateDirectory, isControlCommandName, isControlCwd, isCurrentActivity, listSupervisedRuntimes, readRegisteredProcessStartTime as readProcessStartTime, readOwnedFile, requestSupervisedControl, sessionDirectory, verifyExistingDirectory, verifyLiveOwner, type IControlChannel, type IRegistration, type IRuntimeAdmission, type TControlCommandName, type TRuntimeAdmissionFactory, type TSupervisedActivity, type TSupervisedAttachTarget } from '@robota-sdk/agent-local-host';
+import { CONTROL_ACCESS, MAX_CONTROL_FRAME_BYTES, SUPERVISED_ID_PATTERN, SupervisedControlTimeoutError, WindowsControlPipeServer, controlSocketPath, createSupervisedAttachCarrier, createWindowsPrivateDirectory, ensurePrivateDirectory, isControlCommandName, isControlCwd, isCurrentActivity, listSupervisedRuntimes, readRegisteredProcessStartTime as readProcessStartTime, readOwnedFile, requestSupervisedControl, sessionDirectory, verifyExistingDirectory, verifyLiveOwner, watchControlDeadline, type IControlChannel, type IRegistration, type IRuntimeAdmission, type ISupervisedControlDeadline, type TControlCommandName, type TRuntimeAdmissionFactory, type TSupervisedActivity, type TSupervisedAttachTarget } from '@robota-sdk/agent-local-host';
 
 
 const MAX_NAME_BYTES = 240;
@@ -142,6 +142,8 @@ export interface ISupervisedSessionRow {
   readonly id: string;
   readonly liveness: 'alive' | 'dead' | 'unknown';
   readonly control: 'available' | 'unavailable';
+  /** Present only with an unavailable control that is there but did not answer in time. */
+  readonly timedOut?: true;
   readonly activity: TSupervisedActivity;
   readonly nextLoopAt?: string;
   readonly name?: string;
@@ -169,20 +171,20 @@ export function resolveSupervisedDirectory(productRuntime: ICliRuntimeContext): 
  * The first line a connection sends, as bytes, and whatever arrived with it, with the socket paused
  * again. It is bytes because the owner link's handshake follows its request line in the same chunk,
  * and a text decoder would rewrite what is not valid text, which a handshake mostly is. The bound
- * and the deadline are the ones every request has.
+ * is the one every request has.
  */
-function readRequestLine(socket: IControlChannel): Promise<{ readonly line: string; readonly rest: Buffer }> {
+function readRequestLine(
+  socket: IControlChannel,
+  deadline: AbortSignal | undefined,
+): Promise<{ readonly line: string; readonly rest: Buffer }> {
   return new Promise((resolve, reject) => {
     let received = Buffer.alloc(0);
     let done = false;
-    const timer = setTimeout(
-      () => finish(() => reject(new Error('Supervised session control timed out.'))),
-      CONTROL_REQUEST_TIMEOUT_MS,
-    );
+    const unwatch = watchControlDeadline(deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      unwatch();
       socket.off('data', onData);
       socket.off('error', onError);
       socket.off('end', onEnd);
@@ -223,17 +225,18 @@ function optionalGrants(
 export async function listSupervisedSessions(
   root: string,
   signal?: AbortSignal,
-  options: { readonly cwd?: string; readonly name?: string; readonly pr?: number;
+  options: ISupervisedControlDeadline & { readonly cwd?: string; readonly name?: string; readonly pr?: number;
     readonly includeName?: boolean; readonly includeCwd?: boolean; readonly includePr?: boolean;
     readonly includeGeneration?: boolean; readonly includeExternalEvents?: boolean;
     readonly includeDaemon?: boolean; readonly includeSecure?: boolean } = {},
 ): Promise<readonly ISupervisedSessionRow[]> {
   const unfiltered = options.cwd === undefined && options.name === undefined && options.pr === undefined;
   const rows: ISupervisedSessionRow[] = [];
-  for (const runtime of await listSupervisedRuntimes(root, signal)) {
+  for (const runtime of await listSupervisedRuntimes(root, { signal, deadline: options.deadline })) {
     const { id, liveness, status } = runtime;
     if (status === undefined) {
       if (unfiltered) rows.push({ id, liveness, control: 'unavailable', activity: 'unknown',
+        ...(runtime.timedOut ? { timedOut: true } : {}),
         ...(runtime.problem ? { problem: runtime.problem } : {}) });
       continue;
     }
@@ -268,11 +271,12 @@ export async function renameSupervisedSession(
   name: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<void> {
   sessionDirectory(root, id);
   if (!isSupervisedSessionName(name)) throw new Error('Supervised session name is invalid or too long.');
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'rename', undefined, { name });
+  const response = await requestSupervisedControl(directory, id, generation, 'rename', { ...options, fields: { name } });
   if (!('status' in response) || response.status !== 'renamed') {
     throw new Error('Supervised session did not confirm rename.');
   }
@@ -288,10 +292,11 @@ export async function linkSupervisedPr(
   url: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<void> {
   if (!parseSupervisedPr(url)) throw new Error('Invalid supervised session PR URL.');
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'link-pr', undefined, { url });
+  const response = await requestSupervisedControl(directory, id, generation, 'link-pr', { ...options, fields: { url } });
   if (!('status' in response) || response.status !== 'linked') {
     throw new Error('Supervised session did not confirm PR link.');
   }
@@ -301,9 +306,10 @@ export async function unlinkSupervisedPr(
   id: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<void> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'unlink-pr');
+  const response = await requestSupervisedControl(directory, id, generation, 'unlink-pr', options);
   if (!('status' in response) || response.status !== 'unlinked') {
     throw new Error('Supervised session did not confirm PR unlink.');
   }
@@ -314,9 +320,10 @@ export async function getVerifiedSupervisedPr(
   id: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<ISupervisedPr | undefined> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'status');
+  const response = await requestSupervisedControl(directory, id, generation, 'status', options);
   if (!('status' in response) || response.status !== 'running') {
     throw new Error('Supervised session control response was not verified.');
   }
@@ -333,9 +340,10 @@ export async function connectSupervisedDaemon(
   id: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<string> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'connect');
+  const response = await requestSupervisedControl(directory, id, generation, 'connect', options);
   if (!('status' in response) || response.status !== 'connected' || !('url' in response) ||
     !isDaemonUrl(response.url)) {
     throw new Error('Supervised session did not hand over a daemon connection.');
@@ -348,9 +356,10 @@ export async function listSupervisedExternalEvents(
   id: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<readonly IExternalEventGrantRow[]> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'events-list');
+  const response = await requestSupervisedControl(directory, id, generation, 'events-list', options);
   const grants = 'status' in response && response.status === 'events' && 'grants' in response
     ? readList(response.grants, readGrantRow) : undefined;
   if (grants === undefined) throw new Error('Supervised session did not list its external event grants.');
@@ -363,10 +372,11 @@ export async function revokeSupervisedExternalEventGrant(
   grantId: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedControlDeadline = {},
 ): Promise<void> {
   if (!GRANT_ID_PATTERN.test(grantId)) throw new Error('Invalid external event grant label.');
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'events-revoke', undefined, { grantId });
+  const response = await requestSupervisedControl(directory, id, generation, 'events-revoke', { ...options, fields: { grantId } });
   if ('status' in response && response.status === 'revoked') return;
   if ('reason' in response && response.reason === 'unknown-grant') {
     throw new Error(`Supervised session holds no external event grant ${grantId}.`);
@@ -440,6 +450,11 @@ export interface ISupervisedDaemon {
 }
 
 export interface ISupervisedControl {
+  /**
+   * Resolves once no connection is open, at once when none is. An answered connection stays open,
+   * and holds its descriptor, until the endpoint has read its client's close.
+   */
+  idle(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -458,6 +473,11 @@ export interface ISupervisedControlOptions {
   readonly root: string;
   /** Called after a stop request has been answered. */
   readonly onStop: () => void;
+  /**
+   * Asked once per connection for the end of its wait for the request line, in place of the default
+   * two seconds; a connection that sent none by then is dropped.
+   */
+  readonly requestDeadline?: (() => AbortSignal) | undefined;
   readonly observe?: IControlObservation | undefined;
   readonly rename?: ((name: string) => void) | undefined;
   readonly pr?:
@@ -698,12 +718,18 @@ export async function startSupervisedControl(options: ISupervisedControlOptions)
     },
   });
   const clients = new Set<IControlChannel>();
+  const idleWaits = new Set<() => void>();
   const onConnection = (socket: IControlChannel): void => {
     clients.add(socket);
     // readLine owns request errors only; write-side EPIPE can arrive after its listener is removed.
     socket.on('error', () => socket.destroy());
-    socket.once('close', () => clients.delete(socket));
-    void readRequestLine(socket).then(({ line, rest }) => {
+    socket.once('close', () => {
+      clients.delete(socket);
+      if (clients.size > 0) return;
+      for (const resolve of idleWaits) resolve();
+      idleWaits.clear();
+    });
+    void readRequestLine(socket, options.requestDeadline?.()).then(({ line, rest }) => {
       let value: unknown;
       try {
         value = JSON.parse(line);
@@ -801,6 +827,10 @@ export async function startSupervisedControl(options: ISupervisedControlOptions)
   }
   let closed = false;
   return {
+    idle: () => new Promise((resolve) => {
+      if (clients.size === 0) resolve();
+      else idleWaits.add(resolve);
+    }),
     close: async () => {
       if (closed) return;
       closed = true;

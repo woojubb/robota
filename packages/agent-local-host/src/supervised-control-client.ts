@@ -7,13 +7,52 @@ import {
   readRegisteredProcessStartTime as readProcessStartTime, verifyLiveOwner,
   type IRegistration,
 } from './supervised-control-carrier.js';
+import { NODE_WAIT_CLOCK, type IWaitClock } from './wait-clock.js';
 
 import type { TControlCommandName } from './control-access.js';
 import type { IControlChannel } from './windows-control-pipe.js';
 
 const MAX_STATUS_RESPONSE_BYTES = 32_768;
-/** How long a control request waits for its peer: the client for the reply, the endpoint for the line. */
-export const CONTROL_REQUEST_TIMEOUT_MS = 2_000;
+const CONTROL_REQUEST_TIMEOUT_MS = 2_000;
+
+/** A peer that is there did not do its part in time, unlike one that refused or is gone. */
+export class SupervisedControlTimeoutError extends Error {
+  constructor() {
+    super('Supervised session control timed out.');
+    this.name = 'SupervisedControlTimeoutError';
+  }
+}
+
+export interface ISupervisedControlDeadline {
+  /**
+   * Ends the wait for the peer in place of the default two seconds. It is the caller's own: with a
+   * signal that never fires, only an answer, a closed connection or a cancellation ends the wait.
+   */
+  readonly deadline?: AbortSignal;
+}
+
+/**
+ * Calls `expired` once the peer of a control connection is out of time: the client's for the
+ * connection and for the reply, the endpoint's for the request line. Returns the way to stop.
+ */
+export function watchControlDeadline(deadline: AbortSignal | undefined, expired: () => void): () => void {
+  let judging: NodeJS.Immediate | undefined;
+  // What has already arrived is read before the deadline is judged: a process that was too busy to
+  // look must not take its own delay for its peer's. A socket is certain to have been looked at only
+  // between two immediates, wherever in the event loop the deadline ended. A Windows pipe looks at
+  // its I/O from a timer of 10 ms, so what arrived there since its last look can still be missed.
+  const judge = (): void => {
+    judging = setImmediate(() => { judging = setImmediate(expired); });
+  };
+  const timer = deadline === undefined ? setTimeout(judge, CONTROL_REQUEST_TIMEOUT_MS) : undefined;
+  if (deadline?.aborted) judge();
+  else deadline?.addEventListener('abort', judge, { once: true });
+  return () => {
+    clearTimeout(timer);
+    clearImmediate(judging);
+    deadline?.removeEventListener('abort', judge);
+  };
+}
 
 /** The commands a client of the plain socket sends one request line for. */
 export type TControlCommand = Extract<
@@ -48,20 +87,35 @@ function isRegisteredLinuxZombie(pid: number, startedAt: string): boolean {
   }
 }
 
+function waitForConnection(socket: IControlChannel, deadline: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const unwatch = watchControlDeadline(deadline, () => reject(new SupervisedControlTimeoutError()));
+    socket.once('connect', () => {
+      unwatch();
+      resolve();
+    });
+    socket.once('error', () => {
+      unwatch();
+      reject(new Error('Supervised session control is unavailable.'));
+    });
+  });
+}
+
 /** `onRest` receives whatever arrived after the line, for a connection that stays open. */
 function readLine(
   socket: IControlChannel,
+  deadline: AbortSignal | undefined,
   maxBytes = MAX_CONTROL_FRAME_BYTES,
   onRest?: (rest: string) => void,
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     let received = '';
     let done = false;
-    const timer = setTimeout(() => finish(() => reject(new Error('Supervised session control timed out.'))), CONTROL_REQUEST_TIMEOUT_MS);
+    const unwatch = watchControlDeadline(deadline, () => finish(() => reject(new SupervisedControlTimeoutError())));
     const finish = (action: () => void): void => {
       if (done) return;
       done = true;
-      clearTimeout(timer);
+      unwatch();
       socket.off('data', onData);
       socket.off('error', onError);
       socket.off('end', onEnd);
@@ -95,39 +149,45 @@ function readLine(
 /** The request line's own keys: a field carrying one would replace the bound value on the wire. */
 const BOUND_REQUEST_KEYS: ReadonlySet<string> = new Set(['command', 'id', 'generation']);
 
+export interface ISupervisedControlRequestOptions extends ISupervisedControlDeadline {
+  /** Cancels the request, whatever its deadline is. */
+  readonly signal?: AbortSignal;
+  /**
+   * What follows `command`, `id` and `generation` on the request line, in the order given; a field
+   * named like one of those three is refused before anything is sent.
+   */
+  readonly fields?: Readonly<Record<string, string>>;
+}
+
 /**
  * Send one command bound to `generation`. A reply is returned only when its owner echoes that same
- * generation, so a reply from a different process start is never taken as this registration's.
- * `fields` follow `command`, `id` and `generation` on the request line, in the order given; a field
- * named like one of those three is refused before anything is sent.
+ * generation, so a reply from a different process start is never taken as this registration's. A
+ * peer that did not answer in time is a `SupervisedControlTimeoutError`.
  */
 export async function requestSupervisedControl(
   directory: string,
   id: string,
   generation: string,
   command: TControlCommand,
-  signal?: AbortSignal,
-  fields: Readonly<Record<string, string>> = {},
+  options: ISupervisedControlRequestOptions = {},
 ): Promise<object> {
+  const { signal, deadline, fields = {} } = options;
   const reserved = Object.keys(fields).find((name) => BOUND_REQUEST_KEYS.has(name));
   if (reserved !== undefined) {
     throw new Error(`Supervised session control field "${reserved}" is reserved: the request binds its own command, id and generation.`);
   }
   signal?.throwIfAborted();
+  if (deadline?.aborted) throw new SupervisedControlTimeoutError();
   const socket = await connectControlSocket(directory, id, signal);
   const onAbort = (): void => { socket.destroy(new Error('Supervised session control aborted.')); };
   signal?.addEventListener('abort', onAbort, { once: true });
   try {
     signal?.throwIfAborted();
-    await new Promise<void>((resolve, reject) => {
-      socket.once('connect', resolve);
-      socket.once('error', () => reject(new Error('Supervised session control is unavailable.')));
-      socket.setTimeout(CONTROL_REQUEST_TIMEOUT_MS, () => reject(new Error('Supervised session control timed out.')));
-    });
+    await waitForConnection(socket, deadline);
     signal?.throwIfAborted();
     socket.write(`${JSON.stringify({ command, id, generation, ...fields })}\n`);
     const response = JSON.parse(
-      await readLine(socket, command === 'status' || command === 'events-list'
+      await readLine(socket, deadline, command === 'status' || command === 'events-list'
         ? MAX_STATUS_RESPONSE_BYTES : MAX_CONTROL_FRAME_BYTES),
     ) as unknown;
     if (typeof response !== 'object' || response === null || !('id' in response) || response.id !== id ||
@@ -162,6 +222,8 @@ export interface ISupervisedRuntime {
   readonly generation?: string;
   readonly problem?: 'invalid-registration';
   readonly control: 'available' | 'unavailable';
+  /** Present only with an unavailable control that is there but did not answer in time. */
+  readonly timedOut?: true;
   /** Present only when control answered with `running`. */
   readonly status?: ISupervisedRuntimeStatus;
 }
@@ -188,8 +250,9 @@ function readRuntimeStatus(reply: Readonly<Record<string, unknown>>): ISupervise
  */
 export async function listSupervisedRuntimes(
   root: string,
-  signal?: AbortSignal,
+  options: Omit<ISupervisedControlRequestOptions, 'fields'> = {},
 ): Promise<readonly ISupervisedRuntime[]> {
+  const { signal } = options;
   signal?.throwIfAborted();
   const candidates = await listRegisteredCandidates(root, signal);
   const runtimes = await Promise.all(candidates.map(async (candidate): Promise<ISupervisedRuntime> => {
@@ -201,15 +264,16 @@ export async function listSupervisedRuntimes(
     }
     try {
       const { directory } = verifyLiveOwner(root, id, generation);
-      const response = await requestSupervisedControl(directory, id, generation, 'status', signal);
+      const response = await requestSupervisedControl(directory, id, generation, 'status', options);
       if ('status' in response && response.status === 'running') {
         return {
           id, liveness, generation, control: 'available',
           status: readRuntimeStatus(response as Readonly<Record<string, unknown>>),
         };
       }
-    } catch {
+    } catch (error) {
       signal?.throwIfAborted();
+      if (error instanceof SupervisedControlTimeoutError) return { id, liveness, control: 'unavailable', timedOut: true };
       // A registered process can lose its control endpoint during shutdown.
     }
     return { id, liveness, control: 'unavailable' };
@@ -218,12 +282,22 @@ export async function listSupervisedRuntimes(
 }
 
 /** Lock one registered secure runtime without opening an owner link. */
-export async function lockSupervisedSession(id: string, root: string, expectedGeneration: string): Promise<void> {
+export async function lockSupervisedSession(
+  id: string,
+  root: string,
+  expectedGeneration: string,
+  options: ISupervisedControlDeadline = {},
+): Promise<void> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'lock');
+  const response = await requestSupervisedControl(directory, id, generation, 'lock', options);
   if (!('status' in response) || response.status !== 'locked') {
     throw new Error('Supervised session did not confirm locking.');
   }
+}
+
+export interface ISupervisedStopOptions extends ISupervisedControlDeadline {
+  /** What the wait for the runtime's exit runs on. */
+  readonly clock?: IWaitClock;
 }
 
 /**
@@ -234,13 +308,14 @@ export async function stopSupervisedSession(
   id: string,
   root: string,
   expectedGeneration?: string,
+  options: ISupervisedStopOptions = {},
 ): Promise<void> {
   const { directory, record, generation } = verifyLiveOwner(root, id, expectedGeneration);
-  const response = await requestSupervisedControl(directory, id, generation, 'stop');
+  const response = await requestSupervisedControl(directory, id, generation, 'stop', { deadline: options.deadline });
   if (!('status' in response) || response.status !== 'stopping') {
     throw new Error('Supervised session did not confirm shutdown.');
   }
-  await awaitRuntimeExit(directory, record);
+  await awaitRuntimeExit(directory, record, options.clock);
 }
 
 /**
@@ -254,20 +329,25 @@ export async function stopStartedSupervisedSession(
   id: string,
   root: string,
   expectedGeneration: string,
+  options: ISupervisedStopOptions = {},
 ): Promise<void> {
   const { directory, record, generation } = verifyLiveOwner(root, id, expectedGeneration);
   try {
-    await requestSupervisedControl(directory, id, generation, 'stop');
+    await requestSupervisedControl(directory, id, generation, 'stop', { deadline: options.deadline });
   } catch {
     // allow-fallback: the runtime may already be stopping itself; the wait below decides.
   }
-  await awaitRuntimeExit(directory, record);
+  await awaitRuntimeExit(directory, record, options.clock);
 }
 
 /** Resolves once the registration is removed and the registered process has exited. */
-export async function awaitRuntimeExit(directory: string, record: Pick<IRegistration, 'pid' | 'startedAt'>): Promise<void> {
-  const deadline = Date.now() + 15_000;
-  while (Date.now() < deadline) {
+export async function awaitRuntimeExit(
+  directory: string,
+  record: Pick<IRegistration, 'pid' | 'startedAt'>,
+  clock: IWaitClock = NODE_WAIT_CLOCK,
+): Promise<void> {
+  const deadline = clock.now() + 15_000;
+  while (clock.now() < deadline) {
     let registrationRemoved = false;
     try {
       lstatSync(directory);
@@ -281,7 +361,7 @@ export async function awaitRuntimeExit(directory: string, record: Pick<IRegistra
       : startedAt !== record.startedAt ||
         (registrationRemoved && isRegisteredLinuxZombie(record.pid, record.startedAt));
     if (registrationRemoved && originalProcessExited) return;
-    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    await clock.pause(25);
   }
   throw new Error('Supervised session accepted stop but did not finish shutdown.');
 }
@@ -311,19 +391,16 @@ export async function openSupervisedAttachSocket(
   mode: 'drive' | 'observe',
   root: string,
   expectedGeneration?: string,
+  { deadline }: ISupervisedControlDeadline = {},
 ): Promise<ISupervisedAttachSocket> {
   const { directory, generation } = verifyLiveOwner(root, id, expectedGeneration);
   const socket = await connectControlSocket(directory, id);
   try {
-    await new Promise<void>((resolve, reject) => {
-      socket.once('connect', resolve);
-      socket.once('error', () => reject(new Error('Supervised session control is unavailable.')));
-      socket.setTimeout(CONTROL_REQUEST_TIMEOUT_MS, () => reject(new Error('Supervised session control timed out.')));
-    });
+    await waitForConnection(socket, deadline);
     socket.write(`${JSON.stringify({ command: 'attach', id, generation, mode, protocol: 1 })}\n`);
     let rest = '';
     // Paused until the caller reads the protocol, so no frame is dropped in between.
-    const reply = JSON.parse(await readLine(socket, MAX_CONTROL_FRAME_BYTES, (remaining) => {
+    const reply = JSON.parse(await readLine(socket, deadline, MAX_CONTROL_FRAME_BYTES, (remaining) => {
       rest = remaining;
       socket.pause();
     })) as unknown;
@@ -339,7 +416,6 @@ export async function openSupervisedAttachSocket(
       !/^attach:[1-9][0-9]*$/u.test(reply.driverId)) {
       throw new Error('Supervised session did not confirm the attach.');
     }
-    socket.setTimeout(0);
     return { socket, driverId: reply.driverId, rest };
   } catch (error) {
     socket.destroy();
