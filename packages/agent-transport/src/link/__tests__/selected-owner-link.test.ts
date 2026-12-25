@@ -1,14 +1,15 @@
 import { PassThrough, type Duplex } from 'node:stream';
 import { createRuntimeIdentity, startSpawnerExchange, type IOwnerHandover } from '@robota-sdk/agent-keyring';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { openSelectedOwnerLink } from '../index.js';
+import { DEFAULT_OPEN_TIMEOUT_MS, OwnerLinkClosedError, openSelectedOwnerLink, openSelectedSpawnerLink } from '../index.js';
 import { BINDING, connect, controlEndpoint, keyrings, listen, recordingRuntime, openSpawner, until } from './harness.js';
 
 let owner: IOwnerHandover;
 let stranger: IOwnerHandover;
 beforeAll(async () => { ({ owner, stranger } = await keyrings()); });
 afterAll(() => { owner.dispose(); stranger.dispose(); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('selected owner link', () => {
   it('authenticates the selected binding and rejects a different key or start', async () => {
@@ -67,5 +68,30 @@ describe('selected owner link', () => {
       await expect(openSelectedOwnerLink({ binding: BINDING, handover: owner, signal: aborter.signal, openStream: () => connect(server.port) })).rejects.toThrow();
       await closed;
     } finally { await server.close(); }
+  });
+
+  it.each(['owner', 'spawner'] as const)('gives a silent runtime the time its caller allows, on the %s link', async (standing) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const allowed = DEFAULT_OPEN_TIMEOUT_MS * 6;
+    const stream = new PassThrough();
+    const carrier = { binding: BINDING, openStream: async () => stream, timeoutMs: allowed };
+    const exchange = startSpawnerExchange();
+    const { spawnerKey, instancePublicKey } = exchange.complete(createRuntimeIdentity().answerSpawnerExchange(exchange.message));
+    // The runtime takes the opening and never answers it.
+    const asked = new Promise<void>((resolve) => { stream.write = () => { resolve(); return true; }; });
+    const attempt = standing === 'owner'
+      ? openSelectedOwnerLink({ ...carrier, handover: owner })
+      : openSelectedSpawnerLink({ ...carrier, spawnerKey, instancePublicKey });
+    const outcome = attempt.then(() => 'opened', (error: unknown) => error);
+    let settled = false;
+    void outcome.then(() => { settled = true; });
+    try {
+      await asked;
+      await vi.advanceTimersByTimeAsync(allowed - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBeInstanceOf(OwnerLinkClosedError);
+      expect(stream.destroyed).toBe(true);
+    } finally { spawnerKey.wipe(); }
   });
 });
