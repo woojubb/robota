@@ -3,10 +3,18 @@ import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 const DETACHED_HEAD_LENGTH = 7;
 
-/** Explicit host-filesystem Git metadata adapter. This does not establish project trust. */
-export function resolveGitBranchFromNodeHost(cwd: string): string | undefined {
+/**
+ * Explicit host-filesystem Git metadata adapter. This does not establish project trust.
+ *
+ * Moving up from `cwd`, the search looks neither in the directory `ceiling` nor above it, as git
+ * treats `GIT_CEILING_DIRECTORIES`; without one it ends at the file-system root.
+ */
+export function resolveGitBranchFromNodeHost(
+  cwd: string,
+  options: { ceiling?: string } = {},
+): string | undefined {
   try {
-    const gitDir = findGitDir(cwd);
+    const gitDir = findGitDir(cwd, options.ceiling);
     if (!gitDir) return undefined;
 
     const head = readFileSync(join(gitDir, 'HEAD'), 'utf8').trim();
@@ -23,7 +31,8 @@ export function resolveGitBranchFromNodeHost(cwd: string): string | undefined {
   }
 }
 
-function findGitDir(start: string): string | undefined {
+function findGitDir(start: string, ceiling: string | undefined): string | undefined {
+  const end = ceiling === undefined ? undefined : resolve(ceiling);
   let current = resolve(start);
   let parent = dirname(current);
 
@@ -31,6 +40,7 @@ function findGitDir(start: string): string | undefined {
     const candidate = join(current, '.git');
     const resolved = resolveGitMetadata(candidate, current);
     if (resolved) return resolved;
+    if (parent === end) return undefined;
 
     current = parent;
     parent = dirname(current);
