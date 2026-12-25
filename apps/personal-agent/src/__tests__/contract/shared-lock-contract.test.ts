@@ -606,5 +606,5 @@ describe('what a request ends with when it reaches a lock that is held', () => {
     });
 
     await expectGolden({ ...results, '~waitedOutTheLock': waited }, 'shared-lock-routes');
-  }, 60_000);
+  });
 });

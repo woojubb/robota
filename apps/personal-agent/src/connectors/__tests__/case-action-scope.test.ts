@@ -183,7 +183,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     });
     expect(code, errors).toBe(0);
     expect(JSON.parse(output)).toEqual({ left: 1, cleared: true, tools: [] });
-  }, 15_000);
+  });
 
   it('recovers from a primary mark that was made and then left by retrying on its agent', async ({
     skip,
@@ -235,7 +235,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       cleared: true,
       tools: [],
     });
-  }, 15_000);
+  });
 
   it('keeps authority stable when an unchanged scope is fenced', async () => {
     const root = directory();
@@ -434,7 +434,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 15_000);
+  });
 
   it('keeps authority closed during disconnect and fences older requests after it ends', async () => {
     const root = directory();
@@ -516,7 +516,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 15_000);
+  });
 
   it('takes a change for done when its file says so, though its agent ended still holding its mark', async () => {
     const root = directory();
@@ -736,7 +736,6 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         child.kill();
       }
     },
-    30_000,
   );
 
   it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
@@ -841,7 +840,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
       first.kill();
       second.kill();
     }
-  }, 30_000);
+  });
 
   it('holds connector setting changes across processes', async () => {
     const root = directory();
@@ -874,7 +873,7 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 30_000);
+  });
 
   it.skipIf(process.platform === 'win32')(
     'uses the same process lock when a state directory has another path',
@@ -913,7 +912,6 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
         child.kill();
       }
     },
-    30_000,
   );
 
   it('releases the settings lock when its process exits unexpectedly', async () => {
@@ -943,5 +941,5 @@ ${FAILING_PRIMARY_MARK}      const { createCaseActionScope } = await import(${JS
     } finally {
       child.kill();
     }
-  }, 30_000);
+  });
 });

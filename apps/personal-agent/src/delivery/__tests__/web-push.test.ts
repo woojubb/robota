@@ -746,7 +746,7 @@ describe('a question the agent asks', () => {
     expect(await sent(started)).toBe(0);
     expect(await openQuestions(started)).toBe(1);
     expect((await send('GET', 'push')).body.subscribed).toBe(1);
-  }, 30_000);
+  });
 
   it('never follows a redirect: what was sent goes to the address that was given and nowhere else', async () => {
     const { started, send, push, subscribe } = await world();

@@ -968,7 +968,7 @@ describe('the person chooses a case connector', () => {
       spy.mockRestore();
       await other.close();
     }
-  }, 15_000);
+  });
 
   it('does not hold unrelated case writes while connector settings are busy', async () => {
     const waits = createLockWaits();
@@ -1005,7 +1005,7 @@ describe('the person chooses a case connector', () => {
       await closing;
       await other.close();
     }
-  }, 15_000);
+  });
 
   it('does not hold connector settings while a case write is busy', async () => {
     const waits = createLockWaits();
@@ -1040,7 +1040,7 @@ describe('the person chooses a case connector', () => {
       waits.release();
       await closing;
     }
-  }, 15_000);
+  });
 });
 
 describe('answering a question over the personal API', () => {

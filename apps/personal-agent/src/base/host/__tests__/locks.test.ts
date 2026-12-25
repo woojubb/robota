@@ -150,7 +150,7 @@ describe('what another agent holds, and what it leaves when it is killed', () =>
     await next.enter(recover);
     expect(recover).toHaveBeenCalledTimes(1);
     next.close();
-  }, 30_000);
+  });
 });
 
 describe('what an agent that ended left behind', () => {

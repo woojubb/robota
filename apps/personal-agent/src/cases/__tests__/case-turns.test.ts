@@ -403,7 +403,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       harness = undefined;
       rmSync(root, { recursive: true, force: true });
     }
-  }, 20_000);
+  });
 
   it('does not repeat a completed case turn when shutdown waits for its records', async () => {
     const root = mkdtempSync(join(tmpdir(), 'personal-answer-completed-'));
@@ -456,7 +456,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       harness = undefined;
       rmSync(root, { recursive: true, force: true });
     }
-  }, 20_000);
+  });
 
   it('retries a completed case report on its live owner while another agent remains active', async () => {
     harness = await startHarness();
@@ -500,7 +500,7 @@ describe('the agent takes a turn on a case once its question is answered', () =>
       release();
       await other.close();
     }
-  }, 20_000);
+  });
 
   it('isolates a damaged answer record from other goals and a restart', async () => {
     const root = mkdtempSync(join(tmpdir(), 'personal-answer-damaged-'));
@@ -641,7 +641,6 @@ describe('the agent takes a turn on a case once its question is answered', () =>
         rmSync(root, { recursive: true, force: true });
       }
     },
-    20_000,
   );
 
   it('runs read-only with only the tools to look and keep the case, then notes and asks a follow-up', async () => {

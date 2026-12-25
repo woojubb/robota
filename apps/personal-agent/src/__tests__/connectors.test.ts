@@ -643,7 +643,7 @@ describe('using a connected service', () => {
     } finally {
       await other.close();
     }
-  }, 20_000);
+  });
 
   it('keeps a live approval waiting when another agent starts on the same state', async () => {
     const w = await connected();
@@ -2535,7 +2535,6 @@ describe('a service that signs in with a token, or not at all', () => {
         spy.mockRestore();
       }
     },
-    20_000,
   );
 
   it('takes a typed token, keeps it only in the owner-only token directory, and lists the tools', async () => {

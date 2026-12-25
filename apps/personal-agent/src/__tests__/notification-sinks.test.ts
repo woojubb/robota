@@ -458,7 +458,7 @@ describe('a question the agent asks', () => {
     expect(hook.received).toHaveLength(1);
     expect(await sent(started)).toBe(0);
     expect(await openQuestions(started)).toBe(1);
-  }, 30_000);
+  });
 
   it('reaches nothing before an address is set', async () => {
     const { started, hook } = await world();
