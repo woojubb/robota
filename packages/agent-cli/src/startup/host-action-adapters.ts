@@ -534,14 +534,13 @@ const TUI_PROCESS_EXIT_DELAY_MS = 500;
 
 /**
  * The TUI-mode `process` adapter: host-executed exit/restart actions terminate the interactive
- * session through the App's EXISTING end-of-life flow — a deferred SIGTERM drives the registered
- * signal handler (graceful channel shutdown → Ink exit → exit 0), so the terminal is restored and
- * the command result renders before teardown. Restart in the TUI has always meant "graceful exit,
- * user/supervisor relaunches" (the legacy TUI effect handler ran the same requestShutdown for both).
- *
- * The handlers are called here rather than through the system: Windows delivers no signal, and a
- * process that sends itself one there ends at once, with nothing saved or closed. Only a process
- * that has no handler yet sends it.
+ * session through the App's EXISTING end-of-life flow — after a delay they call the SIGTERM handlers
+ * of this process (graceful channel shutdown → Ink exit → exit 0), so the terminal is restored and
+ * the command result renders before teardown. They call them rather than send the signal, because
+ * Windows delivers none: a process that sends itself one there ends at once, with nothing saved or
+ * closed. Only a process that has no handler yet sends it. Restart in the TUI has always meant
+ * "graceful exit, user/supervisor relaunches" (the legacy TUI effect handler ran the same
+ * requestShutdown for both).
  */
 export function createTuiProcessAdapter(): ICommandProcessAdapter {
   const scheduleShutdownSignal = (): void => {

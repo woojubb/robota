@@ -4,9 +4,6 @@
  * handshake, so what is admitted and what is refused is what a program on the socket meets. The
  * socket is served by the smallest endpoint the custody needs; a product's own control endpoint is
  * tested with a real custody where it lives.
- *
- * No case runs on Windows: the product refuses secure conversations there, so no runtime is ever
- * certified or unlocked.
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
@@ -366,6 +363,7 @@ async function attach(client: IRuntimeLinkClient, mode: string): Promise<unknown
 const refusedWith = (code: string): unknown =>
   expect.objectContaining({ name: 'OwnerRequestRefusedError', code });
 
+// The product refuses secure conversations on Windows, so no runtime is certified there.
 describe.skipIf(process.platform === 'win32')('owner decisions over a real link', () => {
   it('invalidates an existing owner question when another grant replaces the holder keys', async () => {
     const invalidate = vi.fn();
@@ -643,6 +641,7 @@ describe.skipIf(process.platform === 'win32')('owner decisions over a real link'
   });
 });
 
+// The product refuses secure conversations on Windows, so no runtime is certified there.
 describe.skipIf(process.platform === 'win32')('a runtime before anyone certified it', () => {
   it('admits its spawner, which certifies it once; the spawner link then ends and the spawner is no longer admitted', async () => {
     const started = await start();
@@ -812,6 +811,7 @@ describe.skipIf(process.platform === 'win32')('a runtime before anyone certified
   });
 });
 
+// The product refuses secure conversations on Windows, so no runtime is certified there.
 describe.skipIf(process.platform === 'win32')('a certified runtime and its owner', () => {
   it('admits the owner, who unlocks it with a read grant, and tells every link', async () => {
     const started = await certified();
@@ -887,6 +887,7 @@ describe.skipIf(process.platform === 'win32')('a certified runtime and its owner
   });
 });
 
+// The product refuses secure conversations on Windows, so no runtime is certified there.
 describe.skipIf(process.platform === 'win32')('what the custody reports of its links', () => {
   it('counts spawner links as they open and close, and tells when the runtime is certified', async () => {
     const started = await start();
@@ -946,6 +947,7 @@ describe.skipIf(process.platform === 'win32')('what the custody reports of its l
   });
 });
 
+// The product refuses secure conversations on Windows, so no runtime is certified there.
 describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
   it('fences a grant queued on another owner link before acknowledging a global lock', async () => {
     const started = await certified();
@@ -1186,6 +1188,7 @@ describe.skipIf(process.platform === 'win32')('what locks a runtime', () => {
   });
 });
 
+// The product refuses secure conversations on Windows, so no runtime is certified there.
 describe.skipIf(process.platform === 'win32')('the session protocol over a link', () => {
   it('drops frames until the link says what role it binds in, and binds once', async () => {
     const started = await certified();

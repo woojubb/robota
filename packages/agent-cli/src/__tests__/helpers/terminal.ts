@@ -50,9 +50,17 @@ export class TestTerminal {
     return this.pty.pid;
   }
 
-  /** Ends the process at once, unless it has ended. A Windows pseudo-terminal passes no signal on. */
+  /**
+   * Ends the process at once, unless it has ended. A Windows pseudo-terminal passes no signal on, so
+   * the process is ended by its id, which is gone a moment before the terminal tells its exit.
+   */
   kill(): void {
-    if (this.exited === undefined) process.kill(this.pid, 'SIGKILL');
+    if (this.exited !== undefined) return;
+    try {
+      process.kill(this.pid, 'SIGKILL');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    }
   }
 
   /** Everything shown since the last wait matched, as text. */

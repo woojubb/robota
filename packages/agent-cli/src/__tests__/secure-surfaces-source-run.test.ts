@@ -48,8 +48,6 @@ const repo = path.join(scratch, 'repo');
 const state = path.join(home, '.robota');
 const sessions = path.join(state, 'secure-v1', 'sessions');
 
-// No case here runs on Windows: secure conversations are unavailable there, so every command these
-// runs name is refused, and `scripts/dev/agent` is a POSIX shell script.
 beforeAll(async () => {
   mkdirSync(state, { recursive: true });
   writeFileSync(
@@ -89,6 +87,7 @@ function clearRecords(): void {
 
 const COMMON = ['--session-log', replayLog, '--restricted-workspace', '--disable-update-check'];
 
+// The product refuses secure conversations on Windows, so no surface starts in them there.
 describe.runIf(process.platform !== 'win32')(
   'print mode in secure conversations, from source',
   () => {
@@ -121,6 +120,7 @@ describe.runIf(process.platform !== 'win32')(
   },
 );
 
+// The product refuses secure conversations on Windows, so no surface starts in them there.
 describe.runIf(process.platform !== 'win32')('acp in secure conversations, from source', () => {
   it('completes the handshake and a prompt, seals the session and exits when the editor leaves', async () => {
     clearRecords();
@@ -161,6 +161,7 @@ describe.runIf(process.platform !== 'win32')('acp in secure conversations, from 
   });
 });
 
+// The product refuses secure conversations on Windows, so no surface starts in them there.
 describe.runIf(process.platform !== 'win32')(
   'mcp serve over stdio in secure conversations, from source',
   () => {
