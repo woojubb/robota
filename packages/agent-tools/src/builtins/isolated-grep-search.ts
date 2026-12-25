@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { tmpdir } from 'node:os';
 import { Worker } from 'node:worker_threads';
 
 import { endWithProcess, signalChildGroup, withChildSession } from '@robota-sdk/agent-core/node';
@@ -65,6 +64,15 @@ parentPort.on('message', (request) => {
 });
 `;
 
+/**
+ * Where the child process of Bun starts. A plain Bun follows the `bunfig.toml` and the `.env` of its working
+ * directory and runs the code the first one names. No temporary directory will do, not even one made for the
+ * child: a command the sandbox confines may write them all, as this account. Neither another account nor such a
+ * command can add a file to these, and no project lives there.
+ */
+export const GREP_PROCESS_DIRECTORY =
+  process.platform === 'win32' ? (process.env.SystemRoot ?? 'C:\\Windows') : '/dev';
+
 // Bun cannot use Node's eval Worker consistently; keep the same pure operation in a child process.
 class GrepProcessWorker extends EventEmitter implements IGrepWorker {
   private readonly child = endWithProcess(
@@ -94,7 +102,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
           BUN_BE_BUN: '1',
           ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
         },
-        cwd: tmpdir(),
+        cwd: GREP_PROCESS_DIRECTORY,
         stdio: 'pipe',
       }),
     ),

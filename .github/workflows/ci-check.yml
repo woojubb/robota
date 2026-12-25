@@ -55,6 +55,11 @@ jobs:
           sudo apt-get install -qy --no-install-recommends bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           echo REQUIRE_OS_SANDBOX=1 >> "$GITHUB_ENV"
+      # agent-tools has a case that compiles an executable, whose Grep takes a path of its own.
+      - if: startsWith(inputs.kind, 'tests-rest-') && contains(fromJSON(inputs.plan).checks, 'packages/agent-tools')
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
       - name: Require the successful build's artifact ID
         if: inputs.kind != 'tests-cli-wire-macos' && (inputs.kind == 'static' || startsWith(inputs.kind, 'tests-')) && !fromJSON(inputs.plan).developerDocs
         shell: bash
