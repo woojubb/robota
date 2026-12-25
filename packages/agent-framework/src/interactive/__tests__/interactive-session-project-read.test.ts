@@ -2,22 +2,28 @@
  * `InteractiveSession.readProjectStatus`/`readProjectDiff`/`readProjectMemory` wired end
  * to end through a REAL session over a REAL temporary git repository (not a mock of the git reader —
  * `agent-framework/src/git/__tests__` already covers that; this proves the session forwards its own
- * `cwd` and maps the reader's result into the `kind`-tagged wire shape). `HOME` is pointed at a temp
- * dir for the repo's own git identity (AGENTS.md).
+ * `cwd` and maps the reader's result into the `kind`-tagged wire shape).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { hermeticGitEnv } from '../../testing/hermetic-git-env.js';
 import { scriptedSession } from '../../testing/index.js';
 
 import type { ScriptedSessionHarness } from '../../testing/index.js';
 
 const cleanup: (() => void)[] = [];
+// The session's git runs with this process's environment.
+beforeEach(() => {
+  const env = hermeticGitEnv(tempDir('project-session-home-'));
+  for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+});
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const fn of cleanup.splice(0)) fn();
 });
 
@@ -27,17 +33,8 @@ function tempDir(prefix: string): string {
   return dir;
 }
 
-function hermeticGitEnv(): NodeJS.ProcessEnv {
-  const home = tempDir('project-session-home-');
-  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home };
-  env.GIT_CONFIG_NOSYSTEM = '1';
-  env.GIT_CONFIG_GLOBAL = join(home, 'gitconfig');
-  writeFileSync(env.GIT_CONFIG_GLOBAL, '[commit]\n\tgpgsign = false\n');
-  return env;
-}
-
-function git(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]): string {
-  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 async function withSession(
@@ -56,24 +53,24 @@ describe('InteractiveSession project reads', () => {
   it('readProjectStatus reports a plain not-a-repository kind outside any repo', async () => {
     const folder = tempDir('project-session-plain-');
     await withSession(folder, async (harness) => {
-      await expect(harness.session.readProjectStatus()).resolves.toEqual({ kind: 'not-a-repository' });
+      await expect(harness.session.readProjectStatus()).resolves.toEqual({
+        kind: 'not-a-repository',
+      });
     });
   });
 
   it('readProjectStatus and readProjectDiff report a real change in this session cwd', async () => {
-    const env = hermeticGitEnv();
     const repo = tempDir('project-session-repo-');
-    git(repo, env, 'init', '-q', '-b', 'main');
-    git(repo, env, 'config', 'user.name', 'Session Test');
-    git(repo, env, 'config', 'user.email', 'session@example.com');
+    git(repo, 'init', '-q');
     writeFileSync(join(repo, 'a.txt'), 'line1\nline2\n');
-    git(repo, env, 'add', '--', 'a.txt');
-    git(repo, env, 'commit', '-q', '-m', 'chore: base');
+    git(repo, 'add', '--', 'a.txt');
+    git(repo, 'commit', '-q', '-m', 'chore: base');
     writeFileSync(join(repo, 'a.txt'), 'line1\nCHANGED\n');
 
     await withSession(repo, async (harness) => {
       const status = await harness.session.readProjectStatus();
-      if (status.kind !== 'status') throw new Error(`expected status, got ${JSON.stringify(status)}`);
+      if (status.kind !== 'status')
+        throw new Error(`expected status, got ${JSON.stringify(status)}`);
       expect(status.branch).toBe('main');
       // The harness itself writes `.agent/` session state into the workspace (untracked) — filter it
       // out rather than asserting the exact file set, which is this test's business, not the harness's.
@@ -92,9 +89,8 @@ describe('InteractiveSession project reads', () => {
   });
 
   it('readProjectDiff reports outside-workspace for a path outside the session cwd', async () => {
-    const env = hermeticGitEnv();
     const repo = tempDir('project-session-repo2-');
-    git(repo, env, 'init', '-q', '-b', 'main');
+    git(repo, 'init', '-q');
     await withSession(repo, async (harness) => {
       await expect(harness.session.readProjectDiff('../outside.txt')).resolves.toEqual({
         kind: 'outside-workspace',
