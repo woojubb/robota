@@ -13,7 +13,7 @@ const TSX = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 export function sourceWorkerEntry(fixture: string): Required<ISubagentWorkerEntry> {
   return {
     execPath: process.execPath,
-    execArgv: ['--import', TSX],
+    execArgv: ['--conditions=source', '--import', TSX],
     args: [fileURLToPath(new URL(`./fixtures/${fixture}`, import.meta.url))],
   };
 }

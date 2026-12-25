@@ -173,10 +173,14 @@ describe.skipIf(process.platform === 'win32')('a stdio MCP server and the termin
       'await adapter.construct(admission.admitted).start();',
       'setInterval(() => {}, 1000);',
     ].join('\n');
-    const parent = spawn(process.execPath, ['--import', tsx, '--input-type=module', '-e', script], {
-      cwd: fileURLToPath(new URL('../..', import.meta.url)),
-      stdio: ['ignore', 'ignore', 'pipe'],
-    });
+    const parent = spawn(
+      process.execPath,
+      ['--conditions=source', '--import', tsx, '--input-type=module', '-e', script],
+      {
+        cwd: fileURLToPath(new URL('../..', import.meta.url)),
+        stdio: ['ignore', 'ignore', 'pipe'],
+      },
+    );
     onTestFinished(() => void parent.kill('SIGKILL'));
     let stderr = '';
     parent.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString('utf8')));

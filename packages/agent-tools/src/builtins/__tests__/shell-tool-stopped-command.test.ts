@@ -141,6 +141,7 @@ describe.skipIf(process.platform === 'win32')('a shell command the tool stops', 
     const owner = spawn(
       process.execPath,
       [
+        '--conditions=source',
         '--import',
         'tsx',
         '--input-type=module',

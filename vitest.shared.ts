@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { defineConfig } from 'vitest/config';
+import { defineConfig, mergeConfig } from 'vitest/config';
 
 import { HANG_BOUND_MS } from './vitest.hang-bound';
 
@@ -188,5 +188,34 @@ export const resourceCeiling = defineConfig({
     hookTimeout: HANG_BOUND_MS,
   },
 });
+
+/**
+ * The ceiling, plus where a suite finds the packages beside it: in their sources, so a run follows the
+ * checkout and not the build last left on disk.
+ *
+ * A workspace that pins published SDK packages takes `fromProductSource`: an installed copy declares the
+ * `source` export but ships only `dist`, and only the product packages export `product-source`.
+ *
+ * Vitest starts its workers with the same conditions, so Node would load the TypeScript that
+ * `eventsource` exports under `source` and refuse it below node_modules: it is inlined with its importer.
+ */
+const fromSources = (condition: 'source' | 'product-source') =>
+  mergeConfig(
+    resourceCeiling,
+    defineConfig({
+      resolve: { conditions: [condition] },
+      ssr: {
+        resolve: {
+          conditions: [condition],
+          // Vite's own two, which naming any replaces.
+          externalConditions: [condition, 'node', 'module-sync'],
+        },
+      },
+      test: { server: { deps: { inline: [/@modelcontextprotocol\//, /eventsource/] } } },
+    }),
+  );
+
+export const fromSource = fromSources('source');
+export const fromProductSource = fromSources('product-source');
 
 export default resourceCeiling;
