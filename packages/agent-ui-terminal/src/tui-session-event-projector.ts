@@ -60,6 +60,11 @@ export class TuiSessionEventProjector {
       attention?.onError();
       syncHistory();
     };
+    const onInterrupted = (): void => {
+      manager.onInterrupted();
+      // The session kept the partial answer; the next turn's prompt must not take its place.
+      syncHistory();
+    };
     const onExecutionWorkspaceEvent = (event: IExecutionWorkspaceEvent): void => {
       manager.syncExecutionWorkspaceSnapshot(event.snapshot);
       attention?.onWorkspaceSnapshot(event.snapshot);
@@ -71,7 +76,7 @@ export class TuiSessionEventProjector {
     this.bind('tool_end', manager.onToolEnd);
     this.bind('thinking', manager.onThinking);
     this.bind('complete', onComplete);
-    this.bind('interrupted', manager.onInterrupted);
+    this.bind('interrupted', onInterrupted);
     this.bind('error', onError);
     this.bind('context_update', manager.onContextUpdate);
     this.bind('compact', syncHistory);
