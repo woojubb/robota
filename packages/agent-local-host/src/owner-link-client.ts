@@ -12,7 +12,11 @@ interface IRegistration {
   readonly generation: string;
   /** Cancels opening the connection, not a successfully handed-over link. */
   readonly signal?: AbortSignal;
-  /** Ends each wait of the opening in place of the step's default. An opening undoes nothing, so it is never a cleanup. */
+  /**
+   * Ends the wait for the connection, and in `openPreparedOwnerLink` each step behind the link, in
+   * place of their defaults. The handshake of the link keeps its own limit. An opening undoes nothing,
+   * so it is never a cleanup.
+   */
   readonly deadline?: AbortSignal | undefined;
 }
 
