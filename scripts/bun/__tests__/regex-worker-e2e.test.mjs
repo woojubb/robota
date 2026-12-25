@@ -21,7 +21,8 @@ const shellQuote = (value) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /**
  * A stand-in for the packaged CLI, in the way `mode` says the regex worker behaves on the hostile run. It keeps
- * its worker until `release` exists. The shell line starts Node, whose path a shebang could not carry with a space.
+ * its worker until a file named by `release` and that worker's id exists. The shell line starts Node, whose path a
+ * shebang could not carry with a space.
  */
 function fakeCli(mode, { release, pidLog }) {
   return `#!/bin/sh
@@ -58,7 +59,7 @@ if (args[0] === '-e') {
     const refusal = 'Workflow failed (' + (timeoutMs + 20) + 'ms): regex: Task execution timed out after ' + timeoutMs + 'ms';
     const worker = spawn(process.argv[1], ['-e', 'const boundedRegexReplace = 1;'], { stdio: 'ignore', detached: mode === 'leak' });
     if (mode === 'hang') return;
-    while (!existsSync(release)) await sleep(20);
+    while (!existsSync(release + worker.pid)) await sleep(20);
     if (mode === 'leak') {
       worker.unref();
     } else {
@@ -72,29 +73,31 @@ if (args[0] === '-e') {
 `;
 }
 
-const limits = { timeoutMs: 600, marginMs: 2500 };
-
 /** A stand-in in a directory of its own, and the options that leave no verdict to the machine's speed. */
 function standIn(mode) {
   const directory = mkdtempSync(join(tmpdir(), 'regex-worker-fake-'));
   const fake = join(directory, 'fake-agent');
-  const release = join(directory, 'release');
+  const release = join(directory, 'release-');
   const pidLog = join(directory, 'workers');
   writeFileSync(fake, fakeCli(mode, { release, pidLog }));
   chmodSync(fake, 0o755);
+  let expireLeftover;
   return {
     fake,
     options: {
-      ...limits,
+      hostileTimeoutsMs: [600],
       hostileInput: 'x',
-      // The stand-in ends only after a sample has seen its worker.
-      listWorkers(binary) {
-        const workers = workerProcesses(binary);
-        if (workers.length > 0) writeFileSync(release, '');
+      // The stand-in ends only after a sample has seen its worker, and a worker it leaves meets the limit once seen.
+      async listWorkers(binary) {
+        const workers = await workerProcesses(binary);
+        for (const { pid } of workers) writeFileSync(`${release}${pid}`, '');
+        if (workers.length > 0) expireLeftover?.();
         return workers;
       },
-      now: () => 0,
-      schedule: () => () => {},
+      schedule(expire, _ms, step) {
+        expireLeftover = step === 'leftover' ? expire : undefined;
+        return () => {};
+      },
     },
     remove() {
       if (existsSync(pidLog)) {
@@ -123,9 +126,7 @@ function hostileRun({ envelope = {}, ...changes } = {}) {
       ...envelope,
     })}\n`,
     stderr: '',
-    wallMs: 700,
     overran: false,
-    workers: new Set([202]),
     ...changes,
   };
 }
@@ -133,7 +134,7 @@ function hostileRun({ envelope = {}, ...changes } = {}) {
 const refusalAfter = (limit) => ({
   result: `Workflow failed (620ms): regex: Task execution timed out after ${limit}ms`,
 });
-const judge = (run) => () => assertHostileRun(run, { ...limits, baselineMs: 100 });
+const judge = (run) => () => assertHostileRun(run, 600);
 
 describe('regex worker e2e verdicts', () => {
   it.each([
@@ -157,8 +158,6 @@ describe('regex worker e2e verdicts', () => {
       { status: 0, envelope: { subtype: 'success', result: 'Workflow completed in 20ms.' } },
       /did not end as the node's timeout refusal/u,
     ],
-    ['no worker child', { workers: new Set() }, /never had a regex worker child process/u],
-    ['a run past its bound', { wallMs: 3201 }, /the bound is 3200ms/u],
   ])('refuses %s', (_case, changes, verdict) => {
     expect(judge(hostileRun(changes))).toThrow(verdict);
   });
@@ -192,7 +191,7 @@ describe('regex worker e2e verdicts', () => {
       const gone = once(held, 'exit');
       try {
         await once(held, 'spawn');
-        expect(workerProcesses(process.execPath)).toContainEqual({
+        expect(await workerProcesses(process.execPath)).toContainEqual({
           pid: held.pid,
           ppid: process.pid,
         });
@@ -208,6 +207,31 @@ describe('regex worker e2e verdicts', () => {
         await expect(runRegexWorkerE2e(fake, options)).resolves.toMatch(
           /^regex-worker=passed; .*leaked=0; recovery=passed$/u,
         );
+      } finally {
+        remove();
+      }
+    });
+
+    it('repeats a run that no look at the process table fell into, with a longer timeout', async () => {
+      const { fake, options, remove } = standIn('ok');
+      const seen = [];
+      const unseen = async (binary) => {
+        const workers = await options.listWorkers(binary);
+        seen.push(...workers.map(({ pid }) => pid));
+        return new Set(seen).size > 1 ? workers : [];
+      };
+      try {
+        await expect(
+          runRegexWorkerE2e(fake, { ...options, hostileTimeoutsMs: [600, 700, 800], listWorkers: unseen }),
+        ).resolves.toMatch(/^regex-worker=passed/u);
+        expect(new Set(seen).size).toBe(2);
+        await expect(
+          runRegexWorkerE2e(fake, {
+            ...options,
+            hostileTimeoutsMs: [600, 700],
+            listWorkers: async (binary) => (await options.listWorkers(binary), []),
+          }),
+        ).rejects.toThrow(/No hostile run had a regex worker child process/u);
       } finally {
         remove();
       }
@@ -251,8 +275,8 @@ describe('regex worker e2e verdicts', () => {
               return () => {};
             },
             // The limit of the run that has a worker expires once that worker is seen.
-            listWorkers(binary) {
-              const workers = workerProcesses(binary);
+            async listWorkers(binary) {
+              const workers = await workerProcesses(binary);
               if (workers.length > 0) expire();
               return workers;
             },

@@ -22,6 +22,9 @@ function run(command, arguments_, cwd, env) {
   return spawnSync(command, arguments_, { cwd, env, encoding: 'utf8' });
 }
 
+/** The one limit of the packaged-binary checks: it ends a step that would never end, and judges no other. */
+export const HANG_BOUND_MS = 120_000;
+
 /** Arms the limit of one step and returns its cancel. */
 export function limitTimer(expire, ms) {
   const timer = setTimeout(expire, ms);
@@ -45,7 +48,7 @@ export function approveOnTerminal(command, arguments_, cwd, env, schedule = limi
     const cancelLimit = schedule(() => {
       terminal.kill();
       reject(new Error('The native trust question timed out.'));
-    }, 30_000);
+    }, HANG_BOUND_MS);
     terminal.onData((chunk) => {
       output += chunk;
       if (!answered && output.includes('Trust this exact folder? [y/N]')) {
@@ -76,7 +79,7 @@ export async function stopFixtureBroker(env) {
     const socket = createConnection(endpoint);
     let response = '';
     let settled = false;
-    const timer = setTimeout(() => finish(new Error('Fixture broker ping timed out.')), 5_000);
+    const timer = setTimeout(() => finish(new Error('Fixture broker ping timed out.')), HANG_BOUND_MS);
     function finish(error, value) {
       if (settled) return;
       settled = true;
@@ -111,10 +114,12 @@ export async function stopFixtureBroker(env) {
     if (error.code !== 'ESRCH') throw error;
     return;
   }
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
+  let over = false;
+  const cancelLimit = limitTimer(() => { over = true; }, HANG_BOUND_MS);
+  while (!over) {
     try { process.kill(pid, 0); }
     catch (error) {
+      cancelLimit();
       if (error.code !== 'ESRCH') throw error;
       return;
     }

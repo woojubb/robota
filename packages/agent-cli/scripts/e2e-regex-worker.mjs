@@ -6,39 +6,49 @@
  * compiled executable reaches that code, so the Node tests cannot cover it. This runs workflows through the
  * packaged executable and checks, in order:
  *
- *   1. an ordinary regex operation succeeds, and its run time is what a catastrophic run is measured against;
- *   2. a quadratic pattern on a hostile input ends within the node's timeout plus a margin, as the timeout
- *      refusal: not a hang, a crash, an isolation error or a silent pass;
- *   3. during that run the executable had a child process carrying the worker bootstrap, so the path under test
- *      is the child-process worker and not something that merely looks like it;
+ *   1. an ordinary regex operation succeeds;
+ *   2. a quadratic pattern on a hostile input ends as the node's timeout refusal: not a hang, a crash, an
+ *      isolation error or a silent pass;
+ *   3. during such a run the executable had a child process carrying the worker bootstrap, so the path under
+ *      test is the child-process worker and not something that merely looks like it. A run that ended before a
+ *      look at the process table fell into it is followed by one with a longer timeout;
  *   4. no worker process is left behind, and a following independent run succeeds.
  *
+ * No run is judged by how long it took. Unless something stops it, the hostile match goes on far past the hang
+ * bound, so a run that ends was stopped, and so was a worker that is gone.
+ *
  * The pattern is quadratic on purpose. JavaScriptCore gives up on an exponential pattern such as `^(a+)+$` after
- * about half a second and reports "no match", so that pattern races any timeout instead of exercising it. The
- * quadratic one runs for tens of seconds if nothing stops it, which is what makes a missing kill show as a hang.
+ * about half a second and reports "no match", so that pattern races any timeout instead of exercising it.
  *
  *   node scripts/e2e-regex-worker.mjs <agent-executable>
  */
 
-import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { approveOnTerminal, limitTimer, resolveNativeFixtureWorkspace, stopFixtureBroker } from './e2e-native-file-authority.mjs';
+import { promisify } from 'node:util';
+import {
+  approveOnTerminal,
+  HANG_BOUND_MS,
+  limitTimer,
+  resolveNativeFixtureWorkspace,
+  stopFixtureBroker,
+} from './e2e-native-file-authority.mjs';
 import { fixtureProcessEnvironment } from './product-fixture-environment.mjs';
 
 /** Appears in a child's command line only through the regex worker bootstrap (`boundedRegexReplace`). */
 export const WORKER_MARKER = 'boundedRegexReplace';
 
-/** Long enough for a sample to land inside it on a host where reading the process table takes a second. */
-const HOSTILE_TIMEOUT_MS = 3000;
-/** Ending, killing the worker and reporting must fit in this on top of the node's timeout. */
-const MARGIN_MS = 8000;
-/** `\s*$` retries from every leading space and scans to the end each time: the work grows with the square of the run. */
-const HOSTILE_INPUT = `${' '.repeat(600_000)}x`;
-const ORDINARY_TIMEOUT_MS = 30_000;
+/** The node's own limit in each hostile run, until a look at the process table has fallen into one. */
+const HOSTILE_TIMEOUTS_MS = [3_000, 12_000, 48_000];
+/**
+ * `\s*$` retries from every leading space and scans to the end each time: the work grows with the square of the
+ * run. A third of this keeps a fast machine busy for the hang bound, and this takes nine times as long.
+ */
+const HOSTILE_INPUT = `${' '.repeat(2_000_000)}x`;
 
 /**
  * One node between an input and an output, as the workflow file holds it. `timeoutMs` is the node's own limit.
@@ -89,38 +99,29 @@ const WINDOWS_QUERY = [
   'if ($rows) { ConvertTo-Json -Compress -InputObject @($rows) }',
 ].join('\n');
 
+const execute = promisify(execFile);
+
 /** The processes of `binary` that carry the regex worker bootstrap: `[{ pid, ppid }]`. */
-export function workerProcesses(binary) {
+export async function workerProcesses(binary) {
   const image = basename(binary);
   if (process.platform === 'win32') {
-    const query = spawnSync(
+    const encoded = Buffer.from(WINDOWS_QUERY, 'utf16le').toString('base64');
+    const { stdout } = await execute(
       'powershell.exe',
-      [
-        '-NoProfile',
-        '-NonInteractive',
-        '-ExecutionPolicy',
-        'Bypass',
-        '-EncodedCommand',
-        Buffer.from(WINDOWS_QUERY, 'utf16le').toString('base64'),
-      ],
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
       {
-        encoding: 'utf8',
         windowsHide: true,
-        timeout: 60_000,
+        timeout: HANG_BOUND_MS,
         env: { ...process.env, E2E_WORKER_IMAGE: image, E2E_WORKER_MARKER: WORKER_MARKER },
       },
     );
-    if (query.status !== 0) {
-      throw failure('The process table could not be read.', `${query.stdout}\n${query.stderr}`);
-    }
-    const output = query.stdout.trim();
-    return output === '' ? [] : JSON.parse(output);
+    return stdout.trim() === '' ? [] : JSON.parse(stdout);
   }
-  const output = execFileSync('ps', ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='], {
-    encoding: 'utf8',
+  const { stdout } = await execute('ps', ['-axww', '-o', 'pid=', '-o', 'ppid=', '-o', 'command='], {
     maxBuffer: 64 * 1024 * 1024,
+    timeout: HANG_BOUND_MS,
   });
-  return parseProcessTable(output)
+  return parseProcessTable(stdout)
     .filter(({ command }) => command.includes(WORKER_MARKER) && command.includes(image))
     .map(({ pid, ppid }) => ({ pid, ppid }));
 }
@@ -133,6 +134,11 @@ function killProcess(pid) {
   }
 }
 
+/** Leaves no busy process behind a check that failed. */
+async function killWorkers({ binary, listWorkers }) {
+  for (const { pid } of await listWorkers(binary)) killProcess(pid);
+}
+
 const sleep = (ms) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 
 function failure(label, detail) {
@@ -141,11 +147,9 @@ function failure(label, detail) {
 
 /**
  * Runs `/workflows run <file>` in print mode and records workers observed as this process's children.
- * A run that outlasts `limitMs` is killed and flagged.
+ * A run that reaches its limit is killed and flagged.
  */
-async function runWorkflow(context, file, { limitMs }) {
-  const { listWorkers, now, schedule } = context;
-  const started = now();
+async function runWorkflow(context, file) {
   const child = spawn(
     context.binary,
     ['-p', `/workflows run ${file}`, '--output-format', 'json', '--no-session-persistence'],
@@ -175,22 +179,20 @@ async function runWorkflow(context, file, { limitMs }) {
     });
   });
   let overran = false;
-  const cancelLimit = schedule(() => {
+  const cancelLimit = context.schedule(() => {
     overran = true;
     if (child.pid !== undefined) killProcess(child.pid);
-  }, limitMs);
+  }, HANG_BOUND_MS, 'run');
   const workers = new Set();
   while (!exited) {
-    for (const { pid, ppid } of listWorkers(context.binary)) {
-      if (ppid === child.pid) {
-        workers.add(pid);
-      }
+    for (const { pid, ppid } of await context.listWorkers(context.binary)) {
+      if (ppid === child.pid) workers.add(pid);
     }
     await Promise.race([closed, sleep(100)]);
   }
   const { status, signal } = await closed;
   cancelLimit();
-  return { status, signal, stdout, stderr, wallMs: now() - started, overran, workers };
+  return { status, signal, stdout, stderr, overran, workers };
 }
 
 /** The `{ type, result, subtype }` envelope print mode writes with `--output-format json`. */
@@ -205,36 +207,34 @@ function envelopeOf(run, label) {
 
 function describe(run) {
   return (
-    `status ${String(run.status)} signal ${String(run.signal)} after ${run.wallMs}ms` +
-    `${run.overran ? ' (killed: it did not end in time)' : ''}\n` +
+    `status ${String(run.status)} signal ${String(run.signal)}` +
+    `${run.overran ? ` (killed: it did not end within ${HANG_BOUND_MS}ms)` : ''}\n` +
     `stdout:\n${run.stdout.slice(0, 2000)}\nstderr:\n${run.stderr.slice(0, 2000)}`
   );
 }
 
-/** Waits briefly for a worker's exit to be reaped, then removes any that remain so a failure leaves no busy process. */
-async function leftoverWorkers(binary, listWorkers) {
-  const deadline = Date.now() + 5000;
-  let remaining = listWorkers(binary);
-  while (remaining.length > 0 && Date.now() < deadline) {
+/** Waits until no worker of the binary is left. One that nothing stopped is still there at the limit. */
+async function expectNoWorkerLeft({ binary, listWorkers, schedule }, label) {
+  let over = false;
+  const cancelLimit = schedule(() => { over = true; }, HANG_BOUND_MS, 'leftover');
+  let left = await listWorkers(binary);
+  while (left.length > 0 && !over) {
     await sleep(250);
-    remaining = listWorkers(binary);
+    left = await listWorkers(binary);
   }
-  for (const { pid } of remaining) killProcess(pid);
-  return remaining.map(({ pid }) => pid);
+  cancelLimit();
+  if (left.length > 0) {
+    const pids = left.map(({ pid }) => pid).join(', ');
+    throw failure(`${label}: regex worker process(es) ${pids} outlived the run.`, '');
+  }
 }
 
-/** Verdict on the catastrophic run; throws for each way the case can be passed vacuously or fail. */
-export function assertHostileRun(run, { timeoutMs, marginMs, baselineMs }) {
-  const bound = baselineMs + timeoutMs + marginMs;
-  if (run.overran) {
-    throw failure(
-      `The hostile run hung: it did not end within ${bound}ms (an ordinary run took ${baselineMs}ms, the node's timeout is ${timeoutMs}ms).`,
-      describe(run),
-    );
-  }
+/** Verdict on the catastrophic run; throws unless it ended as the refusal of the node's `timeoutMs`. */
+export function assertHostileRun(run, timeoutMs) {
+  if (run.overran) throw failure('The hostile run hung.', describe(run));
   const envelope = envelopeOf(run, 'Hostile run');
   const refusal =
-    /^Workflow failed \((\d+)ms\): regex: Task execution timed out after (\d+)ms$/u.exec(
+    /^Workflow failed \(\d+ms\): regex: Task execution timed out after (\d+)ms$/u.exec(
       envelope.result ?? '',
     );
   if (run.status !== 1 || envelope.subtype !== 'error' || refusal === null) {
@@ -243,39 +243,24 @@ export function assertHostileRun(run, { timeoutMs, marginMs, baselineMs }) {
       describe(run),
     );
   }
-  const [, durationMs, limitMs] = refusal.map(Number);
   // The worker reports the remaining deadline after setup, not necessarily the configured timeout.
-  if (
-    limitMs <= 0 ||
-    limitMs > timeoutMs ||
-    durationMs < timeoutMs ||
-    durationMs > timeoutMs + marginMs
-  ) {
-    throw failure(
-      `The refusal reports ${durationMs}ms against a ${timeoutMs}ms timeout; expected the timeout to elapse, then the run to end within ${marginMs}ms.`,
-      describe(run),
-    );
-  }
-  if (run.workers.size === 0) {
-    throw failure(
-      `The hostile run never had a regex worker child process (a command line carrying ${WORKER_MARKER}); the case did not reach the compiled-binary worker.`,
-      describe(run),
-    );
-  }
-  if (run.wallMs > bound) {
-    throw failure(`The hostile run took ${run.wallMs}ms; the bound is ${bound}ms.`, describe(run));
+  const limitMs = Number(refusal[1]);
+  if (limitMs <= 0 || limitMs > timeoutMs) {
+    throw failure(`The refusal names ${limitMs}ms against a ${timeoutMs}ms timeout.`, describe(run));
   }
 }
 
 /**
- * `listWorkers(binary)` reads the process table, `now()` times a run and `schedule(expire, ms)` arms the limit of
- * the trust question and of each run, returning its cancel.
+ * `listWorkers(binary)` reads the process table; `schedule(expire, ms, step)` arms the limit of the trust question,
+ * of each `run` and of each wait for a `leftover` worker, returning its cancel.
  */
 export async function runRegexWorkerE2e(binaryPath, options = {}) {
-  const { listWorkers = workerProcesses, now = Date.now, schedule = limitTimer } = options;
-  const timeoutMs = options.timeoutMs ?? HOSTILE_TIMEOUT_MS;
-  const marginMs = options.marginMs ?? MARGIN_MS;
-  const hostileInput = options.hostileInput ?? HOSTILE_INPUT;
+  const {
+    listWorkers = workerProcesses,
+    schedule = limitTimer,
+    hostileTimeoutsMs = HOSTILE_TIMEOUTS_MS,
+    hostileInput = HOSTILE_INPUT,
+  } = options;
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-regex-worker-')));
   // The worker deliberately drops inherited environment variables. A per-fixture executable name
   // still identifies its workers after reparenting without selecting another run's processes.
@@ -284,9 +269,9 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
   // Reassigned once the repository exists: see below.
   let workspace = join(root, 'workspace');
   const env = fixtureProcessEnvironment(home);
-  const context = { binary, workspace, env, listWorkers, now, schedule };
+  const context = { binary, workspace, env, listWorkers, schedule };
   const cli = (args) =>
-    spawnSync(binary, args, { cwd: workspace, env, encoding: 'utf8', timeout: 120_000 });
+    spawnSync(binary, args, { cwd: workspace, env, encoding: 'utf8', timeout: HANG_BOUND_MS });
   const writeWorkflow = (name, definition) =>
     writeFileSync(join(workspace, name), JSON.stringify(definition));
   try {
@@ -334,12 +319,8 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
         search: '\\d+',
         flags: 'g',
         replacement: '#',
-        timeoutMs: ORDINARY_TIMEOUT_MS,
+        timeoutMs: HANG_BOUND_MS,
       }),
-    );
-    writeWorkflow(
-      'hostile.json',
-      regexWorkflow({ text: hostileInput, search: '\\s*$', replacement: '', timeoutMs }),
     );
 
     const expectOrdinary = (run, label) => {
@@ -354,42 +335,37 @@ export async function runRegexWorkerE2e(binaryPath, options = {}) {
         throw failure(`${label}: the ordinary regex operation did not succeed.`, describe(run));
       }
     };
-    const expectNoWorkerLeft = async (label) => {
-      const leaked = await leftoverWorkers(binary, listWorkers);
-      if (leaked.length > 0) {
-        throw failure(
-          `${label}: regex worker process(es) ${leaked.join(', ')} outlived the run (now killed).`,
-          '',
-        );
-      }
-    };
 
-    const ordinary = await runWorkflow(context, 'ordinary.json', { limitMs: 120_000 });
-    expectOrdinary(ordinary, 'Ordinary run');
-    await expectNoWorkerLeft('Ordinary run');
+    expectOrdinary(await runWorkflow(context, 'ordinary.json'), 'Ordinary run');
+    await expectNoWorkerLeft(context, 'Ordinary run');
 
-    const hostile = await runWorkflow(context, 'hostile.json', {
-      limitMs: ordinary.wallMs + timeoutMs + marginMs,
-    });
-    try {
-      assertHostileRun(hostile, { timeoutMs, marginMs, baselineMs: ordinary.wallMs });
-    } catch (error) {
-      // A run that failed its own checks may have left its worker busy; remove it before reporting.
-      await leftoverWorkers(binary, listWorkers);
-      throw error;
+    let hostile;
+    for (const timeoutMs of hostileTimeoutsMs) {
+      writeWorkflow(
+        'hostile.json',
+        regexWorkflow({ text: hostileInput, search: '\\s*$', replacement: '', timeoutMs }),
+      );
+      hostile = await runWorkflow(context, 'hostile.json');
+      assertHostileRun(hostile, timeoutMs);
+      await expectNoWorkerLeft(context, 'Hostile run');
+      if (hostile.workers.size > 0) break;
     }
-    await expectNoWorkerLeft('Hostile run');
+    if (hostile.workers.size === 0) {
+      throw failure(
+        `No hostile run had a regex worker child process (a command line carrying ${WORKER_MARKER}); the case did not reach the compiled-binary worker.`,
+        describe(hostile),
+      );
+    }
 
-    const recovery = await runWorkflow(context, 'ordinary.json', { limitMs: 120_000 });
-    expectOrdinary(recovery, 'Run after the hostile one');
-    await expectNoWorkerLeft('Run after the hostile one');
+    expectOrdinary(await runWorkflow(context, 'ordinary.json'), 'Run after the hostile one');
+    await expectNoWorkerLeft(context, 'Run after the hostile one');
 
     return (
       `regex-worker=passed; worker=child process(es) ${[...hostile.workers].join(',')}; ` +
-      `hostile=timeout refusal in ${hostile.wallMs}ms (ordinary ${ordinary.wallMs}ms); leaked=0; recovery=passed`
+      'hostile=timeout refusal; leaked=0; recovery=passed'
     );
   } finally {
-    await leftoverWorkers(binary, listWorkers).catch(() => undefined);
+    await killWorkers(context).catch(() => undefined);
     await stopFixtureBroker(env);
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
   }
