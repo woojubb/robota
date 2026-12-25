@@ -499,7 +499,7 @@ export interface ILocalPeerSendResult {
  * `agent-product` depends on `agent-framework`, not the other way round, so importing its
  * `IPresetRegistry` would invert the layering to describe a value this package only hands to a
  * command. Structural typing means the registry `agent-product` builds satisfies this without
- * either package naming the other.
+ * either package naming the other's type.
  *
  * Only the three members `/preset` actually calls are named. A port that mirrors a whole contract it
  * does not use is a second copy of that contract waiting to drift.

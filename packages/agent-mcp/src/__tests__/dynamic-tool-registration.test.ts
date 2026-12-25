@@ -4,7 +4,7 @@ const fixtureImage =
  * A discovered tool registers through the EXISTING generic dynamic-tool contract.
  *
  * No MCP-specific runtime branch is needed anywhere: `createDiscoveredTool` returns an ordinary
- * `IToolWithEventService`. `tool-is-registrable.test.ts` holds that slot alone; this file goes on
+ * `IToolWithEventService`. `tool-is-registrable.test.ts` tests only that slot; this file goes on
  * to what the tool does once it is registered.
  */
 

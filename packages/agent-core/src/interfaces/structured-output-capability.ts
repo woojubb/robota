@@ -1,10 +1,10 @@
 /**
  * How a (provider, model) pair can be asked for structured output, and how sure we are.
  *
- * Without it the runtime cannot know whether the attempt it is wrapping carries a schema at all. A
- * provider whose surface cannot express `json_schema` accepts the request and ignores it, the retry
- * loop sees prose, and the caller gets "failed schema validation after 3 attempts" — three full
- * model calls to discover something knowable before the first was sent.
+ * Without it the runtime could not know whether the attempt it is wrapping carries a schema at all.
+ * A provider whose surface cannot express `json_schema` would accept the request and ignore it, the
+ * retry loop would see prose, and the caller would get "failed schema validation after 3 attempts"
+ * — three full model calls to discover something knowable before the first was sent.
  *
  * Two axes, not one. A flat `'native' | 'none' | 'unknown'` would keep the axis the runtime does
  * not act on and discard the one that decides what gets sent:

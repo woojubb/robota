@@ -311,11 +311,12 @@ describe('child-process permission mode projection', () => {
  * What a FORK job puts on the wire.
  *
  * In plain mode the parent writes the copy to the session store and sends the child an id, which
- * the child resolves on its own side, so a plain fork payload is the plain job's payload plus one
- * string on the request. A sealing parent cannot keep to that — a subagent never holds the keys
- * that open a sealed record — so the record it holds crosses, but only as the top-level
- * `resumeHeld` token, beside a write grant that carries no secret, and within a bound. That is a
- * property of the payload PRODUCER, so it is measured here against `projectStartPayloadSealing` and
+ * the child resolves on its own side, so none of the conversation crosses: a plain fork payload
+ * adds the id on the request, the lease the runner lends with it and, where one is configured, the
+ * store reference. A sealing parent cannot keep to that — a subagent never holds the keys that open
+ * a sealed record — so the record it holds crosses, but only as the top-level `resumeHeld` token,
+ * beside a write grant that carries no secret, and within a bound. That is a property of the
+ * payload PRODUCER, so it is measured here against `projectStartPayloadSealing` and
  * `projectStartPayload`, the functions that build it; the runner adds the grant its sealer issues
  * when it sends the payload, as these cases do.
  */

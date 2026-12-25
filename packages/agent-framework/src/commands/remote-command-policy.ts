@@ -10,8 +10,8 @@
  * denies by origin. The `'remote'` source tag survives purely for attribution/telemetry + this
  * optional seam.
  *
- * Denying remote commands by default would gate only the narrow `command` verb: the model's tools
- * and skills, the dominant side-effecting routes, are not commands.
+ * Denying remote commands by default would gate only the narrow `command` verb: what the model
+ * runs, its tools and skills, is the dominant side-effecting route and never reaches this policy.
  */
 
 /** Optional restriction seam. `readOnly` = `resolveRequiresPermission(command) === false`. Returns whether the command may execute. */

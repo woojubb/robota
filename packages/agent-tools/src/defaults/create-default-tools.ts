@@ -83,9 +83,8 @@ export function createDefaultTools(options: ICreateDefaultToolsOptions): Functio
     createReadTool(fileOptions),
     createWriteTool(fileOptions),
     createEditTool(fileOptions),
-    // Built per call, NOT the module-level singletons. A singleton is context-free by
-    // construction, so with one registered `Glob`/`Grep` could enumerate outside the session's
-    // working directory while `Read`/`Write`/`Edit` are contained.
+    // Built per call, because each is bound to this session's `cwd`: a shared instance would search
+    // under another session's root.
     ...(separate ? [] : [createGlobTool(hostFileOptions), createGrepTool(hostFileOptions)]),
     // Also built per call. `webFetchTool` is a module-level singleton in `agent-tools`: two
     // concurrently open sessions built from this set (e.g. two `sessionParticipant`s) would share

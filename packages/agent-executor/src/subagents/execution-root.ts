@@ -3,8 +3,8 @@ import type { ISubagentSpawnRequest } from './types.js';
 /**
  * The directory a spawned subagent actually runs in.
  *
- * It is also the root the subagent's file tools are contained by. A runner that let a child fall
- * back to `process.cwd()` would run it in the PARENT's directory, whatever the request asked for.
+ * A runner that let a child fall back to `process.cwd()` would run it in the PARENT's directory,
+ * whatever the request asked for, and a child process builds its file tools with this root.
  *
  * A worktree-isolated job runs in its WORKTREE. Isolating a subagent into a worktree and then running
  * it in the parent's checkout would defeat the isolation entirely, so the worktree wins when present.

@@ -6,9 +6,9 @@ import { executePresetCommand } from '../preset-command.js';
  * `/preset` discovers through the registry the HOST resolved with.
  *
  * Startup preset resolution uses a per-call instance registry, and a command runs with only an
- * `ICommandHostContext`. With no path from there to the instance the shell built, `/preset` could
- * only read a registry shared by the process, and two products in one process, each with its own
- * presets, would share one.
+ * `ICommandHostContext`. With no path from there to the instance the shell built, `/preset` would
+ * list only the built-ins, and a registry shared by the process would give two products in it each
+ * other's presets.
  *
  * The registry arrives in the host-ADAPTER bag, the path `/permission-mode` and `/plugin` already take
  * to their host capabilities. A capability the composition root supplies is what that bag is for, and

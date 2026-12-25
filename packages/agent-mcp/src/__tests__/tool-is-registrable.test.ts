@@ -1,9 +1,9 @@
 /**
  * An MCP tool can actually be registered as an agent tool.
  *
- * The runtime's tool slot is `IToolWithEventService`, and registration calls `setEventService`
- * UNCONDITIONALLY: a tool of the narrow `ITool` that a caller cast past the type error would still
- * end in a `TypeError` at registration.
+ * The runtime's tool slot is `IToolWithEventService`, and `ConversationAgent.updateTools` calls
+ * `setEventService` on every tool it is given: a tool of the narrow `ITool` that a caller cast past
+ * the type error would end in a `TypeError` there.
  *
  * These rows assert the CONTRACT rather than the types. A compile-time check would pass as soon as
  * the methods exist, including a `setEventService` that is a no-op and discards the service — which
