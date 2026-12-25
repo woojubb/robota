@@ -16,6 +16,7 @@ const ORIGIN = 'https://shop.example';
 const PLATFORM_CLIENT = 'https://console.platform.example/oauth/client-metadata.json';
 const CALLBACK = 'https://console.platform.example/v1/connections/callback';
 const VERIFIER = 'v'.repeat(43) + '-verifier';
+const NOW = new Date('2026-12-07T09:00:00.000Z');
 
 async function challengeOf(verifier: string): Promise<string> {
   const digest = new Uint8Array(
@@ -39,7 +40,7 @@ function deps(over: Partial<IOAuthDeps> = {}): IOAuthDeps {
     secret: 'oauth-secret-for-tests',
     registered: REGISTERED,
     origin: ORIGIN,
-    once: memoryOnce(),
+    once: memoryOnce(() => NOW.getTime()),
     // The platform's client ID metadata document.
     fetch: async (input) =>
       String(input) === PLATFORM_CLIENT
@@ -49,7 +50,7 @@ function deps(over: Partial<IOAuthDeps> = {}): IOAuthDeps {
             redirect_uris: [CALLBACK],
           })
         : new Response('missing', { status: 404 }),
-    now: () => new Date('2026-12-07T09:00:00.000Z'),
+    now: () => NOW,
     ...over,
   };
 }
@@ -108,7 +109,7 @@ describe('the shop authorization server', () => {
     });
     const refused = await serveMcp(new Request(`${ORIGIN}/mcp`, { method: 'POST', body: '{}' }), {
       token: 'static',
-      today: new Date(),
+      today: NOW,
       returns: memoryReturns(),
       accessTokenScopes: (value) => accessTokenScopes(d, value),
       challenge: challenge(ORIGIN),
@@ -161,7 +162,7 @@ describe('the shop authorization server', () => {
       }),
       {
         token: 'static',
-        today: new Date(),
+        today: NOW,
         returns: memoryReturns(),
         accessTokenScopes: (value) => accessTokenScopes(d, value),
       },
@@ -282,7 +283,7 @@ describe('the shop authorization server', () => {
         }),
         {
           token: 'static',
-          today: new Date(),
+          today: NOW,
           returns: memoryReturns(),
           accessTokenScopes: (value) => accessTokenScopes(d, value),
           insufficientScope: (needed) => insufficientScope(ORIGIN, needed),
@@ -354,5 +355,15 @@ describe('the shop authorization server', () => {
     ).toMatchObject({
       token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
     });
+  });
+
+  it('forgets a used key only once its lifetime has passed', async () => {
+    let time = NOW.getTime();
+    const once = memoryOnce(() => time);
+    expect(await once.claim('code', 300)).toBe(true);
+    time += 299_999;
+    expect(await once.claim('code', 300)).toBe(false);
+    time += 1;
+    expect(await once.claim('code', 300)).toBe(true);
   });
 });
