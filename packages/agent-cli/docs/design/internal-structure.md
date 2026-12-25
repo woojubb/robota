@@ -28,6 +28,7 @@ code and no user depends on where a file sits.
 | File                           | Role                                                                                                                                               |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bin.ts`                       | `__PRODUCT_CLI_NAME__` binary entry: hardens the process, then calls `startCliEntry()`                                                             |
+| `broker-bin.ts`                | The entry a source run starts its workspace-root broker with, so the broker does not compile the CLI; a built CLI re-enters itself                 |
 | `cli-entry.ts`                 | `startCliEntry()`: installs the diagnostics sink and the last-resort crash policy, handles the internal root-broker start, then calls `startCli()` |
 | `cli-crash-policy.ts`          | The crash policy `startCliEntry()` installs                                                                                                        |
 | `process-hardening.ts`         | `hardenProductProcess()`: same-user inspection hardening that only a product executable applies to its own process                                 |

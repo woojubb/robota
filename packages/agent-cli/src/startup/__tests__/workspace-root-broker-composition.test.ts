@@ -1,17 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 
-import {
-  prepareRestrictedRoot,
-  requestWorkspaceRootBroker,
-  workspaceRootBrokerEndpoint,
-} from '@robota-sdk/agent-local-host';
+import { prepareRestrictedRoot } from '@robota-sdk/agent-local-host';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import {
   createBrokeredWorkspaceTrust,
   staleBrokerMessage,
@@ -34,12 +31,14 @@ describe.skipIf(process.platform === 'win32')(
       mkdirSync(home);
       mkdirSync(root);
       const runtime = createTestProductRuntime('test-product', { HOME: home });
-      const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
       const output: string[] = [];
       const write = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown) => {
         output.push(String(chunk));
         return true;
       }) as never);
+      // The product bounds a start with a timer. Held here, the start ends with the broker's answer or
+      // its exit, however slow the machine is.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
         expect(
           await runWorkspaceTrustCommand(
@@ -57,17 +56,12 @@ describe.skipIf(process.platform === 'win32')(
           /^[0-9a-f]{8}-/u,
         );
       } finally {
+        vi.useRealTimers();
         write.mockRestore();
-        try {
-          const ready = await requestWorkspaceRootBroker(endpoint, { op: 'ping' });
-          if (ready.status === 'ready' && ready.pid !== process.pid) process.kill(ready.pid);
-        } catch {
-          /* The broker may already have exited. */
-        }
-        rmSync(dirname(endpoint), { recursive: true, force: true });
+        await stopTestWorkspaceBroker(runtime);
         rmSync(parent, { recursive: true, force: true });
       }
-    }, 30_000);
+    });
 
     it('refuses a desktop-approved candidate answered with --yes and leaves the root untrusted', async () => {
       const parent = mkdtempSync(join(tmpdir(), 'brokered-cli-trust-'));
@@ -77,20 +71,11 @@ describe.skipIf(process.platform === 'win32')(
       mkdirSync(root);
       execFileSync('git', ['init', '--quiet', root]);
       const runtime = createTestProductRuntime('test-product', { HOME: home });
-      const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-      mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
-      const broker = await startTestBroker(
-        endpoint,
-        dirname(endpoint),
-        runtime.layout.userPaths.workspaceTrust,
-      );
+      cleanups.push(async () => rmSync(parent, { recursive: true, force: true }));
+      const broker = await startTestRuntimeBroker(runtime);
+      cleanups.push(() => broker.close());
       const service = await createBrokeredWorkspaceTrust(runtime);
-      cleanups.push(async () => {
-        service.close();
-        await broker.close();
-        rmSync(dirname(endpoint), { recursive: true, force: true });
-        rmSync(parent, { recursive: true, force: true });
-      });
+      cleanups.push(async () => service.close());
 
       expect(await service.inspect(root)).toMatchObject({
         status: 'restricted',
@@ -109,7 +94,7 @@ describe.skipIf(process.platform === 'win32')(
         status: 'restricted',
         trustState: 'untrusted',
       });
-    }, 40_000);
+    });
   },
 );
 

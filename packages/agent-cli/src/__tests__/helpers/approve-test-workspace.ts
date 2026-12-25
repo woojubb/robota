@@ -17,35 +17,22 @@ export async function approveTestWorkspace(cwd: string, runtime: ICliRuntimeCont
   }
 }
 
-/** Stop only the broker launched for this fixture's disposable product state. */
+/**
+ * Stop the broker a product start launched for this fixture's disposable state. It is a detached
+ * process, so its end is followed through its answer, which it sends once it has closed and holds
+ * nothing any more. A test that can start the broker itself owns one with `startTestRuntimeBroker`.
+ */
 export async function stopTestWorkspaceBroker(runtime: ICliRuntimeContext | string): Promise<void> {
   const endpoint = workspaceRootBrokerEndpoint(typeof runtime === 'string' ? runtime : runtime.layout.userRoot);
-  let pid: number;
   try {
-    const response = await requestWorkspaceRootBroker(endpoint, { op: 'ping' });
-    if (response.status !== 'ready') return;
-    pid = response.pid;
-  } catch {
-    return;
-  }
-  if (pid === process.pid) throw new Error('The test broker resolved to the test process.');
-  try {
-    process.kill(pid);
+    const answer = await requestWorkspaceRootBroker(endpoint, { op: 'stop' });
+    if (answer.status !== 'stopped') throw new Error(`The test broker did not stop: ${JSON.stringify(answer)}.`);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
+    // No broker was started for this state, or it has ended.
+    if (!['ENOENT', 'ECONNREFUSED'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
   }
-  const deadline = Date.now() + 2_000;
-  while (Date.now() < deadline) {
-    try {
-      process.kill(pid, 0);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-      if (process.platform !== 'win32') rmSync(dirname(endpoint), { recursive: true, force: true });
-      return;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`The test broker ${pid} did not exit after SIGTERM.`);
+  // On Windows the endpoint is a pipe name and the broker's directory lies in the disposable state.
+  if (process.platform !== 'win32') rmSync(dirname(endpoint), { recursive: true, force: true });
 }
 
 /** Test-owned terminal enters an affirmative answer through the normal CLI prompt. */
@@ -65,10 +52,6 @@ export function approveTestWorkspaceCommand(
     }
     let output = '';
     let answered = false;
-    const timer = setTimeout(() => {
-      terminal.kill();
-      reject(new Error('The workspace trust question timed out.'));
-    }, 30_000);
     terminal.onData((chunk) => {
       output += chunk;
       if (!answered && output.includes('Trust this exact folder? [y/N]')) {
@@ -76,8 +59,8 @@ export function approveTestWorkspaceCommand(
         terminal.write('y\r');
       }
     });
+    // A command that ends without asking settles too, with its own exit code and output.
     terminal.onExit(({ exitCode }) => {
-      clearTimeout(timer);
       resolve({ code: exitCode, status: exitCode, stdout: output, stderr: output });
     });
   });

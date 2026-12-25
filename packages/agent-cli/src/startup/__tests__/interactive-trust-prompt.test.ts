@@ -1,4 +1,4 @@
-import { createTestProductEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { cleanupTestProductRuntimes, createTestProductEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { resolveCliRuntimeContext } from '../product-bootstrap.js';
 /**
  * An interactive start in an untrusted workspace asks whether to trust it, before the
@@ -10,13 +10,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { askToTrustWorkspace, startsNewTuiSession, trustQuestionFor } from '../interactive-trust-prompt.js';
 import { resolveInitialCliWorkspaceProjectAccess } from '../workspace-project-composition.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
-import { approveTestWorkspace, stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
+import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
+import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
 
 // `inspectPreTrustProjectPaths` reports every path as `unavailable` unless run on Linux (see
 // its own doc comment), which makes the filtering `trustQuestionFor` does deterministic to assert only
@@ -30,33 +33,47 @@ vi.mock('@robota-sdk/agent-framework/node', async (importOriginal) => {
   return { ...actual, inspectPreTrustProjectPaths };
 });
 
-const cleanup: Array<() => void | Promise<void>> = [];
-afterEach(async () => {
-  for (const undo of cleanup.splice(0).reverse()) await undo();
+// One HOME and one broker for the file: a trust decision is about one folder, and every test decides
+// about a repository of its own.
+const runtime = createTestProductRuntime();
+let broker: ITestBrokerProcess | undefined;
+const scratches: string[] = [];
+
+beforeAll(async () => {
+  broker = await startTestRuntimeBroker(runtime);
+});
+
+afterAll(async () => {
+  await broker?.close();
+  cleanupTestProductRuntimes();
+});
+
+beforeEach(() => {
+  vi.stubEnv('HOME', runtime.userHome);
+});
+
+afterEach(() => {
+  for (const scratch of scratches.splice(0)) rmSync(scratch, { recursive: true, force: true });
   vi.unstubAllEnvs();
 });
 
-/** An untrusted Git workspace, with the trust store in a temporary HOME. */
+/** A Git workspace nobody was asked about yet. */
 function untrustedRepository(): string {
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-trust-prompt-')));
-  cleanup.push(() => rmSync(scratch, { recursive: true, force: true }));
-  const home = join(scratch, 'home');
+  scratches.push(scratch);
   const repo = join(scratch, 'repo');
-  mkdirSync(home);
   execFileSync('git', ['init', '--quiet', repo]);
-  vi.stubEnv('HOME', home);
-  cleanup.push(() => stopTestWorkspaceBroker(createTestProductRuntime('test-product', { HOME: home })));
   return repo;
 }
 
 describe('askToTrustWorkspace', () => {
   it('asks at an interactive start, and a yes starts it Trusted and records the grant', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const written: string[] = [];
     const confirm = vi.fn(async () => true);
 
-    const result = await askToTrustWorkspace(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const result = await askToTrustWorkspace(access, repo, { productRuntime: runtime,
       interactive: true,
       accessFixed: false,
       confirm,
@@ -69,17 +86,17 @@ describe('askToTrustWorkspace', () => {
     expect(written.join('')).toContain('Project sources');
     expect(result.status).toBe('trusted');
     // Recorded, so the next start is Trusted without asking.
-    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) })).resolves.toMatchObject({
+    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime })).resolves.toMatchObject({
       status: 'trusted',
     });
   });
 
   it('starts Restricted on a no, and says how to trust it later', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const written: string[] = [];
 
-    const result = await askToTrustWorkspace(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const result = await askToTrustWorkspace(access, repo, { productRuntime: runtime,
       interactive: true,
       accessFixed: false,
       confirm: async () => false,
@@ -90,7 +107,7 @@ describe('askToTrustWorkspace', () => {
     expect(written.join('')).toContain(
       'Starting Restricted. Trust it later with: test-product trust --yes',
     );
-    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) })).resolves.toMatchObject({
+    await expect(resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime })).resolves.toMatchObject({
       status: 'restricted',
     });
   });
@@ -103,10 +120,10 @@ describe('askToTrustWorkspace', () => {
     ],
   ])('does not ask for %s', async (_case, flags) => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const confirm = vi.fn(async () => true);
 
-    const result = await askToTrustWorkspace(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const result = await askToTrustWorkspace(access, repo, { productRuntime: runtime,
       ...flags,
       confirm,
       write: () => undefined,
@@ -120,7 +137,7 @@ describe('askToTrustWorkspace', () => {
     const confirm = vi.fn(async () => true);
     for (const state of ['identity-unavailable', 'store-unavailable'] as const) {
       const access = createRestrictedWorkspaceProjectAccess(state, '/nowhere');
-      await askToTrustWorkspace(access, '/nowhere', {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+      await askToTrustWorkspace(access, '/nowhere', { productRuntime: runtime,
         interactive: true,
         accessFixed: false,
         confirm,
@@ -171,10 +188,10 @@ describe('startsNewTuiSession', () => {
 describe('askToTrustWorkspace when the grant fails', () => {
   it('says so and starts Restricted rather than failing the start', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     const written: string[] = [];
 
-    const result = await askToTrustWorkspace(access, repo, {productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }),
+    const result = await askToTrustWorkspace(access, repo, { productRuntime: runtime,
       interactive: true,
       accessFixed: false,
       confirm: async () => true,
@@ -194,7 +211,7 @@ describe('askToTrustWorkspace when the grant fails', () => {
 describe('trustQuestionFor — rows with an unknown state are omitted', () => {
   it('lists only rows whose kind is known, in the same order', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     // Deliberately mixed and out of the candidate list's own order, so a passing test cannot be an
     // accident of "everything happens to line up".
     inspectPreTrustProjectPaths.mockImplementationOnce((_identity: unknown, paths: readonly string[]) =>
@@ -203,7 +220,7 @@ describe('trustQuestionFor — rows with an unknown state are omitted', () => {
       ),
     );
 
-    const question = trustQuestionFor(access, repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }));
+    const question = trustQuestionFor(access, repo, runtime);
 
     expect(question?.loads.length).toBeGreaterThan(0);
     expect(question?.loads.every((line) => !line.startsWith('  [unavailable]'))).toBe(true);
@@ -213,12 +230,12 @@ describe('trustQuestionFor — rows with an unknown state are omitted', () => {
 
   it('every row unknown leaves no rows — no "[unavailable]" noise', async () => {
     const repo = untrustedRepository();
-    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: createTestProductRuntime('test-product', { HOME: process.env['HOME'] }) });
+    const access = await resolveInitialCliWorkspaceProjectAccess(repo, { productRuntime: runtime });
     inspectPreTrustProjectPaths.mockImplementationOnce((_identity: unknown, paths: readonly string[]) =>
       paths.map(() => ({ kind: 'unavailable' })),
     );
 
-    const question = trustQuestionFor(access, repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }));
+    const question = trustQuestionFor(access, repo, runtime);
 
     expect(question?.loads).toEqual([]);
   });
@@ -227,7 +244,7 @@ describe('trustQuestionFor — rows with an unknown state are omitted', () => {
 describe('test-product trust status --json', () => {
   it('reveals only admitted provider environment names, including selected-file references', async () => {
     const repo = untrustedRepository();
-    const home = process.env['HOME']!;
+    const home = runtime.userHome!;
     const selectedFile = join(home, 'selected.env');
     writeFileSync(selectedFile, Object.entries({
       ...createTestProductEnvironment('test-product'),
@@ -240,9 +257,9 @@ describe('test-product trust status --json', () => {
       SYNTHETIC_DESTINATION: 'https://fixture.invalid',
       UNRELATED_PRIVATE_TOKEN: 'unrelated-secret-value',
     }).map(([key, value]) => `${key}=${value}`).join('\n'));
-    const runtime = resolveCliRuntimeContext({ environment: { HOME: home, PRODUCT_CONFIG_FILE: selectedFile } });
-    const projectSettings = join(repo, runtime.layout.projectDirectory, 'settings.json');
-    mkdirSync(join(repo, runtime.layout.projectDirectory));
+    const selected = resolveCliRuntimeContext({ environment: { HOME: home, PRODUCT_CONFIG_FILE: selectedFile } });
+    const projectSettings = join(repo, selected.layout.projectDirectory, 'settings.json');
+    mkdirSync(join(repo, selected.layout.projectDirectory));
     writeFileSync(projectSettings, '{ malformed until trusted }');
     const definitions = [{
       type: 'openai',
@@ -252,21 +269,21 @@ describe('test-product trust status --json', () => {
     }];
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
-      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, definitions)).toBe(0);
+      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, selected, definitions)).toBe(0);
       expect(JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join(''))).not.toHaveProperty('providerEnvRefs');
 
       writeFileSync(projectSettings, JSON.stringify({
         currentProvider: 'project',
         providers: { project: { type: 'openai', model: 'fixture-model', apiKey: '$ENV:SYNTHETIC_PROJECT_KEY' } },
       }));
-      mkdirSync(runtime.layout.userRoot, { recursive: true });
-      writeFileSync(runtime.layout.userPaths.settings, JSON.stringify({
+      mkdirSync(selected.layout.userRoot, { recursive: true });
+      writeFileSync(selected.layout.userPaths.settings, JSON.stringify({
         providers: { user: { type: 'openai', model: 'fixture-model', apiKey: '$ENV:SYNTHETIC_USER_KEY' } },
       }));
       stdout.mockClear();
-      expect(await approveTestWorkspace(repo, runtime)).toBe(0);
+      expect(await approveTestWorkspace(repo, selected)).toBe(0);
       stdout.mockClear();
-      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, definitions)).toBe(0);
+      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, selected, definitions)).toBe(0);
       const output = stdout.mock.calls.map(([text]) => String(text)).join('');
       const report = JSON.parse(output) as { state: string; providerEnvRefs: string[] };
       expect(report.state).toBe('trusted');
@@ -281,6 +298,8 @@ describe('test-product trust status --json', () => {
       expect(output).not.toContain('unrelated-secret-value');
     } finally {
       stdout.mockRestore();
+      // The selected product keeps its state in the shared root; its provider settings end with this test.
+      rmSync(selected.layout.userPaths.settings, { force: true });
     }
   });
 
@@ -288,7 +307,7 @@ describe('test-product trust status --json', () => {
     const repo = untrustedRepository();
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     try {
-      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions())).toBe(0);
+      expect(await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, productProviderDefinitions())).toBe(0);
       const report = JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join('')) as {
         state: string;
         workspace: string;
@@ -307,9 +326,9 @@ describe('test-product trust status --json', () => {
       }
 
       stdout.mockClear();
-      expect(await approveTestWorkspace(repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }))).toBe(0);
+      expect(await approveTestWorkspace(repo, runtime)).toBe(0);
       stdout.mockClear();
-      await runWorkspaceTrustCommand(['status', '--json'], repo, createTestProductRuntime('test-product', { HOME: process.env['HOME'] }), productProviderDefinitions());
+      await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, productProviderDefinitions());
       expect(JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join(''))).toMatchObject({
         state: 'trusted',
         askable: false,
