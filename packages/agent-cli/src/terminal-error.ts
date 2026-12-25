@@ -3,7 +3,7 @@
  *
  * A message can quote a settings file, a model's reply or another process, and a terminal obeys the
  * control sequences in it. The terminal interface shows such text through its sanitizer. Of what the
- * command line writes, these go through here to the same one:
+ * command line writes, these, among others, go through here to the same one:
  *
  * - errors: what ends the CLI or the interface; what stops a start, other than one from a link; the
  *   failure of a print run, of `eval`, of `trust`, of the update check, of `session view`, of
@@ -20,13 +20,13 @@
  * - the questions about resuming, attaching and releasing, and the folder and the sources that a
  *   question about trust or `trust` shows.
  *
- * Every other write of the command line to a terminal is direct. That holds for a sentence of the
- * CLI's own in the groups above too, such as a usage line or what `--attach` says of an argument it
- * does not take, for a warning that a library or remote control emits as a warning of the process,
- * and for what `bin/agent.cjs` prints when the CLI does not load. The writes that a program may
- * read are direct as well: the lines that the headless and the broker entry, `acp` and `mcp serve`
- * write themselves, and the result of a command on stdout unless it is named above, a model's
- * answer in print mode included.
+ * Other writes of the command line to a terminal are direct. Among them are a sentence of the CLI's
+ * own in the groups above, such as a usage line or what `--attach` says of an argument it does not
+ * take; a warning that a library or remote control emits as a warning of the process; and what
+ * `bin/agent.cjs` prints when the CLI does not load. The writes that a program may read are direct
+ * as well: the lines that the headless and the broker entry, `acp` and `mcp serve` write
+ * themselves, and the result of a command on stdout unless it is named above, a model's answer in
+ * print mode included.
  *
  * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
  * line on the screen. And a sequence that is opened and never closed takes the rest of its line with
