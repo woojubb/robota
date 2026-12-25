@@ -8,7 +8,7 @@
  * not need them. A permissive umask is set so a mode assertion cannot pass on an inherited one.
  */
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { runProcessEndNow } from '@robota-sdk/agent-core/node';
 import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
@@ -86,32 +86,52 @@ async function compositionFor(options: { ephemeral: boolean }) {
   return { project, home, productRuntime, createStore };
 }
 
+/** One turn of an ephemeral run that edited `notes.txt`, and where its checkpoint lies. */
+async function checkpointedRun() {
+  const { project, productRuntime, createStore } = await compositionFor({ ephemeral: true });
+  const store = createStore();
+  await store.beginTurn({ sessionId: 'session_1', prompt: `rewrite notes ${CANARY}` });
+  await store.captureFile(join(project, 'notes.txt'));
+  writeFileSync(join(project, 'notes.txt'), 'after', 'utf8');
+  await store.finalizeTurn();
+
+  const parent = productRuntime.layout.userPaths.ephemeralCheckpoints;
+  const [directoryName] = readdirSync(parent);
+  const directory = join(parent, directoryName!);
+  const turn = join(directory, 'session_1', 'turn-0001');
+  return {
+    project,
+    store,
+    parent,
+    directory,
+    preImage: join(turn, 'files', '000001.content'),
+    manifest: join(turn, 'manifest.json'),
+  };
+}
+
 describe('edit checkpoints of a run that persists no session', () => {
+  it('keep the pre-image and the prompt in a per-process directory of the state root, nothing in the project', async () => {
+    const { project, store, directory, preImage, manifest } = await checkpointedRun();
+
+    expect(readdirSync(project)).toEqual(['notes.txt']);
+    expect(basename(directory)).toMatch(
+      new RegExp(`^checkpoints-${process.pid}-[A-Za-z0-9]{6}$`, 'u'),
+    );
+    expect(readFileSync(preImage, 'utf8')).toBe(`before ${CANARY}`);
+    expect(readFileSync(manifest, 'utf8')).toContain(CANARY);
+    expect(store.list('session_1')).toEqual([expect.objectContaining({ fileCount: 1 })]);
+  });
+
+  // Windows has no mode bits: the access list the user's profile inherits keeps others out.
   it.skipIf(process.platform === 'win32')(
-    'keep the pre-image and the prompt in an owner-only per-process directory of the state root, nothing in the project',
+    'lie in directories and files that only the owner can open',
     async () => {
-      const { project, productRuntime, createStore } = await compositionFor({ ephemeral: true });
-      const store = createStore();
+      const { parent, directory, preImage, manifest } = await checkpointedRun();
 
-      await store.beginTurn({ sessionId: 'session_1', prompt: `rewrite notes ${CANARY}` });
-      await store.captureFile(join(project, 'notes.txt'));
-      writeFileSync(join(project, 'notes.txt'), 'after', 'utf8');
-      await store.finalizeTurn();
-
-      expect(readdirSync(project)).toEqual(['notes.txt']);
-      const parent = productRuntime.layout.userPaths.ephemeralCheckpoints;
-      const [directoryName] = readdirSync(parent);
-      expect(directoryName).toMatch(new RegExp(`^checkpoints-${process.pid}-[A-Za-z0-9]{6}$`, 'u'));
-      const directory = join(parent, directoryName!);
-      const preImage = join(directory, 'session_1/turn-0001/files/000001.content');
-      const manifest = join(directory, 'session_1/turn-0001/manifest.json');
-      expect(readFileSync(preImage, 'utf8')).toBe(`before ${CANARY}`);
-      expect(readFileSync(manifest, 'utf8')).toContain(CANARY);
       expect([parent, directory, join(directory, 'session_1')].map(mode)).toEqual([
         0o700, 0o700, 0o700,
       ]);
       expect([preImage, manifest].map(mode)).toEqual([0o600, 0o600]);
-      expect(store.list('session_1')).toEqual([expect.objectContaining({ fileCount: 1 })]);
     },
   );
 

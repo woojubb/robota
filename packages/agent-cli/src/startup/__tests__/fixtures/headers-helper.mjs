@@ -1,6 +1,7 @@
 // A header helper for tests. The first argument picks the behaviour.
 import { spawn } from 'node:child_process';
-import { openSync, readFileSync, writeFileSync, writeSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 
 const mode = process.argv[2] ?? 'ok';
 
@@ -34,14 +35,21 @@ if (mode === 'ok') {
   process.exit(3);
 } else if (mode === 'large') {
   process.stdout.write('x'.repeat(70 * 1024));
-} else if (mode === 'hang') {
-  // Leaves a grandchild behind, to prove the whole tree is killed. Both processes hold the test's
-  // pipe open, so the pipe ends only once both are gone. The line in it says the tree is up and
-  // names the group it runs in.
-  const report = openSync(process.argv[3], 'w');
-  spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
-    stdio: ['ignore', 'ignore', 'ignore', report],
-  });
-  writeSync(report, `${process.pid}\n`);
-  setInterval(() => {}, 1000);
+} else if (mode === 'hang' || mode === 'linger') {
+  // Leaves a grandchild behind, to prove the whole tree is killed. Each of the two holds a connection
+  // to the test for as long as it runs. One whose test is gone ends by itself.
+  const port = process.argv[3];
+  if (mode === 'hang') {
+    spawn(process.execPath, [process.argv[1], 'linger', port], {
+      stdio: 'ignore',
+      windowsHide: true,
+      // Windows ends an attached child together with the Node process that started it, so there only
+      // a detached one shows that the tree was killed and not the helper alone.
+      detached: process.platform === 'win32',
+    });
+  }
+  connect(Number(port), '127.0.0.1')
+    .on('error', () => undefined)
+    .on('close', () => process.exit())
+    .resume();
 }
