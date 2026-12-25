@@ -3,7 +3,7 @@
  * advisory probe never changes or fails the main fetch.
  */
 
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createWebFetchTool } from '../builtins/web-fetch-tool.js';
 
@@ -64,6 +64,22 @@ function hangUntilAborted(init?: RequestInit): Promise<Response> {
     );
   });
 }
+
+/** Every deadline the tool asks for, by its milliseconds. One passes only when the test aborts it. */
+const deadlines = new Map<number, AbortController>();
+
+beforeEach(() => {
+  deadlines.clear();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+    const deadline = new AbortController();
+    deadlines.set(ms, deadline);
+    return deadline.signal;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const pointer = `This site publishes an LLM index at ${INDEX} (llms.txt); fetch it for a curated map of the docs.`;
 
@@ -140,40 +156,46 @@ describe('WebFetch llms.txt pointer', () => {
   );
 
   it('cuts a slow probe off at its deadline and returns the page without a pointer', async () => {
+    const passed = new DOMException('The probe took too long', 'TimeoutError');
+    let probeSignal: AbortSignal | null | undefined;
     const { call, requested } = harness({
       [PAGE]: () => html(),
-      [INDEX]: (init) => hangUntilAborted(init),
+      [INDEX]: (init) => {
+        probeSignal = init?.signal;
+        const response = hangUntilAborted(init);
+        deadlines.get(2_000)!.abort(passed);
+        return response;
+      },
     });
 
-    const started = Date.now();
     const result = await call(PAGE);
-    const elapsed = Date.now() - started;
 
     expect(requested).toEqual([PAGE, INDEX]);
+    expect(probeSignal?.reason).toBe(passed);
     expect(result).toEqual({ success: true, output: 'Start Install the SDK.' });
-    expect(elapsed).toBeGreaterThanOrEqual(1_500);
-    expect(elapsed).toBeLessThan(5_000);
-  }, 10_000);
+  });
 
   it('does not remember a probe the caller cancelled as a miss', async () => {
     const controller = new AbortController();
+    const cancelled = new Error('The caller cancelled');
+    let cancelledProbe: AbortSignal | null | undefined;
     let probes = 0;
     const { call } = harness({
       [PAGE]: () => html(),
       [INDEX]: (init) => {
         probes += 1;
         if (probes === 1) {
-          setTimeout(() => controller.abort(), 10);
-          return hangUntilAborted(init);
+          cancelledProbe = init?.signal;
+          const response = hangUntilAborted(init);
+          controller.abort(cancelled);
+          return response;
         }
         return text(VALID_INDEX);
       },
     });
 
-    const cancelledAt = Date.now();
     await call(PAGE, controller.signal).catch(() => undefined);
-    // The probe honours the caller's signal instead of waiting out its own deadline.
-    expect(Date.now() - cancelledAt).toBeLessThan(1_000);
+    expect(cancelledProbe?.reason).toBe(cancelled);
     const second = await call(PAGE);
 
     expect(probes).toBe(2);
