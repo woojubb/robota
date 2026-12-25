@@ -6,16 +6,7 @@
  * the process's own key. Either way a person's `/rewind` reads are refused while the keyring holder
  * is locked, so "locked" means one thing for what they read of a conversation.
  */
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 import { isArtifactCorruptError } from '@robota-sdk/agent-core';
@@ -24,6 +15,7 @@ import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
 import {
@@ -56,7 +48,7 @@ afterEach(() => {
 });
 
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }

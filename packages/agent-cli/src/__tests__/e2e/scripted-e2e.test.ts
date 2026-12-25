@@ -173,7 +173,7 @@ describe('scripted agent-loop E2E', () => {
       const result = await runScripted(project, ['-p', 'try a harmless request'], scripted);
 
       expect(result.exitCode).toBe(1);
-      expect(result.stderr).toContain('.test-product/settings.json');
+      expect(result.stderr).toContain(join('.test-product', 'settings.json'));
       expect(result.stderr).toContain(type);
       expect(scripted.requests).toHaveLength(0);
     },

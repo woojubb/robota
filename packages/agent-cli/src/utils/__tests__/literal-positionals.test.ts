@@ -1,4 +1,5 @@
 import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { removeTestHome } from '../../__tests__/helpers/test-home.js';
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,9 +67,10 @@ describe('flags are read only from the part of argv before `--`', () => {
   it('does not start the attach command for a prompt that spells --attach', async () => {
     const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const productRuntime = createTestProductRuntime();
     try {
       const handled = await runPreparsedCliCommand(
-        {productRuntime: createTestProductRuntime(),  providerDefinitions: [] },
+        { productRuntime, providerDefinitions: [] },
         ['node', 'test-product', '-p', '--', '--attach'],
         '/nonexistent-test-product-attach-cwd',
       );
@@ -76,6 +78,7 @@ describe('flags are read only from the part of argv before `--`', () => {
     } finally {
       stdout.mockRestore();
       stderr.mockRestore();
+      await removeTestHome(productRuntime.userHome!, productRuntime);
     }
   });
 

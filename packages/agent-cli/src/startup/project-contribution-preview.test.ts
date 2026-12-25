@@ -99,7 +99,7 @@ describe('task-context source preview', () => {
       {
         id: 'tasks:custom/tasks',
         label: 'Active task context',
-        relativePath: 'custom/tasks',
+        relativePath: join('custom', 'tasks'),
         expectedKind: 'directory',
       },
     ]);

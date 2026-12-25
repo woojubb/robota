@@ -1,6 +1,5 @@
 import { createTestProductRuntime } from '../../helpers/product-runtime.js';
 /** An embedding host that supplies an approval made through The product's own MCP control plane. */
-import { homedir } from 'node:os';
 import type { IToolCallScheduling } from '@robota-sdk/agent-core';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
@@ -13,7 +12,8 @@ import { createProductUserSettingsSources } from '../../../product/user-settings
 
 const approvalStore = new InMemoryMCPActivationApprovalStore();
 const productRuntime = createTestProductRuntime('test-product', {
-  HOME: homedir(),
+  // The home its owner chose; `homedir()` asks Windows, which answers with the account's own.
+  HOME: process.env.HOME,
   PRODUCT_WS_TOKEN: process.env.PRODUCT_WS_TOKEN,
   PRODUCT_WS_PORT: process.env.PRODUCT_WS_PORT,
   ...(process.env.PRODUCT_FIXTURE_MEASURE_TIMING === '1' ? {

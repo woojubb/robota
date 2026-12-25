@@ -1,4 +1,7 @@
-import { createBuiltInBinaryEnvironment } from './helpers/product-runtime.js';
+import {
+  createBuiltInBinaryEnvironment,
+  createBuiltInBinaryRuntime,
+} from './helpers/product-runtime.js';
 /**
  * `robota acp` run from source as an editor would launch it: a child process speaking ACP on
  * its stdio, driven by the SDK's own client. The replay provider answers from a recorded log, so no
@@ -15,12 +18,11 @@ import { fileURLToPath } from 'node:url';
 import { client, ndJsonStream } from '@agentclientprotocol/sdk';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 
-import { endSourceRuns, spawnSourceRun } from './helpers/source-run.js';
+import { SOURCE_CLI, endSourceRuns, spawnSourceRun } from './helpers/source-run.js';
+import { removeTestHome } from './helpers/test-home.js';
 
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 
-const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
-const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
 const replayLog = fileURLToPath(new URL('./e2e/fixtures/tool-call.jsonl', import.meta.url));
 const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-acp-run-')));
 const home = path.join(scratch, 'home');
@@ -39,13 +41,16 @@ writeFileSync(
 execFileSync('git', ['init', '--quiet', repo]);
 writeFileSync(path.join(repo, 'PROBE.txt'), 'probe contents\n');
 
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+afterAll(async () => {
+  await removeTestHome(home, createBuiltInBinaryRuntime(home));
+  rmSync(scratch, { recursive: true, force: true });
+});
 
 /** Launch the agent and connect an SDK editor client to its stdio. */
 function launch(extra: readonly string[]) {
   const run = spawnSourceRun(
-    launcher,
-    ['acp', '--session-log', replayLog, '--no-session-persistence', ...extra],
+    process.execPath,
+    [...SOURCE_CLI, 'acp', '--session-log', replayLog, '--no-session-persistence', ...extra],
     { cwd: repo, env: createBuiltInBinaryEnvironment(home) },
   );
   const { child } = run;
@@ -80,8 +85,7 @@ function launch(extra: readonly string[]) {
   };
 }
 
-// `scripts/dev/agent` is a POSIX shell script.
-describe.runIf(process.platform !== 'win32')('acp from source', () => {
+describe('acp from source', () => {
   afterEach(endSourceRuns);
 
   it('refuses an untrusted workspace inside session/new, naming the trust command, and stays up', async () => {

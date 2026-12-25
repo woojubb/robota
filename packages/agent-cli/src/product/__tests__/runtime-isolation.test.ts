@@ -337,8 +337,8 @@ describe('per-invocation CLI product isolation', () => {
     });
     expect(createProductUserSettingsSources(isolated)).toHaveLength(1);
     expect(isolated.layout.projectSettingsPaths.map((entry) => entry.relativePath)).toEqual([
-      '.cedar/settings.json',
-      '.cedar/settings.local.json',
+      join('.cedar', 'settings.json'),
+      join('.cedar', 'settings.local.json'),
     ]);
     const selected = createTestProductRuntime('amber', {
       HOME: userHome,
@@ -351,7 +351,7 @@ describe('per-invocation CLI product isolation', () => {
     ).toContain(join(userHome, '.shared/settings.json'));
     expect(selected.layout.projectSettingsPaths).toContainEqual({
       scope: 'project-local',
-      relativePath: '.shared/local.json',
+      relativePath: join('.shared', 'local.json'),
     });
   });
 

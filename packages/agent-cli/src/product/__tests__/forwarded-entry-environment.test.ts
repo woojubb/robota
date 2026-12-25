@@ -1,10 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { removeTestHome } from '../../__tests__/helpers/test-home.js';
 import { validateForwardedEnvironment } from '../../startup/early-forwarded-daemon.js';
 import { resolveCliRuntimeContext } from '../../startup/product-bootstrap.js';
 import { childProductEnvironment } from '../child-environment.js';
@@ -15,8 +16,8 @@ import { productChildProviderEnvironment } from '../subagent-composition.js';
 import { createProductUserSettingsSources } from '../user-settings.js';
 
 const roots: string[] = [];
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+afterEach(async () => {
+  for (const root of roots.splice(0)) await removeTestHome(root);
 });
 
 function runtimeWith(declared: readonly string[] | undefined) {
