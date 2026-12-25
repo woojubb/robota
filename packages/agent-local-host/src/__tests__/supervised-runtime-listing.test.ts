@@ -1,28 +1,34 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { once } from 'node:events';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { controlSocketPath, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
+import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
 import { isControlCwd, isCurrentActivity, listSupervisedRuntimes } from '../supervised-control-client.js';
+import { createSupervisedTestRoot, type ISupervisedTestRoot } from '../testing-supervised-root.js';
 import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from './helpers/control-endpoint.js';
 
 const GENERATION = FIXTURE_GENERATION;
 const FIRST = '1bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const SECOND = '2bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const THIRD = '3bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
+/** Only what the endpoints do, or a cancellation, ends these requests: never how long they take. */
+const PATIENT = { deadline: new AbortController().signal };
 
+let directory: ISupervisedTestRoot;
 let root: string;
 const endpoints: IControlEndpoint[] = [];
 
 beforeEach(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'rt-')));
+  directory = createSupervisedTestRoot();
+  root = directory.root;
+  ensurePrivateDirectory(root);
 });
 
 afterEach(async () => {
   for (const endpoint of endpoints.splice(0)) await endpoint.close();
-  rmSync(root, { recursive: true, force: true });
+  directory.remove();
 });
 
 async function runtime(
@@ -43,7 +49,7 @@ describe('listing supervised runtimes', () => {
     const endpoint = await runtime(FIRST, running({
       activity: 'idle', cwd: '/work/project', daemon: true, restricted: true, certified: true, name: 'Morning review',
     }));
-    const listed = await listSupervisedRuntimes(root);
+    const listed = await listSupervisedRuntimes(root, PATIENT);
     expect(listed).toEqual([{
       id: FIRST, liveness: 'alive', generation: GENERATION, control: 'available',
       status: {
@@ -59,7 +65,7 @@ describe('listing supervised runtimes', () => {
 
   it('lists a runtime that reports nothing with the activity unknown and no optional field', async () => {
     await runtime(FIRST, running());
-    const [listed] = await listSupervisedRuntimes(root);
+    const [listed] = await listSupervisedRuntimes(root, PATIENT);
     expect(listed?.status).toStrictEqual({
       activity: 'unknown',
       reply: { id: FIRST, status: 'running', generation: GENERATION },
@@ -71,7 +77,7 @@ describe('listing supervised runtimes', () => {
     writeRegistration(root, FIRST, { id: FIRST, pid: process.pid, startedAt: 'a start that has ended', generation: GENERATION });
     writeRegistration(root, SECOND, { id: SECOND, pid: 'not a pid', startedAt, generation: GENERATION });
     writeRegistration(root, THIRD, { id: THIRD, pid: process.pid, startedAt });
-    expect(await listSupervisedRuntimes(root)).toStrictEqual([
+    expect(await listSupervisedRuntimes(root, PATIENT)).toStrictEqual([
       { id: FIRST, liveness: 'dead', control: 'unavailable' },
       { id: SECOND, liveness: 'unknown', control: 'unavailable', problem: 'invalid-registration' },
       { id: THIRD, liveness: 'alive', control: 'unavailable' },
@@ -79,7 +85,7 @@ describe('listing supervised runtimes', () => {
   });
 
   it('lists nothing for a directory without registrations or one that does not exist', async () => {
-    expect(await listSupervisedRuntimes(root)).toEqual([]);
+    expect(await listSupervisedRuntimes(root, PATIENT)).toEqual([]);
     expect(await listSupervisedRuntimes(join(root, 'absent'))).toEqual([]);
   });
 
@@ -93,7 +99,7 @@ describe('listing supervised runtimes', () => {
     ['hangs up without answering', undefined],
   ])('lists a live runtime whose control %s as unavailable, with nothing it said', async (_name, answer) => {
     await runtime(FIRST, () => answer);
-    expect(await listSupervisedRuntimes(root)).toStrictEqual([
+    expect(await listSupervisedRuntimes(root, PATIENT)).toStrictEqual([
       { id: FIRST, liveness: 'alive', control: 'unavailable' },
     ]);
   });
@@ -101,19 +107,24 @@ describe('listing supervised runtimes', () => {
   it('lists a live runtime whose socket is gone as unavailable', async () => {
     await runtime(FIRST, running());
     rmSync(controlSocketPath(root, FIRST));
-    expect(await listSupervisedRuntimes(root)).toStrictEqual([
+    expect(await listSupervisedRuntimes(root, PATIENT)).toStrictEqual([
       { id: FIRST, liveness: 'alive', control: 'unavailable' },
     ]);
   });
 
   it('lists runtimes in id order however long each takes to answer', async () => {
-    await runtime(THIRD, running({ activity: 'idle' }));
+    const thirdAsked = Promise.withResolvers<void>();
+    const third = await runtime(THIRD, (request, context) => {
+      thirdAsked.resolve();
+      return running({ activity: 'idle' })(request, context);
+    });
     await runtime(FIRST, async (_request, context) => {
-      await new Promise<void>((resolve) => setTimeout(resolve, 60));
+      await thirdAsked.promise;
+      await once(third.connections[0]!, 'close');
       return replyOf(context.id, context.generation, { status: 'running', activity: 'working' });
     });
     writeRegistration(root, SECOND, { id: SECOND, pid: process.pid, startedAt: 'a start that has ended', generation: GENERATION });
-    const listed = await listSupervisedRuntimes(root);
+    const listed = await listSupervisedRuntimes(root, PATIENT);
     expect(listed.map((entry) => [entry.id, entry.control, entry.status?.activity])).toEqual([
       [FIRST, 'available', 'working'],
       [SECOND, 'unavailable', undefined],
@@ -123,19 +134,40 @@ describe('listing supervised runtimes', () => {
 });
 
 describe('listing supervised runtimes and cancelling', () => {
+  /** A runtime that takes its status request and never answers it. */
+  async function silentRuntime(): Promise<{ endpoint: IControlEndpoint; asked: Promise<void> }> {
+    const asked = Promise.withResolvers<void>();
+    const endpoint = await runtime(FIRST, () => {
+      asked.resolve();
+      return new Promise<never>(() => undefined);
+    });
+    return { endpoint, asked: asked.promise };
+  }
+
+  it('says of a live runtime that did not answer by the deadline that its time ran out', async () => {
+    const { asked } = await silentRuntime();
+    const deadline = new AbortController();
+    const listing = listSupervisedRuntimes(root, { deadline: deadline.signal });
+    await asked;
+    deadline.abort();
+    expect(await listing).toStrictEqual([
+      { id: FIRST, liveness: 'alive', control: 'unavailable', timedOut: true },
+    ]);
+  });
+
   it('rejects at once when it is already cancelled, asking nobody', async () => {
     const endpoint = await runtime(FIRST, running());
     const abort = new AbortController();
     abort.abort();
-    await expect(listSupervisedRuntimes(root, abort.signal)).rejects.toThrow(/abort/i);
+    await expect(listSupervisedRuntimes(root, { signal: abort.signal })).rejects.toThrow(/abort/i);
     expect(endpoint.lines).toEqual([]);
   });
 
   it('rejects when cancelled while a status request is unanswered, and closes that connection', async () => {
-    const endpoint = await runtime(FIRST, () => new Promise<never>(() => undefined));
+    const { endpoint, asked } = await silentRuntime();
     const abort = new AbortController();
-    const listing = listSupervisedRuntimes(root, abort.signal);
-    await vi.waitFor(() => expect(endpoint.lines).toHaveLength(1));
+    const listing = listSupervisedRuntimes(root, { ...PATIENT, signal: abort.signal });
+    await asked;
     const closed = new Promise<void>((resolve) => endpoint.connections[0]!.once('close', () => resolve()));
     abort.abort();
     await expect(listing).rejects.toThrow(/abort/i);
@@ -146,7 +178,7 @@ describe('listing supervised runtimes and cancelling', () => {
 describe('the fields every control endpoint reports', () => {
   async function statusOf(body: Record<string, unknown>) {
     const endpoint = await runtime(FIRST, running(body));
-    const [listed] = await listSupervisedRuntimes(root);
+    const [listed] = await listSupervisedRuntimes(root, PATIENT);
     await endpoint.close();
     endpoints.pop();
     const { reply, ...fields } = listed!.status!;
