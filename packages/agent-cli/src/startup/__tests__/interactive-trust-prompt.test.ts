@@ -145,7 +145,10 @@ describe('a folder whose name holds a control sequence, opened and not closed in
     stdout.mockClear();
 
     await runWorkspaceTrustCommand(['status', '--json'], cwd, runtime, definitions);
-    expect(JSON.parse(stdout.mock.calls.join(''))).toMatchObject({ workspace: dirname(cwd) });
+    const json = stdout.mock.calls.join('');
+    expect(json).toContain(`"workspace":${JSON.stringify(dirname(cwd))},`);
+    expect(json).toContain('safe\u009d-other"');
+    expect(json).toBe(`${JSON.stringify(JSON.parse(json))}\n`);
   });
 });
 

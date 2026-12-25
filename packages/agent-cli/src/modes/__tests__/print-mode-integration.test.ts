@@ -126,6 +126,7 @@ async function runPrint(
   sessionResolution: IPrintModeSessionResolution = {},
   beforeExit?: () => Promise<void>,
   orgPolicy?: IOrgPolicy,
+  args: Partial<IParsedCliArgs> = {},
 ): Promise<number> {
   const sessionStore = createNodeHostSessionStore(join(cwd, '.test-product', 'sessions'), {
     sealing: 'plain',
@@ -133,7 +134,7 @@ async function runPrint(
   try {
     await runPrintMode(
       createTestProductRuntime(), testHost, cwd,
-      makeArgs({ positional: [prompt] }),
+      makeArgs({ positional: [prompt], ...args }),
       { provider },
       sessionStore,
       [],
@@ -195,6 +196,15 @@ describe('print mode session resume integration', () => {
     };
     expect(await runPrint(cwd, 'hello', failingProvider, {}, cleanup)).toBe(1);
     expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives stdout the answer as the model wrote it, and the end of its line', async () => {
+    const answer = 'all:\n\tcc \u001b[31mmain.c\u001b[0m\t\u009b2K# done';
+    const { provider } = createRecordingProvider(answer);
+    // A bare run adds no line of its own about the effort.
+    const run = runPrint(cwd, 'Write a Makefile', provider, {}, undefined, undefined, { bare: true });
+    expect(await run).toBe(0);
+    expect(stdoutChunks.join('')).toBe(`${answer}\n`);
   });
 
   it('starts exactly one new session when no resume id is given (continue-or-start)', async () => {
