@@ -335,9 +335,10 @@ describe('a submit that finds its run already there', () => {
     h.platform.runs.set(turnId, {
       id: turnId,
       status: 'running',
-      request: {},
+      request: { input: 'something else' },
       body: 'something else',
       plan: [{ output: 'Hi.' }],
+      steps: [],
       answered: [],
     });
     const sent = await say('Hello', { turnId });

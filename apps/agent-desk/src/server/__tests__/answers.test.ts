@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
+import { outputsOf } from '@robota-sdk/agent-platform-robota/testing';
 import { describe, expect, it } from 'vitest';
 
-import { harness, makeAgent, newTurnId, publishAgent, type TAny } from './helpers';
+import { harness, makeAgent, newestRequest, newTurnId, publishAgent, type TAny } from './helpers';
 
 const ko = JSON.parse(
   readFileSync(new URL('./__fixtures__/ko-shop.json', import.meta.url), 'utf8'),
@@ -47,11 +48,11 @@ describe('many searches in one answer', () => {
     const { done, run } = await ask(7);
     expect(done.body.status).toBe('done');
     expect(h.platform.state.tooLarge).toBe(0);
-    const results = run?.answered[0]?.toolResults ?? [];
+    const results = outputsOf(run);
     expect(results).toHaveLength(7);
-    expect(results[0]?.output?.length).toBeGreaterThan(9_000);
+    expect(results[0]?.output.length).toBeGreaterThan(9_000);
     for (const later of results.slice(1)) {
-      expect(later.output?.length).toBeLessThan(300);
+      expect(later.output.length).toBeLessThan(300);
       expect(later.output).toMatch(/already/u);
       expect(later.isError).toBeUndefined();
     }
@@ -74,9 +75,9 @@ describe('many searches in one answer', () => {
     });
     await h.call('GET', `/api/turns/${sent.body.id}`);
     await h.call('GET', `/api/turns/${sent.body.id}`);
-    const answered = h.platform.runs.get(sent.body.id)?.answered ?? [];
-    expect(answered[0]?.toolResults[0]?.output?.length).toBeGreaterThan(9_000);
-    expect(answered[1]?.toolResults.every((r) => (r.output?.length ?? 0) < 300)).toBe(true);
+    const run = h.platform.runs.get(sent.body.id);
+    expect(outputsOf(run, 0)[0]?.output.length).toBeGreaterThan(9_000);
+    expect(outputsOf(run, 1).every((r) => r.output.length < 300)).toBe(true);
     expect(ask).toBeDefined();
   });
 
@@ -89,9 +90,9 @@ describe('many searches in one answer', () => {
     for (const calls of [7, 20]) {
       const { done, run } = await ask(calls);
       expect(done.body.status, String(calls)).toBe('done');
-      const answer = run?.answered[0]?.toolResults ?? [];
+      const answer = outputsOf(run);
       expect(answer).toHaveLength(calls);
-      expect(answer.every((r) => (r.output ?? '').length > 0)).toBe(true);
+      expect(answer.every((r) => r.output.length > 0)).toBe(true);
     }
     expect(h.platform.state.tooLarge).toBe(0);
   });
@@ -126,7 +127,7 @@ describe('a message the visitor sent from the card', () => {
     await h.call('POST', `/api/turns/${sent.body.id}/decision`, {
       body: { approve, ...(edit ?? {}) },
     });
-    const result = h.platform.runs.get(sent.body.id)?.answered[0]?.toolResults[0]?.output ?? '';
+    const result = outputsOf(h.platform.runs.get(sent.body.id))[0]?.output ?? '';
     h.platform.state.script = () => [{ output: 'Anything else?' }];
     await h.call('POST', `/api/public/${agent.slug}/messages`, {
       body: {
@@ -135,8 +136,7 @@ describe('a message the visitor sent from the card', () => {
         conversationId: sent.body.conversationId,
       },
     });
-    const input: string = [...h.platform.runs.values()].pop()?.request.input;
-    const instructions: string = [...h.platform.runs.values()].pop()?.request.instructions;
+    const { input, instructions } = newestRequest(h);
     return { result, input, instructions, h, agent };
   }
 
@@ -210,7 +210,7 @@ describe('a message the visitor sent from the card', () => {
       body: { text: 'and which contact?', turnId: newTurnId(), conversationId },
     });
     expect(asked.status).toBe(202);
-    const input: string = [...h.platform.runs.values()].pop()?.request.input;
+    const { input } = newestRequest(h);
     expect(line(input)).not.toHaveProperty('corrected');
     expect(line(input)).toMatchObject({ contact: '010-9999-0000' });
   });
@@ -232,7 +232,7 @@ describe('a message the visitor sent from the card', () => {
         turnId: newTurnId(),
       },
     });
-    const input: string = [...h.platform.runs.values()].pop()?.request.input;
+    const { input } = newestRequest(h);
     const lines = input.split('\n').filter((line) => line.startsWith('{'));
     const forged = lines.filter((line) => (JSON.parse(line) as TAny).event === 'message_sent');
     expect(forged).toHaveLength(0);

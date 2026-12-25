@@ -14,7 +14,7 @@ const agent: IPublicAgent = {
   greeting: 'Ask me about the desk.',
   starters: [],
   locale: 'en',
-  accent: 'teal',
+  accent: 'ocean',
 };
 
 /** The front page with a guide agent named in it, whose answer comes when the test says so. */

@@ -1,5 +1,5 @@
 /** Personal remote services: discovery, exact tool grants and disconnection. */
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import type { IConnectionView } from '../../shared/contract';
 import { Problem, useAttempt, useProblemWords } from '../actions/attempt';
@@ -54,6 +54,7 @@ export function Connections() {
   const [connections, setConnections] = useState<IConnectionView[]>();
   const [loadError, setLoadError] = useState<TFailure>();
   const [revision, setRevision] = useState(0);
+  const listUnderWay = useRef(false);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [wrong, setWrong] = useState<'name' | 'url'>();
@@ -63,13 +64,17 @@ export function Connections() {
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    listUnderWay.current = true;
     setLoadError(undefined);
     void desk.call('GET /connections', { signal: controller.signal }).then(
       ({ connections: found }) => {
-        if (active) setConnections(found);
+        if (!active) return;
+        listUnderWay.current = false;
+        setConnections(found);
       },
       (error: unknown) => {
         if (!active) return;
+        listUnderWay.current = false;
         const code = failureOf(error);
         setLoadError(code);
         if (code === 'signed_out') desk.signedOut();
@@ -80,6 +85,14 @@ export function Connections() {
       controller.abort();
     };
   }, [desk.call, desk.person, desk.signedOut, revision]);
+
+  /** A list asked for before the change may come without it, so one under way is asked for again. */
+  function change(
+    next: (old: IConnectionView[] | undefined) => IConnectionView[] | undefined,
+  ): void {
+    setConnections(next);
+    if (listUnderWay.current) setRevision((value) => value + 1);
+  }
 
   async function add(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -94,7 +107,7 @@ export function Connections() {
       desk.call('POST /connections', { body: { name: named, url: address } }),
     );
     if (!found) return;
-    setConnections((old) => [
+    change((old) => [
       ...(old ?? []).filter((connection) => connection.id !== found.connection.id),
       found.connection,
     ]);
@@ -103,11 +116,11 @@ export function Connections() {
   }
 
   function updated(connection: IConnectionView): void {
-    setConnections((old) => old?.map((item) => (item.id === connection.id ? connection : item)));
+    change((old) => old?.map((item) => (item.id === connection.id ? connection : item)));
   }
 
   function removed(id: string): void {
-    setConnections((old) => old?.filter((item) => item.id !== id));
+    change((old) => old?.filter((item) => item.id !== id));
     setNotice(t.removed);
   }
 

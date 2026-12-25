@@ -1,0 +1,8 @@
+{
+  // The tests run on Node. As a project of their own they do not show Node's globals to the Worker's code.
+  "extends": "./tsconfig.server.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "node"]
+  },
+  "exclude": []
+}
