@@ -467,7 +467,7 @@ it.each(['/desktop/', '/'])(
       expect((await approve(operatorAccess.approvalToken)).status).toBe(403);
       await expect.poll(() => existsSync(effect)).toBe(true);
       expect(readFileSync(effect, 'utf8')).toBe('APPROVED_ONCE');
-      if (process.env.PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE) {
+      if (process.env.DESKTOP_NATIVE_E2E_EXECUTABLE) {
         const nativeModule = fileURLToPath(
           new URL('../../../../../apps/agent-app/e2e/remote-runtime-e2e.mjs', import.meta.url),
         );

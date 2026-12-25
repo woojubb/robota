@@ -56,7 +56,7 @@ export async function exerciseDesktopRemote({
   );
   const product = buildRemoteDesktopProductFixture(join(appRoot, 'dist', 'electron'), join(directory, 'native-product'));
   const application = await electron.launch({
-    executablePath: process.env.PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE,
+    executablePath: process.env.DESKTOP_NATIVE_E2E_EXECUTABLE,
     args: ['--no-sandbox', '--disable-gpu', join(appRoot, 'dist/electron/main.js')],
     env: {
       ...inherited,
@@ -126,7 +126,7 @@ export async function exerciseDesktopRemote({
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const executable =
-    process.env.PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE ??
+    process.env.DESKTOP_NATIVE_E2E_EXECUTABLE ??
     createRequire(join(appRoot, 'package.json'))('electron');
   const result = spawnSync(
     'pnpm',
@@ -141,7 +141,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     {
       cwd: join(appRoot, '../..'),
       stdio: 'inherit',
-      env: { ...process.env, PRODUCT_DESKTOP_NATIVE_E2E_EXECUTABLE: executable },
+      env: { ...process.env, DESKTOP_NATIVE_E2E_EXECUTABLE: executable },
     },
   );
   process.exitCode = result.status ?? 1;
