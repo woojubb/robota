@@ -131,7 +131,6 @@ it.runIf(process.platform === 'linux')(
     expect(existsSync(at(SESSION, '.writer', 'active.owner'))).toBe(true);
     expect(existsSync(at(SIBLING, 'turn-0001'))).toBe(true);
   },
-  30_000,
 );
 
 it.runIf(process.platform === 'linux')(
@@ -152,5 +151,4 @@ it.runIf(process.platform === 'linux')(
       Buffer.from('stale pre-image'),
     );
   },
-  30_000,
 );
