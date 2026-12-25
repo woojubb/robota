@@ -176,7 +176,7 @@ it('supports the full 16 MiB raw manifest budget even when JSON escaping is larg
   );
   const skill = await client.skills!.get(uri);
   expect((await client.skills!.read(skill, uri)).text).toBe(largeContent);
-}, 15_000);
+});
 
 it('invalidates the old manifest when a refresh returns an invalid replacement', async () => {
   let invalid = false;
