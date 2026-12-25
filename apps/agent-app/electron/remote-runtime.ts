@@ -25,18 +25,18 @@ export const REMOTE_RUNTIME_FAILURE =
 /** The time one runtime goes by. */
 export interface IRemoteRuntimeTime {
   /**
-   * Bounds one HTTPS exchange from its request to the last byte of its response: calls `expire` when
-   * the exchange has taken too long, unless the returned cancel runs first. Bytes that keep arriving
-   * do not extend it.
+   * Bounds one step with the gateway: an HTTPS exchange up to the last byte of its response, or the
+   * opening of the upstream session. Calls `expire` when the step has taken too long, unless the
+   * returned cancel runs first. Bytes that keep arriving do not extend it.
    */
-  armExchangeDeadline(expire: () => void): () => void;
+  armDeadline(expire: () => void): () => void;
   /** Epoch milliseconds, which a pairing's expiry is judged by. */
   now(): number;
 }
-const EXCHANGE_DEADLINE_MS = 5000;
+const STEP_DEADLINE_MS = 5000;
 const SYSTEM_TIME: IRemoteRuntimeTime = {
-  armExchangeDeadline: (expire) => {
-    const timer = setTimeout(expire, EXCHANGE_DEADLINE_MS);
+  armDeadline: (expire) => {
+    const timer = setTimeout(expire, STEP_DEADLINE_MS);
     return () => clearTimeout(timer);
   },
   now: () => Date.now(),
@@ -150,7 +150,7 @@ export class DesktopRemoteRuntime {
           });
         },
       );
-      const cancelDeadline = this.time.armExchangeDeadline(() => {
+      const cancelDeadline = this.time.armDeadline(() => {
         req.destroy();
         reject(new Error(REMOTE_RUNTIME_FAILURE));
       });
@@ -196,13 +196,14 @@ export class DesktopRemoteRuntime {
         ca: this.ca,
         maxPayload: 128 * 1024,
         followRedirects: false,
-        handshakeTimeout: 5000,
         headers: {
           authorization: `Bearer ${paired.token}`,
           origin: url.origin.replace('wss:', 'https:'),
         },
       });
       this.upstream = remote;
+      const cancelDeadline = this.time.armDeadline(() => remote.terminate());
+      for (const settled of ['open', 'error', 'close']) remote.once(settled, cancelDeadline);
       remote.on('error', () => {
         void this.close();
       });

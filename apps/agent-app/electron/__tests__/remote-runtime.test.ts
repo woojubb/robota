@@ -17,6 +17,7 @@ import {
 
 import type { IRemotePermission } from '../remote-runtime.js';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 
 const HANG_BOUND_MS = 20_000;
 const NOW = 1_000_000;
@@ -60,12 +61,13 @@ function inbox<T>() {
   };
 }
 
-/** A clock that stands still, and an exchange deadline that passes only when the test says so. */
+/** A clock that stands still, and a deadline that passes only when the test says so. */
 function heldTime() {
   const armed = new Set<() => void>();
   return {
+    armed,
     now: () => NOW,
-    armExchangeDeadline: vi.fn((expire: () => void) => {
+    armDeadline: vi.fn((expire: () => void) => {
       armed.add(expire);
       return () => {
         armed.delete(expire);
@@ -153,7 +155,9 @@ describe.skipIf(process.platform === 'win32')(
     afterAll(() => rmSync(certificates, { recursive: true, force: true }));
 
     /** The owner's HTTPS gateway: pairs, records approvals and accepts the upstream session. */
-    async function openGateway(options: { expiresAt?: number; stallPairing?: boolean } = {}) {
+    async function openGateway(
+      options: { expiresAt?: number; stallPairing?: boolean; ignoreUpgrade?: boolean } = {},
+    ) {
       const exchanges = inbox<{
         url?: string;
         authorization?: string;
@@ -164,6 +168,7 @@ describe.skipIf(process.platform === 'win32')(
       const frames = inbox<TFrame>();
       const upstream = deferred<WebSocket>();
       const stalled = deferred<ServerResponse>();
+      const ignored = deferred<Duplex>();
       const wss = new WebSocketServer({ noServer: true });
       const server = createServer(
         {
@@ -202,6 +207,10 @@ describe.skipIf(process.platform === 'win32')(
       );
       server.on('upgrade', (req, socket, head) => {
         upgrades.add({ url: req.url, authorization: req.headers.authorization });
+        if (options.ignoreUpgrade) {
+          ignored.resolve(socket);
+          return;
+        }
         wss.handleUpgrade(req, socket, head, (ws) => {
           ws.on('message', (data) => frames.add(JSON.parse(String(data)) as TFrame));
           ws.send(
@@ -228,15 +237,17 @@ describe.skipIf(process.platform === 'win32')(
         frames,
         upstream: upstream.promise,
         stalled: stalled.promise,
+        ignored: ignored.promise,
       };
     }
 
     async function openRuntime(approve = vi.fn(async (_event: IRemotePermission) => true)) {
       const gateway = await openGateway();
-      const runtime = new DesktopRemoteRuntime(gateway.config, approve, heldTime());
+      const time = heldTime();
+      const runtime = new DesktopRemoteRuntime(gateway.config, approve, time);
       onTestFinished(() => runtime.close());
       const endpoint = await runtime.start();
-      return { gateway, runtime, endpoint, approve, upstream: await gateway.upstream };
+      return { gateway, runtime, endpoint, time, approve, upstream: await gateway.upstream };
     }
 
     /** A renderer connection that records every frame from its first one. */
@@ -379,14 +390,37 @@ describe.skipIf(process.platform === 'win32')(
       const response = await gateway.stalled;
       const abandoned = once(response, 'close');
       await begun;
-      expect(time.armExchangeDeadline).toHaveBeenCalledOnce();
+      expect(time.armDeadline).toHaveBeenCalledOnce();
       time.passDeadline();
       await refused;
       await abandoned;
       expect(response.writableEnded).toBe(false);
     });
 
-    it('allows an exchange five seconds by default', async () => {
+    it('gives up an upstream that accepts the connection but never answers the upgrade', async () => {
+      const gateway = await openGateway({ ignoreUpgrade: true });
+      const time = heldTime();
+      const runtime = new DesktopRemoteRuntime(gateway.config, async () => false, time);
+      const refused = expect(runtime.start()).rejects.toThrow(REMOTE_RUNTIME_FAILURE);
+      const socket = await gateway.ignored;
+      onTestFinished(() => void socket.destroy());
+      // The runtime drops the connection, which reaches this side as an end or as a reset.
+      socket.on('error', () => undefined);
+      socket.on('end', () => socket.destroy());
+      const abandoned = new Promise<void>((done) => socket.once('close', () => done()));
+      socket.resume();
+      time.passDeadline();
+      await refused;
+      await abandoned;
+    });
+
+    it('leaves no deadline behind once the remote session is open', async () => {
+      const { time } = await openRuntime();
+      expect(time.armDeadline).toHaveBeenCalledTimes(2);
+      expect(time.armed.size).toBe(0);
+    });
+
+    it('allows a step five seconds by default', async () => {
       const gateway = await openGateway({ stallPairing: true });
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       onTestFinished(() => void vi.useRealTimers());
