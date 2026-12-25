@@ -10,7 +10,6 @@ import {
   fixtureDiscovery,
   fixtureIdentity,
   fixtureTimeouts,
-  flushMicrotasks,
 } from './supervisor-test-helpers.js';
 import { MCPConnectionSupervisor } from '../supervisor/connection.js';
 
@@ -58,7 +57,7 @@ describe('MCPConnectionSupervisor — last-known-good on listChanged', () => {
     expect(supervisor.getLastKnownGood()?.discovery.tools.items).toHaveLength(1);
 
     session.fireListChanged('tools');
-    await flushMicrotasks();
+    await supervisor.whenBackgroundSettled();
 
     expect(openCount).toBe(1); // never reconnected
     const lastKnownGood = supervisor.getLastKnownGood();
@@ -104,7 +103,7 @@ describe('MCPConnectionSupervisor — last-known-good on listChanged', () => {
     await supervisor.discover();
 
     session.fireListChanged('prompts');
-    await flushMicrotasks();
+    await supervisor.whenBackgroundSettled();
 
     expect(openCount).toBe(1); // still never reconnected
 

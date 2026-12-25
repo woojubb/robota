@@ -219,10 +219,10 @@ keep theirs; `ALL_CODING_TASKS` lists the five and then this one, and both arms 
 - **Tree.** `src/outcome-coding-repository-build.ts` exports the fix's parent commit with `git archive` (a plain
   tree: no history, no pack objects) and keeps two files, the implementation and its package manifest. The kept
   files are byte for byte the repository's own, so their comments are too. The result is committed as
-  `src/outcome-coding-tasks-repository-data.ts`; a test rebuilds it from the two commits when the checkout has
-  them and compares (it is skipped in a shallow clone). Regenerate with
+  `src/outcome-coding-tasks-repository-data.ts`, which the task's digest freezes. In a checkout with the history of
+  both commits, regenerate it with
   `pnpm --filter robota-capability-agent-eval exec tsx src/outcome-coding-repository-build.ts`, then format the
-  result with prettier.
+  result with prettier; an unchanged task leaves no diff.
 - **Verifier.** It runs the implementation file directly (Node strips the types, so it needs Node 22.18 or
   later, and a fix written with syntax that is not erased, such as an `enum` or a constructor parameter property,
   fails to load and fails the task), and compares complete rendered outputs for the line breaks that already worked and for the ones the
