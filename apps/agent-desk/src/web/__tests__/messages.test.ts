@@ -184,6 +184,19 @@ describe('createWords', () => {
     expect(words.dayClock()).toBe('9 AM');
   });
 
+  it('tells a moment by the day of the reader: the time today, the date before, the year of another', () => {
+    const when = (zone: string, iso: string) =>
+      createWords('en', en, { zone, now: () => Date.parse('2026-01-02T12:00:00Z') }).when(iso);
+    expect(when('UTC', '2026-01-02T00:30:00Z')).toBe('12:30 AM');
+    expect(when('UTC', '2026-01-01T23:30:00Z')).toBe('Jan 1, 11:30 PM');
+    expect(when('UTC', '2025-12-31T23:30:00Z')).toBe('Dec 31, 2025, 11:30 PM');
+    // The same moments where the day is another one.
+    expect(when('Asia/Seoul', '2026-01-01T23:30:00Z')).toBe('8:30 AM');
+    expect(when('Asia/Seoul', '2025-12-31T23:30:00Z')).toBe('Jan 1, 8:30 AM');
+    expect(when('America/New_York', '2026-01-02T00:30:00Z')).toBe('Jan 1, 7:30 PM');
+    expect(when('America/New_York', '2026-01-01T03:30:00Z')).toBe('Dec 31, 2025, 10:30 PM');
+  });
+
   it('has words for a refusal that only a newer version knows, and never shows its code', () => {
     for (const [locale, messages] of [
       ['en', en],
