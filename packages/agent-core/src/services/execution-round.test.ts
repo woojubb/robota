@@ -397,8 +397,8 @@ describe('execution-round helpers', () => {
     });
 
     // A provider with no `effortTable()` and a native provider that DOES have one must behave
-    // IDENTICALLY, because the table is no longer consulted for the cache key at all:
-    // 'low' and 'high' never cross-hit in either case.
+    // IDENTICALLY, because the table is not consulted for the cache key at all: 'low' and 'high'
+    // never cross-hit in either case.
     it('behaves identically for a table-less provider and a table-bearing one', async () => {
       const effortTable = {
         verifiedAt: '2026-01-01',

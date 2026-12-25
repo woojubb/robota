@@ -1,8 +1,8 @@
 /**
  * The product's MCP sign-in opens the Node host's loopback callback listener under
- * the `oauth-callback` row. Plain mode listens exactly as before; secure mode keeps the callback,
- * because its rule (loopback, bound by a fresh path or a required state, single use, a timeout, no
- * session) admits nothing a same-user program could use.
+ * the `oauth-callback` row. Secure mode opens it as plain mode does, because its rule (loopback,
+ * bound by a fresh path or a required state, single use, a timeout, no session) admits nothing a
+ * same-user program could use.
  */
 import { request } from 'node:http';
 

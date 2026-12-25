@@ -131,7 +131,7 @@ function resolveEditStartLine(
  * Whether `filePath` may be read at all to build a diff preview — the ONE guard
  * every disk read in this file goes through, for both the pre-approval permission-request preview
  * (`session-prompt-registry.ts`, before the person has agreed to anything) and the post-execution
- * `tool_end` context read (which had the same gap before this file grew a pre-approval caller).
+ * `tool_end` context read.
  *
  * `cwd === undefined` refuses (no workspace to confine reads to — mirrors `agent-tools`'
  * `checkPathWithinCwd`'s fail-closed default). Containment is decided on CANONICAL

@@ -1,12 +1,12 @@
 /**
  * Deferred tool schemas and tool search, at the execution seam.
  *
- * The tool list handed to the provider used to be a per-run SNAPSHOT: `resolveProviderAndTools` read
- * the registry once and every round spread the same array. A tool registered — or loaded — in round
- * N was therefore invisible to round N+1, which is precisely the property a search tool needs.
+ * The tool list handed to the provider is read PER ROUND. With a per-run snapshot, a tool
+ * registered — or loaded — in round N would be invisible to round N+1, which is precisely the
+ * property a search tool needs.
  *
  * These cases drive a real `ConversationAgent` turn against the scripted provider and read the `IChatOptions`
- * it recorded, because the defect lives in WHEN the registry is read, and a test that calls the
+ * it recorded, because the property lies in WHEN the registry is read, and a test that calls the
  * round helper directly cannot see that. The search tool here is a test-local driver of the real
  * `IToolExecutionContext.deferredTools` port — agent-core owns the port and the residency mechanism,
  * the shipped `ToolSearch` builtin lives one layer up in agent-tools, and this package cannot import

@@ -8,11 +8,11 @@ import type { IParameterSchema } from '../interfaces/provider';
 /**
  * The tool-INPUT walk enforces the depth the tool schema advertises.
  *
- * Before this, `case 'object'` stopped at `typeof`: a schema could declare a nested object's fields
- * and requirements and nothing on the input path would ever look at them. The depth now belongs to
- * `validateAgainstJsonSchema`, the one complete walk, so the two cannot disagree about the same
- * payload. These tests also pin the ROOT messages callers depend on, because delegating depth must
- * not change what a caller already reads.
+ * Were a nested object checked by `typeof` alone, a schema could declare its fields and
+ * requirements and nothing on the input path would ever look at them. The depth belongs to
+ * `validateAgainstJsonSchema`, the one complete walk, so tool input and model output cannot be
+ * judged by different rules. These tests also pin the ROOT messages callers depend on, because
+ * delegating depth must not change what a caller already reads.
  */
 function errorsFor(
   parameters: Parameters<typeof getValidationErrors>[0],

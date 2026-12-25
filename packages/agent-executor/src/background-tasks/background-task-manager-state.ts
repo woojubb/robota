@@ -93,8 +93,8 @@ export function markBackgroundTaskCancelled(
   reason: string | undefined,
   now: string,
 ): { task: IBackgroundTaskState } {
-  // `wasActive` was dropped — slot accounting is now id-keyed and idempotent
-  // (releaseSlot), so the caller no longer needs a was-it-active flag to decide the decrement.
+  // Slot accounting is id-keyed and idempotent (releaseSlot), so the caller needs no was-it-active
+  // flag to decide the decrement.
   task.state.status = transitionBackgroundTaskStatus(task.state.status, 'CANCEL');
   task.state.error = {
     category: 'runner',

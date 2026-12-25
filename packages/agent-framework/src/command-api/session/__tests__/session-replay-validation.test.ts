@@ -25,15 +25,13 @@ afterEach(() => {
 /**
  * One computed path, one owner.
  *
- * `validateCurrentSessionReplayLog` used to be an OPTIONAL override with a framework-computed
- * default. Measured before this change: no production host implemented it, so the framework's
- * `else` branch was the only code that ever ran. That is not a capability — it is two declared
- * paths, one of them dead, and the dead one is exactly where the two would silently diverge once
- * someone finally implemented the hook.
+ * The host must have `validateCurrentSessionReplayLog`, and the framework delegates to it. An
+ * OPTIONAL override with a framework-computed default would be two declared paths, and with no host
+ * that implements the override one of them is dead, which is exactly where the two would silently
+ * diverge once someone does.
  *
- * The member is now required and the framework delegates. These cases pin BOTH halves of that:
- * the caller returns the host's report untouched, and the extracted helper still computes the
- * report the deleted branch computed — so "delegate" did not quietly become "recompute".
+ * These cases pin BOTH halves of that: the caller returns the host's report untouched, and the
+ * extracted helper computes the report — so "delegate" does not quietly become "recompute".
  */
 function writeLog(
   sessionId: string,

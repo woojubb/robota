@@ -16,12 +16,12 @@ import type { TToolParameters } from '../interfaces/tool';
 /**
  * The per-operation span source.
  *
- * `FunctionTool` already measures `executionTime` and the event-service already mints `span_…` ids,
- * but they were previously disconnected. These tests prove the JOIN: on execution the tool emits a
- * `SPAN_EVENTS.COMPLETED` event whose SINGLE payload carries `spanId` AND `durationMs` AND `op`
- * together (not each fact in isolation) — the correlatable unit a consuming layer turns into a record
- * span entry. They also pin the no-cycle invariant: the payload is raw scalars, referencing no
- * transport type, so `agent-core` depends on neither `agent-interface/transport` nor `agent-plugin`.
+ * `FunctionTool` measures `executionTime` and the event-service mints `span_…` ids. These tests
+ * prove the JOIN: on execution the tool emits a `SPAN_EVENTS.COMPLETED` event whose SINGLE payload
+ * carries `spanId` AND `durationMs` AND `op` together (not each fact in isolation) — the
+ * correlatable unit a consuming layer turns into a record span entry. They also pin the no-cycle
+ * invariant: the payload is raw scalars, referencing no transport type, so `agent-core` depends on
+ * neither `agent-interface/transport` nor `agent-plugin`.
  */
 
 /** Minimal capturing event service (records every emit). */

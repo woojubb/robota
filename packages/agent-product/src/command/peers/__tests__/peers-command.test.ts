@@ -1,11 +1,10 @@
 /**
  * `/peers` is the surface that makes local discovery observable.
  *
- * Discovery landed as two leaves — a guarded rendezvous directory and a registry whose liveness is
- * settled by pid AND process start time — and measured on this tree before this command existed, no
- * source outside those modules and their tests called either one. A discovery layer nobody can look
- * at is one nobody can catch being wrong, so what these cases pin is the READING: what an operator
- * is told, and in particular what they are told when the answer is "I could not determine".
+ * Discovery is two modules: a guarded rendezvous directory, and a registry whose liveness is
+ * settled by pid AND process start time. A discovery layer nobody can look at is one nobody can
+ * catch being wrong, so what these cases pin is the READING: what an operator is told, and in
+ * particular what they are told when the answer is "I could not determine".
  */
 
 import { describe, expect, it } from 'vitest';

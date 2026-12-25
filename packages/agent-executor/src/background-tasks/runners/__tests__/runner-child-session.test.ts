@@ -86,7 +86,7 @@ afterEach(() => {
 });
 
 describe('background process and scheduled tasks', () => {
-  it('start with the options they always had in plain mode, and nothing ends them with the process', () => {
+  it('start detached on POSIX in plain mode, and nothing ends them with the process', () => {
     const exitListeners = process.listenerCount('exit');
     const [processOptions, scheduledOptions] = startBoth();
 

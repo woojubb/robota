@@ -147,7 +147,7 @@ describe('a finished turn’s tool group', () => {
     expect(document.querySelector('iframe')).toBeNull();
   });
 
-  it('renders a call without an app view exactly as before, with no frame and no line', () => {
+  it('renders a call without an app view with no frame and no line', () => {
     renderConversation({ messages: [finished([plainTool()])] });
 
     expect(document.querySelector('iframe')).toBeNull();

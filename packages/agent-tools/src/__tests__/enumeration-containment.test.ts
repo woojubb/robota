@@ -79,26 +79,24 @@ afterAll(() => {
 });
 
 /**
- * CONTROL — pins WHY the fix is shaped the way it is (the role of a control test).
+ * CONTROL — pins WHY the guard is shaped the way it is (the role of a control test).
  *
  * The contained cases below assert that out-of-root content is ABSENT. That assertion is worth
  * nothing unless the walk would otherwise reach it, so this pair proves the escape is real: the
  * symlink IS followed and the canary IS returned when the root does not exclude it.
  *
  * The control is driven with a WIDER root (`root`, the parent of both `workdir` and `outside`), not
- * with no root at all. It used to use no root, which worked only because the guard was fail-open —
- * so the control was measuring the disarmed guard rather than the walk, and closing that
- * default turned it red. A control that depends on a defect elsewhere stops being a control the
- * moment that defect is fixed. This shape isolates the one property it is here to establish.
+ * with no root at all: without one the guard refuses, and nothing would be walked. This shape
+ * isolates the one property it is here to establish.
  */
 describe('CONTROL — the escape really is reachable when the root does not exclude it', () => {
   /**
    * Glob's control uses a `..` TRAVERSAL rather than the symlink, because those are guarded by two
    * different mechanisms and only one of them is still observable here. A contained Glob sets
-   * `followSymbolicLinks: false`, so under ANY root a symlinked entry is never emitted at all — the
-   * old symlink control could only see the escape in the rootless mode that no longer exists. The per-
-   * result canonical check is what this pair is a control FOR, and a traversal pattern is what
-   * reaches it: `../outside/secret.txt` survives the wide root and is dropped by the narrow one.
+   * `followSymbolicLinks: false`, so under ANY root a symlinked entry is never emitted at all — a
+   * symlink control could not see the escape. The per-result canonical check is what this pair is
+   * a control FOR, and a traversal pattern is what reaches it: `../outside/secret.txt` survives the
+   * wide root and is dropped by the narrow one.
    */
   it('Glob enumerates out-of-root files through a traversal pattern', async () => {
     const result = await runTool(createGlobTool({ cwd: root }), {

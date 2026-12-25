@@ -12,14 +12,14 @@ import type { TExecFn } from '../marketplace-types.js';
 /**
  * A marketplace URL is an ARGUMENT, never syntax.
  *
- * The port used to be `(command: string, …)` and the production adapter passed that string to
- * `execSync`, which always runs its argument through a shell. So a source URL containing `;` or
- * `$(…)` executed additional host commands during add, update, revision lookup or install.
+ * The port takes a program and an array of arguments. A command string handed to `execSync` would
+ * run through a shell, and a source URL containing `;` or `$(…)` would execute additional host
+ * commands during add, update, revision lookup or install.
  *
- * These assert the property that makes the fix real rather than the code that implements it: the
- * hostile text arrives at the port as ONE argv element, byte for byte, with nothing split off it.
- * A `toContain('git clone')` assertion over a joined string passes just as well when the URL has
- * been folded back into a shell line — which is the defect, not the fix.
+ * These assert the property rather than the code that implements it: the hostile text arrives at
+ * the port as ONE argv element, byte for byte, with nothing split off it. A `toContain('git
+ * clone')` assertion over a joined string passes just as well when the URL has been folded back
+ * into a shell line — which is the defect.
  */
 describe('hostile marketplace input reaches the port as a literal argument', () => {
   let pluginsDir: string;

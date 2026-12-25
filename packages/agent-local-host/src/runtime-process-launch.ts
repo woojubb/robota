@@ -420,9 +420,9 @@ async function launchRuntime(
     ], withChildSession({
       cwd,
       detached: true,
-      // Stderr is piped (was 'ignore') so a death before readiness can report why —
-      // otherwise discarded exactly as before, and released on every exit path below.
-      // The transport token's pipe, when there is one, is the child's descriptor 4.
+      // Stderr is piped so a death before readiness can report why; otherwise it is discarded, and
+      // it is released on every exit path below. The transport token's pipe, when there is one, is
+      // the child's descriptor 4.
       stdio: ['ignore', 'ignore', 'pipe', 'ipc', ...(mode.kind === 'forwarded' ? [mode.spawnerFd] : transportToken === undefined && mode.kind === 'plain' ? [] : ['pipe' as const])],
       env: childEnv,
     }));

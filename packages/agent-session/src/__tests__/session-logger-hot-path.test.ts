@@ -1,11 +1,11 @@
 /**
- * The streaming hot path, and the writes that used to disappear.
+ * The streaming hot path, and a write that fails.
  *
- * `session-run.ts` logs a `text_delta` event per streamed token, and this logger answered each with
- * a blocking `appendFileSync` — one synchronous disk write, with its own open and close, per token.
- * A failure was then swallowed by a bare `catch {}`, so a log that silently stopped writing was
- * indistinguishable from a session that produced no events. Both halves are asserted here: the
- * write count, and that a failed write is reported somewhere a host can see it.
+ * `session-run.ts` logs a `text_delta` event per streamed token. A blocking `appendFileSync` for
+ * each would be one synchronous disk write, with its own open and close, per token; and with a
+ * failure swallowed in silence, a log that stopped writing would be indistinguishable from a
+ * session that produced no events. Both halves are asserted here: the write count, and that a
+ * failed write is reported somewhere a host can see it.
  */
 
 import { setGlobalLoggerSink, type ILogger } from '@robota-sdk/agent-core';
@@ -77,8 +77,8 @@ describe('FileSessionLogger hot path', () => {
       logger.log(SESSION, 'text_delta', { delta: `token-${i} ` });
     }
 
-    // The number that matters: 200 tokens must not be 200 synchronous writes. Before this change it
-    // was exactly one per token, on the path a user watches a response stream on.
+    // The number that matters: 200 tokens must not be 200 synchronous writes. This is the path a
+    // user watches a response stream on.
     expect(fsControl.appendCalls.length).toBeLessThan(200);
     logger.flush();
     expect(readLines(logDir)).toHaveLength(200);

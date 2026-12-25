@@ -1,8 +1,8 @@
 /**
  * The children the CLI starts itself — skill `!` expansion, `secure migrate`'s git probe, the
  * remote-control git read, worktree and plugin git — run in their own session in secure mode and
- * exactly as before in plain mode. The browser opener is started and let go in both modes. The terminal handover's re-exec keeps the terminal
- * in both.
+ * not in plain mode. The browser opener is started and let go in both modes. The terminal
+ * handover's re-exec keeps the terminal in both.
  *
  * Programs found on `PATH` are replaced by stubs that report their own pid and process group, so the
  * session is observed, not assumed.
@@ -132,7 +132,7 @@ describe.skipIf(process.platform === 'win32')('children the CLI starts', () => {
     });
   }
 
-  it('worktree git starts with the options it always had in plain mode, and in its own session in secure mode', () => {
+  it('worktree git has no session of its own in plain mode, and has one in secure mode', () => {
     const remove = (): void => {
       try {
         createGitWorktreeIsolationAdapter({
@@ -159,7 +159,7 @@ describe.skipIf(process.platform === 'win32')('children the CLI starts', () => {
     expect(secure).toEqual({ ...(plain as object), detached: true });
   });
 
-  it('plugin git starts with the options it always had in plain mode, and in its own session in secure mode', () => {
+  it('plugin git has no session of its own in plain mode, and has one in secure mode', () => {
     runPluginGit('git', ['status'], { timeout: 5000 }, process.env);
     const plain = vi.mocked(execFileSync).mock.calls.at(-1)?.[2];
     enableOwnChildSessions();
@@ -182,11 +182,9 @@ describe.skipIf(process.platform === 'win32')('children the CLI starts', () => {
 });
 
 /**
- * The session view's pull-request link used to go through the `open` package. It now goes through
- * the product's own opener, whose command and arguments are pinned here per platform: macOS runs
- * `open <url>` as before; Linux runs the `xdg-open` on `PATH` (the package preferred its bundled
- * copy); Windows runs `rundll32 url.dll,FileProtocolHandler <url>` (the package ran PowerShell's
- * `Start`); and only an https link opens.
+ * The session view's pull-request link goes through the product's own opener, whose command and
+ * arguments are pinned here per platform: macOS runs `open <url>`; Linux runs the `xdg-open` on
+ * `PATH`; Windows runs `rundll32 url.dll,FileProtocolHandler <url>`; and only an https link opens.
  */
 describe('the session view pull-request opener', () => {
   const url = 'https://github.com/team/repo/pull/124';

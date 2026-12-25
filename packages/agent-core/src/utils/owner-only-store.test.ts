@@ -221,8 +221,7 @@ describe('verification, not hope', () => {
     // reach on its own: `mkdir` succeeds, `chmod` returns without error, and the mode is still wide.
     // Some network and FAT mounts behave exactly this way.
     //
-    // Before this case existed, deleting the verification entirely changed no test result — the
-    // guard was present and unproven, which is the shape this repository keeps finding.
+    // This is the case that fails when the verification is deleted.
     const target = join(root, 'ignores-chmod');
     expect(() =>
       ensureOwnerOnlyDirectory(target, {

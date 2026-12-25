@@ -38,8 +38,8 @@ function summarise(description: string): string {
  * The deferred tools among `tools`, as `name — description` prompt lines behind the header.
  *
  * Derived from the tools the session actually assembled — it has to be, since what is deferred is a
- * per-session fact. Returns an EMPTY array when nothing is deferred, so a session with no deferred
- * tool produces a prompt byte-identical to the one it produced before this roster existed.
+ * per-session fact. Returns an EMPTY array when nothing is deferred, so the prompt of a session
+ * with no deferred tool holds no roster, its header included.
  */
 export function formatDeferredToolRoster(tools: readonly IToolWithEventService[]): string[] {
   const deferred = tools.filter((tool) => tool.schema.deferLoading === true);

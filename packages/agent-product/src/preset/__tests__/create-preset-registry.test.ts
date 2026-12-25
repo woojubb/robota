@@ -22,12 +22,12 @@ const acmeReviewer: IPreset = {
 };
 
 describe('createPresetRegistry — instance-scoped resolution', () => {
-  it('resolves an instance-scoped external preset the module-global registry does not know', () => {
+  it('resolves an external preset it was built with, beside the built-ins', () => {
     const registry = createPresetRegistry([acmeReviewer]);
 
     const resolved = registry.resolvePreset('acme-reviewer');
     expect(resolved.persona).toBe('You are a meticulous code reviewer.');
-    // ask-first autonomy maps onto a permission posture (same derivation as the global resolver).
+    // ask-first autonomy maps onto a permission posture (same derivation as for a built-in).
     expect(resolved.permissionMode).toBeDefined();
 
     // The registry sees built-ins too.
@@ -39,10 +39,7 @@ describe('createPresetRegistry — instance-scoped resolution', () => {
   it('leaves a later registry unaffected (no cross-contamination)', () => {
     createPresetRegistry([acmeReviewer]);
 
-    // This used to assert the module-level global was untouched. There is no global to
-    // check any more, and the property that mattered is unchanged — a registry constructed after one
-    // that took an external preset does not see it. The old spelling could only fail if a global
-    // existed, so keeping it would have been a case that cannot fail once the global is gone.
+    // A registry constructed after one that took an external preset does not see it.
     const later = createPresetRegistry();
     expect(later.getPreset('acme-reviewer')).toBeUndefined();
     expect(() => later.resolvePreset('acme-reviewer')).toThrow(/Unknown preset/);

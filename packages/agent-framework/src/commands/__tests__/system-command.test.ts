@@ -18,10 +18,8 @@ import { createTestAgentJobHost } from '../../testing/agent-job-host-double.js';
 /**
  * Session-runtime overrides and host overrides are SEPARATE parameters.
  *
- * One `Record<string, unknown>` used to be spread into both. Excess-property checking does not
- * apply to a spread, so a host member landed silently on the session runtime too — and the only
- * caller passes `listCommands`, which is a host member, so the runtime was carrying a surplus
- * property the whole time. Surplus is what the deleted cast hid; a shared bag reintroduces it.
+ * Excess-property checking does not apply to a spread. With one `Record<string, unknown>` spread
+ * into both, a host member such as `listCommands` would land silently on the session runtime too.
  */
 function createMockSession(
   overrides?: {

@@ -1,12 +1,12 @@
 /**
  * `js/double-escaping` regression floor for `WebFetch`'s HTML-to-text conversion.
  *
- * The decoder used to be a CHAIN of `.replace()` calls with `&amp;` first, so each pass re-scanned
- * the previous pass's output: `&amp;lt;` became `&lt;` and then `<`. A page that deliberately
- * encoded markup for DISPLAY therefore came back out of a tag-STRIPPING converter as markup, which
- * is the opposite of what the converter promises. These cases pin the decoder as a single pass:
- * every entity is decoded exactly once, so decoding is the inverse of encoding for every input and
- * not just for singly-encoded ones.
+ * A CHAIN of `.replace()` calls with `&amp;` first would re-scan the previous pass's output:
+ * `&amp;lt;` would become `&lt;` and then `<`. A page that deliberately encoded markup for DISPLAY
+ * would then come back out of a tag-STRIPPING converter as markup, which is the opposite of what
+ * the converter promises. These cases pin the decoder as a single pass: every entity is decoded
+ * exactly once, so decoding is the inverse of encoding for every input and not just for
+ * singly-encoded ones.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -80,7 +80,7 @@ describe('WebFetch HTML entity decoding is single-pass', () => {
     expect(output).toBe(displayed);
   });
 
-  it('still decodes singly-encoded entities exactly as before', async () => {
+  it('decodes a singly-encoded entity', async () => {
     expect((await fetchHtml('<p>a &lt;b&gt; c</p>')).output).toBe('a <b> c');
     expect((await fetchHtml('<p>Hi &amp; bye</p>')).output).toBe('Hi & bye');
     expect((await fetchHtml('<p>&quot;q&quot; &#39;s&#39;</p>')).output).toBe('"q" \'s\'');

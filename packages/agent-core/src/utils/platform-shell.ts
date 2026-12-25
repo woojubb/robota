@@ -85,8 +85,8 @@ function posixShell(command: string, platform: NodeJS.Platform): IPlatformShell 
  * when the command failed and the error list did not grow: a cmdlet failure adds to `$Error` and a
  * native failure does not, so a cmdlet failure keeps exit 1 even when an earlier native program left
  * its own exit code behind. A command that ends well keeps exit 0. When a cmdlet failed earlier and a
- * native program fails last, the exit code stays 1, as it was before this line existed. Newlines, not
- * `;`, separate the lines so a trailing comment cannot swallow the one after it.
+ * native program fails last, the exit code stays 1. Newlines, not `;`, separate the lines so a
+ * trailing comment cannot swallow the one after it.
  */
 const POWERSHELL_ERROR_COUNT_MARK = '$errorCountBefore = $Error.Count\n';
 const POWERSHELL_EXIT_CODE_PASSTHROUGH =

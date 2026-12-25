@@ -63,7 +63,7 @@ function completeProviderSetup(
   // The session's own live setup-mode state (never settings — an ordinary env-default
   // session also has no persisted `currentProvider`, and restarts like any other session). Only a
   // session that itself started with a placeholder provider hot-swaps the real one in; every other
-  // `/provider add`, even a session's first EVER persisted profile, restarts as before.
+  // `/provider add`, even a session's first EVER persisted profile, restarts.
   if (isSetupRequired) {
     return {
       message: `Provider ${input.profile} configured.`,

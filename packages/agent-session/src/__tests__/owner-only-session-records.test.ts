@@ -83,7 +83,7 @@ function record(id: string): IInteractiveSessionRecord {
 
 describe('NodeSessionStore', () => {
   it('a fresh store is 0700 and its records 0600 under umask 022', () => {
-    // Measured before this change: 0755 and 0644.
+    // The defaults under umask 022 would be 0755 and 0644.
     const base = join(root, 'sessions');
     new NodeSessionStore(base, { sealing: 'plain' }).save(record('a'));
     expectMode(base, OWNER_ONLY_DIRECTORY);

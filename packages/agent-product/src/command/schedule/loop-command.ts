@@ -40,8 +40,7 @@ export interface ILoopCommandOptions {
  * Who invoked `/loop`, and how to ask them. `ui` is the injected "ask the user" port
  * (absent for a headless/automation host — see `ICommandHostUserInteraction`); `source` is the
  * command's own invocation source. Defaults to `{ ui: undefined, source: 'user' }` when the caller
- * omits it, matching every pre-existing (headless) call site: proceed unconfirmed, the same as
- * before this gate existed.
+ * omits it, as a headless call does: it proceeds unconfirmed.
  */
 export interface ILoopInvocationContext {
   readonly ui: IUserInteraction | undefined;

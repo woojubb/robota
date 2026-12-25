@@ -2,10 +2,10 @@
  * Background/subagent permission POLICY, projected onto the one evaluator.
  *
  * A spawned background task carries a `permissionPolicy` (`inherit-allowlist | preapproved | prompt | deny`).
- * It used to have its own resolver with its own order, so the same call could be decided differently
- * depending on who made it. A policy is now only what it adds to `evaluatePermission`'s
- * inputs — a ceiling, an ask-everything flag, and the task's own lists — so the order is shared and
- * a policy can only narrow:
+ * With a resolver and an order of its own, the same call could be decided differently depending on
+ * who made it. So a policy is only what it adds to `evaluatePermission`'s inputs — a ceiling, an
+ * ask-everything flag, and the task's own lists — so the order is shared and a policy can only
+ * narrow:
  *
  * - `deny` → an empty ceiling: every call is denied.
  * - `prompt` → every call that is not denied asks (the approver fail-closes to deny with no surface).

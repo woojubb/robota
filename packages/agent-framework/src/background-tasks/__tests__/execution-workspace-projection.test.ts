@@ -389,7 +389,7 @@ describe('normalized state, headline and next fire', () => {
     ).toEqual({ kind: 'activity', text: 'summarize logs' });
   });
 
-  it('carries nextFireAt only for a sleeping schedule and no longer bakes it into the subtitle', () => {
+  it('carries nextFireAt only for a sleeping schedule, and not in the subtitle', () => {
     const sleeping = entryFor(
       createTask({
         kind: 'scheduled',

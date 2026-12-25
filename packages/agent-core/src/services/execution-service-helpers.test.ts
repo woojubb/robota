@@ -206,8 +206,8 @@ describe('initializeConversationStore restore robustness', () => {
   it('restores conversation history even when a system prompt was pre-seeded before first run', () => {
     const store = new ConversationStore();
     // Simulate ConversationAgent.updateSystemPrompt('LIVE SYSTEM') before the first run: it sets config AND the
-    // store head to the same value. A pre-seeded system head used to make the `getMessageCount() === 0`
-    // restore guard false and silently drop the history.
+    // store head to the same value. With that head in the store, a restore guard of
+    // `getMessageCount() === 0` would be false and silently drop the history.
     store.setSystemPrompt('LIVE SYSTEM');
     const conversationHistory = { getConversationStore: () => store };
     const messages: TUniversalMessage[] = [

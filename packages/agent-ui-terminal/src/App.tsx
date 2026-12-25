@@ -232,7 +232,7 @@ type TFirstChannel = { readonly channel: ITuiAppChannelPort } | { readonly refus
 /**
  * The first channel, or the words of the store's refusal to claim the session the run resumes. That
  * refusal is the one failure of this call that is a message, not a defect: the person is told which
- * process holds the session, and nothing is started over it. Any other failure is Ink's, as before.
+ * process holds the session, and nothing is started over it. Any other failure is Ink's.
  */
 function openFirstChannel(props: IProps): TFirstChannel {
   return openOrRefusal(props.createChannel, props.resumeSessionId, props.acceptedDigest);

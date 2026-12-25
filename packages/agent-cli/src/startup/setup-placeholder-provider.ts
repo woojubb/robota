@@ -7,7 +7,7 @@
  * (agent-framework) refuses a turn outright while `setupRequired` is set, so in practice these methods
  * are a backstop for a client that submits before the GUI's setup screen has cleared the flag.
  *
- * The TUI and print mode are unaffected: they keep exiting on a missing provider, exactly as before.
+ * The TUI and print mode are unaffected: they exit on a missing provider.
  */
 
 import type { IAIProvider, IProviderRequest, IRawProviderResponse } from '@robota-sdk/agent-core';

@@ -90,7 +90,7 @@ describe('a consequential call', () => {
 });
 
 describe('a tool that does not declare a consequential effect', () => {
-  it('is decided as before', () => {
+  it('is allowed by the mode or a rule, and needs no fresh approval', () => {
     expect(evaluatePermission('Notify', {}, 'bypassPermissions')).toBe('auto');
     expect(evaluatePermission('Notify', {}, 'default', { allow: ['Notify'] })).toBe('auto');
     expect(requiresFreshApproval('Notify', {})).toBe(false);

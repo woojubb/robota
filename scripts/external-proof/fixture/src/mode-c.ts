@@ -6,12 +6,11 @@
  * `agent-product/coding`; and a deliberate id collision is REPORTED on the rejection channel rather than silently
  * dropped or silently overridden.
  *
- * TOOL AXIS. All three axes are now additive on the same terms. `agent-framework`'s
- * `createSession` no longer hard-codes its default tool set: `defaultTools` REPLACES that tier (`[]`
- * suppresses it entirely) and the assembled list is deduped BY NAME, first occurrence wins. So a pack
- * contributing a NEW tool is additive, a pack whose tools mirror the framework defaults is no longer
- * DUPLICATED, and a product profile can hand the whole tool surface to its packs. Section C5 measures
- * each of those from the published surface.
+ * TOOL AXIS. All three axes are additive on the same terms. In `agent-framework`'s `createSession`,
+ * `defaultTools` REPLACES the default tier (`[]` suppresses it entirely) and the assembled list is
+ * deduped BY NAME, first occurrence wins. So a pack contributing a NEW tool is additive, a pack
+ * whose tools mirror the framework defaults is not DUPLICATED, and a product profile can hand the
+ * whole tool surface to its packs. Section C5 measures each of those from the published surface.
  */
 
 import { mergeCapabilityPacks } from '@robota-sdk/agent-product/capability-pack';

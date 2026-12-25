@@ -4,16 +4,12 @@
  * A permission mode answers one question — how much does this session do without asking? — and it
  * answers it about a KIND of action, not about a named product tool.
  *
- * This file used to enumerate `TKnownToolName`
- * (`'Shell' | 'Bash' | 'Read' | 'Write' | 'Edit' | …`) and key the policy matrix on it. That put a
- * product's tool inventory in the vendor-neutral foundation, two layers below the packages that
- * define those tools, with nothing coupling the two lists — and the drift was not hypothetical:
- * `Agent`, `BackgroundProcess`, `CodebaseRetrieval` and `ExecuteCommand` were all produced tools the
- * matrix had never heard of. A read-only retrieval tool therefore prompted on every call and was
- * refused outright in plan mode, because "unknown" is the only thing the foundation could say about
- * it.
+ * A policy matrix keyed on tool names would put a product's tool inventory in the vendor-neutral
+ * foundation, two layers below the packages that define those tools, with nothing coupling the two
+ * lists. A read-only tool the matrix had not heard of would prompt on every call and be refused
+ * outright in plan mode, because "unknown" is the only thing the foundation could say about it.
  *
- * The foundation now owns the POLICY (what each mode does about each kind of action) and each tool
+ * So the foundation owns the POLICY (what each mode does about each kind of action) and each tool
  * owns its own CLASSIFICATION (which kind it is), declared where the tool is defined. Neither can
  * drift from the other, because neither restates the other's half.
  *

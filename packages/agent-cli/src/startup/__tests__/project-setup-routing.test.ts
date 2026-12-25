@@ -290,7 +290,7 @@ describe('routeProjectSetup — init', () => {
     },
   );
 
-  it('init on a platform that can prove project writes mints its capability and runs, as before', async () => {
+  it('init on a platform that can prove project writes mints its capability and runs', async () => {
     vi.mocked(runInitCommand).mockImplementationOnce(async () => {});
 
     const { result, errors, exit } = await runInit({ platform: 'linux' });

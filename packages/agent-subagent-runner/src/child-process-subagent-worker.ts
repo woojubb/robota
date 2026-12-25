@@ -242,8 +242,9 @@ async function runInitialPrompt(
         'The provider connection environment changed after the parent checked it; the subagent was not started.',
       );
     }
-    // The PRODUCT's registry, not an imported six-vendor default. A custom provider type
-    // used to throw `Unknown provider` here while the parent ran on it perfectly well.
+    // From the PRODUCT's composition, as the provider below is, not from imported defaults: a type
+    // only the product registers would be unknown to those while the parent runs on it perfectly
+    // well.
     const restoredSandbox = await restoreProjectedSandbox(
       payload.sandboxProjection,
       composition.sandboxFactories,
@@ -418,11 +419,11 @@ async function runInitialPrompt(
  * Forward a tool call needing approval to the parent, and wait for its answer.
  *
  * Wired as this child session's own `permissionHandler`, so the enforcer's existing session-allow-list
- * → custom-handler → fail-closed path reaches it exactly where it used to reach nothing — a spawn with
- * no `permissionHandler` at all, which fails closed with no approver even when the parent's own session
- * had one. Requests never expire on the child's own initiative: if this child's turn is cancelled, the
- * enforcer's existing signal race denies the call regardless of whether the parent ever answers, so this
- * function stays a simple park-and-wait.
+ * → custom-handler → fail-closed path reaches it. With no `permissionHandler` the child would fail
+ * closed even when the parent's own session has an approver. Requests never expire on the child's
+ * own initiative: if this child's turn is cancelled, the enforcer's existing signal race denies the
+ * call regardless of whether the parent ever answers, so this function stays a simple
+ * park-and-wait.
  */
 function requestParentPermission(
   toolName: string,
@@ -557,13 +558,12 @@ function followParentSealingKey(grant: string, composition: ISubagentWorkerCompo
 /**
  * Worker mode is ENTERED, not implied by loading this module.
  *
- * These handlers used to run as module top-level side effects, which is what forced the worker to
- * be a separate file that something had to locate on disk. As a function, the composition root's
- * own entry can become the worker — so there is no second artifact and no path to get wrong.
+ * Handlers that ran as module top-level side effects would force the worker to be a separate file
+ * that something has to locate on disk. As a function, the composition root's own entry can become
+ * the worker — so there is no second artifact and no path to get wrong.
  *
  * `composition` is REQUIRED, deliberately. An optional parameter falling back to imported
- * defaults would reinstate the exact defect this seam removes — and at this line conventions have a
- * measured failure rate of 100%.
+ * defaults would let a product that forgot it run its child on those defaults unnoticed.
  */
 export function runSubagentWorkerMain(composition: ISubagentWorkerComposition): void {
   if (process.send === undefined) {

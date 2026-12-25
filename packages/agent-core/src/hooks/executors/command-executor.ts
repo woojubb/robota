@@ -9,9 +9,8 @@
  * - deadline elapsed → `error` / `timeout`, once the process has ended or been sent SIGKILL
  * - the process never started → `error` / `spawn-failure`
  *
- * The last four used to be one number. A missing binary exits `127` and a timeout resolved `1`, and
- * the runner discarded both alike, so a gate that never ran was indistinguishable from one that
- * approved.
+ * The last four are an `error` and not a verdict: a gate that reached none must not read as one
+ * that approved.
  */
 
 import { spawn } from 'node:child_process';

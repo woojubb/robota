@@ -325,7 +325,7 @@ describe('the attach handler of this terminal', () => {
     expect(load).not.toHaveBeenCalled();
   });
 
-  it('follows a running fork on a surface with no session store, where it used to say so and stop', async () => {
+  it('follows a running fork on a surface with no session store', async () => {
     const probe = await probeOf(undefined);
 
     await probe.attach(makeForkEntry({ status: 'running' }));

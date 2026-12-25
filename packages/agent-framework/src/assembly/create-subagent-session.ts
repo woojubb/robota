@@ -86,9 +86,9 @@ export interface ISubagentOptions {
    * The config members this assembly READS, not the parent's whole config.
    *
    * Declared structurally so both callers satisfy it — the in-process runner passes its full
-   * `IResolvedConfig`, and the child-process runner passes a projection carrying only these. Before
-   * this it demanded `IResolvedConfig`, which is why the child's wire payload had to carry the
-   * parent's resolved credential and `env` map to typecheck, neither of which anything here reads.
+   * `IResolvedConfig`, and the child-process runner passes a projection carrying only these.
+   * Demanding `IResolvedConfig` would make the child's wire payload carry the parent's resolved
+   * credential and `env` map to typecheck, neither of which anything here reads.
    */
   parentConfig: {
     readonly provider: { readonly model: string };

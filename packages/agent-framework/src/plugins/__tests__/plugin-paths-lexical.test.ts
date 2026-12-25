@@ -84,7 +84,7 @@ describe('plugin path containment on both platforms, from the text of the paths'
     },
   );
 
-  it('refuses a relative source against a relative root, which it used to resolve', () => {
+  it('refuses a relative source against a relative root', () => {
     expect(() => resolveContainedRelative('plugins', 'a', 'load', filesystemWith())).toThrow(
       PluginPathContainmentError,
     );

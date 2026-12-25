@@ -37,8 +37,8 @@ type TCarriedSubagentStateKey = Exclude<
   | 'result'
   | 'error'
   // Withheld — task-only, with no subagent-job meaning.
-  // `commandPreview`/`nextFireAt`/`schedule` no longer need excluding by name — they are
-  // structurally absent from `IBackgroundTaskState<'agent'>` now (process/scheduled-only members).
+  // `commandPreview`/`nextFireAt`/`schedule` need no excluding by name: they are structurally
+  // absent from `IBackgroundTaskState<'agent'>` (process/scheduled-only members).
   | 'kind'
   | 'parentTaskId'
   | 'lastActivityAt'

@@ -219,11 +219,9 @@ export class NodeSessionStore implements IInteractiveSessionStore {
   /**
    * Ensure the storage directory exists AND that only its owner can enter it.
    *
-   * The `existsSync` guard this replaces is the whole defect. It skipped the case that matters: a
-   * directory some earlier version, a shared CI checkout, or another local user left at a wider
-   * mode was adopted as ours with no signal. Measured under umask 022 before this change, a fresh
-   * sessions directory came out 0755 and its records 0644 — and a directory pre-created at 0777
-   * stayed 0777.
+   * That the directory exists already is the case that matters: one that some earlier version, a
+   * shared CI checkout, or another local user left at a wider mode must not be adopted as ours with
+   * no signal, so its mode is set and verified each time.
    */
   private ensureDir(durable = false): void {
     ensureOwnerOnlyDirectory(this.baseDir, {
@@ -265,11 +263,10 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * a crash mid-write can therefore never leave a truncated JSON where the previous
    * record used to be. Same-directory is load-bearing: cross-device rename is a copy.
    *
-   * The atomic write now comes from `writeOwnerOnlyFile`, which carries the mode from the
-   * moment the temp file is created. The hand-rolled version here wrote it at the umask's default
-   * and let `rename` carry that mode to the final path, so every record was 0644 — and even setting
-   * the mode after the write would leave a window in which the full transcript was world-readable
-   * on disk.
+   * The atomic write comes from `writeOwnerOnlyFile`, which carries the mode from the moment the
+   * temp file is created. Written at the umask's default, the temp file would hand that mode to the
+   * final path through `rename`, and even setting the mode after the write would leave a window in
+   * which the full transcript is world-readable on disk.
    */
   save(session: IInteractiveSessionRecord, options: ISessionSaveOptions = {}): void {
     this.saveRecord(session, options, false);
@@ -353,11 +350,11 @@ export class NodeSessionStore implements IInteractiveSessionStore {
   /**
    * Load a session by its ID, saying WHICH of the five things happened.
    *
-   * `undefined` used to answer the first four — never saved, damaged, written by a build this one
-   * cannot read, and the read failed — and a caller that meant to preserve fields it does not own
-   * then treated "damaged" as "no prior record" and overwrote the file. The outcome type is what
-   * removes that, by making the caller answer the question it was not asking. The fifth, `locked`,
-   * is a sealed file this process cannot open right now: present and intact, so neither of the two.
+   * The first four are never saved, damaged, written by a build this one cannot read, and a read
+   * that failed. One `undefined` for all of them would let a caller that means to preserve fields
+   * it does not own take "damaged" for "no prior record" and overwrite the file; the outcome type
+   * makes the caller answer that question. The fifth, `locked`, is a sealed file this process
+   * cannot open right now: present and intact, so neither of the two.
    *
    * Only a load that asks to `hold` the session remembers a sealed record it opens (see
    * {@link StoredSessionRecords.load}); a probe and the listing remember nothing.

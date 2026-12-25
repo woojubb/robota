@@ -184,8 +184,8 @@ function maximalRecord(): IInteractiveSessionRecord {
         },
       },
       {
-        // A scheduled-kind task, so `commandPreview`/`nextFireAt`/`schedule` — no longer
-        // legal on the agent-kind `t1` above — are still covered by the maximal fixture.
+        // A scheduled-kind task, so `commandPreview`/`nextFireAt`/`schedule` — not legal on the
+        // agent-kind `t1` above — are covered by the maximal fixture.
         id: 't3',
         kind: 'scheduled',
         label: 'a scheduled task',

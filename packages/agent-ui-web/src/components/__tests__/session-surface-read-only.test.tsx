@@ -3,7 +3,7 @@
 /**
  * While the host has the client observe, `SessionSurface` renders read-only: the conversation and its
  * work stay visible, every control that changes the session or its work is absent. `drive` and a role
- * the host has not answered yet (`null`) render exactly as before.
+ * the host has not answered yet (`null`) render every control.
  */
 
 import { render } from '../../testing/product-provider.js';

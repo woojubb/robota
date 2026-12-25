@@ -251,7 +251,7 @@ describe('validateAgainstJsonSchema — closure is relative to declared properti
     ).toEqual(['$.key: unexpected additional property']);
   });
 
-  it('closes a node that declares properties, as before', () => {
+  it('closes a node that declares properties', () => {
     expect(
       validateAgainstJsonSchema(
         { type: 'object', properties: { a: { type: 'string' } } },

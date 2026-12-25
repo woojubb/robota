@@ -6,7 +6,7 @@
  * drives the real in-process runner over a real `NodeSessionStore` and a scripted provider and reads
  * what the provider was actually sent: with the id, the first request carries the copied
  * conversation under the parent's assembled system message; without it, only the job's own prompt
- * under the subagent prompt. RED with `resumeRequestedRecord` no longer called from `start()`.
+ * under the subagent prompt. It fails when `start()` does not call `resumeRequestedRecord`.
  */
 
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';

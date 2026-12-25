@@ -416,9 +416,8 @@ describe('ChildProcessSubagentRunner', () => {
   });
 });
 
-// A background agent's permission requests reach the person. Before this change
-// `deps.permissionHandler` was never read here at all, so every one of the child's asks failed
-// closed silently — these pin the forwarding, the fail-closed regression, and the cancellation path.
+// A background agent's permission requests reach the person. These pin the forwarding, that an ask
+// with no approver fails closed, and the cancellation path.
 describe('ChildProcessSubagentRunner forwards a child permission request to the parent approver', () => {
   it('an allow from the parent approver lets the tool proceed, and names this task as the requester', async () => {
     const requesters: unknown[] = [];
@@ -688,10 +687,9 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
   });
 
   it('resolves from the PARENT’s roster when nothing is injected', async () => {
-    // This used to fall back to `getBuiltInAgent` imported from `agent-framework`'s barrel — the
-    // "compose from imported defaults instead of from the product" shape already closed on the
-    // provider axis and on the tool axis. The parent already computes its roster
-    // (`buildAgentRuntime` sets `agentDefinitions`), so the child reads THAT.
+    // The definition comes from the parent's roster and not from `getBuiltInAgent` of
+    // `agent-framework`: the parent already computes its roster (`buildAgentRuntime` sets
+    // `agentDefinitions`), so the child reads THAT.
     const roster = [
       { name: 'general-purpose', description: 'the parent’s own', systemPrompt: 'do the thing' },
     ] as unknown as IInProcessSubagentRunnerDeps['agentDefinitions'];

@@ -9,7 +9,7 @@ import * as NodeEntry from '../node.js';
  * on, so a move is a visible test failure.
  */
 
-/** What the main entry used to re-export from `./node`, for a workflow library that imported it there. */
+/** The tools that touch a host: on `./node` and not on the main entry. */
 const NODE_TOOL_NAMES = [
   'GrepIsolationError',
   'ReadByteLimitError',

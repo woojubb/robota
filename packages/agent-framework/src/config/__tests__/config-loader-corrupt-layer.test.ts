@@ -78,9 +78,8 @@ describe('a corrupt layer is an error, not an absence', () => {
   });
 
   it('does not lose a deny list to a corrupt sibling layer', async () => {
-    // The defect stated as the user meets it: a readable layer carrying a deny rule, and a corrupt
-    // one beside it. Before this, the corrupt layer vanished and the merge produced a config whose
-    // deny list came from DEFAULTS — empty — with no error anywhere.
+    // A readable layer carrying a deny rule, and a corrupt one beside it. Skipping the corrupt
+    // layer would produce a config without the deny list it holds, with no error anywhere.
     const good = hostSourceWith('{"permissions":{"deny":["Bash(rm -rf /)"]}}');
     const corrupt = hostSourceWith('{"permissions":{"deny":[');
 

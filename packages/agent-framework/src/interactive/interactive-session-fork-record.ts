@@ -67,9 +67,9 @@ export function buildForkedSessionRecord(
  *
  * Three conditions, each a declared branch and none a fallback. Only a FORK inherits — a plain
  * resume is not a copy and rebuilds from the current AGENTS.md/preset, so edits made between
- * sessions reach it, exactly as before. Only a record that carried a prompt has one to inherit; one
- * written without it rebuilds, the unchanged pre-existing path. And an explicit `systemPrompt`
- * option is the operator replacing the prompt on purpose, which still wins.
+ * sessions reach it. Only a record that carried a prompt has one to inherit; one written without it
+ * rebuilds. And an explicit `systemPrompt` option is the operator replacing the prompt on purpose,
+ * which still wins.
  */
 export function applyForkedSystemPrompt(
   session: { updateSystemMessage: (message: string, manifest?: ISystemPromptManifest) => void },

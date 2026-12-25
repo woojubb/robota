@@ -4,14 +4,14 @@
  *
  * The decoder has its own exhaustive suite, and that suite proves the DECODER. It says nothing about
  * whether each sink calls it: a guard is not covered because the module that defines it is covered.
- * The decision "which of the four things happened" has several sinks — the project store's `load`,
- * its `list`, its replay fallback, and the resume path that reads the result — so each is driven
- * here rather than asserted through the one that is easiest to reach.
+ * The decision of what happened has several sinks — the project store's `load`, its `list`, its
+ * replay fallback, and the resume path that reads the result — so each is driven here rather than
+ * asserted through the one that is easiest to reach.
  *
- * The replay gate is the case with teeth. Before this leaf, any parse failure fell through to the
- * append-only log and produced a partial reconstruction: no `goal`, no `plan`, no `activeBranch`, no
- * `toolSchemas`, and nothing said. A user whose snapshot was damaged silently resumed a lesser
- * session. Recovery is for absence; a damaged record is reported.
+ * The replay gate is the case with teeth. A parse failure that fell through to the append-only log
+ * would produce a partial reconstruction — no `goal`, no `plan`, no `activeBranch`, no
+ * `toolSchemas` — with nothing said, and a user whose snapshot is damaged would silently resume a
+ * lesser session. Recovery is for absence; a damaged record is reported.
  */
 
 import { mkdtemp, readFile, rm, writeFile, realpath } from 'node:fs/promises';
@@ -186,8 +186,8 @@ describe('resume says why a session came back empty', () => {
         store.load(SESSION_ID, { hold: true }),
       );
       expect(restored.history).toEqual([]);
-      // The empty shape used to be the whole answer. The outcome is what separates "nothing was
-      // saved" from "something is here that this build cannot read".
+      // The outcome, not the empty shape, is what separates "nothing was saved" from "something is
+      // here that this build cannot read".
       expect(restored.loadOutcome.status).toBe('unsupported');
     },
   );
@@ -245,8 +245,8 @@ describe.runIf(process.platform === 'linux')(
     /**
      * The claim is not "a failed load is reported" — it is "a record this build cannot read is not
      * overwritten". That lives on the SECOND path: the caller has already decided to save, reads the
-     * stored record to preserve the members it does not own, and it is the value of THAT read which
-     * used to be `undefined` for both "no record" and "damaged".
+     * stored record to preserve the members it does not own, and it is THAT read which must tell
+     * "no record" from "damaged".
      *
      * So this drives `persistSession` against a damaged snapshot and asserts the bytes, rather than
      * asserting that `load` reported `corrupt` — which the load tests above already prove and which

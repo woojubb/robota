@@ -117,9 +117,8 @@ export async function decideApproval(request: IApprovalRequest): Promise<IApprov
   // Which prompt to run is this module's business too: the enforcer supplies the approvers it has
   // and does not decide between them.
   // The handler is given the same signal the wait observes, so it can withdraw the prompt itself:
-  // racing the abort ends this wait, but only the handler can take the question off a screen. A call
-  // with neither a signal nor an id asks exactly as before (two arguments), so a handler that counts
-  // them sees no change.
+  // racing the abort ends this wait, but only the handler can take the question off a screen. A
+  // call with neither a signal nor an id asks with two arguments, not with an empty third.
   const context: IPermissionAskContext = {
     ...(request.signal ? { signal: request.signal } : {}),
     ...(request.executionId !== undefined ? { executionId: request.executionId } : {}),

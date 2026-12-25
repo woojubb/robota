@@ -2,10 +2,10 @@
  * A fork job run in this process while the keys are locked (secure conversation).
  *
  * `/fork` writes the copy sealed — sealing needs no unlock — and the in-process runner restores it
- * through the same store instance. The restore used to ask `load` alone, which says `locked`, so the
- * fork job failed although this very store had just written the record. The fork write is kept apart
- * from the sessions the store runs, so a busy store does not push it out before the job starts, and
- * the fork does not push out a running session either.
+ * through the same store instance. `load` alone would say `locked`, and the fork job would fail
+ * although this very store has just written the record. The fork write is kept apart from the
+ * sessions the store runs, so a busy store does not push it out before the job starts, and the fork
+ * does not push out a running session either.
  */
 
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';

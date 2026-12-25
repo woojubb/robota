@@ -368,7 +368,7 @@ describe('the tools a launched run is given', () => {
     await run.world.goals.finishRun(run.run, 'done', REPORT);
     const shown = (await run.world.launches.get(run.launchId))!;
     expect(shown).toMatchObject({ progress: 'unverified', reason: KEPT_FROM_PAGE });
-    // What the card shows is what the browser read, as before: the refusal is not among it.
+    // What the card shows is what the browser read: the refusal is not among it.
     expect(shown.evidence.map((read) => [read.kind, read.tool, read.address])).toEqual([
       ['page-read', 'open', PAGE],
       ['page-read', 'view', PAGE],
@@ -691,12 +691,12 @@ describe('the outcome of a run that was kept from a page', () => {
       now: NOW,
     })!;
 
-  it('is verified when nothing was refused, as it was before', () => {
+  it('is verified when nothing was refused', () => {
     expect(decide([read()])).toMatchObject({ state: 'verified', evidence: [receipt()] });
   });
 
   it.each(['unnamed', 'landed-elsewhere'] as const)(
-    'is unverified with fixed words when the run was refused as %s, with the reads shown as before',
+    'is unverified with fixed words when the run was refused as %s, with the reads shown',
     (reason) => {
       const decided = decide([read(), kept(reason)]);
       expect(decided).toMatchObject({

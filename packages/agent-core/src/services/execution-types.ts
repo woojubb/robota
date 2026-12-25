@@ -132,10 +132,9 @@ export interface IExecutionRoundState {
   /**
    * The ORIGINAL value a provider call threw, when a round ended in a provider failure.
    *
-   * The failure used to survive only as `Request failed: ${message}` prose in the
-   * conversation store, and the final result's `error` was rebuilt from that display string —
-   * class, `code`, `category`, `recoverable`, stack and `cause` all destroyed by the round trip.
-   * Carrying the thrown value itself is the only representation that loses nothing.
+   * The conversation store keeps only `Request failed: ${message}`, and an `error` rebuilt from
+   * that display string would have lost its class, `code`, `category`, `recoverable`, stack and
+   * `cause`. Carrying the thrown value itself is the only representation that loses nothing.
    */
   providerFailure?: unknown;
 }

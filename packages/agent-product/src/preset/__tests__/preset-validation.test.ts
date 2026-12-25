@@ -111,8 +111,7 @@ describe('partitionExternalPresets', () => {
   });
 
   it('a registry built without that preset does not carry it, and keeps the built-ins', () => {
-    // The property `clearExternalPresets` used to provide, without anything to clear: isolation is
-    // what a registry IS now, so a fresh one starts at the built-ins by construction.
+    // Isolation is what a registry IS: a fresh one starts at the built-ins by construction.
     createPresetRegistry([external]);
     const fresh = createPresetRegistry();
     expect(fresh.getPreset('ext-1')).toBeUndefined();

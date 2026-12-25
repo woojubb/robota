@@ -43,7 +43,7 @@ describe('an unevaluable deny is not overridden by a broader allow', () => {
 
   const narrowDenyBroadAllow = { deny: ['MyTool(secrets/**)'], allow: ['MyTool'] };
 
-  it('THE DEFECT: a narrow deny plus a broad allow no longer auto-approves', () => {
+  it('a narrow deny plus a broad allow does not auto-approve', () => {
     // Previously `'auto'` — proceed with no prompt at all.
     expect(
       evaluatePermission('MyTool', { path: 'secrets/key.pem' }, 'default', narrowDenyBroadAllow),
@@ -173,7 +173,7 @@ describe('the background/subagent gate has the same rule', () => {
 
   const context = { taskDeny: ['MyTool(secrets/**)'], taskAllow: ['MyTool'] };
 
-  it('THE DEFECT: an unevaluable deny no longer resolves to allow', () => {
+  it('an unevaluable deny does not resolve to allow', () => {
     // Previously `'allow'` — the deny could not match, and the allowlist decided.
     expect(
       decideByPolicy('preapproved', 'MyTool', { path: 'secrets/key.pem' }, context),

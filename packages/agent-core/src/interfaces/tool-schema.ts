@@ -92,9 +92,7 @@ export interface IToolSchema {
    * no output validation (backward-compatible). Model-output validation is separate.
    *
    * An object output is declared as an {@link IObjectParameterSchema} (so it names its properties);
-   * a non-object output is a bare {@link IParameterSchema}. Both are the same subset
-   * removed the second, structurally identical root shape that used to be spelled out here purely
-   * to regain `required`, which `IParameterSchema` now carries at every level.
+   * a non-object output is a bare {@link IParameterSchema}. Both are the same subset.
    */
   outputSchema?: IParameterSchema;
   /**

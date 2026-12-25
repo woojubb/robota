@@ -3,7 +3,7 @@
  *
  * Split out of `session-log-replay.ts` so `session-log-codec/index.ts` and
  * `session-log-validation.ts` can depend on this type without importing back from
- * `session-log-replay.ts`, which previously created import cycles among the three files.
+ * `session-log-replay.ts`, which would create import cycles among the three files.
  */
 import type { TUniversalValue } from '@robota-sdk/agent-core';
 

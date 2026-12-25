@@ -71,9 +71,9 @@ export interface ICommandSessionPermissions {
  * The tool schemas this session puts in front of the model.
  *
  * The OFFERED set, not the registered one: with deferral engaged, a withheld tool's schema never
- * reaches the request, and `/context` reports what the request actually costs. Reading it is how the
- * saving deferral produces becomes observable at all — before this, no surface separated the tool
- * schemas from the system prompt they are billed alongside.
+ * reaches the request, and `/context` reports what the request actually costs. Reading it is how
+ * the saving deferral produces becomes observable at all: the tool schemas are billed alongside the
+ * system prompt.
  */
 export interface ICommandSessionTools {
   getOfferedToolSchemas(): IToolSchema[];

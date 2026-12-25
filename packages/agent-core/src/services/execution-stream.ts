@@ -1,16 +1,11 @@
 /**
  * Streaming ENTRY into the one execution turn.
  *
- * This file used to be a second execution engine: it re-derived store setup, provider resolution,
- * chat options, provider-message derivation, tool execution, validation, commit and error
- * classification inline, and owned none of them. Every turn capability therefore had to be built
- * twice, and the forgotten copy failed silently — six commits in a row were the identical
- * "the streaming path dropped X, copy X in" patch, two of them found by users after publish.
- *
- * There is no second engine now. `runStream` runs the SAME `execute()` the round path runs, with a
- * queue-feeding `onTextDelta`, and yields the deltas as they arrive. Rounds, the post-tool model
- * call, the round cap, abort state, plugin hooks, replay events, caching and the capacity guard are
- * not re-implemented here — they are simply what the turn does.
+ * Not a second execution engine: every turn capability would have to be built twice, and a
+ * forgotten copy would fail silently. `runStream` runs the SAME `execute()` the round path runs,
+ * with a queue-feeding `onTextDelta`, and yields the deltas as they arrive. Rounds, the post-tool
+ * model call, the round cap, abort state, plugin hooks, replay events, caching and the capacity
+ * guard are not re-implemented here — they are simply what the turn does.
  *
  * That the round path streams at all is not incidental: `IChatOptions.onTextDelta` is contractual
  * ("the provider should use streaming internally and call this for each text chunk, while still

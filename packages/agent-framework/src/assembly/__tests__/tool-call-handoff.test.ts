@@ -332,7 +332,7 @@ describe('construction-time wrap and additionalTools stays unwrapped', () => {
 describe('turn-claim abort — before threshold, after successful spawn, after a refused spawn', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('before threshold: aborts the call as before', async () => {
+  it('before threshold: aborts the call', async () => {
     vi.useFakeTimers();
     let capturedSignal: AbortSignal | undefined;
     const deferred = createDeferred<IToolResult>();

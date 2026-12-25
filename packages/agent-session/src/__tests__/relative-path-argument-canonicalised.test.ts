@@ -2,8 +2,9 @@
  * A relative `filePath` reaches the permission gate resolved against the session root,
  * so an absolute pattern can judge it, and the tool receives the same canonical path.
  *
- * Before: `Read(/root/secrets/**)` in `deny` against `secrets/key` was UNEVALUABLE (the gate refuses
- * to guess the base) — a prompt, not a deny — while the tool went on to open `<cwd>/secrets/key`.
+ * Judged as written, `secrets/key` would be UNEVALUABLE against `Read(/root/secrets/**)` in `deny`
+ * (the gate refuses to guess the base) — a prompt, not a deny — while the tool would go on to open
+ * `<cwd>/secrets/key`.
  */
 import { registerToolPermissionProfile } from '@robota-sdk/agent-core';
 import { describe, it, expect, vi } from 'vitest';
@@ -118,7 +119,7 @@ describe('the wrapper canonicalises before the gate and the tool', () => {
 
     expect(result.success).toBe(false);
     expect(execute).not.toHaveBeenCalled();
-    // Denied outright — not the "unevaluable, so ask" route the relative form used to take.
+    // Denied outright — not the "unevaluable, so ask" route.
     expect(promptForApprovalFn).not.toHaveBeenCalled();
   });
 

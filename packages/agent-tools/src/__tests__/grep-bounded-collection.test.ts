@@ -24,11 +24,11 @@ const { collectFiles } = await import('../builtins/grep-search.js');
 const { createGrepTool } = await import('../builtins/grep-tool.js');
 
 /**
- * CPU/IO budget: `collectFiles` used to walk and `stat` every file under the search
- * root before `headLimit` ever got a chance to truncate anything — memory and stat fan-out scaled
- * with the whole tree, not with any limit. These tests drive the walk with a small `maxFiles`
- * override (the real default, `DEFAULT_MAX_COLLECTED_FILES`, is too large to exercise cheaply) and
- * assert the walk itself — not just the reported output — stops at the ceiling.
+ * CPU/IO budget: `headLimit` truncates what is reported, so on its own it would let `collectFiles`
+ * walk and `stat` every file under the search root — memory and stat fan-out would scale with the
+ * whole tree, not with any limit. These tests drive the walk with a small `maxFiles` override (the
+ * real default, `DEFAULT_MAX_COLLECTED_FILES`, is too large to exercise cheaply) and assert the
+ * walk itself — not just the reported output — stops at the ceiling.
  */
 describe('collectFiles bounds enumeration', () => {
   let root: string;

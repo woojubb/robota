@@ -234,9 +234,8 @@ describe('guarded: a capture failure never breaks the turn', () => {
       automaticMemory: AUTO_SAVE,
     });
 
-    // must resolve (not reject) despite the capture store throwing. Submit resolves WITH the
-    // turn's identity rather than nothing, so the case names what it always meant: the turn
-    // finished. Asserting `toBeUndefined()` would assert a return type submit no longer has.
+    // must resolve (not reject) despite the capture store throwing. Submit resolves WITH the turn's
+    // identity, so the case can say that the turn finished.
     const handle = await session.submit(CUE);
     expect(handle.turnId).toEqual(expect.any(String));
     await expect(handle.completed).resolves.toBeDefined();

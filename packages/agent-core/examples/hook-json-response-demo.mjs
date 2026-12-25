@@ -2,8 +2,7 @@
 /**
  * User Execution Test Scenario
  *
- * Demonstrates that hook scripts can now return JSON via stdout to control
- * behavior — previously stdout was collected as raw text only.
+ * Demonstrates that hook scripts can return JSON via stdout to control behavior.
  *
  * Scenarios:
  *   1. { "continue": false, "stopReason": "..." } → blocks the hook event

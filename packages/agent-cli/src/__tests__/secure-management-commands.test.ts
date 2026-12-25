@@ -470,7 +470,7 @@ describe('commands that read saved conversations, in secure conversations', () =
     expect(() => createProductUserSessionStore(result.runtime)).toThrow(REFUSAL);
   });
 
-  it('prints the report in plain conversations, as before, not the sealed line', async () => {
+  it('prints the report in plain conversations, not the sealed line', async () => {
     const result = await run(['usage'], { plain: true });
 
     expect(result.exitCode).toBe(0);

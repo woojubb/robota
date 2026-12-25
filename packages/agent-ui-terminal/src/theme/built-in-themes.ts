@@ -1,10 +1,10 @@
 /**
  * The four built-in themes, as data.
  *
- * `dark` is today's colour, gathered from the four places that used to decide it: `PALETTE`/`MOTION`
- * (Ink), `ANSI` (the markdown diff rows), `marked-terminal`'s own chalk defaults and `cli-highlight`'s
- * `DEFAULT_THEME`. Making those defaults explicit is what lets a theme change them at all; it is also
- * why a user who sets nothing sees the same colours as before.
+ * `dark` states the colours of four places: `PALETTE`/`MOTION` (Ink), `ANSI` (the markdown diff
+ * rows), `marked-terminal`'s own chalk defaults and `cli-highlight`'s `DEFAULT_THEME`. Making those
+ * defaults explicit is what lets a theme change them at all; a user who sets nothing sees those
+ * very colours.
  *
  * One file, deliberately. The file is ONE concern — four colour tables of the same shape. Splitting
  * per theme would put the dark and light values that must correspond in different files, which is

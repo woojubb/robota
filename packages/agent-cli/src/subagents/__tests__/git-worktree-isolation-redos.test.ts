@@ -69,7 +69,7 @@ describe('git worktree path segment sanitiser', () => {
     adapter.remove(worktree);
   });
 
-  it('reduces an all-separator id to the fallback segment, as before', () => {
+  it('reduces an all-separator id to the fallback segment', () => {
     const repo = createGitRepo();
     // `&` collapses to a single `-`, the edges are trimmed, and 8 characters are kept.
     expect(preparedBranch(repo, `-${'&'.repeat(1_000)}-a-`)).toBe('test-product/agent_1-a');

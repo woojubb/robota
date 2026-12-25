@@ -4,8 +4,7 @@
  * `Session` writes `session_init` to the replay log before the first persist. With a sealing log sink
  * that line is sealed, and the first persist reads the store to keep the members of a record it does
  * not own: no snapshot yet, and a log this process cannot open. That is a session nobody has saved,
- * not a record to protect: the save writes the snapshot beside the log and destroys nothing. It used
- * to be refused, on every turn, as "not overwritten".
+ * not a record to protect: the save writes the snapshot beside the log and destroys nothing.
  *
  * A project write needs the Linux stable-root host, so these cases are Linux-only like the
  * rest of the project store's tests.

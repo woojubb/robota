@@ -49,8 +49,8 @@ function createMockSessionStore(records: Record<string, unknown> = {}) {
   const store = new Map<string, unknown>(Object.entries(records));
   return withHoldReadClaim({
     // The port returns an outcome, so a double that returns a record (or `undefined`)
-    // no longer satisfies it. The cast at the call site hid that from the compiler; the tests found
-    // it at runtime instead.
+    // does not satisfy it. The cast at the call site hides that from the compiler; only a run would
+    // show it.
     load: vi.fn((id: string) => {
       const record = store.get(id);
       return record === undefined ? { status: 'missing' } : { status: 'valid', record };

@@ -1,9 +1,7 @@
 /**
- * `formatEffortResolution` used to print the internal-field dump
- * `Model effort: requested=…, effective=…, source=…, disposition=…` for headless `/goal` output. It
- * now uses the same plain wording `/effort` itself already uses (`EFFORT_LEVEL_LABELS`), so a person
- * reading headless output and a person reading `/effort`'s reply see the same words for the same
- * outcome.
+ * For headless `/goal` output `formatEffortResolution` uses the same plain wording `/effort` itself
+ * uses (`EFFORT_LEVEL_LABELS`), not a dump of internal fields, so a person reading headless output
+ * and a person reading `/effort`'s reply see the same words for the same outcome.
  */
 import {
   AuthenticationError,

@@ -573,7 +573,7 @@ describe('the writer surfaces in secure conversations', () => {
       await options.transportRegistry.stopAll();
     });
 
-    it('binds its WebSocket listener in a plain state root, as before', async () => {
+    it('binds its WebSocket listener in a plain state root', async () => {
       const plainHome = join(TMP_BASE, 'plain-terminal-home');
       mkdirSync(plainHome, { recursive: true });
       const plain = createTestProductRuntime('test-product', { HOME: plainHome });

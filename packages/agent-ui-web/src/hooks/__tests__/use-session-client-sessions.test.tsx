@@ -1070,7 +1070,7 @@ describe('the client follows the host role', () => {
     expect(wire).toEqual([]);
   });
 
-  it('a driver sends the same mutations as before', () => {
+  it('a driver sends every one of these mutations', () => {
     const { result, wire, connect, deliver } = setup();
     connect();
     deliver({ type: 'surface_role', role: 'drive' });

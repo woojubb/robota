@@ -114,7 +114,7 @@ describe('ToolRegistry', () => {
     it('should throw when parameters type is not "object"', () => {
       const schema = buildSchema();
       // Same two-step form as the sibling case above: naming the subset's object root as an
-      // interface means TypeScript no longer grants it an implicit index signature.
+      // interface means TypeScript grants it no implicit index signature.
       (schema.parameters as unknown as Record<string, unknown>).type = 'array';
       const tool = createMockTool(schema);
 
@@ -127,9 +127,7 @@ describe('ToolRegistry', () => {
         parameters: {
           type: 'object',
           properties: {
-            // This case used to be spelled `integer`, which pinned a defect rather than a
-            // rule — `integer` is a member of `TJSONSchemaKind`, and registration was refusing a
-            // type the subset itself defines. The case now uses a type that genuinely is not one.
+            // Not `integer`: that is a member of `TJSONSchemaKind`, and registration accepts it.
             badField: { type: 'decimal' as 'string' },
           },
         },

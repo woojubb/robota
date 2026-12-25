@@ -10,9 +10,9 @@ import { describe, expect, it } from 'vitest';
 import { humanizeApiError } from '../error-humanizer';
 
 /**
- * Since built-in providers now throw the typed errors below (agent-core's
- * `toProviderError`), the `instanceof` branches here are the path actually taken in practice — not
- * just the HTTP-pattern regex fallback that used to be the only thing exercised.
+ * Built-in providers throw the typed errors below (agent-core's `toProviderError`), so the
+ * `instanceof` branches here are the path taken in practice, and the HTTP-pattern regex is the
+ * fallback.
  */
 describe('humanizeApiError', () => {
   it('reports an authentication failure in plain words, with the product-owned hint', () => {

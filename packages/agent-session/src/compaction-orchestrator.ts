@@ -133,11 +133,11 @@ export class CompactionOrchestrator {
     signal?.throwIfAborted();
     // A summary replaces the conversation and ends any continuation the provider holds itself.
     requireCapability(provider, 'compaction', 'compacting the conversation');
-    // This used to `return ''`, contradicting the contract two lines of docblock above it
-    // ("always a non-empty string") — and the caller wrote that empty string over the conversation as
-    // a summary. Deciding that an empty conversation is a no-op is the CALLER's judgement, made
-    // before it commits to replacing anything; by the time execution is here, the caller has already
-    // decided there is something to summarise, so an empty history means that decision was wrong.
+    // Returning `''` would contradict the contract in the docblock above it ("always a non-empty
+    // string"), and the caller would write that empty string over the conversation as a summary.
+    // Deciding that an empty conversation is a no-op is the CALLER's judgement, made before it
+    // commits to replacing anything; by the time execution is here, the caller has already decided
+    // there is something to summarise, so an empty history means that decision was wrong.
     if (history.length === 0) {
       throw new CompactionError(
         'Compaction was asked to summarise an empty history; conversation history preserved untouched',

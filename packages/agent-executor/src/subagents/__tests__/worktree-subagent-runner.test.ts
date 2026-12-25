@@ -128,10 +128,10 @@ describe('WorktreeSubagentRunner', () => {
     const result = await handle.result;
     await handle.released;
 
-    // The runner no longer rewrites `request.cwd` to the worktree. The request keeps what the
-    // CALLER asked for; the worktree the runner PREPARED rides on the envelope, and
-    // `subagentExecutionRoot` is the single answer to which of the two the child runs in. Rewriting cwd
-    // as well gave that rule two carriers that could disagree — the duplication `subagentExecutionRoot` exists to prevent.
+    // The runner does not rewrite `request.cwd` to the worktree. The request keeps what the CALLER
+    // asked for; the worktree the runner PREPARED rides on the envelope, and
+    // `subagentExecutionRoot` is the single answer to which of the two the child runs in. Rewriting
+    // cwd as well would give that rule two carriers that could disagree.
     expect(captured.getJob()?.request.cwd).toBe('/repo');
     expect(captured.getJob()?.worktree?.path).toBe(TEST_WORKTREE.worktreePath);
     expect(subagentExecutionRoot(captured.getJob()!)).toBe(TEST_WORKTREE.worktreePath);

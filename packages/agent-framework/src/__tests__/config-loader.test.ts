@@ -263,7 +263,7 @@ describe('loadConfig', () => {
     expect(config.permissions.deny).toEqual(['Bash(rm -rf *)', 'Read(.env)']);
   });
 
-  it('a project allow list no longer discards the user allow list', async () => {
+  it('a project allow list does not discard the user allow list', async () => {
     // Replacing never stopped a project from widening — it could state any list it liked — but it
     // did let a checked-in file silently drop the user's own rules. With deny, ask and ceiling
     // rules outranking every allow, an allow list is not the complete permitted set any more.

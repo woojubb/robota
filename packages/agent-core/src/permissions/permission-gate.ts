@@ -107,9 +107,8 @@ export function parsePattern(pattern: string): {
 /**
  * What a tool's owner declares about it for permission purposes.
  *
- * Both halves used to live in this file as hardcoded product-name tables — an argument-key `switch`
- * and a mode-policy matrix keyed on a closed union of tool names — two layers below the packages
- * that define those tools, with nothing coupling the lists.
+ * It is declared by the package that defines the tool: a table of product tool names here would
+ * have nothing coupling it to those tools.
  */
 /**
  * The argument a tool's permission patterns are scoped to, and what kind of thing it is. One

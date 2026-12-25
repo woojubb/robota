@@ -147,9 +147,9 @@ describe('zodToJsonSchema', () => {
     const result = zodToJsonSchema(schema);
 
     expect(result.required).not.toContain('value');
-    // This case used to assert `type === 'number'`, pinning a LOSS — the null half of
-    // what the field accepts was dropped. That was invisible while nested nodes were opaque; once
-    // depth is enforced it becomes a rejection of a payload the author's own Zod schema accepts.
+    // `type === 'number'` alone would be a LOSS: the null half of what the field accepts would be
+    // dropped and, since depth is enforced, a payload the author's own Zod schema accepts would be
+    // rejected.
     expect(result.properties.value.anyOf).toEqual([{ type: 'number' }, { type: 'null' }]);
     expect(result.properties.value.type).toBeUndefined();
   });

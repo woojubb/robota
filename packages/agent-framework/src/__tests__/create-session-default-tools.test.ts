@@ -1,13 +1,9 @@
 /**
  * The capability-pack TOOL axis at parity with the command and subagent axes.
  *
- * Before this change `createSession` assembled `[...createDefaultTools(), ...additionalTools]` with NO
- * dedupe and NO suppression hook, so:
- *
- *  - a contributor whose tool NAME matched a framework default was listed TWICE, and
- *  - no consumer could remove or replace a framework default at all.
- *
- * Two scoped additive seams close that, mirroring the subagent seams (`builtInAgents`, `agentDefinitions`):
+ * Two seams, mirroring the subagent seams (`builtInAgents`, `agentDefinitions`), keep a contributor
+ * whose tool NAME matches a framework default from being listed TWICE and let a consumer remove or
+ * replace a framework default:
  *
  *  - `defaultTools` REPLACES the framework's `createDefaultTools()` tier (`[]` suppresses it entirely),
  *    exactly as `builtInAgents` replaces `BUILT_IN_AGENTS`;
@@ -15,7 +11,8 @@
  *    `defaultTier ⊕ additionalTools ⊕ goalTool` — the same "first entry for a name wins" rule
  *    `AgentDefinitionLoader` already applies within the built-in tier.
  *
- * Absent `defaultTools` and absent a duplicate name, every existing path is byte-identical.
+ * Absent `defaultTools` and absent a duplicate name, the list is the framework's defaults and then
+ * the additional tools.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';

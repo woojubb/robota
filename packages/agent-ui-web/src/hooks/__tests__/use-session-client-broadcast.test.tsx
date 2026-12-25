@@ -99,7 +99,7 @@ describe('GUI folds the broadcast session events', () => {
     });
   });
 
-  it('an uncoded error frame carries no classification, exactly as before', () => {
+  it('an uncoded error frame carries no classification', () => {
     const { result, deliver } = setup();
     deliver({ type: 'error', message: 'provider failed' });
 

@@ -60,7 +60,7 @@ describe('split command contract', () => {
     expectTypeOf<ICommandResult['uiIntents']>().toEqualTypeOf<
       readonly TCommandUiIntent[] | undefined
     >();
-    // The legacy `effects` field no longer exists on the contract.
+    // The contract has no `effects` field.
     expectTypeOf<'effects' extends keyof ICommandResult ? true : false>().toEqualTypeOf<false>();
   });
 

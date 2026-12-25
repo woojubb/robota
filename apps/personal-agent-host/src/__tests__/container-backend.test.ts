@@ -1385,7 +1385,7 @@ describe.each([
     expect(fake.recordedBodies()).not.toMatch(/PRIVATE|pkcs8/iu);
   });
 
-  it('gives a unit of the basic contract neither, exactly as before', async () => {
+  it('gives a unit of the basic contract neither the host key nor a generation', async () => {
     const fake = await newEngine();
     if ('vmRuntime' in extra) fake.vmRuntimeName = VM;
     const runtime = runtimeOn(fake, extra);

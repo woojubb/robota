@@ -130,7 +130,7 @@ describe('startRuntimeHost', () => {
   beforeEach(() => {
     cwd = makeCanonicalTempDir('runtime-host-');
     // Keep the Node home used for plugin directory resolution isolated from the developer's home.
-    // The runtime has no ambient user settings source, so this no longer admits hooks by itself.
+    // The runtime has no ambient user settings source, so this does not admit hooks by itself.
     homeRoot = makeCanonicalTempDir('runtime-host-home-');
     home = join(homeRoot, 'home');
     mkdirSync(home);

@@ -106,9 +106,9 @@ export class ConversationAgent
     super();
     this.config = config;
     this.conversationId = createConversationId(config);
-    // `config.logging` is PER-AGENT and used to be applied with `setGlobalLogLevel`,
-    // which is process-wide — so one agent built with `{ enabled: false }` silenced every other
-    // agent, and every other package, from a constructor. The level belongs to this agent's logger.
+    // `config.logging` is PER-AGENT. Applied with `setGlobalLogLevel`, which is process-wide, one
+    // agent built with `{ enabled: false }` would silence every other agent, and every other
+    // package, from a constructor. The level belongs to this agent's logger.
     const logLevel =
       config.logging?.enabled === false ? ('silent' as const) : config.logging?.level;
     this.logger = createLogger('ConversationAgent', logLevel ? { level: logLevel } : {});

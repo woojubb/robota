@@ -54,7 +54,7 @@ function buildColdSession(): Session {
 }
 
 describe('SessionBase.applyModelOptions — cold session (regression)', () => {
-  it('applies model/effort on a never-run session without throwing the "must be fully initialized" guard', async () => {
+  it('applies model and effort to a session that has never run', async () => {
     const session = buildColdSession();
 
     // No session.run() has happened — the agent is lazily uninitialized, exactly like a TUI session
