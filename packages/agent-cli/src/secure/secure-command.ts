@@ -57,7 +57,7 @@ import {
   type ISecureMigrateOptions,
 } from './secure-migrate.js';
 import { openSecureTerminal } from './secure-terminal.js';
-import { askOnTerminal } from '../terminal-output/for-person.js';
+import { QuestionNotAnsweredError, askOnTerminal } from '../terminal-output/for-person.js';
 
 import type { ISecretTerminalSession } from '../devices/secret-terminal.js';
 
@@ -162,7 +162,7 @@ function describeFailure(error: unknown, action: TSecureActionName, cliName: str
     return describeStoreFailure(error, action, cliName) ?? error.message;
   }
   if (error instanceof SealingKeyMismatchError) return describeMismatchFailure(error, cliName);
-  if (error instanceof KeyringError) return error.message;
+  if (error instanceof KeyringError || error instanceof QuestionNotAnsweredError) return error.message;
   return `The command failed unexpectedly (${error instanceof Error ? error.name : 'unknown'}).`;
 }
 
@@ -230,7 +230,11 @@ async function runDisable(options: ISecureCommandOptions): Promise<number> {
     options.stderr(`\`${runtime.vocabulary.cliName} secure disable\` needs an interactive terminal.\n`);
     return EXIT_FAILED;
   }
-  const answer = await (options.confirm ?? ((question) => askOnTerminal(question, { on: 'stderr' })))(
+  const confirm =
+    options.confirm ??
+    ((question) =>
+      askOnTerminal(question, { on: 'stderr', unanswered: 'Secure conversations remain on.' }));
+  const answer = await confirm(
     'Turn off secure conversations? New conversations will be saved in plaintext. [y/N] ',
   );
   if (!/^y(es)?$/iu.test(answer.trim())) {

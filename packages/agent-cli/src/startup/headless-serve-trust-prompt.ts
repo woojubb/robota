@@ -7,7 +7,12 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * `formatHeadlessWorkspaceTrustError`). A scripted or non-TTY `--serve --open` has no one to answer it
  * and keeps that refusal.
  */
-import { canAskToTrust, prepareWorkspaceTrustApproval, trustQuestionFor } from './interactive-trust-prompt.js';
+import {
+  FOLDER_NOT_TRUSTED,
+  canAskToTrust,
+  prepareWorkspaceTrustApproval,
+  trustQuestionFor,
+} from './interactive-trust-prompt.js';
 import { askOnTerminal, writeText } from '../terminal-output/for-person.js';
 
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
@@ -60,9 +65,11 @@ export async function askServeOpenTrustQuestion(
       '',
     ].join('\n'),
   );
+  const ask =
+    options.ask ?? ((asked: string) => askOnTerminal(asked, { unanswered: FOLDER_NOT_TRUSTED }));
   let answer: string;
   try {
-    answer = (await (options.ask ?? askOnTerminal)(
+    answer = (await ask(
       'Trust this folder? [y] trust and start / [r] start Restricted / [N] quit: ',
     )).trim().toLowerCase();
   } catch (error) {

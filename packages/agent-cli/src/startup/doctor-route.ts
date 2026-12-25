@@ -73,6 +73,7 @@ export interface IDoctorRouteContext {
 async function confirmOnTty(plan: IDoctorRepairPlan): Promise<boolean> {
   const answer = await askOnTerminal(
     `Repair ${plan.id} — ${plan.description} (${plan.path})? [y/N] `,
+    { unanswered: 'Nothing was written.' },
   );
   return /^y(es)?$/i.test(answer.trim());
 }

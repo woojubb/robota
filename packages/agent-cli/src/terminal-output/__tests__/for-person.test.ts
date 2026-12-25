@@ -1,11 +1,22 @@
-import { PassThrough } from 'node:stream';
+import { once } from 'node:events';
+import { PassThrough, Writable } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OUTSIDE, OUTSIDE_SHOWN } from '../../__tests__/helpers/failing-interface.js';
-import { askOnTerminal, writeErrorText, writeProcessWarning, writeText } from '../for-person.js';
+import { HeldTerminal, WITHOUT_AN_ANSWER } from '../../__tests__/helpers/held-terminal.js';
+import {
+  QuestionNotAnsweredError,
+  askOnTerminal,
+  writeErrorText,
+  writeProcessWarning,
+  writeText,
+} from '../for-person.js';
+
+const unanswered = 'Nothing was deleted.';
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -34,9 +45,9 @@ describe('what a person reads', () => {
   });
 
   it.each([
-    [undefined, 'stdout', 'stderr'],
-    [{ plain: true }, 'stdout', 'stderr'],
-    [{ on: 'stderr' }, 'stderr', 'stdout'],
+    [{ unanswered }, 'stdout', 'stderr'],
+    [{ unanswered, plain: true }, 'stdout', 'stderr'],
+    [{ unanswered, on: 'stderr' }, 'stderr', 'stdout'],
   ] as const)('loses them in a question asked with %j, on %s only', async (options, on, other) => {
     const input = new PassThrough();
     vi.spyOn(process, 'stdin', 'get').mockReturnValue(input as unknown as typeof process.stdin);
@@ -50,5 +61,82 @@ describe('what a person reads', () => {
     expect(asked()).toContain(`Delete ${OUTSIDE_SHOWN}? [y/N] `);
     expect(silent()).toBe('');
     expect(input.listenerCount('data')).toBe(0);
+  });
+});
+
+describe('a question nobody answers', () => {
+  it.each(
+    WITHOUT_AN_ANSWER.flatMap(([how, leave, options]) =>
+      (['stdout', 'stderr'] as const).map((on) => [how, on, leave, options] as const),
+    ),
+  )('says so after %s, on a line below the question on %s', async (_how, on, leave, options) => {
+    vi.stubEnv('TERM', 'xterm');
+    const terminal = new HeldTerminal(options);
+    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered, on });
+    await terminal.shows('Delete it? [y/N] ', answer);
+    leave(terminal);
+
+    await expect(answer).rejects.toThrow(new QuestionNotAnsweredError('Nothing was deleted.'));
+    await expect(answer).rejects.toThrow(
+      /^The question was not answered\. Nothing was deleted\.$/u,
+    );
+    expect(terminal.shown(on)).toBe('Delete it? [y/N] \n');
+    expect(terminal.shown(on === 'stdout' ? 'stderr' : 'stdout')).toBe('');
+    expect(terminal.followed()).toEqual([]);
+  });
+
+  it('is not answered by what was typed before Ctrl-C', async () => {
+    vi.stubEnv('TERM', 'xterm');
+    const terminal = new HeldTerminal({ tty: true });
+    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
+    terminal.types('yes');
+    terminal.types('\u0003');
+    await expect(answer).rejects.toBeInstanceOf(QuestionNotAnsweredError);
+  });
+
+  it.each<[string, (input: PassThrough) => unknown]>([
+    ['had ended', (input) => once(input.resume().end(), 'end')],
+    ['was destroyed', (input) => input.destroy()],
+  ])('says so at once when the input %s before it', async (_state, before) => {
+    const terminal = new HeldTerminal();
+    await before(terminal.input);
+    await expect(askOnTerminal('Delete it? [y/N] ', { unanswered })).rejects.toBeInstanceOf(
+      QuestionNotAnsweredError,
+    );
+    expect(terminal.shown('stdout')).toBe('Delete it? [y/N] \n');
+    expect(terminal.followed()).toEqual([]);
+  });
+
+  it('is answered by a last line that the end of the input leaves unfinished', async () => {
+    const terminal = new HeldTerminal();
+    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
+    terminal.types('yes');
+    terminal.ends();
+    expect(await answer).toBe('yes');
+    expect(terminal.shown('stdout')).toBe('Delete it? [y/N] ');
+    expect(terminal.followed()).toEqual([]);
+  });
+
+  it('is told apart from an input that cannot be read, whose reason comes through', async () => {
+    const terminal = new HeldTerminal();
+    const failure = new Error('The terminal is gone.');
+    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
+    terminal.input.destroy(failure);
+    await expect(answer).rejects.toBe(failure);
+    expect(terminal.followed()).toEqual([]);
+  });
+
+  it('is no crash when the reader of the question went with the same Ctrl-C', async () => {
+    const terminal = new HeldTerminal();
+    const gone = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    const pipe = new Writable({
+      write: (chunk: Buffer, _encoding, taken) => taken(String(chunk) === '\n' ? gone : null),
+    });
+    const failed = new Promise((resolve) => pipe.once('close', () => resolve(pipe.errored)));
+    vi.spyOn(process, 'stdout', 'get').mockReturnValue(pipe as never);
+    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
+    terminal.interrupts();
+    await expect(answer).rejects.toBeInstanceOf(QuestionNotAnsweredError);
+    expect(await failed).toBe(gone);
   });
 });
