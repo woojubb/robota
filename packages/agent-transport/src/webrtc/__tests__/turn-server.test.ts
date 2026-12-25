@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { randomBytes } from 'node:crypto';
-import { createSocket } from 'node:dgram';
+import { createSocket, type Socket } from 'node:dgram';
 
 import {
   StunAttr,
@@ -150,6 +150,44 @@ describe('TURN server (RFC 8656 over UDP)', () => {
     );
     expect(await looped).toEqual(['own-socket']);
     expect(server.allocationCount()).toBe(1);
+  });
+
+  it('port 0 is nowhere to send: a channel to it is refused, data for it dropped', async () => {
+    const turn = await client(await serve(), 'user-a1');
+    expect((await turn.allocate()).ok).toBe(true);
+    const remote = await peer();
+    const nowhere = { address: remote.address.address, port: 0 };
+    // A permission is for the address: the port it comes with means nothing.
+    expect((await turn.permit(nowhere)).ok).toBe(true);
+
+    expect((await turn.bindChannel(0x4001, nowhere)).code).toBe(400);
+    const outcomes = handled.next(3);
+    const relayed = remote.received.next();
+    turn.sendOnChannel(0x4001, Buffer.from('nowhere'));
+    turn.sendTo(nowhere, Buffer.from('nowhere'));
+    turn.sendTo(remote.address, Buffer.from('still serving'));
+    expect(await outcomes).toEqual(['no-channel', 'malformed', 'relayed']);
+    expect((await relayed).map(String)).toEqual(['still serving']);
+  });
+
+  it('drops what a peer sends too large to be wrapped for the client', async () => {
+    const server = await serve();
+    const turn = await client(server, 'user-a1');
+    const relayed = relayedAddress(await turn.allocate())!;
+    const remote = await peer();
+    expect((await turn.permit(remote.address)).ok).toBe(true);
+
+    // Handed to the relayed socket here: the largest datagram a machine sends is its own setting.
+    const { allocations } = server as unknown as { allocations: Map<string, { socket: Socket }> };
+    const [allocation] = allocations.values();
+    const outcomes = handled.next(3);
+    const arrived = turn.data.next();
+    for (const size of [65_461, 65_507]) {
+      allocation!.socket.emit('message', Buffer.alloc(size), remote.address);
+    }
+    remote.send(relayed, Buffer.from('still serving'));
+    expect(await outcomes).toEqual(['too-large', 'too-large', 'relayed']);
+    expect((await arrived).map((data) => String(data.payload))).toEqual(['still serving']);
   });
 
   it('private and link-local peers can be ruled out; they are allowed by default', async () => {
