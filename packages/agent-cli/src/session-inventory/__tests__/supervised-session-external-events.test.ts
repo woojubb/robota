@@ -1,17 +1,11 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
 import { type ChildProcess } from 'node:child_process';
-import {
-  closeSync,
-  fstatSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-} from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { readOwnedFile, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { createSupervisedTestRoot } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it } from 'vitest';
 
@@ -124,16 +118,10 @@ describe('external event grants on a supervised session', () => {
       // Revoked, yet a caller without a valid token sees exactly what a live grant answers.
       expect(await post(port, 'ci', 'not-a-token')).toMatchObject({ status: 401, body: '' });
       // Refusals outlive the process in an owner-only trail that holds no token or content.
-      // One open, so the mode checked and the text read belong to the same file.
-      // 0o600 is a no-op without O_CREAT; it states an owner-only mode for static analysis.
-      const trailFd = openSync(join(root, 'audit', `${id}.jsonl`), 'r', 0o600);
-      let trail: string;
-      try {
-        expect(fstatSync(trailFd).mode & 0o777).toBe(0o600);
-        trail = readFileSync(trailFd, 'utf8');
-      } finally {
-        closeSync(trailFd);
-      }
+      const trail = readOwnedFile(join(root, 'audit', `${id}.jsonl`), {
+        ownerOnly: true,
+        refusal: 'The audit trail is not private to its owner.',
+      });
       const records = trail
         .trim()
         .split('\n')

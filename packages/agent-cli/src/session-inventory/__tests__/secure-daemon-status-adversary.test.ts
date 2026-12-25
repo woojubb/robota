@@ -19,7 +19,10 @@ import { runDaemonAttachCommand } from '../daemon-attach-command.js';
 import { runDaemonCommand } from '../daemon-command.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
-it.skipIf(process.platform === 'win32')('refuses forged daemon status relayed to either real runtime', async () => {
+// Secure conversations are unavailable on Windows, so there is no secure daemon to forge the status of.
+const secureIt = it.skipIf(process.platform === 'win32');
+
+secureIt('refuses forged daemon status relayed to either real runtime', async () => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sd-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
@@ -117,7 +120,7 @@ it.skipIf(process.platform === 'win32')('refuses forged daemon status relayed to
   }
 }, 60_000);
 
-it.skipIf(process.platform === 'win32')('finds a real daemon despite forged public role or workspace', async () => {
+secureIt('finds a real daemon despite forged public role or workspace', async () => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sd-hide-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);

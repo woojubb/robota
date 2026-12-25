@@ -85,6 +85,7 @@ function captureWrites(stream: NodeJS.WriteStream): { readonly text: () => strin
   return { text: () => spy.mock.calls.map(([chunk]) => String(chunk)).join('') };
 }
 
+// Secure conversations are unavailable on Windows, so there is no secure daemon to attach to.
 it.skipIf(process.platform === 'win32')(
   'attaches the real terminal to a real secure daemon without a store of its own, and ends with the daemon',
   async () => {

@@ -5,10 +5,25 @@
  * out test left running.
  */
 import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { unlessEnded } from './unless-ended.js';
 
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+
+const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+
+/**
+ * What Node is given to run a TypeScript entry of this checkout, on every platform. The loader is
+ * named by its URL: Node takes the drive letter of a Windows path for a scheme.
+ */
+export function fromSource(entry: string): readonly string[] {
+  return ['--import', tsxLoader, '--conditions=product-source', entry];
+}
+
+/** What Node is given to run the configured CLI from source. */
+export const SOURCE_CLI = fromSource(fileURLToPath(new URL('../../bin.ts', import.meta.url)));
 
 export interface ISourceRunResult {
   status: number | null;

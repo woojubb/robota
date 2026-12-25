@@ -28,7 +28,10 @@ export function listProjectContributionPaths(
   taskContext: { readonly enabled?: boolean; readonly dir?: string } = runtime.layout.taskContext,
 ): readonly IProjectContributionPath[] {
   return [
-    ...listFrameworkProjectContributionPaths(cwdRelative, runtime.layout.skillRoots, taskContext),
+    // The framework names its candidates with `/`; the list a person reads has one separator.
+    ...listFrameworkProjectContributionPaths(cwdRelative, runtime.layout.skillRoots, taskContext).map(
+      (path) => ({ ...path, relativePath: join(path.relativePath) }),
+    ),
     ...Object.entries(runtime.layout.projectStateDirectories).map(([namespace, relativePath]) => ({
       id: `state:${namespace}`,
       label: `Project ${namespace}`,

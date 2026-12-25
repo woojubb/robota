@@ -4,23 +4,24 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
  * approval, and is listed in the command help beside `mcp serve`.
  */
 
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { removeTestHome } from '../../__tests__/helpers/test-home.js';
 import { WEB_SEARCH_MCP_CATALOG } from '../mcp-add-server.js';
 import { runPreparsedCliCommand } from '../preparsed-command-routing.js';
 import { printHelp, subcommandHelpFor } from '../../utils/cli-help.js';
 
-const roots: string[] = [];
+const homes: string[] = [];
 const exitCode = process.exitCode;
 const originalTty = {
   stdin: Object.getOwnPropertyDescriptor(process.stdin, 'isTTY'),
   stdout: Object.getOwnPropertyDescriptor(process.stdout, 'isTTY'),
 };
-afterEach(() => {
+afterEach(async () => {
   vi.restoreAllMocks();
   process.exitCode = exitCode;
   for (const stream of ['stdin', 'stdout'] as const) {
@@ -28,7 +29,7 @@ afterEach(() => {
     if (original === undefined) delete (process[stream] as { isTTY?: boolean }).isTTY;
     else Object.defineProperty(process[stream], 'isTTY', original);
   }
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  for (const home of homes.splice(0)) await removeTestHome(home);
 });
 
 /** Run the routed command with stdin/stdout reporting `tty` (a person at the terminal, or not). */
@@ -40,7 +41,7 @@ async function routeWith(tty: boolean, ...args: string[]) {
 
 async function route(...args: string[]) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-mcp-add-route-')));
-  roots.push(home);
+  homes.push(home);
   const runtime = createTestProductRuntime('test-product', { HOME: home });
   let out = '';
   let err = '';

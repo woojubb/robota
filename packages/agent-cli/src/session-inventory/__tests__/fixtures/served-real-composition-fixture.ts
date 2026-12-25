@@ -5,6 +5,7 @@
  * never calls the model.
  */
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
 import { createTestProductRuntime } from '../../../__tests__/helpers/product-runtime.js';
 import { createTrustedWorkspaceProjectAccess } from '../../../__tests__/helpers/trusted-workspace-project-access.js';
@@ -35,5 +36,5 @@ await startCli({
       createProvider: () => scripted.provider,
     },
   ],
-  projectAccess: await createTrustedWorkspaceProjectAccess(process.cwd()),
+  projectAccess: await createTrustedWorkspaceProjectAccess(canonicalDirectory(process.cwd())),
 });

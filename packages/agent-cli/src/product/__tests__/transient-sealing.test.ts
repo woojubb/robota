@@ -8,7 +8,7 @@
  */
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
 import { PROCESS_OWNER_RECORD_NAME } from '@robota-sdk/agent-os/node-lock';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -129,7 +129,7 @@ describe('the product transient sealing', () => {
 
     const [file, ...more] = spilledFiles(userHome);
     expect(more).toEqual([]);
-    expect(file).toMatch(/\/[A-Za-z0-9_-]{24}\.txt$/u);
+    expect(basename(file!)).toMatch(/^[A-Za-z0-9_-]{24}\.txt$/u);
     expect(readFileSync(file!, 'utf8')).toBe(CANARY);
     expect(await store.read(reference)).toBe(CANARY);
     await store.shutdown();

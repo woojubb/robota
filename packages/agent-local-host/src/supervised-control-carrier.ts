@@ -31,13 +31,13 @@ export function probeRegisteredPid(pid: number): 'present' | 'absent' | 'unknown
 
 export function verifyExistingDirectory(directory: string): void {
   const stat = lstatSync(directory);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || (process.platform !== 'win32' &&
+    (stat.uid !== (process.getuid?.() ?? 0) || (stat.mode & 0o077) !== 0))) {
+    throw new Error('Supervised session directory is not private to this user.');
+  }
   if (process.platform === 'win32') {
-    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Supervised session directory was refused.');
     assertWindowsPrivatePath(directory, true);
     return;
-  }
-  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== (process.getuid?.() ?? 0) || (stat.mode & 0o077) !== 0) {
-    throw new Error('Supervised session directory is not private to this user.');
   }
   const admission = admitLocalPeerDirectory(directory, { expectedUid: process.getuid?.() ?? 0 });
   if (!admission.admitted) throw new Error('Supervised session directory was refused.');
@@ -129,6 +129,14 @@ export function readOwnedFile(
       (rules.ownerOnly && (stat.mode & 0o077) !== 0))) ||
       (rules.maxBytes !== undefined && stat.size > rules.maxBytes)) {
       throw new Error(rules.refusal);
+    }
+    if (process.platform === 'win32') {
+      // Windows opens through a link and tells who may read a file by its path alone. So the path is
+      // judged again now that the file is open, and has to name that very file.
+      assertWindowsPrivatePath(file, false);
+      if (lstatSync(file, { bigint: true }).ino !== fstatSync(fd, { bigint: true }).ino) {
+        throw new Error(rules.refusal);
+      }
     }
     // The size is checked again on what was read: the file may have grown since `fstat`.
     const bytes = readFileSync(fd);

@@ -1,9 +1,10 @@
+/** A supervised runtime's registration and control endpoint without the runtime, for tests of whoever asks one. */
 import { rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 
-import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory } from '../../supervised-control-carrier.js';
-import { WindowsControlPipeServer, type IControlChannel } from '../../windows-control-pipe.js';
+import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, sessionDirectory } from '../supervised-control-carrier.js';
+import { WindowsControlPipeServer, type IControlChannel } from '../windows-control-pipe.js';
 
 export const FIXTURE_GENERATION = 'AAAAAAAAAAAAAAAAAAAAAA';
 
@@ -36,8 +37,6 @@ export interface IControlEndpoint {
   /** Every request line received, exactly as it arrived and without its newline. */
   readonly lines: string[];
   readonly connections: IControlChannel[];
-  /** Ends the control and leaves the registration: a live runtime that nobody can reach. */
-  withdraw(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -85,8 +84,7 @@ export async function startControlEndpoint(options: IControlEndpointOptions): Pr
       lines.push(line);
       void Promise.resolve(options.answer(JSON.parse(line) as Record<string, unknown>, { id, generation }))
         .then((answer) => {
-          // A Windows pipe tells its peer of the end only when it is closed.
-          if (answer === undefined) socket.destroy();
+          if (answer === undefined) socket.end();
           else socket.end(typeof answer === 'string' ? answer : `${JSON.stringify(answer)}\n`);
         })
         .catch(() => socket.destroy());
@@ -99,15 +97,12 @@ export async function startControlEndpoint(options: IControlEndpointOptions): Pr
     server.listen(controlSocketPath(root, id), resolve);
   });
   writeRegistration(root, id, { id, pid, startedAt, generation });
-  // Node removes the socket file it bound when the server closes; a Windows pipe goes with its last handle.
-  const withdraw = async (): Promise<void> => {
-    for (const socket of connections) socket.destroy();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  };
   return {
-    id, generation, directory, lines, connections, withdraw,
+    id, generation, directory, lines, connections,
     close: async () => {
-      await withdraw();
+      for (const socket of connections) socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      if (process.platform !== 'win32') rmSync(controlSocketPath(root, id), { force: true });
       rmSync(directory, { recursive: true, force: true });
     },
   };

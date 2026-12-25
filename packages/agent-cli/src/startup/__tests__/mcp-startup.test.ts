@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
  * `composeMcpClientForStartup` is the ONE function that turns product startup inputs
  * (settings sources, workspace-trust decision, `cwd`) into a live `IMcpClientComposition` — proof
@@ -6,8 +7,7 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
  * `mcp-client-composition.test.ts`'s hand-built `resolvedEntries`.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -36,7 +36,7 @@ const PRODUCT_PROJECT_SETTINGS = productProjectSettings(createTestProductRuntime
 const roots: string[] = [];
 
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }
@@ -1012,7 +1012,11 @@ it.each(['disable', 'uninstall', 'update'] as const)(
           }),
         );
       } else if (change === 'uninstall') {
-        rmSync(source, { recursive: true });
+        // The bundle's directory is where its server runs, and Windows removes no process's directory:
+        // there an uninstall under a running server takes what makes it a bundle and leaves it empty.
+        rmSync(process.platform === 'win32' ? join(source, '.claude-plugin') : source, {
+          recursive: true,
+        });
       } else {
         const next = join(pluginsDir, 'cache', 'market', 'fixture', 'updated');
         writeManifest(next);

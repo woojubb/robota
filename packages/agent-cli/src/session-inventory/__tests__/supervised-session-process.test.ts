@@ -50,6 +50,7 @@ async function untilListed(
 }
 
 describe('detached supervised runtime', () => {
+  // The runtime writes its later error when a signal asks for it, and Windows has no such signal.
   it.skipIf(process.platform === 'win32')('keeps a ready host alive when it writes a later error, with its launcher there or gone', async ({ signal: deadline }) => {
     const { scratch, root, remove } = createSupervisedTestRoot();
     // A runtime that outlived its write connects here; one that died of it never does.
@@ -193,7 +194,8 @@ describe('detached supervised runtime', () => {
     }
   });
 
-  it('refuses to start under a directory too long for its control socket, naming the directory and the fix', async ({ signal: deadline }) => {
+  // Windows names its control pipe by a digest of the path, so no directory is too long for one.
+  it.skipIf(process.platform === 'win32')('refuses to start under a directory too long for its control socket, naming the directory and the fix', async ({ signal: deadline }) => {
     const { scratch, remove } = createSupervisedTestRoot();
     const root = join(scratch, 'x'.repeat(100), 'supervised');
     let child: ChildProcess | undefined;
@@ -369,7 +371,8 @@ describe('detached supervised runtime', () => {
         env: {},
         onSpawn: (spawned) => { child = spawned; },
       })).rejects.toThrow(/refused to start/i);
-      expect(child?.signalCode).toBe('SIGKILL');
+      // On Windows the first signal ends a process at once, so there is nothing left to insist on.
+      expect(child?.signalCode).toBe(process.platform === 'win32' ? 'SIGTERM' : 'SIGKILL');
       expect(child?.connected).toBe(false);
     } finally {
       if (child?.exitCode === null && child.signalCode === null) child.kill('SIGKILL');

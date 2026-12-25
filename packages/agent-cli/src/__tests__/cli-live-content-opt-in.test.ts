@@ -1,5 +1,6 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { removeTestHome } from './helpers/test-home.js';
+import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -93,7 +94,7 @@ describe('CLI live content opt-in', () => {
       expect(bodies).toEqual([]);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-      rmSync(home, { recursive: true, force: true });
+      await removeTestHome(home);
     }
   });
 });

@@ -143,7 +143,11 @@ export function createCliRuntimeContext(
     projectSettingsPaths: [
       { scope: 'project', relativePath: join(directory, 'settings.json') },
       { scope: 'project-local', relativePath: join(directory, 'settings.local.json') },
-      ...(config.settings.sharedProjectFiles ?? []),
+      // Configured with `/`; spelled here as the platform spells the product's own two.
+      ...(config.settings.sharedProjectFiles ?? []).map(({ scope, relativePath }) => ({
+        scope,
+        relativePath: join(relativePath),
+      })),
     ],
     agentDefinitionRoots: [
       join(directory, 'agents'),

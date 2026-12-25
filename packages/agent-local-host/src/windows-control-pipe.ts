@@ -10,6 +10,12 @@ import {
   withWindowsPrivateDescriptor,
 } from './windows-security.js';
 
+/**
+ * What looks at pending pipe I/O again. It is this module's own, taken once: a caller that stops or
+ * replaces its clock stops its own waits, and what its peer sent still arrives.
+ */
+const lookAgain = setTimeout;
+
 export interface IControlChannel extends Duplex {
   setTimeout(milliseconds: number, callback?: () => void): this;
 }
@@ -61,17 +67,14 @@ function loadPipeApi() {
 
 let cachedApi: ReturnType<typeof loadPipeApi> | undefined;
 const api = () => (cachedApi ??= loadPipeApi());
+/** ERROR_BROKEN_PIPE: the other end is closed, and what it wrote has been read. */
+const PEER_CLOSED = 109;
 const invalidHandle = (handle: unknown) => !handle || koffi.address(handle) === 0xffffffffffffffffn;
 
-const ERROR_BROKEN_PIPE = 109;
-const ERROR_IO_INCOMPLETE = 996;
-const ERROR_IO_PENDING = 997;
-
-/** The peer has closed its end: for a read that is the end of the stream, as it is on a socket. */
-const isEnd = (kind: 'connect' | 'read' | 'write', code: number): boolean =>
-  kind === 'read' && code === ERROR_BROKEN_PIPE;
-
-/** The buffers, event and OVERLAPPED remain alive until Windows reports completion, including cancellation. */
+/**
+ * The buffers, event and OVERLAPPED remain alive until Windows reports completion, including
+ * cancellation. A read is answered with 0 bytes once the peer has closed its end.
+ */
 function performIo(
   handle: unknown,
   kind: 'connect' | 'read' | 'write',
@@ -114,23 +117,22 @@ function performIo(
       release();
     }
   }
-  if (code !== ERROR_IO_PENDING) {
+  if (code !== 997) {
     release();
-    return isEnd(kind, code)
-      ? Promise.resolve(0)
-      : Promise.reject(new Error('Windows pipe I/O was refused.'));
+    if (kind === 'read' && code === PEER_CLOSED) return Promise.resolve(0);
+    return Promise.reject(new Error('Windows pipe I/O was refused.'));
   }
   return new Promise<number>((resolve, reject) => {
     const poll = () => {
       // Do not occupy a finite FFI worker with an idle pipe read or accept.
       const completed = win.result(handle, state, transferred, 0);
       const failure = completed ? 0 : win.error();
-      if (failure === ERROR_IO_INCOMPLETE) {
-        setTimeout(poll, 10);
+      if (failure === 996) {
+        lookAgain(poll, 10);
         return;
       }
       // Windows has completed this request, including cancellation, before release.
-      if (isEnd(kind, failure)) resolve(0);
+      if (kind === 'read' && failure === PEER_CLOSED) resolve(0);
       else if (!completed) reject(new Error('Windows pipe I/O ended.'));
       else {
         try {
@@ -154,8 +156,10 @@ class WindowsPipeChannel extends Duplex implements IControlChannel {
     private readonly handle: unknown,
     connecting = false,
   ) {
-    // Once the peer is gone nothing can be answered, so the end of its stream closes this side too.
     super({ allowHalfOpen: false });
+    // A pipe has no half-close: its peer learns of the end only from the closed handle, and can still
+    // read what was written before it.
+    this.once('finish', () => this.destroy());
     if (connecting)
       setImmediate(() => {
         if (!this.destroyed) this.emit('connect');
@@ -318,7 +322,7 @@ export async function connectWindowsControlPipe(
     signal?.throwIfAborted();
     handle = win.open(path, 0xc0000000, 0, null, 3, 0x40000000 | 0x100000 | 0x10000, null);
     if (!invalidHandle(handle) || win.error() !== 231 || Date.now() >= deadline) break;
-    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    await new Promise<void>((resolve) => lookAgain(resolve, 10));
   }
   if (invalidHandle(handle)) throw new Error('Windows supervised control is unavailable.');
   try {

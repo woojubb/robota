@@ -3,7 +3,7 @@
  *
  * ## Why this file exists
  *
- * `vitest.shared.ts` points `HOME`/`USERPROFILE` at a created, empty, per-run directory so that no
+ * `test-environment.mjs` points `HOME`/`USERPROFILE` at a created, empty, per-run directory so that no
  * test can be satisfied — or broken — by whatever the runner happens to have in `~/.claude`,
  * `~/.agent` or `~/.claude/skills`. That assignment lives in a config file, which no test executes.
  * Without an assertion taken INSIDE a test process, the isolation could be deleted, reordered or
@@ -34,13 +34,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestSkillCommandSource } from '../testing/contribution-source-fixture.js';
 import { createDefaultUserContributionSources } from '../contributions/node-host-contribution-source.js';
 
-/** The variable `vitest.shared.ts` publishes so a test can name the directory it should be given. */
-const ISOLATED_HOME_ENV = 'AGENT_VITEST_ISOLATED_HOME';
+/** The variable `test-environment.mjs` publishes so a test can name the directory it should be given. */
+const ISOLATED_HOME_ENV = 'AGENT_TEST_HOME';
 
 describe('vitest home isolation', () => {
   it('publishes the isolated home directory it created', () => {
     const declared = process.env[ISOLATED_HOME_ENV];
-    expect(declared, `${ISOLATED_HOME_ENV} must be set by vitest.shared.ts`).toBeTruthy();
+    expect(declared, `${ISOLATED_HOME_ENV} must be set by test-environment.mjs`).toBeTruthy();
   });
 
   it('gives this test process the isolated home through HOME, USERPROFILE and homedir()', () => {
@@ -56,7 +56,7 @@ describe('vitest home isolation', () => {
     // A missing root and an empty root are different failures: `createNodeHostContributionSource`
     // swallows `ENOENT` and returns no reader at all, so a home that was never created makes every
     // host-owned read a no-op rather than an empty read — and the two are indistinguishable from
-    // inside a test. Without this line, deleting the `mkdtempSync` in `vitest.shared.ts` and
+    // inside a test. Without this line, deleting the `mkdtempSync` in `test-environment.mjs` and
     // pointing `HOME` at a bare path would leave every assertion in this file green.
     expect(statSync(process.env[ISOLATED_HOME_ENV]!).isDirectory()).toBe(true);
   });
@@ -75,9 +75,11 @@ describe('vitest home isolation', () => {
     expect(homedir()).not.toBe(userInfo().homedir);
   });
 
-  it('hands on no product selection of the launching shell', () => {
+  it('hands on no vendor or product setting of the launching shell', () => {
     // CI exports a complete fixture product into the job, so this fails there if the removal is lost.
-    expect(Object.keys(process.env).filter((name) => name.startsWith('PRODUCT_'))).toEqual([]);
+    const leaked = Object.keys(process.env).filter((name) => /^(ANTHROPIC|PRODUCT)_/u.test(name));
+
+    expect(leaked).toEqual([]);
   });
 
   describe('the isolation is enforced, not merely declared', () => {

@@ -51,7 +51,10 @@ function options(entrypoint = fixture) {
   } };
 }
 
-it('exchanges the spawner key before reporting a real secure runtime ready', async () => {
+// Secure conversations are unavailable on Windows: the runtime the pair is for refuses to start there.
+const secureIt = it.skipIf(process.platform === 'win32');
+
+secureIt('exchanges the spawner key before reporting a real secure runtime ready', async () => {
   const { root, runtime, launch } = options();
   const started = await launchRuntimeProcess(root, { ...launch, mode: 'spawner' });
   const supervisedRoot = resolveSupervisedDirectory(runtime);
@@ -69,7 +72,7 @@ it('exchanges the spawner key before reporting a real secure runtime ready', asy
   await stopped;
 }, 60_000);
 
-it('uses an explicit desktop sidecar command instead of this process entry', async () => {
+secureIt('uses an explicit desktop sidecar command instead of this process entry', async () => {
   const { root, runtime, launch } = options('/missing/electron-main.js');
   const started = await launchRuntimeProcess(root, {
     ...launch,
@@ -115,7 +118,7 @@ it('redacts every passed reference from a secure child startup failure', async (
 }, 30_000);
 
 
-it('forwards an inherited pair to a secure grandchild and closes its own copy', async () => {
+secureIt('forwards an inherited pair to a secure grandchild and closes its own copy', async () => {
   const { root, env, runtime } = options();
   const forwarder = fileURLToPath(new URL('../../testing/forward-spawner-pair.ts', import.meta.url));
   const child = spawn(process.execPath, ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source', forwarder], { cwd: root, env, stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'] });

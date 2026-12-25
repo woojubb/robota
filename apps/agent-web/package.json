@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsgo -p tsconfig.json --noEmit",
-    "test": "node --test scripts/verify-image-security.mjs && jest",
+    "test": "node --import ../../test-environment.mjs --test scripts/verify-image-security.mjs && jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "test:ci": "jest --ci --coverage --watchAll=false",

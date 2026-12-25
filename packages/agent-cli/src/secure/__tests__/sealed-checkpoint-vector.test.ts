@@ -9,8 +9,7 @@
  * every round trip still passes.
  */
 import { Buffer } from 'node:buffer';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { createMemoryKeyringStore } from './helpers.js';
 
 import type { IArtifactContext } from '@robota-sdk/agent-core';
@@ -74,7 +74,7 @@ let holder: KeyHolder;
 let sealer: KeyHolderArtifactSealer;
 
 beforeEach(async () => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'sealed-checkpoint-vector-')));
+  dir = makeCanonicalTempDir('sealed-checkpoint-vector-');
   holder = new KeyHolder({ store: createMemoryKeyringStore(keyring), policy: { idleMs: 0 } });
   await holder.unlock({ type: 'recoveryKey', recoveryKey: FIXTURE_RECOVERY_KEY });
   sealer = new KeyHolderArtifactSealer(holder);

@@ -1,8 +1,9 @@
 import { createInventoryRuntime as createTestProductRuntime } from './product-runtime.js';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
@@ -309,7 +310,7 @@ describe('session view command', () => {
           start,
         }),
       ).toBe(0);
-      expect(start).toHaveBeenCalledExactlyOnceWith(realpathSync(project), undefined);
+      expect(start).toHaveBeenCalledExactlyOnceWith(canonicalDirectory(project), undefined);
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
@@ -330,7 +331,7 @@ describe('session view command', () => {
       onStop: () => undefined,
       root,
       observe: {
-        cwd: () => realpathSync(project),
+        cwd: () => canonicalDirectory(project),
       },
     });
     const observed: unknown[] = [];
@@ -355,7 +356,7 @@ describe('session view command', () => {
           control: 'available',
           activity: 'unknown',
           generation: readGeneration(root, id),
-          cwd: realpathSync(project),
+          cwd: canonicalDirectory(project),
         },
       ]);
       expect(

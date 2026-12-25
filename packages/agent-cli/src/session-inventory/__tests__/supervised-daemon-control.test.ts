@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { createConnection } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { askControl, generationOf } from './control-client.js';
 import {
   connectSupervisedDaemon,
   listSupervisedSessions,
@@ -14,26 +14,6 @@ import {
 
 const ID = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
 const URL_WITH_TOKEN = 'ws://127.0.0.1:43127?token=0123456789abcdef';
-
-async function raw(root: string, frame: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-  const client = createConnection(join(root, socketName));
-  try {
-    await new Promise<void>((resolve) => client.once('connect', resolve));
-    client.setEncoding('utf8');
-    client.write(`${JSON.stringify(frame)}\n`);
-    let received = '';
-    await new Promise<void>((resolve) => {
-      client.on('data', (chunk: string) => {
-        received += chunk;
-        if (received.includes('\n')) resolve();
-      });
-    });
-    return JSON.parse(received.slice(0, received.indexOf('\n'))) as Record<string, unknown>;
-  } finally {
-    client.destroy();
-  }
-}
 
 async function withControl(
   daemon: ISupervisedDaemon | undefined,
@@ -59,20 +39,16 @@ async function withControl(
   }
 }
 
-function generationOf(root: string): string {
-  return (JSON.parse(readFileSync(join(root, ID, 'state.json'), 'utf8')) as { generation: string }).generation;
-}
-
 describe('supervised daemon control', () => {
   it('hands a daemon its WebSocket URL through the verified generation, and marks it in status', async () => {
     await withControl({ url: () => URL_WITH_TOKEN }, async (root) => {
       expect(await connectSupervisedDaemon(ID, root)).toBe(URL_WITH_TOKEN);
-      expect(await connectSupervisedDaemon(ID, root, generationOf(root))).toBe(URL_WITH_TOKEN);
+      expect(await connectSupervisedDaemon(ID, root, generationOf(root, ID))).toBe(URL_WITH_TOKEN);
       expect(await listSupervisedSessions(root, undefined, { includeDaemon: true })).toEqual([
         { id: ID, liveness: 'alive', control: 'available', activity: 'idle', daemon: true },
       ]);
       // Status never carries the URL: only `connect` does.
-      const status = await raw(root, { command: 'status', id: ID, generation: generationOf(root) });
+      const status = await askControl(root, ID, { command: 'status', id: ID, generation: generationOf(root, ID) });
       expect(status).toMatchObject({ status: 'running', daemon: true });
       expect(JSON.stringify(status)).not.toContain('token');
       expect(JSON.stringify(await listSupervisedSessions(root, undefined, { includeDaemon: true })))
@@ -94,8 +70,8 @@ describe('supervised daemon control', () => {
   it('refuses connect on a session that is not a daemon, and marks none in status', async () => {
     await withControl(undefined, async (root) => {
       await expect(connectSupervisedDaemon(ID, root)).rejects.toThrow(/daemon connection/);
-      expect(await raw(root, { command: 'connect', id: ID, generation: generationOf(root) }))
-        .toEqual({ id: ID, status: 'refused', generation: generationOf(root) });
+      expect(await askControl(root, ID, { command: 'connect', id: ID, generation: generationOf(root, ID) }))
+        .toEqual({ id: ID, status: 'refused', generation: generationOf(root, ID) });
       expect(await listSupervisedSessions(root, undefined, { includeDaemon: true })).toEqual([
         { id: ID, liveness: 'alive', control: 'available', activity: 'idle' },
       ]);
@@ -105,9 +81,9 @@ describe('supervised daemon control', () => {
   it('refuses connect bound to any other generation without revealing the URL', async () => {
     await withControl({ url: () => URL_WITH_TOKEN }, async (root) => {
       await expect(connectSupervisedDaemon(ID, root, 'A'.repeat(22))).rejects.toThrow(/changed since/);
-      const reply = await raw(root, { command: 'connect', id: ID, generation: 'B'.repeat(22) });
+      const reply = await askControl(root, ID, { command: 'connect', id: ID, generation: 'B'.repeat(22) });
       expect(reply).toEqual({ id: ID, status: 'refused', reason: 'stale-generation' });
-      expect(await raw(root, { command: 'connect', id: ID })).toEqual({
+      expect(await askControl(root, ID, { command: 'connect', id: ID })).toEqual({
         id: ID, status: 'refused', reason: 'stale-generation',
       });
     });

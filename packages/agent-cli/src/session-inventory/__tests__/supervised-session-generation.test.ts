@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { createConnection } from 'node:net';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import { describe, expect, it, vi } from 'vitest';
 
+import { askControl } from './control-client.js';
 import {
   getVerifiedSupervisedPr,
   linkSupervisedPr,
@@ -28,26 +28,6 @@ function rewriteRegistration(
   change: (record: Record<string, unknown>) => Record<string, unknown>,
 ): void {
   writeFileSync(join(root, ID, 'state.json'), JSON.stringify(change(registration(root))));
-}
-
-async function raw(root: string, frame: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const socketName = readdirSync(root).find((name) => name.endsWith('.sock'))!;
-  const client = createConnection(join(root, socketName));
-  try {
-    await new Promise<void>((resolve) => client.once('connect', resolve));
-    client.setEncoding('utf8');
-    client.write(`${JSON.stringify(frame)}\n`);
-    let received = '';
-    await new Promise<void>((resolve) => {
-      client.on('data', (chunk: string) => {
-        received += chunk;
-        if (received.includes('\n')) resolve();
-      });
-    });
-    return JSON.parse(received.slice(0, received.indexOf('\n'))) as Record<string, unknown>;
-  } finally {
-    client.destroy();
-  }
 }
 
 interface IControlContext {
@@ -87,7 +67,7 @@ describe('supervised registration generation', () => {
     await withControl('rs-gen-', async ({ root, onStop, onRename, setPr }) => {
       const generation = registration(root)['generation'];
       expect(generation).toMatch(/^[A-Za-z0-9_-]{22}$/u);
-      expect(await raw(root, { command: 'status', id: ID, generation })).toMatchObject({
+      expect(await askControl(root, ID, { command: 'status', id: ID, generation })).toMatchObject({
         id: ID, status: 'running', generation,
       });
       const stale = 'A'.repeat(22);
@@ -100,9 +80,9 @@ describe('supervised registration generation', () => {
         { command: 'unlink-pr', id: ID, generation: stale },
       ]) {
         // A caller that cannot name the start must not learn it from the refusal.
-        expect(await raw(root, frame)).toEqual({ id: ID, status: 'refused', reason: 'stale-generation' });
+        expect(await askControl(root, ID, frame)).toEqual({ id: ID, status: 'refused', reason: 'stale-generation' });
       }
-      expect(await raw(root, { command: 'status', id: 'other' })).toEqual({ id: ID, status: 'refused' });
+      expect(await askControl(root, ID, { command: 'status', id: 'other' })).toEqual({ id: ID, status: 'refused' });
       expect(onStop).not.toHaveBeenCalled();
       expect(onRename).not.toHaveBeenCalled();
       expect(setPr).not.toHaveBeenCalled();

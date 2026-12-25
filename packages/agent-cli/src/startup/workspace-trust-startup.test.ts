@@ -191,18 +191,18 @@ describe('CLI workspace trust admission', () => {
 
     const output = stdout.mock.calls.flat().join('');
     expect(output).toContain('Project sources');
-    expect(output).toContain('.test-product/settings.json');
-    expect(output).toContain('.test-product/plugins');
-    expect(output).toContain('.test-product/skills');
-    expect(output).toContain('.agents/agents');
-    expect(output).toContain('.test-product/memory');
-    expect(output).toContain('.test-product/sessions');
-    expect(output).toContain('.test-product/logs');
-    expect(output).toContain('.test-product/checkpoints');
-    expect(output).toContain('.test-product/tasks');
+    expect(output).toContain(join('.test-product', 'settings.json'));
+    expect(output).toContain(join('.test-product', 'plugins'));
+    expect(output).toContain(join('.test-product', 'skills'));
+    expect(output).toContain(join('.agents', 'agents'));
+    expect(output).toContain(join('.test-product', 'memory'));
+    expect(output).toContain(join('.test-product', 'sessions'));
+    expect(output).toContain(join('.test-product', 'logs'));
+    expect(output).toContain(join('.test-product', 'checkpoints'));
+    expect(output).toContain(join('.test-product', 'tasks'));
     expect(output).toContain('AGENTS.md');
     expect(output).toContain('CLAUDE.md');
-    expect(output).toContain('.test-product/output-styles');
+    expect(output).toContain(join('.test-product', 'output-styles'));
     expect(output).not.toContain('budget.json');
     expect(output).toContain('package.json');
     expect(output).toContain('tsconfig.json');
@@ -229,9 +229,9 @@ describe('CLI workspace trust admission', () => {
     await expect(runWorkspaceTrustCommand(['status'], cwd, runtime, productProviderDefinitions(), service)).resolves.toBe(0);
 
     const output = stdout.mock.calls.flat().join('');
-    expect(output).toContain('packages/example/AGENTS.md');
-    expect(output).toContain('packages/example/CLAUDE.md');
-    expect(output).toContain('packages/example/.test-product/plugins');
-    expect(output).toContain('packages/example/.test-product/output-styles');
+    expect(output).toContain(join('packages', 'example', 'AGENTS.md'));
+    expect(output).toContain(join('packages', 'example', 'CLAUDE.md'));
+    expect(output).toContain(join('packages', 'example', '.test-product', 'plugins'));
+    expect(output).toContain(join('packages', 'example', '.test-product', 'output-styles'));
   });
 });

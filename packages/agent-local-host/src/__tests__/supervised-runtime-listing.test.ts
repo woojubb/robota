@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ensurePrivateDirectory, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
 import { isControlCwd, isCurrentActivity, listSupervisedRuntimes } from '../supervised-control-client.js';
 import { createSupervisedTestRoot, type ISupervisedTestRoot } from '../testing-supervised-root.js';
-import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from './helpers/control-endpoint.js';
+import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from '../testing/control-endpoint.js';
 
 const GENERATION = FIXTURE_GENERATION;
 const FIRST = '1bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
@@ -105,7 +105,8 @@ describe('listing supervised runtimes', () => {
   });
 
   it('lists a live runtime whose socket is gone as unavailable', async () => {
-    await (await runtime(FIRST, running())).withdraw();
+    const startedAt = readRegisteredProcessStartTime(process.pid)!;
+    writeRegistration(root, FIRST, { id: FIRST, pid: process.pid, startedAt, generation: GENERATION });
     expect(await listSupervisedRuntimes(root, PATIENT)).toStrictEqual([
       { id: FIRST, liveness: 'alive', control: 'unavailable' },
     ]);

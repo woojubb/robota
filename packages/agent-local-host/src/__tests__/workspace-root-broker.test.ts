@@ -560,11 +560,7 @@ describe('root broker lifetime', () => {
       servers.push(await startWorkspaceRootBroker(f.endpoint, f.privateDirectory, f.history, { requestTimeoutMs }));
       const silent = createConnection(f.endpoint);
       let received = '';
-      silent.on('data', (chunk: Buffer) => {
-        received += chunk.toString('utf8');
-        // A Windows pipe says nothing about the end of an answer, so whoever has it hangs up.
-        if (received.endsWith('\n')) silent.destroy();
-      });
+      silent.on('data', (chunk: Buffer) => { received += chunk.toString('utf8'); });
       silent.on('error', () => undefined);
       const ended = new Promise<string>((resolve) => silent.once('close', () => resolve(received)));
       await once(silent, 'connect');

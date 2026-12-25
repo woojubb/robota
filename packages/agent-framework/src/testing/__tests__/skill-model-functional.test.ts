@@ -163,7 +163,7 @@ describe('fork skill model through a real scripted child Session', () => {
     ]);
     expect(parent.getModelId()).toBe('parent-model');
     expect(definition?.model).toBe('agent-model');
-  }, 20_000);
+  });
 
   it('starts the session without an inject skill carrying a model', async () => {
     workspace = makeCanonicalTempDir('agent-invalid-skill-model-');
@@ -192,5 +192,5 @@ describe('fork skill model through a real scripted child Session', () => {
     const initialSystem = harness.requests[0]?.filter((message) => message.role === 'system');
     expect(JSON.stringify(initialSystem)).not.toContain('Invalid inject model');
     expect(JSON.stringify(harness.requests)).not.toContain('This cannot be registered.');
-  }, 20_000);
+  });
 });

@@ -1031,8 +1031,8 @@ export async function requestWorkspaceRootBroker(
         if (typeof value !== 'object' || value === null || !('status' in value) ||
             typeof value.status !== 'string') throw new Error('Root broker response is malformed.');
         // A `stop` that is granted is over when the broker has also let the connection go, which on
-        // Windows frees the pipe name for the next broker. A refused one leaves the broker serving, and
-        // a Windows pipe says nothing about its end, so the refusal itself is the answer.
+        // Windows frees the pipe name for the next broker. A refused one leaves the broker serving, so
+        // the refusal itself is the answer.
         if (request.op === 'stop' && value.status === 'stopped') answer = value as TResponse;
         else finish(undefined, value as TResponse);
       } catch (error) {

@@ -94,6 +94,7 @@ import { createCliUsageTransportRegistry } from './usage/usage-transport-registr
 import { driverListenerPort, resolveServeObserverOptions } from './utils/serve-observer-args.js';
 import {
   answerSpawnerPairOrExit,
+  canonicalDirectory,
   readSupervisedTransportToken,
   SECURE_SURFACES,
   startListener,
@@ -355,7 +356,8 @@ async function runCliCore(
   reportedCredentialNames?: readonly string[],
 ): Promise<void> {
   const productRuntime = resolveCliRuntimeContext(options);
-  const cwd = process.cwd();
+  // The saved sessions of a workspace are found by its directory, as its trust is: by the one spelling.
+  const cwd = canonicalDirectory(process.cwd());
   // Read from argv (or the embedder's option) before anything is composed, like the
   // access decision it forces to Restricted.
   const safeMode = optionArgv(process.argv).includes(SAFE_MODE_FLAG) || options.safeMode === true;

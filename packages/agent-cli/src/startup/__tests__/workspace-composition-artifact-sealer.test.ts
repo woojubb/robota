@@ -6,16 +6,7 @@
  * The resolver is replaced here because nothing in the product answers with a sealer yet; that it
  * answers plain today is asserted in `product/__tests__/session-stores.test.ts`.
  */
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
@@ -26,6 +17,7 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { productProjectStateDirectories } from '../../product/project-state-directories.js';
 import { createProductUserSessionStore } from '../../product/session-stores.js';
 import {
@@ -58,7 +50,7 @@ function sealWith(sealer: ReturnType<typeof createTestArtifactSealer>): void {
 }
 
 function tempRoot(prefix: string): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  const root = makeCanonicalTempDir(prefix);
   roots.push(root);
   return root;
 }
@@ -233,6 +225,7 @@ describe('the project session store reached through the composition', () => {
     });
   });
 
+  // A project's own store is written through project mutation, which only Linux has.
   it.runIf(process.platform === 'linux')('writes the project record sealed', async () => {
     const home = tempRoot('composition-seal-home-');
     const cwd = tempRoot('composition-seal-cwd-');

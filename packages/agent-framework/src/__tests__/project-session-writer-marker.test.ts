@@ -160,7 +160,7 @@ describe('two real processes on one project session', () => {
     await ended;
 
     store.claim('sess_project').release();
-  }, 60_000);
+  });
 
   it('refuses a second process while this one holds the claim', async () => {
     const claim = (await createTrustedProjectSessionStoreFixture(root)).claim('sess_project', {
@@ -176,5 +176,5 @@ describe('two real processes on one project session', () => {
     } finally {
       claim.release();
     }
-  }, 60_000);
+  });
 });

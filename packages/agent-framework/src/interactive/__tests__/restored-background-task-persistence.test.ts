@@ -650,7 +650,6 @@ describe('restored background tasks', () => {
       ]);
       await session.shutdown();
     },
-    30_000,
   );
 
   it('does not activate a schedule after an uncertain committed sealed-store write', async () => {
