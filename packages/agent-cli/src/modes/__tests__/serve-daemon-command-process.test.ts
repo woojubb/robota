@@ -21,6 +21,7 @@ import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import { createFrameLog } from '../../__tests__/helpers/frame-log.js';
 import { processAdapterInstalled } from '../../__tests__/helpers/serve-startup.js';
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IServeModeOptions } from '../serve-mode.js';
@@ -142,7 +143,7 @@ async function startServe(
   );
   const started = processAdapterInstalled(options.commandHostAdapters);
   const run = runServeMode(options);
-  await started;
+  await unlessEnded(started, run);
   for (const [signal, previous] of before) {
     for (const listener of process.listeners(signal)) {
       if (!previous.has(listener))
@@ -185,7 +186,7 @@ function attachClient(
     commandModules: [createLanguageCommandModule(), createResetCommandModule()],
     commandHostAdapters: adapters,
   });
-  const log = createFrameLog<TServerMessage>();
+  const log = createFrameLog<TServerMessage>(session.whenInitialized());
   const { onMessage } = createSessionMessageHandler({
     session,
     deliver: createOutboundDelivery(log.record, vi.fn()),
@@ -236,7 +237,7 @@ describe('a command in a served runtime', () => {
       early?.(signal);
       expect(shutdown).not.toHaveBeenCalled();
       release(started);
-      await installed;
+      await unlessEnded(installed, run);
       // Before the fix, stop the host after startup so the failed assertion leaves no live runtime.
       if (!early)
         process.listeners(signal).find((listener) => !before.get(signal)!.has(listener))?.(signal);
@@ -342,7 +343,7 @@ describe('a command in a served runtime', () => {
       cwd,
     };
     const { run, stop } = await startServe(options);
-    await launcher.acknowledged;
+    await unlessEnded(launcher.acknowledged, run);
     expect(launcher.sent).toContainEqual({ kind: 'acknowledged', id: SUPERVISED_ID });
     const command = attachClient(options.commandHostAdapters);
     // A teardown a command scheduled would be a timer: these stay pending until the test runs them.

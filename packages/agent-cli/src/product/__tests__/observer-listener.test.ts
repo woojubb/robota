@@ -25,7 +25,7 @@ import type {
 const OBSERVER_TOKEN = 'o'.repeat(40);
 const WRONG_TOKEN = 'w'.repeat(40);
 /** Above the driver listener's default port and every port it would walk to from there. */
-const ABOVE_DEFAULT_PORTS = 7_080;
+const ABOVE_DEFAULT_PORTS = 7_090;
 
 type TFrame = { readonly type: string; readonly [key: string]: unknown };
 

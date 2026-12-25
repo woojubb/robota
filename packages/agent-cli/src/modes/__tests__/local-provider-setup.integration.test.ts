@@ -86,7 +86,7 @@ function fixture(initialSettings: TProviderSettingsDocument = {}) {
     } as never),
     session: runtimeSession,
   } as never);
-  const log = createFrameLog<TServerMessage>();
+  const log = createFrameLog<TServerMessage>(session.whenInitialized());
   const { frames } = log;
   const handler = createSessionMessageHandler({
     session,

@@ -47,6 +47,7 @@ vi.mock('@robota-sdk/agent-transport/mcp', async (importOriginal) => ({
 import { runMcpServeMode } from '../mcp-serve-mode.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { SecureSurfaceRefusedError } from '@robota-sdk/agent-local-host';
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 import type { TInteractiveSessionOptions } from '@robota-sdk/agent-framework';
 import type { IMcpRemoteHttpHostOptions } from '@robota-sdk/agent-transport/mcp';
@@ -96,7 +97,7 @@ describe('MCP serve startup lifecycle', () => {
       '1',
       new PassThrough(),
     );
-    await starting;
+    await unlessEnded(starting, running);
     expect(mock.start).toHaveBeenCalledOnce();
     const listener = process.listeners('SIGTERM').find((entry) => !previous.has(entry));
     expect(listener).toBeDefined();
@@ -125,7 +126,7 @@ describe('MCP serve startup lifecycle', () => {
           tokenFile,
         },
       );
-      await announcement;
+      await unlessEnded(announcement, running);
       expect(await readFile(tokenFile, 'utf8')).toBe('secret-token\n');
       expect((await stat(tokenFile)).mode & 0o777).toBe(0o600);
       const listener = process.listeners('SIGTERM').find((entry) => !previous.has(entry));
@@ -165,7 +166,7 @@ describe('MCP serve startup lifecycle', () => {
       },
     );
     try {
-      await starting;
+      await unlessEnded(starting, running);
       const listener = process.listeners('SIGTERM').find((entry) => !previous.has(entry));
       listener?.('SIGTERM');
       // Startup is still held, so this settles only if teardown does not wait for it.
@@ -198,7 +199,7 @@ describe('MCP serve startup lifecycle', () => {
           remote: REMOTE,
         },
       );
-      await announcement;
+      await unlessEnded(announcement, running);
       expect(mock.remoteOptions).toHaveBeenCalledOnce();
       const options = mock.remoteOptions.mock.calls[0]?.[0] as IMcpRemoteHttpHostOptions;
       expect(options).toMatchObject({

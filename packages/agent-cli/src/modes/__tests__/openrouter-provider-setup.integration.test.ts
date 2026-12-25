@@ -225,7 +225,7 @@ async function fixture(
     providerEnvironment: {},
     session: runtimeSession,
   } as never);
-  const log = createFrameLog<TServerMessage>();
+  const log = createFrameLog<TServerMessage>(session.whenInitialized());
   const { frames } = log;
   const handler = createSessionMessageHandler({
     session,

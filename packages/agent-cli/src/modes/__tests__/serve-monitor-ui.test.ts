@@ -16,7 +16,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { ClientRequest, IncomingMessage } from 'node:http';
 
@@ -60,13 +60,19 @@ function unfinishedLogin(url: string): {
   return { req, handled, dropped };
 }
 
-/** Resolves once the server's side of the next request has read `text`. */
-function serverReads(text: string): Promise<void> {
-  return new Promise<void>((resolve) => {
+/** The server's side of the next request, and when it has read `text`. */
+function nextServerRequest(text: string): {
+  received: Promise<IncomingMessage>;
+  read: Promise<void>;
+} {
+  let receive!: (incoming: IncomingMessage) => void;
+  const received = new Promise<IncomingMessage>((resolve) => (receive = resolve));
+  const read = new Promise<void>((resolve) => {
     const onRequest = (message: unknown): void => {
       unsubscribe('http.server.request.start', onRequest);
       let body = '';
       const { request: incoming } = message as { request: IncomingMessage };
+      receive(incoming);
       incoming.on('data', (chunk: Buffer | string) => {
         body += String(chunk);
         if (body.includes(text)) resolve();
@@ -74,6 +80,7 @@ function serverReads(text: string): Promise<void> {
     };
     subscribe('http.server.request.start', onRequest);
   });
+  return { received, read };
 }
 
 import {
@@ -84,6 +91,7 @@ import {
 } from '../serve-monitor-ui.js';
 
 afterAll(cleanupTestProductRuntimes);
+afterEach(() => vi.useRealTimers());
 
 it('requires separate-product assets rather than serving the installed CLI monitor', () => {
   const runtime = createTestProductRuntime('cedar');
@@ -176,11 +184,16 @@ describe('startMonitorUiServer', () => {
 
   it('closes even when a login request has not finished sending its body', async () => {
     const temporary = await startMonitorUiServer(webRoot, wsUrl, createTestProductRuntime());
+    const { received } = nextServerRequest('code=partial');
     const { req, handled } = unfinishedLogin(temporary.url);
     await handled;
     req.write('code=partial');
+    const incoming = await received;
     try {
-      await temporary.close();
+      const closing = temporary.close();
+      // Closing drops the connection itself: the server's own login limits would end it too, later.
+      expect(incoming.socket.destroyed).toBe(true);
+      await closing;
     } finally {
       req.destroy();
     }
@@ -190,7 +203,7 @@ describe('startMonitorUiServer', () => {
     const temporary = await startMonitorUiServer(webRoot, wsUrl, createTestProductRuntime());
     // The login deadline is a timer the server arms when the request arrives.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const read = serverReads('still sending');
+    const { received, read } = nextServerRequest('still sending');
     const { req, handled, dropped } = unfinishedLogin(temporary.url);
     try {
       await handled;
@@ -198,10 +211,13 @@ describe('startMonitorUiServer', () => {
       // Data that arrives just before the deadline does not move it.
       req.write('still sending');
       await read;
+      const incoming = await received;
+      expect(incoming.destroyed).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
+      // At once: the server's idle limit, which no fake clock holds, would drop it only later.
+      expect(incoming.destroyed).toBe(true);
       await dropped;
     } finally {
-      vi.useRealTimers();
       req.destroy();
       await temporary.close();
     }

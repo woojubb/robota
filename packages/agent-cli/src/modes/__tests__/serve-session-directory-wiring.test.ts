@@ -17,6 +17,7 @@ import { createServeSessionDirectory } from '@robota-sdk/agent-framework';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import { processAdapterInstalled } from '../../__tests__/helpers/serve-startup.js';
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 
 import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IServeModeOptions } from '../serve-mode.js';
@@ -235,7 +236,7 @@ describe('serve mode session pool wiring', () => {
     };
     const started = processAdapterInstalled(options.commandHostAdapters);
     const run = runServeMode(options);
-    await started;
+    await unlessEnded(started, run);
     expect(bindTransports).toHaveBeenCalled();
     const owner = directory.bindOwner('drive');
     const question = await owner.ownerDirectory.question('stored');
@@ -270,7 +271,7 @@ describe('serve mode session pool wiring', () => {
     const options = serveOptions(directory, bindTransports);
     const started = processAdapterInstalled(options.commandHostAdapters);
     const run = runServeMode(options);
-    await started;
+    await unlessEnded(started, run);
     expect(bindTransports).toHaveBeenCalled();
 
     expect(listedAtBind).toBe('initial');
@@ -299,7 +300,7 @@ describe('serve mode session pool wiring', () => {
       return new Promise<void>((resolve) => (releaseShutdown = resolve));
     });
     options.commandHostAdapters.process?.requestExit('other');
-    await stopping;
+    await unlessEnded(stopping, run);
     await expect(client.directory.newSession()).rejects.toThrow('This runtime is stopping.');
     releaseShutdown();
     await run;
@@ -333,7 +334,7 @@ describe('serve mode session pool wiring', () => {
         () => undefined,
         (error: unknown) => error,
       );
-      const control = await controlled;
+      const control = await unlessEnded(controlled, run);
 
       expect(grantBind).toHaveBeenCalledTimes(1);
       expect(grantBind).toHaveBeenCalledWith(byId('initial'));
@@ -395,7 +396,13 @@ describe('serve mode session pool wiring', () => {
         () => undefined,
         (error: unknown) => error,
       );
-      const control = await controlled;
+      // `settled` resolves with a failure; the wait takes it as the error it is.
+      const control = await unlessEnded(
+        controlled,
+        settled.then((error) => {
+          if (error !== undefined) throw error;
+        }),
+      );
       expect(control.daemon).toMatchObject({ restricted });
       control.onStop();
       control.proceed();
@@ -421,7 +428,7 @@ describe('serve mode session pool wiring', () => {
     };
     const started = processAdapterInstalled(options.commandHostAdapters);
     const run = runServeMode(options);
-    await started;
+    await unlessEnded(started, run);
 
     const client = directory.bind('drive');
     await client.directory.switchSession('stored');

@@ -11,6 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KeyHolder, SECURE_SURFACES } from '@robota-sdk/agent-local-host';
 import { createMemoryKeyringStore } from '../../secure/__tests__/helpers.js';
 
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
+
 import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IServeModeOptions } from '../serve-mode.js';
 
@@ -220,7 +222,7 @@ describe('a secure runtime at start', () => {
   it('registers no WebSocket and gives its control socket to its custody', async () => {
     const bindTransports = vi.fn();
     const run = runServeMode(secureOptions({}, { bindTransports }));
-    await acknowledged;
+    await unlessEnded(acknowledged, run);
     expect(controls).toHaveLength(1);
 
     expect(bindTransports).not.toHaveBeenCalled();
@@ -239,7 +241,7 @@ describe('a secure runtime at start', () => {
       { bindTransports },
     );
     const run = runServeMode(plain);
-    await acknowledged;
+    await unlessEnded(acknowledged, run);
     expect(controls).toHaveLength(1);
 
     expect(bindTransports).toHaveBeenCalledTimes(1);

@@ -74,7 +74,7 @@ describe('the WebSocket transport in plain mode', () => {
     try {
       const port = wsTransport.boundPort;
       // Above the default port and every port it would walk to: the environment's choice was read.
-      expect(port).toBeGreaterThan(7_080);
+      expect(port).toBeGreaterThan(7_090);
       expect(await plainGet(port ?? 0)).toEqual({ status: 400, body: 'WebSocket endpoint' });
       expect(await closeCode(`ws://127.0.0.1:${port}`)).toBe(1008);
       expect(wsTransport.resolvedToken).toMatch(/\S{32,}/);

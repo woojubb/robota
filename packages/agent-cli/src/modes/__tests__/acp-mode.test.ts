@@ -9,6 +9,7 @@ import {
 import { SessionClaimedError } from '@robota-sdk/agent-session';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
 
 const mock = vi.hoisted(() => ({
   start: vi.fn(),
@@ -226,7 +227,7 @@ describe('ACP mode', () => {
     const { run } = setup();
     const previous = new Set(process.listeners('SIGTERM'));
     const running = run();
-    await started;
+    await unlessEnded(started, running);
     const listener = process.listeners('SIGTERM').find((entry) => !previous.has(entry));
     expect(listener).toBeDefined();
     listener?.('SIGTERM');
@@ -260,7 +261,7 @@ describe('ACP mode', () => {
     mock.waitForClose.mockReturnValue(new Promise<void>((resolve) => (close = resolve)));
     const { run } = setup(sessionOptions);
     const running = run();
-    await started;
+    await unlessEnded(started, running);
     expect(mock.options).toHaveProperty('loadSession');
     const slot = mock.attach.mock.calls[0]![0] as {
       current: unknown;
@@ -606,14 +607,14 @@ describe('ACP mode', () => {
     });
     mock.next = [late];
     const loading = served.load('stored-1');
-    await startAwaited;
+    await unlessEnded(startAwaited, loading);
     expect(mock.built).toHaveLength(2);
     // The editor leaves while the stored session is still starting.
     const stopped = new Promise<void>((resolve) => {
       mock.stop.mockImplementation(async () => resolve());
     });
     const stopping = served.stop();
-    await stopped;
+    await unlessEnded(stopped, stopping);
     started();
     await expect(loading).resolves.toMatchObject({ loaded: false });
     await stopping;
