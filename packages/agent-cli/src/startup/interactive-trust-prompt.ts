@@ -10,7 +10,7 @@ import { createBrokeredWorkspaceTrust } from './workspace-root-broker-compositio
 import { formatProjectContributionPreview } from './project-contribution-preview.js';
 
 import { subcommandWord, type IParsedCliArgs } from '../utils/cli-args.js';
-import { forTerminal } from '../terminal-error.js';
+import { forTerminal, nameForTerminal } from '../terminal-error.js';
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
 /** States a grant can change. A directory outside Git has no identity to grant, and a store that
@@ -77,7 +77,7 @@ export function canAskToTrust(
   return access.status === 'restricted' && ASKABLE_STATES.has(access.trustState);
 }
 
-/** What a person is asked about a workspace not trusted yet: its folder and what trust would load. */
+/** What a person is asked about a workspace not trusted yet: its folder, as it is shown, and what trust would load. */
 export function trustQuestionFor(
   access: TWorkspaceProjectAccess,
   cwd: string,
@@ -85,7 +85,7 @@ export function trustQuestionFor(
 ): { readonly folder: string; readonly loads: readonly string[] } | undefined {
   if (!canAskToTrust(access)) return undefined;
   return {
-    folder: access.displayPath ?? cwd,
+    folder: nameForTerminal(access.displayPath ?? cwd),
     // The source rows only: the header and the closing note describe the listing, not the folder.
     // This is what `trust status --json` and the desktop dialog show — a row whose state
     // could not be determined (every row, on a host without Linux's pinned handle-walk) says nothing
@@ -139,7 +139,7 @@ export async function askToTrustWorkspace(
   }
   write(
     [
-      `This folder is not trusted: ${access.displayPath ?? cwd}`,
+      `This folder is not trusted: ${nameForTerminal(access.displayPath ?? cwd)}`,
       `Trusting it lets ${options.productRuntime.config.identity.displayName} load the project's own settings, hooks, plugins, skills, agent ` +
         `definitions, provider overrides and MCP servers. Without it, ${options.productRuntime.config.identity.displayName} starts Restricted.`,
       formatProjectContributionPreview(access.identity, cwd, options.productRuntime),

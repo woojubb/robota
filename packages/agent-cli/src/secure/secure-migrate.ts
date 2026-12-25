@@ -47,6 +47,7 @@ import {
   inspectProductPromptHistory,
 } from '../product/session-stores.js';
 import { userPaths } from '../product/user-paths.js';
+import { nameForTerminal } from '../terminal-error.js';
 import { importSealedProjectArchives, importSealedUserArchive } from './secure-archive-import.js';
 import {
   KeyHolder,
@@ -162,7 +163,8 @@ const WHY_UNCHECKED: Record<NonNullable<IPresenceEntry['unknownBecause']>, strin
 };
 
 function describeProcess(entry: IPresenceEntry): string {
-  const host = entry.ownerHostname === undefined ? '' : ` on ${entry.ownerHostname}`;
+  const host =
+    entry.ownerHostname === undefined ? '' : ` on ${nameForTerminal(entry.ownerHostname)}`;
   const who = entry.pid === undefined ? 'a process' : `pid ${entry.pid}${host}`;
   const why = entry.unknownBecause === undefined ? '' : WHY_UNCHECKED[entry.unknownBecause];
   return `${who} (${entry.mode}${why})`;

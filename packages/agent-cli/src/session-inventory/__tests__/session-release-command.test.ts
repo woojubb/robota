@@ -13,7 +13,7 @@ import { join } from 'node:path';
 
 import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { runSessionReleaseCommand } from '../session-release-command.js';
 
@@ -191,6 +191,24 @@ describe('session release', () => {
     expect(accepted.exitCode).toBe(0);
     expect(accepted.stdout).toContain('Released session sess_there in your session store.');
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it('names the machine of a marker whole, with the control sequences of its name written out', async () => {
+    const directory = claimsDirectory();
+    const machine = { ...ANOTHER_MACHINE, hostname: 'box\u001b[2K\nTrust it?\u001b]52;c;aGk=' };
+    leaveProcessMarker(directory, 'sess_there', machine);
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    onTestFinished(() => stderr.mockRestore());
+    const said =
+      'may be open on another machine (box<U+001B>[2K<U+000A>Trust it?<U+001B>]52;c;aGk=), which this one cannot check.';
+
+    // With the command's own writer, as the CLI runs it.
+    await release(['sess_there'], directory, { writeError: undefined });
+    expect(stderr.mock.calls.join('')).toContain(said);
+
+    const confirm = vi.fn(async (_question: string) => false);
+    await release(['sess_there', '--force'], directory, { isTTY: true, confirm });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(said));
   });
 
   it('releases by force a marker it cannot read, as an earlier version left one', async () => {

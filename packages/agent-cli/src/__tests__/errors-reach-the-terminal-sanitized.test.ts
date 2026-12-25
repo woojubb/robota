@@ -23,7 +23,7 @@ import { PrintTerminal } from '../print-terminal.js';
 import { installTuiProcessGuards } from '../process-guards.js';
 import { closeRunProvider } from '../startup/managed-run-composition.js';
 import { createRunScope } from '../startup/run-scope.js';
-import { forTerminal } from '../terminal-error.js';
+import { forTerminal, nameForTerminal } from '../terminal-error.js';
 
 let written: string[];
 const keep = (chunk: unknown): boolean => {
@@ -59,6 +59,12 @@ describe('text for the terminal', () => {
 
   it('keeps the characters that change the direction of text', () => {
     expect(forTerminal('a\u202eb\u2066c')).toBe('a\u202eb\u2066c');
+  });
+
+  it('has in a name every character that a terminal obeys or does not show written out', () => {
+    expect(nameForTerminal('/w/safe\u009d\t\u202eb\u200b\u{e0041}\n - \ud55c')).toBe(
+      '/w/safe<U+009D><U+0009><U+202E>b<U+200B><U+E0041><U+000A> - \ud55c',
+    );
   });
 
   it('holds no sequence that starts in one line and ends in the next', () => {

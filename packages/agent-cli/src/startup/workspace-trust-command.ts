@@ -11,7 +11,7 @@ import { formatProjectContributionPreview } from './project-contribution-preview
 import { trustQuestionFor } from './interactive-trust-prompt.js';
 import { createInitialCliWorkspaceSettingsSources } from './workspace-project-composition.js';
 import { providerEnvironmentReferences } from '../product/restart-environment.js';
-import { forTerminal, writeErrorLine } from '../terminal-error.js';
+import { forTerminal, nameForTerminal, writeErrorLine } from '../terminal-error.js';
 
 type TWorkspaceTrustAction = 'status' | 'grant' | 'revoke' | 'release';
 
@@ -31,7 +31,7 @@ function accessPath(access: TWorkspaceProjectAccess): string | undefined {
 function printAccess(access: TWorkspaceProjectAccess, runtime: ICliRuntimeContext): void {
   process.stdout.write(`Workspace trust: ${accessState(access)}\n`);
   const displayPath = accessPath(access);
-  if (displayPath !== undefined) show(`Workspace: ${displayPath}\n`);
+  if (displayPath !== undefined) show(`Workspace: ${nameForTerminal(displayPath)}\n`);
   if (access.status !== 'trusted') {
     process.stdout.write(
       'Project settings, hooks, plugins, skills, and provider overrides are disabled.\n',
@@ -101,7 +101,7 @@ export async function runWorkspaceTrustCommand(
       }
       prepared = await brokered.prepare(cwd);
       const current = await brokered.inspect(cwd);
-      show(`Workspace: ${accessPath(current) ?? cwd}\n`);
+      show(`Workspace: ${nameForTerminal(accessPath(current) ?? cwd)}\n`);
       show(formatProjectContributionPreview(current.identity, cwd, runtime));
       const prompt = createInterface({ input: process.stdin, output: process.stdout });
       let answer: string;
