@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
+import { listSupervisedRuntimes, stopSupervisedSession } from '@robota-sdk/agent-local-host';
 
 import { createTestBinaryEnvironment } from './product-runtime.js';
 
@@ -53,4 +53,14 @@ export async function stopRuntime(id: string, root: string, deadline: AbortSigna
       },
     },
   });
+}
+
+/**
+ * Stops every runtime registered in `root`. A runtime that another process started is no child of the test,
+ * and a test that failed early has not learned its id: its registration is what tells of it.
+ */
+export async function stopRegisteredRuntimes(root: string): Promise<void> {
+  for (const { id, liveness } of await listSupervisedRuntimes(root, { cleanup: true })) {
+    if (liveness === 'alive') await stopSupervisedSession(id, root, undefined, { cleanup: true });
+  }
 }

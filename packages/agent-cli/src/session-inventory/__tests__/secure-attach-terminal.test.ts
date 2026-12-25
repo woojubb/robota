@@ -10,14 +10,14 @@
  */
 
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import { openOwnerHandover, serializeKeyring } from '@robota-sdk/agent-keyring';
-import { stopSupervisedSession, workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
+import { stopSupervisedSession } from '@robota-sdk/agent-local-host';
 import {
   createDefaultTuiCliAdapter,
   createNodeKeybindingsSource,
@@ -25,12 +25,12 @@ import {
 } from '@robota-sdk/agent-ui-terminal';
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 
-import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import {
   createTestBinaryEnvironment,
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
 import { endChild } from '../../__tests__/helpers/real-runtime.js';
+import { openTestHome } from '../../__tests__/helpers/test-home.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../secure/__tests__/helpers.js';
 import { createAttachedAppRender } from '../../startup/attached-app-render.js';
@@ -89,17 +89,11 @@ it.skipIf(process.platform === 'win32')(
   'attaches the real terminal to a real secure daemon without a store of its own, and ends with the daemon',
   async ({ signal }) => {
     const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sat-')));
-    vi.stubEnv('HOME', home);
-    claimTerminalInput();
     const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
     const runtime = createTestProductRuntime('test-product', env);
-    const brokerEndpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-    mkdirSync(dirname(brokerEndpoint), { recursive: true, mode: 0o700 });
-    const broker = await startTestBroker(
-      brokerEndpoint,
-      dirname(brokerEndpoint),
-      runtime.layout.userPaths.workspaceTrust,
-    );
+    await openTestHome(home, runtime);
+    vi.stubEnv('HOME', home);
+    claimTerminalInput();
     const root = resolveSupervisedDirectory(runtime);
     let launchOwner: Awaited<ReturnType<typeof openOwnerHandover>> | undefined;
     let daemon: Awaited<ReturnType<typeof launchCertifiedRuntime>> | undefined;
@@ -116,8 +110,6 @@ it.skipIf(process.platform === 'win32')(
         }
       }
       await endChild(child);
-      await broker.close();
-      rmSync(home, { recursive: true, force: true });
     });
     const { keyring } = await fixtureKeyring();
     mkdirSync(dirname(runtime.layout.userPaths.keyring), { recursive: true, mode: 0o700 });
