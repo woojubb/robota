@@ -532,7 +532,8 @@ function migratedUnansweredMessage(amount: number, enabling: string | undefined)
     'first time it is resumed.' +
     (enabling === undefined
       ? ''
-      : ` Secure conversations are not on: run \`${enabling}\` again to go on from there.`)
+      : ' Secure conversations are not on, and no session starts until they are: run ' +
+        `\`${enabling}\` again to go on from there.`)
   );
 }
 

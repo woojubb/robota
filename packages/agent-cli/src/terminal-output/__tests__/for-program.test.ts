@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { OUTSIDE } from '../../__tests__/helpers/failing-interface.js';
-import { streamsFor, writeForProgram } from '../for-program.js';
+import { openedTerminalWriter, streamsFor, writeForProgram } from '../for-program.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -37,6 +37,9 @@ describe('what a program reads', () => {
     expect(() => writeForProgram('no-such-kind', '')).toThrow();
     // @ts-expect-error -- nor does a use without them
     expect(() => streamsFor('no-such-use')).toThrow();
+    // @ts-expect-error -- nor does a terminal opened apart, for a use that needs the streams here
+    const opened = (): unknown => openedTerminalWriter('protocol', 1);
+    expect(opened).toBeTypeOf('function');
   });
 
   it('gets only the streams its use needs', () => {

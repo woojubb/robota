@@ -92,7 +92,10 @@ export function streamsFor<TUse extends TStreamUse>(
   return Object.fromEntries(streams) as ReturnType<typeof streamsFor<TUse>>;
 }
 
-/** For `typed-line` where the controlling terminal was opened apart from the streams of this process. */
-export function openedTerminalWriter(descriptor: number): WriteStream {
+/** The same for a use whose terminal was opened apart from the streams of this process. */
+export function openedTerminalWriter(
+  _use: Extract<TStreamUse, 'typed-line'>,
+  descriptor: number,
+): WriteStream {
   return new WriteStream(descriptor);
 }

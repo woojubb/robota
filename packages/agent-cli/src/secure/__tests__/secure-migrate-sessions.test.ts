@@ -412,7 +412,8 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     expect(err()).toBe(
       'The question was not answered. The migration is done, but the 2 migrated sessions are not ' +
         'marked as yours; each asks whether it is yours the first time it is resumed. Secure ' +
-        'conversations are not on: run `test-product secure enable` again to go on from there.\n',
+        'conversations are not on, and no session starts until they are: run `test-product secure ' +
+        'enable` again to go on from there.\n',
     );
     expect(existsSync(archive)).toBe(false);
     const between = resolveRuntimeAgain(runtime);
@@ -439,7 +440,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
 
   it.each([
     ['migrate', /$/u],
-    ['enable', / Secure conversations are not on: run `test-product secure enable` again/u],
+    ['enable', / Secure conversations are not on, and no session starts until they are: run `test-product secure enable` again/u],
   ] as const)(
     'are said to be sealed when the answer at the end of `secure %s` cannot be read',
     async (action, holds) => {

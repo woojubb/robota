@@ -2,6 +2,8 @@
  * What this process prints of an error, before the terminal interface opens and after it has closed,
  * holds no control sequence of outside text the error quotes.
  */
+import { join } from 'node:path';
+
 import { createLogger, setGlobalLoggerSink } from '@robota-sdk/agent-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -84,6 +86,24 @@ describe('text for the terminal', () => {
     expect(nameForTerminal(`/w/a b${characters}c`)).toBe(`/w/a b${spelled.join('')}c`);
   });
 
+  it.each([
+    ['ASCII, with spaces', 'My notes (2026) [final] & more_v1.2'],
+    ['accented Latin, one character each', 'r\u00e9sum\u00e9 \u00dcbung \u0141\u00f3d\u017a'],
+    ['accented Latin, the accent apart', 're\u0301sume\u0301 U\u0308bung'],
+    ['Hangul syllables', '\ud55c\uae00 \ud3f4\ub354'],
+    ['Hangul, its letters apart', '\u1112\u1161\u11ab\u1100\u1173\u11af'],
+    ['kana', '\u3072\u3089\u304c\u306a\u30fb\u30ab\u30bf\u30ab\u30ca\u30fc'],
+    ['kana, the voiced mark apart', '\u304b\u3099 \u30cf\u309a'],
+    ['kanji', '\u66f8\u985e\u3005'],
+    ['Chinese', '\u6587\u4ef6\u5939 \u8cc7\u6599\u593e'],
+    ['Arabic, with its vowel marks', '\u0645\u0650\u0644\u064e\u0641\u0651\u0627\u062a'],
+    ['Hebrew, with its points', '\u05ea\u05b4\u05d9\u05e7\u05d9\u05d9\u05d4 \u05e9\u05c1'],
+    ['Thai', '\u0e42\u0e1f\u0e25\u0e40\u0e14\u0e2d\u0e23\u0e4c\u0e17\u0e35\u0e48'],
+    ['Devanagari', '\u0939\u093f\u0928\u094d\u0926\u0940'],
+  ])('leaves a name in %s as it is', (_script, name) => {
+    expect(nameForTerminal(name)).toBe(name);
+  });
+
   it('has nothing in a name that reads as a written-out character and is not one', () => {
     expect(nameForTerminal('/w/<U+009D>\u009d')).toBe('/w/<U+003C>U+009D><U+009D>');
     expect(nameForTerminal('<<U+<U+')).toBe('<<U+003C>U+<U+003C>U+');
@@ -148,7 +168,7 @@ describe('an error that quotes outside text is printed without its control seque
 
   it('when the memory notice of a start names its folder', () => {
     printMemoryEnableNoticeOnce(`/w/${OUTSIDE}`, createTestProductRuntime('cedar'));
-    expect(written.join('')).toContain(`/w/${OUTSIDE_SHOWN}`);
+    expect(written.join('')).toContain(join('/w', OUTSIDE_SHOWN));
     expect(written.join('')).not.toContain('evil.example');
   });
 

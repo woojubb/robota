@@ -36,9 +36,14 @@ export function forTerminal(text: string): string {
 }
 
 /**
- * `name` with each character that a person cannot see for what it is written out, as in `<U+009D>`: one
- * that a terminal obeys, one that shows as nothing, and one that shows as a space but is not the plain
- * one. The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
+ * `name` with these characters written out, as in `<U+009D>`, by the properties that Unicode gives them:
+ * control characters, format characters, every separator but the plain space, and those a display is to
+ * ignore by default; and the empty Braille pattern. A terminal obeys some of them, and the others mostly
+ * show as nothing or as a space. The class is wide on purpose, so it writes out a few that ordinary
+ * names hold, such as the variation selector of an emoji; and it is not every blank there is, since a
+ * letter or a symbol can be drawn as one. Letters and the marks on them stay, in every script.
+ *
+ * The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
  * character always is one. For a name in a question or a refusal: a person reads all of it, on one line,
  * and it takes nothing of the sentence around it away.
  */

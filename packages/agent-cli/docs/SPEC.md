@@ -872,14 +872,14 @@ overwrites existing files even with `--yes`.
 
 ### Exit codes
 
-| Code | Meaning                                                                                                                                                    |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success or user interruption, but never a `--goal` run whose goal is not satisfied                                                                         |
-| 1    | Execution error — argument parse errors, provider API failures, user-local command errors                                                                  |
-| 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify` and `secure change-passphrase` after repairing a swapped sealing key |
-| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                       |
-| 4    | `secure verify` and `secure change-passphrase` found a swapped sealing key and could not repair it                                                         |
-| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress                                                               |
+| Code | Meaning                                                                                                                                                                                                                                      |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success, or a person ending a session or a served runtime, or leaving the provider setup, `init` or the offer of a web search server with Ctrl+C; never a `--goal` run whose goal is not satisfied                                           |
+| 1    | Execution error — argument parse errors, provider API failures, user-local command errors; a question of a command left without an answer, as with `doctor --repair` or `secure enable`, which then changes nothing more and says what holds |
+| 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify`, `secure change-passphrase` and `secure enable` that repaired a swapped sealing key and finished                                                       |
+| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                                                                                                         |
+| 4    | `secure verify`, `secure change-passphrase` and `secure enable` that found a swapped sealing key and could not repair it, or did not finish after the repair                                                                                 |
+| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress; what a shell reports of a print run (`-p`) that Ctrl+C ends                                                                                    |
 
 A provider API failure during a model call must never exit 0. The default `/loop` prompt resolves
 from trusted project content before the user's own file and finally a built-in default; project
