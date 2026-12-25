@@ -48,7 +48,6 @@ const testHost = createTestFrameworkHost();
 
 type IInteractiveSessionRecord = Parameters<TResumeSessionStore['save']>[0];
 
-const TEST_TIMEOUT_MS = 30_000;
 const SEALING_WORKER = sourceWorkerEntry('sealing-worker-entry.mjs');
 const TEST_PROVIDER_DEFINITIONS: readonly IProviderDefinition[] = [
   { type: 'openai', destinationEnvironment: [], createProvider: () => ({}) as never },
@@ -236,111 +235,95 @@ function sealingParent(provenance: 'owner' | 'unverified') {
 }
 
 describe('a sealing parent’s fork job, once its child is gone', () => {
-  it(
-    'leaves the record the child saved tagged as the owner’s, when it started from the owner’s copy',
-    async () => {
-      const { cwd, runner, seenFresh, contentNow } = sealingParent('owner');
+  it('leaves the record the child saved tagged as the owner’s, when it started from the owner’s copy', async () => {
+    const { cwd, runner, seenFresh, contentNow } = sealingParent('owner');
 
-      const handle = runner.start(job(cwd));
-      const result = await handle.result;
-      await handle.released;
+    const handle = runner.start(job(cwd));
+    const result = await handle.result;
+    await handle.released;
 
-      expect(result.output).toBe(CHILD_ANSWER);
-      expect(contentNow()).toContain(CHILD_ANSWER);
-      expect(seenFresh()).toBe('verified');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(result.output).toBe(CHILD_ANSWER);
+    expect(contentNow()).toContain(CHILD_ANSWER);
+    expect(seenFresh()).toBe('verified');
+  });
 
-  it(
-    'is not run from a copy that was not the owner’s, and vouches for nothing',
-    async () => {
-      const { cwd, runner, seenFresh, contentNow } = sealingParent('unverified');
+  it('is not run from a copy that was not the owner’s, and vouches for nothing', async () => {
+    const { cwd, runner, seenFresh, contentNow } = sealingParent('unverified');
 
-      const handle = runner.start(job(cwd));
-      await expect(handle.result).rejects.toThrow(
-        `Cannot resume session ${FORK_ID}: nothing shows that you wrote it`,
-      );
-      await handle.released;
+    const handle = runner.start(job(cwd));
+    await expect(handle.result).rejects.toThrow(
+      `Cannot resume session ${FORK_ID}: nothing shows that you wrote it`,
+    );
+    await handle.released;
 
-      expect(contentNow()).not.toContain(CHILD_ANSWER);
-      expect(seenFresh()).toBe('unverified');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(contentNow()).not.toContain(CHILD_ANSWER);
+    expect(seenFresh()).toBe('unverified');
+  });
 
-  it(
-    'settles it at the next unlock when the keys locked while the child ran',
-    async () => {
-      const { cwd, parent, runner, seenFresh } = sealingParent('owner');
-      parent.lock();
+  it('settles it at the next unlock when the keys locked while the child ran', async () => {
+    const { cwd, parent, runner, seenFresh } = sealingParent('owner');
+    parent.lock();
 
-      const handle = runner.start(job(cwd));
-      await handle.result;
-      await handle.released;
-      expect(seenFresh()).toBe('locked');
+    const handle = runner.start(job(cwd));
+    await handle.result;
+    await handle.released;
+    expect(seenFresh()).toBe('locked');
 
-      parent.unlock();
+    parent.unlock();
 
-      expect(seenFresh()).toBe('verified');
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(seenFresh()).toBe('verified');
+  });
 
-  it(
-    'reports a save the child had refused in the job’s terminal message, and vouches for nothing',
-    async () => {
-      const cwd = temporaryDirectory('countersign-refused-');
-      const marker = join(cwd, 'release');
-      const parent = authoringParentSealer('key-a');
-      const store = createUserSessionStore(join(cwd, 'sessions'), {
-        sealing: { sealer: parent.sealer },
-      });
-      store.save(forkRecord(cwd), { handoff: true, provenance: 'owner' });
-      const runner = new ChildProcessSubagentRunner(createDeps(store), {
-        workerEntry: SEALING_WORKER,
-        worktreeAdapter: NO_WORKTREES,
-        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
-        logSealing: { sealer: parent.sealer },
-        env: { SEALING_FIXTURE_HOLD_UNTIL: marker },
-      });
+  it('reports a save the child had refused in the job’s terminal message, and vouches for nothing', async () => {
+    const cwd = temporaryDirectory('countersign-refused-');
+    const marker = join(cwd, 'release');
+    const parent = authoringParentSealer('key-a');
+    const store = createUserSessionStore(join(cwd, 'sessions'), {
+      sealing: { sealer: parent.sealer },
+    });
+    store.save(forkRecord(cwd), { handoff: true, provenance: 'owner' });
+    const runner = new ChildProcessSubagentRunner(createDeps(store), {
+      workerEntry: SEALING_WORKER,
+      worktreeAdapter: NO_WORKTREES,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      logSealing: { sealer: parent.sealer },
+      env: { SEALING_FIXTURE_HOLD_UNTIL: marker },
+    });
 
-      const fixture = followFixtureSteps();
-      const handle = runner.start({ ...job(cwd), emit: fixture.emit });
-      await fixture.reached({ chat: true });
-      // Something that only has the public key, and keeps no writer marker, replaces the record
-      // while the child runs.
-      const elsewhere = join(temporaryDirectory('countersign-planted-'), 'sessions');
-      createUserSessionStore(elsewhere, { sealing: { sealer: parent.sealer } }).save(
-        forkRecord(cwd, 'planted while the child ran'),
-      );
-      writeFileSync(
-        join(cwd, 'sessions', `${FORK_ID}.json`),
-        readFileSync(join(elsewhere, `${FORK_ID}.json`)),
-      );
-      writeFileSync(marker, '');
-      const failure = await handle.result.then(
-        () => undefined,
-        (error: Error) => error,
-      );
-      await handle.released;
+    const fixture = followFixtureSteps();
+    const handle = runner.start({ ...job(cwd), emit: fixture.emit });
+    await fixture.reached({ chat: true });
+    // Something that only has the public key, and keeps no writer marker, replaces the record
+    // while the child runs.
+    const elsewhere = join(temporaryDirectory('countersign-planted-'), 'sessions');
+    createUserSessionStore(elsewhere, { sealing: { sealer: parent.sealer } }).save(
+      forkRecord(cwd, 'planted while the child ran'),
+    );
+    writeFileSync(
+      join(cwd, 'sessions', `${FORK_ID}.json`),
+      readFileSync(join(elsewhere, `${FORK_ID}.json`)),
+    );
+    writeFileSync(marker, '');
+    const failure = await handle.result.then(
+      () => undefined,
+      (error: Error) => error,
+    );
+    await handle.released;
 
-      expect(failure?.message).toMatch(
-        new RegExp(
-          `^Session ${FORK_ID} was changed on disk by something this subagent cannot verify, so ` +
-            'its turns from then on were not saved to it\\. ',
-        ),
-      );
-      const outcome = createUserSessionStore(join(cwd, 'sessions'), {
-        sealing: { sealer: parent.sealer },
-      }).load(FORK_ID);
-      expect(outcome.status === 'valid' && outcome.authorship).toBe('unverified');
-      expect(outcome.status === 'valid' && JSON.stringify(outcome.record.messages)).toContain(
-        'planted while the child ran',
-      );
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(failure?.message).toMatch(
+      new RegExp(
+        `^Session ${FORK_ID} was changed on disk by something this subagent cannot verify, so ` +
+          'its turns from then on were not saved to it\\. ',
+      ),
+    );
+    const outcome = createUserSessionStore(join(cwd, 'sessions'), {
+      sealing: { sealer: parent.sealer },
+    }).load(FORK_ID);
+    expect(outcome.status === 'valid' && outcome.authorship).toBe('unverified');
+    expect(outcome.status === 'valid' && JSON.stringify(outcome.record.messages)).toContain(
+      'planted while the child ran',
+    );
+  });
 });
 
 describe('what a fork job hands over', () => {
@@ -376,20 +359,16 @@ describe('record saves on the wire', () => {
       (message) => (message as { type?: unknown } | null)?.type === 'record_saved',
     );
 
-  it(
-    'are sent after each save of the fork record it was handed',
-    async () => {
-      const { cwd, runner } = sealingParent('owner');
+  it('are sent after each save of the fork record it was handed', async () => {
+    const { cwd, runner } = sealingParent('owner');
 
-      const handle = runner.start(job(cwd));
-      await handle.result;
-      await handle.released;
+    const handle = runner.start(job(cwd));
+    await handle.result;
+    await handle.released;
 
-      expect(recordSaves().length).toBeGreaterThan(0);
-      expect(recordSaves()).toContainEqual(
-        expect.objectContaining({ type: 'record_saved', sessionId: FORK_ID }),
-      );
-    },
-    TEST_TIMEOUT_MS,
-  );
+    expect(recordSaves().length).toBeGreaterThan(0);
+    expect(recordSaves()).toContainEqual(
+      expect.objectContaining({ type: 'record_saved', sessionId: FORK_ID }),
+    );
+  });
 });

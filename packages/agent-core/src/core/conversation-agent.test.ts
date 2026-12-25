@@ -392,7 +392,7 @@ describe('ConversationAgent Core', () => {
           messages: TUniversalMessage[],
           options?: IChatOptions,
         ): Promise<TUniversalMessage> {
-          await new Promise((resolve) => setTimeout(resolve, 10));
+          await new Promise((resolve) => setImmediate(resolve));
           return super.chat(messages, options);
         }
       }

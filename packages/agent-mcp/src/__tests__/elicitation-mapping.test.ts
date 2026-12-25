@@ -350,8 +350,13 @@ describe('createElicitationHandler', () => {
     const calls = new MCPElicitationCalls();
     const handler = createElicitationHandler({ serverId: () => 'srv', calls });
     let aborted = false;
+    let announceAsked!: () => void;
+    const asked = new Promise<void>((resolve) => {
+      announceAsked = resolve;
+    });
     const ask = (_request: IActionRequest, options?: { signal?: AbortSignal }) =>
       new Promise<TActionResponse>((resolve) => {
+        announceAsked();
         options?.signal?.addEventListener('abort', () => {
           aborted = true;
           resolve({ type: 'cancelled' });
@@ -364,10 +369,10 @@ describe('createElicitationHandler', () => {
       settled = true;
       return result;
     });
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await asked;
     // The request named no call; the oldest ending proves nothing about whose prompt this is.
     leaveOldest();
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setImmediate(resolve));
     expect([settled, aborted]).toEqual([false, false]);
     leaveYounger();
     expect(await pending).toEqual({ action: 'cancel' });
@@ -378,8 +383,13 @@ describe('createElicitationHandler', () => {
     const calls = new MCPElicitationCalls();
     const handler = createElicitationHandler({ serverId: () => 'srv', calls });
     let aborted = false;
+    let announceAsked!: () => void;
+    const asked = new Promise<void>((resolve) => {
+      announceAsked = resolve;
+    });
     const ask = (_request: IActionRequest, options?: { signal?: AbortSignal }) =>
       new Promise<TActionResponse>((resolve) => {
+        announceAsked();
         options?.signal?.addEventListener('abort', () => {
           aborted = true;
           resolve({ type: 'cancelled' });
@@ -387,7 +397,7 @@ describe('createElicitationHandler', () => {
       });
     const leave = calls.enter({ ask });
     const pending = handler(form({}), idle.signal);
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await asked;
     leave();
     expect(await pending).toEqual({ action: 'cancel' });
     expect(aborted).toBe(true);

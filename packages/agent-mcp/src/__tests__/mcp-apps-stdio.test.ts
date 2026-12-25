@@ -9,6 +9,7 @@ import { createStdioAdapter } from '../node/stdio.js';
 import { MCPStdioError } from '../client/stdio-error.js';
 import { MCPDefinitionRegistry } from '../definition/registry.js';
 import { MCPActivationAdmissionService } from '../mcp-activation.js';
+import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 
 import type { IMCPSession } from '../client/session.js';
 
@@ -56,6 +57,7 @@ async function open(fixtureName: string, pinned: boolean, apps: boolean): Promis
     authority: {
       allowedRoot: root,
       generation: '1',
+      cleanupMs: HANG_ONLY_MS,
       executables: [{ command: process.execPath, args: [[fixture]] }],
       environment: {
         HOME: root,
@@ -72,7 +74,7 @@ async function open(fixtureName: string, pinned: boolean, apps: boolean): Promis
     ...(pinned ? { protocolVersion: '2026-07-28' } : {}),
     ...(apps ? { apps: true } : {}),
     transport: adapter.construct(admitted.admitted),
-    timeouts: { startupMs: 10_000, perCallMs: 10_000 },
+    timeouts: HANG_ONLY_TIMEOUTS,
   });
   return session;
 }
@@ -92,17 +94,17 @@ describe.each([
     const without = await open(fixtureName, pinned, false);
     const bare = await without.readResource('ui://app/caps');
     expect(JSON.parse(String(bare.contents[0]?.['text']))).not.toHaveProperty('extensions');
-  }, 30_000);
+  });
 
   it('keeps the view reference of a negotiated child', async () => {
     const opened = await open(fixtureName, pinned, true);
     expect(opened.apps).toBe(true);
-    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 10_000 });
+    const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
     expect(discovery.tools.items[0]?.ui).toEqual({
       resourceUri: 'ui://app/view',
       visibility: ['model', 'app'],
     });
-  }, 30_000);
+  });
 
   it('masks a failed read as a send failure, with nothing the child said', async () => {
     const opened = await open(fixtureName, pinned, true);
@@ -110,5 +112,5 @@ describe.each([
     expect(failure).toBeInstanceOf(MCPStdioError);
     expect((failure as MCPStdioError).reason).toBe('send');
     expect(String((failure as Error).message)).not.toContain('secret-from-server');
-  }, 30_000);
+  });
 });
