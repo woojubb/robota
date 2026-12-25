@@ -13,7 +13,7 @@ import { enableOwnChildSessions } from '@robota-sdk/agent-core/node';
 import { resetChildSessionsForTesting } from '@robota-sdk/agent-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IsolatedGrepSearch } from '../builtins/isolated-grep-search.js';
+import { GREP_PROCESS_DIRECTORY, IsolatedGrepSearch } from '../builtins/isolated-grep-search.js';
 import { createShellTool } from '../builtins/shell-tool.js';
 import { OsSandboxClient, detectOsSandbox } from '../sandbox/os-sandbox-client.js';
 
@@ -106,8 +106,8 @@ describe.skipIf(!POSIX)('the grep worker Bun uses', () => {
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
     };
 
-    expect(plain).toEqual({ env, cwd: tmpdir(), stdio: 'pipe' });
-    expect(secure).toEqual({ env, cwd: tmpdir(), stdio: 'pipe', detached: true });
+    expect(plain).toEqual({ env, cwd: GREP_PROCESS_DIRECTORY, stdio: 'pipe' });
+    expect(secure).toEqual({ env, cwd: GREP_PROCESS_DIRECTORY, stdio: 'pipe', detached: true });
   });
 });
 
