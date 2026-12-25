@@ -5,7 +5,7 @@
  * slow MCP-like tool exceeds the (short, real-timer) threshold and is handed to a `tool-invocation`
  * background task — `background_task_created` appears in the session's execution workspace/event
  * feed BEFORE the turn's next model step, and one `background_task_completed` follows once the
- * underlying call actually finishes.
+ * underlying call actually finishes, which it does only when the test lets it.
  *
  * The clause "a subagent's tool call to the same tool is NOT handed off" is not
  * re-driven here: it is the same derivation point (`createSubagentSession`'s `filterTools`) already
@@ -34,12 +34,12 @@ import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution
 
 const TEST_TIMEOUT = 20_000;
 const THRESHOLD_MS = 50;
-const SLOW_TOOL_DELAY_MS = THRESHOLD_MS * 4;
-const BUDGET_MS = 5_000;
+/** Not what these tests are about: a background task may take as long as the test needs. */
+const BUDGET_MS = 3_600_000;
 const SLOW_TOOL_NAME = 'SlowMcpTool';
 
-/** A fake slow MCP-like tool: `execute` resolves after `delayMs` on REAL timers. */
-function createSlowMcpLikeTool(delayMs: number): IToolWithEventService {
+/** A fake slow MCP-like tool: `execute` resolves once `released` does. */
+function createSlowMcpLikeTool(released: Promise<void>): IToolWithEventService {
   const schema: IToolSchema = {
     name: SLOW_TOOL_NAME,
     description: 'A fake slow MCP-like tool for the tool-call-handoff functional test.',
@@ -52,13 +52,13 @@ function createSlowMcpLikeTool(delayMs: number): IToolWithEventService {
     validate: () => true,
     validateParameters: (): IParameterValidationResult => ({ isValid: true, errors: [] }),
     setEventService: () => {},
-    execute: (
+    execute: async (
       _parameters: TToolParameters,
       _context?: IToolExecutionContext,
-    ): Promise<IToolResult> =>
-      new Promise((resolve) => {
-        setTimeout(() => resolve({ success: true, data: 'slow tool finished' }), delayMs);
-      }),
+    ): Promise<IToolResult> => {
+      await released;
+      return { success: true, data: 'slow tool finished' };
+    },
   };
 }
 
@@ -81,9 +81,10 @@ describe('tool-call handoff (framework functional)', () => {
     'a main-turn call past the threshold is handed off before the next model step, and completes exactly once',
     async () => {
       const runner = createToolInvocationBackgroundTaskRunner();
+      const released = createDeferred<void>();
       h = scriptedSession({
         turns: [{ toolCalls: [{ name: SLOW_TOOL_NAME, args: {} }] }, { text: 'done' }],
-        additionalTools: [createSlowMcpLikeTool(SLOW_TOOL_DELAY_MS)],
+        additionalTools: [createSlowMcpLikeTool(released.promise)],
         backgroundTaskRunners: [runner],
         toolCallHandoff: {
           thresholdMs: THRESHOLD_MS,
@@ -117,13 +118,18 @@ describe('tool-call handoff (framework functional)', () => {
       const workspaceEntries = h.session.listExecutionWorkspaceEntries();
       expect(workspaceEntries.some((entry) => entry.id.startsWith('task:'))).toBe(true);
 
-      // The underlying slow call is still running on real timers — wait for its own completion.
+      const eventTypes = (): string[] =>
+        h!
+          .emittedEvents('background_task_event')
+          .map(([event]) => (event as TBackgroundTaskEvent).type);
+      expect(eventTypes()).toContain('background_task_created');
+      expect(eventTypes()).not.toContain('background_task_completed');
+
+      released.resolve();
       await completed.promise;
-      const eventTypes = h
-        .emittedEvents('background_task_event')
-        .map(([event]) => (event as TBackgroundTaskEvent).type);
-      expect(eventTypes).toContain('background_task_created');
-      expect(eventTypes.filter((type) => type === 'background_task_completed')).toHaveLength(1);
+      // Counted once the session is gone and can say nothing more.
+      await h.dispose();
+      expect(eventTypes().filter((type) => type === 'background_task_completed')).toHaveLength(1);
     },
     TEST_TIMEOUT,
   );
