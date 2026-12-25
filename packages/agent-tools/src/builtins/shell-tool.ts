@@ -53,17 +53,23 @@ import '../tool-permission-profiles.js';
 const DEFAULT_TIMEOUT_MS = 120_000; // 2 minutes
 /** Most bytes retained per stream while the child runs (head); the rest is dropped. */
 const MAX_CAPTURED_OUTPUT_BYTES = 2_000_000;
-// The wrapper is the detached group's leader, so its group ID cannot be reused while it watches
-// the owner pipe. EOF proves owner death without a PID lookup. Its background watcher signals that
-// same owned group, then escalates; the leader stays alive until the group has been reaped.
+// The wrapper is the detached group's leader, so its group ID cannot be reused while it watches the
+// owner pipe. EOF proves owner death without a PID lookup: its background watcher then tells the leader,
+// signals that same owned group and escalates, and the leader stays until the group has been reaped.
+// A SIGTERM without that word comes from a living owner, or from the command itself, and asks only the
+// command to end: the leader outlives it to pass on how the command ended, then leaves at once and
+// leaves nothing in the group, so an owner that waits for the group to be empty does not wait longer
+// than the command takes.
 const ownerWatchdog = (ownerFd: number): string =>
-  "owner_gone=0; trap 'owner_gone=1' TERM; " +
-  '(trap "" TERM; while IFS= read -r line; do :; done; ' +
+  "owner_gone=0; trap 'signalled=1' TERM; trap 'signalled=1; owner_gone=1' USR1; " +
+  '(trap "" TERM; while IFS= read -r line; do :; done; kill -USR1 "$$" 2>/dev/null; ' +
   `kill -TERM "-$$" 2>/dev/null; sleep 2; kill -KILL "-$$" 2>/dev/null) <&${ownerFd} >/dev/null 2>&1 & watcher=$!; ` +
-  '(trap - TERM; exec "$@" </dev/null) & command=$!; ' +
-  'wait "$command"; status=$?; ' +
-  'if [ "$owner_gone" -eq 0 ]; then kill -KILL "$watcher" 2>/dev/null; ' +
-  'else wait "$watcher"; fi; exit "$status"';
+  '(trap - TERM USR1; exec "$@" </dev/null) & command=$!; ' +
+  // A trapped signal cuts `wait` short, so the command is waited for again.
+  'while signalled=0; wait "$command"; status=$?; [ "$signalled" -eq 1 ]; do :; done; ' +
+  // A shell reports a job it finds killed; that is no output of the command.
+  'exec 2>/dev/null; if [ "$owner_gone" -eq 0 ]; then kill -KILL "$watcher"; fi; ' +
+  'wait "$watcher"; exit "$status"';
 
 const ShellSchema = z.object({
   command: z.string().describe('The shell command to execute'),
@@ -158,8 +164,9 @@ async function runShell(
   const invocation =
     options.sandboxClient?.wrapCommand?.(hostInvocation, command) ?? hostInvocation;
 
-  // The invocation's clean-up runs exactly once on every path out — the close below, a spawn that
-  // throws, or an abort before start — and never throws into the host.
+  // The invocation's clean-up runs exactly once on every path out — the close below, the end of a
+  // command this tool stopped, a spawn that throws, or an abort before start — and never throws into
+  // the host.
   let released = false;
   const release = (output = ''): string | undefined => {
     if (released) return undefined;
@@ -182,7 +189,7 @@ async function runShell(
     const stdoutOutput = createBoundedOutput({ maxBytes: MAX_CAPTURED_OUTPUT_BYTES });
     const stderrOutput = createBoundedOutput({ maxBytes: MAX_CAPTURED_OUTPUT_BYTES });
 
-    let timedOut = false;
+    let stopping = false;
     let settled = false;
 
     let child: ReturnType<typeof spawn>;
@@ -246,17 +253,31 @@ async function runShell(
       stderrOutput.append(chunk);
     });
 
-    const timer = setTimeout(() => {
-      timedOut = true;
-      // Kill the whole process group with SIGTERM→grace→SIGKILL so grandchildren
-      // are reaped, not just the shell. Fire-and-forget: settle promptly, escalate in background.
-      void killProcessTree(child, { processGroup: SPAWN_DETACHED });
-      settle({
-        success: false,
-        output: stdoutOutput.toString(),
-        error: `Command timed out after ${timeout}ms`,
-      });
-    }, timeout);
+    const timer = setTimeout(() => stop(`Command timed out after ${timeout}ms`), timeout);
+
+    /**
+     * Ends the command and settles once nothing of it runs any more. A settled call is what a turn, a
+     * shutdown and whoever removes the workspace go by, so none of them may find a process of it that
+     * still writes. The price is that a command which ignores SIGTERM is reported only after the kill
+     * grace, which bounds the wait.
+     */
+    function stop(error: string): void {
+      if (settled || stopping) return;
+      stopping = true;
+      clearTimeout(timer);
+      const ended = (): void => {
+        release(combinedOutput());
+        settle({ success: false, output: stdoutOutput.toString(), error });
+      };
+      // The whole process group (SIGTERM → grace → SIGKILL), so grandchildren are reaped too.
+      killProcessTree(child, { processGroup: SPAWN_DETACHED }).then(ended, ended);
+    }
+
+    function combinedOutput(): string {
+      const stdout = stdoutOutput.toString();
+      const stderr = stderrOutput.toString();
+      return stderr ? `${stdout}\nstderr:\n${stderr}` : stdout;
+    }
 
     function settle(result: IToolInvocationResult): void {
       if (settled) return;
@@ -267,22 +288,17 @@ async function runShell(
     }
 
     // The run-scoped signal must terminate the underlying work — completing
-    // silently after an abort is a cancellation-contract violation. Process-group
-    // kill reaps grandchildren the bare SIGTERM left orphaned.
+    // silently after an abort is a cancellation-contract violation.
     function onAbort(): void {
-      void killProcessTree(child, { processGroup: SPAWN_DETACHED });
-      settle({
-        success: false,
-        output: stdoutOutput.toString(),
-        error: 'Aborted',
-      });
+      stop('Aborted');
     }
     signal?.addEventListener('abort', onAbort, { once: true });
 
     child.on('error', (err: Error) => {
-      // Only a process that never started is over here; a failed kill leaves it running, and its
-      // close releases it.
+      // Only a process that never started is over here; a failed kill leaves it running, and the end
+      // of the kill, or its close, releases it.
       if (child.pid === undefined) release();
+      else if (stopping) return;
       settle({
         success: false,
         output: '',
@@ -293,21 +309,10 @@ async function runShell(
     child.on('close', (code: number | null, killedBy: NodeJS.Signals | null) => {
       child.stdin?.end();
       ownerPipe?.end();
-      const stdout = stdoutOutput.toString();
-      const stderr = stderrOutput.toString();
-      const combined = stderr ? `${stdout}\nstderr:\n${stderr}` : stdout;
-      // Always, even after a timeout or an abort already settled: the sandbox undoes what it must.
+      // What the command left in its group may still run: the end of the kill settles the call.
+      if (stopping) return;
+      const combined = combinedOutput();
       const note = release(combined);
-      if (timedOut) {
-        settle({
-          success: false,
-          output: stdout,
-          error: `Command timed out after ${timeout}ms`,
-          exitCode: code ?? undefined,
-        });
-        return;
-      }
-
       const output = note === undefined ? combined : `${combined}\n${note}`;
       if (code === null) {
         // Killed from outside (out of memory, a kill of its group): it has no exit code, and must
