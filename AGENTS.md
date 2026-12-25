@@ -33,6 +33,8 @@ or dates; when the contract changes, rewrite the existing sentence instead of ap
 
 During implementation, check each meaningful behavior early with a fast, focused check; isolate failures and group fixes before pushing to rerun long CI. Keep final PR CI focused on integration. For CLI runtime changes, CI runs the source CLI through the [CLI wire replay](packages/agent-cli/src/__tests__/cli-wire-replay.test.ts) on the workspace SDK and the [launcher test](packages/agent-cli/src/__tests__/dev-launcher.test.ts) on the pinned SDK (session startup, a normal prompt, a slash command); run the affected one as the focused check and cite the CI job in the PR. Keep HOME and PRODUCT_USER_STATE_DIR disposable in every CLI check. Run each verification once and repeat it only to investigate a failure; do not run heavy suites in parallel on one machine. Before a long cycle (release, publish, a chain of PRs), check every prerequisite that could force a second pass, then run it once.
 
+A test's result changes only when the code under test changes. It follows an event, a returned promise, or a clock or other seam the test controls; it never depends on a guessed duration, the order of events it does not control, the machine's speed, the wall clock, a network or machine it does not control, another test or its leftovers, the platform it happens to run on, or chance. When the product gives a test nothing to follow, add that seam to the product; a retry, a longer timeout or a skip is not a repair.
+
 ## Non-obvious facts
 
 - The owner works on both macOS and Linux; shell commands must be portable or check `uname -s`.
