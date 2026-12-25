@@ -14,6 +14,7 @@
  * signals.
  */
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
 
 import { WebSocketServer, type WebSocket } from 'ws';
 
@@ -37,6 +38,7 @@ export interface IMeshLanListener {
   setPresence(topics: readonly string[]): void;
   /** A signal delivered to a held topic, named by the topic. Returns an unsubscribe. */
   onMessage(handler: (topic: string, data: unknown) => void): () => void;
+  /** Ends every connection, whether it became a WebSocket or not, and settles once the port is free. */
   close(): Promise<void>;
 }
 
@@ -65,25 +67,40 @@ export function verifyLanPresenceProof(topic: string, nonce: string, proof: unkn
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-function listen(port: number, host: string | undefined): Promise<WebSocketServer> {
+interface IListening {
+  readonly http: Server;
+  readonly sockets: WebSocketServer;
+}
+
+/**
+ * The HTTP server is this module's rather than one `ws` makes, because only its owner can end a
+ * connection that never became a WebSocket: any host that reaches the port can open one and say
+ * nothing, and the server would wait for it before it closes.
+ */
+function listen(port: number, host: string | undefined): Promise<IListening> {
   return new Promise((resolve, reject) => {
-    const server = new WebSocketServer({
-      port,
-      ...(host !== undefined ? { host } : {}),
+    const http = createServer((_request, response) => {
+      const body = 'Upgrade Required';
+      response.writeHead(426, { 'Content-Length': body.length, 'Content-Type': 'text/plain' });
+      response.end(body);
+    });
+    const sockets = new WebSocketServer({
+      server: http,
       maxPayload: MAX_LAN_FRAME_BYTES,
       perMessageDeflate: false,
       // A peer device sends no Origin; a browser always does, and no web page has business here.
       verifyClient: (info: { origin?: string }) => info.origin === undefined || info.origin === '',
     });
     const onError = (error: Error): void => {
-      server.close();
+      sockets.close();
       reject(error);
     };
-    server.once('error', onError);
-    server.once('listening', () => {
-      server.off('error', onError);
-      resolve(server);
+    sockets.once('error', onError);
+    sockets.once('listening', () => {
+      sockets.off('error', onError);
+      resolve({ http, sockets });
     });
+    http.listen(port, host);
   });
 }
 
@@ -112,7 +129,7 @@ function decodeFrame(
 export async function startMeshLanListener(
   options: IMeshLanListenerOptions = {},
 ): Promise<IMeshLanListener> {
-  let server: WebSocketServer;
+  let server: IListening;
   try {
     server = await listen(options.port ?? 0, options.host);
   } catch (error) {
@@ -120,14 +137,15 @@ export async function startMeshLanListener(
     if (options.port === undefined || options.port === 0) throw error;
     server = await listen(0, options.host);
   }
-  const address = server.address();
+  const { http, sockets } = server;
+  const address = http.address();
   const port = typeof address === 'object' && address !== null ? address.port : 0;
   /** Address → topic. */
   let held = new Map<string, string>();
   const handlers = new Set<(topic: string, data: unknown) => void>();
 
-  server.on('connection', (socket: WebSocket) => {
-    if (server.clients.size > MAX_CONNECTIONS) {
+  sockets.on('connection', (socket: WebSocket) => {
+    if (sockets.clients.size > MAX_CONNECTIONS) {
       socket.close(POLICY_VIOLATION);
       return;
     }
@@ -186,8 +204,11 @@ export async function startMeshLanListener(
     close() {
       handlers.clear();
       held = new Map();
-      for (const client of server.clients) client.terminate();
-      return new Promise<void>((resolve) => server.close(() => resolve()));
+      for (const client of sockets.clients) client.terminate();
+      sockets.close();
+      const closed = new Promise<void>((resolve) => http.close(() => resolve()));
+      http.closeAllConnections();
+      return closed;
     },
   };
 }

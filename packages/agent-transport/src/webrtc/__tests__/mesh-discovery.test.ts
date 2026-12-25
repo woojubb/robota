@@ -1,6 +1,6 @@
 import { createIdentityContext } from '@robota-sdk/agent-remote-pairing';
 const testIdentity = createIdentityContext('test-product');
-import { createServer, type AddressInfo } from 'node:net';
+import { connect, createServer, type AddressInfo } from 'node:net';
 import { hostname } from 'node:os';
 
 import {
@@ -755,5 +755,20 @@ describe('the direct signaling endpoint', () => {
     const closed = new Promise((resolve) => socket.on('close', resolve));
     for (let i = 0; i < 200; i += 1) socket.send(probe);
     await closed;
+  });
+
+  it('closes although a connection to it never becomes a WebSocket', async () => {
+    const listener = await startMeshLanListener({ host: LOCAL });
+    const socket = connect(listener.port, LOCAL);
+    cleanups.push(() => socket.destroy());
+    const answer = new Promise((resolve) => socket.once('data', (data) => resolve(String(data))));
+    const ended = new Promise((resolve) => socket.once('close', resolve));
+    // The answer to the first request shows that the endpoint holds this connection, and has read
+    // the start of a second request that never ends.
+    socket.write('GET / HTTP/1.1\r\nHost: peer\r\n\r\nGET /');
+    await expect(answer).resolves.toMatch(/^HTTP\/1\.1 426 /);
+
+    await listener.close();
+    await ended;
   });
 });
