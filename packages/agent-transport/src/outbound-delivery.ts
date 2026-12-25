@@ -71,16 +71,6 @@ export type TOutboundDeliver = ((message: TServerMessage) => void) & {
 export type TDeliveryErrorHandler = (error: Error, event: TServerMessage['type']) => void;
 
 /**
- * Build the outbound delivery boundary for ONE connection from that connection's raw sink and its
- * failure policy.
- *
- * @param send - the carrier's raw sink. May throw; that is what makes it raw.
- * @param onDeliveryError - the carrier's failure policy, invoked at most once. A handler that itself
- *   throws is isolated: a diagnostic cannot reverse an already-committed session operation.
- * @param pendingBytes - the carrier's own backpressure reading. Optional because not every carrier
- *   has one; omitted, the boundary answers `undefined` rather than inventing a number.
- */
-/**
  * Default outbound backpressure budget, in bytes the carrier has accepted and not yet written.
  *
  * 8 MiB. The number is a policy, not a measurement, and it is stated here rather than inlined so a
@@ -175,6 +165,45 @@ export function createPendingStallClock(
   };
 }
 
+/**
+ * Judge one reading against both budgets: the error that says which of them is spent, or `undefined`
+ * while the peer may be sent more.
+ *
+ * {@link createOutboundDelivery} asks it before each `TServerMessage`; a connection that carries other
+ * frames, and has to say why it ended, asks it itself.
+ */
+export function spentBudget(
+  pending: number | undefined,
+  stallClock: IPendingStallClock,
+  maxPendingBytes: number = DEFAULT_MAX_PENDING_BYTES,
+): Error | undefined {
+  if (isOverPendingBudget(pending, maxPendingBytes)) {
+    return new Error(
+      `outbound backpressure budget exceeded: ${pending} byte(s) pending, limit ${maxPendingBytes}. ` +
+        'The peer has accepted frames it is not reading.',
+    );
+  }
+  // The same reading, judged by duration. A peer under the byte budget that has kept
+  // the carrier non-empty for longer than the drain budget is not reading either.
+  const stalledMs = stallClock.observe(pending);
+  if (stalledMs === undefined) return undefined;
+  return new Error(
+    `outbound drain budget exceeded: ${pending} byte(s) pending for ${stalledMs} ms, limit ${stallClock.maxPendingMs} ms. ` +
+      'The peer is reading too slowly to ever drain what it accepted.',
+  );
+}
+
+/**
+ * Build the outbound delivery boundary for ONE connection from that connection's raw sink and its
+ * failure policy.
+ *
+ * @param send - the carrier's raw sink. May throw; that is what makes it raw.
+ * @param onDeliveryError - the carrier's failure policy, invoked at most once. A handler that itself
+ *   throws is isolated: a diagnostic cannot reverse an already-committed session operation.
+ * @param pendingBytes - the carrier's own backpressure reading. Optional because not every carrier
+ *   has one; omitted, the boundary answers `undefined` rather than inventing a number. One that
+ *   throws while a frame is delivered is reported as a failed send is.
+ */
 export function createOutboundDelivery(
   send: (message: TServerMessage) => void,
   onDeliveryError: TDeliveryErrorHandler,
@@ -185,41 +214,18 @@ export function createOutboundDelivery(
   let closed = false;
   const deliver = (message: TServerMessage): void => {
     if (closed) return;
-    // The budget is checked BEFORE the send, not after: a peer that has stopped reading is detected
-    // by what the carrier is still holding, and adding one more frame first would make the boundary
-    // the last contributor to the overflow it is reporting.
-    const pending = pendingBytes?.();
-    if (isOverPendingBudget(pending, maxPendingBytes)) {
-      closed = true;
-      reportFailure(
-        new Error(
-          `outbound backpressure budget exceeded: ${pending} byte(s) pending, limit ${maxPendingBytes}. ` +
-            'The peer has accepted frames it is not reading.',
-        ),
-        message.type,
-      );
-      return;
-    }
-    // The same reading, judged by duration. A peer under the byte budget that has kept
-    // the carrier non-empty for longer than the drain budget is not reading either.
-    const stalledMs = stallClock.observe(pending);
-    if (stalledMs !== undefined) {
-      closed = true;
-      reportFailure(
-        new Error(
-          `outbound drain budget exceeded: ${pending} byte(s) pending for ${stalledMs} ms, limit ${stallClock.maxPendingMs} ms. ` +
-            'The peer is reading too slowly to ever drain what it accepted.',
-        ),
-        message.type,
-      );
-      return;
-    }
     try {
+      // The budget is checked BEFORE the send, not after: a peer that has stopped reading is detected
+      // by what the carrier is still holding, and adding one more frame first would make the boundary
+      // the last contributor to the overflow it is reporting.
+      const spent = spentBudget(pendingBytes?.(), stallClock, maxPendingBytes);
+      if (spent !== undefined) throw spent;
       send(message);
     } catch (error) {
-      // allow-fallback: this IS the boundary — a carrier send failure is a CARRIER lifecycle failure,
-      // reported to the carrier's own policy (which closes the connection). It is never swallowed, and
-      // re-throwing it would fail a session operation that has already committed.
+      // allow-fallback: this IS the boundary — a failure of the carrier's reading or send, or a spent
+      // budget, is a CARRIER lifecycle failure, reported to the carrier's own policy (which closes the
+      // connection). It is never swallowed, and re-throwing it would fail a session operation that has
+      // already committed.
       closed = true;
       reportFailure(error instanceof Error ? error : new Error(String(error)), message.type);
     }

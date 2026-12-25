@@ -151,6 +151,7 @@ export interface IDeviceMeshLink {
   readonly channelBinding: IMeshChannelBinding;
   /** What the peer may do on this connection; ask it before acting on the peer's request. */
   readonly authority: ConnectionAuthority;
+  /** Send one message. The connection ends when the peer has stopped reading what it was sent. */
   send(body: string): void;
   onMessage(handler: (body: string) => void): () => void;
   /**
@@ -164,6 +165,8 @@ export interface IDeviceMeshLink {
    */
   onFileChannel(handler: (channel: IFileFrameChannel) => void): () => void;
   onClose(handler: () => void): () => void;
+  /** Why the connection ended; `undefined` while it is open. Set before `onClose` handlers run. */
+  readonly closeCause: MeshLinkEndedError | undefined;
   close(): void;
 }
 
@@ -882,6 +885,9 @@ export class DeviceMeshNode {
       onFileChannel: (handler) =>
         link.onFileChannel((channel) => handler(fileFrameChannel(channel))),
       onClose: (handler) => link.onEnd(() => handler()),
+      get closeCause() {
+        return link.closeCause;
+      },
       close: () => link.close(),
     };
     attempt.exposed = exposed;

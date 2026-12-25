@@ -1,12 +1,8 @@
 /**
- * Broadcast session events over the WS transport.
- *
- * The spec's final carriers: `session_renamed` and `history_cleared` are BROADCAST session events —
- * every attached surface (including co-driving ones) receives them, so titles update and transcripts
- * refresh everywhere. Unlike `ui_intent` (requester-routed), these are never filtered by driver id.
- *
- * Red-first evidence: without forwarding in `subscribeSessionEvents`, a co-driving surface's
- * title/transcript goes stale.
+ * `session_renamed`, `history_cleared` and `session_switched` are BROADCAST session events: two
+ * surfaces with different driver ids, attached to one session, both receive each of them. Unlike
+ * `ui_intent` (requester-routed), they are never filtered by driver id; a surface that missed one
+ * would keep showing the old title or transcript.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -62,7 +58,7 @@ function setupTwoSurfaces(): {
   return { session, sentA, sentB };
 }
 
-describe('session_renamed / history_cleared broadcast to EVERY surface', () => {
+describe('session_renamed / history_cleared / session_switched broadcast to EVERY surface', () => {
   it('session_renamed reaches both attached surfaces (titles update everywhere)', () => {
     const { session, sentA, sentB } = setupTwoSurfaces();
 
