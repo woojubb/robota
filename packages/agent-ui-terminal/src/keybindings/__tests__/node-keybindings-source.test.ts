@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -170,7 +170,7 @@ describe('Node keybindings source on a watcher the test drives', () => {
   });
 
   it('publishes nothing for a report without a change, or about another file', async () => {
-    const { source, filePath, change, onDiagnostic } = await started();
+    const { source, filePath, change, report, onDiagnostic } = await started();
     const published = vi.fn();
     source.subscribe(published);
     const before = source.getSnapshot();
@@ -179,13 +179,32 @@ describe('Node keybindings source on a watcher the test drives', () => {
     expect(source.getSnapshot()).toBe(before);
 
     await writeFile(filePath, 'not json', 'utf8');
-    change('another.json');
+    report('another.json');
     expect(vi.getTimerCount()).toBe(0);
     await source.reload();
     change('keybindings.json');
     await source.reload();
     expect(published).toHaveBeenCalledTimes(1);
     expect(onDiagnostic).toHaveBeenCalledTimes(1);
+  });
+
+  it('publishes a file that cannot be read once, and what it holds once it can', async () => {
+    const { source, filePath, onDiagnostic } = await started();
+    const text = await readFile(filePath, 'utf8');
+    await rm(filePath);
+    await mkdir(filePath);
+    await source.reload();
+    const unreadable = source.getSnapshot();
+    expect(unreadable.diagnostic).toMatchObject({ file: filePath, path: '$' });
+    await source.reload();
+    expect(source.getSnapshot()).toBe(unreadable);
+    expect(onDiagnostic).toHaveBeenCalledTimes(1);
+
+    await rm(filePath, { recursive: true });
+    await writeFile(filePath, text, 'utf8');
+    await source.reload();
+    expect(source.getSnapshot().diagnostic).toBeUndefined();
+    expect(submitKeys(source.getSnapshot())).toEqual(['ctrl+j']);
   });
 
   it('ends on the later of two reloads, whichever read answers first', async () => {
