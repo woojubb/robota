@@ -77,6 +77,7 @@ import {
   areSessionLoopsDisabled,
   createLoopDefaultPromptResolver,
 } from '../startup/loop-options.js';
+import { forTerminal, writeErrorLine } from '../terminal-error.js';
 import type {
   IAgentConfig,
   TProviderDefinition,
@@ -645,7 +646,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
             ...(http.remote !== undefined ? { remote: http.remote } : { token: http.token }),
             session: () => host.session.current,
             onStreamFailure: (error) => {
-              process.stderr.write(`HTTP API stream failed: ${error.message}\n`);
+              writeErrorLine(`HTTP API stream failed: ${error.message}`);
             },
             onRefusal: (record) => {
               process.stderr.write(
@@ -746,7 +747,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
             process.exitCode = code;
           },
           writeError: (message) => {
-            process.stderr.write(message);
+            process.stderr.write(forTerminal(message));
           },
         },
         settle,

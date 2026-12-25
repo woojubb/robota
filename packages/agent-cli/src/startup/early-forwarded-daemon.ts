@@ -8,6 +8,7 @@ import { createProductUserSettingsSources } from '../product/user-settings.js';
 import { productSecureMode } from '../product/session-sealing.js';
 import { launchForwardedRuntime } from '../session-inventory/supervised-session-launch.js';
 import { optionArgv } from '../utils/option-argv.js';
+import { writeTerminalError } from '../terminal-error.js';
 import { canAskToTrust } from './interactive-trust-prompt.js';
 import { resolveInitialCliWorkspaceProjectAccess } from './workspace-project-composition.js';
 import { formatHeadlessWorkspaceTrustError, requiresHeadlessWorkspaceTrust } from './workspace-trust-admission.js';
@@ -210,7 +211,7 @@ export async function runEarlyForwardedDaemon(runtime: ICliRuntimeContext, defin
     }
     process.stdout.write(request.json ? `${JSON.stringify({ id })}\n` : `Secure runtime ${id} started.\n`);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : 'The secure runtime could not start.'}\n`);
+    writeTerminalError(error, 'The secure runtime could not start.');
     process.exitCode = 1;
   }
   return true;

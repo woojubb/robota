@@ -153,7 +153,7 @@ export function resolveShellPresetOrExit(input: {
     return resolveShellPreset(externalPresetLoad.presets, args, settingsPreset);
   } catch (error) {
     // allow-fallback: unknown preset id is terminal — surface available list, exit
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeError(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
 }

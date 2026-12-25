@@ -11,6 +11,7 @@ import { formatProjectContributionPreview } from './project-contribution-preview
 import { trustQuestionFor } from './interactive-trust-prompt.js';
 import { createInitialCliWorkspaceSettingsSources } from './workspace-project-composition.js';
 import { providerEnvironmentReferences } from '../product/restart-environment.js';
+import { writeErrorLine } from '../terminal-error.js';
 
 type TWorkspaceTrustAction = 'status' | 'grant' | 'revoke' | 'release';
 
@@ -132,9 +133,8 @@ export async function runWorkspaceTrustCommand(
     if (action === 'revoke') return access.status === 'trusted' ? 1 : 0;
     return 0;
   } catch (error) {
-    process.stderr.write(
-      `Workspace trust ${action} failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    writeErrorLine(`Workspace trust ${action} failed: ${reason}`);
     return 1;
   }
 }

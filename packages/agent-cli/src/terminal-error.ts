@@ -1,26 +1,41 @@
 /**
- * How the text of an error reaches the terminal when this process prints it itself.
+ * How text from outside reaches a person's terminal when this process prints it itself.
  *
- * A message can quote a model's reply, a file or another process: outside text, whose control
- * sequences a terminal obeys. The terminal interface shows such text through its sanitizer. A write
- * of such a message to stderr goes through here to the same one.
+ * An error can quote a settings file, a model's reply or another process, and a terminal obeys the
+ * control sequences in it. The terminal interface shows such text through its sanitizer. What the CLI
+ * prints around it, before it opens or after it has closed, goes through here to the same one: the
+ * message of an error, the lines of `PrintTerminal`, the notices of the startup, and the questions
+ * about trust and resuming. A sentence of the CLI's own is written directly.
+ *
+ * Not altered, because a program reads it: what the headless and the broker entry report to the
+ * process that started them, what `acp` and `mcp serve` log for their client, and what a command puts
+ * on stdout as its result, a model's answer in print mode included. A fatal crash is printed by Node.
+ *
+ * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
+ * line on the screen. And a sequence that is opened and never closed takes the rest of its line with
+ * it, words included.
  */
 import { sanitizeThemeProse } from '@robota-sdk/agent-ui-terminal';
 
 /**
  * `text` with the control sequences removed. The interface exports its sanitizer as the one that also
- * makes one trimmed line of what it is given, so each line goes to it on its own: a message keeps its
- * lines and their indentation. A tab inside a line becomes a space, and spaces at its end go.
+ * makes one trimmed line of what it is given, so what stands between the blanks at both ends of a line
+ * goes to it on its own: lines, indentation and a space after a question stay. A tab between words
+ * becomes a space.
  */
 export function forTerminal(text: string): string {
   return text
     .split('\n')
-    .map((line) => `${/^[ \t]*/u.exec(line)?.[0] ?? ''}${sanitizeThemeProse(line)}`)
+    .map((line) => line.replace(/[^ \t](?:.*[^ \t])?/su, (said) => sanitizeThemeProse(said)))
     .join('\n');
+}
+
+/** Writes one message to stderr. */
+export function writeErrorLine(message: string): void {
+  process.stderr.write(`${forTerminal(message)}\n`);
 }
 
 /** Writes what `error` says to stderr; `otherwise` stands in for a thrown value that is no error. */
 export function writeTerminalError(error: unknown, otherwise?: string): void {
-  const message = error instanceof Error ? error.message : (otherwise ?? String(error));
-  process.stderr.write(`${forTerminal(message)}\n`);
+  writeErrorLine(error instanceof Error ? error.message : (otherwise ?? String(error)));
 }

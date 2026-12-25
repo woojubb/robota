@@ -7,6 +7,7 @@ import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
 import { loadOrgPolicy } from '@robota-sdk/agent-framework/node';
 import { userLocalStorageRoot, userPaths } from '../product/user-paths.js';
+import { writeErrorLine } from '../terminal-error.js';
 
 import type {
   ICredentialKey,
@@ -55,7 +56,7 @@ export function createCliOpenRouterConnectionHost(
     root: userLocalStorageRoot(runtime),
     serviceNamespace: runtime.config.credentials.serviceNamespace,
     keyLabel: runtime.config.identity.displayName,
-    notify: (message) => process.stderr.write(`${message}\n`),
+    notify: writeErrorLine,
     requireApiKeyFromEnv: orgPolicy?.requireApiKeyFromEnv,
     // The browser sign-in's loopback callback opens under its surface row.
     acquireKey: (request) =>

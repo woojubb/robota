@@ -10,6 +10,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { createInterface } from 'node:readline/promises';
 
 import { canAskToTrust, prepareWorkspaceTrustApproval, trustQuestionFor } from './interactive-trust-prompt.js';
+import { forTerminal } from '../terminal-error.js';
 
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
@@ -51,7 +52,7 @@ export async function askServeOpenTrustQuestion(
 ): Promise<TServeOpenTrustAnswer> {
   const question = trustQuestionFor(access, cwd, options.productRuntime);
   if (question === undefined) return { decision: 'restricted', access };
-  const write = options.write ?? ((text: string) => void process.stdout.write(text));
+  const write = options.write ?? ((text: string) => void process.stdout.write(forTerminal(text)));
   let approval: Awaited<ReturnType<typeof prepareWorkspaceTrustApproval>> | undefined;
   if (options.grant === undefined) {
     try {

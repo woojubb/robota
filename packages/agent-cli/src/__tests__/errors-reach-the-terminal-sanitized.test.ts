@@ -26,12 +26,12 @@ import { createRunScope } from '../startup/run-scope.js';
 import { forTerminal } from '../terminal-error.js';
 
 let written: string[];
+const keep = (chunk: unknown): boolean => {
+  written.push(String(chunk));
+  return true;
+};
 beforeEach(() => {
   written = [];
-  const keep = (chunk: unknown): boolean => {
-    written.push(String(chunk));
-    return true;
-  };
   muteStdout();
   vi.spyOn(process.stderr, 'write').mockImplementation(keep);
   vi.spyOn(console, 'error').mockImplementation(keep);
@@ -46,6 +46,19 @@ describe('text for the terminal', () => {
     expect(forTerminal(`Failed: ${OUTSIDE}\r\n  - \u001b[31mred\u001b[0m\n\t- naïve ✓\n`)).toBe(
       `Failed: ${OUTSIDE_SHOWN}\n  - red\n\t- naïve ✓\n`,
     );
+  });
+
+  it('keeps the space after a question, and makes a space of a tab between words', () => {
+    expect(forTerminal('Resume\t\u001b[1mthis\u001b[0m? [y/N] ')).toBe('Resume this? [y/N] ');
+    expect(forTerminal(' \t \n\n')).toBe(' \t \n\n');
+  });
+
+  it('loses the rest of a line in which a sequence is opened and not closed, and keeps the next', () => {
+    expect(forTerminal('Failed \u001b]0;title and why\nnext')).toBe('Failed\nnext');
+  });
+
+  it('keeps the characters that change the direction of text', () => {
+    expect(forTerminal('a\u202eb\u2066c')).toBe('a\u202eb\u2066c');
   });
 
   it('holds no sequence that starts in one line and ends in the next', () => {
@@ -90,6 +103,12 @@ describe('an error that quotes outside text is printed without its control seque
   it('when a command or the startup reports it on the terminal', () => {
     new PrintTerminal().writeError(`Skipped theme: ${OUTSIDE}`);
     expect(written).toEqual([`Skipped theme: ${OUTSIDE_SHOWN}\n`]);
+  });
+
+  it('when a command or the startup says it in a line on stdout', () => {
+    vi.mocked(process.stdout.write).mockImplementation(keep);
+    new PrintTerminal().writeLine(`  settings: ${OUTSIDE}`);
+    expect(written).toEqual([`  settings: ${OUTSIDE_SHOWN}\n`]);
   });
 
   it('when a library reports it as a diagnostic', () => {

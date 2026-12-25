@@ -35,6 +35,7 @@ import {
   unacceptableSessionMessage,
   unverifiedSessionNotice,
 } from '@robota-sdk/agent-framework';
+import { forTerminal } from '../terminal-error.js';
 
 import type {
   IInteractiveSessionStore,
@@ -45,7 +46,7 @@ import type {
 export async function confirmResumeOnTerminal(question: string): Promise<boolean> {
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
   try {
-    return /^y(es)?$/i.test((await prompt.question(question)).trim());
+    return /^y(es)?$/i.test((await prompt.question(forTerminal(question))).trim());
   } finally {
     prompt.close();
   }

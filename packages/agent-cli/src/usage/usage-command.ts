@@ -16,6 +16,7 @@ import type {
   TSessionLoadOutcome,
 } from '@robota-sdk/agent-interface/session';
 import { createProductUserSessionStore } from '../product/session-stores.js';
+import { forTerminal } from '../terminal-error.js';
 
 export interface IUsageCommandDependencies {
   readonly userSessionStore: IInteractiveSessionStore;
@@ -270,6 +271,6 @@ export function runUsageCommand(
     ...(projectSessionStore ? { projectSessionStore } : {}),
   }, runtime.config.identity.cliName);
   if (result.stdout) process.stdout.write(result.stdout);
-  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.stderr) process.stderr.write(forTerminal(result.stderr));
   return result.exitCode;
 }

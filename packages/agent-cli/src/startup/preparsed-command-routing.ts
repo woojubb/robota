@@ -68,6 +68,7 @@ import { resolveMcpApprovalStore } from './mcp-approval-file-store.js';
 import { runWorkspaceTrustCommand } from './workspace-trust-command.js';
 import { sealedConversationRefusal } from './sealed-conversation-refusal.js';
 import { optionArgv } from '../utils/option-argv.js';
+import { forTerminal, writeErrorLine, writeTerminalError } from '../terminal-error.js';
 import {
   formatHeadlessWorkspaceTrustError,
   formatHeadlessRestrictedNotice,
@@ -205,9 +206,7 @@ async function runSessionEventsCommand(
     );
     return 0;
   } catch (error) {
-    process.stderr.write(
-      `${error instanceof Error ? error.message : 'Supervised session external events are unavailable.'}\n`,
-    );
+    writeTerminalError(error, 'Supervised session external events are unavailable.');
     return 1;
   }
 }
@@ -317,9 +316,7 @@ export async function runPreparsedCliCommand(
       await stopSupervisedSession(argv[SUBCOMMAND_ARGUMENT_INDEX]!, supervisedRoot);
       process.stdout.write(`Stopped supervised session ${argv[SUBCOMMAND_ARGUMENT_INDEX]}.\n`);
     } catch (error) {
-      process.stderr.write(
-        `${error instanceof Error ? error.message : 'Unable to stop supervised session.'}\n`,
-      );
+      writeTerminalError(error, 'Unable to stop supervised session.');
       process.exitCode = 1;
     }
     return true;
@@ -357,9 +354,7 @@ export async function runPreparsedCliCommand(
       process.stdout.write(`Renamed supervised session ${id}.\n`);
       process.exitCode = 0;
     } catch (error) {
-      process.stderr.write(
-        `${error instanceof Error ? error.message : 'Unable to rename supervised session.'}\n`,
-      );
+      writeTerminalError(error, 'Unable to rename supervised session.');
       process.exitCode = 1;
     }
     return true;
@@ -384,9 +379,7 @@ export async function runPreparsedCliCommand(
       process.stdout.write(`Linked PR to supervised session ${id}.\n`);
       process.exitCode = 0;
     } catch (error) {
-      process.stderr.write(
-        `${error instanceof Error ? error.message : 'Unable to link supervised session PR.'}\n`,
-      );
+      writeTerminalError(error, 'Unable to link supervised session PR.');
       process.exitCode = 1;
     }
     return true;
@@ -408,9 +401,7 @@ export async function runPreparsedCliCommand(
       process.stdout.write(`Unlinked PR from supervised session ${id}.\n`);
       process.exitCode = 0;
     } catch (error) {
-      process.stderr.write(
-        `${error instanceof Error ? error.message : 'Unable to unlink supervised session PR.'}\n`,
-      );
+      writeTerminalError(error, 'Unable to unlink supervised session PR.');
       process.exitCode = 1;
     }
     return true;
@@ -545,7 +536,7 @@ export async function runPreparsedCliCommand(
           )
         ).status === 'trusted',
       stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(text),
+      stderr: (text) => process.stderr.write(forTerminal(text)),
     });
     return true;
   }
@@ -555,7 +546,7 @@ export async function runPreparsedCliCommand(
     process.exitCode = await runSecureCommand(argv.slice(ACTION_INDEX), {
       productRuntime,
       stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(text),
+      stderr: (text) => process.stderr.write(forTerminal(text)),
     });
     return true;
   }
@@ -573,7 +564,7 @@ export async function runPreparsedCliCommand(
     }
     const access = await resolveInitialCliWorkspaceProjectAccess(cwd, options);
     if (requiresHeadlessWorkspaceTrust(access) && !(start.restricted && canAskToTrust(access))) {
-      process.stderr.write(`${formatHeadlessWorkspaceTrustError(access, cwd, productRuntime.config.identity.cliName)}\n`);
+      writeErrorLine(formatHeadlessWorkspaceTrustError(access, cwd, productRuntime.config.identity.cliName));
       process.exitCode = 1;
       return true;
     }
@@ -599,7 +590,7 @@ export async function runPreparsedCliCommand(
       });
       process.stdout.write(`Supervised session: ${launched.id}\n`);
     } catch (error) {
-      process.stderr.write(`${error instanceof Error ? error.message : 'Supervised session could not start.'}\n`);
+      writeTerminalError(error, 'Supervised session could not start.');
       process.exitCode = 1;
     }
     return true;
@@ -633,7 +624,7 @@ export async function runPreparsedCliCommand(
       env: productRuntime.environment,
       productRuntime,
       stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(text),
+      stderr: (text) => process.stderr.write(forTerminal(text)),
     });
     return true;
   }
@@ -645,7 +636,7 @@ export async function runPreparsedCliCommand(
       env: productRuntime.environment,
       approvalStore: resolveMcpApprovalStore(options.mcpApprovalStore, productRuntime),
       stdout: (text) => process.stdout.write(text),
-      stderr: (text) => process.stderr.write(text),
+      stderr: (text) => process.stderr.write(forTerminal(text)),
     });
     return true;
   }
@@ -724,7 +715,7 @@ export async function runPreparsedCliCommand(
         validateExternalEventEndpoint({ grants, trustedProxies: eventEndpoint.trustedProxies });
       }
     } catch (error) {
-      process.stderr.write(`${error instanceof Error ? error.message : 'grant refused'}\n`);
+      writeTerminalError(error, 'grant refused');
       process.exitCode = 1;
       return true;
     }
@@ -733,8 +724,8 @@ export async function runPreparsedCliCommand(
       requiresHeadlessWorkspaceTrust(composition.projectAccess) &&
       !(start.restricted && canAskToTrust(composition.projectAccess))
     ) {
-      process.stderr.write(
-        `${formatHeadlessWorkspaceTrustError(composition.projectAccess, cwd, productRuntime.config.identity.cliName)}\n`,
+      writeErrorLine(
+        formatHeadlessWorkspaceTrustError(composition.projectAccess, cwd, productRuntime.config.identity.cliName),
       );
       process.exitCode = 1;
       return true;
@@ -771,9 +762,7 @@ export async function runPreparsedCliCommand(
       });
       process.stdout.write(`Supervised session: ${id}\n`);
     } catch (error) {
-      process.stderr.write(
-        `${error instanceof Error ? error.message : 'Supervised session could not start.'}\n`,
-      );
+      writeTerminalError(error, 'Supervised session could not start.');
       process.exitCode = 1;
     }
     return true;
