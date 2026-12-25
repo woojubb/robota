@@ -4,6 +4,9 @@ import { join } from 'node:path';
 
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { nextApproval } from '../../../testing/approval-events.js';
+import { reachedBy } from '../../../testing/held-run.js';
+import { endedWhileHeld, loopTurn } from '../../../testing/loop-turn.js';
 import { createAgentPresence } from '../node/presence.js';
 
 const directories: string[] = [];
@@ -45,24 +48,23 @@ it.each(['run', 'answer'] as const)(
     const { startHarness } = await import('../../../testing/harness.js');
     const root = mkdtempSync(join(tmpdir(), 'personal-presence-process-'));
     directories.push(root);
-    const harnessUrl = new URL('../../../testing/harness.ts', import.meta.url).href;
+    const testing = (name: string): string =>
+      JSON.stringify(new URL(`../../../testing/${name}`, import.meta.url).href);
     const program = `
       import fs from 'node:fs';
-      const { startHarness } = await import(${JSON.stringify(harnessUrl)});
+      const { startHarness } = await import(${testing('harness.ts')});
+      const { nextWaitingGoal } = await import(${testing('approval-events.ts')});
+      const { reachedBy } = await import(${testing('held-run.ts')});
       const h = await startHarness({ stateDir: ${JSON.stringify(root)} });
       h.model.script({ tool: 'ConnectorAct', args: {
         connector: 'connector-test', tool: 'send', argumentsJson: '{}' } });
       const goal = await h.capabilities.goals.create({ title: 'Pending', instructions: 'Send.' });
-      await h.capabilities.runner().runDue();
-      for (let i = 0; i < 200; i += 1) {
-        const item = (await h.capabilities.goals.feed()).find(x => x.approval?.state === 'pending');
-        if (item && (await h.capabilities.goals.get(goal.id))?.status === 'waiting') {
-          fs.writeSync(1, 'READY:' + JSON.stringify({ goal: goal.id, approval: item.id }) + '\\n');
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
-        }
-        await new Promise(resolve => setTimeout(resolve, 25));
-      }
-      throw new Error('approval did not start');
+      const asked = nextWaitingGoal(h.capabilities);
+      const runner = h.capabilities.runner();
+      await runner.runDue();
+      const item = await reachedBy(runner, asked);
+      fs.writeSync(1, 'READY:' + JSON.stringify({ goal: goal.id, approval: item.id }) + '\\n');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);
     `;
     const child = spawn(
       process.execPath,
@@ -104,7 +106,6 @@ it.each(['run', 'answer'] as const)(
       await other?.close();
     }
   },
-  20_000,
 );
 
 it('adopts a stopped owner’s pending answer while other agents remain active', async () => {
@@ -164,7 +165,7 @@ it('adopts a stopped owner’s pending answer while other agents remain active',
     await second?.close();
     await third?.close();
   }
-}, 20_000);
+});
 
 it('recovers an active case run when its owner exits and other agents remain active', async () => {
   if (process.platform === 'win32') return;
@@ -227,7 +228,7 @@ it('recovers an active case run when its owner exits and other agents remain act
     await second?.close();
     await third?.close();
   }
-}, 20_000);
+});
 
 it('adopts a normally closed owner’s pending answer while other agents remain active', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -273,7 +274,7 @@ it('adopts a normally closed owner’s pending answer while other agents remain 
     await second.close();
     await third.close();
   }
-}, 20_000);
+});
 
 it('adopts an unqueued answer after its owner closes normally', async () => {
   if (process.platform === 'win32') return;
@@ -324,7 +325,7 @@ it('adopts an unqueued answer after its owner closes normally', async () => {
     await second.close();
     await third.close();
   }
-}, 20_000);
+});
 
 it('does not accept a case answer before this agent has attached', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -365,7 +366,7 @@ it('does not accept a case answer before this agent has attached', async () => {
     await first.close();
     await second.close();
   }
-}, 20_000);
+});
 
 it('retains owner shutdown evidence when another agent queues its answer first', async () => {
   if (process.platform === 'win32') return;
@@ -416,7 +417,7 @@ it('retains owner shutdown evidence when another agent queues its answer first',
     await second.close();
     await third.close();
   }
-}, 20_000);
+});
 
 it('removes unreferenced stopped-owner markers after normal shutdown', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -429,7 +430,7 @@ it('removes unreferenced stopped-owner markers after normal shutdown', async () 
   expect(
     readdirSync(join(root, '.agent-presence')).filter((name) => name.endsWith('.stopped')),
   ).toEqual([]);
-}, 20_000);
+});
 
 it('drains an answer already being recorded before marking its owner stopped', async () => {
   if (process.platform === 'win32') return;
@@ -483,15 +484,15 @@ it('drains an answer already being recorded before marking its owner stopped', a
       body: undefined,
     });
     expect(refused.status).toBe(503);
-    expect(
-      await Promise.race([
-        closing.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 50)),
-      ]),
-    ).toBe(false);
+    // A shutdown that did not wait for the answer would have marked its owner within this turn.
+    const stopped = (): string[] =>
+      readdirSync(join(root, '.agent-presence')).filter((name) => name.endsWith('.stopped'));
+    await loopTurn();
+    expect(stopped()).toEqual([]);
     release();
     expect((await answer).status).toBe(200);
     await closing;
+    expect(stopped()).toHaveLength(1);
     expect(await second.capabilities.runner()!.runDue()).toBe(1);
     await second.capabilities.runner()!.settled();
     expect(await third.capabilities.runner()!.runDue()).toBe(0);
@@ -502,7 +503,7 @@ it('drains an answer already being recorded before marking its owner stopped', a
     await second.close();
     await third.close();
   }
-}, 20_000);
+});
 
 it('cancels an approval being recorded as shutdown starts', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -529,17 +530,14 @@ it('cancels an approval being recorded as shutdown starts', async () => {
     });
     const goals = first.capabilities.goals;
     await goals.create({ title: 'Pending action', instructions: 'Send.' });
-    await first.capabilities.runner()!.runDue();
-    let approval = (await goals.feed()).find((item) => item.approval?.state === 'pending');
-    for (let attempt = 0; approval === undefined && attempt < 200; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 25));
-      approval = (await goals.feed()).find((item) => item.approval?.state === 'pending');
-    }
-    expect(approval).toBeDefined();
+    const asked = nextApproval(first.capabilities.approvals);
+    const runner = first.capabilities.runner()!;
+    await runner.runDue();
+    const approval = await reachedBy(runner, asked);
     const save = goals.setApproval.bind(goals);
     vi.spyOn(goals, 'setApproval').mockImplementation(async (id, state) => {
       const result = await save(id, state);
-      if (id === approval!.id && state === 'approved') {
+      if (id === approval.id && state === 'approved') {
         reached();
         await gate;
       }
@@ -547,8 +545,8 @@ it('cancels an approval being recorded as shutdown starts', async () => {
     });
     const answering = first.capabilities.api({
       method: 'POST',
-      path: `/feed/${approval!.id}/approve`,
-      segments: ['feed', approval!.id, 'approve'],
+      path: `/feed/${approval.id}/approve`,
+      segments: ['feed', approval.id, 'approve'],
       query: new URLSearchParams(),
       body: {},
     });
@@ -557,13 +555,13 @@ it('cancels an approval being recorded as shutdown starts', async () => {
     release();
     expect((await answering).status).toBe(400);
     await closing;
-    expect((await goals.feedItem(approval!.id))?.approval?.state).toBe('expired');
+    expect((await goals.feedItem(approval.id))?.approval?.state).toBe('expired');
   } finally {
     release();
     if (closing === undefined) closing = first.close();
     await closing;
   }
-}, 20_000);
+});
 
 it('does not delay shutdown on an unrelated slow API read', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -594,20 +592,16 @@ it('does not delay shutdown on an unrelated slow API read', async () => {
       body: undefined,
     });
     await waiting;
+    // The read is held until the shutdown has ended: one that waited for it would never end.
     closing = first.close();
-    expect(
-      await Promise.race([
-        closing.then(() => true),
-        new Promise<false>((resolve) => setTimeout(() => resolve(false), 1_000)),
-      ]),
-    ).toBe(true);
+    await closing;
   } finally {
     release();
     await reading;
     if (closing === undefined) closing = first.close();
     await closing;
   }
-}, 15_000);
+});
 
 it('serializes goal recovery with a concurrent schedule change', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -637,14 +631,7 @@ it('serializes goal recovery with a concurrent schedule change', async () => {
   try {
     await waiting;
     change = second.capabilities.goals.reschedule(goal.id, 60);
-    const early = await Promise.race([
-      change.then(
-        () => true,
-        () => true,
-      ),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-    ]);
-    expect(early).toBe(false);
+    expect(await endedWhileHeld(change)).toBe(false);
     release();
     await recovering;
     await change;
@@ -656,7 +643,7 @@ it('serializes goal recovery with a concurrent schedule change', async () => {
     await second.close();
     await first.close();
   }
-}, 15_000);
+});
 
 it('starts a shared due goal only once across two agents', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -680,7 +667,7 @@ it('starts a shared due goal only once across two agents', async () => {
     await second.close();
     await first.close();
   }
-}, 15_000);
+});
 
 it('does not recover a goal while its own run claim is being registered', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -720,7 +707,7 @@ it('does not recover a goal while its own run claim is being registered', async 
     spy.mockRestore();
     await harness.close();
   }
-}, 15_000);
+});
 
 it('waits for an in-progress run claim before stopping', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -748,11 +735,7 @@ it('waits for an in-progress run claim before stopping', async () => {
   try {
     await waiting;
     stopping = runner.stop();
-    const early = await Promise.race([
-      stopping.then(() => true),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-    ]);
-    expect(early).toBe(false);
+    expect(await endedWhileHeld(stopping)).toBe(false);
     release();
     await Promise.all([starting, stopping]);
     expect(harness.model.requests).toHaveLength(0);
@@ -762,7 +745,7 @@ it('waits for an in-progress run claim before stopping', async () => {
     spy.mockRestore();
     await harness.close();
   }
-}, 15_000);
+});
 
 it('waits for an in-progress recovery before stopping', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -791,11 +774,7 @@ it('waits for an in-progress recovery before stopping', async () => {
   try {
     await waiting;
     stopping = runner.stop();
-    const early = await Promise.race([
-      stopping.then(() => true),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-    ]);
-    expect(early).toBe(false);
+    expect(await endedWhileHeld(stopping)).toBe(false);
     release();
     await Promise.all([scheduling, stopping]);
     expect(harness.model.requests).toHaveLength(0);
@@ -806,7 +785,7 @@ it('waits for an in-progress recovery before stopping', async () => {
     spy.mockRestore();
     await harness.close();
   }
-}, 15_000);
+});
 
 it('interrupts a goal whose run is claimed but whose session is not open yet', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -835,11 +814,7 @@ it('interrupts a goal whose run is claimed but whose session is not open yet', a
     await waiting;
     runner.interrupt(goal.id);
     settling = runner.settled(goal.id);
-    const early = await Promise.race([
-      settling.then(() => true),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-    ]);
-    expect(early).toBe(false);
+    expect(await endedWhileHeld(settling)).toBe(false);
     release();
     await settling;
     expect(await starting).toBe(0);
@@ -851,7 +826,7 @@ it('interrupts a goal whose run is claimed but whose session is not open yet', a
     spy.mockRestore();
     await harness.close();
   }
-}, 15_000);
+});
 
 it('waits for recovery and prevents a goal from starting after Stop', async () => {
   const { startHarness } = await import('../../../testing/harness.js');
@@ -881,11 +856,7 @@ it('waits for recovery and prevents a goal from starting after Stop', async () =
     await waiting;
     runner.interrupt(goal.id);
     settling = runner.settled(goal.id);
-    const early = await Promise.race([
-      settling.then(() => true),
-      new Promise<false>((resolve) => setTimeout(() => resolve(false), 100)),
-    ]);
-    expect(early).toBe(false);
+    expect(await endedWhileHeld(settling)).toBe(false);
     release();
     await settling;
     expect(await scheduling).toBe(0);
@@ -897,4 +868,4 @@ it('waits for recovery and prevents a goal from starting after Stop', async () =
     spy.mockRestore();
     await harness.close();
   }
-}, 15_000);
+});
