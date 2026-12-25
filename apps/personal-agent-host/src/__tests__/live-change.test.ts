@@ -404,17 +404,24 @@ describe('a host that stops in the middle of a change', () => {
   it('before the stop was sent: the unit keeps running and reopens by itself when the lease ends', async () => {
     const { host, operationId, generation } = await prepared();
     const original = host.runtime.sendMaintenance.bind(host.runtime);
+    const reached = Promise.withResolvers<void>();
     const spy = vi
       .spyOn(host.runtime, 'sendMaintenance')
-      .mockImplementation(async (account, gen, request) =>
-        (JSON.parse(request) as { action: string }).action === 'stop'
-          ? new Promise<never>(() => undefined)
-          : original(account, gen, request),
-      );
-    void host.plane.executeProviderOperation(ID, operationId, {});
-    await vi.waitFor(() =>
-      expect(host.store.getProviderOperation(ID, operationId)?.status).toBe('running'),
-    );
+      .mockImplementation(async (account, gen, request) => {
+        if ((JSON.parse(request) as { action: string }).action !== 'stop') {
+          return original(account, gen, request);
+        }
+        reached.resolve();
+        return new Promise<never>(() => undefined);
+      });
+    const execution = host.plane.executeProviderOperation(ID, operationId, {});
+    await Promise.race([
+      reached.promise,
+      execution.then(({ status }) => {
+        throw new Error(`The change ended as ${status} without a stop`);
+      }),
+    ]);
+    expect(host.store.getProviderOperation(ID, operationId)?.status).toBe('running');
     expect(host.runtime.maintenanceLease(ID)?.operationId).toBe(operationId);
 
     const reopened = await makeHost({ dir: host.dir, runtime: host.runtime, proxy: host.proxy });

@@ -30,6 +30,12 @@ async function hostWithAccount(): Promise<ITestHost> {
   return host;
 }
 
+/** The client can have its answer before the server removes the file; a stopped server has. */
+async function spoolAfterStop(host: ITestHost): Promise<string[]> {
+  await host.host.stop();
+  return readdir(join(host.dir, 'spool'));
+}
+
 describe('backup over the admin socket', () => {
   it('writes the archive bytes to stdout and a note to stderr', async () => {
     const host = await hostWithAccount();
@@ -42,7 +48,7 @@ describe('backup over the admin socket', () => {
     expect(result.err).toMatch(/keep it like a secret/u);
     expect(result.bytes.toString('utf8')).not.toContain(KEY);
     expect((await host.runtime.inspect('alice')).state).toBe('running');
-    await expect.poll(() => readdir(join(host.dir, 'spool'))).toEqual([]);
+    expect(await spoolAfterStop(host)).toEqual([]);
   });
 
   it('refuses to write an archive to a terminal and asks for a redirect', async () => {
@@ -90,16 +96,16 @@ describe('backup over the admin socket', () => {
   it('turns a transfer that stops early into an error, never a short file', async () => {
     const dir = await tempDir();
     const socket = join(dir, 'cut.sock');
+    let cut = (): void => undefined;
     const server = createServer((_req, res) => {
+      cut = () => res.destroy();
       res.writeHead(200, { 'content-type': 'application/x-tar', 'content-length': 4096 });
       res.write(Buffer.alloc(100));
-      setTimeout(() => res.destroy(), 20);
     });
     await new Promise<void>((resolve) => server.listen(socket, resolve));
-    const got: Buffer[] = [];
     try {
       await expect(
-        adminDownload(socket, '/v1/accounts/a/backup', { write: (c) => got.push(Buffer.from(c)) }),
+        adminDownload(socket, '/v1/accounts/a/backup', { write: () => cut() }),
       ).rejects.toThrow(/cut off/u);
     } finally {
       server.closeAllConnections();
@@ -123,7 +129,7 @@ describe('restore over the admin socket', () => {
     expect(host.runtime.readState('alice', 'notes/marker.txt')).toBe('before');
     expect((await host.cli(['access-code', 'alice'])).out.trim()).toBe(code);
     expect(host.runtime.wasStartedWithKey('alice', KEY)).toBe(true);
-    await expect.poll(() => readdir(join(host.dir, 'spool'))).toEqual([]);
+    expect(await spoolAfterStop(host)).toEqual([]);
     const audit = await host.audit();
     expect(audit).toMatch(/"command":"backup"[^\n]*"result":"ok"/u);
     expect(audit).toMatch(/"command":"restore"[^\n]*"result":"ok"/u);
