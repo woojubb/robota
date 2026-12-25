@@ -2,6 +2,8 @@ import { test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { fetchAllPushRuns, fetchReleaseRuns } from '../fetch-release-runs.mjs';
 
+const now = () => Date.parse('2026-12-01T00:00:00Z');
+
 test('rejects incomplete pages instead of treating history as complete', async () => {
   const github = {
     rest: {
@@ -16,7 +18,7 @@ test('rejects incomplete pages instead of treating history as complete', async (
     },
   };
   await assert.rejects(
-    fetchAllPushRuns(github, 'owner', 'repo', 'release.yml', '2026-01-01T00:00:00Z'),
+    fetchAllPushRuns(github, 'owner', 'repo', 'release.yml', '2026-01-01T00:00:00Z', now),
     /Incomplete/,
   );
 });
@@ -39,18 +41,18 @@ test('includes pending manual producers in the active release search', async () 
 });
 
 test('splits a 1000-result interval and recovers both halves', async () => {
-  let calls = 0;
+  const queried = [];
   const github = {
     rest: {
       actions: {
         listWorkflowRuns: async ({ created }) => {
-          calls += 1;
+          queried.push(created);
           const [start, end] = created.split('..').map(Date.parse);
           return {
             data:
               end - start > 1000 * 60 * 60 * 24 * 300
                 ? { total_count: 1000, workflow_runs: [] }
-                : { total_count: 1, workflow_runs: [{ id: calls }] },
+                : { total_count: 1, workflow_runs: [{ id: queried.length }] },
           };
         },
       },
@@ -62,7 +64,12 @@ test('splits a 1000-result interval and recovers both halves', async () => {
     'repo',
     'release.yml',
     '2026-01-01T00:00:00Z',
+    now,
   );
-  assert.ok(calls > 1);
-  assert.ok(runs.length >= 2);
+  assert.deepEqual(queried, [
+    '2026-01-01T00:00:00.000Z..2026-12-01T00:00:01.000Z',
+    '2026-01-01T00:00:00.000Z..2026-06-17T00:00:00.000Z',
+    '2026-06-17T00:00:01.000Z..2026-12-01T00:00:01.000Z',
+  ]);
+  assert.deepEqual(runs, [{ id: 2 }, { id: 3 }]);
 });

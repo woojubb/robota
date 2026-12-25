@@ -34,10 +34,11 @@ async function exercise(handler, requests, check) {
   const credential = { synthetic: 'FIXTURE_JOB_CANARY' };
   const broker = createServer(handler);
   try {
-    await listen(broker, 19090);
+    await listen(broker, 0);
     const file = join(directory, 'job.json');
     await writeFile(file, JSON.stringify({ actorPrivate, credential, requests }), { mode: 0o600 });
-    const result = await execute(process.execPath, [client, file], { timeout: 7000 });
+    const port = String(broker.address().port);
+    const result = await execute(process.execPath, [client, file, port]);
     await check(JSON.parse(result.stdout), keys.publicKey, credential, actorPrivate);
   } finally {
     await close(broker);
@@ -79,6 +80,15 @@ it('preserves signed synthetic requests and the management-route denial experime
     },
   );
 });
+
+it.each(['0', '1.5', '65536', '19090@other.example'])(
+  'rejects %s as a broker port',
+  async (port) => {
+    await expect(execute(process.execPath, [client, 'unread-job', port])).rejects.toThrow(
+      'invalid-broker-port',
+    );
+  },
+);
 
 it('rejects route manipulation before transmitting signed job data', async () => {
   const captured = [];

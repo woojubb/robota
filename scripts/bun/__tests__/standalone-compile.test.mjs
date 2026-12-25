@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,20 +23,21 @@ const AUTOLOAD_FLAGS = [
 ];
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const workspaceFiles = execFileSync(
-  'git',
-  ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-  { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-)
-  .split('\0')
-  .filter((file) => file && !/(^|\/)__tests__\/|\.(test|spec)\.[cm]?[jt]sx?$|\.mdx?$/u.test(file));
-const read = (file) => {
-  try {
-    return readFileSync(join(root, file), 'utf8');
-  } catch {
-    return '';
-  }
-};
+// Tracked files are the code under test; only those that mention a compile are read.
+function candidates(pattern) {
+  const found = spawnSync('git', ['grep', '-z', '-l', '-E', '-e', pattern], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  // 1 is "no match"; anything else means there was no checkout to search.
+  if (found.status !== 0 && found.status !== 1)
+    throw new Error(`the compile-site scan needs a git checkout: ${found.stderr || found.error}`);
+  return found.stdout
+    .split('\0')
+    .filter((file) => file && !/(^|\/)__tests__\/|\.(test|spec)\.[cm]?[jt]sx?$|\.mdx?$/u.test(file));
+}
+const read = (file) => readFileSync(join(root, file), 'utf8');
 
 const propertyName = (property) =>
   property.name && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
@@ -85,12 +86,9 @@ function bunBuildCompileSites(file, source) {
 }
 
 it('compiles every standalone executable through Bun.build with runtime config autoloading off', () => {
-  const sites = workspaceFiles
+  const sites = candidates('Bun\\.build')
     .filter((file) => /\.[cm]?[jt]sx?$/u.test(file))
-    .flatMap((file) => {
-      const source = read(file);
-      return source.includes('Bun.build') ? bunBuildCompileSites(file, source) : [];
-    });
+    .flatMap((file) => bunBuildCompileSites(file, read(file)));
   expect(sites.map(({ site }) => site.split(':')[0])).toContain(
     'packages/agent-cli/scripts/build-bun.mjs',
   );
@@ -138,7 +136,7 @@ it.skipIf(process.platform === 'win32')(
       const fake = join(directory, 'ignores-alias');
       writeFileSync(
         fake,
-        `#!${process.execPath}\nprocess.stdout.write('state root: ' + (process.env.PRODUCT_USER_STATE_DIR ?? '') + '\\n');\n`,
+        `#!/bin/sh\nprintf 'state root: %s\\n' "$PRODUCT_USER_STATE_DIR"\n`,
       );
       chmodSync(fake, 0o755);
       expect(() => runStandaloneAutoloadE2e(fake, { envPrefix: 'PROBE_' })).toThrow(
@@ -151,7 +149,7 @@ it.skipIf(process.platform === 'win32')(
 );
 
 it('passes every autoload opt-out to each `bun build --compile` command line', () => {
-  const commands = workspaceFiles.flatMap((file) =>
+  const commands = candidates('bun[[:space:]]+build').flatMap((file) =>
     read(file)
       .split('\n')
       .map((line, index) => ({ line, site: `${file}:${index + 1}` }))
