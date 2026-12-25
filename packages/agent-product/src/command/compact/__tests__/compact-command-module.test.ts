@@ -161,14 +161,13 @@ describe('createCompactCommandModule', () => {
   });
 
   it('runs through InteractiveSession foreground lifecycle when composed', async () => {
-    let resolveCompact: () => void;
+    const compactStarted = Promise.withResolvers<void>();
+    const compactFinish = Promise.withResolvers<void>();
     const runtime = createRuntime();
-    const compact = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          resolveCompact = resolve;
-        }),
-    );
+    const compact = vi.fn(() => {
+      compactStarted.resolve();
+      return compactFinish.promise;
+    });
     const session = new InteractiveSession({
       host: testHost,
       cwd: process.cwd(),
@@ -182,7 +181,7 @@ describe('createCompactCommandModule', () => {
     session.on('thinking', (isThinking) => thinkingStates.push(isThinking));
 
     const pending = session.executeCommand('compact', 'focus on tests');
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await compactStarted.promise;
     const blocked = await session.executeCommand('compact', '');
 
     expect(session.isExecuting()).toBe(true);
@@ -191,7 +190,7 @@ describe('createCompactCommandModule', () => {
     expect(blocked?.message).toContain('already running');
     expect(compact).toHaveBeenCalledWith('focus on tests');
 
-    resolveCompact!();
+    compactFinish.resolve();
     const result = await pending;
 
     expect(result?.success).toBe(true);
