@@ -22,6 +22,35 @@ describe('production supervised view renderer', () => {
     expect(wrapper.props.children.props.filteredByPr).toBe(true);
   });
 
+  it('reads keys in raw mode from the start, so none is typed into a line Windows drops', async () => {
+    const order: string[] = [];
+    const { stdin } = process;
+    const original = {
+      isTTY: Object.getOwnPropertyDescriptor(stdin, 'isTTY'),
+      setRawMode: Object.getOwnPropertyDescriptor(stdin, 'setRawMode'),
+    };
+    const resume = vi.spyOn(stdin, 'resume').mockImplementation(() => { order.push('resume'); return stdin; });
+    Object.defineProperty(stdin, 'isTTY', { value: true, configurable: true });
+    Object.defineProperty(stdin, 'setRawMode', {
+      value: (raw: boolean) => { order.push(`raw ${raw}`); return stdin; }, configurable: true,
+    });
+    vi.mocked(render).mockImplementationOnce(() => {
+      order.push('render');
+      return { waitUntilExit: async () => undefined, unmount: () => undefined } as never;
+    });
+    try {
+      await renderSupervisedSessionView({ loadRows: async () => [], screenReader: false });
+      expect(order).toEqual(['raw true', 'resume', 'render']);
+    } finally {
+      resume.mockRestore();
+      for (const key of ['isTTY', 'setRawMode'] as const) {
+        const descriptor = original[key];
+        if (descriptor === undefined) Reflect.deleteProperty(stdin, key);
+        else Object.defineProperty(stdin, key, descriptor);
+      }
+    }
+  });
+
   it('returns the attach the user confirmed so the host can run it and come back', async () => {
     vi.mocked(render).mockClear();
     let exitView: () => void = () => undefined;

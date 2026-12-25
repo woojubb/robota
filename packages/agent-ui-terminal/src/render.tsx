@@ -12,6 +12,7 @@ import { FocusReportingStdin } from './attention/focus-input-filter.js';
 import { createTerminalModeHooks } from './terminal-mode-hooks.js';
 import { KeybindingsProvider } from './keybindings/keybindings-context.js';
 import { InputReadinessProvider } from './input-readiness-context.js';
+import { openTerminalInput } from './open-terminal-input.js';
 import { ProductDisplayNameProvider } from './product-display-name-context.js';
 import { writeScreenReaderAnnouncement } from './screen-reader-announcement.js';
 import { ScreenReaderProvider } from './screen-reader-context.js';
@@ -710,7 +711,7 @@ async function renderStartedApp(
       stdin,
     }),
   );
-  process.stdin.resume();
+  openTerminalInput();
   // Requested only now, so a focus event the terminal answers with lands in the proxy, never in
   // the quiet period's keypress wait; the tracker's idle source runs until the first one arrives.
   focusReporting.enable();

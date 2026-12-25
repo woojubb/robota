@@ -167,7 +167,8 @@ describe('the CLI session attach command on the built binary', () => {
     await view.press('p', 'to observe (read only)?');
     await view.press('y', 'Observing — read only');
     await view.waitFor('hello from the pty');
-    await view.press('\x1d', 'Background sessions across projects');
+    // The row is drawn once the view takes keys.
+    await view.press('\x1d', /Background sessions across projects[\s\S]*pty-attach/);
     view.write('q');
     expect(await view.expectExit()).toBe(0);
 
