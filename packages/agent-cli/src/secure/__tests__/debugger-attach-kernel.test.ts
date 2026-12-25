@@ -85,23 +85,32 @@ function startEntry(mode: 'apply' | 'control', env: NodeJS.ProcessEnv = {}): Pro
 
 interface IAttach {
   readonly attached: boolean;
-  /** lldb said that it may not attach. */
+  /** The attach failed for a reason other than time. */
   readonly refused: boolean;
   readonly output: string;
 }
 
+/** lldb gives its debug server six seconds for an answer unless it is told otherwise; a day is no limit here. */
+const NO_ANSWER_LIMIT = 'settings set plugin.process.gdb-remote.packet-timeout 86400';
+
 /** Attaches to `pid` with lldb and detaches again; a refused attach prints why and never detaches. */
 async function attach(pid: number): Promise<IAttach> {
-  const lldb = spawn('xcrun', ['lldb', '-p', String(pid), '--batch', '-o', 'process detach'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const lldb = spawn(
+    'xcrun',
+    ['lldb', '-O', NO_ANSWER_LIMIT, '-p', String(pid), '--batch', '-o', 'process detach'],
+    { stdio: ['ignore', 'pipe', 'pipe'] },
+  );
   running.add(lldb);
   let output = '';
-  for (const stream of [lldb.stdout, lldb.stderr]) {
-    stream.setEncoding('utf8').on('data', (chunk: string) => {
-      output += chunk;
-    });
-  }
+  // Only what went wrong: the commands given to lldb are repeated on its stdout.
+  let errors = '';
+  lldb.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    output += chunk;
+  });
+  lldb.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    output += chunk;
+    errors += chunk;
+  });
   await once(lldb, 'close');
   running.delete(lldb);
   if (process.env['DEBUGGER_ATTACH_TEST_VERBOSE'] !== undefined) {
@@ -109,7 +118,10 @@ async function attach(pid: number): Promise<IAttach> {
   }
   return {
     attached: /Process \d+ detached/u.test(output),
-    refused: /attach failed|unable to attach|not permitted/iu.test(output),
+    // lldb begins every failed attach alike, also one its debug server only did not answer in time.
+    refused:
+      /attach failed|unable to attach|not permitted/iu.test(errors) &&
+      !/time(?:d )?out/iu.test(errors),
     output,
   };
 }
@@ -140,7 +152,7 @@ describe.skipIf(skipReason !== undefined)(suite, () => {
     await once(child, 'spawn');
     const { attached, refused, output } = await attach(child.pid!);
     if (attached) return;
-    if (!refused) throw new Error(`lldb neither attached nor said that it may not: ${output}`);
+    if (!refused) throw new Error(`lldb neither attached nor was refused: ${output}`);
     refusal = 'lldb may not attach to a process of this user in this session';
   });
 
