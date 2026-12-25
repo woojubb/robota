@@ -13,6 +13,9 @@ import {
 
 const GIT_ENCODING = 'utf8';
 const SHORT_ID_LENGTH = 8;
+const SHORT_REVISION_LENGTH = 12;
+/** How `git show-ref` says that it found no ref; a failure has another status. */
+const NO_REF_FOUND = 1;
 const DEFAULT_MAX_CREATE_ATTEMPTS = 5;
 const COLLISION_ERROR_PATTERN =
   /already exists|is already checked out|missing but already registered/i;
@@ -63,7 +66,8 @@ export class GitWorktreeIsolationAdapter implements ISubagentWorktreeAdapter {
       const branchName = `${this.branchPrefix}/${taskId}-${shortId}`;
       const worktreePath = join(worktreeRoot, `${taskId}-${shortId}`);
       try {
-        runGit(repoRoot, ['worktree', 'add', '-b', branchName, worktreePath, 'HEAD'], this.environment);
+        // The recorded revision, not `HEAD`: the parent may have moved on since it was read.
+        runGit(repoRoot, ['worktree', 'add', '-b', branchName, worktreePath, baseRevision], this.environment);
         return { repoRoot, worktreePath, branchName, baseRevision, parentStatus };
       } catch (error) {
         lastError = toError(error);
@@ -82,7 +86,27 @@ export class GitWorktreeIsolationAdapter implements ISubagentWorktreeAdapter {
   }
 
   getStatus(worktree: IPreparedSubagentWorktree): string {
-    return runGit(worktree.worktreePath, ['status', '--porcelain'], this.environment);
+    const changes = runGit(worktree.worktreePath, ['status', '--porcelain'], this.environment);
+    return this.describeCommits(worktree) + changes;
+  }
+
+  /**
+   * What `git status` leaves out once the work is committed. `remove` drops the worktree's `HEAD` and
+   * its branch, so this is a line as soon as either is not the base revision, and empty otherwise.
+   */
+  private describeCommits(worktree: IPreparedSubagentWorktree): string {
+    const { worktreePath, branchName, baseRevision = '' } = worktree;
+    // `HEAD` first, unless the job left it without a commit, then the branch, unless it is renamed or gone.
+    const refs = runGit(
+      worktreePath,
+      ['show-ref', '--head', `refs/heads/${branchName}`],
+      this.environment,
+      NO_REF_FOUND,
+    ).split('\n').filter((line) => line.length > 0);
+    const tips = refs.map((line) => line.split(' ', 1)[0] ?? '');
+    if (refs[0]?.endsWith(' HEAD') && tips.every((revision) => revision === baseRevision)) return '';
+    const count = runGit(worktreePath, ['rev-list', '--count', ...tips, '--not', baseRevision], this.environment);
+    return `No longer at base ${baseRevision.slice(0, SHORT_REVISION_LENGTH)}; commits since: ${count.trim()}\n`;
   }
 
   remove(worktree: IPreparedSubagentWorktree): void {
@@ -91,7 +115,13 @@ export class GitWorktreeIsolationAdapter implements ISubagentWorktreeAdapter {
   }
 }
 
-function runGit(cwd: string, args: string[], environment: Readonly<Record<string, string | undefined>>): string {
+/** `emptyStatus` is the exit status by which the command says that it has nothing to print. */
+function runGit(
+  cwd: string,
+  args: string[],
+  environment: Readonly<Record<string, string | undefined>>,
+  emptyStatus?: number,
+): string {
   try {
     // Its own session in secure mode, like every git the product starts.
     return execFileSync('git', args, withChildSession({
@@ -101,6 +131,9 @@ function runGit(cwd: string, args: string[], environment: Readonly<Record<string
       env: createGitEnvironment(environment),
     }));
   } catch (error) {
+    if (emptyStatus !== undefined && error instanceof Error && 'status' in error && error.status === emptyStatus) {
+      return '';
+    }
     const message = error instanceof Error ? error.message : String(error);
     throw new BackgroundTaskError('runner', `git ${args.join(' ')} failed: ${message}`);
   }

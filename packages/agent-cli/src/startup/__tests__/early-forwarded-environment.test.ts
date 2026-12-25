@@ -4,11 +4,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { askTestBroker } from '@robota-sdk/agent-local-host/testing';
 import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
+import { askTestBroker, startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
 import { restartProductEnvironment } from '../../product/restart-environment.js';
 import { createProductUserSettingsSources } from '../../product/user-settings.js';

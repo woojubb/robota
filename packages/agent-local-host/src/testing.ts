@@ -12,17 +12,12 @@ import { createKeyring, serializeKeyring, type IKeyring } from '@robota-sdk/agen
 
 import { KeyringStoreError } from './keyring-store.js';
 import { claimWorkspaceRootBroker } from './workspace-root-broker-process.js';
-import { requestWorkspaceRootBroker } from './workspace-root-broker.js';
 
 import type { IKeyringFileState, IKeyringStore, TKeyringLoadResult } from './keyring-store.js';
 import type {
   IWorkspaceRootBrokerStart,
   TWorkspaceRootBrokerLauncher,
 } from './workspace-root-broker-process.js';
-import type {
-  TWorkspaceRootBrokerRequest,
-  TWorkspaceRootBrokerResponse,
-} from './workspace-root-broker.js';
 
 export { replyOf, startControlEndpoint, writeRegistration } from './testing/control-endpoint.js';
 export type {
@@ -110,13 +105,6 @@ export function withSwappedSealingKey(keyring: IKeyring, other: IKeyring): IKeyr
  * for a slow broker.
  */
 export const TEST_BROKER_TIMEOUT_MS = 120_000;
-
-/** What a test asks a broker itself, under that limit. */
-export const askTestBroker = (
-  endpoint: string,
-  request: TWorkspaceRootBrokerRequest,
-): Promise<TWorkspaceRootBrokerResponse> =>
-  requestWorkspaceRootBroker(endpoint, request, undefined, { timeoutMs: TEST_BROKER_TIMEOUT_MS });
 
 export interface ITestBrokerProcess {
   /** Ends the process; settles once it is gone. */

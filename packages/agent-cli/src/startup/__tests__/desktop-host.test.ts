@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { askTestBroker, startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
+import { startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
 import { afterAll, describe, expect, it } from 'vitest';
 
@@ -14,6 +14,7 @@ import {
   parseDesktopDaemonStart,
 } from '../../desktop-host.js';
 import { createTestProductEnvironment } from '../../__tests__/helpers/product-runtime.js';
+import { askTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { launchCliBroker } from '../workspace-root-broker-composition.js';
 
 const home = mkdtempSync(join(tmpdir(), 'desktop-consumer-'));

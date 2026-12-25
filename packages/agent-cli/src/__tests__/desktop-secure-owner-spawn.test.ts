@@ -11,11 +11,11 @@ import {
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
-import { TEST_BROKER_TIMEOUT_MS, askTestBroker } from '@robota-sdk/agent-local-host/testing';
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
-import { startTestBroker } from './helpers/test-workspace-root-broker.js';
+import { askTestBroker, startTestBroker } from './helpers/test-workspace-root-broker.js';
 import { resolveDesktopSecureLayout } from '../desktop-secure-layout.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../secure/__tests__/helpers.js';
 import { launchCertifiedRuntime } from '../session-inventory/certified-runtime-launch.js';

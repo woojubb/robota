@@ -12,7 +12,7 @@ import {
   workspaceRootBrokerEndpoint,
   writeProductConversationMode,
 } from '@robota-sdk/agent-local-host';
-import { TEST_BROKER_TIMEOUT_MS, askTestBroker } from '@robota-sdk/agent-local-host/testing';
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from './helpers/product-runtime.js';
@@ -20,7 +20,7 @@ import { noStartDeadline } from './helpers/start-deadline.js';
 import { resolveDesktopSecureLayout } from '../desktop-secure-layout.js';
 import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../secure/__tests__/helpers.js';
 import { resolveSupervisedDirectory } from '../session-inventory/supervised-session-control.js';
-import { startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
+import { askTestBroker, startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -64,6 +64,9 @@ it.skipIf(process.platform === 'win32').each([
     restricted: true,
     restrictedHold: retained.hold,
     signal: new AbortController().signal,
+    // A link opened inside these calls still has ten seconds to be admitted. That limit goes with the next
+    // release of the transport the host package pins, whose opening takes a `timeoutMs`;
+    // `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass this deadline on then.
     deadline: noStartDeadline(),
     environment,
     command: { executable: launchCommand.executable, execArgs: [], entryArgs: launchCommand.args },

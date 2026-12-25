@@ -11,11 +11,11 @@ import { _electron as electron } from 'playwright';
 import { resolveProductConfig } from '@robota-sdk/product-config';
 import { createCliRuntimeContext } from '../../../packages/agent-cli/src/product/runtime-context.ts';
 import { resolveDesktopSecureLayout } from '../../../packages/agent-cli/src/desktop-secure-layout.ts';
-import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../../../packages/agent-local-host/src/testing.ts';
-import { startTestBroker } from '../../../packages/agent-cli/src/__tests__/helpers/test-workspace-root-broker.ts';
+import { FIXTURE_PASSPHRASE, TEST_BROKER_TIMEOUT_MS, fixtureKeyring } from '../../../packages/agent-local-host/src/testing.ts';
+import { askTestBroker, startTestBroker } from '../../../packages/agent-cli/src/__tests__/helpers/test-workspace-root-broker.ts';
 import { serializeKeyring } from '@robota-sdk/agent-keyring';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { KeyHolder, KeyHolderArtifactSealer, WriteOnlyArtifactSealer, listSupervisedRuntimes, openNativeSecureOwner, requestWorkspaceRootBroker, stopSupervisedSession, workspaceRootBrokerEndpoint, writeProductConversationMode } from '../../../packages/agent-local-host/src/index.ts';
+import { KeyHolder, KeyHolderArtifactSealer, WriteOnlyArtifactSealer, listSupervisedRuntimes, openNativeSecureOwner, stopSupervisedSession, workspaceRootBrokerEndpoint, writeProductConversationMode } from '../../../packages/agent-local-host/src/index.ts';
 import { createMemoryKeyringStore } from '../../../packages/agent-local-host/src/testing.ts';
 import { buildProductTestEnvironment, readDesktopTestIdentity } from './product-fixture.mjs';
 import { desktopDaemonEnvironment, desktopHostEnvironment } from '../electron/product-config.ts';
@@ -56,9 +56,9 @@ try {
   sealer.dispose();
   mkdirSync(brokerDirectory, { recursive: true, mode: 0o700 });
   broker = await startTestBroker(brokerEndpoint, brokerDirectory, runtime.layout.userPaths.workspaceTrust);
-  const prepared = await requestWorkspaceRootBroker(brokerEndpoint, { op: 'prepare', root: workspace });
+  const prepared = await askTestBroker(brokerEndpoint, { op: 'prepare', root: workspace });
   if (prepared.status !== 'prepared') throw new Error('The test folder could not be prepared.');
-  const approved = await requestWorkspaceRootBroker(brokerEndpoint, { op: 'approve', root: workspace, candidate: prepared.candidate });
+  const approved = await askTestBroker(brokerEndpoint, { op: 'approve', root: workspace, candidate: prepared.candidate });
   if (approved.status !== 'trusted') throw new Error(`The test folder could not be approved: ${approved.status}, ${'reason' in approved ? approved.reason : 'no reason'}.`);
 
   const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
@@ -92,8 +92,10 @@ try {
   };
   const assertLocked = async () => {
     const hostEnvironment = desktopHostEnvironment(config, fixture.environment);
+    const layout = resolveDesktopSecureLayout({ config, environment: hostEnvironment });
     const owner = await openNativeSecureOwner({
-      ...resolveDesktopSecureLayout({ config, environment: hostEnvironment }),
+      ...layout,
+      broker: { ...layout.broker, requestTimeoutMs: TEST_BROKER_TIMEOUT_MS },
       workspace, restricted: false,
       secret: { type: 'passphrase', value: FIXTURE_PASSPHRASE },
       signal: new AbortController().signal,

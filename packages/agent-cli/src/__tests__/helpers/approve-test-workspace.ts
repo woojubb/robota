@@ -1,11 +1,10 @@
 import { spawn } from '@homebridge/node-pty-prebuilt-multiarch';
 import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { askTestBroker } from '@robota-sdk/agent-local-host/testing';
 import { rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { createBuiltInBinaryRuntime } from './product-runtime.js';
-import { openTestTrust, startTestRuntimeBroker } from './test-workspace-root-broker.js';
+import { askTestBroker, openTestTrust, startTestRuntimeBroker } from './test-workspace-root-broker.js';
 
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 

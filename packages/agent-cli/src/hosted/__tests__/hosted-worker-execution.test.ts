@@ -11,7 +11,7 @@ import {
   createTestProductRuntime,
 } from '../../__tests__/helpers/product-runtime.js';
 import { unlessEnded } from '../../__tests__/helpers/unless-ended.js';
-import { hostedFixture } from './hosted-fixture.js';
+import { drivenClock, hostedFixture } from './hosted-fixture.js';
 import { admitHostedRuntime } from '../hosted-runtime-admission.js';
 import { createE2BHostedRuntimeExecutorFactory } from '../e2b-hosted-executor.js';
 import { runHostedRuntime } from '../hosted-runtime-startup.js';
@@ -19,34 +19,15 @@ import {
   decodeHostedWorkerExecutionConfig,
   verifyHostedWorkerAccess,
 } from '../hosted-worker-execution-config.js';
-import type { IHostedRuntimeClock } from '../hosted-runtime-types.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
   cleanupTestProductRuntimes();
 });
 
-/** A clock that stands at `at`; its timers run only when the test fires them. */
-function heldClock(at: number) {
-  const timers = new Map<number, () => void>();
-  let last = 0;
-  return {
-    now: () => at,
-    setTimeout: (callback: () => void) => {
-      timers.set(++last, callback);
-      return last;
-    },
-    clearTimeout: (timer: Parameters<IHostedRuntimeClock['clearTimeout']>[0]) => {
-      timers.delete(Number(timer));
-    },
-    fireAll: () => {
-      for (const callback of [...timers.values()]) callback();
-    },
-  };
-}
-
-async function fixture(clock?: IHostedRuntimeClock) {
-  const signed = await hostedFixture(clock === undefined ? {} : { now: clock.now });
+/** Everything here runs on the clock that signed its proofs and credential, so no real time ends them. */
+async function fixture(clock = drivenClock()) {
+  const signed = await hostedFixture({ now: clock.now });
   const admission = await admitHostedRuntime({
     environment: signed.environment,
     resume: false,
@@ -65,7 +46,7 @@ async function fixture(clock?: IHostedRuntimeClock) {
     broker: admission.config.broker.resource,
     endpoint: new URL('/v1', admission.config.broker.endpoint).href,
     token: 'synthetic-task-credential',
-    issuedAt: clock?.now() ?? Date.now(),
+    issuedAt: clock.now(),
     expiresAt: admission.expiresAt,
   });
   const config = {
@@ -157,6 +138,7 @@ async function fixture(clock?: IHostedRuntimeClock) {
   });
   return {
     signed,
+    clock,
     admission,
     config,
     access,
@@ -177,8 +159,8 @@ async function fixture(clock?: IHostedRuntimeClock) {
 const serve = { port: 0, workerPort: 0, token: 'synthetic-owner-client-token-123456789' };
 
 /** A served runtime over a worker whose stderr, exit and relays the test holds. */
-async function servedFixture(clock?: IHostedRuntimeClock) {
-  const f = await fixture(clock);
+async function servedFixture() {
+  const f = await fixture();
   writeFileSync(f.file, JSON.stringify({ ...f.config, serve }));
   let exit!: (result: { exitCode: number }) => void;
   const exited = new Promise<{ exitCode: number }>((resolve) => {
@@ -209,7 +191,7 @@ async function servedFixture(clock?: IHostedRuntimeClock) {
     return { ...f.handle, wait: vi.fn(() => exited) };
   });
   const abort = new AbortController();
-  const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io, clock)(
+  const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(
     f.admission,
     abort.signal,
     { mode: 'serve', argv: ['--serve'], resume: false },
@@ -229,7 +211,7 @@ async function resumeFixture() {
   const snapshot = { id: 'checkpoint', digest: 'c'.repeat(64) };
   f.signed.writeConfig({ ...f.signed.config, snapshot });
   f.signed.setProofTransform((proof) => ({ ...proof, snapshot }));
-  const admission = await admitHostedRuntime({ environment: f.environment, resume: true });
+  const admission = await admitHostedRuntime({ environment: f.environment, resume: true, clock: f.clock });
   if (!admission) throw new Error('fixture did not admit resume');
   Object.assign(f.info.metadata, { epoch: '3', sourceEpoch: '2', sourceWorker: 'old-worker', sourceRuntime: 'old-runtime', restoreMode: 'filesystem-v1', checkpointId: snapshot.id, checkpointDigest: snapshot.digest });
   const session = JSON.stringify({ schemaVersion: 1, record: {
@@ -258,7 +240,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
   it('refuses serve without owner-selected ingress before provider connection', async () => {
     const f = await fixture();
     try {
-      await expect(createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(f.admission,
+      await expect(createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(f.admission,
         new AbortController().signal, { mode: 'serve', argv: ['--serve'], resume: false })).rejects.toThrow(/loopback ingress/u);
       expect(f.connect).not.toHaveBeenCalled();
     } finally { await f.signed.close(); }
@@ -273,7 +255,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
   ])('refuses invalid or widened serve ingress configuration: %j', async (serve) => {
     const f = await fixture();
     try {
-      expect(() => decodeHostedWorkerExecutionConfig({ ...f.config, serve }, f.admission)).toThrow(/serve ingress/u);
+      expect(() => decodeHostedWorkerExecutionConfig({ ...f.config, serve }, f.admission, f.clock.now())).toThrow(/serve ingress/u);
     } finally { await f.signed.close(); }
   });
 
@@ -329,11 +311,10 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
   });
 
   it('stops waiting for a worker that never serves when its credential ends', async () => {
-    const clock = heldClock(Date.now());
-    const f = await servedFixture(clock);
+    const f = await servedFixture();
     try {
       await f.held;
-      clock.fireAll();
+      f.clock.advance(f.access.expiresAt - f.clock.now());
       await expect(f.running).rejects.toThrow(/credential lifetime exhausted/u);
       expect(f.stdout()).toBe('');
       expect(f.kill).toHaveBeenCalledOnce();
@@ -346,7 +327,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
   it('copies only conversation into current user state before dispatching a scoped credential', async () => {
     const f = await resumeFixture();
     try {
-      const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(f.admission,
+      const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(f.admission,
         new AbortController().signal, { mode: 'headless', argv: ['--resume', 'saved-session'], resume: true });
       const restored = f.written.get('/private/task-user/sessions/saved-session.json');
       expect(restored).toContain('saved work');
@@ -371,7 +352,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
         if (fault === 'readback') f.sandbox.files.write.mockResolvedValue(undefined);
         if (fault === 'existing-state') f.sandbox.commands.run.mockImplementation(async (command) => ({ exitCode: command.startsWith('test ! -e') ? 1 : 0, stdout: '', stderr: '' }) as never);
         writeFileSync(f.file, JSON.stringify(f.config));
-        await expect(createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(f.admission,
+        await expect(createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(f.admission,
           new AbortController().signal, { mode: 'headless', argv: ['--resume', 'saved-session'], resume: true })).rejects.toThrow(/conversation/u);
         expect(f.kill).toHaveBeenCalledTimes(1);
         expect(f.sandbox.commands.run.mock.calls.some(([, options]) => options?.background)).toBe(false);
@@ -387,7 +368,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
         if (fault === 'missing') delete config.resumeSession;
         if (fault === 'outside-private-state') f.config.resumeSession.path = '/workspace/model-controlled-session.json';
         writeFileSync(f.file, JSON.stringify(config));
-        await expect(createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(f.admission,
+        await expect(createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(f.admission,
           new AbortController().signal, { mode: 'headless', argv: ['--resume', fault === 'wrong-selector' ? 'another-session' : 'saved-session'], resume: true })).rejects.toThrow(/checkpoint/u);
         expect(f.connect).not.toHaveBeenCalled();
         expect(f.sandbox.commands.run).not.toHaveBeenCalled();
@@ -400,7 +381,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
     const argv = [...process.argv];
     try {
       process.argv.splice(2, process.argv.length, '--help');
-      await expect(runHostedRuntime({ toolExecutionPolicy: () => ({}) }, createTestProductRuntime('cedar', f.environment)))
+      await expect(runHostedRuntime({ hostedRuntimeClock: f.clock, toolExecutionPolicy: () => ({}) }, createTestProductRuntime('cedar', f.environment)))
         .rejects.toThrow(/scheduling.*worker/u);
       expect(f.sandbox.commands.run).not.toHaveBeenCalled();
       expect(f.kill).not.toHaveBeenCalled();
@@ -415,7 +396,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
     const argv = [...process.argv];
     try {
       process.argv.splice(2, process.argv.length, '--help');
-      await runHostedRuntime({}, createTestProductRuntime('cedar', f.environment));
+      await runHostedRuntime({ hostedRuntimeClock: f.clock }, createTestProductRuntime('cedar', f.environment));
       expect(f.sandbox.commands.run).toHaveBeenCalledWith(
         expect.stringContaining("'/opt/agent/cli.mjs' '--help'"),
         expect.objectContaining({ background: true, stdin: true, cwd: '/workspace' }),
@@ -429,7 +410,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
 
   it('measures admission, credential and worker by the clock the host gives, not the system one', async () => {
     // Every proof and credential here ended years ago for any reader of the system clock.
-    const clock = heldClock(Date.parse('2020-01-01T00:00:00Z'));
+    const clock = drivenClock(Date.parse('2020-01-01T00:00:00Z'));
     const f = await fixture(clock);
     const argv = [...process.argv];
     try {
@@ -456,7 +437,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
         if (mode === 'serve') writeFileSync(f.file, JSON.stringify({ ...f.config,
           serve: { port: 0, workerPort: 7070, token: 'synthetic-owner-client-token-123456789' } }));
         const abort = new AbortController();
-        const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(
+        const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(
           f.admission,
           abort.signal,
           { mode, argv: ['-p', "quoted'; $(touch host-canary)", '--safe-mode'], resume: false },
@@ -500,7 +481,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
           ...f.access,
           identity: { ...f.access.identity, [key]: 'other' },
         });
-        expect(() => verifyHostedWorkerAccess(other, f.admission)).toThrow(
+        expect(() => verifyHostedWorkerAccess(other, f.admission, f.clock.now())).toThrow(
           /another admitted authority/,
         );
         expect(f.connect).not.toHaveBeenCalled();
@@ -514,18 +495,20 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
     const f = await fixture();
     try {
       expect(() =>
-        verifyHostedWorkerAccess({ ...f.access, token: 'some-upstream-key' }, f.admission),
+        verifyHostedWorkerAccess({ ...f.access, token: 'some-upstream-key' }, f.admission, f.clock.now()),
       ).toThrow(/signature/);
       expect(() =>
         verifyHostedWorkerAccess(
           f.signed.signWorkerAccess({ ...f.access, endpoint: 'https://another.example/v1' }),
           f.admission,
+          f.clock.now(),
         ),
       ).toThrow(/endpoint/);
       expect(() =>
         decodeHostedWorkerExecutionConfig(
           { ...f.config, workspaceRoot: '/work/../runtime' },
           f.admission,
+          f.clock.now(),
         ),
       ).toThrow(/normalized/);
     } finally {
@@ -538,7 +521,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
     try {
       f.sandbox.files.read.mockResolvedValue('corrupted');
       await expect(
-        createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(
+        createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(
           f.admission,
           new AbortController().signal,
           { mode: 'headless', argv: [], resume: false },
@@ -556,7 +539,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
     try {
       f.info.network.allowOut.push('0.0.0.0/0');
       await expect(
-        createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(
+        createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(
           f.admission,
           new AbortController().signal,
           { mode: 'headless', argv: [], resume: false },
@@ -574,7 +557,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
     try {
       Object.assign(f.info, { volumeMounts: [{ name: 'shared-volume', mountPath: '/shared' }] });
       await expect(
-        createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(
+        createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(
           f.admission,
           new AbortController().signal,
           { mode: 'headless', argv: [], resume: false },
@@ -610,7 +593,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
       const handle = await actual.pty.create({ cols: 80, rows: 24, onData: () => undefined });
       f.sandbox.pty.create.mockResolvedValue(handle as unknown as typeof f.handle);
       const abort = new AbortController();
-      const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(
+      const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(
         f.admission,
         abort.signal,
         { mode: 'interactive', argv: [], resume: false },
@@ -639,7 +622,7 @@ describe.skipIf(process.platform === 'win32')('installed hosted worker CLI compo
     const f = await fixture();
     try {
       const abort = new AbortController();
-      const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io)(
+      const executor = await createE2BHostedRuntimeExecutorFactory(f.environment, f.io, f.clock)(
         f.admission,
         abort.signal,
         { mode: 'interactive', argv: [], resume: false },

@@ -130,6 +130,52 @@ describe('GitWorktreeIsolationAdapter', () => {
     },
   );
 
+  it.each([
+    ['its branch is checked out', []],
+    ['HEAD is back at the base', ['checkout', '--detach', 'HEAD~1']],
+  ])('counts a commit as work to preserve when %s', (_where, afterCommit) => {
+    const repo = createGitRepo();
+    const adapter = new GitWorktreeIsolationAdapter({ worktreeDir: '.test-product/worktrees', branchPrefix: 'test-product', environment: createGitEnvironment() });
+
+    const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
+    writeFileSync(join(worktree.worktreePath, 'work.txt'), 'done\n');
+    runGit(worktree.worktreePath, ['add', 'work.txt']);
+    runGit(worktree.worktreePath, ['commit', '-m', 'work']);
+    if (afterCommit.length > 0) runGit(worktree.worktreePath, afterCommit);
+
+    expect(readGit(worktree.worktreePath, ['status', '--porcelain'])).toBe('');
+    expect(adapter.isClean(worktree)).toBe(false);
+    expect(adapter.getStatus(worktree)).toBe(
+      `No longer at base ${worktree.baseRevision?.slice(0, 12)}; commits since: 1\n`,
+    );
+  });
+
+  it('counts a worktree moved back behind its base as changed, with no commits', () => {
+    const repo = createGitRepo();
+    runGit(repo, ['commit', '--allow-empty', '-m', 'second']);
+    const adapter = new GitWorktreeIsolationAdapter({ worktreeDir: '.test-product/worktrees', branchPrefix: 'test-product', environment: createGitEnvironment() });
+
+    const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
+    runGit(worktree.worktreePath, ['reset', '--hard', 'HEAD~1']);
+
+    expect(adapter.isClean(worktree)).toBe(false);
+    expect(adapter.getStatus(worktree)).toContain('commits since: 0');
+  });
+
+  it.each([
+    ['its branch went with it', [['update-ref', '-d', 'HEAD']]],
+    ['its branch is still at the base', [['checkout', '--orphan', 'fresh'], ['rm', '-rf', '.']]],
+  ])('counts a worktree whose HEAD names no commit as changed when %s', (_where, steps) => {
+    const repo = createGitRepo();
+    const adapter = new GitWorktreeIsolationAdapter({ worktreeDir: '.test-product/worktrees', branchPrefix: 'test-product', environment: createGitEnvironment() });
+
+    const worktree = adapter.prepare({ taskId: 'agent_1', cwd: repo });
+    for (const step of steps) runGit(worktree.worktreePath, step);
+
+    expect(adapter.isClean(worktree)).toBe(false);
+    expect(adapter.getStatus(worktree)).toContain('No longer at base');
+  });
+
   it(
     'resolves the repository root from a nested directory',
     () => {

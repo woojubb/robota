@@ -16,12 +16,12 @@ import {
   stopSupervisedSession,
   workspaceRootBrokerEndpoint,
 } from '@robota-sdk/agent-local-host';
-import { askTestBroker } from '@robota-sdk/agent-local-host/testing';
 import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
+import { askTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from '../supervised-session-control.js';
 
