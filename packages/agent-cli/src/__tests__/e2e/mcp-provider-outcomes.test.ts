@@ -40,7 +40,6 @@ async function runFixture(
   const home = join(root, 'home');
   const statePath = join(root, 'effects.json');
   mkdirSync(join(home, '.test-product'), { recursive: true });
-  await startTestHomeBroker(home);
   writeFileSync(join(root, 'observation.txt'), 'BUILTIN_OBSERVATION');
   writeFileSync(statePath, JSON.stringify({ effects: [] as string[] }));
   const calls: string[] = [];
@@ -206,6 +205,7 @@ async function runFixture(
   let report: Record<string, unknown> | undefined;
   const started = performance.now();
   try {
+    await startTestHomeBroker(home);
     await client.connect(transport, NO_REQUEST_TIMEOUT);
     const result = await client.callTool({
       name: 'test-product_submit',

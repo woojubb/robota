@@ -6,7 +6,7 @@ import {
 import { fromSource } from '../helpers/source-run.js';
 import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
-import { removeTestHome, startTestHomeBroker } from '../helpers/test-home.js';
+import { openTestHome } from '../helpers/test-home.js';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -14,7 +14,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 const PRODUCT_BIN = fileURLToPath(new URL('../../../bin/agent.cjs', import.meta.url));
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cross-fidelity.jsonl');
@@ -133,7 +133,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     const server = await startExternalMcpProbe();
     const cwd = makeCanonicalTempDir('test-product-mcp-bidirectional-cwd-');
     const home = makeCanonicalTempDir('test-product-mcp-bidirectional-home-');
-    await startTestHomeBroker(home);
+    await openTestHome(home);
     mkdirSync(join(home, '.test-product'), { recursive: true });
     writeFileSync(join(cwd, 'served-after-client-close.txt'), 'SERVED_STILL_READY');
     writeFileSync(
@@ -216,14 +216,14 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       if (!carrierClosed) await client.close();
       await server.close();
       rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home);
     }
   });
 
   it('serves canonical tools, executes an allowed tool, denies a blocked tool and exits on stdin close', async () => {
     const cwd = makeCanonicalTempDir('test-product-mcp-cwd-');
+    onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
     const home = makeCanonicalTempDir('test-product-mcp-home-');
-    await startTestHomeBroker(home, createBuiltInBinaryRuntime(home));
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
     mkdirSync(join(home, '.robota'), { recursive: true });
     writeFileSync(
       join(home, '.robota', 'settings.json'),
@@ -292,36 +292,30 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       expect(diagnostics).not.toMatch(/MCP_STDIO_OK/);
     } finally {
       await client.close();
-      rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home, createBuiltInBinaryRuntime(home));
     }
   });
 
   it('keeps startup refusal off stdout and exits nonzero', async () => {
     const home = makeCanonicalTempDir('test-product-mcp-invalid-home-');
-    await startTestHomeBroker(home, createBuiltInBinaryRuntime(home));
-    try {
-      const child = spawn(process.execPath, [PRODUCT_BIN, 'mcp', 'serve', '--serve'], {
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: createBuiltInBinaryEnvironment(home),
-      });
-      let stdout = '';
-      let stderr = '';
-      child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
-      child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-      const exit = await new Promise<number | null>((resolve) => child.once('close', resolve));
-      expect(exit).toBe(1);
-      expect(stdout).toBe('');
-      expect(stderr).toContain('cannot be combined');
-    } finally {
-      await removeTestHome(home, createBuiltInBinaryRuntime(home));
-    }
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
+    const child = spawn(process.execPath, [PRODUCT_BIN, 'mcp', 'serve', '--serve'], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: createBuiltInBinaryEnvironment(home),
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
+    const exit = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    expect(exit).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('cannot be combined');
   });
 
   it('refuses an untrusted Git workspace before connecting the carrier', async () => {
     const cwd = makeCanonicalTempDir('test-product-mcp-untrusted-cwd-');
     const home = makeCanonicalTempDir('test-product-mcp-untrusted-home-');
-    await startTestHomeBroker(home, createBuiltInBinaryRuntime(home));
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
     execFileSync('git', ['init', '-q', cwd]);
     const child = spawn(process.execPath, [PRODUCT_BIN, 'mcp', 'serve'], {
       cwd,
@@ -340,7 +334,6 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
       rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home, createBuiltInBinaryRuntime(home));
     }
   });
 
@@ -348,7 +341,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
   it.skipIf(process.platform === 'win32')('exits cleanly on SIGTERM after the carrier is ready', async () => {
     const cwd = makeCanonicalTempDir('test-product-mcp-signal-cwd-');
     const home = makeCanonicalTempDir('test-product-mcp-signal-home-');
-    await startTestHomeBroker(home, createBuiltInBinaryRuntime(home));
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
     mkdirSync(join(home, '.robota'), { recursive: true });
     writeFileSync(
       join(home, '.robota', 'settings.json'),
@@ -402,7 +395,6 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     } finally {
       if (child.exitCode === null) child.kill('SIGKILL');
       rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home, createBuiltInBinaryRuntime(home));
     }
   });
 });

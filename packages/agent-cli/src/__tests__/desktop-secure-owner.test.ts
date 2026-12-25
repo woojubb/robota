@@ -22,8 +22,14 @@ import { FIXTURE_PASSPHRASE, fixtureKeyring } from '../secure/__tests__/helpers.
 import { resolveSupervisedDirectory } from '../session-inventory/supervised-session-control.js';
 import { askTestBroker, startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 
+import type { ITestBrokerProcess } from '@robota-sdk/agent-local-host/testing';
+
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+const brokers: ITestBrokerProcess[] = [];
+afterEach(async () => {
+  for (const broker of brokers.splice(0)) await broker.close();
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 // Secure conversations are unavailable on Windows: the runtime behind the session refuses to start there.
 it.skipIf(process.platform === 'win32').each([
@@ -45,7 +51,7 @@ it.skipIf(process.platform === 'win32').each([
   writeProductConversationMode(runtime.layout.userRoot, 'plain', 'secure');
   expect(readProductConversationMode(runtime.layout.userRoot)).toBe('secure');
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
-  const broker = await startTestRuntimeBroker(runtime);
+  brokers.push(await startTestRuntimeBroker(runtime));
   const prepared = await askTestBroker(endpoint, { op: 'prepare', root: workspaceRoot });
   if (prepared.status !== 'prepared') throw new Error('Restricted test folder preparation failed.');
   const retained = await askTestBroker(endpoint, { op: 'retainRestricted', root: workspaceRoot, candidate: prepared.candidate });
@@ -121,6 +127,5 @@ it.skipIf(process.platform === 'win32').each([
     owner.link.close();
     owner.release();
     await stopSupervisedSession(owner.selected.runtimeId, resolveSupervisedDirectory(runtime), owner.selected.generation, { deadline: noStartDeadline() });
-    await broker.close();
   }
 });

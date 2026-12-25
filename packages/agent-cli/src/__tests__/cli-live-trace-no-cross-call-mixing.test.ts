@@ -1,5 +1,5 @@
 import { createTestTelemetryRuntime } from './helpers/product-runtime.js';
-import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
+import { openTestHome } from './helpers/test-home.js';
 import { mkdtempSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -64,7 +64,7 @@ describe('CLI live trace settings across in-process calls never mix', () => {
   it('never sends the first call\'s credential header to a second call\'s different destination', async () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-cli-no-mix-header-home-'));
     process.env.HOME = home;
-    await startTestHomeBroker(home);
+    await openTestHome(home);
     process.env['PRODUCT_LIVE_TRACE_TEST_KEY'] = 'test-only-key';
     vi.spyOn(process, 'cwd').mockReturnValue(home);
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
@@ -103,14 +103,13 @@ describe('CLI live trace settings across in-process calls never mix', () => {
     } finally {
       await serverA.close();
       await serverB.close();
-      await removeTestHome(home);
     }
   });
 
   it('never keeps sending to a first call\'s signal-specific endpoint once a second call names a different generic one', async () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-cli-no-mix-endpoint-home-'));
     process.env.HOME = home;
-    await startTestHomeBroker(home);
+    await openTestHome(home);
     process.env['PRODUCT_LIVE_TRACE_TEST_KEY'] = 'test-only-key';
     vi.spyOn(process, 'cwd').mockReturnValue(home);
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
@@ -146,14 +145,13 @@ describe('CLI live trace settings across in-process calls never mix', () => {
     } finally {
       await serverA.close();
       await serverB.close();
-      await removeTestHome(home);
     }
   });
 
   it('turns export off for a later call that sets only PRODUCT_TELEMETRY_ENABLED=0', async () => {
     const home = mkdtempSync(join(tmpdir(), 'test-product-cli-no-mix-off-home-'));
     process.env.HOME = home;
-    await startTestHomeBroker(home);
+    await openTestHome(home);
     process.env['PRODUCT_LIVE_TRACE_TEST_KEY'] = 'test-only-key';
     vi.spyOn(process, 'cwd').mockReturnValue(home);
     vi.spyOn(process, 'exit').mockImplementation(((code?: number) => {
@@ -185,7 +183,6 @@ describe('CLI live trace settings across in-process calls never mix', () => {
       expect(requests).toHaveLength(1);
     } finally {
       await server.close();
-      await removeTestHome(home);
     }
   });
 });
