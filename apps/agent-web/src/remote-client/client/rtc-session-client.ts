@@ -320,11 +320,15 @@ export function createRtcSessionClient(
       if (gate) gate.onInbound(data);
       else buffered.push(data);
     };
-    void (async (): Promise<void> => {
-      const deviceIdentity = await buildDeviceIdentity();
-      gate = makeGate(channel, deviceIdentity);
-      for (const data of buffered) gate.onInbound(data);
-    })().catch(fail);
+    buildDeviceIdentity()
+      .then((deviceIdentity) => {
+        if (channel !== currentChannel) return; // torn down while the key was being made
+        gate = makeGate(channel, deviceIdentity);
+        for (const data of buffered) gate.onInbound(data);
+      })
+      .catch(() => {
+        if (channel === currentChannel) fail();
+      });
   }
 
   async function handleOffer(offer: RTCSessionDescriptionInit): Promise<void> {
@@ -337,8 +341,9 @@ export function createRtcSessionClient(
     signaling?.send({ kind: 'answer', data: peer.localDescription ?? answer });
   }
 
-  /** Tear down the current peer + signaling (keeping the resume state) — used before a reconnect attempt. */
+  /** Tear down the current peer + signaling (keeping the resume state). Nothing of them is heard any more. */
   function teardownPeer(): void {
+    currentChannel = null;
     gate?.close();
     gate = null;
     try {
@@ -377,17 +382,23 @@ export function createRtcSessionClient(
     };
     p.ondatachannel = (event): void => wireDataChannel(event.channel);
     p.onconnectionstatechange = (): void => {
-      // A replaced peer has no say any more, and a room being probed is the reconnect loop's to judge.
-      if (p !== peer || reconnecting) return;
-      // A refusal is not a drop to recover from: reconnecting would only ask the operator again.
-      if (status === 'refused') return;
+      // A replaced peer has no say any more.
+      if (p !== peer) return;
       const s = p.connectionState;
       const lost = s === 'failed' || s === 'closed';
+      // A room being probed is the reconnect loop's to judge, but no accept may still come over a dead link.
+      if (reconnecting) {
+        if (lost) teardownPeer();
+        return;
+      }
+      // A refusal is not a drop to recover from: reconnecting would only ask the operator again.
+      if (status === 'refused') return;
       // A drop AFTER a first successful connect, with a stored credential, self-heals via reconnect.
       if (everConnected && reconnectCtx && (lost || s === 'disconnected')) {
         startReconnect(reconnectCtx);
       } else if (lost) {
         // Without one a passing `disconnected` may still recover by itself; a lost link has no way back.
+        teardownPeer();
         fail();
       }
     };
@@ -411,7 +422,9 @@ export function createRtcSessionClient(
             await peer.addIceCandidate(message.data as RTCIceCandidateInit);
           }
         })
-        .catch(() => (reconnecting ? undefined : fail()));
+        .catch(() => {
+          if (p === peer && !reconnecting) fail();
+        });
     });
   }
 
@@ -459,6 +472,7 @@ export function createRtcSessionClient(
       if (!live()) return;
       reconnecting = false;
       activeReconnectIdentity = null;
+      teardownPeer();
       fail();
     };
     probeRooms(ctx, live).then(giveUp, giveUp);
