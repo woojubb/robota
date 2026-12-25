@@ -1,11 +1,9 @@
 /**
  * The catch around `streamSSE` itself — reached by making the boundary throw.
  *
- * The branch guards the claim when Hono throws BEFORE ever running the relay callback, and for two
- * rounds it shipped as honestly-labelled unverified code: a throw from inside the callback lands in
- * the inner `finally` (measured — a case built that way was green with this catch removed), and the
- * real `streamSSE` has no synchronous throw path today. Review asked for the third option: a
- * synthetic stub AT the module boundary. Mocking `hono/streaming` tests OUR handler's ordering —
+ * The branch guards the claim when Hono throws BEFORE ever running the relay callback. Nothing this
+ * route does reaches it: a throw from inside the callback is caught there, and the real `streamSSE`
+ * has no synchronous throw path today. Mocking `hono/streaming` tests OUR handler's ordering —
  * hold, then release on the boundary's throw — without asserting anything about Hono's internals,
  * which is exactly what the branch is written against.
  */

@@ -1,12 +1,11 @@
 /**
  * The admission seam's own cases.
  *
- * `resolveAdmission` had none. It was exercised only THROUGH the four transports that call it, and
- * both defects review found here are ones that indirection hides: a transport passing a well-formed
- * config never exhibits either.
+ * `resolveAdmission` is asked directly, not only THROUGH the transports that call it: a transport
+ * that passes a well-formed config never shows what the seam does with an ill-formed one.
  *
  * The seam's whole claim is "one place to read and one place to change". A seam nobody tests
- * directly is one place to read and four places to find out you were wrong.
+ * directly is one place to read and as many places to find out you were wrong as it has callers.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -46,10 +45,8 @@ describe('resolveAdmission is secure by default', () => {
   });
 
   it('MINTS for an empty-string token rather than requiring the empty string', () => {
-    // The value behind the discriminator defect. `{ token: '' }` is documented as "mint a fresh
-    // one", and the HTTP route's `'token' in options.admission` read it as ALREADY RESOLVED and
-    // installed the empty string as the required credential — which a peer sending an empty bearer
-    // then matches. The route no longer discriminates; this pins the value it depends on.
+    // An empty token is no credential. Kept as the required one it would lock every peer out,
+    // because neither an HTTP nor a WebSocket peer can present an empty credential.
     expect(resolveAdmission({ token: '' }).token).toMatch(/^[0-9a-f]{64}$/);
   });
 });
@@ -65,9 +62,9 @@ describe('resolveAdmission is idempotent', () => {
   });
 
   it('returns an already-resolved OPEN admission unchanged, reason and all', () => {
-    // The case that made the old code wrong in the dangerous direction: re-resolving an open
-    // admission through a config-shaped path either minted a token nobody holds or dropped the
-    // reason and left an unexplained open transport.
+    // Resolving twice must not change an open admission. Read as a config that does not ask for
+    // `open`, it would be given a token nobody holds; without its reason it would be an unexplained
+    // open transport.
     const resolved = resolveAdmission({ open: true, openReason: OPEN_REASON });
 
     expect(resolved).toEqual({ token: null, openReason: OPEN_REASON });
@@ -84,10 +81,9 @@ describe('resolveAdmission is idempotent', () => {
 
 describe('resolveAdmission refuses a contradiction', () => {
   it('throws when a token and `open: true` are asked for together', () => {
-    // Review: `WebRtcTransport` already refused the analogous `secret` + `open` pair in its own
-    // constructor, so only WebRTC callers were protected. The old seam gave silent precedence to
-    // the token — the safe DIRECTION, but the wrong ANSWER: a caller that wrote both does not know
-    // what it is asking for, and one of the two things it believes is false.
+    // Silent precedence for the token would be the safe DIRECTION but the wrong ANSWER: a caller
+    // that wrote both does not know what it is asking for, and one of the two things it believes is
+    // false.
     expect(() =>
       resolveAdmission({ token: 'a-credential', open: true, openReason: OPEN_REASON }),
     ).toThrow(/contradictory/);
@@ -104,9 +100,9 @@ describe('resolveAdmission refuses a contradiction', () => {
 
 describe('bearerCredential reads the header the way RFC 7235 defines it', () => {
   it('matches the SCHEME without regard to case', () => {
-    // `auth-scheme` is a token, and tokens compare case-insensitively. The exact-case match refused
-    // a conformant client with a 401 it could not act on — a refusal that reads as a server bug and
-    // gets worked around rather than fixed. Review found it.
+    // `auth-scheme` is a token, and tokens compare case-insensitively. An exact-case match would
+    // refuse a conformant client with a 401 it cannot act on — a refusal that reads as a server bug
+    // and gets worked around rather than fixed.
     expect(bearerCredential('bearer abc123')).toBe('abc123');
     expect(bearerCredential('BEARER abc123')).toBe('abc123');
     expect(bearerCredential('BeArEr abc123')).toBe('abc123');

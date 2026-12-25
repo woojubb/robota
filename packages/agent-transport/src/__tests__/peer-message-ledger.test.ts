@@ -90,10 +90,9 @@ describe('sequence is per origin', () => {
   });
 
   it('delivers a gap when it arrives LATE, instead of refusing what it reported as missing', () => {
-    // Found in review. The high-water form refused this: deliver 1, receive 3 (gap at 2 reported),
-    // then 2 arrives and is rejected as "already used" — although it was never delivered. That
-    // contradicted this module's own rule that a gap is REPORTED so the session layer can decide,
-    // because the session never got the chance.
+    // 1 is delivered, 3 arrives and the gap at 2 is reported, then 2 arrives. Refusing everything
+    // below the highest sequence would reject it as "already used" although it was never delivered,
+    // and a gap is REPORTED so that the session layer can decide about it.
     const ledger = createPeerMessageLedger();
     admitPeerMessage(ledger, message({ id: 'm1', sequence: 1 }));
     const ahead = admitPeerMessage(ledger, message({ id: 'm3', sequence: 3 }));

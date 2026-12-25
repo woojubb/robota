@@ -5,9 +5,8 @@
  * session is another, and the second is the only part of that file with state of its own.
  *
  * PER SESSION, not one flag for the router. `sessionFactory` resolves a session per request (the
- * documented multi-tenant shape), so a single flag made one tenant's turn refuse every other
- * tenant's — a busy neighbour is not a reason to refuse you, and that is a worse defect than the
- * race it closed.
+ * documented multi-tenant shape), so a single flag would make one tenant's turn refuse every other
+ * tenant's — and a busy neighbour is not a reason to refuse you.
  */
 
 import type { IHttpTransportSession } from './http-session.js';
@@ -46,11 +45,10 @@ export function createTurnClaims(): ITurnClaims {
       } catch {
         // allow-fallback: an unnameable session must not be guessed at
         // A session that throws while naming itself has not told us who it is, and guessing would
-        // claim the wrong turn. The CALLER refuses on `undefined`, so nothing is swallowed here.
+        // claim the wrong turn. The submit path refuses on `undefined`, so nothing is swallowed.
         //
         // `undefined` rather than a placeholder — a shared fallback key would collide every
-        // unnameable session into one claim and refuse them all as each other's neighbours. There is
-        // no `isExecuting()` fallback on the submit path, and an earlier comment said there was.
+        // unnameable session into one claim and refuse them all as each other's neighbours.
         return undefined;
       }
     },

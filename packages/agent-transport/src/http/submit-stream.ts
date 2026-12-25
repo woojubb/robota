@@ -139,15 +139,15 @@ function subscribePrompts(
 }
 
 /**
- * The abort path, alone, because every clause of it is load-bearing and review shaped each one.
+ * The abort path, alone, because every clause of it is load-bearing.
  *
- * `settle` in a `finally`: an `abort()` that throws used to cost a listener leak, and with the
- * claim registry it costs the SESSION — `done` never resolves, the teardown never runs, the claim
- * is held forever, and every future /submit is 409.
+ * `settle` in a `finally`: an `abort()` whose throw skipped it would cost the SESSION — `done`
+ * never resolves, the teardown never runs, the claim is held forever, and every future /submit is
+ * 409.
  *
  * The throw is REPORTED, not rethrown: this handler runs inside Hono's abort dispatch, OUTSIDE the
- * relay's try/catch, so a rethrow is an unhandled rejection rather than a reported failure. The
- * detail goes where every other stream failure's detail goes.
+ * relay's try/catch, and that dispatch drops whatever a handler throws, so a rethrow would reach
+ * nobody. The detail goes where every other stream failure's detail goes.
  */
 function onClientAbort(
   session: IHttpTransportSession,
@@ -172,10 +172,9 @@ function onClientAbort(
 /**
  * Teardown that cannot take the claim with it.
  *
- * Each entry individually, and review is why: these are `session.off` calls, and one that throws
- * inside a bare loop would end the caller's `finally` before `release()` ran — the same
- * claim-held-forever the abort path closes, reintroduced two lines down. A failed unsubscribe
- * forfeits one listener; taking the release with it forfeits the session.
+ * Each entry individually: these are `session.off` calls, and one that throws inside a bare loop
+ * would end the caller's `finally` before `release()` ran, leaving the claim held forever. A failed
+ * unsubscribe forfeits one listener; taking the release with it forfeits the session.
  */
 function teardown(cleanup: Array<() => void>, release: () => void): void {
   for (const fn of cleanup) {
@@ -197,8 +196,6 @@ function teardown(cleanup: Array<() => void>, release: () => void): void {
  * `release` is called in the teardown, ALWAYS — on completion, on error, and on client disconnect.
  * It is passed in rather than taken here because the claim is made before the stream opens: a claim
  * whose release lives only inside the stream is a lock that outlives the request that took it.
- * (This block sat on `wireRelay` for one round after the split stranded it — the stale-doc shape
- * this file keeps writing about, caught doing it.)
  */
 export function relayTurn(
   session: IHttpTransportSession,
@@ -209,12 +206,11 @@ export function relayTurn(
   prompts?: IRelayPrompts,
 ): (stream: SSEStreamingApi) => Promise<void> {
   return async (stream) => {
-    // NOTHING may escape this callback, and the reason is measured rather than stylistic. Hono's
-    // `streamSSE` runner calls its `onError` argument and then UNCONDITIONALLY writes
-    // `event: error, data: e.message` to the stream — so an escaped exception reaches the client
-    // verbatim no matter what the handler withheld. The probe that found it saw TWO error events:
-    // this module's generic line, then Hono's raw one. The only place the trust boundary can be
-    // held is here, before the throw reaches the runner at all.
+    // NOTHING may escape this callback. Without an `onError`, Hono's `streamSSE` runner logs an
+    // escaped exception and closes the stream, and the client learns nothing. Given one, it calls
+    // it and then UNCONDITIONALLY writes `event: error, data: e.message` to the stream, so the
+    // exception reaches the client verbatim no matter what the handler withheld. The only place the
+    // trust boundary can be held is here, before the throw reaches the runner at all.
     try {
       // The inner `try` opens BEFORE the wiring: a throw from `session.on` inside `wireRelay`
       // leaves the session claimed, and the `finally` is what releases it — opened later, every
@@ -245,18 +241,15 @@ export function relayTurn(
  * What to tell a client whose stream failed AFTER the response headers were sent.
  *
  * A throw at that point cannot become an error status — the client already has a 200 and an open
- * stream. Without this the throw is an UNHANDLED rejection: it left the process silently in a
- * browser and turned the `quality` job red under vitest, which is how it was found.
+ * stream. Unreported, the stream would just close, and the client would not learn that it failed.
  *
  * By the time this runs, `relayTurn`'s teardown has removed the listeners and released the claim.
  * This handler owes only the telling.
  *
- * The CLIENT gets a generic line and the HOST gets the detail, and review moved this three times.
- * The first version sent `error.message` verbatim; the second sent it to a package logger imported
- * from `agent-core`, which the layering rule refuses (see `TStreamFailureListener`). What survives
- * both rounds is the boundary itself: an exception escaping the stream callback is not a message
+ * The CLIENT gets a generic line and the HOST gets the detail, through the listener it injected
+ * (see `TStreamFailureListener`). An exception escaping the stream callback is not a message
  * anything composed for a client — it can carry provider internals, paths, or stack fragments,
- * exactly what the 500 branch in `routes.ts` withholds at the same boundary.
+ * exactly what the 500 branches in `submit-route.ts` withhold at the same boundary.
  *
  * The session's own `error` EVENT is different and stays verbatim in `relayTurn` above: that is the
  * session's client-facing error channel, worded by the session (`humanizeApiError`) and relayed
@@ -283,6 +276,6 @@ export async function reportStreamFailure(
     })
     .catch(() => {
       // allow-fallback: the stream is already gone, which is the one case where there is nobody
-      // left to tell. Rethrowing here would restore the unhandled rejection this exists to remove.
+      // left to tell. A rethrow would only end up in the log of Hono's runner.
     });
 }
