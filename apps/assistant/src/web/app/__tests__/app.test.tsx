@@ -141,6 +141,23 @@ describe('the way into the page', () => {
     expect(await desk()).toBeTruthy();
   });
 
+  it('opens also when the connection is back the moment the page says that there is none', async () => {
+    let session: TReply = 'offline';
+    service({ ...signedIn(), 'GET /api/session': () => session });
+    render(<App />);
+    await new Promise<void>((resolve) => {
+      const said = new MutationObserver(() => {
+        if (!screen.queryByText(t.unreachable.title)) return;
+        said.disconnect();
+        session = inside;
+        fireEvent(window, new Event('online'));
+        resolve();
+      });
+      said.observe(document.body, { childList: true, subtree: true });
+    });
+    expect(await desk()).toBeTruthy();
+  });
+
   it('goes back to signing in when the session has ended', async () => {
     service({
       ...signedIn(),
