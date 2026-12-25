@@ -6,6 +6,11 @@ export interface IFileAuthorityTestHooks {
   readonly afterTemporaryWritten?: (temporaryName: string) => void;
   readonly afterPreCommitValidated?: () => void;
   readonly afterCommit?: () => void;
+  /**
+   * Stands in for what the POSIX host says about the file system of a root being compared. Windows
+   * does not ask.
+   */
+  readonly isRootFileSystemSupported?: () => boolean;
 }
 
 export interface IStableFileHostBackend {
@@ -21,7 +26,9 @@ export interface IStableFileHostBackend {
     hooks: IFileAuthorityTestHooks,
   ): Uint8Array | undefined;
   listDirectory(relativeSegments: readonly string[]): readonly IStableRootedDirectoryEntry[];
-  inspectKind?(relativeSegments: readonly string[]): IStableRootedDirectoryEntry['kind'] | undefined;
+  inspectKind?(
+    relativeSegments: readonly string[],
+  ): IStableRootedDirectoryEntry['kind'] | undefined;
   writeUtf8(
     relativeSegments: readonly string[],
     content: string,
