@@ -49,7 +49,7 @@ export async function startHarness(
   } = {},
 ): Promise<IHarness> {
   const host = createStandaloneHost({
-    capabilities: options.capabilities ?? [textEchoBinding(20)],
+    capabilities: options.capabilities ?? [textEchoBinding()],
     ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
     ...(options.connectionKeys === null
       ? {}

@@ -28,24 +28,34 @@ export const textEcho: ICapability<{ text: string }> = {
   describe: () => ({ example: { text: 'hello' } }),
 };
 
+/** Where executors stop until the test opens it; `reached` resolves once the first one stands there. */
+export function createGate() {
+  let open = (): void => undefined;
+  let reach = (): void => undefined;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  return { open, reached, pass: () => (reach(), opened) };
+}
+
+interface IEchoOptions {
+  /** Every run works until the gate opens or it is aborted; without one a run ends at once. */
+  gate?: ReturnType<typeof createGate>;
+  available?: boolean;
+}
+
 export class TextEchoExecutor implements ICapabilityExecutor<{ text: string }, { text: string }> {
   readonly capability = TEXT_ECHO;
 
-  constructor(
-    private readonly delayMs = 0,
-    private readonly available = true,
-  ) {}
+  constructor(private readonly options: IEchoOptions = {}) {}
 
   isAvailable(): boolean {
-    return this.available;
+    return this.options.available ?? true;
   }
 
   async execute({ text }: { text: string }, signal: AbortSignal) {
-    if (this.delayMs > 0) {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, this.delayMs);
-        signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
-      });
+    if (this.options.gate) {
+      const aborted = new Promise((resolve) => signal.addEventListener('abort', resolve));
+      await Promise.race([this.options.gate.pass(), aborted]);
     }
     if (signal.aborted) {
       throw new ExecutionError('cancelled', 'Stopped', {
@@ -65,8 +75,8 @@ export class TextEchoExecutor implements ICapabilityExecutor<{ text: string }, {
   }
 }
 
-export function textEchoBinding(delayMs = 0, available = true): ICapabilityBinding {
-  return defineBinding(textEcho, new TextEchoExecutor(delayMs, available)) as ICapabilityBinding;
+export function textEchoBinding(options?: IEchoOptions): ICapabilityBinding {
+  return defineBinding(textEcho, new TextEchoExecutor(options)) as ICapabilityBinding;
 }
 
 /**

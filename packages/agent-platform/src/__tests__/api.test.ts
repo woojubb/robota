@@ -11,7 +11,13 @@ import {
   startHarness,
   type IHarness,
 } from './helpers.js';
-import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEchoBinding } from './toy.js';
+import {
+  CONFIRMED_ADD,
+  TEXT_ECHO,
+  confirmedAddBinding,
+  createGate,
+  textEchoBinding,
+} from './toy.js';
 
 const echo = (text: string) => ({ capability: TEXT_ECHO, request: { text } });
 
@@ -27,8 +33,10 @@ async function code(promise: Promise<unknown>): Promise<string> {
 
 describe('gateway over the public contract', () => {
   let h: IHarness;
+  let now: Date;
   beforeEach(async () => {
-    h = await startHarness({ capabilities: [textEchoBinding(20)] });
+    now = new Date('2026-12-10T10:00:00.000Z');
+    h = await startHarness({ capabilities: [textEchoBinding()], clock: () => now });
   });
   afterEach(() => h.close());
 
@@ -65,6 +73,7 @@ describe('gateway over the public contract', () => {
   it('returns the original run for an idempotent retry and refuses a changed request', async () => {
     const { runner } = await projectWithKey();
     const first = await runner.putRun('run-00000002', echo('same'));
+    now = new Date('2026-12-10T10:00:01.000Z');
     const again = await runner.putRun('run-00000002', echo('same'));
     expect(again.createdAt).toBe(first.createdAt);
     expect(await code(runner.putRun('run-00000002', echo('different')))).toBe('run_conflict');
@@ -86,12 +95,7 @@ describe('gateway over the public contract', () => {
     expect(await code(runner.putRun('run-00000004', echo('x')))).toBe('unauthenticated');
   });
 
-  it('enforces the concurrency limit and the daily unit limit', async () => {
-    const { runner } = await projectWithKey({ maxConcurrentRuns: 1 });
-    await runner.putRun('run-00000005', echo('one'));
-    expect(await code(runner.putRun('run-00000006', echo('two')))).toBe('quota_exceeded');
-    await runner.getRun('run-00000005', 5);
-
+  it('enforces the daily unit limit', async () => {
     const tight = await projectWithKey({ dailyUnitLimit: 1 });
     await tight.runner.runToCompletion('run-00000007', echo('spend something'));
     expect(await code(tight.runner.putRun('run-00000008', echo('again')))).toBe('quota_exceeded');
@@ -101,8 +105,12 @@ describe('gateway over the public contract', () => {
     const { runner } = await projectWithKey({ dailyUnitLimit: 1 });
     await runner.runToCompletion('run-limit-0001', echo('spend something'));
     const refused = await runner.putRun('run-limit-0002', echo('again')).catch((e: unknown) => e);
-    expect(refused).toMatchObject({ code: 'quota_exceeded', status: 429, reason: 'project-units' });
-    expect((refused as PlatformApiError).resetsAt).toMatch(/T00:00:00\.000Z$/);
+    expect(refused).toMatchObject({
+      code: 'quota_exceeded',
+      status: 429,
+      reason: 'project-units',
+      resetsAt: '2026-12-11T00:00:00.000Z',
+    });
     const other = await runner.getRun('run-limit-0002').catch((e: unknown) => e);
     expect(other).toMatchObject({ code: 'not_found', reason: undefined, resetsAt: undefined });
   });
@@ -149,7 +157,7 @@ describe('gateway over the public contract', () => {
   });
 
   it('refuses to queue when no executor can run the capability', async () => {
-    const down = await startHarness({ capabilities: [textEchoBinding(0, false)] });
+    const down = await startHarness({ capabilities: [textEchoBinding({ available: false })] });
     const project = await down.client.createProject('x');
     const key = await down.client.issueKey(project.id, 'k');
     expect(await code(down.client.withToken(key.secret).putRun('run-0000000f', echo('x')))).toBe(
@@ -192,13 +200,18 @@ describe('runs that wait for their caller, in one process', () => {
 
 describe('cancellation', () => {
   it('stops a running run at its next heartbeat and keeps no result', async () => {
-    const h = await startHarness({ capabilities: [textEchoBinding(5_000)], heartbeatMs: 50 });
+    const gate = createGate();
+    const h = await startHarness({
+      capabilities: [textEchoBinding({ gate })],
+      heartbeatMs: 50,
+      clock: () => new Date('2026-12-10T10:00:00.000Z'),
+    });
     const project = await h.client.createProject('c');
     const runner = h.client.withToken((await h.client.issueKey(project.id, 'k')).secret);
     await runner.putRun('run-cancel-01', echo('long'));
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await gate.reached;
     await runner.cancelRun('run-cancel-01');
-    const settled = await runner.getRun('run-cancel-01', 5);
+    const settled = await runner.waitForRun('run-cancel-01');
     expect(settled.status).toBe('cancelled');
     expect(settled.result).toBeUndefined();
     // What the stopped run had already spent stays metered, so cancelling cannot dodge the daily limit.
@@ -212,20 +225,25 @@ describe('cancellation', () => {
 
 describe('admission under concurrency and recovery through the gateway', () => {
   it('admits exactly as many concurrent runs as the project allows', async () => {
-    const h = await startHarness({ capabilities: [textEchoBinding(200)] });
+    const gate = createGate();
+    const h = await startHarness({ capabilities: [textEchoBinding({ gate })] });
     const project = await h.client.createProject('c', { maxConcurrentRuns: 3 });
     const runner = h.client.withToken((await h.client.issueKey(project.id, 'k')).secret);
-    const outcomes = await Promise.allSettled(
-      Array.from({ length: 8 }, (_, i) => runner.putRun(`run-burst-000${i}`, echo(`n${i}`))),
-    );
-    expect(outcomes.filter((o) => o.status === 'fulfilled')).toHaveLength(3);
-    expect(outcomes.filter((o) => o.status === 'rejected')).toHaveLength(5);
+    const ids = Array.from({ length: 8 }, (_, i) => `run-burst-000${i}`);
+    const answers = await Promise.all(ids.map((id) => code(runner.putRun(id, echo(id)))));
+    const admitted = ids.filter((_id, i) => answers[i] === 'ok');
+    expect(admitted).toHaveLength(3);
+    expect(answers.filter((answer) => answer === 'quota_exceeded')).toHaveLength(5);
+    // A run that ends makes room for the next.
+    gate.open();
+    await Promise.all(admitted.map((id) => runner.waitForRun(id)));
+    expect(await code(runner.putRun('run-burst-next', echo('next')))).toBe('ok');
     await h.close();
   });
 
   it('sweeps an abandoned run to interrupted through the gateway', async () => {
     let now = new Date('2026-12-06T10:00:00.000Z');
-    const h = await startHarness({ capabilities: [textEchoBinding(0)], clock: () => now });
+    const h = await startHarness({ capabilities: [textEchoBinding()], clock: () => now });
     const project = await h.client.createProject('r');
     const runner = h.client.withToken((await h.client.issueKey(project.id, 'k')).secret);
     await runner.putRun('run-abandoned1', echo('x'));
@@ -399,6 +417,19 @@ describe('accounts, sign-in and ownership', () => {
     await h.close();
   });
 
+  it('ends a session once its twelve hours have passed', async () => {
+    let now = new Date('2026-12-10T10:00:00.000Z');
+    const h = await startHarness({ clock: () => now });
+    const ada = browser(h);
+    await ada.client.signUp('ada@example.com', PASSWORD);
+    now = new Date('2026-12-10T21:59:59.999Z');
+    expect((await ada.client.session()).signedIn).toBe(true);
+    now = new Date('2026-12-10T22:00:00.000Z');
+    expect((await ada.client.session()).signedIn).toBe(false);
+    expect(await code(ada.client.account())).toBe('unauthenticated');
+    await h.close();
+  });
+
   it('ends every other session when the password changes', async () => {
     const h = await startHarness();
     const laptop = browser(h);
@@ -474,7 +505,7 @@ describe('accounts, sign-in and ownership', () => {
   });
 
   it('runs on behalf of a project as an operator, metered and limited as the project', async () => {
-    const h = await startHarness({ capabilities: [textEchoBinding(0)] });
+    const h = await startHarness({ clock: () => new Date('2026-12-10T10:00:00.000Z') });
     const project = await h.client.createProject('playground', { dailyUnitLimit: 6 });
     const run = await h.client.runInProject(project.id, 'run-operator-01', echo('hello'));
     expect(run).toMatchObject({ status: 'succeeded', result: { text: 'hello' } });
@@ -574,11 +605,6 @@ describe('accounts, sign-in and ownership', () => {
       });
       await settleMail();
       return response;
-    };
-    /** A link the secret would sign, for cases a real mail cannot produce. */
-    const forge = async (purpose: string, id: string, version: number, expires: number) => {
-      const claim = `${id}.${version}.${expires}`;
-      return `${claim}.${await hmacSign(SESSION_SECRET, `account-link.${purpose}.${claim}`)}`;
     };
 
     it('confirms an address by choosing a password from the link, and signs in only afterwards', async () => {
@@ -688,10 +714,12 @@ describe('accounts, sign-in and ownership', () => {
         'x',
       ])
         expect(await code(b.client.confirmAccount(bad, PASSWORD))).toBe('invalid_request');
-      const past = await forge('confirm', id, Number(version), Date.now() - 1_000);
-      expect(await code(b.client.confirmAccount(past, PASSWORD))).toBe('invalid_request');
       const wrongSecret = `${id}.${version}.${expires}.${await hmacSign('another-secret-0123456789abcdefghij', `account-link.confirm.${id}.${version}.${expires}`)}`;
       expect(await code(b.client.confirmAccount(wrongSecret, PASSWORD))).toBe('invalid_request');
+      // Its day is over at one moment, and it is good until then.
+      advance(24 * 3_600_000);
+      expect(await code(b.client.confirmAccount(token, PASSWORD))).toBe('invalid_request');
+      advance(-1);
       const used = await b.client.confirmAccount(token, PASSWORD);
       expect(used.signedIn).toBe(true);
       expect(await code(b.client.confirmAccount(token, PASSWORD))).toBe('invalid_request');
@@ -796,13 +824,19 @@ describe('accounts, sign-in and ownership', () => {
         undefined,
         (work: Promise<unknown>) => void work.catch(() => undefined),
       ]) {
+        let told = (): void => undefined;
+        const failed = new Promise<void>((resolve) => (told = resolve));
         const { h, b } = await start({
           accountMail: { mailer: failing, publicUrl: CONSOLE_URL },
           defer,
+          report: (error, context) => {
+            reported.push({ error, context });
+            told();
+          },
         });
         const answer = await b.client.signUp('ada@example.com');
         expect(answer.confirmationSent).toBe(true);
-        await new Promise((resolve) => setTimeout(resolve, 10));
+        await failed;
         expect(reported).toHaveLength(1);
         expect(reported[0]?.context).toBe('mail');
         expect(String((reported[0]?.error as Error).message)).not.toMatch(/ada@|confirm/);
@@ -817,13 +851,7 @@ describe('accounts, sign-in and ownership', () => {
           accountMail: { mailer: hung, publicUrl: CONSOLE_URL },
           defer,
         });
-        const answer = await Promise.race([
-          b.client.signUp('ada@example.com'),
-          new Promise<never>((_resolve, reject) =>
-            setTimeout(() => reject(new Error('the answer waited for the mail')), 2_000),
-          ),
-        ]);
-        expect(answer.confirmationSent).toBe(true);
+        expect((await b.client.signUp('ada@example.com')).confirmationSent).toBe(true);
         await h.close();
       }
     });

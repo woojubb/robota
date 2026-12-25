@@ -27,7 +27,7 @@ import type {
   IWebhooks,
 } from '../application/services.js';
 import { createSweeper, type ISweeper } from '../application/sweeper.js';
-import type { TClock } from '../kernel/clock.js';
+import { systemClock, type TClock } from '../kernel/clock.js';
 import { consoleAssets, type IConsoleLinks } from './console.js';
 
 /** What every gateway composition shares. */
@@ -100,12 +100,14 @@ export function assembleGateway(
   }
   const capabilities = new CapabilityRegistry(options.capabilities);
   const report = options.report;
+  const clock = options.clock ?? systemClock;
+  const now = () => clock().getTime();
   const sweeper = createSweeper({
     recovery: services.recovery,
     dispatcher: options.dispatcher,
     ...(services.webhooks ? { webhooks: services.webhooks } : {}),
     ...(services.accounts ? { accounts: services.accounts } : {}),
-    ...(options.clock ? { clock: options.clock } : {}),
+    clock,
     ...(options.defer ? { defer: options.defer } : {}),
     ...(report ? { report } : {}),
   });
@@ -124,6 +126,7 @@ export function assembleGateway(
     : new KeyAuthenticator(services.directory, options.operatorTokens ?? [], {
         ...(signIn && services.accounts ? { accounts: services.accounts } : {}),
         ...(signIn && options.sessionSecret ? { sessionSecret: options.sessionSecret } : {}),
+        now,
       });
   const authenticator = options.authenticator ?? (keys as KeyAuthenticator);
   const sessions = signIn ? (options.sessions ?? keys) : undefined;
@@ -155,6 +158,7 @@ export function assembleGateway(
     ...(options.consoleTitle ? { clientName: options.consoleTitle } : {}),
     ...(options.accountMail ? { accountMail: options.accountMail } : {}),
     ...(options.defer ? { defer: options.defer } : {}),
+    now,
     authenticator,
     ...(options.authorizer ? { authorizer: options.authorizer } : {}),
     ...(options.sweepOnTraffic === false ? {} : { sweeper }),

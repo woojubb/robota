@@ -121,6 +121,8 @@ export interface IGatewayDeps {
   accountMail?: { mailer: IMailer; publicUrl: string };
   /** Keeps a mail being sent alive past the response, where the runtime needs to be told. */
   defer?: TDefer;
+  /** What mailed links and a connection sign-in expire by. */
+  now?: () => number;
   /** Run traffic triggers a rate-limited recovery sweep, for deployments without a timer. */
   sweeper?: ISweeper;
   /** Resolves when the data behind the gateway answers; without it readiness equals liveness. */
@@ -163,12 +165,14 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const authorizer = deps.authorizer ?? createRouteAuthorizer(deps.directory);
   const basePath = (deps.basePath ?? '').replace(/\/$/, '');
   const maxBodyBytes = deps.maxBodyBytes ?? MAX_BODY_BYTES;
+  const now = deps.now ?? Date.now;
   const mail = deps.accountMail
     ? new AccountMail({
         mailer: deps.accountMail.mailer,
         publicUrl: deps.accountMail.publicUrl,
         secret: deps.signInSecret ?? '',
         title: deps.clientName ?? 'Platform',
+        now,
         ...(deps.defer ? { defer: deps.defer } : {}),
         ...(deps.report ? { report: deps.report } : {}),
       })
@@ -592,7 +596,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
           // A digest, not the config: a cookie has to stay under the browser's size limit.
           config: await sha256Hex(JSON.stringify(found.config)),
           pending: JSON.stringify(pending),
-          expires: String(Date.now() + SIGN_IN_MS),
+          expires: String(now() + SIGN_IN_MS),
         },
         SIGN_IN_BINDING,
       );
@@ -621,7 +625,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         kept = undefined;
       }
       // The state ties this return to the browser that left; anything else is someone else's return.
-      if (!kept || kept.state !== query.state || Number(kept.expires) < Date.now())
+      if (!kept || kept.state !== query.state || Number(kept.expires) < now())
         return back(undefined, 'expired');
       const { projectId, name } = kept as { projectId: string; name: string };
       if (query.error) return back(projectId, 'declined', name);

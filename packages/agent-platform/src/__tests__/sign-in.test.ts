@@ -4,6 +4,7 @@ import { MemoryStorage } from '../adapters/storage/memory.js';
 import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import type { IConnectionKind } from '../domain/capability.js';
+import type { TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import { createSecretBox } from '../kernel/secret-box.js';
 import { OPERATOR, startHarness, TEST_KEYRING, type IHarness } from './helpers.js';
@@ -46,12 +47,13 @@ describe('signing a connection in through the browser', () => {
   let storage: MemoryStorage;
   afterEach(() => h?.close());
 
-  async function setup() {
+  async function setup(clock?: TClock) {
     storage = new MemoryStorage();
     h = await startHarness({
       capabilities: [connectionReadBinding()],
       connectionKinds: [signedKind],
       storage,
+      ...(clock ? { clock } : {}),
     });
     const project = await h.client.createProject('signed');
     await h.client.putConnection(project.id, 'svc', {
@@ -141,6 +143,20 @@ describe('signing a connection in through the browser', () => {
     const changed = await callback({ state, code: 'good' }, cookie);
     expect(changed.headers.get('location')).toContain('sign-in=changed');
     expect((await h.client.listConnections(project.id))[0]?.signIn).toBe('needed');
+  });
+
+  it('takes a return within ten minutes of leaving, and none after', async () => {
+    let now = new Date('2026-12-10T10:00:00.000Z');
+    const project = await setup(() => now);
+    const { url, cookie } = await begin(project.id);
+    const query = { state: url.searchParams.get('state') ?? '', code: 'good' };
+    now = new Date('2026-12-10T10:10:00.001Z');
+    const late = await callback(query, cookie);
+    expect(late.headers.get('location')).toContain('sign-in=expired');
+    expect((await h.client.listConnections(project.id))[0]?.signIn).toBe('needed');
+    now = new Date('2026-12-10T10:10:00.000Z');
+    const back = await callback(query, cookie);
+    expect(back.headers.get('location')).toContain('sign-in=signed-in');
   });
 
   it('serves the client metadata that names its callback, and refuses connections that do not sign in', async () => {

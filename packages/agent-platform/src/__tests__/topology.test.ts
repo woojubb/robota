@@ -66,7 +66,7 @@ describe('split deployment', () => {
       data: link(EXECUTOR_DATA_TOKEN),
       dispatchTokens: [DISPATCH_TOKEN],
       executors: [
-        new TextEchoExecutor(10),
+        new TextEchoExecutor(),
         new ConfirmedAddExecutor(),
         new ConnectionReadExecutor(),
       ],
