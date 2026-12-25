@@ -170,24 +170,68 @@ describe('TURN server (RFC 8656 over UDP)', () => {
     expect((await relayed).map(String)).toEqual(['still serving']);
   });
 
-  it('drops what a peer sends too large to be wrapped for the client', async () => {
+  it('drops what a peer sends too large to be framed for the client, as data or on a channel', async () => {
     const server = await serve();
     const turn = await client(server, 'user-a1');
     const relayed = relayedAddress(await turn.allocate())!;
     const remote = await peer();
     expect((await turn.permit(remote.address)).ok).toBe(true);
+    const internals = server as unknown as {
+      allocations: Map<string, { socket: Socket }>;
+      send(data: Buffer): void;
+    };
 
-    // Handed to the relayed socket here: the largest datagram a machine sends is its own setting.
+    /**
+     * What becomes of peer data of these sizes, and how large it leaves for the client. It never
+     * touches the network: the largest datagram a machine sends is its own setting.
+     */
+    async function fromPeer(
+      sizes: readonly number[],
+    ): Promise<{ outcomes: TTurnDatagramOutcome[]; framed: number[] }> {
+      const outcomes = handled.next(sizes.length);
+      const send = vi.spyOn(internals, 'send').mockImplementation(() => undefined);
+      const [allocation] = internals.allocations.values();
+      for (const size of sizes) {
+        allocation!.socket.emit('message', Buffer.alloc(size), remote.address);
+      }
+      const framed = send.mock.calls.map(([data]) => data.length);
+      send.mockRestore();
+      return { outcomes: await outcomes, framed };
+    }
+
+    const largestFits = { outcomes: ['relayed', 'too-large', 'too-large'], framed: [65_504] };
+    expect(await fromPeer([65_460, 65_461, 65_507])).toEqual(largestFits);
+    expect((await turn.bindChannel(0x4001, remote.address)).ok).toBe(true);
+    expect(await fromPeer([65_500, 65_501, 65_507])).toEqual(largestFits);
+
+    const arrived = turn.data.next();
+    remote.send(relayed, Buffer.from('still serving'));
+    expect((await arrived).map((data) => String(data.payload))).toEqual(['still serving']);
+  });
+
+  it('tells onError of a send towards a peer that fails, from an indication or a channel', async () => {
+    const errors = new Arrivals<Error>();
+    const server = await serve({ onError: (error) => errors.add(error) });
+    const turn = await client(server, 'user-a1');
+    expect((await turn.allocate()).ok).toBe(true);
+    const remote = await peer();
+    expect((await turn.bindChannel(0x4001, remote.address)).ok).toBe(true);
     const { allocations } = server as unknown as { allocations: Map<string, { socket: Socket }> };
     const [allocation] = allocations.values();
-    const outcomes = handled.next(3);
-    const arrived = turn.data.next();
-    for (const size of [65_461, 65_507]) {
-      allocation!.socket.emit('message', Buffer.alloc(size), remote.address);
-    }
-    remote.send(relayed, Buffer.from('still serving'));
-    expect(await outcomes).toEqual(['too-large', 'too-large', 'relayed']);
-    expect((await arrived).map((data) => String(data.payload))).toEqual(['still serving']);
+    const failure = new Error('no route to the peer');
+    vi.spyOn(
+      allocation!.socket as unknown as {
+        send(data: Buffer, port: number, address: string, done?: (error: Error) => void): void;
+      },
+      'send',
+    ).mockImplementation((_data, _port, _address, done) => done?.(failure));
+
+    const failed = errors.next(2);
+    const outcomes = handled.next(2);
+    turn.sendTo(remote.address, Buffer.from('indicated'));
+    turn.sendOnChannel(0x4001, Buffer.from('on a channel'));
+    expect(await outcomes).toEqual(['relayed', 'relayed']);
+    expect(await failed).toEqual([failure, failure]);
   });
 
   it('private and link-local peers can be ruled out; they are allowed by default', async () => {
