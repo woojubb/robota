@@ -243,7 +243,12 @@ function getWorktreeStatus(
   options: IWorktreeSubagentRunnerOptions,
   worktree: IPreparedSubagentWorktree,
 ): string {
-  const status = options.worktreeAdapter.getStatus?.(worktree).trimEnd();
+  let status: string | undefined;
+  try {
+    status = options.worktreeAdapter.getStatus?.(worktree).trimEnd();
+  } catch {
+    // allow-fallback: the worktree is kept and named all the same; only what changed in it is unknown.
+  }
   return status && status.length > 0 ? status : '(changes or commits not described)';
 }
 

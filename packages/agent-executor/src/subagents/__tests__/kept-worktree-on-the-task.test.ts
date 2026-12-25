@@ -9,7 +9,7 @@ import { SubagentManager } from '../subagent-manager.js';
 import { WorktreeSubagentRunner } from '../worktree-subagent-runner.js';
 
 import type { TBackgroundTaskEvent } from '@robota-sdk/agent-interface/execution';
-import type { ISubagentJobHandle, ISubagentJobResult } from '../types.js';
+import type { ISubagentJobHandle, ISubagentJobResult, ISubagentSpawnRequest } from '../types.js';
 import type { IPreparedSubagentWorktree } from '../worktree-subagent-runner.js';
 
 const WORKTREE: IPreparedSubagentWorktree = {
@@ -27,6 +27,21 @@ const NAMED = {
   worktreeNextAction: `Review ${WORKTREE.worktreePath}, then merge or delete branch ${WORKTREE.branchName} based on 0123456789ab.`,
   worktreeBaseRevision: WORKTREE.baseRevision,
 };
+
+const REQUEST: ISubagentSpawnRequest = {
+  agentType: 'general-purpose',
+  label: 'Isolated job',
+  parentSessionId: 'session_parent',
+  mode: 'background',
+  depth: 1,
+  cwd: '/repo',
+  prompt: 'Work',
+  isolation: 'worktree',
+  permissionPolicy: 'inherit-allowlist',
+};
+
+/** By the next macrotask every promise that could settle has settled. */
+const settlePromises = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 // The runner logs a kept worktree too, which its own tests look at.
 beforeEach(() => setGlobalLoggerSink(SilentLogger));
@@ -82,17 +97,7 @@ async function startIsolatedJob(
       if (event.type === 'background_task_updated') resolve(event);
     });
   });
-  const { id } = await manager.spawn({
-    agentType: 'general-purpose',
-    label: 'Isolated job',
-    parentSessionId: 'session_parent',
-    mode: 'background',
-    depth: 1,
-    cwd: '/repo',
-    prompt: 'Work',
-    isolation: 'worktree',
-    permissionPolicy: 'inherit-allowlist',
-  });
+  const { id } = await manager.spawn(REQUEST);
   return {
     id,
     manager,
@@ -106,8 +111,7 @@ async function startIsolatedJob(
     leave: async (): Promise<void> => {
       leave();
       await handle!.released;
-      // By the next macrotask every promise that could settle has settled.
-      await new Promise((resolve) => setImmediate(resolve));
+      await settlePromises();
     },
   };
 }
@@ -205,7 +209,38 @@ describe('a task is left as it ended', () => {
     await job.leave();
 
     expect(job.tasks.get(job.id)).toMatchObject({ status: 'completed', ...NAMED });
-    expect(types(job.events).at(-1)).toBe('background_task_completed');
+    expect(types(job.events)).toEqual([
+      'background_task_created',
+      'background_task_started',
+      'background_task_completed',
+    ]);
+  });
+
+  it('when a runner tells of the worktree before the result that names it', async () => {
+    let answer: (result: ISubagentJobResult) => void = () => undefined;
+    const result = new Promise<ISubagentJobResult>((resolve) => (answer = resolve));
+    const manager = new SubagentManager({
+      runner: {
+        start: (job) => ({
+          taskId: job.taskId,
+          result,
+          released: Promise.resolve(NAMED),
+          cancel: () => Promise.resolve(),
+          send: () => Promise.resolve(),
+        }),
+      },
+    });
+    const events: TBackgroundTaskEvent[] = [];
+    manager.getBackgroundTaskManager().subscribe((event) => events.push(event));
+    const { id } = await manager.spawn(REQUEST);
+    await settlePromises();
+    expect(manager.get(id)).not.toHaveProperty('worktreePath');
+
+    answer({ taskId: id, output: 'done', metadata: NAMED });
+    await manager.wait(id);
+    await settlePromises();
+    expect(manager.get(id)).toMatchObject({ status: 'completed', ...NAMED });
+    expect(types(events)).not.toContain('background_task_updated');
   });
 
   it('when it was closed before the job was gone', async () => {
