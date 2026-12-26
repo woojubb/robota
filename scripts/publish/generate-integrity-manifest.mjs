@@ -20,7 +20,6 @@ const productConfigSha256 = process.env.PRODUCT_CONFIG_SHA256;
 const packageScope = process.env.PRODUCT_PACKAGE_SCOPE;
 const installLockOutput = process.env.RELEASE_INSTALL_LOCK;
 const component = process.env.RELEASE_COMPONENT ?? 'cli';
-const releaseVersion = process.env.RELEASE_VERSION;
 if (!registry?.startsWith('https://') || !tag || !/^[0-9A-Za-z._+-]+$/u.test(tag)) {
   throw new Error('release registry and a safe release tag are required');
 }
@@ -34,11 +33,11 @@ if (!/^@[a-z0-9][a-z0-9._-]*$/u.test(packageScope ?? '') || !installLockOutput) 
   throw new Error('package scope and release install lock output are required');
 }
 
-const packages = readRetainedRelease(packDirectory, {
+const { packages: retained, versions } = readRetainedRelease(packDirectory, {
   component,
   scope: packageScope,
-  version: releaseVersion,
-}).map(({ name, version, integrity }) => ({ name, version, integrity }));
+});
+const packages = retained.map(({ name, version, integrity }) => ({ name, version, integrity }));
 // Wait, within one bound shared with the lock generation below, for the registry to serve the uploaded
 // versions; a failed receipt can still resume from the retained artifact without rebuilding.
 const waitStarted = Date.now();
@@ -83,6 +82,6 @@ try {
 const installLockSha256 = createHash('sha256').update(lockBytes).digest('hex');
 writeFileSync(
   output,
-  `${JSON.stringify({ version: 1, tag, sourceCommit, productConfigSha256, packageScope, registry, installLockSha256, packages }, null, 2)}\n`,
+  `${JSON.stringify({ version: 1, tag, sourceCommit, productConfigSha256, packageScope, registry, installLockSha256, versions: Object.fromEntries(versions), packages }, null, 2)}\n`,
   { mode: 0o600 },
 );

@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * Check the packed tarballs of one release component, exactly the files that will be uploaded. Nothing here reads a
- * registry. For the component as a whole:
- * - the release rule in `release-set.mjs` holds;
- * - it loads from its own packed files: each tarball is unpacked beside links to the packages its manifest declares,
- *   a sibling as the unpacked sibling and a third party from the workspace's install, and `import()`, and `require()`
- *   where an entry declares it, runs for every JavaScript entry in its own Node process. The layout tools below only
- *   read files, so an undeclared dependency, a missing export or a chunk left out of a tarball passes them.
- * For each tarball:
+ * Check the packed tarballs of one release component and retain those to upload. The release rule in
+ * `release-set.mjs` holds for all of them. To upload are the SDK packages whose version the registry does not have;
+ * the command line has one package, whose upload decides about its version. Those to upload, as a whole:
+ * - load as a consumer installs them: each tarball is unpacked beside links to the packages its manifest declares, a
+ *   sibling as its unpacked tarball and a third party from the workspace's install, and `import()`, and `require()`
+ *   where an entry declares it, runs for every JavaScript entry in its own Node process. A sibling that is not
+ *   uploaded is the registry's own tarball, not this workspace's build of that version, and keeps the sibling rule
+ *   too. The layout tools below only read files, so an undeclared dependency, a missing export or a chunk left out of
+ *   a tarball passes them.
+ * For each tarball to upload:
  * - every file a package declares (main, module, types, exports, bin) is inside its tarball, and no
  *   `workspace:` specifier remains — catches a build that left `dist` empty or unpacked (for example a
  *   symlinked `dist`, which `pnpm pack` skips);
@@ -24,7 +26,7 @@
  *   `require('<package>/package.json')`), and the package's README.md (npm's package page) and
  *   CHANGELOG.md ship with it.
  *
- * Usage: node scripts/publish/verify-tarballs.mjs <directory-with-tgz-files>
+ * Usage: node scripts/publish/verify-tarballs.mjs <directory-with-tgz-files> <empty-directory-for-those-to-upload>
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
@@ -33,7 +35,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { releasePackages } from '../harness/workspace-packages.mjs';
-import { readReleaseTarballs, releaseNames, releaseSetProblems } from './release-set.mjs';
+import { publishedDist, publishedSiblings } from './registry-versions.mjs';
+import {
+  concurrently,
+  readReleaseTarballs,
+  releaseNames,
+  releaseSetProblems,
+  retainRelease,
+  siblingProblems,
+  versionsOf,
+} from './release-set.mjs';
 
 function declaredPaths(manifest) {
   const paths = [];
@@ -79,20 +90,22 @@ const PROBES = {
 };
 
 /**
- * Loads every JavaScript entry of the packed `packages` from those files alone.
+ * Loads every JavaScript entry of the packed `packages`, with the tarballs in `siblings` for the ones they name.
  * @param {Array<{ tarball: string, manifest: object }>} packages
+ * @param {Array<{ tarball: string, manifest: object }>} siblings
  * @param {(name: string) => string} installedDir The `node_modules` that holds a package's third-party dependencies.
  */
-export function loadProblems(packages, installedDir) {
+export function loadProblems(packages, siblings, installedDir) {
   // Node names a module by its real path, so the scratch directory is used by that name too.
   const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'release-set-')));
   // Apart from each other, so that a sibling is found only through the manifest that declares it.
+  const unpacked = [...packages, ...siblings];
   const directories = new Map(
-    packages.map(({ manifest }, index) => [manifest.name, path.join(scratch, String(index))]),
+    unpacked.map(({ manifest }, index) => [manifest.name, path.join(scratch, String(index))]),
   );
   const problems = [];
   try {
-    for (const { tarball, manifest } of packages) {
+    for (const { tarball, manifest } of unpacked) {
       const directory = directories.get(manifest.name);
       mkdirSync(directory);
       execFileSync('tar', ['-xzf', tarball, '-C', directory, '--strip-components=1']);
@@ -223,35 +236,59 @@ function layoutProblems({ tarball, manifest }) {
   return problems.map((problem) => `${manifest.name}: ${problem}`);
 }
 
+function refuse(problems) {
+  if (!problems.length) return;
+  for (const problem of problems) process.stderr.write(`❌ ${problem}\n`);
+  process.stderr.write(`Release check failed (${problems.length} problems).\n`);
+  process.exit(1);
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
-  const directory = process.argv[2];
-  const { PRODUCT_PACKAGE_SCOPE: scope, RELEASE_COMPONENT: component = 'sdk' } = process.env;
-  if (!directory || !scope) {
-    process.stderr.write('usage: PRODUCT_PACKAGE_SCOPE=<scope> verify-tarballs.mjs <directory>\n');
+  const [directory, uploadDirectory] = process.argv.slice(2);
+  const {
+    PRODUCT_PACKAGE_SCOPE: scope,
+    PROJECT_NPM_REGISTRY_URL: registry,
+    RELEASE_COMPONENT: component = 'sdk',
+  } = process.env;
+  if (!uploadDirectory || !scope || !registry) {
+    process.stderr.write(
+      'usage: PRODUCT_PACKAGE_SCOPE=<scope> PROJECT_NPM_REGISTRY_URL=<url> verify-tarballs.mjs <directory> <upload-directory>\n',
+    );
     process.exit(1);
   }
   const packages = readReleaseTarballs(directory);
-  const problems = releaseSetProblems(
-    packages.map(({ manifest }) => manifest),
-    releaseNames(ROOT, component, scope),
-    scope,
+  refuse(releaseSetProblems(packages, releaseNames(ROOT, component, scope), scope));
+  const versions = versionsOf(packages);
+  const dists = new Map();
+  if (component === 'sdk')
+    await concurrently([...versions], 6, async ([name, version]) =>
+      dists.set(name, await publishedDist(name, version, registry)),
+    );
+  const uploads = packages.filter(({ manifest }) => !dists.get(manifest.name));
+  refuse(uploads.flatMap(layoutProblems));
+
+  const scratch = mkdtempSync(path.join(os.tmpdir(), 'published-siblings-'));
+  process.once('exit', () => rmSync(scratch, { recursive: true, force: true }));
+  const siblings = await publishedSiblings(uploads, versions, dists, scratch);
+  refuse(
+    siblingProblems(
+      siblings.map(({ manifest }) => manifest),
+      versions,
+      scope,
+    ).map((problem) => `already published: ${problem}; it needs a new version`),
   );
-  problems.push(...packages.flatMap(layoutProblems));
-  // An incomplete set fails to load for the reason already named.
-  if (problems.length === 0) {
-    const installed = new Map(releasePackages(ROOT, component).map(({ name, dir }) => [name, dir]));
-    problems.push(
-      ...loadProblems(packages, (name) => path.join(installed.get(name), 'node_modules')),
-    );
-  }
-  for (const problem of problems) process.stderr.write(`❌ ${problem}\n`);
-  if (problems.length) {
-    process.stderr.write(
-      `Release check failed (${problems.length} problems, ${packages.length} tarballs).\n`,
-    );
-    process.exit(1);
-  }
+  const installed = new Map(releasePackages(ROOT, component).map(({ name, dir }) => [name, dir]));
+  refuse(loadProblems(uploads, siblings, (name) => path.join(installed.get(name), 'node_modules')));
+  retainRelease(uploadDirectory, uploads, versions);
+  const list = (entries) =>
+    entries.map(({ manifest }) => `  ${manifest.name}@${manifest.version}\n`).join('');
   process.stdout.write(
-    `✓ ${packages.length} tarballs are the whole ${component} component at ${packages[0].manifest.version}, contain every declared file, pass publint and attw, and load from their own packed files\n`,
+    `✓ ${packages.length} tarballs are the whole ${component} component and name their siblings exactly\n` +
+      (uploads.length
+        ? `✓ ${uploads.length} to upload, which pass the layout checks and load as they will be installed:\n${list(uploads)}`
+        : '✓ nothing to upload: the registry has every version\n') +
+      (siblings.length
+        ? `✓ loaded with the registry's own tarballs of ${siblings.length} siblings they name:\n${list(siblings)}`
+        : ''),
   );
 }

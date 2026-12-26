@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
 # publish-packages.sh — the one path of a release: RELEASE_COMPONENT `sdk` (default) is every public SDK package,
-# which is one set; `cli` is the command line.
+# each at its own version; `cli` is the command line.
 #
 # Usage, in a generated product workspace:
 #   pnpm release:check                              # install, build, pack and check; publishes nothing
-#   publish-packages.sh --pack-dir <dir>            # the same, keeping the checked tarballs in an empty <dir>
+#   publish-packages.sh --pack-dir <dir>            # the same, keeping the tarballs to upload in an empty <dir>
 #   publish-packages.sh --trusted --pack-dir <dir>  # upload exactly those tarballs (for publish.yml)
 #
 # `--trusted` is meant for publish.yml, where npm uses the workflow's OIDC identity and the approval environment
@@ -54,12 +54,11 @@ export RELEASE_COMPONENT="${RELEASE_COMPONENT:-sdk}"
 # A retained artifact is already built, packed and checked. Never recreate it on retry.
 if [ "$TRUSTED" = "true" ]; then
   export npm_config_registry="$REGISTRY" npm_config_fetch_timeout=15000 npm_config_fetch_retries=0
-  node scripts/publish/publish-tarballs.mjs "${PACK_DIR:?--trusted requires --pack-dir}" \
-    "${RELEASE_VERSION:?A retained artifact requires its exact release version.}"
+  node scripts/publish/publish-tarballs.mjs "${PACK_DIR:?--trusted requires --pack-dir}"
   echo "🔐 Binding registry tarballs to the reviewed release source..."
   node scripts/publish/generate-integrity-manifest.mjs "$PACK_DIR" \
     "${RELEASE_INTEGRITY_MANIFEST:?Set RELEASE_INTEGRITY_MANIFEST to the receipt path.}"
-  echo "🎉 Published $RELEASE_COMPONENT $RELEASE_VERSION"
+  echo "🎉 Published the $RELEASE_COMPONENT release"
   exit 0
 fi
 
@@ -71,14 +70,16 @@ DIRECTORIES=$(node --input-type=module -e '
 ' "$RELEASE_COMPONENT")
 FILTERS=()
 while IFS= read -r DIRECTORY; do FILTERS+=(--filter "{$DIRECTORY}..."); done <<< "$DIRECTORIES"
-PACK_DIR="${PACK_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/package-pack.XXXXXX")}"
+PACK_DIR="${PACK_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/package-upload.XXXXXX")}"
 mkdir -p "$PACK_DIR"
 PACK_DIR="$(cd "$PACK_DIR" && pwd)"
+PACKED="$(mktemp -d "${TMPDIR:-/tmp}/package-pack.XXXXXX")"
+trap 'rm -rf "$PACKED"' EXIT
 pnpm install --frozen-lockfile --filter robota-monorepo "${FILTERS[@]}"
 pnpm -r "${FILTERS[@]}" run build
 node scripts/harness/check-publish-safety.mjs
 while IFS= read -r DIRECTORY; do
-  (cd "$DIRECTORY" && pnpm pack --pack-destination "$PACK_DIR" >/dev/null)
+  (cd "$DIRECTORY" && pnpm pack --pack-destination "$PACKED" >/dev/null)
 done <<< "$DIRECTORIES"
-node scripts/publish/verify-tarballs.mjs "$PACK_DIR"
-echo "Checked release tarballs are in $PACK_DIR; nothing was published."
+node scripts/publish/verify-tarballs.mjs "$PACKED" "$PACK_DIR"
+echo "The tarballs to upload are in $PACK_DIR; nothing was published."

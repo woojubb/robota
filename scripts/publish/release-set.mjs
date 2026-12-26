@@ -1,10 +1,10 @@
 /**
- * What one publication run releases, read from the packed files: the rule those files keep and the order they are
- * uploaded in. The upload job runs this from a bare checkout, so it uses Node built-ins only.
+ * What one publication run releases, read from the packed files: the rule those files keep, what is retained of them
+ * for the upload job, and the order they are uploaded in. The upload job runs this from a bare checkout, so it uses Node built-ins only.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { releasePackages } from '../harness/workspace-packages.mjs';
@@ -13,60 +13,97 @@ import { releasePackages } from '../harness/workspace-packages.mjs';
 export const releaseNames = (root, component, scope) =>
   releasePackages(root, component).map(({ name }) => `${scope}${name.slice(name.indexOf('/'))}`);
 
-export function readReleaseTarballs(directory) {
-  return readdirSync(directory)
+export const integrityOf = (bytes) =>
+  `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
+
+export const readTarball = (tarball) => ({
+  tarball,
+  manifest: JSON.parse(
+    execFileSync('tar', ['-xzOf', tarball, 'package/package.json'], { encoding: 'utf8' }),
+  ),
+  integrity: integrityOf(readFileSync(tarball)),
+});
+
+export const readReleaseTarballs = (directory) =>
+  readdirSync(directory)
     .filter((file) => file.endsWith('.tgz'))
     .sort()
-    .map((file) => {
-      const tarball = path.resolve(directory, file);
-      const manifest = JSON.parse(
-        execFileSync('tar', ['-xzOf', tarball, 'package/package.json'], { encoding: 'utf8' }),
-      );
-      const digest = createHash('sha512').update(readFileSync(tarball)).digest('base64');
-      return { tarball, manifest, integrity: `sha512-${digest}` };
-    });
-}
+    .map((file) => readTarball(path.resolve(directory, file)));
+
+export const versionsOf = (packages) =>
+  new Map(packages.map(({ manifest }) => [manifest.name, manifest.version]));
 
 /**
- * The release rule: the packed files are exactly the expected packages at one version, and each names a package of
- * the scope only as a regular dependency on a member at exactly that version. It covers one package's tree: an
- * application that installs several of them gets one set only when it asks for equal versions.
+ * The sibling rule: each manifest is a member at its version in `versions`, and names a package of the scope only as
+ * a regular dependency on a member at exactly that member's version. It covers one package's tree: an application
+ * that installs several of them gets one copy of each only when it takes their versions from one release.
  */
-export function releaseSetProblems(manifests, expectedNames, scope) {
+export function siblingProblems(manifests, versions, scope) {
+  const problems = [];
+  for (const { name, version, ...manifest } of manifests) {
+    if (versions.get(name) !== version)
+      problems.push(`${name}@${version} is not the version of a member of this release`);
+    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
+      for (const [key, specifier] of Object.entries(manifest[field] ?? {})) {
+        if (!key.startsWith(`${scope}/`) && !specifier.includes(`${scope}/`)) continue;
+        if (field !== 'dependencies' || !versions.has(key) || specifier !== versions.get(key))
+          problems.push(
+            `${name}@${version}: ${field} names ${key} as ${specifier}, not a member in dependencies at exactly its version${versions.has(key) ? ` ${versions.get(key)}` : ''}`,
+          );
+      }
+  }
+  return problems;
+}
+
+/** The release rule: the packed files are exactly the expected packages, and they keep the sibling rule. */
+export function releaseSetProblems(packages, expectedNames, scope) {
+  const manifests = packages.map(({ manifest }) => manifest);
   const names = manifests.map(({ name }) => name);
-  const versions = [...new Set(manifests.map(({ version }) => version))];
-  const problems = [
+  return [
     ...expectedNames.filter((name) => !names.includes(name)).map((name) => `${name} is missing`),
     ...names
       .filter((name, index) => !expectedNames.includes(name) || names.indexOf(name) !== index)
       .map((name) => `${name} is not expected, or is packed twice`),
+    ...siblingProblems(manifests, versionsOf(packages), scope),
   ];
-  if (versions.length !== 1)
-    problems.push(`one version is required, not ${versions.join(', ') || 'none'}`);
-  for (const { name, version, ...manifest } of manifests)
-    for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies'])
-      for (const [key, specifier] of Object.entries(manifest[field] ?? {})) {
-        if (!key.startsWith(`${scope}/`) && !specifier.includes(`${scope}/`)) continue;
-        if (field !== 'dependencies' || !expectedNames.includes(key) || specifier !== version)
-          problems.push(
-            `${name}: ${field} names ${key} as ${specifier}, not a member at ${version} in dependencies`,
-          );
-      }
-  return problems;
 }
 
-/** The retained tarballs of a release, or an error when they are not `component` at `version`. */
-export function readRetainedRelease(directory, { component, scope, version }) {
+const VERSIONS_FILE = 'versions.json';
+
+/** Keeps for the upload job the tarballs to upload, and the version of every member of the component. */
+export function retainRelease(directory, uploads, versions) {
+  for (const { tarball } of uploads)
+    copyFileSync(tarball, path.join(directory, path.basename(tarball)));
+  writeFileSync(
+    path.join(directory, VERSIONS_FILE),
+    `${JSON.stringify(Object.fromEntries(versions), null, 2)}\n`,
+  );
+}
+
+/** The retained tarballs and member versions, or an error when they are not a prepared release of `component`. */
+export function readRetainedRelease(directory, { component, scope }) {
   const packages = readReleaseTarballs(directory);
-  const problems = releaseSetProblems(
+  const versions = new Map(
+    Object.entries(JSON.parse(readFileSync(path.join(directory, VERSIONS_FILE), 'utf8'))),
+  );
+  const expected = releaseNames(path.join(import.meta.dirname, '..', '..'), component, scope);
+  const problems = siblingProblems(
     packages.map(({ manifest }) => manifest),
-    releaseNames(path.join(import.meta.dirname, '..', '..'), component, scope),
+    versions,
     scope,
   );
-  if (packages[0]?.manifest.version !== version)
-    problems.push(`the tarballs are not version ${version}`);
-  if (problems.length) throw new Error(`Not the reviewed release:\n${problems.join('\n')}`);
-  return packages.map((entry) => ({ ...entry, name: entry.manifest.name, version }));
+  if ([...versions.keys()].sort().join() !== expected.sort().join())
+    problems.push(`its members are not the packages of the ${component} component`);
+  if (!packages.length) problems.push('it has no tarball to upload');
+  if (problems.length) throw new Error(`Not the prepared release:\n${problems.join('\n')}`);
+  return {
+    packages: packages.map((entry) => ({
+      ...entry,
+      name: entry.manifest.name,
+      version: entry.manifest.version,
+    })),
+    versions,
+  };
 }
 
 /** The packages in upload order: each wave depends only on packages of the waves before it. */
