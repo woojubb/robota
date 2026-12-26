@@ -93,6 +93,7 @@ export interface ISubagentRunner {
   /**
    * Starts a job. It throws only when nothing of the job is left running: one refused once its process
    * exists is a handle whose `result` rejects, since only a handle can say when that process is gone.
+   * The same holds for one that leaves a worktree to keep, which only a handle's `released` can name.
    */
   start(job: ISubagentJobStart): ISubagentJobHandle;
 }

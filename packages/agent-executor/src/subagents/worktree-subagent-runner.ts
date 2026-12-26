@@ -35,7 +35,10 @@ export interface IPreparedSubagentWorktree {
 
 export interface ISubagentWorktreeAdapter {
   prepare(request: ISubagentWorktreePrepareRequest): IPreparedSubagentWorktree;
-  /** Whether `remove` would lose nothing: neither uncommitted changes nor commits the job made. */
+  /**
+   * Whether `remove` would lose nothing: neither uncommitted changes nor commits the job made. It throws
+   * when it cannot tell; the worktree is then kept, and the message says why on the task.
+   */
   isClean(worktree: IPreparedSubagentWorktree): boolean;
   /** What makes the worktree not clean, for whoever is to act on it. */
   getStatus?(worktree: IPreparedSubagentWorktree): string;
@@ -89,8 +92,9 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
       handle = this.options.runner.start(createWorktreeJob(job, worktree));
     } catch (error) {
       // Nothing of a job that throws at its start is left running.
-      this.removeUnlessChanged(job, worktree);
-      throw error;
+      const kept = this.removeUnlessChanged(job, worktree);
+      if (!kept) throw error;
+      return failedAtStart(job, kept, error);
     }
     return this.createHandle(handle, job, worktree);
   }
@@ -102,9 +106,7 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
   ): ISubagentJobHandle {
     let keptAtAnswer: IKeptTaskWorktree | undefined;
     const result = handle.result.then((inner) => {
-      if (!this.options.worktreeAdapter.isClean(worktree)) {
-        keptAtAnswer = describeKeptWorktree(this.options, worktree);
-      }
+      keptAtAnswer = keptUnlessClean(this.options, worktree);
       return withWorktreeDecision(inner, keptAtAnswer);
     });
     // The process of the job works in the worktree until it is gone, which can be well after its answer.
@@ -137,27 +139,28 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
   }
 
   /**
-   * Removes the worktree of a job of which nothing runs any more. One that has changes is kept and
-   * returned: they were made after the job answered, or by a job that never did, so no result names
-   * them. They are logged too, for a session that ends before anyone reads the task. Never throws: the
-   * job's own outcome stands, whatever becomes of its worktree.
+   * Removes the worktree of a job of which nothing runs any more. One that is not known to be clean is
+   * kept and returned: the job changed it after its answer, or never gave one, so no result names it. It
+   * is logged too, for a session that ends before anyone reads the task. Never throws: the job's own
+   * outcome stands, whatever becomes of its worktree.
    */
   private removeUnlessChanged(
     job: ISubagentJobStart,
     worktree: IPreparedSubagentWorktree,
   ): IKeptTaskWorktree | undefined {
     const { worktreePath, branchName } = worktree;
+    const kept = keptUnlessClean(this.options, worktree);
+    if (kept) {
+      logger.warn('worktree kept, and no job result names it', {
+        taskId: job.taskId,
+        worktreePath,
+        branchName,
+        status: kept.worktreeStatus,
+        next: kept.worktreeNextAction,
+      });
+      return kept;
+    }
     try {
-      if (!this.options.worktreeAdapter.isClean(worktree)) {
-        const kept = describeKeptWorktree(this.options, worktree);
-        logger.warn('worktree kept: it has changes no job result names', {
-          taskId: job.taskId,
-          worktreePath,
-          branchName,
-          next: kept.worktreeNextAction,
-        });
-        return kept;
-      }
       this.options.worktreeAdapter.remove(worktree);
     } catch (error) {
       logger.warn('worktree could not be removed', {
@@ -205,9 +208,9 @@ function createWorktreeJob(
 }
 
 /**
- * Says what was decided for the worktree when the job answered: `keep` when it has changes, with what
- * is needed to act on them, or `remove`. The removal follows once nothing of the job runs in it (the
- * handle's `released`), so the result does not claim it.
+ * Says what was decided for the worktree when the job answered: `keep` unless it is known to be clean,
+ * with what is needed to act on it, or `remove`. The removal follows once nothing of the job runs in
+ * it (the handle's `released`), so the result does not claim it.
  */
 function withWorktreeDecision(
   result: ISubagentJobResult,
@@ -223,10 +226,47 @@ function withWorktreeDecision(
   };
 }
 
-/** What whoever is to act on a kept worktree needs to know of it. */
-function describeKeptWorktree(
+/**
+ * The handle of a job that threw at its start and left a worktree to keep: it has failed already, and
+ * its `released` names the worktree, which a throw could not.
+ */
+function failedAtStart(
+  job: ISubagentJobStart,
+  kept: IKeptTaskWorktree,
+  reason: unknown,
+): ISubagentJobHandle {
+  const result = Promise.reject<never>(reason);
+  void result.catch(() => undefined);
+  return {
+    taskId: job.taskId,
+    result,
+    released: Promise.resolve(kept),
+    cancel: () => Promise.resolve(),
+    send: () => Promise.reject(new Error('The subagent failed at its start and takes no prompt.')),
+  };
+}
+
+/**
+ * The one judgement of a worktree: `undefined` when it is clean, so a removal loses nothing, and what
+ * names it otherwise. One that cannot be judged may hold the work of the job, so it is kept as well.
+ */
+function keptUnlessClean(
   options: IWorktreeSubagentRunnerOptions,
   worktree: IPreparedSubagentWorktree,
+): IKeptTaskWorktree | undefined {
+  try {
+    if (options.worktreeAdapter.isClean(worktree)) return undefined;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return describeKeptWorktree(worktree, `(not known: git could not be asked: ${reason})`);
+  }
+  return describeKeptWorktree(worktree, getWorktreeStatus(options, worktree));
+}
+
+/** What whoever is to act on a kept worktree needs to know of it. */
+function describeKeptWorktree(
+  worktree: IPreparedSubagentWorktree,
+  worktreeStatus: string,
 ): IKeptTaskWorktree {
   const { worktreePath, branchName, baseRevision, parentStatus } = worktree;
   return {
@@ -234,7 +274,7 @@ function describeKeptWorktree(
     branchName,
     ...(baseRevision !== undefined ? { worktreeBaseRevision: baseRevision } : {}),
     ...(parentStatus !== undefined ? { parentWorktreeStatus: parentStatus } : {}),
-    worktreeStatus: getWorktreeStatus(options, worktree),
+    worktreeStatus,
     worktreeNextAction: formatWorktreeNextAction(worktree),
   };
 }

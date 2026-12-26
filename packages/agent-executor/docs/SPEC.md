@@ -174,8 +174,11 @@ is looked at once more before it is removed.
 `released` carries the worktree that is kept for the job, if there is one, and the task manager names
 it on a task whose result did not, because the job failed, was cancelled or changed the worktree after
 its answer. The fields are the ones a result would have filled, so whoever started the job can fetch
-the work. The runner logs a kept worktree that no result of the job names, for a session that ends
-before anyone reads the task, and a removal that fails. None of this changes the job's outcome.
+the work. A worktree git cannot judge may hold work, so it is kept and named like one that does, with
+the reason as its status; and a job that throws at its start names the worktree it leaves in the same
+way. The runner also logs a kept worktree that no result of the job names, for a session that ends
+before anyone reads the task, and a removal that fails: that worktree was clean, so only the log tells
+of it. None of this changes the job's outcome.
 
 The hook executors that run the worktree hooks are required options: running a hook needs a host, so
 the composition root supplies them. The runner awaits none of those hooks and hands each to the owner
