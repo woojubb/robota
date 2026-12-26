@@ -158,8 +158,9 @@ type TEscapeState = 'none' | 'escape' | 'sequence';
 
 /**
  * Turns raw key bytes into lines; keeps what was typed ahead for the next read. Escape sequences and
- * control characters are dropped, ctrl-C and ctrl-D cancel, and so does the end of the input. The console prompt on Windows reads its
- * secrets through this same class, so the same keystrokes give the same secret on every platform.
+ * control characters are dropped, ctrl-U starts the line again, ctrl-C and ctrl-D cancel, and so does
+ * the end of the input. The hidden prompt (`startup/hidden-prompt.ts`) reads a terminal through this
+ * same class, so the same keystrokes give the same secret there and on every platform.
  */
 export class SecretLineReader {
   private pending: IPendingRead | undefined;

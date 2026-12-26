@@ -1,11 +1,17 @@
 /**
- * Reading one secret line without echoing it: raw mode on a terminal, the first line of stdin
- * otherwise (so a secret can be piped in rather than typed into a command line or a file).
+ * Reading one secret line without echoing it: from the terminal, or the first line of stdin where
+ * that is a pipe (so a secret can be piped in rather than typed into a command line or a file).
+ *
+ * What a person types at a terminal is read by {@link SecretLineReader}, the reader of the controlling
+ * terminal too. This file holds the choice between the two inputs and the reading of a pipe, whose
+ * characters are taken as they are: what is a key at a terminal is part of the secret there.
  *
  * At a terminal only Enter makes what was typed an answer. A pipe that ends is complete without a
  * line break, because what wrote the secret into it need not add one; a pipe that closes or fails
  * before its end is not. An input that had gone before the prompt gives no answer at all.
  */
+import { StringDecoder } from 'node:string_decoder';
+
 import {
   SecretInputCancelled,
   SecretLineReader,
@@ -44,22 +50,19 @@ export class HiddenPromptTooLongError extends Error {
 }
 
 export interface IHiddenPromptOptions {
+  /** The longest line accepted. At a terminal it is the line that Enter ended which is measured. */
   readonly maxLength?: number;
   /**
    * Refuse, before writing the prompt or touching the input, unless the input is a terminal in raw
-   * mode's reach. Without it a piped input is read, which lets a secret arrive from a pipe; a
-   * passphrase must be typed at a terminal. The line is then read the way the controlling-terminal
-   * path reads it, so a keyring passphrase typed here derives the same key as on macOS or Linux.
+   * mode's reach. Without it a piped input is read as well, which lets a secret arrive from a pipe;
+   * a passphrase must be typed at a terminal.
    */
   readonly requireTty?: boolean;
-  /** Show the line as it is typed at the terminal {@link requireTty} asks for: it is no secret. */
+  /** Show the line as it is typed at a terminal: it is no secret. */
   readonly echo?: boolean;
   /** Stops reading; the prompt rejects as cancelled. */
   readonly signal?: AbortSignal;
 }
-const CTRL_C = '\u0003';
-const CTRL_D = '\u0004';
-const BACKSPACE = new Set(['\u007f', '\b']);
 
 export interface IHiddenPromptStreams {
   readonly input: NodeJS.ReadableStream & { isTTY?: boolean; setRawMode?: (raw: boolean) => void };
@@ -74,57 +77,56 @@ export function promptHiddenLine(
   },
   options: IHiddenPromptOptions = {},
 ): Promise<string> {
-  const { input, output } = streams;
+  const { input } = streams;
   const maxLength = options.maxLength ?? DEFAULT_MAX_LENGTH;
-  const raw = input.isTTY === true && typeof input.setRawMode === 'function';
-  if (options.requireTty === true) {
-    if (!raw) return Promise.reject(new HiddenPromptTerminalRequiredError());
+  if (input.isTTY === true && typeof input.setRawMode === 'function') {
     return readTerminalLine(prompt, streams, maxLength, options);
   }
+  if (options.requireTty === true) return Promise.reject(new HiddenPromptTerminalRequiredError());
+  return readPipedLine(prompt, streams, maxLength, options.signal);
+}
+
+/** The first line of a pipe, every character as it came; one split across two reads is joined. */
+function readPipedLine(
+  prompt: string,
+  { input, output }: IHiddenPromptStreams,
+  maxLength: number,
+  signal: AbortSignal | undefined,
+): Promise<string> {
   output.write(prompt);
   return new Promise((resolve, reject) => {
+    const decoder = new StringDecoder('utf8');
     let value = '';
-    const onAbort = (): void => finish(new HiddenPromptCancelledError());
     const finish = (error?: Error): void => {
-      options.signal?.removeEventListener('abort', onAbort);
+      signal?.removeEventListener('abort', cancel);
       stopFollowing();
-      if (raw) input.setRawMode?.(false);
       input.pause();
-      if (raw) output.write('\n');
       if (error === undefined) resolve(value);
       else reject(error);
     };
+    const cancel = (): void => finish(new HiddenPromptCancelledError());
     const onData = (chunk: Buffer | string): void => {
-      for (const char of String(chunk)) {
+      for (const char of typeof chunk === 'string' ? chunk : decoder.write(chunk)) {
         if (char === '\r' || char === '\n') return finish();
-        if (raw && (char === CTRL_C || char === CTRL_D)) {
-          return finish(new HiddenPromptCancelledError());
-        }
-        if (raw && BACKSPACE.has(char)) {
-          value = value.slice(0, -1);
-          continue;
-        }
         value += char;
         if (value.length > maxLength) return finish(new HiddenPromptTooLongError());
       }
     };
+    const onEnd = (): void => {
+      // A character that the end cut short is not passed over: the value is wrong, and must look it.
+      value += decoder.end();
+      finish(value.length > maxLength ? new HiddenPromptTooLongError() : undefined);
+    };
     const stopFollowing = followInput(input, onData, (event) =>
-      finish(event === 'end' && !raw ? undefined : new HiddenPromptCancelledError()),
+      event === 'end' ? onEnd() : cancel(),
     );
-    if (options.signal?.aborted === true || inputHasGone(input)) {
-      return finish(new HiddenPromptCancelledError());
-    }
-    options.signal?.addEventListener('abort', onAbort, { once: true });
-    if (raw) input.setRawMode?.(true);
+    if (signal?.aborted === true || inputHasGone(input)) return cancel();
+    signal?.addEventListener('abort', cancel, { once: true });
     input.resume();
   });
 }
 
-/**
- * One line through the secret terminal's own reader: escape sequences and control characters are
- * dropped, ctrl-C, ctrl-D and a terminal that goes away cancel, and a character split across two reads
- * is joined.
- */
+/** One line typed at a terminal, by the reader that says what each key does. */
 async function readTerminalLine(
   prompt: string,
   { input, output }: IHiddenPromptStreams,
