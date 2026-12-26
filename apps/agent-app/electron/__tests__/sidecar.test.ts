@@ -22,7 +22,6 @@ import {
   parseDaemonStartOutput,
   parseRecentFolders,
   parseTrustStatusOutput,
-  parseTrustWorkspaceRoot,
   parseTrustedProviderEnvironmentReferences,
   RECENT_FOLDER_LIMIT,
   rememberRecentFolder,
@@ -115,6 +114,7 @@ describe('parseTrustStatusOutput', () => {
     expect(
       parseTrustStatusOutput(status({ loads: ['  [file] AGENTS.md — Agent instructions'] })),
     ).toEqual({
+      askable: true,
       question: { folder: '/work/repo', loads: ['  [file] AGENTS.md — Agent instructions'] },
       workspace: '/work/repo',
     });
@@ -130,16 +130,31 @@ describe('parseTrustStatusOutput', () => {
     expect(approve.mock.calls).toEqual([[workspace, 'candidate']]);
   });
 
-  it('asks nothing for a trusted folder, one a grant cannot change, or an unexpected answer', () => {
-    expect(parseTrustStatusOutput(status({ state: 'trusted', askable: false }))).toBeUndefined();
-    expect(
-      parseTrustStatusOutput(status({ state: 'identity-unavailable', askable: false })),
-    ).toBeUndefined();
+  it.each(['identity-unavailable', 'store-unavailable'])(
+    'keeps both names of a folder that no grant can cover: %s',
+    (state) => {
+      const workspace = '/work/\u202egnp.repo';
+      const folder = '/work/<U+202E>gnp.repo';
+      expect(parseTrustStatusOutput(status({ state, askable: false, workspace, folder }))).toEqual({
+        askable: false,
+        question: { folder, loads: [] },
+        workspace,
+      });
+    },
+  );
+
+  it('has no one to ask about a trusted folder', () => {
+    expect(parseTrustStatusOutput(status({ state: 'trusted', askable: false }))?.askable).toBe(false);
+    expect(parseTrustStatusOutput(status({ state: 'trusted', askable: undefined }))?.askable).toBe(false);
+  });
+
+  it('reads no status from an unexpected answer, or from one that lacks a name of the folder', () => {
     expect(parseTrustStatusOutput('')).toBeUndefined();
     expect(parseTrustStatusOutput('Workspace trust: untrusted\n')).toBeUndefined();
     expect(parseTrustStatusOutput(`${status({})}${status({})}`)).toBeUndefined();
     expect(parseTrustStatusOutput(status({ workspace: '' }))).toBeUndefined();
     expect(parseTrustStatusOutput(status({ folder: undefined }))).toBeUndefined();
+    expect(parseTrustStatusOutput(status({ askable: false, folder: undefined }))).toBeUndefined();
   });
 
   it('keeps the rows it can show and counts the rest', () => {
@@ -154,14 +169,6 @@ describe('parseTrustStatusOutput', () => {
     expect(isTrustChoice('yes')).toBe(false);
     expect(isTrustChoice(undefined)).toBe(false);
   });
-});
-
-it('keeps the resolved root for Restricted when a Git trust store is unavailable', () => {
-  expect(parseTrustWorkspaceRoot(JSON.stringify({ state: 'store-unavailable', askable: false,
-    workspace: '/work/repo' }))).toBe('/work/repo');
-  expect(parseTrustWorkspaceRoot(JSON.stringify({ state: 'identity-unavailable', askable: false,
-    workspace: '/work/plain' }))).toBe('/work/plain');
-  expect(parseTrustWorkspaceRoot('')).toBeUndefined();
 });
 
 describe('parseTrustedProviderEnvironmentReferences', () => {
