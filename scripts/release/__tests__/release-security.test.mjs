@@ -599,6 +599,16 @@ it('admits release effects only after binding them to reviewed source', () => {
   expect(desktop.on.workflow_dispatch.inputs.publish).toBeUndefined();
   expect(desktop.on.workflow_dispatch.inputs.source_ref).toBeUndefined();
   const desktopSteps = desktop.jobs.desktop.steps;
+  const runs = (command) => (step) => step.run?.includes(command);
+  expectStepBefore(nativeSteps, runs('sign-runtime'), runs('notarize "$BINARY"'));
+  const signApp = runs('dist:app --dir --config.forceCodeSigning=true');
+  expect(desktopSteps.find(signApp).run).toContain('--config.mac.notarize=false');
+  const notarizeApp = runs('notarize "$APP"');
+  const packageApp = runs('--prepackaged "$APP"');
+  expectStepBefore(desktopSteps, signApp, notarizeApp);
+  expectStepBefore(desktopSteps, notarizeApp, packageApp);
+  expectStepBefore(desktopSteps, packageApp, runs('sign-dmgs'));
+  expectStepBefore(desktopSteps, runs('sign-dmgs'), runs('notarize-dmgs'));
   expectStepBefore(
     desktopSteps,
     (step) => step.name === 'Bind published installers to protected main history',
