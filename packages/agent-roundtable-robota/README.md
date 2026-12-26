@@ -23,8 +23,8 @@ All three come along as regular dependencies of this package, but your code impo
 them as direct dependencies too: under pnpm's default strict `node_modules` or under Yarn PnP, importing
 a package your project never declared fails even though this package's install brought it in.
 This package runs the `ConversationAgent`/`Session` instances the host constructs with them, so the
-host's copies and this package's must be the same install: give them all the same version. See "Version
-and compatibility" below.
+host's copies and this package's must be the same install: name the versions this package depends on.
+See "Version and compatibility" below.
 
 ## Supported environments
 
@@ -419,9 +419,11 @@ may bill in `providerAttempts`, and the bound covers them.
 ## Version and compatibility
 
 This package, `@robota-sdk/agent-roundtable`, `@robota-sdk/agent-core` and `@robota-sdk/agent-session`
-carry one version, and this package depends on exactly that version of the other three. A host that
-installs one of them at another version gets a second copy, whose agents and sessions this package does
-not support; a minor may remove something, so save the version exactly and move all of them together.
+are versioned independently, and each version of this package depends on exactly the versions of the other
+three it was built and tested with (`npm view @robota-sdk/agent-roundtable-robota@<version> dependencies`).
+A host that installs one of them at another version gets a second copy, whose agents and sessions this
+package does not support; a minor may remove something, so save the versions exactly and move all of them
+together.
 
 That API version is separate from **checkpoint format compatibility**, which this package owns:
 

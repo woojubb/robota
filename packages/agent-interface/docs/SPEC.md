@@ -28,7 +28,7 @@ carrier, the sealing, the record decoding and the persistence.
   declaration names.** `analytics` and `tui` need nothing; the other families name `agent-core`
   types, which have to be those of the version this package was built with. An importer of `analytics`
   or `tui` alone installs `agent-core` unused: sparing it takes an optional peer, whose version nothing
-  holds to this package's.
+  holds to the one this package was built with.
 - **A contract stays with its owner.** `agent-core` owns the provider contracts and every type the
   families name from it; this package adds no re-export of them. The one exception is `TActionResponse`
   from `transport`: `agent-ui-web` reaches it only through here.

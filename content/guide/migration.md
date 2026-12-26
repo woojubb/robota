@@ -5,9 +5,10 @@ description: Upgrade from the Robota SDK 2.x packages, earlier 3.0 betas and the
 
 # Migrating to 3.x
 
-The SDK packages are one set with one version, so give every `@robota-sdk` SDK package in your
-application the same number and save it exactly (`npm install --save-exact`): a minor may remove
-something. Only the versions after 3.2.1 and below 5.0.0 were numbered per package.
+Each SDK package has its own version, so read it from your lockfile or the registry instead of assuming one
+number for the whole SDK. When your application names several of them, take versions that belong together and
+save them exactly (`npm install --save-exact`): a minor may remove something. [Using the SDK](./sdk.md) says
+how to find them.
 [Architecture](./architecture.md) lists the current packages.
 
 This guide has three parts: moving from the 2.x packages, changes since the 3.0 betas, and the packages
@@ -44,7 +45,7 @@ The 2.x packages had short names; 3.x packages are named by role.
 +  "@google/genai": "^1.52.0",
 ```
 
-`<version>` stands for one exact SDK version, the same on every line.
+`<version>` stands for the exact version of the package on that line; take versions that belong together.
 `@robota-sdk/agent-provider` has no root export: each vendor is a subpath, and the vendor SDKs
 (`openai`, `@anthropic-ai/sdk`, `@google/genai`) are optional peers that your application installs for
 the subpaths it imports.
