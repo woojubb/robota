@@ -1339,7 +1339,7 @@ async function runCliCore(
           cwd,
           startedIn,
           input: process.stdin,
-          output: protocolOutput.protocol,
+          output: protocolOutput,
           ...(workspaceComposition.createEditCheckpointStore !== undefined
             ? { createEditCheckpointStore: workspaceComposition.createEditCheckpointStore }
             : {}),
@@ -1359,7 +1359,7 @@ async function runCliCore(
           productRuntime,
           sessionOptions,
           version,
-          protocolOutput.protocol,
+          protocolOutput,
           mcpHttp,
           mcpAskClient,
           options.leaveTimer,

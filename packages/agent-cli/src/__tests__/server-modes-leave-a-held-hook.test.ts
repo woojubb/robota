@@ -183,7 +183,7 @@ async function serveWithHeldHook(
 const LEFT = /: left session [\w-]+ before its shutdown had finished, after 5 seconds\./u;
 const LEFT_UNREAD = 'MCP: left output its client had not read after 5 seconds.\n';
 
-describe('a server mode whose client went away while a hook still runs', () => {
+describe('a server mode whose client went away', () => {
   it('mcp serve leaves a slow Stop hook and exits as after a normal close', async () => {
     const server = await serveWithHeldHook(['mcp', 'serve'], 'Stop');
     await server.initialize();
@@ -323,6 +323,41 @@ describe('a server mode whose client went away while a hook still runs', () => {
 
     expect(server.stderr()).toMatch(new RegExp(`^MCP${LEFT.source}`, 'mu'));
     await hook.answers();
+  });
+
+  /**
+   * A client that closes its reading end while it is served and keeps the other one open: the write
+   * that fails is all the process hears of it.
+   */
+  async function closeReadingEnd(
+    server: Awaited<ReturnType<typeof serveWithHeldHook>>,
+  ): Promise<void> {
+    const closed = new Promise((resolve) => server.child.stdout!.once('close', resolve));
+    server.child.stdout!.destroy();
+    await closed;
+  }
+
+  it('mcp serve ends as after a normal close when its client reads no more answers', async () => {
+    const server = await serveWithHeldHook(['mcp', 'serve'], 'Stop');
+    await server.initialize();
+    await closeReadingEnd(server);
+    server.post('tools/list', {});
+
+    expect(await server.ended).toBe(0);
+    expect(server.child.stdin!.writableEnded).toBe(false);
+    expect(server.stderr()).not.toMatch(/^(?:write|MCP:) /mu);
+  });
+
+  it('acp ends as after a normal close when its editor reads no more answers', async () => {
+    const editor = await serveWithHeldHook(['acp'], 'Stop');
+    await editor.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
+    await closeReadingEnd(editor);
+    // The answer, and the update after it with the commands the editor may offer.
+    editor.post('session/new', { cwd: editor.workspace, mcpServers: [] });
+
+    expect(await editor.ended).toBe(0);
+    expect(editor.child.stdin!.writableEnded).toBe(false);
+    expect(editor.stderr()).not.toMatch(/^(?:write|ACP:?) /mu);
   });
 
   it('acp leaves a slow Stop hook and exits as after a normal close', async () => {

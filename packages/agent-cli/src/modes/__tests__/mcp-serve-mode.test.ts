@@ -79,6 +79,8 @@ const REMOTE = {
   trustedProxies: ['10.0.0.2'],
 };
 
+const servedOutput = () => ({ protocol: new PassThrough(), readerIsGone: () => false });
+
 describe('MCP serve startup lifecycle', () => {
   it('tears down on SIGTERM even if transport startup has not completed', async () => {
     let started!: () => void;
@@ -95,7 +97,7 @@ describe('MCP serve startup lifecycle', () => {
       createTestProductRuntime(),
       { host: testHost } as TInteractiveSessionOptions,
       '1',
-      new PassThrough(),
+      servedOutput(),
     );
     await unlessEnded(starting, running);
     expect(mock.start).toHaveBeenCalledOnce();
@@ -122,7 +124,7 @@ describe('MCP serve startup lifecycle', () => {
         createTestProductRuntime(),
         { host: testHost } as TInteractiveSessionOptions,
         '1',
-        new PassThrough(),
+        servedOutput(),
         {
           tokenFile,
         },
@@ -173,7 +175,7 @@ describe('MCP serve startup lifecycle', () => {
       createTestProductRuntime(),
       { host: testHost } as TInteractiveSessionOptions,
       '1',
-      new PassThrough(),
+      servedOutput(),
       {
         tokenFile,
       },
@@ -206,7 +208,7 @@ describe('MCP serve startup lifecycle', () => {
         createTestProductRuntime(),
         { host: testHost } as TInteractiveSessionOptions,
         '1',
-        new PassThrough(),
+        servedOutput(),
         {
           port: 8443,
           remote: REMOTE,
@@ -254,7 +256,7 @@ describe('MCP serve startup lifecycle', () => {
           createTestProductRuntime(),
           { host: testHost } as TInteractiveSessionOptions,
           '1',
-          new PassThrough(),
+          servedOutput(),
           { port: 8443, remote: REMOTE },
         ),
       ).rejects.toThrow('the public address is not https');
@@ -285,7 +287,7 @@ describe('MCP serve startup lifecycle', () => {
           createTestProductRuntime(),
           { host: testHost } as TInteractiveSessionOptions,
           '1',
-          new PassThrough(),
+          servedOutput(),
           overHttp ? { remote: REMOTE } : {},
         ),
       ).rejects.toThrow('carrier broke');
@@ -303,7 +305,7 @@ describe('MCP serve startup lifecycle', () => {
         createTestProductRuntime(),
         { host: testHost } as TInteractiveSessionOptions,
         '1',
-        new PassThrough(),
+        servedOutput(),
         {
           tokenFile: '/private/token',
           remote: REMOTE,
@@ -336,7 +338,7 @@ describe('MCP serve startup lifecycle', () => {
           createTestProductRuntime(),
           { host: testHost } as TInteractiveSessionOptions,
           '1',
-          new PassThrough(),
+          servedOutput(),
           http,
           askClient,
         );
@@ -371,7 +373,7 @@ describe('MCP over HTTP in secure mode', () => {
           runtime,
           { host: testHost } as TInteractiveSessionOptions,
           '1',
-          new PassThrough(),
+          servedOutput(),
           {
             tokenFile,
           },

@@ -127,7 +127,10 @@ describe('leaving a session whatever its shutdown does', () => {
 
 describe('serving, then leaving', () => {
   /** A run that notes the order of what it does; what `failures` names rejects with that text. */
-  function run(failures: Readonly<Record<string, string>> = {}) {
+  function run(
+    failures: Readonly<Record<string, string>> = {},
+    isClose?: (error: unknown) => boolean,
+  ) {
     const did: string[] = [];
     const doing = (name: string) => async (): Promise<void> => {
       did.push(name);
@@ -136,6 +139,7 @@ describe('serving, then leaving', () => {
     };
     const left = serveThenLeave({
       serve: doing('serve'),
+      isClose,
       steps: [
         { run: doing('stop'), failed: 'the carrier did not stop' },
         { run: doing('release'), failed: 'the file was not removed' },
@@ -173,6 +177,20 @@ describe('serving, then leaving', () => {
       'MCP: the file was not removed: denied\n',
       'MCP: session session_7 did not shut down: a module [31m stuck\n',
     ]);
+  });
+
+  it('leaves as after a normal close when only its client went away', async () => {
+    const gone = run(
+      { serve: 'reader gone' },
+      (error) => (error as Error).message === 'reader gone',
+    );
+    await expect(gone.left).resolves.toBeUndefined();
+    expect(gone.did).toEqual(everything);
+    expect(written).toEqual([]);
+
+    const { left } = run({ serve: 'reader gone', shutdown: 'a module did not stop' }, () => true);
+    await expect(left).rejects.toThrow('a module did not stop');
+    expect(written).toEqual([]);
   });
 
   it('gives the first failure of its leaving after a normal close', async () => {

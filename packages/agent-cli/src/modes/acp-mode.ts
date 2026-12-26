@@ -18,6 +18,7 @@ import { buildPooledSessionOptions } from './serve-mode.js';
 import { leaveSession, serveThenLeave } from './session-shutdown.js';
 import { writeForProgram } from '../terminal-output/for-program.js';
 
+import type { TServedOutput } from './mcp-stdio-output.js';
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IEditorFileSlot } from '../product/editor-file-slot.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
@@ -28,7 +29,7 @@ import type {
 } from '@robota-sdk/agent-framework';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 import type { TAcpSessionLoad, TAcpWorkspaceAdmission } from '@robota-sdk/agent-transport/acp';
-import type { Readable, Writable } from 'node:stream';
+import type { Readable } from 'node:stream';
 
 export interface IAcpModeOptions {
   readonly productRuntime: ICliRuntimeContext;
@@ -43,7 +44,7 @@ export interface IAcpModeOptions {
   readonly startedIn: string;
   /** The process input, and the protocol-only output reserved before startup could print to stdout. */
   readonly input: Readable;
-  readonly output: Writable;
+  readonly output: TServedOutput;
   readonly admitWorkspace: () => TAcpWorkspaceAdmission;
   /** Builds a loaded session's own edit checkpoint store, as each served session has its own. */
   readonly createEditCheckpointStore?: () => IEditCheckpointStore;
@@ -225,7 +226,7 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
   const loader = createSessionLoader(options, slot);
   const transport = createAcpTransport({
     input: options.input,
-    output: options.output,
+    output: options.output.protocol,
     agentInfo: {
       name: options.productRuntime.config.identity.cliName,
       version: options.version,
@@ -235,8 +236,9 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
     executeCommand: (text, signal) => runAcpSlashCommand(slot, text, signal),
     ...(loader !== undefined ? { loadSession: loader.load } : {}),
     ...(options.editorFiles !== undefined ? { onEditorFileAccess: options.editorFiles.set } : {}),
-    // stdout carries the protocol; what the editor does not receive goes where logs go.
+    // stdout carries the protocol; what the editor does not receive goes where logs go, unless it left.
     onDeliveryError: (error, context) => {
+      if (options.output.readerIsGone(error)) return;
       writeForProgram('launcher-log', `ACP ${context}: ${error.message}\n`);
     },
   });
@@ -259,6 +261,7 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
         process.off('SIGTERM', signal);
       }
     },
+    isClose: options.output.readerIsGone,
     steps: [
       { run: () => transport.stop(), failed: 'the carrier did not stop' },
       ...(loader !== undefined

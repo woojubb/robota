@@ -16,9 +16,19 @@ import type { TSessionShutdownTimer } from './session-shutdown.js';
  */
 const READER_GONE = new Set(['EPIPE', 'ECONNRESET', 'EOF', 'EAGAIN', 'ERR_STREAM_DESTROYED']);
 
+function saysReaderGone(error: unknown): boolean {
+  return error instanceof Error && READER_GONE.has((error as NodeJS.ErrnoException).code ?? '');
+}
+
 /** The output of a mode whose client speaks a protocol with it over stdout. */
 export interface IProtocolOutput {
   readonly protocol: Writable;
+  /**
+   * Whether `error` says no more than that the client has closed its end of this output: its own choice
+   * and no failure, whether the mode still serves it or is leaving. The same error of anything else the
+   * run writes to, while the client still reads, is not that.
+   */
+  readerIsGone(error: unknown): boolean;
   /** Why the protocol's output was lost, when that was not the client closing its end. */
   failure(): Error | undefined;
   /**
@@ -29,6 +39,9 @@ export interface IProtocolOutput {
   startServing(cliName: string): void;
   restore(): void;
 }
+
+/** What a mode that serves its client over this output needs of it. */
+export type TServedOutput = Pick<IProtocolOutput, 'protocol' | 'readerIsGone'>;
 
 /**
  * Reserve process stdout for MCP before normal CLI startup can emit a notice.
@@ -60,7 +73,8 @@ export function reserveMcpStdout(): IProtocolOutput {
   stdout.write = writeNotice;
   return {
     protocol,
-    failure: () => (first === undefined || READER_GONE.has(first.code ?? '') ? undefined : first),
+    readerIsGone: (error) => saysReaderGone(first) && saysReaderGone(error),
+    failure: () => (saysReaderGone(first) ? undefined : first),
     startServing(cliName) {
       stdout.write = originalWrite;
       writeFrame = writeWithoutWaiting(stdout);
