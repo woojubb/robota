@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-framework': patch
+'@robota-sdk/agent-framework': minor
 ---
 
 `InteractiveSession.shutdown()` resolves only once the running turn has ended with everything that finalizes it, so the saved record holds the whole turn and nothing of it writes to the workspace any more. A submission that is still being admitted when the shutdown begins is refused. A listener that throws while a turn is finalized no longer leaves the session held: the turn's handle rejects and the session goes on.

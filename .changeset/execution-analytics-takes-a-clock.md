@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-plugin': patch
+'@robota-sdk/agent-plugin': minor
 ---
 
 `ExecutionAnalyticsPlugin` takes an optional clock, `now?: () => number`, from which it reads the start, the end and the duration of every run, provider call and tool call. The default is `Date.now`.

@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-core': patch
+'@robota-sdk/agent-core': minor
 ---
 
 A provider `timeout` setting means one thing for the idle bound of a model call and for a provider that `createProviderFromConfig` builds, which may hand it to the timer of its own client:

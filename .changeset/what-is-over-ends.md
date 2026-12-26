@@ -1,6 +1,6 @@
 ---
-'@robota-sdk/agent-tools': patch
-'@robota-sdk/agent-mcp': patch
+'@robota-sdk/agent-tools': minor
+'@robota-sdk/agent-mcp': minor
 '@robota-sdk/agent-core': patch
 ---
 

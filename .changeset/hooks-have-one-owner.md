@@ -1,8 +1,8 @@
 ---
-'@robota-sdk/agent-core': patch
+'@robota-sdk/agent-core': minor
 '@robota-sdk/agent-executor': minor
-'@robota-sdk/agent-session': patch
-'@robota-sdk/agent-framework': patch
+'@robota-sdk/agent-session': minor
+'@robota-sdk/agent-framework': minor
 '@robota-sdk/agent-subagent-runner': patch
 ---
 

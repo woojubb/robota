@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-framework': patch
+'@robota-sdk/agent-framework': minor
 ---
 
 A session that is shut down while an agent job works in a worktree of its own saves the worktree that is kept with the job's task, so a resumed session can say where the work is. The record was saved before the job had left its worktree, and only a warning in the log named it.
