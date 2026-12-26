@@ -13,76 +13,27 @@ import type {
   TInteractiveEventName,
 } from '@robota-sdk/agent-interface/session';
 import type { InteractiveSession } from '../interactive/interactive-session.js';
-
-/** Upper bound on a graceful session shutdown so a wedged subsystem cannot block exit or a switch. */
-export const RUNTIME_SHUTDOWN_TIMEOUT_MS = 5000;
-
-/**
- * Shut a session down, giving up after `timeoutMs`. Failures are swallowed: the caller is leaving
- * that session behind either way.
- */
-export async function shutdownSessionBounded(
-  session: Pick<IInteractiveSession, 'shutdown'> & IReleasesSessionClaim,
-  message: string,
-  timeoutMs = RUNTIME_SHUTDOWN_TIMEOUT_MS,
-): Promise<void> {
-  // The losing side of a `Promise.race` is not cancelled, so the bound's timer outlives the race
-  // it lost. An un-unref'd one keeps the event loop alive for its full duration: measured on
-  // `agent --serve`, teardown finished in 1ms and the process then sat for 5006ms with no
-  // handles and a single `Timeout` as its only live resource. The bound exists so a wedged
-  // subsystem cannot block exit — a bound that DELAYS exit by its own length in the normal case
-  // is the opposite of that.
-  //
-  // Cancelling it is enough, and is what the bound means: once the race has an answer the bound
-  // has done its job, whichever side won. `unref()` would also work — measured, either alone
-  // fixes it — but it leaves the timer armed and merely non-blocking, which is a weaker
-  // statement than "this is finished".
-  let bound: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    // allow-fallback: best-effort session shutdown — a wedged subsystem must not block exit.
-    session.shutdown({ reason: 'other', message }).catch(() => undefined),
-    new Promise((resolve) => {
-      bound = setTimeout(resolve, timeoutMs);
-    }),
-  ]);
-  if (bound !== undefined) clearTimeout(bound);
-  // The caller is done with the session whichever side won, so its claim on its record ends here:
-  // a shutdown still wedged after the bound cannot overwrite the session that claims the id next.
-  session.releaseSessionClaim?.();
-}
-
-/** A session that holds a claim on its record (`InteractiveSession` over a store that seals). */
-export interface IReleasesSessionClaim {
-  /** Ends the session's claim now, whatever its shutdown is still doing. Idempotent. */
-  releaseSessionClaim?(): void;
-}
+import type { ISessionToLeave } from './session-shutdown.js';
 
 type THandler = (...args: never[]) => void;
 
-export interface ISessionSlotOptions {
-  /** Bound on shutting the replaced session down; defaults to {@link RUNTIME_SHUTDOWN_TIMEOUT_MS}. */
-  shutdownTimeoutMs?: number;
-}
-
 /**
  * A stable {@link IInteractiveSession} that forwards every member to the current session. `moveTo`
- * makes another session current and leaves the previous one running, for a host that keeps several
- * sessions live; `replace` does the same and shuts the previous one down. Either way listeners move
- * to the next session and only this slot's listeners receive `session_switched`.
+ * makes another session current and leaves the previous one running: it may have others on it, and a
+ * host that is done with it shuts it down itself (`shutdownSessionBounded`). Listeners move to the next
+ * session and only this slot's listeners receive `session_switched`.
  */
 export class SessionSlot<
   TSession extends IInteractiveSession = InteractiveSession,
 > implements IInteractiveSession {
   private currentSession: TSession;
   private readonly listeners = new Map<TInteractiveEventName, Set<THandler>>();
-  private readonly shutdownTimeoutMs: number;
 
-  constructor(initial: TSession, options: ISessionSlotOptions = {}) {
+  constructor(initial: TSession) {
     this.currentSession = initial;
-    this.shutdownTimeoutMs = options.shutdownTimeoutMs ?? RUNTIME_SHUTDOWN_TIMEOUT_MS;
   }
 
-  /** The session every call reaches now. Read it at call time; it changes on `moveTo` and `replace`. */
+  /** The session every call reaches now. Read it at call time; it changes on `moveTo`. */
   get current(): TSession {
     return this.currentSession;
   }
@@ -108,23 +59,11 @@ export class SessionSlot<
     this.emitSwitched(moved.sessionId, onNotifyError);
   }
 
-  /**
-   * Make `next` the current session and shut the previous one down. Listeners registered on the slot
-   * move to it before the old session shuts down (bounded), so no event of the new session is
-   * missed; `session_switched` follows once the old one is gone.
-   */
-  async replace(next: TSession, message = 'session switched'): Promise<void> {
-    const moved = this.swap(next);
-    if (moved === undefined) return;
-    await shutdownSessionBounded(moved.previous, message, this.shutdownTimeoutMs);
-    this.emitSwitched(moved.sessionId);
-  }
-
   /** Move the listeners onto `next` and make it current; `undefined` when it already is. */
   private swap(next: TSession): { previous: TSession; sessionId: string } | undefined {
     const previous = this.currentSession;
     if (next === previous) return undefined;
-    // Read before anything moves: a session that cannot name itself must not half-replace the slot.
+    // Read before anything moves: a session that cannot name itself must not half-move the slot.
     const sessionId = next.getSession().getSessionId();
     for (const [event, handlers] of this.listeners) {
       for (const handler of handlers) {
@@ -169,7 +108,7 @@ export class SessionSlot<
   shutdown: IInteractiveSession['shutdown'] = (...args) => this.currentSession.shutdown(...args);
   /** Ends the current session's claim on its record, for a host that gave up waiting on its shutdown. */
   releaseSessionClaim = (): void =>
-    (this.currentSession as IReleasesSessionClaim).releaseSessionClaim?.();
+    (this.currentSession as ISessionToLeave).releaseSessionClaim?.();
   submit: IInteractiveSession['submit'] = (...args) => this.currentSession.submit(...args);
   abort: IInteractiveSession['abort'] = (...args) => this.currentSession.abort(...args);
   cancelQueue: IInteractiveSession['cancelQueue'] = (...args) =>

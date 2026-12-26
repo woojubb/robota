@@ -210,7 +210,7 @@ describe('startRuntimeHost', () => {
       transportRegistry: registry,
     });
 
-    const shutdownSpy = vi.spyOn(host.session, 'shutdown');
+    const shutdownSpy = vi.spyOn(host.session.current, 'shutdown');
     await host.shutdown('first');
     await host.shutdown('second'); // idempotent — no second teardown
 
@@ -257,12 +257,11 @@ describe('startRuntimeHost', () => {
     expect(listResumableSessionSummaries(store, cwd).map((row) => row.id)).toContain(
       next.getSession().getSessionId(),
     );
-    const firstShutdown = vi.spyOn(first, 'shutdown');
-    await host.session.replace(next);
+    host.session.moveTo(next);
 
     expect(bound.current).toBe(next);
     expect(bound.getSession().getSessionId()).toBe(next.getSession().getSessionId());
-    expect(firstShutdown).toHaveBeenCalledTimes(1);
+    await first.shutdown();
     await host.shutdown();
   });
 
@@ -289,6 +288,60 @@ describe('startRuntimeHost', () => {
     expect(primaryShutdown).toHaveBeenCalledTimes(1);
     expect(pooledShutdown).toHaveBeenCalledTimes(1);
     await expect(pool.acquire()).rejects.toMatchObject({ code: 'stopping' });
+  });
+
+  it('hands its own session to the shutdown its host gave, and is over when that is', async () => {
+    let finish: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const leave = vi.fn((session: InteractiveSession, message: string) =>
+      Promise.all([held, session.shutdown({ message })]).then(() => undefined),
+    );
+    const host = await startRuntimeHost({
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
+      shutdown: leave,
+    });
+    const own = host.session.current;
+
+    const over = vi.fn();
+    const stopping = host.shutdown('bye').then(over);
+    expect(leave.mock.calls).toEqual([[own, 'bye']]);
+    await own.shutdown();
+    expect(over).not.toHaveBeenCalled();
+    finish();
+    await stopping;
+    expect(over).toHaveBeenCalledOnce();
+  });
+
+  it('hands every pooled session to the shutdown its host gave, the primary included', async () => {
+    const left: InteractiveSession[] = [];
+    const host = await startRuntimeHost({
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
+      pool: {},
+      shutdown: async (session, message) => {
+        left.push(session);
+        await session.shutdown({ message });
+      },
+    });
+    const primary = host.session.current;
+    const lease = await host.pool!.acquire();
+
+    await host.shutdown('bye');
+
+    expect(left).toEqual([primary, lease.session]);
+  });
+
+  it('is stopped also when the shutdown its host gave rejects', async () => {
+    const host = await startRuntimeHost({
+      session: { model: 'test-model', host: testHost, cwd, provider: stubProvider() },
+      shutdown: async (session) => {
+        await session.shutdown();
+        throw new Error('nowhere to say it');
+      },
+    });
+
+    await expect(host.shutdown()).resolves.toBeUndefined();
   });
 
   it('holds one session and no pool unless asked for one', async () => {
