@@ -3,7 +3,7 @@ import { mkdtemp, readFile, stat, access, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   start: vi.fn(),
@@ -265,6 +265,37 @@ describe('MCP serve startup lifecycle', () => {
       stderr.mockRestore();
     }
   });
+
+  it.each(['stdio', 'HTTP'])(
+    'gives the reason the %s carrier failed, though what follows it fails too',
+    async (carrier) => {
+      const overHttp = carrier === 'HTTP';
+      mock.start.mockResolvedValue(undefined);
+      mock.httpStart.mockResolvedValue({ url: 'https://agents.example.test/mcp', listening: 'x' });
+      mock[overHttp ? 'httpWaitForClose' : 'waitForClose'].mockRejectedValue(
+        new Error('carrier broke'),
+      );
+      mock[overHttp ? 'httpStop' : 'stop'].mockRejectedValue(new Error('still open'));
+      mock.shutdown.mockRejectedValue(new Error('a module did not stop'));
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      onTestFinished(() => stderr.mockRestore());
+
+      await expect(
+        runMcpServeMode(
+          createTestProductRuntime(),
+          { host: testHost } as TInteractiveSessionOptions,
+          '1',
+          new PassThrough(),
+          overHttp ? { remote: REMOTE } : {},
+        ),
+      ).rejects.toThrow('carrier broke');
+
+      expect(stderr).toHaveBeenCalledWith('MCP: the carrier did not stop: still open\n');
+      expect(stderr).toHaveBeenCalledWith(
+        'MCP: the session did not shut down: a module did not stop\n',
+      );
+    },
+  );
 
   it('refuses the loopback bearer file together with remote authorization', async () => {
     await expect(

@@ -1377,6 +1377,9 @@ async function runCliCore(
   if (args.serve) {
     const serveRun = runServeMode({
       providerOptions,
+      ...(options.sessionShutdownTimer !== undefined
+        ? { shutdownTimer: options.sessionShutdownTimer }
+        : {}),
       productRuntime,
       host,
       cwd,

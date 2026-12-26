@@ -55,9 +55,9 @@ export interface IStartCliOptions {
    */
   linkHandshakeTimeoutMs?: number;
   /**
-   * The timer that ends the wait of `acp` and `mcp serve` for their session to shut down; the
-   * system's without it. A session the editor replaces by loading another one has the framework's
-   * own limit. Host-owned, never chosen by settings or arguments.
+   * The timer that ends the wait for a session to shut down that `acp`, `mcp serve` or the session
+   * pool of `--serve` leaves; the system's without it. Host-owned, never chosen by settings or
+   * arguments.
    */
   sessionShutdownTimer?: TSessionShutdownTimer;
   /** Host-owned product configuration resolved once per invocation. */

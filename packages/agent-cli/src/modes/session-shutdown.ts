@@ -66,11 +66,16 @@ export async function shutdownSession(
   }
 }
 
+function sayFailed(surface: string, what: string, error: unknown): void {
+  const reason = error instanceof Error ? error.message : String(error);
+  writeErrorText(`${surface}: ${what}: ${reported(reason)}\n`);
+}
+
 /**
- * Shut a session down because of a failure the caller goes on to report. A shutdown that fails as
- * well is said on stderr, so it does not take the place of that reason.
+ * Shut down a session the caller is leaving and go on whatever becomes of that. A shutdown that
+ * fails is said on stderr instead of rejecting.
  */
-export async function shutdownFailedSession(
+export async function leaveSession(
   session: IShutdownSession,
   message: string,
   surface: string,
@@ -79,7 +84,54 @@ export async function shutdownFailedSession(
   try {
     await shutdownSession(session, message, surface, startTimer);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    writeErrorText(`${surface}: ${nameOf(session)} did not shut down: ${reported(reason)}\n`);
+    sayFailed(surface, `${nameOf(session)} did not shut down`, error);
   }
+}
+
+/** One thing a server mode ends, once it no longer serves, before it shuts its session down. */
+export interface ILeavingStep {
+  readonly run: () => Promise<void>;
+  /** What a failure of it is, as the line on stderr says it: `the carrier did not stop`. */
+  readonly failed: string;
+}
+
+export interface IServedRun {
+  /** Resolves when the carrier has closed or a signal ended it; rejects with why it could not serve. */
+  readonly serve: () => Promise<void>;
+  /** Run in this order after `serve`, each one whatever happened before it. */
+  readonly steps: readonly ILeavingStep[];
+  /** The session the mode serves by then, shut down last. */
+  readonly session: () => IShutdownSession;
+  /** Why the session is shut down, as its hooks read it. */
+  readonly message: string;
+  readonly surface: string;
+  readonly startTimer?: TSessionShutdownTimer;
+}
+
+/**
+ * Serve, then end everything the mode started. The first failure is the reason the run gives: what
+ * fails after it is said on stderr and never takes its place.
+ */
+export async function serveThenLeave(run: IServedRun): Promise<void> {
+  let first: { readonly error: unknown } | undefined;
+  try {
+    await run.serve();
+  } catch (error) {
+    first = { error };
+  }
+  const attempt = async (work: () => Promise<void>, failed: () => string): Promise<void> => {
+    try {
+      await work();
+    } catch (error) {
+      if (first === undefined) first = { error };
+      else sayFailed(run.surface, failed(), error);
+    }
+  };
+  for (const step of run.steps) await attempt(step.run, () => step.failed);
+  const session = run.session();
+  await attempt(
+    () => shutdownSession(session, run.message, run.surface, run.startTimer),
+    () => `${nameOf(session)} did not shut down`,
+  );
+  if (first !== undefined) throw first.error;
 }

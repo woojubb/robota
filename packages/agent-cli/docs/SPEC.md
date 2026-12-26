@@ -546,12 +546,13 @@ which `session/new` and `session/load` must name. Unlike the other headless mode
 at startup for want of workspace trust: the same decision is asked when the editor creates or loads
 the session and answered as a protocol error naming the trust command, because an exit before any
 protocol traffic reads as a crashed agent. When sessions are stored, the editor may load a stored
-session of the same folder in place of the one the process started, which is then shut down; a load
-is refused while that session still has work in progress, and for a stored session that would run a
-goal, loop or schedule on its own, since the editor sees only the turns it prompts. A Restricted
+session of the same folder in place of the one the process started, which is then shut down;
+a shutdown that fails or is not finished in time is said on stderr and does not fail the load. A load
+is refused while the session it would replace still has work in progress, and for a stored session
+that would run a goal, loop or schedule on its own, since the editor sees only the turns it prompts. A Restricted
 start a person chose is admitted as it is elsewhere. From entry until shutdown, all product notices
 use stderr while stdout is reserved for ACP frames. SIGINT, SIGTERM, stdin close, startup failure
-and carrier failure enter one idempotent cleanup path. An editor's `/command` prompt runs as a
+and carrier failure enter one idempotent cleanup path, whose exit is that of `mcp serve`. An editor's `/command` prompt runs as a
 transport-origin command on this machine, so the remote command policy applies to it as it does to a
 WebSocket client. When the editor offers its file system, Read, Write and Edit read and write through
 it behind the same path guard and permission decision, so the agent sees unsaved changes and the
@@ -566,8 +567,9 @@ settings) service. It uses the caller's working directory
 and the same headless project-access/trust decision as `--serve`, and never prompts for trust over
 the protocol stream. From entry until shutdown, all product notices use stderr while stdout is
 reserved for MCP frames. SIGINT, SIGTERM, stdin/client close, startup failure, and carrier failure all
-enter one idempotent cleanup path; a normal close exits 0, a failure exits nonzero. No WebSocket or
-TUI transport starts in this mode.
+enter one idempotent cleanup path; a normal close exits 0, a failure exits nonzero. The first failure
+is the reason the run gives, and one that follows it during cleanup is a line on stderr. No WebSocket
+or TUI transport starts in this mode.
 
 The HTTP token-file variant creates the token file exclusively with owner-only permissions, never
 puts the bearer in command arguments or stdout, and removes its own token file during shutdown; it

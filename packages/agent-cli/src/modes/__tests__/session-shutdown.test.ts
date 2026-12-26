@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { shutdownFailedSession, shutdownSession } from '../session-shutdown.js';
+import { leaveSession, serveThenLeave, shutdownSession } from '../session-shutdown.js';
 
 /** A session whose shutdown the test ends, and the timer of its limit, which the test holds. */
 function heldShutdown(sessionId = 'session_1') {
@@ -113,14 +113,78 @@ describe('shutting a session down within its limit', () => {
   });
 });
 
-describe('shutting a session down because of a failure', () => {
-  it('says on stderr, in one plain line, that the shutdown failed as well', async () => {
+describe('leaving a session whatever its shutdown does', () => {
+  it('says on stderr, in one plain line, that the shutdown failed', async () => {
     const held = heldShutdown('session_7');
-    const done = shutdownFailedSession(held.session, 'load failed', 'ACP', held.startTimer);
+    const done = leaveSession(held.session, 'load failed', 'ACP', held.startTimer);
     held.fail(new Error('module\u001b[31m\nstuck'));
 
     await expect(done).resolves.toBeUndefined();
     expect(written).toEqual(['ACP: session session_7 did not shut down: module [31m stuck\n']);
     expect(held.session.releaseSessionClaim).toHaveBeenCalledOnce();
+  });
+});
+
+describe('serving, then leaving', () => {
+  /** A run that notes the order of what it does; what `failures` names rejects with that text. */
+  function run(failures: Readonly<Record<string, string>> = {}) {
+    const did: string[] = [];
+    const doing = (name: string) => async (): Promise<void> => {
+      did.push(name);
+      const failure = failures[name];
+      if (failure !== undefined) throw new Error(failure);
+    };
+    const left = serveThenLeave({
+      serve: doing('serve'),
+      steps: [
+        { run: doing('stop'), failed: 'the carrier did not stop' },
+        { run: doing('release'), failed: 'the file was not removed' },
+      ],
+      session: () => ({
+        shutdown: doing('shutdown'),
+        getStatusSnapshot: () => ({ sessionId: 'session_7' }),
+      }),
+      message: 'carrier closed',
+      surface: 'MCP',
+      startTimer: () => () => undefined,
+    });
+    return { did, left };
+  }
+  const everything = ['serve', 'stop', 'release', 'shutdown'];
+
+  it('ends each step in order after a normal close and says nothing', async () => {
+    const { did, left } = run();
+    await expect(left).resolves.toBeUndefined();
+    expect(did).toEqual(everything);
+    expect(written).toEqual([]);
+  });
+
+  it('gives why it could not serve, and says each later failure', async () => {
+    const { did, left } = run({
+      serve: 'carrier broke',
+      stop: 'still open',
+      release: 'denied',
+      shutdown: 'a module\u001b[31m\nstuck',
+    });
+    await expect(left).rejects.toThrow('carrier broke');
+    expect(did).toEqual(everything);
+    expect(written).toEqual([
+      'MCP: the carrier did not stop: still open\n',
+      'MCP: the file was not removed: denied\n',
+      'MCP: session session_7 did not shut down: a module [31m stuck\n',
+    ]);
+  });
+
+  it('gives the first failure of its leaving after a normal close', async () => {
+    const { did, left } = run({ release: 'denied', shutdown: 'a module did not stop' });
+    await expect(left).rejects.toThrow('denied');
+    expect(did).toEqual(everything);
+    expect(written).toEqual(['MCP: session session_7 did not shut down: a module did not stop\n']);
+  });
+
+  it('fails when only the session fails to shut down', async () => {
+    const { left } = run({ shutdown: 'a module did not stop' });
+    await expect(left).rejects.toThrow('a module did not stop');
+    expect(written).toEqual([]);
   });
 });
