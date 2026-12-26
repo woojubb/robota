@@ -575,7 +575,8 @@ What is late is left and said on stderr, and the exit stays 0: the client had al
 conversation. Output lost for another reason than the client closing its end is a failure. How long the
 run's other resources take to close is not bounded here, nor is a session load that is still under way.
 A client that keeps its pipes open unread holds none of this, nor the serving before it: a write to
-them never waits on the main thread, and the exit leaves what they still hold, on Windows too. No WebSocket or TUI transport starts in this mode.
+them never waits on the main thread, and the exit leaves what they still hold, on Windows too. No
+WebSocket or TUI transport starts in this mode.
 
 The HTTP token-file variant creates the token file exclusively with owner-only permissions, never
 puts the bearer in command arguments or stdout, and removes its own token file during shutdown; it
