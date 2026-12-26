@@ -4,7 +4,7 @@
  * @internal
  */
 
-import { ConfigurationError } from '@robota-sdk/agent-core';
+import { ConfigurationError, LONGEST_TIMER_MS, requireTimerLimit } from '@robota-sdk/agent-core';
 
 import type { IErrorHandlingPluginOptions } from './types';
 
@@ -25,14 +25,16 @@ export function validateErrorHandlingOptions(options: IErrorHandlingPluginOption
     throw new ConfigurationError('Max retries must be non-negative');
   }
 
-  if (options.retryDelay !== undefined && options.retryDelay <= 0) {
-    throw new ConfigurationError('Retry delay must be positive');
-  }
+  if (options.retryDelay !== undefined) requireTimerLimit('retryDelay', options.retryDelay);
 }
 
-/** Resolve retry delay based on strategy and attempt number. @internal */
+/**
+ * Resolve retry delay based on strategy and attempt number. A delay stops doubling at the longest a
+ * timer holds: a longer one would retry at once. @internal
+ */
 export function resolveRetryDelay(strategy: string, baseDelay: number, attempt: number): number {
-  return strategy === 'exponential-backoff' ? baseDelay * Math.pow(2, attempt - 1) : baseDelay;
+  if (strategy !== 'exponential-backoff') return baseDelay;
+  return Math.min(baseDelay * Math.pow(2, attempt - 1), LONGEST_TIMER_MS);
 }
 
 /** Resolve true if the circuit breaker timeout has not yet elapsed. @internal */

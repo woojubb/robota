@@ -3,6 +3,7 @@ import {
   type ILogger,
   PluginError,
   type TTimerId,
+  requireTimerLimit,
   startPeriodicTask,
   stopPeriodicTask,
 } from '@robota-sdk/agent-core';
@@ -24,12 +25,17 @@ export class RemoteLogStorage implements ILogStorage {
   private flushTimer: TTimerId | undefined;
   private logger: ILogger;
 
+  /**
+   * @param options.timeout - Milliseconds one request may take, from 1 to 2147483647. Zero, the
+   *   default, is no limit.
+   */
   constructor(url: string, options: { timeout?: number } = {}) {
     this.url = url;
     this.formatter = new JsonLogFormatter();
     this.batchSize = 10;
     this.flushInterval = 5000;
-    this.timeout = options.timeout ?? 0;
+    const timeout = options.timeout ?? 0;
+    this.timeout = timeout === 0 ? 0 : requireTimerLimit('timeout', timeout);
     this.logger = createLogger('RemoteLogStorage');
 
     // Start flush timer
