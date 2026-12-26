@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
-  copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -17,183 +17,13 @@ import { afterAll, expect, it } from 'vitest';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const fixtures = [];
 const version = '3.0.0-beta.93';
+const scoped = (names) => names.map((name) => `@robota-sdk/${name}`);
+// Each package depends on the one after it, so the file order is the reverse of the only correct upload order.
+const SDK = ['amber-top', 'cedar-middle', 'dune-base'];
 
 afterAll(() => {
   for (const fixture of fixtures) rmSync(fixture, { recursive: true, force: true });
 });
-
-function writeJson(file, value) {
-  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
-}
-
-function makeFixture({ failure = '', trusted = false } = {}) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'robota-publish-latest-'));
-  fixtures.push(directory);
-  for (const relative of [
-    '.changeset',
-    'bin',
-    'packages/agent-core',
-    'packages/agent-cli',
-    'packages/amber-existing',
-    'packages/cedar-new',
-    'scripts/harness',
-    'scripts/publish',
-  ])
-    mkdirSync(path.join(directory, relative), { recursive: true });
-  writeJson(path.join(directory, 'package.json'), { private: true, packageManager: 'pnpm@10.34.9' });
-  writeFileSync(path.join(directory, 'pnpm-workspace.yaml'), "packages:\n  - 'packages/*'\n");
-  const preFile = path.join(directory, '.changeset/pre.json');
-  writeJson(preFile, { mode: 'pre', tag: 'beta', changesets: [] });
-  writeJson(path.join(directory, 'packages/agent-core/package.json'), {
-    name: '@robota-sdk/agent-core',
-    version,
-    private: true,
-  });
-  writeJson(path.join(directory, 'packages/agent-cli/package.json'), {
-    name: '@robota-sdk/agent-cli', version, private: false,
-  });
-  for (const name of ['amber-existing', 'cedar-new'])
-    writeJson(path.join(directory, `packages/${name}/package.json`), {
-      name: `@robota-sdk/${name}`,
-      version: name === 'amber-existing' ? '3.0.0-beta.92' : version,
-      private: false,
-    });
-  copyFileSync(
-    path.join(root, 'scripts/publish/publish-packages.sh'),
-    path.join(directory, 'scripts/publish/publish-packages.sh'),
-  );
-  copyFileSync(
-    path.join(root, 'scripts/publish/publish-tarballs.mjs'),
-    path.join(directory, 'scripts/publish/publish-tarballs.mjs'),
-  );
-  writeFileSync(
-    path.join(directory, 'registry-fixture.mjs'),
-    `
-    import fs from 'node:fs';
-    globalThis.fetch = async (url, options) => {
-      const name = decodeURIComponent(String(url)).split('/').slice(-2).join('/');
-      const mode = process.env.FIXTURE_REGISTRY_MODE || 'missing';
-      if (mode === 'forbidden' || (mode === 'mixed' && name.endsWith('cedar-new')) || (mode === 'missing' && name.endsWith('cedar-new'))) return { ok: false, status: mode === 'missing' ? 404 : 403 };
-      const records = fs.readFileSync(process.env.PACK_RECORD, 'utf8').trim().split('\\n').map(JSON.parse);
-      const item = records.find(entry => entry.name === name);
-      const integrity = mode === 'conflict' ? 'sha512-other' : 'sha512-' + item?.sha512;
-      const bad = name.endsWith('cedar-new');
-      const missingTarget = ['unpublished', 'mixed', 'historic', 'no-history', 'empty-history', 'malformed-versions', 'invalid-time', 'normalized-time'].includes(mode);
-      const versionTime = mode === 'invalid-time' && bad ? 'not-a-date' : mode === 'normalized-time' && bad ? '2025-02-30T00:00:00.000Z' : '2025-01-01T00:00:00.000Z';
-      const time = mode === 'no-history' || options?.headers?.accept !== 'application/json' ? undefined : mode === 'empty-history' && bad ? {} : { created: '2025-01-01T00:00:00.000Z', modified: '2026-01-01T00:00:00.000Z', '1.0.0': versionTime, ...(mode === 'historic' && bad ? { '${version}': '2026-03-20T00:00:00.000Z' } : {}), ...(!missingTarget ? { '${version}': '2026-01-01T00:00:00.000Z' } : {}) };
-      const versions = mode === 'malformed-versions' && bad ? null : { '1.0.0': { dist: { integrity } }, ...(!missingTarget ? { '${version}': { dist: { integrity } } } : {}) };
-      return {ok: true, status: 200, json: async () => ({ versions, time }) };
-    };
-  `,
-  );
-  for (const relative of [
-    'scripts/harness/check-publish-safety.mjs',
-    'scripts/publish/verify-tarballs.mjs',
-  ])
-    writeFileSync(path.join(directory, relative), '\n');
-
-  const npmStub = `#!/usr/bin/env node
-const fs = require('node:fs');
-const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
-const args = process.argv.slice(2);
-const records = () => fs.existsSync(process.env.PUBLISH_RECORD)
-  ? fs.readFileSync(process.env.PUBLISH_RECORD, 'utf8').trim().split('\\n').filter(Boolean).map(JSON.parse)
-  : [];
-const accepted = (name, wanted = '${version}') => records().some((entry) =>
-  entry.accepted && entry.name === name && entry.version === wanted);
-const splitSpec = (spec) => {
-  const at = spec.lastIndexOf('@');
-  return at > 0 ? { name: spec.slice(0, at), version: spec.slice(at + 1) } : { name: spec };
-};
-if (args[0] === 'whoami') { console.log('fixture-user'); process.exit(0); }
-if (args[0] === 'view') {
-  const spec = splitSpec(args[1]);
-  if (args[2] === 'name') {
-    if (spec.name === '@robota-sdk/cedar-new') process.exit(1);
-    console.log(spec.name); process.exit(0);
-  }
-  if (args[2] === 'version') {
-    if (accepted(spec.name, spec.version)) console.log(spec.version);
-    else process.exit(1);
-    process.exit(0);
-  }
-  if (args[2] === 'dist-tags.latest') {
-    if (accepted(spec.name)) console.log('${version}');
-    process.exit(0);
-  }
-}
-if (args[0] === 'publish') {
-  const tarball = args[1];
-  const manifest = JSON.parse(execFileSync('tar', ['-xzOf', tarball, 'package/package.json'], { encoding: 'utf8' }));
-  const otp = args.find((value) => value.startsWith('--otp='))?.slice('--otp='.length);
-  let ok = process.env.FIXTURE_FAILURE !== 'publish';
-  if (process.env.FIXTURE_FAILURE === 'second') ok = manifest.name !== '@robota-sdk/cedar-new';
-  if (process.env.FIXTURE_FAILURE === 'otp') ok = otp === '222222';
-  const sha512 = crypto.createHash('sha512').update(fs.readFileSync(tarball)).digest('base64');
-  fs.appendFileSync(process.env.PUBLISH_RECORD, JSON.stringify({
-    name: manifest.name, version: manifest.version, tarball, sha512, args, otp, accepted: ok,
-  }) + '\\n');
-  if (!ok) {
-    process.stderr.write(process.env.FIXTURE_FAILURE === 'otp' ? 'npm error code EOTP\\n' : 'npm error code EFAIL\\n');
-    process.exit(1);
-  }
-  console.log('+ ' + manifest.name + '@' + manifest.version);
-  process.exit(0);
-}
-process.stderr.write('Unexpected npm fixture command: ' + args.join(' ') + '\\n');
-process.exit(98);
-`;
-  const pnpmStub = `#!/usr/bin/env node
-const fs = require('node:fs');
-const path = require('node:path');
-const crypto = require('node:crypto');
-const { execFileSync } = require('node:child_process');
-const args = process.argv.slice(2);
-if (args[0] === 'build') process.exit(0);
-if (args[0] === '-r' && args.includes('list')) {
-  console.log(JSON.stringify(['amber-existing', 'cedar-new', 'agent-cli'].map(name => ({
-    name: '@robota-sdk/' + name, version: '${version}', private: false,
-    path: process.cwd() + '/packages/' + name,
-  }))));
-  process.exit(0);
-}
-if (args[0] === 'pack') {
-  const destination = args[args.indexOf('--pack-destination') + 1];
-  const manifest = require(path.join(process.cwd(), 'package.json'));
-  const stage = fs.mkdtempSync(path.join(process.env.TMPDIR, 'pack-stage-'));
-  fs.mkdirSync(path.join(stage, 'package'));
-  fs.copyFileSync(path.join(process.cwd(), 'package.json'), path.join(stage, 'package/package.json'));
-  const filename = manifest.name.replace('@', '').replace('/', '-') + '-' + manifest.version + '.tgz';
-  const tarball = path.join(destination, filename);
-  execFileSync('tar', ['-czf', tarball, '-C', stage, 'package']);
-  const sha512 = crypto.createHash('sha512').update(fs.readFileSync(tarball)).digest('base64');
-  fs.appendFileSync(process.env.PACK_RECORD, JSON.stringify({ name: manifest.name, tarball, sha512 }) + '\\n');
-  fs.rmSync(stage, { recursive: true, force: true });
-  process.exit(0);
-}
-process.stderr.write('Unexpected pnpm fixture command: ' + args.join(' ') + '\\n');
-process.exit(98);
-`;
-  for (const [name, content] of [
-    ['npm', npmStub],
-    ['pnpm', pnpmStub],
-    ['sleep', '#!/bin/sh\nexit 0\n'],
-  ]) {
-    const file = path.join(directory, 'bin', name);
-    writeFileSync(file, content);
-    chmodSync(file, 0o755);
-  }
-  return {
-    directory,
-    preFile,
-    preBytes: readFileSync(preFile),
-    record: path.join(directory, 'publish-record.jsonl'),
-    packRecord: path.join(directory, 'pack-record.jsonl'),
-    failure,
-    trusted,
-  };
-}
 
 function lines(file) {
   return existsSync(file)
@@ -201,17 +31,112 @@ function lines(file) {
     : [];
 }
 
-function run(fixture, { failure = fixture.failure, args = [], registryMode = 'missing', component = 'sdk', packageName = component === 'sdk' ? 'cedar-new' : '' } = {}) {
+const REGISTRY = `
+  import fs from 'node:fs';
+  const mode = process.env.FIXTURE_REGISTRY_MODE;
+  const packed = () => fs.readFileSync(process.env.PACK_RECORD, 'utf8').trim().split('\\n').map(JSON.parse);
+  globalThis.fetch = async (url, options) => {
+    const name = decodeURIComponent(String(url)).split('/').slice(-2).join('/');
+    const bad = name.endsWith('cedar-middle');
+    if (bad && ['missing', 'forbidden'].includes(mode)) return { ok: false, status: mode === 'missing' ? 404 : 403 };
+    const integrity = bad && mode === 'conflict' ? 'sha512-other' : 'sha512-' + packed().find((entry) => entry.name === name).sha512;
+    const served = ['matching', 'conflict'].includes(mode) || (mode === 'partial' && name.endsWith('dune-base'));
+    const old = '2025-01-01T00:00:00.000Z';
+    const versionTime = bad && mode === 'invalid-time' ? 'not-a-date' : bad && mode === 'normalized-time' ? '2025-02-30T00:00:00.000Z' : old;
+    const time = options?.headers?.accept !== 'application/json' || (bad && mode === 'no-history') ? undefined
+      : bad && mode === 'empty-history' ? {}
+      : { created: old, modified: old, '1.0.0': versionTime, ...(served || (bad && mode === 'historic') ? { '${version}': old } : {}) };
+    const versions = bad && mode === 'malformed-versions' ? null
+      : { '1.0.0': { dist: { integrity: 'sha512-old' } }, ...(served ? { '${version}': { dist: { integrity } } } : {}) };
+    return { ok: true, status: 200, json: async () => ({ versions, time }) };
+  };
+`;
+
+const NPM = `#!/usr/bin/env node
+const fs = require('node:fs');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const args = process.argv.slice(2);
+if (args[0] !== 'publish') { process.stderr.write('Unexpected npm fixture command: ' + args.join(' ')); process.exit(98); }
+const manifest = JSON.parse(execFileSync('tar', ['-xzOf', args[1], 'package/package.json'], { encoding: 'utf8' }));
+const sha512 = crypto.createHash('sha512').update(fs.readFileSync(args[1])).digest('base64');
+const accepted = manifest.name !== '@robota-sdk/' + process.env.FIXTURE_REFUSED;
+fs.appendFileSync(process.env.PUBLISH_RECORD, JSON.stringify({ name: manifest.name, sha512, args, accepted }) + '\\n');
+process.exit(accepted ? 0 : 1);
+`;
+
+const PNPM = `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.PNPM_RECORD, JSON.stringify(args) + '\\n');
+if (args[0] !== 'pack') process.exit(0);
+const manifest = require(path.join(process.cwd(), 'package.json'));
+const stage = fs.mkdtempSync(path.join(process.env.TMPDIR, 'pack-stage-'));
+fs.mkdirSync(path.join(stage, 'package'));
+fs.copyFileSync('package.json', path.join(stage, 'package/package.json'));
+const tarball = path.join(args[args.indexOf('--pack-destination') + 1], path.basename(process.cwd()) + '.tgz');
+execFileSync('tar', ['-czf', tarball, '-C', stage, 'package']);
+const sha512 = crypto.createHash('sha512').update(fs.readFileSync(tarball)).digest('base64');
+fs.appendFileSync(process.env.PACK_RECORD, JSON.stringify({ name: manifest.name, sha512 }) + '\\n');
+`;
+
+function makeFixture() {
+  const directory = mkdtempSync(path.join(tmpdir(), 'robota-publish-latest-'));
+  fixtures.push(directory);
+  const write = (relative, content, mode) => {
+    const file = path.join(directory, relative);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, content);
+    if (mode) chmodSync(file, mode);
+  };
+  for (const [name, rest] of [
+    ['agent-core', { private: true }],
+    ['agent-cli', {}],
+    ...SDK.map((name, index) => [
+      name,
+      {
+        dependencies: Object.fromEntries(
+          scoped(SDK.slice(index + 1, index + 2)).map((key) => [key, version]),
+        ),
+      },
+    ]),
+  ])
+    write(
+      `packages/${name}/package.json`,
+      JSON.stringify({ name: `@robota-sdk/${name}`, version, ...rest }),
+    );
+  for (const relative of [
+    'scripts/publish/publish-packages.sh',
+    'scripts/publish/publish-tarballs.mjs',
+    'scripts/publish/release-set.mjs',
+    'scripts/harness/workspace-packages.mjs',
+  ])
+    cpSync(path.join(root, relative), path.join(directory, relative));
+  write('scripts/harness/check-publish-safety.mjs', '');
+  write('scripts/publish/verify-tarballs.mjs', "console.log('checked ' + process.argv[2]);");
+  write(
+    'scripts/publish/generate-integrity-manifest.mjs',
+    "console.log('receipt for ' + process.argv[2]);",
+  );
+  write('registry-fixture.mjs', REGISTRY);
+  write('bin/npm', NPM, 0o755);
+  write('bin/pnpm', PNPM, 0o755);
+  return { directory, packDirectory: path.join(directory, 'packed') };
+}
+
+function run(
+  fixture,
+  args,
+  { component = 'sdk', registryMode = '', refused = '', releaseVersion = version } = {},
+) {
+  const record = (name) => path.join(fixture.directory, `${name}-record.jsonl`);
   const result = spawnSync(
     'bash',
-    [
-      path.join(fixture.directory, 'scripts/publish/publish-packages.sh'),
-      '--skip-build',
-      ...(fixture.trusted ? ['--trusted'] : []),
-      ...args,
-    ],
+    [path.join(fixture.directory, 'scripts/publish/publish-packages.sh'), ...args],
     {
-      cwd: fixture.directory,
       encoding: 'utf8',
       env: {
         PATH: [
@@ -226,133 +151,128 @@ function run(fixture, { failure = fixture.failure, args = [], registryMode = 'mi
         PROJECT_NPM_REGISTRY_URL: 'https://registry.npmjs.org/',
         PROJECT_PACKAGE_ACCESS: 'public',
         RELEASE_COMPONENT: component,
-        RELEASE_PACKAGE: packageName,
-        PUBLISH_RECORD: fixture.record,
-        PACK_RECORD: fixture.packRecord,
-        FIXTURE_FAILURE: failure,
+        RELEASE_VERSION: releaseVersion,
+        RELEASE_INTEGRITY_MANIFEST: path.join(fixture.directory, 'receipt.json'),
+        PUBLISH_RECORD: record('publish'),
+        PACK_RECORD: record('pack'),
+        PNPM_RECORD: record('pnpm'),
+        FIXTURE_REFUSED: refused,
         FIXTURE_REGISTRY_MODE: registryMode,
         NODE_OPTIONS: `--import=${pathToFileURL(path.join(fixture.directory, 'registry-fixture.mjs')).href}`,
       },
     },
   );
-  return { ...result, output: result.stdout + result.stderr, records: lines(fixture.record) };
+  return {
+    status: result.status,
+    output: result.stdout + result.stderr,
+    packed: lines(record('pack')),
+    published: lines(record('publish')),
+    pnpm: lines(record('pnpm')),
+  };
 }
 
-it('publishes the selected reviewed tarball under latest without touching prerelease state', () => {
+/** Prepares a component, as the workflow's first job does, and then uploads the retained tarballs. */
+function release(options) {
   const fixture = makeFixture();
-  const result = run(fixture);
+  const prepared = run(fixture, ['--pack-dir', fixture.packDirectory], options);
+  expect(prepared.status, prepared.output).toBe(0);
+  return run(fixture, ['--trusted', '--pack-dir', fixture.packDirectory], options);
+}
+
+const publishedNames = (result) => result.published.map(({ name }) => name);
+
+it('installs, builds, packs and checks the whole SDK set and publishes nothing', () => {
+  const result = run(makeFixture(), []);
   expect(result.status, result.output).toBe(0);
-  const packed = Object.fromEntries(lines(fixture.packRecord).map((entry) => [entry.name, entry]));
-  expect(result.records).toHaveLength(1);
-  expect(result.records[0].name).toBe('@robota-sdk/cedar-new');
-  for (const record of result.records) {
-    expect(record.accepted).toBe(true);
-    expect(record.args).toContain('latest');
-    expect(record.tarball).toBe(packed[record.name].tarball);
-    expect(record.sha512).toBe(packed[record.name].sha512);
+  const filters = SDK.flatMap((name) => ['--filter', `{packages/${name}}...`]);
+  expect(result.pnpm.slice(0, 2)).toEqual([
+    ['install', '--frozen-lockfile', '--filter', 'robota-monorepo', ...filters],
+    ['-r', ...filters, 'run', 'build'],
+  ]);
+  expect(result.packed.map(({ name }) => name)).toEqual(scoped(SDK));
+  expect(result.output).toContain('checked ');
+  expect(result.output).toContain('nothing was published');
+  expect(result.published).toEqual([]);
+});
+
+it('uploads the reviewed SDK tarballs under latest, dependencies first, and then writes the receipt', () => {
+  const result = release();
+  expect(result.status, result.output).toBe(0);
+  expect(publishedNames(result)).toEqual(scoped(SDK).reverse());
+  const packed = Object.fromEntries(result.packed.map(({ name, sha512 }) => [name, sha512]));
+  for (const { name, sha512, args } of result.published) {
+    expect(sha512).toBe(packed[name]);
+    expect(args.slice(2, 4)).toEqual(['--tag', 'latest']);
   }
-  expect(readFileSync(fixture.preFile)).toEqual(fixture.preBytes);
-  expect(existsSync(path.join(fixture.directory, '.changeset/.publish-prestate-lock'))).toBe(false);
+  expect(result.output).toContain('receipt for ');
 });
 
-it('selects another SDK package with its own version', () => {
-  const fixture = makeFixture();
-  const result = run(fixture, { packageName: 'amber-existing' });
+it('publishes only the CLI for a CLI release', () => {
+  const result = release({ component: 'cli' });
   expect(result.status, result.output).toBe(0);
-  expect(result.records).toMatchObject([{ name: '@robota-sdk/amber-existing', version: '3.0.0-beta.92' }]);
-  expect(lines(fixture.packRecord).map(({ name }) => name)).toEqual(['@robota-sdk/amber-existing']);
+  expect(result.packed.map(({ name }) => name)).toEqual(scoped(['agent-cli']));
+  expect(publishedNames(result)).toEqual(scoped(['agent-cli']));
 });
 
-it.each(['', '../agent-core', 'agent-cli', 'agent-core'])('rejects invalid or private SDK selection %s', (packageName) => {
-  const result = run(makeFixture(), { packageName });
+it('stops at the first failed upload, before anything that depends on it, and writes no receipt', () => {
+  const result = release({ refused: 'cedar-middle' });
   expect(result.status).not.toBe(0);
-  expect(result.records).toEqual([]);
+  expect(result.output).toContain('cedar-middle: npm publish failed');
+  expect(publishedNames(result)).toEqual(scoped(['dune-base', 'cedar-middle']));
+  expect(result.output).not.toContain('receipt for ');
 });
 
-it('selects only the CLI for a CLI release', () => {
-  const fixture = makeFixture();
-  const result = run(fixture, { component: 'cli' });
+it('resumes a stopped run by skipping what the registry has with the same bytes', () => {
+  const result = release({ registryMode: 'partial' });
   expect(result.status, result.output).toBe(0);
-  expect(lines(fixture.packRecord).map(({ name }) => name)).toEqual(['@robota-sdk/agent-cli']);
-  expect(result.records.map(({ name }) => name)).toEqual(['@robota-sdk/agent-cli']);
-});
-
-/** What an earlier run's `npm publish` of the selected package leaves behind. */
-function recordEarlierPublish(fixture, accepted) {
-  writeFileSync(
-    fixture.record,
-    `${JSON.stringify({ name: '@robota-sdk/cedar-new', version, accepted })}\n`,
+  expect(result.output).toContain(
+    'dune-base@3.0.0-beta.93: already published with matching integrity',
   );
-}
-
-it('fails when npm refuses the package', () => {
-  const result = run(makeFixture({ failure: 'second' }));
-  expect(result.status, result.output).toBe(1);
-  expect(result.records).toMatchObject([{ name: '@robota-sdk/cedar-new', accepted: false }]);
+  expect(publishedNames(result)).toEqual(scoped(['cedar-middle', 'amber-top']));
 });
 
-it('publishes a package an earlier run failed to publish', () => {
-  const fixture = makeFixture();
-  recordEarlierPublish(fixture, false);
-  const result = run(fixture);
+it('uploads nothing when every version is on the registry with the same bytes', () => {
+  const result = release({ registryMode: 'matching' });
   expect(result.status, result.output).toBe(0);
-  expect(result.records).toMatchObject([{ accepted: false }, { accepted: true }]);
+  expect(result.published).toEqual([]);
 });
 
-it('skips a package an earlier run published', () => {
-  const fixture = makeFixture();
-  recordEarlierPublish(fixture, true);
-  const result = run(fixture);
-  expect(result.status, result.output).toBe(0);
-  expect(result.output).toContain('already exists');
-  expect(result.records).toHaveLength(1);
-});
-
-it('refuses trusted publication when a package has never been published', () => {
-  const fixture = makeFixture({ trusted: true });
-  const result = run(fixture);
+it.each([
+  ['missing', 'first publication requires owner setup'],
+  ['forbidden', 'registry preflight returned 403'],
+  ['conflict', 'existing bytes differ'],
+  ['historic', 'already used'],
+  ...['no-history', 'empty-history', 'malformed-versions', 'invalid-time', 'normalized-time'].map(
+    (mode) => [mode, 'registry version history is incomplete or invalid'],
+  ),
+])('refuses %s registry evidence of one package before any upload', (registryMode, reason) => {
+  const result = release({ registryMode });
   expect(result.status).not.toBe(0);
-  expect(result.output).toContain('first publication requires owner setup');
-  expect(result.records).toEqual([]);
+  expect(result.output).toContain(`cedar-middle`);
+  expect(result.output).toContain(reason);
+  expect(result.published).toEqual([]);
 });
 
-it.each(['forbidden', 'conflict', 'mixed'])(
-  'refuses trusted %s registry evidence before any write',
-  (registryMode) => {
-    const result = run(makeFixture({ trusted: true }), { registryMode });
-    expect(result.status).not.toBe(0);
-    expect(result.records).toEqual([]);
-  },
-);
-
-it('skips already published trusted tarballs only when their integrity matches', () => {
-  const result = run(makeFixture({ trusted: true }), { registryMode: 'matching' });
-  expect(result.status, result.output).toBe(0);
-  expect(result.records).toEqual([]);
-  expect(result.output).toContain('already published with matching integrity');
-});
-
-it.each(['historic', 'no-history', 'empty-history', 'malformed-versions', 'invalid-time', 'normalized-time'])(
-  'refuses trusted %s registry version history before any write',
-  (registryMode) => {
-    const result = run(makeFixture({ trusted: true }), { registryMode });
-    expect(result.status).not.toBe(0);
-    expect(result.output).toContain('registry');
-    expect(result.records).toEqual([]);
-  },
-);
-
-it('passes an explicit OTP to each exact tarball', () => {
-  const fixture = makeFixture({ failure: 'otp' });
-  const result = run(fixture, { args: ['--otp=222222'] });
-  expect(result.status, result.output).toBe(0);
-  expect(result.records.map(({ otp }) => otp)).toEqual(['222222']);
-});
-
-it('never prompts without a terminal and fails as npm reports', () => {
-  const fixture = makeFixture({ failure: 'otp' });
-  const result = run(fixture);
-  expect(result.status).toBe(1);
-  expect(result.output).not.toContain('🔑');
-  expect(result.output).toContain('EOTP');
+it.each([
+  [
+    'lack a package',
+    (fixture) => rmSync(path.join(fixture.packDirectory, 'dune-base.tgz')),
+    {},
+    'dune-base is missing',
+  ],
+  [
+    'are another version',
+    () => {},
+    { releaseVersion: '3.0.0' },
+    'the tarballs are not version 3.0.0',
+  ],
+  ['belong to another component', () => {}, { component: 'cli' }, 'agent-cli is missing'],
+])('refuses retained tarballs that %s before any upload', (_case, change, options, reason) => {
+  const fixture = makeFixture();
+  run(fixture, ['--pack-dir', fixture.packDirectory]);
+  change(fixture);
+  const result = run(fixture, ['--trusted', '--pack-dir', fixture.packDirectory], options);
+  expect(result.status).not.toBe(0);
+  expect(result.output).toContain(reason);
+  expect(result.published).toEqual([]);
 });

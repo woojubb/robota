@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 /**
- * Check packed tarballs before publishing:
+ * Check the packed tarballs of one release component, exactly the files that will be uploaded. Nothing here reads a
+ * registry. For the component as a whole:
+ * - the release rule in `release-set.mjs` holds;
+ * - it loads from its own packed files: each tarball is unpacked beside links to the packages its manifest declares,
+ *   a sibling as the unpacked sibling and a third party from the workspace's install, and `import()`, and `require()`
+ *   where an entry declares it, runs for every JavaScript entry in its own Node process. The layout tools below only
+ *   read files, so an undeclared dependency, a missing export or a chunk left out of a tarball passes them.
+ * For each tarball:
  * - every file a package declares (main, module, types, exports, bin) is inside its tarball, and no
  *   `workspace:` specifier remains — catches a build that left `dist` empty or unpacked (for example a
  *   symlinked `dist`, which `pnpm pack` skips);
@@ -9,10 +16,6 @@
  * - `publint --strict` finds no errors or warnings in the package layout;
  * - `attw` (Are The Types Wrong) finds no type-resolution problem for Node 16+ ESM/CJS and bundlers.
  *   Subpaths that declare no `require` condition are ESM-only by design and are left out of attw;
- * - every other subpath actually loads with `require()`: the tarball is extracted next to a link to its
- *   workspace package's installed dependencies and each subpath is required in its own Node process.
- *   attw and publint only read the files, so a CommonJS entry that reaches an ESM module with a
- *   top-level await (ERR_REQUIRE_ASYNC_MODULE) or a chunk left out of the tarball passes them;
  * - no file shipped for a platform-neutral subpath (one whose `exports` entry does not map
  *   `"browser": null`, ARCHITECTURE.md "Runtime platforms") reaches a Node built-in through a static
  *   import, a dynamic `import()` or a `require()`, bare or `node:`-prefixed. The source check in
@@ -20,23 +23,17 @@
  * - `./package.json` is exported (a strict `exports` map otherwise hides it from
  *   `require('<package>/package.json')`), and the package's README.md (npm's package page) and
  *   CHANGELOG.md ship with it.
- * - SDK publication follows ARCHITECTURE.md "Releases are consistent with themselves", through the
- *   release rule in `release-consistency.mjs`.
  *
  * Usage: node scripts/publish/verify-tarballs.mjs <directory-with-tgz-files>
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { builtinModules } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-import { listWorkspacePackageDirs } from '../harness/workspace-packages.mjs';
-import {
-  npmReleaseRegistry,
-  readReleaseWorkspace,
-  releaseConsistency,
-} from './release-consistency.mjs';
+import { releasePackages } from '../harness/workspace-packages.mjs';
+import { readReleaseTarballs, releaseNames, releaseSetProblems } from './release-set.mjs';
 
 function declaredPaths(manifest) {
   const paths = [];
@@ -76,59 +73,71 @@ function esmOnlySubpaths(manifest) {
     .map(([subpath]) => subpath);
 }
 
-/** Package name → workspace directory, whose node_modules holds the package's installed dependencies. */
-let workspaceDirs;
-function workspaceDir(name) {
-  workspaceDirs ??= new Map(
-    listWorkspacePackageDirs(ROOT).map((dir) => [
-      JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).name,
-      dir,
-    ]),
+const PROBES = {
+  import: ['module', 'await import(process.argv[1]); process.exit(0);'],
+  require: ['commonjs', 'require(process.argv[1]); process.exit(0);'],
+};
+
+/**
+ * Loads every JavaScript entry of the packed `packages` from those files alone.
+ * @param {Array<{ tarball: string, manifest: object }>} packages
+ * @param {(name: string) => string} installedDir The `node_modules` that holds a package's third-party dependencies.
+ */
+export function loadProblems(packages, installedDir) {
+  // Node names a module by its real path, so the scratch directory is used by that name too.
+  const scratch = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'release-set-')));
+  // Apart from each other, so that a sibling is found only through the manifest that declares it.
+  const directories = new Map(
+    packages.map(({ manifest }, index) => [manifest.name, path.join(scratch, String(index))]),
   );
-  return workspaceDirs.get(name);
-}
-
-// Resolves the specifier from the extracted package.json, so the package's own `exports` map is used.
-const REQUIRE_PROBE =
-  "require('node:module').createRequire(process.argv[1])(process.argv[2]); process.exit(0);";
-
-/** `require()` every subpath not declared ESM-only, from the extracted tarball. */
-function requireProblems(tarball, manifest) {
-  if (!manifest.exports || typeof manifest.exports !== 'object') return [];
-  const esmOnly = new Set(esmOnlySubpaths(manifest));
-  const subpaths = Object.entries(manifest.exports)
-    .filter(
-      ([subpath, entry]) =>
-        entry !== null &&
-        subpath.startsWith('.') &&
-        subpath !== './package.json' &&
-        !subpath.includes('*') &&
-        !esmOnly.has(subpath),
-    )
-    .map(([subpath]) => subpath);
-  if (subpaths.length === 0) return [];
-  const packageDir = workspaceDir(manifest.name);
-  if (!packageDir) return [`has no workspace package to take its dependencies from`];
-  const scratch = mkdtempSync(path.join(os.tmpdir(), 'package-require-'));
+  const problems = [];
   try {
-    execFileSync('tar', ['-xzf', tarball, '-C', scratch]);
-    symlinkSync(path.join(packageDir, 'node_modules'), path.join(scratch, 'node_modules'));
-    const packageJson = path.join(scratch, 'package', 'package.json');
-    return subpaths.flatMap((subpath) => {
-      const specifier = subpath === '.' ? manifest.name : `${manifest.name}/${subpath.slice(2)}`;
-      // A consumer's process does not carry this repository's NODE_OPTIONS (e.g. --conditions=source).
-      const { status, signal, stderr } = spawnSync(
-        process.execPath,
-        ['-e', REQUIRE_PROBE, packageJson, specifier],
-        { encoding: 'utf8', timeout: 60_000, env: { ...process.env, NODE_OPTIONS: '' } },
+    for (const { tarball, manifest } of packages) {
+      const directory = directories.get(manifest.name);
+      mkdirSync(directory);
+      execFileSync('tar', ['-xzf', tarball, '-C', directory, '--strip-components=1']);
+      const { dependencies, optionalDependencies, peerDependencies } = manifest;
+      for (const name of Object.keys({
+        ...dependencies,
+        ...optionalDependencies,
+        ...peerDependencies,
+      })) {
+        const link = path.join(directory, 'node_modules', name);
+        mkdirSync(path.dirname(link), { recursive: true });
+        symlinkSync(directories.get(name) ?? path.join(installedDir(manifest.name), name), link);
+      }
+    }
+    for (const { manifest } of packages) {
+      const entries = Object.entries(manifest.exports ?? {}).filter(([, entry]) =>
+        declaredPaths({ exports: entry }).some((file) => /\.[cm]?js$/u.test(file)),
       );
-      if (status === 0) return [];
-      const reason =
-        stderr.split('\n').find((line) => /^\w*Error\b/u.test(line)) ?? signal ?? `exit ${status}`;
-      return [
-        `declares a require entry for ${subpath}, but require('${specifier}') fails: ${reason}`,
-      ];
-    });
+      if (!entries.length) problems.push(`${manifest.name}: exports no JavaScript entry`);
+      for (const [subpath, entry] of entries)
+        for (const kind of JSON.stringify(entry).includes('"require"')
+          ? ['import', 'require']
+          : ['import']) {
+          const specifier = `${manifest.name}${subpath.slice(1)}`;
+          const [type, code] = PROBES[kind];
+          // A consumer's process does not carry this repository's NODE_OPTIONS (e.g. --conditions=source).
+          const { status, signal, stderr } = spawnSync(
+            process.execPath,
+            [`--input-type=${type}`, '-e', code, specifier],
+            {
+              cwd: directories.get(manifest.name),
+              encoding: 'utf8',
+              timeout: 60_000,
+              env: { ...process.env, NODE_OPTIONS: '' },
+            },
+          );
+          if (status === 0) continue;
+          const reason =
+            stderr.split('\n').find((line) => /^\w*Error\b/u.test(line)) ??
+            signal ??
+            `exit ${status}`;
+          problems.push(`${kind} of ${specifier} fails: ${reason}`);
+        }
+    }
+    return problems;
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -187,20 +196,18 @@ function runTool(name, tarball, extraArgs = []) {
   }
 }
 
-/** `release` holds the release rule's ports, `{ registry, workspace }`, for an SDK publication. */
-export async function verifyTarball(tarball, release) {
+function layoutProblems({ tarball, manifest }) {
   const files = new Set(
     execFileSync('tar', ['-tzf', tarball], { encoding: 'utf8' })
       .split('\n')
       .filter(Boolean)
       .map((entry) => entry.replace(/^package\//u, '')),
   );
-  const raw = execFileSync('tar', ['-xzOf', tarball, 'package/package.json'], { encoding: 'utf8' });
-  const manifest = JSON.parse(raw);
   const problems = declaredPaths(manifest)
     .filter((entry) => !files.has(entry))
     .map((entry) => `declares ${entry} but the tarball does not contain it`);
-  if (raw.includes('"workspace:')) problems.push('still contains a workspace: specifier');
+  if (JSON.stringify(manifest).includes('"workspace:'))
+    problems.push('still contains a workspace: specifier');
   if (manifest.exports && manifest.exports['./package.json'] !== './package.json')
     problems.push('does not export ./package.json');
   if (!files.has('CHANGELOG.md')) problems.push('does not ship CHANGELOG.md');
@@ -209,54 +216,42 @@ export async function verifyTarball(tarball, release) {
   problems.push(
     ...runTool('publint', tarball),
     ...runTool('attw', tarball, esmOnly.length ? ['--exclude-entrypoints', ...esmOnly] : []),
+    ...neutralShippedProblems(tarball, manifest, files),
   );
-  problems.push(...neutralShippedProblems(tarball, manifest, files));
   if (!NODE_FLOOR || manifest.engines?.node !== NODE_FLOOR)
     problems.push(`declares engines.node ${manifest.engines?.node ?? '(none)'}, not ${NODE_FLOOR}`);
-  problems.push(...requireProblems(tarball, manifest));
-  const notes = [];
-  if (release && problems.length === 0) {
-    const result = await releaseConsistency(tarball, manifest, release.registry, release.workspace);
-    problems.push(...result.problems);
-    for (const { name, version, latest } of result.shipsAfter)
-      notes.push(`${name}@${version} ships in this release after it (registry latest ${latest})`);
-    for (const { name, version, pinnedBy } of result.notAdmitting)
-      notes.push(`${name}@${version}, pinned by ${pinnedBy.join(', ')}, does not admit it`);
-  }
-  return { name: manifest.name, problems, notes };
+  return problems.map((problem) => `${manifest.name}: ${problem}`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
   const directory = process.argv[2];
-  if (!directory) {
-    process.stderr.write('usage: verify-tarballs.mjs <directory>\n');
+  const { PRODUCT_PACKAGE_SCOPE: scope, RELEASE_COMPONENT: component = 'sdk' } = process.env;
+  if (!directory || !scope) {
+    process.stderr.write('usage: PRODUCT_PACKAGE_SCOPE=<scope> verify-tarballs.mjs <directory>\n');
     process.exit(1);
   }
-  const tarballs = readdirSync(directory).filter((file) => file.endsWith('.tgz'));
-  const sdk = process.env.RELEASE_COMPONENT === 'sdk';
-  const scope = process.env.PRODUCT_PACKAGE_SCOPE;
-  const registry = process.env.PROJECT_NPM_REGISTRY_URL;
-  if (sdk && (!scope || !registry?.startsWith('https://'))) {
+  const packages = readReleaseTarballs(directory);
+  const problems = releaseSetProblems(
+    packages.map(({ manifest }) => manifest),
+    releaseNames(ROOT, component, scope),
+    scope,
+  );
+  problems.push(...packages.flatMap(layoutProblems));
+  // An incomplete set fails to load for the reason already named.
+  if (problems.length === 0) {
+    const installed = new Map(releasePackages(ROOT, component).map(({ name, dir }) => [name, dir]));
+    problems.push(
+      ...loadProblems(packages, (name) => path.join(installed.get(name), 'node_modules')),
+    );
+  }
+  for (const problem of problems) process.stderr.write(`❌ ${problem}\n`);
+  if (problems.length) {
     process.stderr.write(
-      'SDK publication requires PRODUCT_PACKAGE_SCOPE and an HTTPS PROJECT_NPM_REGISTRY_URL.\n',
+      `Release check failed (${problems.length} problems, ${packages.length} tarballs).\n`,
     );
     process.exit(1);
   }
-  const release = sdk
-    ? { registry: npmReleaseRegistry(registry), workspace: readReleaseWorkspace(ROOT, scope) }
-    : undefined;
-  let failed = 0;
-  for (const file of tarballs) {
-    const { name, problems, notes } = await verifyTarball(path.join(directory, file), release);
-    for (const note of notes) process.stdout.write(`ℹ️  ${name}: ${note}\n`);
-    for (const problem of problems) process.stderr.write(`❌ ${name}: ${problem}\n`);
-    if (problems.length) failed += 1;
-  }
-  if (tarballs.length === 0 || failed > 0) {
-    process.stderr.write(`Tarball check failed (${failed} of ${tarballs.length} packages).\n`);
-    process.exit(1);
-  }
   process.stdout.write(
-    `✓ ${tarballs.length} tarballs contain every declared file, pass publint and attw, and load with require()\n`,
+    `✓ ${packages.length} tarballs are the whole ${component} component at ${packages[0].manifest.version}, contain every declared file, pass publint and attw, and load from their own packed files\n`,
   );
 }
