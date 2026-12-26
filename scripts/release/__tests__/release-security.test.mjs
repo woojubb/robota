@@ -194,8 +194,8 @@ it.each([
 );
 
 it.each([
-  { kept: ['amber.tgz', 'versions.json'], upload: true },
-  { kept: ['versions.json'], upload: false },
+  { kept: ['amber.tgz', 'release.json'], upload: true },
+  { kept: ['release.json'], upload: false },
 ])('asks for the approval only when a tarball is retained: $kept', ({ kept, upload }) => {
   const dir = mkdtempSync(join(tmpdir(), 'release-retained-'));
   try {
@@ -637,7 +637,6 @@ function generateManifest(
     const versions = Object.fromEntries(
       members.map((name, index) => [`@robota-sdk/${name}`, `1.2.${index + 3}`]),
     );
-    writeFileSync(join(pack, 'versions.json'), JSON.stringify(versions));
     const integrity = Object.fromEntries(
       packed.map((name) => {
         const payload = join(scratch, name);
@@ -655,6 +654,7 @@ function generateManifest(
         return [`@robota-sdk/${name}`, `sha512-${digest}`];
       }),
     );
+    writeFileSync(join(pack, 'release.json'), JSON.stringify({ versions, integrities: integrity }));
     const npm = join(bin, 'npm');
     writeFileSync(
       npm,

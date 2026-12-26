@@ -131,7 +131,8 @@ export function loadProblems(packages, siblings, installedDir) {
           : ['import']) {
           const specifier = `${manifest.name}${subpath.slice(1)}`;
           const [type, code] = PROBES[kind];
-          // A consumer's process does not carry this repository's NODE_OPTIONS (e.g. --conditions=source).
+          // A consumer's process has neither this repository's NODE_OPTIONS (e.g. --conditions=source) nor the
+          // paths of the runner's files.
           const { status, signal, stderr } = spawnSync(
             process.execPath,
             [`--input-type=${type}`, '-e', code, specifier],
@@ -139,7 +140,7 @@ export function loadProblems(packages, siblings, installedDir) {
               cwd: directories.get(manifest.name),
               encoding: 'utf8',
               timeout: 60_000,
-              env: { ...process.env, NODE_OPTIONS: '' },
+              env: { PATH: process.env.PATH, HOME: process.env.HOME },
             },
           );
           if (status === 0) continue;

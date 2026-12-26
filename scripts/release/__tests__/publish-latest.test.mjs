@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -113,7 +114,7 @@ function writePackage(
   directory,
   name,
   version,
-  { dependencies = siblingsOf(name), value = 'value' } = {},
+  { dependencies = siblingsOf(name), value = 'value', code = '' } = {},
 ) {
   const [sibling] = Object.keys(dependencies);
   write(
@@ -129,7 +130,7 @@ function writePackage(
   );
   write(
     path.join(directory, 'index.js'),
-    sibling ? `export { value } from '${sibling}';` : `export const ${value} = 1;`,
+    code + (sibling ? `export { value } from '${sibling}';` : `export const ${value} = 1;`),
   );
   write(path.join(directory, 'README.md'), name);
   write(path.join(directory, 'CHANGELOG.md'), name);
@@ -316,6 +317,18 @@ it.each([
   expect(retained(fixture)).toEqual([]);
 });
 
+it('refuses to retain a tarball that the code of a published sibling changed after its check', () => {
+  const fixture = makeFixture();
+  const packed = JSON.stringify(path.join(fixture.directory, 'package-pack.*', 'amber-top.tgz'));
+  publishedEarlier(fixture, 'dune-base', undefined, {
+    code: `import fs from 'node:fs'; for (const file of fs.globSync(${packed})) fs.appendFileSync(file, 'x');\n`,
+  });
+  const result = prepare(fixture);
+  expect(result.status).not.toBe(0);
+  expect(result.output).toContain('amber-top.tgz changed after it was checked');
+  expect(retained(fixture)).toEqual([]);
+});
+
 it('refuses a published sibling that names its own sibling by a range', () => {
   const fixture = makeFixture();
   publishedEarlier(fixture, 'dune-base');
@@ -396,12 +409,25 @@ it.each([
   [
     'are not the prepared versions',
     (fixture) => {
-      const file = path.join(fixture.packDirectory, 'versions.json');
-      const versions = JSON.parse(readFileSync(file, 'utf8'));
-      writeFileSync(file, JSON.stringify({ ...versions, '@robota-sdk/amber-top': '1.4.1' }));
+      const file = path.join(fixture.packDirectory, 'release.json');
+      const list = JSON.parse(readFileSync(file, 'utf8'));
+      list.versions['@robota-sdk/amber-top'] = '1.4.1';
+      writeFileSync(file, JSON.stringify(list));
     },
     {},
     'amber-top@1.4.0 is not the version of a member',
+  ],
+  [
+    'are not the checked bytes',
+    (fixture) => {
+      publishedEarlier(fixture, 'amber-top');
+      renameSync(
+        path.join(fixture.directory, 'registry/amber-top@1.4.0.tgz'),
+        path.join(fixture.packDirectory, 'amber-top.tgz'),
+      );
+    },
+    {},
+    '@robota-sdk/amber-top does not have the bytes that were checked',
   ],
   [
     'belong to another component',
