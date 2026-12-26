@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import { expect, it } from 'vitest';
 
+import { releasePackages } from '../../harness/workspace-packages.mjs';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const fromChangesets = createRequire(
   createRequire(path.join(root, 'package.json')).resolve('@changesets/cli/package.json'),
@@ -15,18 +17,24 @@ async function plan(name, type) {
   const config = await fromChangesets('@changesets/config').read(root, packages);
   return assemble(
     [{ id: 'probe', summary: 'A package change.', releases: [{ name, type }] }],
-    packages, config, undefined,
+    packages,
+    config,
+    undefined,
   ).releases.filter((release) => release.type !== 'none');
 }
 
-it('versions a compatible SDK change without bumping unrelated packages or products', async () => {
-  expect(await plan('@robota-sdk/agent-core', 'patch')).toMatchObject([
-    { name: '@robota-sdk/agent-core', type: 'patch' },
-  ]);
-  expect(await plan('@robota-sdk/agent-keyring', 'patch')).toMatchObject([
-    { name: '@robota-sdk/agent-keyring', type: 'patch' },
-  ]);
-});
+const sdk = releasePackages(root, 'sdk').map(({ name }) => name);
+
+it.each(['@robota-sdk/agent-core', '@robota-sdk/product-config'])(
+  'versions a minor of %s as a minor of the whole SDK set and of nothing else',
+  async (name) => {
+    const releases = await plan(name, 'minor');
+    expect(Object.fromEntries(releases.map((release) => [release.name, release.type]))).toEqual(
+      Object.fromEntries(sdk.map((member) => [member, 'minor'])),
+    );
+    expect(new Set(releases.map((release) => release.newVersion)).size).toBe(1);
+  },
+);
 
 it('versions a CLI change without bumping the app or SDK', async () => {
   expect(await plan('@robota-sdk/agent-cli', 'patch')).toMatchObject([
@@ -34,9 +42,17 @@ it('versions a CLI change without bumping the app or SDK', async () => {
   ]);
 });
 
-it('still updates SDK dependents when a dependency leaves their compatible range', async () => {
+it('leaves the products that pin the SDK alone when the set takes a major', async () => {
   const releases = await plan('@robota-sdk/agent-core', 'major');
-  expect(releases).toContainEqual(expect.objectContaining({ name: '@robota-sdk/agent-core', type: 'major' }));
-  expect(releases.some((release) => release.name === '@robota-sdk/agent-framework')).toBe(true);
-  expect(releases.some((release) => ['@robota-sdk/agent-cli', '@robota-sdk/agent-app'].includes(release.name))).toBe(false);
+  expect(
+    releases
+      .filter((release) => release.type === 'major')
+      .map((release) => release.name)
+      .sort(),
+  ).toEqual([...sdk].sort());
+  expect(
+    releases.some((release) =>
+      ['@robota-sdk/agent-cli', '@robota-sdk/agent-app'].includes(release.name),
+    ),
+  ).toBe(false);
 });

@@ -104,7 +104,7 @@ npm install @robota-sdk/agent-mcp @robota-sdk/agent-core
 ```
 
 Requires Node.js 22.12 or later for the `@robota-sdk/agent-mcp/node` adapters.
-`@robota-sdk/agent-core` is a peer dependency.
+Install both packages at the same version.
 
 ## Usage
 
@@ -270,8 +270,9 @@ removes: do not refresh from both versions in one directory.
 
 ## Where it sits
 
-Depends only on `@robota-sdk/agent-core` (peer) and the MCP client packages
-(`@modelcontextprotocol/client` and `@modelcontextprotocol/core`). It owns no tool registry and no
+Depends only on `@robota-sdk/agent-core`, `@robota-sdk/agent-os` with its `koffi` binding (both for the
+credential refresh lock under `/node`) and the MCP client packages (`@modelcontextprotocol/client` and
+`@modelcontextprotocol/core`). It owns no tool registry and no
 product identity: the composition root (for example the CLI) chooses the client identity and wires the
 discovered tools in.
 

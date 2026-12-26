@@ -21,6 +21,7 @@ export interface IMCPSkillEntry {
 
 export interface IMCPSkillRequestOptions {
   readonly signal?: AbortSignal;
+  /** Milliseconds a timer can hold; any other value is refused before the request is sent. */
   readonly timeoutMs?: number;
 }
 

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 function manifests(root, family) {
@@ -14,6 +14,17 @@ function manifests(root, family) {
 
 export const listManifestPackageDirs = (root) => manifests(root, 'packages');
 export const listWorkspacePackageDirs = (root) => [...listManifestPackageDirs(root), ...manifests(root, 'apps')];
+export const listExamplePackageDirs = (root) => [...manifests(root, 'examples'), ...manifests(root, 'examples/capabilities')];
+
+// The packages one release publishes: `cli` is the command line, `sdk` every other public package, which is one set.
+export function releasePackages(root, component) {
+  if (component !== 'cli' && component !== 'sdk') throw new Error(`Unknown release component: ${component}`);
+  return listManifestPackageDirs(root)
+    .filter((dir) => (path.basename(dir) === 'agent-cli') === (component === 'cli'))
+    .map((dir) => ({ dir, manifest: JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) }))
+    .filter(({ manifest }) => manifest.private !== true)
+    .map(({ dir, manifest }) => ({ dir, name: manifest.name }));
+}
 
 // Rewrites pnpm-lock.yaml from the manifests without installing anything.
 export function regenerateLockfile(root) {

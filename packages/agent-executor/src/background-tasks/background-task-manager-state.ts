@@ -7,6 +7,7 @@ import {
   type ITrackedBackgroundTask,
 } from './background-task-manager-helpers.js';
 import { isTerminalBackgroundTaskStatus, transitionBackgroundTaskStatus } from './state-machine.js';
+import { requireTaskTimeLimits } from './task-time-limits.js';
 import { BackgroundTaskError } from './types.js';
 
 import type {
@@ -45,6 +46,7 @@ export function validateBackgroundTaskRequest(
   if (!runners.has(request.kind)) {
     throw createRunnerError(`No background task runner registered for kind: ${request.kind}`);
   }
+  requireTaskTimeLimits(request);
 }
 
 function attachBackgroundTaskHandleMetadata(

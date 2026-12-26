@@ -9,11 +9,11 @@
  *
  * - `definitionFingerprint` covers every value that decides what runs or where it connects: the
  *   transport, command, arguments, requested cwd, url, every header and environment entry, the
- *   timeout, explicit wire protocol, the header helper, the OAuth settings, and any authentication the definition declares
- *   but this version cannot perform. The helper is covered because its output is sent to the url:
- *   approving one pairing must not approve the helper's output going somewhere else, or another
- *   helper's output going there. Change any of it — a `NODE_OPTIONS` value included — and a prior
- *   approval no longer describes what would now run.
+ *   explicit wire protocol, the header helper, the OAuth settings, and any authentication the
+ *   definition declares but this version cannot perform. The helper is covered because its output is
+ *   sent to the url: approving one pairing must not approve the helper's output going somewhere
+ *   else, or another helper's output going there. Change any of it — a `NODE_OPTIONS` value
+ *   included — and a prior approval no longer describes what would now run.
  * - `securityIdentity` covers where the definition came from — its name, source and origin. Two
  *   entries that run the identical command are still different subjects for approval if one is a
  *   managed policy and the other is a plugin's.
@@ -33,7 +33,7 @@ import { displayArgs, displayValue, maskCredentials, withoutSecrets } from './se
 import type { IMCPResolvedEntry, IMCPServerDefinitionResolved } from './types.js';
 
 /** Bumped when what the fingerprint covers changes, so no old value can match a new one. */
-const FINGERPRINT_VERSION = 'v2';
+const FINGERPRINT_VERSION = 'v3';
 
 function digest(parts: readonly string[]): string {
   // Length-prefixed, so ['ab','c'] and ['a','bc'] cannot collide. A digit or `:` always sits between
@@ -90,8 +90,6 @@ export function definitionFingerprint(definition: IMCPServerDefinitionResolved):
     clean('url', definition.url),
     ...entryParts('headers', definition, definition.headers),
     ...entryParts('env', definition, definition.env),
-    'timeout',
-    definition.timeout === undefined ? '' : String(definition.timeout),
     // Only when declared, so every definition without them keeps the fingerprint it had.
     ...(definition.headersHelper === undefined
       ? []

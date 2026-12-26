@@ -28,7 +28,7 @@ and has no host default: absent a port, the capability is absent. What needs a N
 npm install @robota-sdk/agent-tools @robota-sdk/agent-core
 ```
 
-`@robota-sdk/agent-core` is a peer dependency. Requires Node.js 22.12 or later for the
+Install both at the same version. Requires Node.js 22.12 or later for the
 `@robota-sdk/agent-tools/node` and `@robota-sdk/agent-tools/defaults` entries.
 
 ## Quick Start
@@ -230,7 +230,7 @@ its screenshot bytes without a Node global. There is no host fallback without a 
 
 | Dependency               | Kind | Purpose                                                                                                                                                |
 | ------------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@robota-sdk/agent-core` | Peer | Tool contract, `FunctionTool`, schemas, event types                                                                                                    |
+| `@robota-sdk/agent-core` | Prod | Tool contract, `FunctionTool`, schemas, event types                                                                                                    |
 | `@robota-sdk/agent-os`   | Prod | Terminating shell process trees on cancel or timeout (`./process`) and atomic rooted writes for Write and Edit (`./file-authority`), both from `/node` |
 | `fast-glob`              | Prod | Glob matching (`/node`)                                                                                                                                |
 | `koffi`                  | Prod | The native binding behind the `agent-os` file authority (`/node`)                                                                                      |

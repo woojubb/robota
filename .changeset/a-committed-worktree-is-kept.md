@@ -1,5 +1,4 @@
 ---
-'@robota-sdk/agent-cli': patch
 '@robota-sdk/agent-executor': patch
 ---
 

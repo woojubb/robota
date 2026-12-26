@@ -11,6 +11,7 @@
  */
 
 import { UnauthorizedError } from '@modelcontextprotocol/client';
+import { ConfigurationError, requireTimerLimit } from '@robota-sdk/agent-core';
 
 import { catalogIdentityOf, sameCatalogIdentity } from '../catalog/types.js';
 import { MCPAuthenticationError } from '../client/authentication.js';
@@ -63,7 +64,11 @@ const JSON_RPC_INVALID_PARAMS = -32602;
 /** Only `transient` is ever retried; the other three are refused on first response. */
 export type TMCPFailureClass = 'transient' | 'auth' | 'config' | 'not-found';
 
-/** Five DISTINCT typed settings; setting one never changes another. */
+/**
+ * Five DISTINCT typed settings; setting one never changes another. Each is a whole number of
+ * milliseconds from 1 to `LONGEST_TIMER_MS` of `@robota-sdk/agent-core`; the supervisor refuses any
+ * other value when it is made.
+ */
 export interface IMCPTimeouts {
   readonly startupMs: number;
   readonly perCallMs: number;
@@ -77,6 +82,7 @@ export interface IMCPTimeouts {
 }
 
 export interface IMCPBackoffPolicy {
+  /** `initialMs` and `maxMs` keep the rule of {@link IMCPTimeouts}. */
   readonly initialMs: number;
   readonly maxMs: number;
   readonly factor: number;
@@ -274,6 +280,8 @@ function isTransientFailure(
 /** Classify a thrown failure; owned here so every caller reads one answer. */
 export function classifyMcpFailure(error: unknown): TMCPFailureClass {
   if (error instanceof MCPSupervisorError) return error.classification;
+  // By type: the message of a refused limit names a timeout, which reads as a transient failure.
+  if (error instanceof ConfigurationError) return 'config';
   if (error instanceof MCPStatelessProtocolError) return 'config';
   if (error instanceof MCPTransportEgressRefusedError)
     return error.reason === 'unresolvable' ? 'transient' : 'config';
@@ -386,7 +394,15 @@ export class MCPConnectionSupervisor {
   private readonly backgroundWork = new Set<Promise<void>>();
 
   constructor(private readonly options: IMCPConnectionSupervisorOptions) {
+    const { startupMs, perCallMs, globalDefaultMs, idleMs, toolCallMs } = options.timeouts;
+    requireTimerLimit('timeouts.startupMs', startupMs);
+    requireTimerLimit('timeouts.perCallMs', perCallMs);
+    requireTimerLimit('timeouts.globalDefaultMs', globalDefaultMs);
+    requireTimerLimit('timeouts.idleMs', idleMs);
+    requireTimerLimit('timeouts.toolCallMs', toolCallMs);
     this.backoff = { ...DEFAULT_MCP_BACKOFF, ...options.backoff };
+    requireTimerLimit('backoff.initialMs', this.backoff.initialMs);
+    requireTimerLimit('backoff.maxMs', this.backoff.maxMs);
     this.clock = options.clock ?? REAL_CLOCK;
   }
 

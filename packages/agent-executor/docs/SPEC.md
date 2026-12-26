@@ -123,9 +123,13 @@ transport messages, or logs, but must not mutate manager state directly from a l
 
 ## Watchdog and shutdown contract
 
+- A time limit means the same for an agent, a process and a scheduled task: zero is no limit, and a value
+  no timer can hold is refused where it is taken (a host's default when the manager is made, a request's
+  own limit before its task exists) instead of ending the work at once. The limits on a handed-over tool
+  call are not checked: whoever made the call enforces its limit, and a spent budget does not refuse the task.
 - An idle timeout means no new runner progress event has arrived within the configured window;
   text deltas, tool start/end events, and permission requests all refresh the activity clock.
-- A max-runtime timeout is a separate wall-clock cap, defaulting to no cap (`0`) so background
+- A max-runtime timeout is a separate wall-clock cap, defaulting to no cap so background
   agents are not bounded unless a caller opts in. An agent request's `timeoutMs` maps to the idle
   timeout when `idleTimeoutMs` is absent; a process task's timeout remains its own runner-owned wall-clock timeout.
 - Agent requests may bound output size, text-delta count, and repetition to stop runaway streams.

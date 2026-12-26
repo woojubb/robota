@@ -121,7 +121,15 @@ export interface ISubagentManagerOptions {
   maxDepth?: number;
   now?: () => string;
   idFactory?: (request: TBackgroundTaskRequest) => string;
+  /**
+   * Milliseconds an agent task may go without activity, from 1 to 2147483647; 0 is no limit, and the
+   * manager is not made with any other value. A request's own limit comes first. Default: 240000.
+   */
   agentIdleTimeoutMs?: number;
+  /**
+   * Milliseconds an agent task may run in all, by the same rule as `agentIdleTimeoutMs`. A request's own
+   * limit comes first. Default: 0, no limit.
+   */
   agentMaxRuntimeMs?: number;
   agentOutputLimitBytes?: number;
   agentMaxTextDeltas?: number;

@@ -17,8 +17,8 @@ control commands.
 npm install @robota-sdk/agent-transport @robota-sdk/agent-keyring
 ```
 
-Requires Node.js 22.12 or later; it also runs on Bun. `@robota-sdk/agent-keyring` is an optional peer
-dependency of the package, installed for this subpath only.
+Requires Node.js 22.12 or later; it also runs on Bun. The package brings `@robota-sdk/agent-keyring`
+itself; name it too, at the same version, because the code below imports from it.
 
 ## Usage
 
@@ -77,6 +77,10 @@ stream cannot accept another frame within its bounded buffer. A successful send 
 for delivery; it does not mean the runtime has processed the message.
 
 ## API
+
+Every limit below is a whole number of milliseconds from 1 to 2147483647, the longest a timer holds and so
+the way to say "no limit of mine". Anything else is refused with a `ConfigurationError` that names the
+option, and the stream is closed or, for a selected link, never opened.
 
 | Export                                                                                | Description                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

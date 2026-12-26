@@ -192,7 +192,7 @@
     "prepublishOnly": "bash ../../scripts/check-pnpm-publish.sh"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "workspace:^"
+    "@robota-sdk/agent-core": "workspace:*"
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": "^0.114.0",
