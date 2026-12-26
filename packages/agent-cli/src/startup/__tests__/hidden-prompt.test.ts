@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   HiddenPromptCancelledError,
   HiddenPromptTerminalRequiredError,
+  HiddenPromptTooLongError,
   promptHiddenLine,
 } from '../hidden-prompt.js';
 
@@ -105,6 +106,53 @@ describe('promptHiddenLine', () => {
       await expect(reading).rejects.toBeInstanceOf(HiddenPromptCancelledError);
     });
 
+    it.each([
+      ['drops an arrow key', ['sec\u001b[Dret\r'], 'secret'],
+      ['drops an arrow key whose sequence comes in two reads', ['sec\u001b', '[Dret\r'], 'secret'],
+      [
+        'drops the marks a terminal puts around a paste',
+        ['\u001b[200~secret\u001b[201~\r'],
+        'secret',
+      ],
+      ['drops an arrow key after a press of Escape', ['sec\u001b\u001b[Dret\r'], 'secret'],
+      ['drops an arrow key after Alt and a bracket', ['sec\u001b[\u001b[Dret\r'], 'secret'],
+      ['drops a function key as the Linux console sends it', ['sec\u001b[[Aret\r'], 'secret'],
+      ['drops a key pressed with Alt', ['sec\u001bbret\r'], 'secret'],
+      ['drops a tab and another control character', ['sec\t\u0001ret\r'], 'secret'],
+      ['starts the line again at ctrl-U', ['abc\u0015secret\r'], 'secret'],
+      ['takes back a whole character at backspace', ['secret\u{1f511}\u007f\r'], 'secret'],
+    ])('%s', async (_what, chunks, line) => {
+      const { input } = terminalInput();
+      const { output, text } = capturedOutput();
+      const reading = promptHiddenLine('Secret: ', { input, output }, options);
+      for (const chunk of chunks) input.emit('data', chunk);
+      await expect(reading).resolves.toBe(line);
+      expect(text()).toBe('Secret: \r\n');
+    });
+
+    it('joins a character whose bytes come in two reads', async () => {
+      const { input } = terminalInput();
+      const { output } = capturedOutput();
+      const reading = promptHiddenLine('Secret: ', { input, output }, options);
+      const bytes = Buffer.from('\u20ac\r');
+      input.emit('data', bytes.subarray(0, 1));
+      input.emit('data', bytes.subarray(1));
+      await expect(reading).resolves.toBe('\u20ac');
+    });
+
+    it('measures the line that Enter ended, so one that was too long can be shortened first', async () => {
+      const { input } = terminalInput();
+      const { output } = capturedOutput();
+      const limited = { ...options, maxLength: 4 };
+      const shortened = promptHiddenLine('Secret: ', { input, output }, limited);
+      input.emit('data', 'abcde\u007f\r');
+      await expect(shortened).resolves.toBe('abcd');
+
+      const tooLong = promptHiddenLine('Secret: ', { input, output }, limited);
+      input.emit('data', 'abcde\r');
+      await expect(tooLong).rejects.toBeInstanceOf(HiddenPromptTooLongError);
+    });
+
     it.each([['end'], ['close'], ['error']])(
       'rejects as a cancellation when the terminal emits %s, and leaves no reader behind',
       async (event) => {
@@ -150,6 +198,33 @@ describe('promptHiddenLine', () => {
       await expect(
         promptHiddenLine('Client secret: ', { input: pipedInput('s3cret'), output }),
       ).resolves.toBe('s3cret');
+    });
+
+    it('joins a character whose bytes come in two reads', async () => {
+      const input: TInput = new PassThrough();
+      const { output } = capturedOutput();
+      const reading = promptHiddenLine('Client secret: ', { input, output });
+      const bytes = Buffer.from('\u20ac\n');
+      input.emit('data', bytes.subarray(0, 1));
+      input.emit('data', bytes.subarray(1));
+      await expect(reading).resolves.toBe('\u20ac');
+    });
+
+    it('does not pass over a character that the end of the pipe cut short', async () => {
+      const input: TInput = new PassThrough();
+      const { output } = capturedOutput();
+      const reading = promptHiddenLine('Client secret: ', { input, output });
+      input.emit('data', Buffer.from('s3cret\u20ac').subarray(0, -1));
+      input.emit('end');
+      await expect(reading).resolves.toBe('s3cret\ufffd');
+    });
+
+    it('takes what would be a key at a terminal as it is', async () => {
+      const { output } = capturedOutput();
+      const secret = 'a\u001b[Db\u0015c\u0003d\u0004e\u007ff\bg\th';
+      await expect(
+        promptHiddenLine('Client secret: ', { input: pipedInput(`${secret}\n`), output }),
+      ).resolves.toBe(secret);
     });
 
     it.each([['close'], ['error']])(
