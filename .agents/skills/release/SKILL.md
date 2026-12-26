@@ -21,23 +21,29 @@ npm environment. Use one PR per release; do not create a separate version-bump P
    acceptance is `pnpm --filter ./packages/agent-cli run test:bin react-identity` on the built CLI, and the
    installed CLI's normal prompt and its `/cost` result, recorded with disposable HOME/product state.
 2. Merge the release PR. A CLI version bump tags its exact main commit and starts native and desktop builds.
-   For an SDK release, create the one tag `sdk-<configured release prefix><SDK version>` at that same main commit;
-   the SDK packages are one set with one version. If only the app version changed, create
+   For an SDK release, create one tag at that same main commit, named `sdk-` and the first 12 hex digits of that
+   commit (`sdk-$(git rev-parse origin/main | cut -c1-12)`): each SDK package has its own version, so the tag names
+   the commit and the release notes list the versions. If only the app version changed, create
    `app-<configured release prefix><app version>` at that commit; a concurrent CLI release already packages
    that app version. SDK and app tags do not start the standalone
    CLI native release. App tags run from their push; recover an app release by rerunning failed jobs in
    that same run, not by dispatching a new one.
-3. Dispatch `publish.yml` on main once with that exact tag: `component=sdk` for the whole SDK set, `component=cli`
-   for the CLI. Confirm its head SHA, the peeled tag and main agree, then approve that run's waiting `npm-publish`
-   deployment once preparation is green. Preparation builds, packs and checks once, preserving the exact tarballs as
-   an artifact. Publish uses npm trusted publishing with provenance and uploads a package after what it depends on.
+3. Dispatch `publish.yml` on main once with that exact tag: `component=sdk` for the SDK packages, `component=cli`
+   for the CLI. Confirm its head SHA, the peeled tag and main agree. Preparation builds and packs every package of the
+   component once and checks that each names its siblings at exactly their versions. Of the SDK it retains the
+   tarballs whose version npm does not have, loads them together with npm's own tarballs of the siblings they name,
+   and lists them: compare that list with the version plan, then approve that run's waiting `npm-publish` deployment.
+   Publish uses npm trusted publishing with provenance and uploads a package after what it depends on. When npm has
+   every SDK version the run ends green after preparation and asks for no approval.
 4. After an understood partial failure, rerun only failed jobs in the same run while main is still the tagged
    commit. Successful preparation is reused; never repack an already published version or restart the entire workflow
-   to resume publication. An existing version must have matching integrity.
+   to resume publication. The rerun uploads what is still missing and refuses a version that npm has with other bytes
+   than the retained tarball.
    The publish job waits, within one 20-minute bound, for the registry to serve the published versions and `latest`
    and for the install lock generation to resolve them; if that bound passes, resume the same retained artifact.
-   When main has moved or a version cannot be completed, abandon that number and release the next one: it contains
-   the whole set, so nothing needs repair.
+   What a stopped run uploaded names only versions that are already on npm, so it needs no repair. For an SDK release
+   whose main has moved, tag the new main commit and dispatch again: that run uploads the versions npm still lacks,
+   and its receipt covers only those. Give a version that cannot be completed the next number in a new release.
 5. Successful CLI npm completion starts the agent image. The Feature runs when both native and CLI npm
    completion events have succeeded for the same commit. Confirm npm latest versions and durable receipts;
    for CLI releases also confirm native/desktop assets, Feature, multi-platform image delivery and the

@@ -154,17 +154,27 @@ serving a production build). The marketing site (`apps/www`, __PROJECT_WEBSITE_H
 
 ## Publishing
 
-Every package that is not `private` is published to npm under `@robota-sdk/`. The SDK packages carry one
-version and the command line has its own. Private packages and the apps are never published to npm.
+Every package that is not `private` is published to npm under `@robota-sdk/`, each at its own version. A
+published SDK package names every sibling it needs as a regular dependency at exactly the version it was built
+and tested with. Private packages and the apps are never published to npm.
 
 Releases publish from GitHub Actions. Run the **Publish to npm** workflow (`.github/workflows/publish.yml`) on
 `main` with the release `tag` and the `component` (`sdk` or `cli`), then approve the `npm-publish` environment.
-The tag must already exist and point at the same commit as `main`: `sdk-v<version>` for the SDK packages
-(`sdk-v5.0.0`), `v<version>` for the CLI (`v4.4.0`). One run builds, packs and checks every package of the
-component, waits for one approval, then publishes those exact tarballs with npm trusted publishing (OIDC), so
-no npm token is stored anywhere and every package carries a provenance attestation. A package is uploaded only
-after the packages it depends on, and a rerun of a stopped run skips what is already published. Packages are
-published under `latest` only.
+The tag must already exist and point at the same commit as `main`: `sdk-` and the first 12 hex digits of that
+commit for the SDK packages (`sdk-0123456789ab`), `v<version>` for the CLI (`v4.4.0`). One run:
+
+1. builds, packs and checks every package of the component;
+2. retains the SDK packages whose version npm does not have yet, or the CLI. With no such SDK package the run
+   ends here, green, and asks for no approval;
+3. waits for one approval, then publishes those exact tarballs with npm trusted publishing (OIDC), so no npm token
+   is stored anywhere and every package carries a provenance attestation. A package is uploaded only after the
+   packages it depends on, and the run stops at the first failure;
+4. writes a receipt of every uploaded version with its integrity to a GitHub release, whose notes list the version
+   of every SDK package at that commit.
+
+Packages are published under `latest` only, and a published version is never replaced. When a run stops half-way,
+rerun its failed job while `main` is still the tagged commit: it uploads what is still missing. After `main` has
+moved, tag its new commit and start a new run, which publishes the versions npm still lacks.
 
 To run the same check without publishing anything, use a
 [generated product workspace](../../packages/product-config/README.md#product-builds-and-release-workflows): the
@@ -175,9 +185,10 @@ pnpm release:check
 ```
 
 It requires `PRODUCT_PACKAGE_SCOPE`, `PROJECT_REPOSITORY_URL` and `PROJECT_NPM_REGISTRY_URL` in the environment,
-taken from the selected product's configuration, and checks the SDK set, or the CLI with `RELEASE_COMPONENT=cli`.
-The packed files must be the whole set at one version, name each other at exactly that version, and load from
-those files alone.
+taken from the selected product's configuration, and checks the SDK packages, or the CLI with
+`RELEASE_COMPONENT=cli`. The packed files must be all packages of the component and name each other at exactly
+their versions. For the SDK it reads which versions npm has, without a login, and lists the packages the release
+would upload; those must load together with npm's own tarballs of the published siblings they name.
 
 A trusted publisher can only be registered for a package npm already has, so the workflow refuses a release that
 contains one npm has never seen. Before the first release with a new package, the owner publishes a placeholder
