@@ -23,13 +23,20 @@ const CredentialReferenceSchema = z
   .object({ service: z.string().min(1), account: z.string().min(1) })
   .strict();
 
+/**
+ * A provider's `timeout`, in milliseconds. Every number is taken here on purpose, because agent-core
+ * decides what it means: as the idle bound of a model call, one that is not positive sets none, and one
+ * longer than a timer holds, 2147483647, is read as that longest.
+ */
+const ProviderTimeoutSchema = z.number().optional();
+
 const ProviderSchema = z.object({
   name: z.string().optional(),
   model: z.string().optional(),
   apiKey: z.string().optional(),
   apiKeyRef: CredentialReferenceSchema.optional(),
   baseURL: z.string().optional(),
-  timeout: z.number().optional(),
+  timeout: ProviderTimeoutSchema,
   options: z.record(z.string(), UniversalValueSchema).optional(),
 });
 
@@ -39,7 +46,7 @@ const ProviderProfileSchema = z.object({
   apiKey: z.string().optional(),
   apiKeyRef: CredentialReferenceSchema.optional(),
   baseURL: z.string().optional(),
-  timeout: z.number().optional(),
+  timeout: ProviderTimeoutSchema,
   options: z.record(z.string(), UniversalValueSchema).optional(),
 });
 

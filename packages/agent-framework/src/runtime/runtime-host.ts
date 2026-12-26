@@ -15,6 +15,8 @@
  * is the serverless request/response factory over a lossy headless option subset.
  */
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
+
 import { InteractiveSession } from '../interactive/interactive-session.js';
 import { SessionPool } from './session-pool.js';
 import { shutdownSessionBounded } from './session-shutdown.js';
@@ -65,7 +67,10 @@ export interface IRuntimeHostOptions {
 export interface IRuntimeHostPoolOptions {
   /** Live sessions at most, the primary included. */
   maxLive?: number;
-  /** How long a session no client is on stays live once idle. */
+  /**
+   * How long a session no client is on stays live once idle, in whole milliseconds from 1 to
+   * 2147483647; `SESSION_POOL_IDLE_GRACE_MS` when absent. Any other number refuses the start.
+   */
   idleGraceMs?: number;
 }
 
@@ -95,6 +100,10 @@ export async function startRuntimeHost(opts: IRuntimeHostOptions): Promise<IRunt
     throw new Error(
       'startRuntimeHost: a session pool builds sessions from a recipe, not an injected session',
     );
+  }
+  // Here as well as in the pool, which can be made only once the primary session has been started.
+  if (opts.pool?.idleGraceMs !== undefined) {
+    requireTimerLimit('pool.idleGraceMs', opts.pool.idleGraceMs);
   }
   const shutdownSession = async (left: InteractiveSession, message: string): Promise<void> => {
     if (opts.shutdown !== undefined) await opts.shutdown(left, message);

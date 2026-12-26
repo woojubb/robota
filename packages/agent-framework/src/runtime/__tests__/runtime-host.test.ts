@@ -165,6 +165,18 @@ describe('startRuntimeHost', () => {
     await host.shutdown();
   });
 
+  it('refuses a pool.idleGraceMs no timer holds before it builds the session', async () => {
+    // A recipe without a working directory is refused as soon as the session is built.
+    await expect(
+      startRuntimeHost({
+        session: { model: 'test-model', host: testHost, cwd: '', provider: stubProvider() },
+        pool: { idleGraceMs: Number.POSITIVE_INFINITY },
+      }),
+    ).rejects.toThrow(
+      /^Configuration Error: pool\.idleGraceMs must be a whole number of milliseconds/,
+    );
+  });
+
   it('shutdown() leaves no timer holding the event loop open', async () => {
     // The bound exists so a WEDGED subsystem cannot block exit. Its own timer must therefore not
     // become a reason to stay alive: the losing side of a `Promise.race` is not cancelled, so an
