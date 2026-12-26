@@ -25,7 +25,7 @@ import { goalRunOptions } from '../goal/goal-run-options.js';
 import { optionArgv } from '../utils/option-argv.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import { describeRefusal } from '../startup/refusal-remedy.js';
-import { writeErrorLine, writeErrorText } from '../terminal-output/for-person.js';
+import { writeErrorLine, writeErrorText, writeText } from '../terminal-output/for-person.js';
 import { streamsFor, writeForProgram } from '../terminal-output/for-program.js';
 import { endsInTime } from './session-shutdown.js';
 import type { TSessionShutdownTimer } from './session-shutdown.js';
@@ -144,6 +144,10 @@ export async function runPrintMode(
     },
   };
 
+  const outputFormat = args.outputFormat ?? 'text';
+  // The kind `print-answer` in `for-program.ts` states for whom an answer is written.
+  const answersPerson = outputFormat === 'text' && process.stdout.isTTY === true;
+
   const permissionMode = args.permissionMode ?? presetOptions.permissionMode ?? 'default';
   const channel = new HeadlessInteractionChannel({
     host,
@@ -170,11 +174,13 @@ export async function runPrintMode(
     ...(skillRoots !== undefined ? { skillRoots } : {}),
     ...(taskContext !== undefined ? { taskContext } : {}),
     output: {
-      stdout: { write: (text) => writeForProgram('print-answer', text) },
+      stdout: {
+        write: answersPerson ? writeText : (text) => writeForProgram('print-answer', text),
+      },
       // The run reports why it failed here, in the provider's words.
       stderr: { write: writeErrorText },
     },
-    outputFormat: args.outputFormat ?? 'text',
+    outputFormat,
     // Forward the resolved model so `--model` takes effect (an invalid model then surfaces the
     // provider's error and a non-zero exit, instead of a silent substitution succeeding with exit 0).
     ...(presetOptions.model !== undefined ? { model: presetOptions.model } : {}),

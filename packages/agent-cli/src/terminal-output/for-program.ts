@@ -23,7 +23,9 @@ const WRITES = {
   },
   'print-answer': {
     to: 'stdout',
-    why: 'A print run is made for a pipe: its answer, as text or as JSON, is the input of what follows.',
+    why:
+      'The answer of a print run is the input of what follows it: as JSON wherever it goes, and as text ' +
+      'to a pipe or a file. As text on a terminal a person reads it, and `for-person.ts` writes it.',
   },
   'launcher-log': {
     to: 'stderr',
