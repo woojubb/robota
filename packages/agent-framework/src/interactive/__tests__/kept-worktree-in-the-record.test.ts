@@ -7,6 +7,7 @@
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { createWorktreeSubagentRunner } from '@robota-sdk/agent-executor';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
+import { InMemorySandboxClient } from '@robota-sdk/agent-tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { shutdownSessionBounded } from '../../runtime/session-shutdown.js';
@@ -27,6 +28,8 @@ import type {
 
 const WORKTREE = { worktreePath: '/repo/.worktrees/agent_1', branchName: 'agent/agent_1' };
 const REPLY = 'the reply of the turn';
+/** Taken by the shutdown itself, so only a save the shutdown makes can carry it to the record. */
+const SNAPSHOT = 'snapshot-1';
 
 afterEach(cleanUpSealedSessionFixtures);
 
@@ -55,6 +58,7 @@ async function sessionWithIsolatedJob(clean: boolean) {
   const cwd = directory();
   const options: Partial<TInteractiveSessionOptions> = {
     provider: createScriptedProvider([{ text: REPLY }]).provider,
+    sandboxClient: new InMemorySandboxClient(),
     commandModules: [{ name: 'agents', sessionRequirements: ['runtime'] }],
     subagentRunnerFactory: (deps) =>
       createWorktreeSubagentRunner({
@@ -121,6 +125,7 @@ describe('a session shut down while a job of it works in a worktree of its own',
     expect(before.backgroundTasks).toMatchObject([{ kind: 'agent', status: 'cancelled' }]);
     expect(before.backgroundTasks?.[0]).not.toHaveProperty('worktreePath');
     expect(JSON.stringify(before.messages)).toContain(REPLY);
+    expect(before.sandboxSnapshotId).toBe(SNAPSHOT);
 
     leave();
     await down;
@@ -156,6 +161,7 @@ describe('a session shut down while a job of it works in a worktree of its own',
     expect(record.backgroundTasks).toMatchObject([{ kind: 'agent', status: 'cancelled' }]);
     expect(record.backgroundTasks?.[0]).not.toHaveProperty('worktreePath');
     expect(JSON.stringify(record.messages)).toContain(REPLY);
+    expect(record.sandboxSnapshotId).toBe(SNAPSHOT);
   });
 
   it('is not saved again for a worktree that was removed', async () => {
