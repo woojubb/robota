@@ -35,6 +35,16 @@ export interface IUserLocalDirectCommandOptions {
   readonly source?: string;
 }
 
+/** What a direct run answers, and the output format its arguments asked for. */
+export interface IUserLocalDirectCommandResult extends ICommandResult {
+  /**
+   * The format the command read from `argv` and the `format` option, so that a caller which treats
+   * JSON differently need not read the arguments again. `text` when they ask for a format the
+   * command does not have. The message of a run that fails is a sentence in either format.
+   */
+  readonly format: TUserLocalOutputFormat;
+}
+
 interface IParsedUserLocalCommand {
   readonly target?: string;
   readonly action?: string;
@@ -197,22 +207,27 @@ function formatCommandErrorMessage(errorMessage: string): string {
 
 export async function executeUserLocalDirectCommand(
   options: IUserLocalDirectCommandOptions,
-): Promise<ICommandResult> {
+): Promise<IUserLocalDirectCommandResult> {
+  let format: TUserLocalOutputFormat = 'text';
   try {
-    return await executeParsedUserLocalCommand(
+    const parsed = parseUserLocalArgs(options.argv, {
+      format: options.format,
+      summary: options.summary,
+      source: options.source,
+    });
+    format = parsed.format;
+    const result = await executeParsedUserLocalCommand(
       options.cwd,
       options.storageRoot,
       options.fsAsync,
-      parseUserLocalArgs(options.argv, {
-        format: options.format,
-        summary: options.summary,
-        source: options.source,
-      }),
+      parsed,
     );
+    return { ...result, format };
   } catch (error) {
     return {
       message: formatCommandErrorMessage(error instanceof Error ? error.message : String(error)),
       success: false,
+      format,
     };
   }
 }
