@@ -65,6 +65,16 @@ async function trustedProjectSettingsSources(root: string): Promise<readonly TSe
   );
 }
 
+/** The settings of a person whose only settings file declares this `mcp` object. */
+function resolveUserSettings(mcp: Readonly<Record<string, number>>) {
+  const userHome = tempRoot('test-product-mcp-settings-range-');
+  mkdirSync(join(userHome, '.test-product'), { recursive: true });
+  writeFileSync(join(userHome, '.test-product', 'settings.json'), JSON.stringify({ mcp }));
+  return resolveMcpSettings(
+    createProductUserSettingsSources(createTestProductRuntime('test-product', { HOME: userHome })),
+  );
+}
+
 describe('resolveMcpSettings', () => {
   it('defaults to 120000 / 600000 with handoff enabled when no layer declares mcp', () => {
     const userHome = tempRoot('test-product-mcp-settings-empty-');
@@ -156,7 +166,33 @@ describe('resolveMcpSettings', () => {
       source: 'user',
       origin: settingsPath,
     });
-    expect(resolution.problems[0]?.reason).toContain('non-negative integer');
+    expect(resolution.problems[0]?.reason).toBe('"autoBackgroundMs" must be a whole number of milliseconds from 0 to 2147483647, got -1');
+  });
+
+  it.each([
+    ['callTimeoutMs', 0, 1],
+    ['callTimeoutMs', 2 ** 31, 1],
+    ['autoBackgroundMs', 2 ** 31, 0],
+  ] as const)('%s of %d is a reported problem that names the key and its range', (key, value, least) => {
+    const resolution = resolveUserSettings({ [key]: value });
+
+    expect(resolution.autoBackgroundMs).toBe(DEFAULT_MCP_AUTO_BACKGROUND_MS);
+    expect(resolution.callTimeoutMs).toBe(DEFAULT_MCP_CALL_TIMEOUT_MS);
+    expect(resolution.problems).toEqual([
+      expect.objectContaining({
+        key,
+        reason: `"${key}" must be a whole number of milliseconds from ${least} to 2147483647, got ${value}`,
+      }),
+    ]);
+  });
+
+  it('takes the ends of both ranges', () => {
+    const longest = resolveUserSettings({ autoBackgroundMs: 2 ** 31 - 2, callTimeoutMs: 2 ** 31 - 1 });
+    expect(longest).toMatchObject({ handoffEnabled: true, problems: [], diagnostics: [] });
+    expect(longest.callTimeoutMs).toBe(2 ** 31 - 1);
+
+    const shortest = resolveUserSettings({ autoBackgroundMs: 0, callTimeoutMs: 1 });
+    expect(shortest).toMatchObject({ autoBackgroundMs: 0, callTimeoutMs: 1, problems: [] });
   });
 
   it('a non-integer value is a reported problem; the default is not silently used', () => {
