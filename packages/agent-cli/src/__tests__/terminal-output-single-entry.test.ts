@@ -1,6 +1,6 @@
 /**
- * A write of this package's own product source to a terminal stream leaves through the two files of
- * `terminal-output/`, or on a stream one of them handed out.
+ * The rule this scan helps to keep: a write of this package's own product source to a terminal stream
+ * leaves through the two files of `terminal-output/`, or on a stream one of them handed out.
  *
  * `for-person.ts` takes the control sequences out of what it writes and `for-program.ts` writes it as it
  * is, which is worth something only as long as no product file goes around the two. This scan reads the
