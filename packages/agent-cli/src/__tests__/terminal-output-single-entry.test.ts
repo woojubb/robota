@@ -29,9 +29,10 @@
  *
  * - a descriptor under a name, in an option or in an expression such as `failed ? 2 : 1`, and the path of
  *   the terminal;
- * - a module whose name is made at run time, or, without `node:`, a loader that the file got elsewhere or
- *   gave a further name;
- * - `node:fs` out of an object, and a write of it by a name made at run time;
+ * - a module whose name is made at run time, or, without `node:`, a loader that the file got elsewhere,
+ *   gave a further name, or keeps in a private field, in one that an assignment fills or in an object;
+ * - `node:fs` out of an object, a write of it by a name made at run time, and one that the file exports
+ *   from the module under its own name or with the whole of it;
  * - a write to `process.stdin`, `process.binding`, `util.debuglog`, or a program in a string that this
  *   process evaluates.
  *
@@ -499,9 +500,13 @@ describe('the product source of this package writes to a terminal stream through
     ["load('node:tty');", 'takes what makes a stream'],
     ["import { Console } from 'node:console';", 'takes console from a module'],
     ["import process from './process.js';", 'names something of its own process'],
+    ["import * as console from './console.js';", 'names something of its own console'],
+    ['import process = host.process;', 'names something of its own process'],
+    ['const process = host;', 'names something of its own process'],
     ['const { process } = adapters;', 'names something of its own process'],
     ['const run = (console: Console) => {};', 'names something of its own console'],
     ['function console() {}', 'names something of its own console'],
+    ['run(function process() {});', 'names something of its own process'],
     ['enum process {\n  stdout,\n}', 'names something of its own process'],
     ['namespace console {}', 'names something of its own console'],
     ['run(class process {});', 'names something of its own process'],
@@ -599,6 +604,7 @@ describe('the product source of this package writes to a terminal stream through
     'options.stdout(text);\noptions.process.requestExit();\noptions.console.output.write(text);',
     'adapters.process = { requestExit };\nconst held = { process: adapters.process };',
     'const { process: held } = adapters;',
+    "import { process as held } from './adapters.js';",
     'interface IHost {\n  readonly process: IProcess;\n  readonly console?: IConsole;\n}',
     'type TWrite = typeof process.stdout.write;\nlet self: typeof process;',
     "import type { WriteStream } from 'node:tty';\nimport { isatty, type WriteStream as Out } from 'node:tty';",
