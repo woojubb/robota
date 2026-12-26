@@ -57,6 +57,16 @@ vi.mock('../../secure/debugger-attach.js', async (importOriginal) => {
   };
 });
 
+const report = vi.hoisted(() => vi.fn<(line: string) => number>());
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>();
+  return {
+    ...fs,
+    writeSync: (...args: Parameters<typeof fs.writeSync>) =>
+      args[0] === 2 ? report(args[1]) : fs.writeSync(...args),
+  };
+});
+
 const homes: string[] = [];
 
 beforeEach(() => {
@@ -83,9 +93,9 @@ const REFUSAL = /sealing key holder is unavailable; no conversation store may op
 
 function exitSpy(): { readonly stderr: string[] } {
   const stderr: string[] = [];
-  vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
-    stderr.push(String(chunk));
-    return true;
+  report.mockImplementation((line) => {
+    stderr.push(line);
+    return Buffer.byteLength(line);
   });
   vi.spyOn(process, 'exit').mockImplementation(() => {
     throw new Error('exit');
