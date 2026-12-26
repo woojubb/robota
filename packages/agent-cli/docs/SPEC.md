@@ -882,7 +882,7 @@ overwrites existing files even with `--yes`.
 
 | Code | Meaning                                                                                                                                                                                                                       |
 | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success, or a person leaving a session, a served runtime or a question of a setup with Ctrl+C, unless that setup is connecting a provider for a start; never a `--goal` run whose goal is not satisfied                       |
+| 0    | Success, or a person leaving a session, a served runtime or a question of a setup with Ctrl+C, unless a start goes on from that question and finds no provider configured; never a `--goal` run whose goal is not satisfied   |
 | 1    | Any other failure that the command line reports: the command was refused, failed, or asked a question that was left without an answer (a line without Enter is none), after which it changes nothing more and says what holds |
 | 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that repaired a swapped sealing key and finished                                |
 | 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                                                                                          |
