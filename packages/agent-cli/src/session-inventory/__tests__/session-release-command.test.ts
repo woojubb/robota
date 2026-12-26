@@ -15,6 +15,8 @@ import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { HeldTerminal } from '../../__tests__/helpers/held-terminal.js';
+import { openSecureTerminal } from '../../secure/secure-terminal.js';
 import { runSessionReleaseCommand } from '../session-release-command.js';
 
 import type { ISessionReleaseCommandOptions } from '../session-release-command.js';
@@ -241,6 +243,38 @@ describe('session release', () => {
       confirm: async () => false,
     });
     expect([existsSync(asked), existsSync(ended)]).toEqual([true, false]);
+  });
+
+  it('keeps the marker at a Ctrl-C typed at the terminal, and releases it at a yes typed there', async () => {
+    const directory = claimsDirectory();
+    const marker = leaveProcessMarker(directory, 'sess_there', ANOTHER_MACHINE);
+    const typed = async (keys: string) => {
+      const terminal = new HeldTerminal({ tty: true });
+      const run = release(['sess_there', '--force'], directory, {
+        isTTY: undefined,
+        // The console of this process, whose streams a test can hold on every platform.
+        openTerminal: () => openSecureTerminal({ platform: 'win32' }),
+      });
+      await terminal.shows('Remove the writer marker? [y/N] ', run);
+      terminal.types(keys);
+      return run;
+    };
+
+    expect(await typed('ye\u0003')).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        'The question was not answered. Session sess_there in your session store was not released, ' +
+        'and nothing was done after that.\n',
+    });
+    expect(existsSync(marker)).toBe(true);
+
+    expect(await typed('yes\r')).toEqual({
+      exitCode: 0,
+      stdout: 'Released session sess_there in your session store.\n',
+      stderr: '',
+    });
+    expect(existsSync(marker)).toBe(false);
   });
 
   it('releases by force a marker it cannot read, as an earlier version left one', async () => {

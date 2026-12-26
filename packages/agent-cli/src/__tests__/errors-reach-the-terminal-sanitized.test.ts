@@ -79,6 +79,7 @@ describe('text for the terminal', () => {
     ['that shows as nothing', '\u3164\u115f\uffa0\u034f\ufe0f\u2800'],
     ['that shows as a space and is not the plain one', '\u00a0\u2009\u202f\u3000'],
     ['that ends a line', '\u2028\u2029\u0085'],
+    ['that is only a format character', '\u0600'],
   ])('has in a name every character %s written out', (_what, characters) => {
     const spelled = [...characters].map(
       (one) => `<U+${one.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,

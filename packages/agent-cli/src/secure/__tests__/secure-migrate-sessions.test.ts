@@ -438,6 +438,27 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     ]);
   });
 
+  it('stay unverified at a no at the end of `secure enable`, which turns secure conversations on', async () => {
+    await installFixtureKeyring();
+    seedPlainSessions();
+
+    const { code } = await atTheTerminal('enable', [
+      [FIRST, yes],
+      [acceptMigratedQuestion(2), (terminal) => terminal.types('n\r\n')],
+    ]);
+
+    expect(code, `${out()}\n${err()}`).toBe(0);
+    expect(err()).toBe('');
+    expect(out()).toContain(migratedUnverifiedMessage(2));
+    expect(out()).toContain('Secure conversations are on.');
+    expect(resolveRuntimeAgain(runtime).conversationMode).toBe('secure');
+    const archive = join(runtime.layout.userRoot, 'secure-v1', 'sessions');
+    expect(await authorshipOf(['plain_one', 'plain_two'], archive)).toEqual([
+      'unverified',
+      'unverified',
+    ]);
+  });
+
   it.each([
     ['migrate', /$/u],
     ['enable', / Secure conversations are not on, and no session starts until they are: run `test-product secure enable` again/u],

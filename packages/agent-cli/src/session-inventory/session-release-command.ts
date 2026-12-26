@@ -26,6 +26,7 @@ import { SESSION_CLAIMS_DIRECTORY } from '@robota-sdk/agent-session/node';
 import { nameForTerminal, writeErrorText, writeText } from '../terminal-output/for-person.js';
 import { confirmAtTerminal } from './terminal-confirmation.js';
 
+import type { ISecretTerminalSession } from '../devices/secret-terminal.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IProcessMarkerHolder } from '@robota-sdk/agent-core';
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
@@ -44,6 +45,8 @@ export interface ISessionReleaseCommandOptions {
   readonly isTTY?: boolean;
   /** Asks the user, `undefined` when nobody answered; at this process's terminal by default. */
   readonly confirm?: (question: string) => Promise<boolean | undefined>;
+  /** Opens that terminal, where `confirm` is not given; the one a secret is typed at by default. */
+  readonly openTerminal?: () => ISecretTerminalSession | undefined;
   readonly write?: (text: string) => void;
   readonly writeError?: (text: string) => void;
 }
@@ -88,10 +91,6 @@ function machineText(holder: IProcessMarkerHolder): string {
   return hostname === undefined ? '' : ` (${nameForTerminal(hostname)})`;
 }
 
-function confirmOnTerminal(question: string): Promise<boolean | undefined> {
-  return confirmAtTerminal(question, 'Remove the writer marker? [y/N] ');
-}
-
 /** Runs `session release`; resolves to the exit code. */
 export async function runSessionReleaseCommand(
   argv: readonly string[],
@@ -99,6 +98,10 @@ export async function runSessionReleaseCommand(
 ): Promise<number> {
   const write = options.write ?? writeText;
   const writeError = options.writeError ?? writeErrorText;
+  const confirm =
+    options.confirm ??
+    ((question: string) =>
+      confirmAtTerminal(question, 'Remove the writer marker? [y/N] ', options.openTerminal));
   const { cliName } = options;
   if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
     write(USAGE(cliName));
@@ -167,7 +170,7 @@ export async function runSessionReleaseCommand(
         `${may}.\r\n` +
         'A writer that still runs there, and child processes it started, go on working after the ' +
         'release. Stop them first; releasing the marker does not stop them.';
-      const confirmed = await (options.confirm ?? confirmOnTerminal)(question);
+      const confirmed = await confirm(question);
       if (confirmed === undefined) {
         // Whoever left the question wants the command to stop, so no other marker is looked at.
         writeError(
