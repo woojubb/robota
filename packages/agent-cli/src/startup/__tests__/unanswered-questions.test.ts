@@ -8,7 +8,7 @@ import { dirname } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   HeldTerminal,
@@ -40,6 +40,7 @@ import { runSecureCommand } from '../../secure/secure-command.js';
 import { runDoctorRoute } from '../doctor-route.js';
 import { askServeOpenTrustQuestion } from '../headless-serve-trust-prompt.js';
 import { askToTrustWorkspace } from '../interactive-trust-prompt.js';
+import { runPreparsedCliCommand } from '../preparsed-command-routing.js';
 import { runResetConfig } from '../reset-config.js';
 import { confirmResumeOnTerminal, resolveStartupResume } from '../startup-resume.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
@@ -174,6 +175,26 @@ describe('a question of a command that nobody answers', () => {
       expect(trust.release).toHaveBeenCalledExactlyOnceWith('the-candidate');
     },
   );
+
+  it('of `trust grant` in a pipeline that the same Ctrl-C ends, exits with 1 all the same', async () => {
+    const { exitCode } = process;
+    onTestFinished(() => void (process.exitCode = exitCode));
+    const terminal = new HeldTerminal({ tty: ['stdin'] });
+    const run = runPreparsedCliCommand(
+      { productRuntime: runtime, providerDefinitions: [] },
+      ['node', 'cedar', 'trust', 'grant'],
+      home,
+    );
+    await terminal.shows('Trust this exact folder? [y/N] ', run);
+    terminal.interruptsThePipeline();
+
+    expect(await run).toBe(true);
+    // The route only sets the code, so the process is still there when the writes of the command fail.
+    expect(await terminal.failsWrites()).toEqual({ stdout: 'EPIPE', stderr: 'EPIPE' });
+    expect(process.exitCode).toBe(1);
+    expect(trust.grant).not.toHaveBeenCalled();
+    expect(trust.release).toHaveBeenCalledExactlyOnceWith('the-candidate');
+  });
 
   it.each([
     ['of `-r` on an unverified session', { resumeId: 'planted' }, 'mark it as yours? [y/N] '],

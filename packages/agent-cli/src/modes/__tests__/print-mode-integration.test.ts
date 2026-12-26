@@ -207,6 +207,33 @@ describe('print mode session resume integration', () => {
     expect(stdoutChunks.join('')).toBe(`${answer}\n`);
   });
 
+  it.each(['json', 'stream-json'] as const)(
+    'gives stdout the %s of a run as it is, and the end of each line',
+    async (outputFormat) => {
+      // JSON leaves this character as it is, so nothing but the way out could take it away.
+      const answer = 'cc \u009b2Kmain.c # done';
+      const { provider } = createRecordingProvider(answer);
+      const args = { bare: true, outputFormat };
+      expect(await runPrint(cwd, 'Write', provider, {}, undefined, undefined, args)).toBe(0);
+
+      const store = createNodeHostSessionStore(join(cwd, '.test-product', 'sessions'), {
+        sealing: 'plain',
+      });
+      const session_id = store.list()[0]?.id;
+      const written = stdoutChunks.join('');
+      const result = { type: 'result', result: answer, session_id, subtype: 'success' };
+      const streamed = {
+        type: 'stream_event',
+        event: { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } },
+        session_id,
+        // Made up for the event, so it is read from it.
+        uuid: (JSON.parse(written.split('\n')[0]!) as { uuid?: string }).uuid,
+      };
+      const events = outputFormat === 'json' ? [result] : [streamed, result];
+      expect(written).toBe(events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+    },
+  );
+
   it('starts exactly one new session when no resume id is given (continue-or-start)', async () => {
     const { provider } = createRecordingProvider('first answer');
     const exitCode = await runPrint(cwd, 'Remember this number: 42', provider);
