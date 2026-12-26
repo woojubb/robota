@@ -1,5 +1,32 @@
 # @robota-sdk/agent-provider
 
+## 3.6.0
+### Minor Changes
+
+- e2cb6b9: `BytedanceProvider` refuses a `timeoutMs` that is not a whole number of milliseconds from 1 to 2147483647, with a `ConfigurationError`, when it is made. Zero, a negative number, `NaN`, `Infinity` and a number above the longest used to end every request at once. Leave the option out for 60000.
+- 28bf559: A provider that is made with a `timeout` refuses one that is not a whole number of milliseconds from 1 to 2147483647, with a `ConfigurationError` that names it, also when it is given a client or an executor: `AnthropicProvider`, `OpenAIProvider`, `createManagedOpenAIProvider`, and `OpenAICompatibleProvider` with the providers on it (DeepSeek, Gemma, Groq, OpenRouter, Qwen, Vercel AI Gateway). A negative number, `Infinity` and a number above the longest used to end every request at once, and zero and `NaN` did on all but `AnthropicProvider` and `OpenAIProvider`. Leave the option out for the client's own default.
+  
+  A `timeout` that a person wrote in the settings is not refused: `createProviderFromConfig` reads it before the provider is built.
+
+### Patch Changes
+
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [e68a562]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [391d531]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+
 ## 3.5.2
 ### Patch Changes
 

@@ -1,5 +1,39 @@
 # @robota-sdk/agent-tools
 
+## 3.4.0
+### Minor Changes
+
+- 98ed250: `createGrepTool` takes `deadlineMs`, how many milliseconds a search may spend reading and matching files before it fails with a timeout, and `timers`, where that deadline runs. Without them a search still has two seconds on the global timers. Listing the files comes before the deadline and is not counted. A `deadlineMs` that is no whole number from 1 to 2147483647 is refused when the tool is made.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- 7ba880d: `createDefaultTools` and `createCodingPack` take `grepDeadlineMs`, how many milliseconds one `Grep` search may spend reading and matching files before it fails with a timeout. It is the `deadlineMs` of `createGrepTool`, which a host that lets either of them build its tools could not set. Without it a search has two seconds as before. A value that is no whole number from 1 to 2147483647 is refused by that name when the tools are made, also when a sandbox withholds `Grep`.
+- f1c6efb: A `Shell` or `Bash` call that times out or is aborted settles once the command and everything in its process group has ended, instead of at once with the processes still running. A command that ends on SIGTERM is reported as soon as it has ended; one that ignores it is killed after the 2 second grace and reported then, at most about three seconds late. A sandbox's clean-up after the command has run by the time the call settles.
+  
+  A command that signals its own process group (`kill 0`) ends its call with exit code 143 instead of holding it until the timeout.
+- 2fa3f94: What is over now ends. `Grep` returns its timeout, cancellation or limit even while the system does not answer a file read. `MCPConnectionSupervisor.shutdown()` waits for an idle close in flight and shares its failure, and a session that opens after its start timed out is closed. A command hook that ignores SIGTERM at its timeout is ended with SIGKILL two seconds later.
+
+### Patch Changes
+
+- cee8b0a: On Windows a path is recognised as inside its root when one of them is written with an 8.3 short name. `Write` and `Edit` accept a file whose path names the working directory another way, through a link or by a short name, as `Read` does; links below the working directory are refused as before.
+- 914af60: In an executable compiled by Bun, Grep runs no code that lies in the temporary directory. It starts the executable again as a plain Bun, which follows the `bunfig.toml` and `.env` of the directory it starts in, and that was the temporary directory: another account of the machine, or a command the sandbox confines to the workspace and the temporary directory, could leave code there that the next Grep ran as the user and outside the sandbox. The process starts in a system directory now, where neither can put a file.
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [713468b]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [e68a562]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [391d531]
+- Updated dependencies [450a64f]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-os@3.5.0
+
 ## 3.3.5
 ### Patch Changes
 

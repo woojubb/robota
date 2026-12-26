@@ -1,5 +1,71 @@
 # @robota-sdk/agent-ui-terminal
 
+## 3.5.0
+### Minor Changes
+
+- 2c04895: `TuiInteractionChannel` follows the initialization of its session instead of asking every 200 ms whether it is done: a restored transcript shows as soon as it is there, a failure is reported at once with its reason, and a slow start is no longer reported as a timeout after 15 seconds. `whenSessionReady()` settles with it.
+- c899005: Reload the keybindings file in the order its changes were reported, so an older read cannot replace a newer one, and publish a snapshot only when the file changed. `createNodeKeybindingsSource` takes an optional `watchDirectory` and returns a source with an awaitable `reload()`.
+- 3f8da0b: `/rename` stays on the screen. In a session that already had a name, the terminal put the old one back in the prompt line and the window title right after the rename, although the session had the new one. The terminal now reads the name from its session instead of keeping copies of it.
+- e0619c7: The terminal says when a session it leaves had not finished shutting down in time, or when that shutdown failed: in the new transcript after a session switch, and on stderr after the last frame when the program ends. Before, the end of that session's last turn could be missing without a word.
+  
+  `TuiInteractionChannel.stop()` resolves with what became of the session. `shutdown()` no longer takes `timeoutMs`: the wait is the framework's own.
+
+### Patch Changes
+
+- 42595dd: An error thrown while the terminal interface renders is shown with its message sanitized, so outside text it quotes can no longer put a disguised link on that screen. The interface ends as before, and the caller gets the same error. The screen lists the places the error came through and no longer prints lines of the source file.
+- f9ff160: The view of background sessions follows a resize of its terminal. Its headings and the number of sessions it lists kept fitting the old size until a key was pressed or something in the list changed.
+- b5358dc: On Windows a key that is typed the moment a terminal screen opens is no longer lost, for example `q` in the list of background sessions right after a detach.
+- 1db0323: A program that takes over the terminal (`/shell`, `/editor`) starts only when the TUI has let go of the keyboard. The TUI allowed itself a fixed 50 ms for that, so on a slow machine the first keys could go to the TUI instead of the program.
+- 6392cc8: The React types that the declarations of these packages import are named as an optional peer, `@types/react`. An application that checks declaration files (without `skipLibCheck`) installs `@types/react` beside the package, and the package finds that copy also where a package manager keeps each package in a directory of its own.
+- 88ac54f: In a session this terminal runs itself, a turn stopped with Esc leaves its partial answer and the "Interrupted by user." line on screen. They were missing until the next turn ended, and then the partial answer was never printed and the next prompt was printed twice.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [da3b943]
+- Updated dependencies [525acc4]
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [49f7182]
+- Updated dependencies [47d27e1]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [be3718c]
+- Updated dependencies [886f961]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [208cd1c]
+- Updated dependencies [d1fe4c6]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [64f67f0]
+- Updated dependencies [97f1efc]
+- Updated dependencies [e4ddeeb]
+- Updated dependencies [f25d66a]
+- Updated dependencies [4dbef87]
+- Updated dependencies [391d531]
+- Updated dependencies [439d26e]
+- Updated dependencies [4469a52]
+- Updated dependencies [b6d55d0]
+- Updated dependencies [e0b52c8]
+- Updated dependencies [5f2281b]
+- Updated dependencies [dbebc3e]
+- Updated dependencies [a0bb377]
+- Updated dependencies [496b355]
+- Updated dependencies [d9612e0]
+- Updated dependencies [1f88133]
+- Updated dependencies [66c8897]
+- Updated dependencies [33cff77]
+- Updated dependencies [8d7e5d9]
+- Updated dependencies [705df9c]
+- Updated dependencies [2fa3f94]
+- Updated dependencies [f198ea8]
+  - @robota-sdk/agent-transport@4.3.0
+  - @robota-sdk/agent-framework@3.8.0
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-interface@3.7.0
+
 ## 3.4.2
 ### Patch Changes
 

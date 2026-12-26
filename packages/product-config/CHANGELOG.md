@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.2.3
+### Patch Changes
+
+- a3431b2: The README no longer says that every npm publication requires `PROJECT_RELEASE_TAG_PREFIX`. Publishing the CLI does; publishing the SDK packages does not read it.
+
 ## 3.2.2
 ### Patch Changes
 
