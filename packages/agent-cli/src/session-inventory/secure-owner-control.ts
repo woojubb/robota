@@ -17,7 +17,7 @@ export async function secureOwnerControl(options: {
   readonly command: 'status' | 'rename' | 'link-pr' | 'unlink-pr';
   readonly fields: Readonly<Record<string, string>>;
   readonly openOwner?: () => Promise<IOwnerHandover | undefined>;
-  /** Ends the wait for the runtime's registration and for its answer, in place of two and ten seconds. */
+  /** Ends the waits for registration, the link handshake and the answer in place of their defaults. */
   readonly deadline?: AbortSignal;
 }): Promise<TOwnerControlResult> {
   const { productRuntime: runtime, deadline } = options;

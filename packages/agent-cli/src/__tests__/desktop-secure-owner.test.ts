@@ -70,8 +70,6 @@ it.skipIf(process.platform === 'win32').each([
     restricted: true,
     restrictedHold: retained.hold,
     signal: new AbortController().signal,
-    // A link opened inside these calls still has ten seconds to be admitted: `openRegisteredOwnerLink` and
-    // `openRegisteredSpawnerLink` do not pass this deadline on to its handshake.
     deadline: noStartDeadline(),
     environment,
     command: { executable: launchCommand.executable, execArgs: [], entryArgs: launchCommand.args },

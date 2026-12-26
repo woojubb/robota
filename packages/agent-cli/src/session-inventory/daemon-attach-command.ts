@@ -61,7 +61,7 @@ export interface IDaemonAttachCommandOptions {
   readonly confirm?: (question: IAttachConfirmation) => Promise<boolean>;
   readonly open?: typeof openSupervisedAttach;
   readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
-  /** Ends the waits for a runtime in place of each step's default; opening a link keeps the link's own limit. */
+  /** Ends each wait for a runtime, including the link handshake, in place of its default. */
   readonly deadline?: AbortSignal;
 }
 

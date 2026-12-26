@@ -62,7 +62,7 @@ export interface INativeSecureOwnerOptions {
   readonly signal: AbortSignal;
   /**
    * Until when a runtime may answer, start and admit its owner, in place of the limit each of those
-   * steps has of its own. Opening a link, asking the broker and waiting for another start keep theirs.
+   * steps has of its own. Asking the broker and waiting for another start keep their own limits.
    */
   readonly deadline?: AbortSignal;
 }

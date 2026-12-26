@@ -179,9 +179,7 @@ secureIt.for([false, true])('forwards the pair with project-local provider overr
   const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((candidate) => candidate.id === reply.id);
   if (!row?.generation) throw new Error('Forwarded runtime is missing');
-  // This link has ten seconds to open, whatever the test allows: `openRegisteredSpawnerLink` gives
-  // `agent-transport` no limit.
-  const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: reply.id, generation: row.generation, ...pair });
+  const link = await openRegisteredSpawnerLink({ root: supervisedRoot, deadline: signal, id: reply.id, generation: row.generation, ...pair });
   expect(link.standing).toBe('spawner');
   await link.control({ command: 'attach', fields: { mode: 'drive' } });
   const turnEnd = (): Promise<TServerMessage> =>
