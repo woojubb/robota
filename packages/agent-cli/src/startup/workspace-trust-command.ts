@@ -45,8 +45,9 @@ function printAccess(access: TWorkspaceProjectAccess, runtime: ICliRuntimeContex
 }
 
 /**
- * The state, the exact path, whether a person can be asked, and what trust would load. `folder` is there
- * when a person can be asked: the same path as the question is to show it.
+ * The state, the exact path (`workspace`), the same path as a person is to read it (`folder`), whether a
+ * person can be asked, and what trust would load. Both names are there in every state: a client may show the
+ * folder where no grant can cover it too. `askable` alone says whether it can ask.
  */
 function trustStatusJson(
   access: TWorkspaceProjectAccess,
@@ -56,11 +57,12 @@ function trustStatusJson(
   candidate?: string,
 ): Record<string, unknown> {
   const question = trustQuestionFor(access, cwd, runtime);
+  const workspace = accessPath(access) ?? cwd;
   return {
     state: accessState(access),
-    workspace: accessPath(access) ?? cwd,
+    workspace,
+    folder: nameForTerminal(workspace),
     askable: question !== undefined,
-    ...(question === undefined ? {} : { folder: question.folder }),
     loads: question?.loads ?? [],
     ...(candidate === undefined ? {} : { candidate }),
     ...(access.status === 'trusted' ? {

@@ -1,9 +1,9 @@
 export interface ISidecarTrustStatus {
   readonly state: string;
   readonly workspace: string;
+  /** `workspace` as a person is to read it; no path to open. */
+  readonly folder: string;
   readonly askable: boolean;
-  /** `workspace` as a person is to read it; there when `askable` is true. */
-  readonly folder?: string;
   readonly loads?: readonly string[];
 }
 export function shouldAskToTrust(

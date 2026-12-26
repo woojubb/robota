@@ -81,9 +81,9 @@ Restricted, or quit. A Restricted `__PRODUCT_CLI_NAME__ daemon start` reuses a r
 Restricted too, and a plain `daemon start` in a folder you
 have trusted since does not reuse a Restricted daemon; either refusal names `__PRODUCT_CLI_NAME__ daemon stop`.
 `__PRODUCT_CLI_NAME__ trust status --json` prints the trust state as one JSON line for a front end that asks the
-person: `workspace` is the exact path, for an approval or any other use as a path, and `folder`, there while a
-person can be asked, is the same path as the question is to show it, with characters that would hide or move its
-text written out.
+person: `workspace` is the exact path, for an approval or any other use as a path, and `folder`
+is the same path as a person is to read it, with characters that would hide or move its text written out.
+`askable` says whether a person can be asked to trust the folder.
 
 ## Walkthrough: a background session
 
