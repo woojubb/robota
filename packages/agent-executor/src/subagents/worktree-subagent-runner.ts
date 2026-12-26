@@ -140,9 +140,10 @@ export class WorktreeSubagentRunner implements ISubagentRunner {
 
   /**
    * Removes the worktree of a job of which nothing runs any more. One that is not known to be clean is
-   * kept and returned: the job changed it after its answer, or never gave one, so no result names it. It
-   * is logged too, for a session that ends before anyone reads the task. Never throws: the job's own
-   * outcome stands, whatever becomes of its worktree.
+   * kept and returned, since no result names it: the job never gave an answer, or the worktree was clean
+   * at the answer and has changed since, or git cannot be asked now. It is logged too, for a session that
+   * ends before anyone reads the task. Never throws: the job's own outcome stands, whatever becomes of
+   * its worktree.
    */
   private removeUnlessChanged(
     job: ISubagentJobStart,
