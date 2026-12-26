@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-cli': patch
+'@robota-sdk/agent-cli': minor
 ---
 
-`mcp.callTimeoutMs` takes a whole number of milliseconds from 1 to 2147483647, and `mcp.autoBackgroundMs` one from 0, which still turns the handoff off, to 2147483647. A call limit of 0 or above the longest was accepted and ended every MCP tool call at once. Such a value is now reported at the start with the file it is in, and like any other invalid value it discards that file's `mcp` object.
+Set `mcp.callTimeoutMs` to a whole number of milliseconds from 1 to 2147483647. The same range applies to `mcp.autoBackgroundMs`, which also accepts 0 to disable background handoff. A call limit of 0 or a value above the timer maximum could end a call immediately. At startup the CLI now reports the file with the invalid value and ignores that file's entire `mcp` object.
