@@ -40,11 +40,8 @@ export default function Chat() {
       const decoder = new TextDecoder();
       let buffer = '';
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
+      for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+        buffer += decoder.decode(chunk.value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() ?? '';
 
@@ -87,7 +84,9 @@ export default function Chat() {
 
   return (
     <div style={{ maxWidth: 700, margin: '0 auto', padding: 24, fontFamily: 'sans-serif' }}>
-      <h1 style={{ fontSize: 20, fontWeight: 600, marginBottom: 16 }}>ConversationAgent SDK — Chat</h1>
+      <h1 style={{ fontSize: 20, fontWeight: 600, marginBottom: 16 }}>
+        ConversationAgent SDK — Chat
+      </h1>
 
       <div
         style={{
