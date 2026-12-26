@@ -1,4 +1,5 @@
 import { openOwnerLink, openSpawnerLink } from './open-runtime-link.js';
+import { requireTimerLimits } from '../timer-limits.js';
 
 import type { Duplex } from 'node:stream';
 import type { ILinkBinding, IOwnerHandover, SpawnerKey } from '@robota-sdk/agent-keyring';
@@ -10,7 +11,10 @@ interface ISelectedCarrier {
   readonly openStream: (signal?: AbortSignal) => Promise<Duplex>;
   /** Cancels opening only, not a link successfully returned to the caller. */
   readonly signal?: AbortSignal;
-  /** How long the runtime has to admit the client, from the connected stream on; the default is the one of `openOwnerLink`. */
+  /**
+   * How long the runtime has to admit the client, from the connected stream on; the range and the default
+   * are the ones of `openOwnerLink`. One out of range is refused before a stream is opened.
+   */
   readonly timeoutMs?: number;
 }
 
@@ -18,7 +22,8 @@ async function openSelected<T extends IRuntimeLinkClient>(
   options: ISelectedCarrier,
   open: (stream: Duplex, limits: IOpenRuntimeLinkOptions) => Promise<T>,
 ): Promise<T> {
-  const { signal, openStream } = options;
+  const { signal, openStream, timeoutMs } = options;
+  requireTimerLimits({ timeoutMs });
   const binding = { runtimeId: options.binding.runtimeId, generation: options.binding.generation };
   if (signal?.aborted) throw new Error('The owner link was cancelled.');
   let stream: Duplex | undefined;
@@ -38,7 +43,7 @@ async function openSelected<T extends IRuntimeLinkClient>(
     if (signal?.aborted) { stream.destroy(); throw new Error('The owner link was cancelled.'); }
     const opening = open(stream, {
       expectedBinding: binding,
-      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
     });
     void opening.then((late) => { if (signal?.aborted) late.close(); }, () => {});
     const link = await Promise.race([opening, cancelled]);

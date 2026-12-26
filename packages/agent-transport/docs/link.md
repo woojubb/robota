@@ -78,6 +78,10 @@ for delivery; it does not mean the runtime has processed the message.
 
 ## API
 
+Every limit below is a whole number of milliseconds from 1 to 2147483647, the longest a timer holds and so
+the way to say "no limit of mine". Anything else is refused with a `ConfigurationError` that names the
+option, and the stream is closed or, for a selected link, never opened.
+
 | Export                                                                                | Description                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `serveRuntimeLink`                                                                    | The runtime's end of one link, after the control endpoint routed the request line; `IRuntimeLinkDeps` carries `identity`, `binding`, `rest`, `admit` and the two timeouts                                                                                   |

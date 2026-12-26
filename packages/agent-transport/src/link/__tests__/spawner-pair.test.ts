@@ -16,6 +16,7 @@ import {
 } from '@robota-sdk/agent-keyring';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { UNHELD_LIMITS, refusalOf } from '../../__tests__/unheld-limits.js';
 import {
   SPAWNER_PAIR_FD,
   SpawnerPairError,
@@ -280,6 +281,18 @@ describe('the spawner end of the spawner pair', () => {
 
     await expect(completing).rejects.toBeInstanceOf(SpawnerPairError);
     expect(spawner.destroyed).toBe(true);
+  });
+
+  it.each(UNHELD_LIMITS)('refuses a limit of %d ms before it writes, and closes its end', async (ms) => {
+    const { spawner, runtime } = connectedDuplexes();
+    const written = vi.fn();
+    runtime.on('data', written);
+
+    await expect(completeSpawnerPair(spawner, { timeoutMs: ms })).rejects.toThrow(
+      refusalOf('timeoutMs', ms),
+    );
+    expect(spawner.destroyed).toBe(true);
+    expect(written).not.toHaveBeenCalled();
   });
 
   it('gives up on a runtime that never answers', async () => {
