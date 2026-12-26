@@ -476,8 +476,8 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
     own = identity.deviceCertificate.deviceId;
     const self = own;
     opened.node.onLink((link) => adopt(link, self));
-    // A device that could not be linked is never left silent. Each kind of refusal is said once: a peer
-    // that keeps trying would otherwise repeat it for the whole session.
+    // Every kind of refusal the node reports is said, once per device until it links: a peer that
+    // keeps trying would otherwise repeat it for the whole session.
     opened.node.onRefusal((refusal) => {
       const { deviceId } = refusal;
       const said = refusalsSaid.get(deviceId) ?? new Set<string>();
