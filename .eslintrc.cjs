@@ -386,8 +386,9 @@ module.exports = {
     'coverage/',
     'out/',
     '*.d.ts',
-    // Outside every project the typed rules read. Each of those projects covers the whole workspace, and
-    // the parser would build all of them in search of such a file and run out of memory.
+    // Tool configuration, test setup and scripts. Most of the typed rules' projects cover the sources of
+    // the whole workspace, so a TypeScript file that none of them holds, such as a package's
+    // `vitest.config.ts`, makes the parser build one after the other until memory runs out.
     '*.config.js',
     '*.config.mjs',
     '*.config.ts',
@@ -395,9 +396,8 @@ module.exports = {
     'jest.setup.js',
     'scripts/',
     '.eslintrc.cjs',
-    // Documentation, examples and product surfaces this configuration does not judge
+    // Documentation, the examples inside a package and product surfaces this configuration does not judge
     'docs/',
-    '/examples/',
     '/packages/*/examples/',
     '/apps/agent-web/',
     '/apps/blog/src/plugins/',
