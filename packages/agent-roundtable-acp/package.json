@@ -49,8 +49,8 @@
     "prepublishOnly": "bash ../../scripts/check-pnpm-publish.sh"
   },
   "dependencies": {
-    "@robota-sdk/agent-os": "workspace:^",
-    "@robota-sdk/agent-roundtable": "workspace:^"
+    "@robota-sdk/agent-os": "workspace:*",
+    "@robota-sdk/agent-roundtable": "workspace:*"
   },
   "peerDependencies": {
     "@agentclientprotocol/sdk": "1.9.0",

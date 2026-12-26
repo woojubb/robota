@@ -11,9 +11,9 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",
     "@octokit/rest": "^20.1.1",
-    "@robota-sdk/agent-framework": "^3.2.5",
-    "@robota-sdk/agent-provider": "^3.3.0",
-    "@robota-sdk/agent-tools": "^3.3.0",
+    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.7.0",
+    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.5.2",
+    "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.3.5",
     "dotenv": "^16.4.5"
   },
   "devDependencies": {

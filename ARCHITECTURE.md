@@ -110,7 +110,11 @@ External workflow library
 
 The main package-level edges are drawn in [`diagrams/robota-architecture.mmd`](diagrams/robota-architecture.mmd).
 
-SDK packages develop against workspace dependencies. Standalone examples use published SDK ranges.
+The published SDK packages, every public package except the command line, are one set: they carry one
+version, and each names every sibling it needs as a regular dependency at exactly that version, never
+as a peer or a range. Installing one of them therefore brings the set built and tested at one commit;
+several of them in one application belong together only when their versions are equal. Standalone
+examples pin exact published SDK versions, as the products do.
 A released product contains only released SDK code: the CLI, the desktop app and the private packages
 they bundle (their product modules, whatever row those sit in) consume exact published SDK versions,
 resolved to one version of each SDK package; their product-to-product links remain local. A product
@@ -133,9 +137,9 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 
 > **What the rows do not show.** Providers are injected: `agent-framework` never depends on an
 > `agent-provider` subpath; the composition root constructs the provider and hands it in.
-> The transport family builds on `agent-core` and `agent-interface`, with `agent-remote-pairing`
-> (`webrtc`) and `agent-keyring` (`link`) as optional peers, not on `agent-framework`;
-> `agent-ui-terminal` depends on both. `agent-subagent-runner` sits above the
+> The transport family builds on `agent-core`, `agent-interface`, `agent-remote-pairing`
+> (`webrtc`) and `agent-keyring` (`link`), not on `agent-framework`;
+> `agent-ui-terminal` depends on `agent-transport` and `agent-framework`. `agent-subagent-runner` sits above the
 > framework because it assembles child sessions through it. `agent-mcp` depends only on
 > `agent-core`; the CLI connects it to the session. `agent-framework`'s `runGroupChat` is a facade
 > over the `agent-roundtable` leaf's `Roundtable` (Assembly → Leaves, a downward edge): the core owns
@@ -170,9 +174,10 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 - **Platform-neutral libraries** — A library's main entry runs wherever its consumer runs; host
   code sits behind a Node-only subpath and is injected (see Runtime platforms).
 - **Releases are consistent with themselves** — A change deletes what it replaces: no deprecated
-  alias, shim or staged removal, and no release is held to the exports of the one before it. An SDK
-  publication is refused only when a maintained dependent that does not ship with it (a published
-  sibling, or an artifact a product pins from outside the workspace) imports something it removed.
+  alias, shim or staged removal, and no release is held to the exports of the one before it. The SDK
+  packages ship as one set, so a removal and every sibling that used it change under one version, and
+  a minor may remove something. An artifact a product pins from outside the workspace meets the
+  removal when it moves its own SDK version.
 
 ## Runtime platforms
 
