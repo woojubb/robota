@@ -131,7 +131,7 @@ describe('a question nobody answers', () => {
     expect(await answer).toBe('yes');
     expect(terminal.shown('stdout')).toBe(shown);
     expect(terminal.followed()).toEqual([]);
-    // What fails on a stream after an answer is again for whoever deals with it in the rest of the run.
+    // What first fails on a stream after an answer is again for whoever deals with it in the rest of the run.
     expect(process.stdout.listenerCount('error')).toBe(0);
     expect(process.stderr.listenerCount('error')).toBe(0);
   });
@@ -179,6 +179,32 @@ describe('a question nobody answers', () => {
       const next = askOnTerminal('And this? [y/N] ', { unanswered, on });
       terminal.types('yes\n');
       await expect(next).rejects.toBeInstanceOf(QuestionNotAnsweredError);
+    },
+  );
+
+  it.each([
+    ['stdout', 'stderr'],
+    ['stderr', 'stdout'],
+  ] as const)(
+    'can still be answered on %s when only the reader of %s had gone, which is no crash then or later',
+    async (on, other) => {
+      const terminal = new HeldTerminal();
+      terminal.losesReaders([other]);
+      process[other].write('What the command says before it.\n');
+      const answer = askOnTerminal('Delete it? [y/N] ', { unanswered, on });
+      expect(await terminal.failsWrites()).toEqual({ [other]: 'EPIPE' });
+      terminal.types('yes\n');
+      expect(await answer).toBe('yes');
+
+      // The stream of a process fails each write anew. The one of this test closes at the first, so the
+      // later failures are told here; one that nobody listens for throws.
+      const failsAgain = () => process[other].emit('error', new Error('write EPIPE'));
+      expect(failsAgain).not.toThrow();
+      const next = askOnTerminal('And this? [y/N] ', { unanswered, on });
+      terminal.types('yes\n');
+      expect(await next).toBe('yes');
+      expect(failsAgain).not.toThrow();
+      expect(process[on].listenerCount('error')).toBe(0);
     },
   );
 

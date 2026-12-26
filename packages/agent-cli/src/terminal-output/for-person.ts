@@ -139,8 +139,13 @@ export class QuestionNotAnsweredError extends Error {
   }
 }
 
+/** The streams that said, while a question stood or after one nobody answered, that a write failed. */
+const unread = new WeakSet<NodeJS.WriteStream>();
+
 /** For a stream whose reader is gone: what is still said on it is lost, not a crash. */
-const readerGone = (): void => undefined;
+function readerGone(this: NodeJS.WriteStream): void {
+  unread.add(this);
+}
 
 /**
  * Asks `question` and answers with the line read from stdin, which Enter ended.
@@ -152,8 +157,10 @@ const readerGone = (): void => undefined;
  * a pipe does whose reader is gone: nobody can see it, so nobody is waited for.
  *
  * While the question stands, and after one that nobody answered, a failed write to stdout or stderr is
- * no crash, so the command can still say on the other stream what holds, and end. An answer gives such
- * a failure back to whoever deals with it for the rest of the run.
+ * no crash, so the command can still say on the other stream what holds, and end. After an answer that
+ * stays so for a stream that has failed by then: stdout fails each later write anew, and the command does
+ * what the person agreed to, to its end. A first failure of the other stream is again for whoever deals
+ * with it in the rest of the run.
  *
  * Ctrl-C arrives as a key where the line can be edited, and as a signal where it cannot, as with
  * stdout in a pipe. What happens is decided here and not left to readline: its `question` rejects on
@@ -198,7 +205,7 @@ export async function askOnTerminal(
       if (input.errored) reject(input.errored);
       if (input.readableEnded || input.destroyed || output.destroyed) leave();
     });
-    for (const stream of streams) stream.off('error', readerGone);
+    for (const stream of streams) if (!unread.has(stream)) stream.off('error', readerGone);
     return answered;
   } catch (error) {
     // Out of raw mode first; then what is said next starts on a line of its own.

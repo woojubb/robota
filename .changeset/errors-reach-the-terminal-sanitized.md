@@ -16,6 +16,8 @@ A question that nobody answers, because of Ctrl-C, Ctrl-D, an input that ends or
 
 An answer to one of these questions is a line that Enter ended. What was typed without Enter is no answer when the input ends or the terminal goes away, and was none before.
 
+A question on one stream can be answered when only the reader of the other is gone, as with `secure enable` and stdout in a pipe. The command then does what was agreed to, and what it still says on the stream without a reader is lost. Before, it ended as a crash at the question.
+
 Before, a question on a terminal ended `doctor --repair` with 0 and no word, and the other commands with 1 and the name or the message of the runtime's own error. With the question in a pipe, those of them that ask there ended with 0 and no word at Ctrl-D, and by the signal at Ctrl-C. A question on a pipe whose reader had gone, as with `trust grant` in a pipeline, ended the command as a crash, with 7 and a stack trace.
 
 The last question of `secure enable` and `secure migrate`, whether the migrated sessions are yours, was another case: the command said that nothing was changed, and went on as after a no. Now the line says that the migration is done and that the sessions are not marked as yours, and `secure enable` stops before it turns secure conversations on. No session starts until `secure enable` has run again; it goes on from there and does not ask about those sessions a second time.
