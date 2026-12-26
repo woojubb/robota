@@ -66,8 +66,8 @@ const HIDES_OR_MOVES =
  * format characters, among them those that change the direction of text, line separators, half of a
  * surrogate pair, what Unicode has a display ignore by default, and the empty Braille pattern.
  *
- * The exception is a joiner, a non-joiner or a variation selector in a place where it can shape what is
- * beside it. A joiner and a selector stay in an emoji, a non-joiner between Arabic letters, a joiner or a
+ * The exception is a joiner, a non-joiner or a variation selector in one of the places listed here for
+ * it. A joiner and a selector stay in an emoji, a non-joiner between Arabic letters, a joiner or a
  * non-joiner after a virama, and a joiner between a Bengali or Kannada ra and its virama. Anywhere else
  * they are written out, in a few ordinary names too, such as one with a joiner in Khmer. So are the hidden
  * tags that spell the flag of England. The other letters and marks, and every space that has a width, stay.
