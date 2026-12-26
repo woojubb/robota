@@ -66,18 +66,21 @@ const HIDES_OR_MOVES =
  * format characters, among them those that change the direction of text, line separators, half of a
  * surrogate pair, what Unicode has a display ignore by default, and the empty Braille pattern.
  *
- * A joiner, a non-joiner or a variation selector stays where it shapes what is beside it: in an emoji,
- * between Arabic letters, or beside a virama. Anywhere else it is written out, in a few ordinary names
- * too, such as one with the flag of England, which is spelled with hidden tags, or with a joiner in
- * Khmer. Letters, the marks on them, and every space that has a width stay.
+ * The exception is a joiner, a non-joiner or a variation selector in a place where it can shape what is
+ * beside it. A joiner and a selector stay in an emoji, a non-joiner between Arabic letters, a joiner or a
+ * non-joiner after a virama, and a joiner between a Bengali or Kannada ra and its virama. Anywhere else
+ * they are written out, in a few ordinary names too, such as one with a joiner in Khmer. So are the hidden
+ * tags that spell the flag of England. The other letters and marks, and every space that has a width, stay.
  *
- * The promise is that nothing in a name is hidden or moved, and not that two different names look
- * different. A no-break space looks like a plain one, a Cyrillic letter like a Latin one, and a joiner
- * that stays shows nothing where the terminal does not shape the script.
+ * The place is all that is looked at. One that stays can still show as nothing: a non-joiner after an
+ * Arabic letter that never joins the next, a joiner after a virama among Latin letters, or any of them
+ * where the terminal does not shape the script. Letters of a script that is written from right to left
+ * order the line, with the digits and signs between them, as they do anywhere. Nor do two different names
+ * always look different: a no-break space looks like a plain one, a Cyrillic letter like a Latin one.
  *
- * The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
- * character always is one. For a name in a question or a refusal: a person reads all of it, on one line,
- * and it takes nothing of the sentence around it away.
+ * The `<` of a `<U+` that the name itself holds is written out too, so each `<U+` in the result begins a
+ * written-out character. For a name in a question or a refusal: nothing of it is removed, it breaks no
+ * line, and it takes nothing of the sentence around it away.
  */
 export function nameForTerminal(name: string): string {
   // Two steps and not one expression with lookarounds: a release of Bun matched such a one wrongly and let
