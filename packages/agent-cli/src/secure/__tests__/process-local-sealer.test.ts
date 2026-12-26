@@ -199,7 +199,7 @@ describe('ProcessLocalArtifactSealer', () => {
       worktreeAdapter: {} as never,
       logSealing: { sealer },
     });
-    expect(() => runner.preflight({} as never)).toThrow(/cannot hand its sealing to a subagent/);
+    expect(() => runner.preflight({ request: {} } as never)).toThrow(/cannot hand its sealing to a subagent/);
   });
 
   it('is terminal once disposed: nothing seals or opens again, and no new key is made', () => {
