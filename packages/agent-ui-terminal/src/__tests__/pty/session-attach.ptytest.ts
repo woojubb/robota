@@ -175,19 +175,13 @@ describe('the CLI session attach command on the built binary', () => {
     expect(agent(['session', 'stop', id], project, env).status).toBe(0);
   });
 
-  // On Windows the start runs out of its 20 seconds: for a trusted repository the SDK the CLI is pinned
-  // to starts git some 200 times, and there each one opens a console of its own. The skip goes when that pin
-  // moves to a release that asks git once for an identity.
-  it.skipIf(process.platform === 'win32')(
-    'starts in a repository that was trusted on the terminal',
-    async () => {
-      const fixture = makeFixture();
-      const { project, env } = fixture;
-      execFileSync('git', ['init', '-q'], { cwd: project, env });
-      await grantWorkspaceTrust(project, env);
-      const id = startInBackground(fixture);
-      expectRunning(id, fixture);
-      expect(agent(['session', 'stop', id], project, env).status).toBe(0);
-    },
-  );
+  it('starts in a repository that was trusted on the terminal', async () => {
+    const fixture = makeFixture();
+    const { project, env } = fixture;
+    execFileSync('git', ['init', '-q'], { cwd: project, env });
+    await grantWorkspaceTrust(project, env);
+    const id = startInBackground(fixture);
+    expectRunning(id, fixture);
+    expect(agent(['session', 'stop', id], project, env).status).toBe(0);
+  });
 });

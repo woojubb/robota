@@ -491,10 +491,10 @@ are read from the same layered settings documents `mcpServers` is read from — 
 framework's schema-typed `SettingsSchema`, which does not declare `mcp`. Layering is per-key (not
 whole-object like `mcpServers`): each key folds independently across layers, so a managed policy can
 fix one key while leaving the other to the user layer. `autoBackgroundMs: 0` disables the handoff
-silently; `autoBackgroundMs >= callTimeoutMs` disables it with exactly one diagnostic. A negative or
-non-integer value for either key refuses that document's WHOLE `mcp` object (both keys), and folding
-continues as if no `mcp` object had been declared — the default is never silently substituted for an
-invalid value. Print mode never adopts the handoff policy (a one-shot run has no drain) and reports a
+silently; `autoBackgroundMs >= callTimeoutMs` disables it with exactly one diagnostic. A value
+that is no whole number of milliseconds a timer holds, or a `callTimeoutMs` of 0, refuses that
+document's WHOLE `mcp` object (both keys), and folding continues as if no `mcp` object had been
+declared — the default is never silently substituted for an invalid value. Print mode never adopts the handoff policy (a one-shot run has no drain) and reports a
 diagnostic when the setting would otherwise apply.
 
 ### `--serve` runtime host

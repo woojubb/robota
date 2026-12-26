@@ -20,9 +20,9 @@ export interface ICertifiedRuntimeLaunch {
   readonly daemonRole?: boolean;
   /**
    * Until when the started runtime may answer on its control, complete its owner's admission and, if
-   * that fails, leave. Without it the answer has 2 seconds, each step of the admission 5 and the exit
-   * 15; a runtime that has to leave has those 15 however little is left until the deadline. The start
-   * itself is bounded by what `start` passes on.
+   * that fails, leave. Without it the control answer has 2 seconds, a link handshake 10, each
+   * admission request 5 and the exit 15. A runtime that has to leave has those 15 however little
+   * is left until the deadline. The start itself is bounded by what `start` passes on.
    */
   readonly deadline?: AbortSignal;
   /**

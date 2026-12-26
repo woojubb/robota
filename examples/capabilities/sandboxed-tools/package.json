@@ -2,16 +2,16 @@
   "name": "robota-capability-sandboxed-tools",
   "version": "0.1.0",
   "private": true,
-  "description": "Robota capability demo \u2014 run the agent's file and shell tools inside a sandbox instead of on the host, and see why a sandboxed parent cannot spawn child-process subagents",
+  "description": "Robota capability demo — run the agent's file and shell tools inside a sandbox instead of on the host, and see why a sandboxed parent cannot spawn child-process subagents",
   "type": "module",
   "scripts": {
     "dev": "tsx src/index.ts",
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.6.0",
-    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.7.0",
-    "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.3.5"
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.7.0",
+    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.8.0",
+    "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.4.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

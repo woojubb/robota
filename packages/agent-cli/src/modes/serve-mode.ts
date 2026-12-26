@@ -61,7 +61,6 @@ import { productSecureMode } from '../product/session-sealing.js';
 import { ensureWorkspaceRootBroker } from '../startup/workspace-root-broker-composition.js';
 import { secureServeRefusal } from './secure-serve-refusal.js';
 import { leaveSession } from './session-shutdown.js';
-import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IServeHttpOptions } from '../utils/serve-http-args.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import type { IPresetSurfaceOptions } from '../startup/preset-surface-options.js';
@@ -71,6 +70,7 @@ import type {
   IOrgPolicy,
   IServeSessionDirectory,
   SessionSlot,
+  TSessionShutdownTimer,
 } from '@robota-sdk/agent-framework';
 
 import type { IParsedCliArgs } from '../utils/cli-args.js';
@@ -242,7 +242,7 @@ export interface IServeModeOptions {
   observer?: { readonly configuredPort: number; boundPort(): number | undefined };
   /** Host-persistent one-time token claims shared by every session in this served runtime. */
   externalEventGrantHistory?: ExternalEventGrantHistory;
-  /** The timer that bounds the shutdown of each session the pool leaves; the system's without it. */
+  /** The timer that bounds the shutdown of each session the runtime leaves; the system's without it. */
   shutdownTimer?: TSessionShutdownTimer;
 }
 
@@ -585,9 +585,14 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     let externalEvents: ITuiExternalEventGrants | undefined;
     let pool: SessionPool<InteractiveSession> | undefined;
     const sessionDirectory = opts.sessionDirectory;
+    const shutdown = (session: InteractiveSession, message: string): Promise<void> =>
+      leaveSession(session, message, 'Serve', opts.shutdownTimer);
     const host = await startRuntimeHost({
       session: sessionOptions,
       transportRegistry: opts.transportRegistry,
+      // When the pool owns the primary, it closes that session together with the rest.
+      shutdown: (session, message) =>
+        pool === undefined ? shutdown(session, message) : pool.shutdownAll(message),
       bindTransports: (slot) => {
         if (sessionDirectory !== undefined && sessionOptions.sessionStore !== undefined) {
           // The host's session is the pool's primary: every client starts on it, and what belongs to
@@ -609,8 +614,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
                 },
               }),
             maxLive: SESSION_POOL_MAX_LIVE,
-            shutdown: (session, message) =>
-              leaveSession(session, message, 'Serve', opts.shutdownTimer),
+            shutdown,
           });
           pool = live;
           sessionDirectory.attach({
@@ -664,7 +668,6 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
         );
       } catch (error) {
         await host.shutdown('HTTP API could not be served').catch(() => undefined);
-        await pool?.shutdownAll('HTTP API could not be served')?.catch(() => undefined);
         throw new Error(
           `HTTP API could not be served on ${opts.http.remote?.host ?? '127.0.0.1'}:${opts.http.port}: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -709,7 +712,6 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
       await monitorUi?.close().catch(() => undefined);
       await httpEndpoint?.stop().catch(() => undefined);
       await host.shutdown('Monitor could not be served').catch(() => undefined);
-      await pool?.shutdownAll('Monitor could not be served')?.catch(() => undefined);
       throw error;
     }
 
@@ -734,10 +736,8 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
           .then(() => eventEndpoint?.stop())
           .catch(() => undefined)
           .then(() => externalEvents?.close())
-          .then(() => host.shutdown(reason))
           .catch(() => undefined)
-          // The host shuts its own session down; every other live session goes with it.
-          .then(() => pool?.shutdownAll(reason))
+          .then(() => host.shutdown(reason))
           .catch(() => undefined)
           .then(() => supervisedControl?.close())
           .finally(() => resolve());

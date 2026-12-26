@@ -12,7 +12,7 @@ import { closeSync, fstatSync } from 'node:fs';
 import { Duplex, Writable } from 'node:stream';
 import { completeSpawnerPair, type ISpawnerPairResult } from '@robota-sdk/agent-transport/link';
 
-import { scrubSecrets } from '@robota-sdk/agent-core';
+import { LONGEST_TIMER_MS, scrubSecrets } from '@robota-sdk/agent-core';
 import { withChildSession } from '@robota-sdk/agent-core/node';
 
 import { SupervisedControlPathTooLongError } from './supervised-control-carrier.js';
@@ -21,8 +21,6 @@ import { watchLimit, type IStepDeadline } from './within-deadline.js';
 
 /** How long a start may take when its caller sets no deadline: a runtime loads its whole module graph first. */
 const DEFAULT_START_DEADLINE_MS = 20_000;
-/** The longest a timer can wait: the pair exchange insists on a limit of its own, and the start's deadline ends it. */
-const LONGEST_TIMER_MS = 2 ** 31 - 1;
 /** How long a descendant that inherited the child's stderr can delay the report of a failure. */
 const HELD_STDERR_MS = 1_000;
 /** How long a child may take to end once it was asked to, and at least once it was made to. */

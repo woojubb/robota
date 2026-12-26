@@ -12,6 +12,8 @@
  * supervised session, which one serves), the secure decision and the keyring location are values the
  * caller supplies; registering the returned holder with the product's sealing is the caller's act.
  */
+import { writeSync } from 'node:fs';
+
 import { holdChildSpawns } from '@robota-sdk/agent-core/node';
 
 import { KeyHolder } from './key-holder.js';
@@ -65,6 +67,16 @@ export function secureStartupRefusal(facts: ISecureStartupFacts): string | undef
   return undefined;
 }
 
+// The launcher may end the process as soon as the pair closes. A queued write can be lost then
+// or on our own exit, even when the descriptor is still writable.
+function writeStartupRefusal(reason: string): void {
+  try {
+    writeSync(2, `${reason}\n`);
+  } catch {
+    // allow-fallback: even when the launcher cannot hear why, the refused start must still exit.
+  }
+}
+
 /**
  * The spawner pair answered, when this start carries one: first, before anything can start a
  * process. Ends the process with the reason when the exchange cannot be done, because a runtime told
@@ -73,11 +85,17 @@ export function secureStartupRefusal(facts: ISecureStartupFacts): string | undef
 export function answerSpawnerPairOrExit(options: readonly string[]): IRuntimeIdentity | undefined {
   if (!spawnerPairRequested(options)) return undefined;
   const release = holdChildSpawns();
+  let reported = false;
+  const report = (error: unknown): void => {
+    if (reported) return;
+    reported = true;
+    writeStartupRefusal(error instanceof Error ? error.message : 'The spawner pair could not be answered.');
+  };
   try {
-    return answerHandedOverSpawnerPair();
+    return answerHandedOverSpawnerPair(report);
   } catch (error) {
-    // allow-fallback: the message is fixed text with nothing that was exchanged; exit is the correct response
-    process.stderr.write(`${error instanceof Error ? error.message : 'The spawner pair could not be answered.'}\n`);
+    // Creating the runtime identity can fail before the exchange starts.
+    report(error);
     process.exit(1);
   } finally {
     release();
@@ -114,7 +132,7 @@ export function startSecureRuntimeOrExit(
     serve: start.serve,
   });
   if (refusal !== undefined) {
-    process.stderr.write(`${refusal}\n`);
+    writeStartupRefusal(refusal);
     process.exit(1);
   }
   if (identity === undefined) return undefined;

@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { spawnInherited } from '@robota-sdk/agent-product/command/node';
 import { FunctionTool } from '@robota-sdk/agent-core';
@@ -21,11 +21,8 @@ import { createStdioAdapter } from '@robota-sdk/agent-mcp/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
-import { followChildren } from './helpers/followed-children.js';
-
 import type { TSubprocessTraceClass } from '@robota-sdk/agent-core';
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
-import type { IFollowedChildren } from './helpers/followed-children.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -50,16 +47,17 @@ function printTo(...names: readonly string[]): string {
 describe('subprocess trace propagation through a real session', () => {
   let home: string;
   let out: string;
-  /** A hook the session does not await is one of them: the session's end does not say that all have written. */
-  let children: IFollowedChildren;
 
   beforeEach(() => {
     home = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-subprocess-traceparent-')));
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+      rmSync(home, { recursive: true, force: true });
+    });
     out = join(home, 'out');
     mkdirSync(out);
     mkdirSync(join(home, '.test-product'));
     writeFileSync(join(home, 'print.cjs'), PRINT_SCRIPT);
-    children = followChildren();
     vi.stubEnv('HOME', home);
     vi.stubEnv('TRACEPARENT', AMBIENT);
     vi.stubEnv('TRACESTATE', 'vendor=ambient');
@@ -79,13 +77,7 @@ describe('subprocess trace propagation through a real session', () => {
     );
   });
 
-  afterEach(async () => {
-    vi.unstubAllEnvs();
-    await children.end();
-    rmSync(home, { recursive: true, force: true });
-  });
-
-  /** What a child wrote; every child has ended by the time `runPrompt` returns. */
+  /** Session shutdown waits for the hooks that write these files. */
   const written = (name: string): string => readFileSync(join(out, name), 'utf8');
 
   /** Starts a local MCP stdio server process the way the product admits one. */
@@ -195,13 +187,10 @@ describe('subprocess trace propagation through a real session', () => {
         ...(subprocesses ? { traceContextPropagation: { allowedOrigins: [], subprocesses } } : {}),
       },
     });
-    try {
-      const handle = await session.submit('run the shell');
-      await handle.completed;
-    } finally {
-      await session.shutdown();
-      await children.ended();
-    }
+    onTestFinished(() => session.shutdown());
+    const handle = await session.submit('run the shell');
+    await handle.completed;
+    await session.shutdown();
     expect(enqueue).toHaveBeenCalledOnce();
     return enqueue.mock.calls[0]![0] as ILivePromptTraceBatch;
   }

@@ -51,6 +51,10 @@ function client(...args: ConstructorParameters<typeof SyncWorkspaceRootBrokerCli
 }
 
 describe('the synchronous broker client', () => {
+  it.each([-1, 1.5, NaN, Infinity, 2 ** 31])('refuses a silence limit of %d ms before a request', (timeoutMs) => {
+    expect(() => client('unused', { timeoutMs })).toThrow('timeoutMs');
+  });
+
   it('gives up on a silent broker after the limit of its caller', async () => {
     const endpoint = unusedEndpoint();
     const asked = Promise.withResolvers<Socket>();

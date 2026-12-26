@@ -121,7 +121,7 @@ export interface ISessionAttachCommandOptions {
   readonly render?: TAttachedAppRender;
   readonly confirm?: (question: IAttachConfirmation) => Promise<boolean>;
   readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
-  /** Ends the waits for the runtime in place of each step's default; opening a link keeps the link's own limit. */
+  /** Ends each wait for a runtime, including the link handshake, in place of its default. */
   readonly deadline?: AbortSignal;
 }
 

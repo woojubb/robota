@@ -13,22 +13,22 @@ import { afterEach, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
-import { followChildren } from '../../__tests__/helpers/followed-children.js';
 import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { startTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { createBrokeredWorkspaceTrust } from '../../startup/workspace-root-broker-composition.js';
 import { createCliWorkspaceComposition } from '../../startup/workspace-project-composition.js';
+import type { ISubagentJobHandle } from '@robota-sdk/agent-executor';
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 import type { BrokeredWorkspaceTrustService } from '@robota-sdk/agent-local-host';
-import type { IFollowedChildren } from '../../__tests__/helpers/followed-children.js';
 
 const roots: string[] = [];
 let broker: Awaited<ReturnType<typeof startTestBroker>> | undefined;
 let trust: BrokeredWorkspaceTrustService | undefined;
-let worker: IFollowedChildren | undefined;
+let worker: ISubagentJobHandle | undefined;
 
 afterEach(async () => {
-  await worker?.end();
+  await worker?.cancel();
+  await worker?.released;
   worker = undefined;
   trust?.close();
   trust = undefined;
@@ -140,8 +140,7 @@ it.runIf(process.platform === 'linux')(
         worktreeRoot: identity.worktreeRoot,
       },
     });
-    worker = followChildren();
-    const handle = runner.start({
+    worker = runner.start({
       taskId: 'agent_1',
       request: {
         permissionPolicy: 'inherit-allowlist',
@@ -155,8 +154,11 @@ it.runIf(process.platform === 'linux')(
         resumeSessionId: id,
       },
     });
-    const result = await handle.result;
-    await worker.ended();
+    const result = await worker.result;
+    // The worker can still hold the record after it replies.
+    expect(worker.released).toBeDefined();
+    await worker.released;
+    worker = undefined;
     expect(result.output).toBe('project fork child replied');
     const stored = parent.sessionStore.load(id);
     expect(stored.status).toBe('valid');

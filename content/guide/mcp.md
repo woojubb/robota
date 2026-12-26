@@ -164,10 +164,11 @@ becomes part of the conversation.
 | `mcp.autoBackgroundMs` | `120000` (2 min)  | After this long, an MCP tool call is handed to a background task so the turn can continue. `0` turns this off. |
 | `mcp.callTimeoutMs`    | `600000` (10 min) | Upper bound for one MCP tool call.                                                                             |
 
-Both are read from the same settings files as `mcpServers`, each key on its own. A negative or
-non-integer value discards that file's whole `mcp` object. If `autoBackgroundMs` is not smaller than
-`callTimeoutMs`, the handoff is off and a diagnostic says so. Print mode (`-p`) never hands off; a
-call there runs to completion, bounded by `callTimeoutMs`.
+Both are read from the same settings files as `mcpServers`, each key on its own. Each takes a whole
+number of milliseconds up to `2147483647` (about 24 days), `autoBackgroundMs` from `0` and
+`callTimeoutMs` from `1`. Any other value is reported and discards that file's whole `mcp` object. If
+`autoBackgroundMs` is not smaller than `callTimeoutMs`, the handoff is off and a diagnostic says so.
+Print mode (`-p`) never hands off; a call there runs to completion, bounded by `callTimeoutMs`.
 
 ## Serving a Robota session over MCP
 

@@ -74,11 +74,7 @@ secureIt('exchanges the spawner key before reporting a real secure runtime ready
   const row = rows.find((item) => item.id === started.id);
   expect(row?.generation).toBeDefined();
   if (!row?.generation) throw new Error('Secure runtime has no generation');
-  // This link has ten seconds to open, whatever the test allows: the `agent-transport` release that
-  // `agent-local-host` is pinned to takes no limit. Once the pin takes one, `openRegisteredSpawnerLink` must
-  // pass it on, `serve-mode.ts` must take one for the runtime's side of the handshake, and the test must give
-  // its own.
-  const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: started.id, generation: row.generation, spawnerKey: started.spawnerKey, instancePublicKey: started.instancePublicKey });
+  const link = await openRegisteredSpawnerLink({ root: supervisedRoot, deadline: signal, id: started.id, generation: row.generation, spawnerKey: started.spawnerKey, instancePublicKey: started.instancePublicKey });
   expect(link.standing).toBe('spawner');
   const child = children[children.length - 1];
   if (!child) throw new Error('Missing child');
@@ -152,8 +148,7 @@ secureIt('forwards an inherited pair to a secure grandchild and closes its own c
   const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((item) => item.id === reply.id);
   if (!row?.generation) throw new Error('Forwarded runtime has no generation');
-  // Ten seconds to open, until the pin of `agent-transport` takes a limit, as in the first case.
-  const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: reply.id, generation: row.generation, ...pair });
+  const link = await openRegisteredSpawnerLink({ root: supervisedRoot, deadline: signal, id: reply.id, generation: row.generation, ...pair });
   expect(link.standing).toBe('spawner');
   await stopSupervisedSession(reply.id, supervisedRoot, row.generation, { deadline: signal });
   link.close();

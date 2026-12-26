@@ -54,7 +54,7 @@ export interface IDaemonCommandOptions {
   /** Owner handover for a secure start; tests may supply a scripted terminal. */
   readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
   readonly launchSecure?: typeof launchCertifiedRuntime;
-  /** Ends the waits for a runtime, its start included, in place of each step's default; opening a link keeps the link's own limit. */
+  /** Ends each wait for a runtime, including startup and the link handshake, in place of its default. */
   readonly deadline?: AbortSignal;
 }
 

@@ -1,41 +1,12 @@
+import { shutdownSessionBounded } from '@robota-sdk/agent-framework';
+import type { ISessionToLeave, TSessionShutdownTimer } from '@robota-sdk/agent-framework';
+
 import { printable } from '../remote-control/operator-approval.js';
 import { writeErrorText } from '../terminal-output/for-person.js';
 
-/** How long a mode that is over waits: for its session, and then for its client to take what was written. */
-const LEAVE_TIMEOUT_MS = 5000;
-/** The same as a line on stderr says it. */
-export const LEAVE_TIMEOUT_TEXT = `${LEAVE_TIMEOUT_MS / 1000} seconds`;
 const REPORTED_MAX_CHARS = 256;
 
-/** Calls `callback` once `delayMs` have passed; what it returns cancels that. */
-export type TSessionShutdownTimer = (callback: () => void, delayMs: number) => () => void;
-
-const systemTimer: TSessionShutdownTimer = (callback, delayMs) => {
-  const timer = setTimeout(callback, delayMs);
-  return () => clearTimeout(timer);
-};
-
-/** Whether `work` ends before the limit does; what is late goes on, and nobody waits for it. */
-export async function endsInTime(
-  work: Promise<unknown>,
-  startTimer: TSessionShutdownTimer = systemTimer,
-): Promise<boolean> {
-  let cancelTimer: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      work.then(() => true),
-      new Promise<false>((resolve) => {
-        cancelTimer = startTimer(() => resolve(false), LEAVE_TIMEOUT_MS);
-      }),
-    ]);
-  } finally {
-    cancelTimer?.();
-  }
-}
-
-interface IShutdownSession {
-  shutdown(options?: { reason?: string; message?: string }): Promise<void>;
-  releaseSessionClaim?(): void;
+interface IShutdownSession extends ISessionToLeave {
   getStatusSnapshot?(): { readonly sessionId: string };
 }
 
@@ -66,16 +37,14 @@ export async function shutdownSession(
   surface: string,
   startTimer?: TSessionShutdownTimer,
 ): Promise<void> {
-  try {
-    if (!(await endsInTime(session.shutdown({ reason: 'other', message }), startTimer))) {
-      writeErrorText(
-        `${surface}: left ${nameOf(session)} before its shutdown had finished, after ` +
-          `${LEAVE_TIMEOUT_TEXT}. A hook or turn of it may still be running, and the ` +
-          'end of that turn may not be saved.\n',
-      );
-    }
-  } finally {
-    session.releaseSessionClaim?.();
+  const result = await shutdownSessionBounded(session, message, { startTimer });
+  if (result.outcome === 'failed') throw result.error;
+  if (result.outcome === 'left') {
+    writeErrorText(
+      `${surface}: left ${nameOf(session)} before its shutdown had finished, after ` +
+        `${result.afterMs / 1000} seconds. A hook or turn of it may still be running, and the ` +
+        'end of that turn may not be saved.\n',
+    );
   }
 }
 

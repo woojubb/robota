@@ -21,10 +21,10 @@ import { deriveCliRuntimeContext } from '../product/runtime-context.js';
 import { createProductSubagentRunnerFactory } from '../product/subagent-composition.js';
 import { resolveCliRuntimeContext } from '../startup/product-bootstrap.js';
 import { createThemeSurface } from '../startup/theme-surface.js';
-import { followChildren } from './helpers/followed-children.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 import { createTrustedWorkspaceProjectAccess } from './helpers/trusted-workspace-project-access.js';
 
+import type { ISubagentJobHandle } from '@robota-sdk/agent-executor';
 import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
@@ -65,6 +65,7 @@ vi.mock('../modes/mcp-serve-mode.js', async (importOriginal) => ({
 
 let root: string;
 let runtime: ICliRuntimeContext;
+let worker: ISubagentJobHandle | undefined;
 
 beforeEach(() => {
   vi.mocked(createChildProcessSubagentRunnerFactory).mockClear();
@@ -78,7 +79,10 @@ beforeEach(() => {
     SYNTHETIC_REF_KEY: 'synthetic-key',
   });
 });
-afterEach(() => {
+afterEach(async () => {
+  await worker?.cancel();
+  await worker?.released;
+  worker = undefined;
   vi.restoreAllMocks();
   rmSync(root, { recursive: true, force: true });
 });
@@ -185,10 +189,8 @@ it('ends a worker that never reports ready at the limit of the host', async () =
   const silent = join(root, 'silent-entry.mjs');
   writeFileSync(silent, "process.on('disconnect', () => process.exit()); setInterval(() => {}, 60_000);\n");
   const originalArgv = process.argv;
-  const workers = followChildren();
-  onTestFinished(async () => {
+  onTestFinished(() => {
     process.argv = originalArgv;
-    await workers.end();
   });
   // A worker is this process's own entry started again.
   process.argv = [process.execPath, silent];
@@ -213,7 +215,7 @@ it('ends a worker that never reports ready at the limit of the host', async () =
     customAgentRegistry: () => ({ name: 'tester', description: 'Test subagent', systemPrompt: 'Run.' }),
   } as unknown as IInProcessSubagentRunnerDeps);
 
-  const job = runner.start({
+  worker = runner.start({
     taskId: 'agent_1',
     request: {
       permissionPolicy: 'inherit-allowlist',
@@ -227,6 +229,8 @@ it('ends a worker that never reports ready at the limit of the host', async () =
     },
   });
 
-  await expect(job.result).rejects.toThrow('never signalled ready within 50ms');
-  await workers.ended();
+  await expect(worker.result).rejects.toThrow('never signalled ready within 50ms');
+  expect(worker.released).toBeDefined();
+  await worker.released;
+  worker = undefined;
 });

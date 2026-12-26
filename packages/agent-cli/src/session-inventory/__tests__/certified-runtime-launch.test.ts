@@ -24,11 +24,6 @@ const isWindows = process.platform === 'win32';
 // Secure conversations are unavailable on Windows: a runtime that would hold them refuses to start there.
 const secureIt = it.skipIf(isWindows);
 
-// Every link the secure cases open, themselves or through the launch, the commands and the proof, has ten
-// seconds to open, whatever the test allows: the `agent-transport` release that `agent-local-host` is pinned to
-// takes no limit. Once the pin takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass
-// it on, `serve-mode.ts` must take one for the runtime's side of the handshake, and the test must give its own.
-
 /** `daemon start` in secure mode, as the person types it, with the runtime started from source in `workspace`. */
 async function startSecureDaemon(deadline: AbortSignal, workspace?: string) {
   const home = realpathSync(mkdtempSync(join(isWindows ? tmpdir() : realpathSync('/tmp'), 'cert-')));
@@ -79,11 +74,11 @@ secureIt('certifies a real launched runtime and assigns its daemon role under ow
     entrypoint: fileURLToPath(new URL('../../testing/secure-runtime-entry.ts', import.meta.url)),
     execArgs: ['--import', pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href, '--conditions=product-source'],
     handover, daemonRole: true });
-  const owner = await openRegisteredOwnerLink({ root, ...started, handover });
+  const owner = await openRegisteredOwnerLink({ root, ...started, handover, deadline: signal });
   onTestFinished(() => owner.close());
   const candidates = await listRegisteredCandidates(root);
   const prover = createWorkspaceDaemonProver({
-    open: ({ id, generation }, signal) => openRegisteredOwnerLink({ root, id, generation, handover, signal }),
+    open: ({ id, generation }, signal) => openRegisteredOwnerLink({ root, id, generation, handover, signal, deadline: signal }),
   });
   const proof = prover.start({ workspace: home, candidates, deadline: signal });
   await expect(proof.result).resolves.toMatchObject({ id: started.id, generation: started.generation, daemon: true, control: 'available', restricted: true });

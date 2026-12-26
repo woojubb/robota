@@ -1,6 +1,8 @@
+import { LONGEST_TIMER_MS } from '@robota-sdk/agent-core';
 import { openSelectedOwnerLink, openSelectedSpawnerLink } from '@robota-sdk/agent-transport/link';
 
 import { openRegisteredControlStream } from './supervised-control-carrier.js';
+import { SupervisedControlTimeoutError } from './supervised-control-timeout.js';
 import { withinDeadline } from './within-deadline.js';
 
 import type { IOwnerHandover, SpawnerKey } from '@robota-sdk/agent-keyring';
@@ -13,19 +15,36 @@ interface IRegistration {
   /** Cancels opening the connection, not a successfully handed-over link. */
   readonly signal?: AbortSignal;
   /**
-   * Ends the wait for the connection, and in `openPreparedOwnerLink` each step behind the link, in
-   * place of their defaults. The handshake of the link keeps its own limit. An opening undoes nothing,
-   * so it is never a cleanup.
+   * Ends the connection and handshake waits and, in `openPreparedOwnerLink`, each step behind
+   * the link, in place of their defaults. An opening undoes nothing, so it is never a cleanup.
    */
   readonly deadline?: AbortSignal | undefined;
 }
 
+type TCarrier = Omit<Parameters<typeof openSelectedOwnerLink>[0], 'handover'>;
+
+async function openRegisteredLink<T>(
+  { root, id, generation, signal, deadline }: IRegistration,
+  open: (carrier: TCarrier) => Promise<T>,
+): Promise<T> {
+  // Let the transport cancel the opening: it destroys even a stream or link handed over late.
+  const opening = signal && deadline ? AbortSignal.any([signal, deadline]) : signal ?? deadline;
+  try {
+    return await open({
+      binding: { runtimeId: id, generation },
+      openStream: (openingSignal) => openRegisteredControlStream(root, id, generation, openingSignal, { deadline }),
+      ...(opening ? { signal: opening } : {}),
+      ...(deadline ? { timeoutMs: LONGEST_TIMER_MS } : {}),
+    });
+  } catch (error) {
+    if (deadline?.aborted && !signal?.aborted) throw new SupervisedControlTimeoutError();
+    throw error;
+  }
+}
+
 /** Prove the selected runtime's certificate and binding before sending an owner proof. */
 export async function openRegisteredOwnerLink(options: IRegistration & { readonly handover: IOwnerHandover }): Promise<IOwnerRuntimeLinkClient> {
-  const { root, id, generation, signal, deadline, handover } = options;
-  return openSelectedOwnerLink({ binding: { runtimeId: id, generation }, handover,
-    openStream: (openingSignal) => openRegisteredControlStream(root, id, generation, openingSignal, { deadline }),
-    ...(signal ? { signal } : {}) });
+  return openRegisteredLink(options, (carrier) => openSelectedOwnerLink({ ...carrier, handover: options.handover }));
 }
 
 /**
@@ -65,8 +84,7 @@ export async function openPreparedOwnerLink(options: IRegistration & { readonly 
 
 /** Prove the exchanged instance key and selected binding before sending a spawner proof. */
 export async function openRegisteredSpawnerLink(options: IRegistration & { readonly spawnerKey: SpawnerKey; readonly instancePublicKey: Uint8Array }): Promise<IRuntimeLinkClient> {
-  const { root, id, generation, signal, deadline, spawnerKey, instancePublicKey } = options;
-  return openSelectedSpawnerLink({ binding: { runtimeId: id, generation }, spawnerKey, instancePublicKey,
-    openStream: (openingSignal) => openRegisteredControlStream(root, id, generation, openingSignal, { deadline }),
-    ...(signal ? { signal } : {}) });
+  return openRegisteredLink(options, (carrier) => openSelectedSpawnerLink({
+    ...carrier, spawnerKey: options.spawnerKey, instancePublicKey: options.instancePublicKey,
+  }));
 }

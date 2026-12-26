@@ -13,15 +13,17 @@
  * higher-precedence document overrides a lower one key by key.
  *
  * Validation policy (decided here, since the spec leaves the exact behaviour to this module):
- * a negative or non-integer value for EITHER key makes that document's WHOLE `mcp` object refused —
- * both keys it declared are ignored, one problem is reported per invalid key, and folding continues
- * as if that document had never declared an `mcp` object at all (the running value from the next
- * lower-precedence document, or the built-in default, is kept). This mirrors `resolveByPrecedence`'s
+ * a value outside its key's range (a whole number a timer holds, from {@link MCP_SETTING_MINIMUM_MS})
+ * for EITHER key makes that document's WHOLE `mcp` object refused — both keys it declared are ignored,
+ * one problem is reported per invalid key, and folding continues as if that document had never declared
+ * an `mcp` object at all (the running value from the next lower-precedence document, or the built-in
+ * default, is kept). This mirrors `resolveByPrecedence`'s
  * "a malformed winner still shadows, never falls through to a partially-decoded value" rule: a
  * managed policy that got one field wrong must not have its OTHER field trusted either, and a lower
  * layer must not silently inherit responsibility for a value the higher layer clearly meant to set.
  */
 
+import { LONGEST_TIMER_MS } from '@robota-sdk/agent-core';
 import { readSettingsSourceText } from '@robota-sdk/agent-framework';
 import { MCP_SOURCE_PRECEDENCE } from '@robota-sdk/agent-mcp';
 
@@ -36,6 +38,15 @@ export const DEFAULT_MCP_CALL_TIMEOUT_MS = 600_000;
 
 const MCP_SETTINGS_KEYS = ['autoBackgroundMs', 'callTimeoutMs'] as const;
 export type TMcpSettingsKey = (typeof MCP_SETTINGS_KEYS)[number];
+
+/**
+ * The least each key takes: 0 turns the handoff off, but a call has to have some time. The most is
+ * {@link LONGEST_TIMER_MS} for both.
+ */
+const MCP_SETTING_MINIMUM_MS: Readonly<Record<TMcpSettingsKey, number>> = {
+  autoBackgroundMs: 0,
+  callTimeoutMs: 1,
+};
 
 /** Why a document's `mcp` object (or one of its keys) could not be used — reported, never guessed at. */
 export interface IMcpSettingsProblem {
@@ -64,8 +75,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isValidMcpSettingValue(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+function isValidMcpSettingValue(key: TMcpSettingsKey, value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MCP_SETTING_MINIMUM_MS[key] &&
+    value <= LONGEST_TIMER_MS
+  );
 }
 
 interface IParsedMcpSource {
@@ -144,13 +160,15 @@ export function resolveMcpSettings(
     for (const key of MCP_SETTINGS_KEYS) {
       const raw = candidate.mcp[key];
       if (raw === undefined) continue;
-      if (!isValidMcpSettingValue(raw)) {
+      if (!isValidMcpSettingValue(key, raw)) {
         refused = true;
         problems.push({
           key,
           source: candidate.source,
           origin: candidate.origin,
-          reason: `"${key}" must be a non-negative integer, got ${JSON.stringify(raw)}`,
+          reason:
+            `"${key}" must be a whole number of milliseconds from ${MCP_SETTING_MINIMUM_MS[key]} ` +
+            `to ${LONGEST_TIMER_MS}, got ${JSON.stringify(raw)}`,
         });
         continue;
       }

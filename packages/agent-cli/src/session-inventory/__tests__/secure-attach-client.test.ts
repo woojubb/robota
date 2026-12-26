@@ -22,10 +22,6 @@ import { resolveSupervisedDirectory } from '../supervised-session-control.js';
 import * as supervisedControl from '../supervised-session-control.js';
 
 // Secure conversations are unavailable on Windows, so there is no secure runtime to attach to.
-// Every link this case opens, itself or through the launch and the attaches, has ten seconds to open, whatever
-// the test allows: the `agent-transport` release that `agent-local-host` is pinned to takes no limit. Once the
-// pin takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass it on, `serve-mode.ts`
-// must take one for the runtime's side of the handshake, and the test must give its own.
 it.skipIf(process.platform === 'win32')('attaches an owner over the verified link and unlocks before detaching', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sat-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });
@@ -46,7 +42,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
   const attach = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'observe', handover });
   expect(attach.driverId).toMatch(/^attach:/u);
   expect(attach.ownerSessions).toBeUndefined();
-  let otherLink = await openRegisteredOwnerLink({ ...started, root, handover });
+  let otherLink = await openRegisteredOwnerLink({ ...started, root, handover, deadline: signal });
   try {
     expect(otherLink.custody.unlocked).toBe(true);
     const locked = new Promise<void>((resolve, reject) => {
@@ -58,7 +54,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
     expect(otherLink.custody.unlocked).toBe(false);
     otherLink.close();
     const driver = await openSecureAttach({ ...started, root, deadline: signal, workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'drive', handover });
-    otherLink = await openRegisteredOwnerLink({ ...started, root, handover });
+    otherLink = await openRegisteredOwnerLink({ ...started, root, handover, deadline: signal });
     expect(driver.ownerSessions).toBeDefined();
     let toldOfUnlock: () => void = () => {};
     const unlockTold = new Promise<void>((resolve, reject) => {
@@ -84,7 +80,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
   const surfaces: Array<Awaited<ReturnType<typeof openRegisteredOwnerLink>>> = [];
   try {
     for (let index = 0; index < 4; index += 1) {
-      const link = await openRegisteredOwnerLink({ ...started, root, handover });
+      const link = await openRegisteredOwnerLink({ ...started, root, handover, deadline: signal });
       surfaces.push(link);
       expect((await link.control({ command: 'attach', fields: { mode: 'observe' } })).status).toBe('attached');
     }
@@ -150,7 +146,7 @@ it.skipIf(process.platform === 'win32')('attaches an owner over the verified lin
   const active = await openSecureAttach({ ...started, root, deadline: signal,
     workspace: home, brokerEndpoint, brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS, mode: 'observe', handover });
   const activeClosed = new Promise<void>((resolve) => active.onClose(resolve));
-  const crashed = await openRegisteredOwnerLink({ ...started, root, handover });
+  const crashed = await openRegisteredOwnerLink({ ...started, root, handover, deadline: signal });
   expect((await crashed.control({ command: 'attach', fields: { mode: 'drive' } })).status).toBe('attached');
   crashed.close();
   const recovered = await openSecureAttach({ ...started, root, deadline: signal,

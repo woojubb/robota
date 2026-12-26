@@ -803,7 +803,7 @@ describe('buildMcpClientTimeouts', () => {
     const composition = createMcpClientComposition({
       resolvedEntries: entries,
       approvalStore,
-      timeouts: buildMcpClientTimeouts(900_000),
+      timeouts: buildMcpClientTimeouts(900_000, 47_000),
       transport: {
         fetch: async () => {
           throw new Error('the fake connection never opens a real transport; fetch must not run');
@@ -820,7 +820,7 @@ describe('buildMcpClientTimeouts', () => {
     await composition.connect();
 
     expect(capturedOptions?.timeouts).toEqual({
-      startupMs: 10_000,
+      startupMs: 47_000,
       perCallMs: 30_000,
       globalDefaultMs: 60_000,
       idleMs: 300_000,

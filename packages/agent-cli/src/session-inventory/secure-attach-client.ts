@@ -20,8 +20,8 @@ export async function openSecureAttach(options: {
   readonly handover: IOwnerHandover;
   readonly onMismatch?: () => void;
   /**
-   * Ends each limited wait of the attach for the runtime, in place of the step's default; a wait of
-   * the detach has at least its default. Opening the link keeps the limit of the link itself.
+   * Ends the waits for the runtime during attach, including the link handshake, in place of
+   * each step's default. The detach has at least its default.
    */
   readonly deadline?: AbortSignal;
 }): Promise<ISupervisedAttachConnection> {
