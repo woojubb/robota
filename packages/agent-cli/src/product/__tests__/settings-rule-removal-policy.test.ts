@@ -88,12 +88,12 @@ async function connect(policy: {
       settingsStores: [store],
     }),
   });
-  const removeFromScreen = (kind: 'allow' | 'deny' | 'ask', pattern: string): void =>
+  const removeFromScreen = (kind: 'allow' | 'deny' | 'ask', pattern: string, scope = 'user'): void =>
     onMessage(
       JSON.stringify({
         type: 'update-settings',
         requestId: 'remove-1',
-        patch: { field: 'removePermissionRule', scope: 'user', kind, pattern },
+        patch: { field: 'removePermissionRule', scope, kind, pattern },
       }),
     );
   /** Whichever of the two the host answers with, so a wrong one fails instead of being waited past. */
@@ -136,6 +136,18 @@ describe('deleting a permission rule from the Settings screen', () => {
     expect(isAllowed).toHaveBeenCalledWith('permissions', false);
     expect(settings()).toEqual({ language: 'en', permissions: RULES });
   });
+
+  it.each(['user ', ' user', 'user\tdeny'])(
+    'rejects a scope that cannot be one command argument (%j) and keeps the file intact',
+    async (scope) => {
+      const { answer, removeFromScreen, settings } = await connect({});
+
+      removeFromScreen('deny', 'Bash(rm -rf *)', scope);
+
+      expect(await answer()).toMatchObject({ type: 'settings_error', code: 'invalid' });
+      expect(settings()).toEqual({ language: 'en', permissions: RULES });
+    },
+  );
 
   it('deletes that rule and no other where nothing refuses it', async () => {
     const { answer, removeFromScreen, settings } = await connect({});

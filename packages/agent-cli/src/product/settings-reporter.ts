@@ -400,6 +400,10 @@ async function applyPatch(
       return succeed(session, options, locality);
     }
     case 'removePermissionRule': {
+      // The command reads the scope as one word. Whitespace could select a different rule.
+      if (!/^\S+$/u.test(patch.scope)) {
+        return failure('invalid', 'The permission rule scope must be one word.');
+      }
       // A command drops the space around its arguments, and such a rule would then name another one.
       if (patch.pattern !== patch.pattern.trim()) {
         return failure('invalid', 'This rule starts or ends with a space. Delete it in its file.');
