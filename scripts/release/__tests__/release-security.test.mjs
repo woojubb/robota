@@ -32,8 +32,31 @@ function expectStepBefore(steps, first, second) {
   expect(firstIndex).toBeLessThan(secondIndex);
 }
 
-const prepareStep = (name) =>
-  readWorkflow('publish.yml').jobs.prepare.steps.find((step) => step.name === name).run;
+const publishStep = (job, name) =>
+  readWorkflow('publish.yml').jobs[job].steps.find((step) => step.name === name).run;
+const prepareStep = (name) => publishStep('prepare', name);
+
+/** Runs the step that writes the prepared publication, with a build that only leaves the `kept` files. */
+function preparePublication(dir, kept, env = {}) {
+  mkdirSync(join(dir, 'scripts/publish'), { recursive: true });
+  writeFileSync(
+    join(dir, 'scripts/publish/publish-packages.sh'),
+    `mkdir -p "$2"; ${kept.map((file) => `touch "$2/${file}"`).join('; ')}\n`,
+  );
+  const output = join(dir, 'github-output');
+  writeFileSync(output, '');
+  const { status, stdout, stderr } = spawnSync(
+    'bash',
+    ['-e', '-c', prepareStep('Prepare the configured product packages once')],
+    {
+      cwd: dir,
+      encoding: 'utf8',
+      env: { ...process.env, RUNNER_TEMP: dir, GITHUB_OUTPUT: output, ...env },
+    },
+  );
+  expect(status, stderr).toBe(0);
+  return { stdout, output: readFileSync(output, 'utf8') };
+}
 
 it('binds the release tag to the dispatched commit at the tip of main, and an SDK tag to its digits', () => {
   const dir = mkdtempSync(join(tmpdir(), 'release-tag-binding-'));
@@ -208,25 +231,8 @@ it.each([
 ])('asks for the approval only when a tarball is retained: $kept', ({ kept, upload }) => {
   const dir = mkdtempSync(join(tmpdir(), 'release-retained-'));
   try {
-    const script = join(dir, 'scripts/publish/publish-packages.sh');
-    mkdirSync(join(dir, 'scripts/publish'), { recursive: true });
-    writeFileSync(
-      script,
-      `mkdir -p "$2"; ${kept.map((file) => `touch "$2/${file}"`).join('; ')}\n`,
-    );
-    const output = join(dir, 'github-output');
-    writeFileSync(output, '');
-    const { status, stdout, stderr } = spawnSync(
-      'bash',
-      ['-e', '-c', prepareStep('Prepare the configured product packages once')],
-      {
-        cwd: dir,
-        encoding: 'utf8',
-        env: { ...process.env, RUNNER_TEMP: dir, GITHUB_OUTPUT: output },
-      },
-    );
-    expect(status, stderr).toBe(0);
-    expect(readFileSync(output, 'utf8')).toBe(`upload=${upload}\n`);
+    const { stdout, output } = preparePublication(dir, kept);
+    expect(output).toBe(`upload=${upload}\n`);
     expect(stdout.includes('nothing is uploaded')).toBe(!upload);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -242,6 +248,84 @@ it.each([
   expect(publish.if).toBe("needs.prepare.outputs.upload == 'true'");
   // A job whose `needs` was skipped is skipped, unless it has a condition of its own.
   expect(receipt.if).toBeUndefined();
+});
+
+const publicationOf = (component) => ({
+  PRODUCT_PACKAGE_SCOPE: '@amber',
+  PROJECT_REPOSITORY_URL: 'https://code.example/amber',
+  PROJECT_NPM_REGISTRY_URL: 'https://registry.example',
+  PROJECT_PACKAGE_ACCESS: '',
+  PRODUCT_CONFIG_SHA256: 'a'.repeat(64),
+  RELEASE_TAG: component === 'sdk' ? 'sdk-0123456789ab' : 'v9.0.0',
+  RELEASE_SOURCE_COMMIT: '0123456789ab'.padEnd(40, '0'),
+  RELEASE_COMPONENT: component,
+});
+
+/** Has the prepare job write the publication, changes it, and runs the step of the upload job that restores it. */
+function restorePublication(component, change = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'release-publication-'));
+  try {
+    const prepared = publicationOf(component);
+    preparePublication(dir, ['amber.tgz'], prepared);
+    const file = join(dir, 'npm-release/publication.json');
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), ...change }));
+    // Main has not moved since the preparation.
+    writeFileSync(
+      join(dir, 'git'),
+      `#!/bin/sh\nprintf '%s\\trefs/heads/main\\n' ${prepared.RELEASE_SOURCE_COMMIT}\n`,
+      { mode: 0o755 },
+    );
+    const environment = join(dir, 'github-env');
+    writeFileSync(environment, '');
+    const { status, stderr } = spawnSync(
+      'bash',
+      ['-e', '-c', publishStep('publish', 'Restore the exact prepared publication')],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${dir}:${process.env.PATH}`,
+          RUNNER_TEMP: dir,
+          GITHUB_ENV: environment,
+          GITHUB_SHA: prepared.RELEASE_SOURCE_COMMIT,
+          TAG: prepared.RELEASE_TAG,
+          COMPONENT: component,
+        },
+      },
+    );
+    return { status, stderr, environment: readFileSync(environment, 'utf8') };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+it.each(['sdk', 'cli'])('gives the upload job what the preparation wrote for %s', (component) => {
+  const { status, stderr, environment } = restorePublication(component);
+  expect(status, stderr).toBe(0);
+  expect(environment).toBe(
+    Object.entries(publicationOf(component))
+      .map(([key, value]) => `${key}=${value}\n`)
+      .join(''),
+  );
+});
+
+it.each([
+  { entry: 'a key no later step reads', change: { NODE_OPTIONS: '--require=./amber.cjs' } },
+  { entry: 'a missing key', change: { PROJECT_REPOSITORY_URL: undefined } },
+  { entry: 'a value with a line feed', change: { PRODUCT_CONFIG_SHA256: 'a\nNODE_OPTIONS=-r./a' } },
+  {
+    entry: 'a value with a carriage return',
+    change: { PRODUCT_CONFIG_SHA256: 'a\rNODE_OPTIONS=' },
+  },
+  { entry: 'a value that is not text', change: { PROJECT_PACKAGE_ACCESS: null } },
+])('sets nothing in the upload job from a publication with $entry', ({ change }) => {
+  const { status, stderr, environment } = restorePublication('sdk', change);
+  expect(status).toBe(1);
+  expect(stderr).toContain(
+    `unexpected, missing or invalid entry: ${JSON.stringify(Object.keys(change))}`,
+  );
+  expect(environment).toBe('');
 });
 
 it('gives the publishing identity to the approved upload job alone and no input to a shell line', () => {

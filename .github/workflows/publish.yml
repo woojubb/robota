@@ -189,10 +189,15 @@ jobs:
           const data = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/npm-release/publication.json'));
           if (data.RELEASE_SOURCE_COMMIT !== process.env.GITHUB_SHA || data.RELEASE_TAG !== process.env.TAG || data.RELEASE_COMPONENT !== process.env.COMPONENT)
             throw new Error('Prepared publication does not match this release.');
-          for (const [key, value] of Object.entries(data)) {
-            if (!/^[A-Z][A-Z0-9_]*$/.test(key) || /[\r\n]/.test(value)) throw new Error('Invalid publication environment.');
-            appendFileSync(process.env.GITHUB_ENV, key + '=' + value + '\n');
-          }
+          // The later steps of this job read exactly these. The artifact does not choose what is set next to the
+          // publishing identity: another key could be one that every later process obeys, such as NODE_OPTIONS.
+          const keys = ['PRODUCT_PACKAGE_SCOPE', 'PROJECT_REPOSITORY_URL', 'PROJECT_NPM_REGISTRY_URL',
+            'PROJECT_PACKAGE_ACCESS', 'PRODUCT_CONFIG_SHA256', 'RELEASE_TAG', 'RELEASE_SOURCE_COMMIT',
+            'RELEASE_COMPONENT'];
+          const refused = [...new Set([...keys, ...Object.keys(data)])].filter(key =>
+            !keys.includes(key) || typeof data[key] !== 'string' || /[\r\n]/.test(data[key]));
+          if (refused.length) throw new Error('Prepared publication has an unexpected, missing or invalid entry: ' + JSON.stringify(refused));
+          appendFileSync(process.env.GITHUB_ENV, keys.map(key => key + '=' + data[key] + '\n').join(''));
           NODE
       - name: Publish only missing packages from the retained tarballs
         env:
