@@ -190,7 +190,7 @@ jobs:
           if (data.RELEASE_SOURCE_COMMIT !== process.env.GITHUB_SHA || data.RELEASE_TAG !== process.env.TAG || data.RELEASE_COMPONENT !== process.env.COMPONENT)
             throw new Error('Prepared publication does not match this release.');
           // The later steps of this job read exactly these. The artifact does not choose what is set next to the
-          // publishing identity: another key could be one that every later process obeys, such as NODE_OPTIONS.
+          // publishing identity: another key could be one that later processes obey, such as BASH_ENV or LD_PRELOAD.
           const keys = ['PRODUCT_PACKAGE_SCOPE', 'PROJECT_REPOSITORY_URL', 'PROJECT_NPM_REGISTRY_URL',
             'PROJECT_PACKAGE_ACCESS', 'PRODUCT_CONFIG_SHA256', 'RELEASE_TAG', 'RELEASE_SOURCE_COMMIT',
             'RELEASE_COMPONENT'];

@@ -311,12 +311,15 @@ it.each(['sdk', 'cli'])('gives the upload job what the preparation wrote for %s'
 });
 
 it.each([
-  { entry: 'a key no later step reads', change: { NODE_OPTIONS: '--require=./amber.cjs' } },
+  { entry: 'a key no later step reads', change: { BASH_ENV: './amber.sh' } },
   { entry: 'a missing key', change: { PROJECT_REPOSITORY_URL: undefined } },
-  { entry: 'a value with a line feed', change: { PRODUCT_CONFIG_SHA256: 'a\nNODE_OPTIONS=-r./a' } },
+  {
+    entry: 'a value with a line feed',
+    change: { PRODUCT_CONFIG_SHA256: 'a\nBASH_ENV=./amber.sh' },
+  },
   {
     entry: 'a value with a carriage return',
-    change: { PRODUCT_CONFIG_SHA256: 'a\rNODE_OPTIONS=' },
+    change: { PRODUCT_CONFIG_SHA256: 'a\rBASH_ENV=./amber.sh' },
   },
   { entry: 'a value that is not text', change: { PROJECT_PACKAGE_ACCESS: null } },
 ])('sets nothing in the upload job from a publication with $entry', ({ change }) => {
