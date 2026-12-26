@@ -15,6 +15,7 @@
 import { spawn } from 'node:child_process';
 import { constants } from 'node:os';
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { endProcessGroupOnProcessExit, withChildSession } from '@robota-sdk/agent-core/node';
 import { killProcessTree } from '@robota-sdk/agent-os/process';
 
@@ -102,11 +103,15 @@ function notRun(executable: string, error: unknown): TGitProcessOutcome {
 export function createGitProcess(options: ICreateGitProcessOptions = {}): IGitProcessPort {
   const executable = options.executable ?? 'git';
   return {
-    run(args, runOptions) {
-      const { signal, timeoutMs = GIT_DEFAULT_TIMEOUT_MS } = runOptions;
+    async run(args, runOptions) {
+      const { signal } = runOptions;
+      const timeoutMs = requireTimerLimit(
+        'timeoutMs',
+        runOptions.timeoutMs ?? GIT_DEFAULT_TIMEOUT_MS,
+      );
       const env = gitEnvironment(options.env ?? process.env);
       if (runOptions.indexFile !== undefined) env.GIT_INDEX_FILE = runOptions.indexFile;
-      if (signal?.aborted) return Promise.resolve(failed('aborted', ABORTED));
+      if (signal?.aborted) return failed('aborted', ABORTED);
       return new Promise<TGitProcessOutcome>((resolve) => {
         const spawnOptions = withChildSession({
           cwd: runOptions.cwd,
@@ -146,13 +151,10 @@ export function createGitProcess(options: ICreateGitProcessOptions = {}): IGitPr
           killProcessTree(child, { processGroup: leadsGroup }).then(stopped, stopped);
         };
         const onAbort = (): void => stop('aborted', ABORTED);
-        const timer =
-          timeoutMs > 0
-            ? setTimeout(
-                () => stop('timeout', `git did not finish within ${timeoutMs} ms and was stopped`),
-                timeoutMs,
-              )
-            : undefined;
+        const timer = setTimeout(
+          () => stop('timeout', `git did not finish within ${timeoutMs} ms and was stopped`),
+          timeoutMs,
+        );
         signal?.addEventListener('abort', onAbort, { once: true });
 
         const collect = (stream: ChildProcess['stdout'], parts: string[]): void => {

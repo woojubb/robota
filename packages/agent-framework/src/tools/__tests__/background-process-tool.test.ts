@@ -90,6 +90,38 @@ describe('BackgroundProcess tool', () => {
     });
   });
 
+  it.each([-1, 1.5, 2 ** 31])(
+    'answers a timeout of %d with an error that names it, and starts nothing',
+    async (timeout) => {
+      const spawn = vi.fn(async (request: TBackgroundTaskRequest) => makeTaskState(request));
+      const tool = createBackgroundProcessTool({
+        backgroundTaskManager: makeManager(spawn),
+        cwd: '/workspace',
+      });
+
+      const result = parseToolResult(await tool.execute({ command: 'pnpm test', timeout }));
+
+      expect(result['success']).toBe(false);
+      expect(result['error']).toMatch(
+        /^Background process error: Configuration Error: timeout must be a whole number of milliseconds/,
+      );
+      expect(spawn).not.toHaveBeenCalled();
+    },
+  );
+
+  it('hands a timeout of 0, which sets no limit, to the task', async () => {
+    const spawn = vi.fn(async (request: TBackgroundTaskRequest) => makeTaskState(request));
+    const tool = createBackgroundProcessTool({
+      backgroundTaskManager: makeManager(spawn),
+      cwd: '/workspace',
+    });
+
+    const result = parseToolResult(await tool.execute({ command: 'pnpm dev', timeout: 0 }));
+
+    expect(result['success']).toBe(true);
+    expect(spawn).toHaveBeenCalledWith(expect.objectContaining({ timeoutMs: 0 }));
+  });
+
   it('returns a structured error when the process runner is unavailable', async () => {
     const manager = makeManager(vi.fn(async () => Promise.reject(new Error('no process runner'))));
     const tool = createBackgroundProcessTool({ backgroundTaskManager: manager, cwd: '/workspace' });

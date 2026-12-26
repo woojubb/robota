@@ -84,6 +84,15 @@ describe('SessionPool', () => {
     vi.useRealTimers();
   });
 
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
+    'is not made with an idleGraceMs of %d',
+    (idleGraceMs) => {
+      expect(() => createPool({ idleGraceMs })).toThrow(
+        /^Configuration Error: idleGraceMs must be a whole number of milliseconds/,
+      );
+    },
+  );
+
   it('does not share an accepted build with an ordinary acquire', async () => {
     const ready = deferred();
     const accepted = poolSession('s-accepted', ready.promise);

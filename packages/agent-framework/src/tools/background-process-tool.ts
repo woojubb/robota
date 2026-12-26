@@ -1,3 +1,4 @@
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { createZodFunctionTool } from '@robota-sdk/agent-tools';
 import { z } from 'zod';
 
@@ -13,7 +14,12 @@ const DEFAULT_PROCESS_TIMEOUT_MS = 120_000;
 
 const BackgroundProcessSchema = z.object({
   command: z.string().describe('The shell command to start in the background'),
-  timeout: z.number().optional().describe('Optional timeout in milliseconds. Default is 120000.'),
+  timeout: z
+    .number()
+    .optional()
+    .describe(
+      'Optional timeout in whole milliseconds, at most 2147483647. 0 sets no limit. Default is 120000.',
+    ),
   workingDirectory: z
     .string()
     .optional()
@@ -59,6 +65,10 @@ async function startBackgroundProcess(
   deps: IBackgroundProcessToolDeps,
 ): Promise<string> {
   try {
+    // Zero is the task's own word for no limit, so it never becomes the delay of a timer.
+    if (args.timeout !== undefined && args.timeout !== 0) {
+      requireTimerLimit('timeout', args.timeout);
+    }
     const state = await deps.backgroundTaskManager.spawn({
       kind: 'process',
       label: args.command,

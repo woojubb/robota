@@ -11,6 +11,10 @@
 
 export interface IGitProcessRunOptions {
   cwd: string;
+  /**
+   * Milliseconds git may run before it is stopped, a whole number from 1 to 2147483647; two minutes
+   * when absent. Any other number rejects the run before git is started: there is no run without a limit.
+   */
   timeoutMs?: number;
   signal?: AbortSignal;
   /** Use this index file instead of the repository's, so a tree can be built without staging. */
