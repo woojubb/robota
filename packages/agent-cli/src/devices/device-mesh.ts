@@ -522,7 +522,7 @@ export async function openDeviceMesh(
       clearInterval(timer);
       node.stop();
       // Closes the DHT records source with it.
-      started?.close();
+      void started?.close();
       internet.nostr?.close();
       void internet.turn?.close();
     },
