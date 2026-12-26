@@ -60,6 +60,8 @@ import { PRODUCT_MODEL_ALIASES } from '../product/model-aliases.js';
 import { productSecureMode } from '../product/session-sealing.js';
 import { ensureWorkspaceRootBroker } from '../startup/workspace-root-broker-composition.js';
 import { secureServeRefusal } from './secure-serve-refusal.js';
+import { leaveSession } from './session-shutdown.js';
+import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IServeHttpOptions } from '../utils/serve-http-args.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import type { IPresetSurfaceOptions } from '../startup/preset-surface-options.js';
@@ -240,6 +242,8 @@ export interface IServeModeOptions {
   observer?: { readonly configuredPort: number; boundPort(): number | undefined };
   /** Host-persistent one-time token claims shared by every session in this served runtime. */
   externalEventGrantHistory?: ExternalEventGrantHistory;
+  /** The timer that bounds the shutdown of each session the pool leaves; the system's without it. */
+  shutdownTimer?: TSessionShutdownTimer;
 }
 
 /**
@@ -605,6 +609,8 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
                 },
               }),
             maxLive: SESSION_POOL_MAX_LIVE,
+            shutdown: (session, message) =>
+              leaveSession(session, message, 'Serve', opts.shutdownTimer),
           });
           pool = live;
           sessionDirectory.attach({

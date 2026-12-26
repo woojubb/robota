@@ -1,6 +1,6 @@
 import { PassThrough } from 'node:stream';
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   SESSION_STILL_CLOSING_MESSAGE,
@@ -277,6 +277,21 @@ describe('ACP mode', () => {
     await expect(run()).rejects.toThrow('a module did not stop');
   });
 
+  it('gives the reason the carrier failed, though the session then fails to shut down', async () => {
+    mock.start.mockResolvedValue(undefined);
+    mock.waitForClose.mockRejectedValue(new Error('carrier broke'));
+    const { run } = setup();
+    mock.shutdown.mockRejectedValue(new Error('a module did not stop'));
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    onTestFinished(() => stderr.mockRestore());
+
+    await expect(run()).rejects.toThrow('carrier broke');
+
+    expect(stderr).toHaveBeenCalledWith(
+      'ACP: session started-1 did not shut down: a module did not stop\n',
+    );
+  });
+
   it('offers no session loading when nothing is saved', async () => {
     mock.start.mockResolvedValue(undefined);
     mock.waitForClose.mockResolvedValue(undefined);
@@ -286,11 +301,14 @@ describe('ACP mode', () => {
   });
 
   /** Serve until `close()`; the load runs while the transport is up, as an editor's does. */
-  async function serving(sessionOptions: Partial<TInteractiveSessionOptions>) {
+  async function serving(
+    sessionOptions: Partial<TInteractiveSessionOptions>,
+    extra: Parameters<typeof setup>[1] = {},
+  ) {
     let close!: () => void;
     const started = carrierStarted(() => Promise.resolve());
     mock.waitForClose.mockReturnValue(new Promise<void>((resolve) => (close = resolve)));
-    const { run } = setup(sessionOptions);
+    const { run } = setup(sessionOptions, extra);
     const running = run();
     await unlessEnded(started, running);
     expect(mock.options).toHaveProperty('loadSession');
@@ -341,6 +359,53 @@ describe('ACP mode', () => {
     await served.stop();
     expect(loaded.shutdown).toHaveBeenCalledOnce();
     expect(mock.shutdown).toHaveBeenCalledOnce();
+  });
+
+  it('says that the session an editor replaced was left before its shutdown had finished', async () => {
+    let limitStarted!: (passLimit: () => void) => void;
+    const limit = new Promise<() => void>((resolve) => (limitStarted = resolve));
+    const served = await serving(
+      { sessionStore: storeWith({ id: 'stored-1' }) as never },
+      {
+        shutdownTimer: (passLimit) => {
+          limitStarted(passLimit);
+          return () => undefined;
+        },
+      },
+    );
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    onTestFinished(() => stderr.mockRestore());
+    const releaseSessionClaim = vi.fn();
+    Object.assign(mock.session!, { releaseSessionClaim });
+    mock.shutdown.mockReturnValue(new Promise<void>(() => {}));
+    const loaded = fakeSession('stored-1');
+    mock.next = [loaded];
+
+    const loading = served.load('stored-1');
+    const passLimit = await unlessEnded(limit, loading);
+    // The connection is on the loaded session while the one it left still shuts down.
+    expect(served.slot.current).toBe(loaded);
+    passLimit();
+    await expect(loading).resolves.toEqual({ loaded: true });
+
+    expect(stderr).toHaveBeenCalledWith(expect.stringMatching(/^ACP: left session started-1 /u));
+    expect(releaseSessionClaim).toHaveBeenCalledOnce();
+    await served.stop();
+  });
+
+  it('loads a session, though the one it replaces fails to shut down', async () => {
+    const served = await serving({ sessionStore: storeWith({ id: 'stored-1' }) as never });
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    onTestFinished(() => stderr.mockRestore());
+    mock.shutdown.mockRejectedValue(new Error('a module did not stop'));
+    mock.next = [fakeSession('stored-1')];
+
+    await expect(served.load('stored-1')).resolves.toEqual({ loaded: true });
+
+    expect(stderr).toHaveBeenCalledWith(
+      'ACP: session started-1 did not shut down: a module did not stop\n',
+    );
+    await served.stop();
   });
 
   // The session the editor left still holds its record while it shuts down.
@@ -657,6 +722,9 @@ describe('ACP mode', () => {
     let asked!: () => void;
     const startAwaited = new Promise<void>((resolve) => (asked = resolve));
     const late = fakeSession('stored-1');
+    late.shutdown.mockRejectedValue(new Error('a module did not stop'));
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    onTestFinished(() => stderr.mockRestore());
     late.whenInitialized.mockImplementation(() => {
       asked();
       return new Promise<void>((resolve) => (started = resolve));
@@ -675,6 +743,10 @@ describe('ACP mode', () => {
     await expect(loading).resolves.toMatchObject({ loaded: false });
     await stopping;
     expect(late.shutdown).toHaveBeenCalledOnce();
+    // Nobody is left to take the load's answer, so the failure is said here.
+    expect(stderr).toHaveBeenCalledWith(
+      'ACP: session stored-1 did not shut down: a module did not stop\n',
+    );
     expect(mock.shutdown).toHaveBeenCalledOnce();
     expect(served.slot.current).toBe(mock.session);
   });

@@ -10,7 +10,7 @@ import {
   createMcpTransport,
 } from '@robota-sdk/agent-transport/mcp';
 
-import { shutdownFailedSession, shutdownSession } from './session-shutdown.js';
+import { leaveSession, serveThenLeave } from './session-shutdown.js';
 import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
 import { writeErrorText } from '../terminal-output/for-person.js';
@@ -64,27 +64,32 @@ async function serveHttpCarrier<T>(
   const signal = (): void => onStop?.();
   process.once('SIGINT', signal);
   process.once('SIGTERM', signal);
-  try {
-    const endpoint = await Promise.race([
-      startListener(SECURE_SURFACES['mcp-http'], productSecureMode(productRuntime), () => host.start()),
-      stopped.then(() => undefined),
-    ]);
-    if (!endpoint) return;
-    await announce(endpoint);
-    await Promise.race([host.waitForClose(), stopped]);
-  } finally {
-    process.off('SIGINT', signal);
-    process.off('SIGTERM', signal);
-    try {
-      await host.stop();
-    } finally {
+  await serveThenLeave({
+    serve: async () => {
       try {
-        await release();
+        const endpoint = await Promise.race([
+          startListener(SECURE_SURFACES['mcp-http'], productSecureMode(productRuntime), () =>
+            host.start(),
+          ),
+          stopped.then(() => undefined),
+        ]);
+        if (!endpoint) return;
+        await announce(endpoint);
+        await Promise.race([host.waitForClose(), stopped]);
       } finally {
-        await shutdownSession(session, 'MCP HTTP carrier closed', 'MCP', shutdownTimer);
+        process.off('SIGINT', signal);
+        process.off('SIGTERM', signal);
       }
-    }
-  }
+    },
+    steps: [
+      { run: () => host.stop(), failed: 'the carrier did not stop' },
+      { run: release, failed: 'the bearer token file was not removed' },
+    ],
+    session: () => session,
+    message: 'MCP HTTP carrier closed',
+    surface: 'MCP',
+    startTimer: shutdownTimer,
+  });
 }
 
 function auditToStderr(record: IMcpRemoteAuditRecord): void {
@@ -138,7 +143,7 @@ export async function runMcpServeMode(
       });
     } catch (error) {
       const reason = 'MCP HTTP carrier refused its configuration';
-      await shutdownFailedSession(session, reason, 'MCP', shutdownTimer);
+      await leaveSession(session, reason, 'MCP', shutdownTimer);
       throw error;
     }
     return serveHttpCarrier(
@@ -219,18 +224,22 @@ export async function runMcpServeMode(
   const signal = (): void => onStop?.();
   process.once('SIGINT', signal);
   process.once('SIGTERM', signal);
-  try {
-    // A signal or peer close during async catalog validation must reach teardown immediately.
-    // The transport's stop() cancels the pending startup rather than waiting for it.
-    await Promise.race([transport.start(), transport.waitForClose(), stopped]);
-    await Promise.race([transport.waitForClose(), stopped]);
-  } finally {
-    process.off('SIGINT', signal);
-    process.off('SIGTERM', signal);
-    try {
-      await transport.stop();
-    } finally {
-      await shutdownSession(session, 'MCP stdio carrier closed', 'MCP', shutdownTimer);
-    }
-  }
+  await serveThenLeave({
+    serve: async () => {
+      try {
+        // A signal or peer close during async catalog validation must reach teardown immediately.
+        // The transport's stop() cancels the pending startup rather than waiting for it.
+        await Promise.race([transport.start(), transport.waitForClose(), stopped]);
+        await Promise.race([transport.waitForClose(), stopped]);
+      } finally {
+        process.off('SIGINT', signal);
+        process.off('SIGTERM', signal);
+      }
+    },
+    steps: [{ run: () => transport.stop(), failed: 'the carrier did not stop' }],
+    session: () => session,
+    message: 'MCP stdio carrier closed',
+    surface: 'MCP',
+    startTimer: shutdownTimer,
+  });
 }
