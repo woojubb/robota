@@ -43,6 +43,7 @@ function makeManager(spawn = vi.fn()): IBackgroundTaskManager {
     send: vi.fn(),
     readLog: vi.fn(),
     shutdown: vi.fn(),
+    whenReleased: vi.fn(),
     subscribe: vi.fn(),
   };
 }

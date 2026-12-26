@@ -176,9 +176,11 @@ it on a task whose result did not, because the job failed or was cancelled, or b
 clean at its answer and is not known to be clean at that later look. The fields are the ones a result
 would have filled, so whoever started the job can fetch the work. A worktree git cannot judge may hold
 work, so it is kept and named like one that does, with the reason as its status; and a job that throws
-at its start names the worktree it leaves in the same way. The runner also logs a kept worktree that no
-result of the job names, for a session that ends before anyone reads the task, and a removal that
-fails: that worktree was clean, so only the log tells of it. None of this changes the job's outcome.
+at its start names the worktree it leaves in the same way. The manager says when that is done
+(`whenReleased`), so a session that ends can still save the name with its record. The runner also logs
+a kept worktree that no result of the job names, for a session whose host did not wait that long, and a
+removal that fails: that worktree was clean, so only the log tells of it. None of this changes the job's
+outcome.
 
 The hook executors that run the worktree hooks are required options: running a hook needs a host, so
 the composition root supplies them. The runner awaits none of those hooks and hands each to the owner

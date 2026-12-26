@@ -530,6 +530,10 @@ export class BackgroundTaskManager implements IBackgroundTaskManager {
     return this.requireTask(taskId).completion;
   }
 
+  whenReleased(taskId: string): Promise<void> {
+    return this.requireTask(taskId).released ?? Promise.resolve();
+  }
+
   list(filter?: IBackgroundTaskListFilter): IBackgroundTaskState[] {
     return [...this.tasks.values()]
       .map((task) => task.state)

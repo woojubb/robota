@@ -337,3 +337,57 @@ describe('a task is left as it ended', () => {
     expect(types(job.events).at(-1)).toBe('background_task_closed');
   });
 });
+
+describe('`whenReleased` of a task', () => {
+  it('is over once its worktree is on the task, and not while its process is still there', async () => {
+    const job = await startIsolatedJob();
+    job.worktree.clean = false;
+    await job.manager.cancel(job.id, 'stop');
+    job.fail(new Error('cancelled'));
+    let over = false;
+    // Looked at in the very continuation: the worktree is named before anyone is told.
+    const named = job.tasks.whenReleased(job.id).then(() => {
+      over = true;
+      return job.tasks.get(job.id);
+    });
+
+    await settlePromises();
+    expect(over).toBe(false);
+
+    void job.leave();
+    expect(await named).toMatchObject({ status: 'cancelled', ...NAMED });
+  });
+
+  it('is over for a job cancelled while it was being started, once its process is gone', async () => {
+    const job = await startIsolatedJob((manager, taskId) => void manager.cancel(taskId, 'stop'));
+    job.worktree.clean = false;
+    job.fail(new Error('cancelled'));
+    let over = false;
+    const named = job.tasks.whenReleased(job.id).then(() => {
+      over = true;
+      return job.tasks.get(job.id);
+    });
+
+    await settlePromises();
+    expect(over).toBe(false);
+
+    void job.leave();
+    expect(await named).toMatchObject({ status: 'cancelled', ...NAMED });
+  });
+
+  it('is over at once when its runner does not say when it lets go', async () => {
+    const manager = new SubagentManager({
+      runner: {
+        start: ({ taskId }) => ({
+          taskId,
+          result: new Promise<never>(() => undefined),
+          cancel: () => Promise.resolve(),
+          send: () => Promise.resolve(),
+        }),
+      },
+    });
+    const { id } = await manager.spawn(REQUEST);
+
+    await expect(manager.getBackgroundTaskManager().whenReleased(id)).resolves.toBeUndefined();
+  });
+});
