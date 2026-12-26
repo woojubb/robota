@@ -181,7 +181,11 @@ import { runPrintMode } from './modes/print-mode.js';
 import { buildServeSessionOptions, runServeMode } from './modes/serve-mode.js';
 import { runAcpMode } from './modes/acp-mode.js';
 import { runMcpServeMode } from './modes/mcp-serve-mode.js';
-import { exitProtocolMode, reserveMcpStdout } from './modes/mcp-stdio-output.js';
+import {
+  exitProtocolMode,
+  leaveFailedProtocolMode,
+  reserveMcpStdout,
+} from './modes/mcp-stdio-output.js';
 import type { IProtocolOutput } from './modes/mcp-stdio-output.js';
 import {
   composeMcpClientForStartup,
@@ -1323,7 +1327,10 @@ async function runCliCore(
       preset: presetSurface,
       memorySessionOptions,
     });
+    const surface = acp ? 'ACP' : 'MCP';
+    let failed: { readonly error: unknown } | undefined;
     try {
+      protocolOutput.startServing();
       if (acp) {
         await runAcpMode({
           productRuntime,
@@ -1358,10 +1365,16 @@ async function runCliCore(
           options.leaveTimer,
         );
       }
+    } catch (error) {
+      failed = { error };
     } finally {
       await scope.close();
     }
-    return await exitProtocolMode(protocolOutput, acp ? 'ACP' : 'MCP', options.leaveTimer);
+    if (failed !== undefined) {
+      await leaveFailedProtocolMode(protocolOutput, surface, options.leaveTimer);
+      throw failed.error;
+    }
+    return await exitProtocolMode(protocolOutput, surface, options.leaveTimer);
   }
 
   // The headless runtime host. `apps/agent-app` (GUI) spawns `the product --serve` instead of the ink

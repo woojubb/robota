@@ -2,22 +2,29 @@ import { Writable } from 'node:stream';
 
 import { writeErrorText } from '../terminal-output/for-person.js';
 import { streamsFor } from '../terminal-output/for-program.js';
-import { exitAfterFlush } from './print-mode.js';
+import { exitAfterFlush, flushed } from './print-mode.js';
 import { LEAVE_TIMEOUT_TEXT, reported } from './session-shutdown.js';
+import { leaveUnreadPipesAtExit, writeWithoutWaiting } from './unread-pipe.js';
 
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 
 /**
  * How a write fails whose reader has closed its end. Which one comes depends on the platform, on the
- * kind of pipe and on whether the reader left something unread.
+ * kind of pipe and on whether the reader left something unread. `EAGAIN` is what Node makes of the
+ * answer of Windows that the pipe is being closed.
  */
-const READER_GONE = new Set(['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_DESTROYED']);
+const READER_GONE = new Set(['EPIPE', 'ECONNRESET', 'EOF', 'EAGAIN', 'ERR_STREAM_DESTROYED']);
 
 /** The output of a mode whose client speaks a protocol with it over stdout. */
 export interface IProtocolOutput {
   readonly protocol: Writable;
   /** Why the protocol's output was lost, when that was not the client closing its end. */
   failure(): Error | undefined;
+  /**
+   * From here on a client that reads neither stdout nor stderr does not stop this process. Before it,
+   * a refusal to start is written whole before the process exits.
+   */
+  startServing(): void;
   restore(): void;
 }
 
@@ -32,10 +39,11 @@ export interface IProtocolOutput {
 export function reserveMcpStdout(): IProtocolOutput {
   const { stdout, stderr } = streamsFor('protocol');
   const originalWrite = stdout.write;
+  let writeFrame = originalWrite;
   let first: NodeJS.ErrnoException | undefined;
   const protocol = new Writable({
     write(chunk, encoding, callback) {
-      originalWrite.call(stdout, chunk, encoding, (error) => {
+      writeFrame.call(stdout, chunk, encoding, (error) => {
         first ??= error ?? undefined;
         callback(error);
       });
@@ -45,10 +53,18 @@ export function reserveMcpStdout(): IProtocolOutput {
   protocol.on('error', heardElsewhere);
   stdout.on('error', heardElsewhere);
   stderr.on('error', heardElsewhere);
-  stdout.write = stderr.write.bind(stderr) as typeof stdout.write;
+  const writeNotice = ((...notice: Parameters<typeof stderr.write>) =>
+    stderr.write(...notice)) as typeof stdout.write;
+  stdout.write = writeNotice;
   return {
     protocol,
     failure: () => (first === undefined || READER_GONE.has(first.code ?? '') ? undefined : first),
+    startServing() {
+      stdout.write = originalWrite;
+      writeFrame = writeWithoutWaiting(stdout);
+      stdout.write = writeNotice;
+      stderr.write = writeWithoutWaiting(stderr);
+    },
     restore() {
       stdout.write = originalWrite;
       stdout.off('error', heardElsewhere);
@@ -57,30 +73,53 @@ export function reserveMcpStdout(): IProtocolOutput {
   };
 }
 
+function sayLeft(surface: string): void {
+  writeErrorText(`${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`);
+}
+
+/**
+ * Give the client of a protocol mode that failed a while for the answers it is still owed. Whoever
+ * started the run says the reason and exits after this.
+ */
+export async function leaveFailedProtocolMode(
+  output: IProtocolOutput,
+  surface: string,
+  startTimer?: TSessionShutdownTimer,
+): Promise<void> {
+  await flushed([output.protocol], { startTimer, onLeft: () => sayLeft(surface) });
+  leaveUnreadPipesAtExit();
+}
+
 /**
  * Exit a protocol mode whose carrier closed normally, whatever a session it left still runs: a hook's
  * process would otherwise keep this one until it ends. The client gets a while to take what was
  * written for it. Not taking it is the client's choice and no failure; output that was lost for
  * another reason is one.
  */
-export function exitProtocolMode(
+export async function exitProtocolMode(
   output: IProtocolOutput,
   surface: string,
   startTimer?: TSessionShutdownTimer,
 ): Promise<never> {
-  const exitCode = (): number => {
-    const failure = output.failure();
-    if (failure === undefined) return 0;
+  const { stderr } = streamsFor('flush');
+  let noticesLeft = false;
+  await flushed([output.protocol, stderr], {
+    startTimer,
+    onLeft: () => {
+      // A line behind notices that nobody took would not be taken either.
+      noticesLeft = stderr.writableLength !== 0;
+      sayLeft(surface);
+    },
+  });
+  const failure = output.failure();
+  if (failure !== undefined) {
     writeErrorText(
       `${surface}: could not hand over its last output: ${reported(failure.message)}\n`,
     );
-    return 1;
-  };
-  return exitAfterFlush(exitCode, [output.protocol, streamsFor('flush').stderr], {
+  }
+  leaveUnreadPipesAtExit();
+  return exitAfterFlush(failure === undefined ? 0 : 1, noticesLeft ? [] : [stderr], {
     startTimer,
-    onLeft: () =>
-      void writeErrorText(
-        `${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`,
-      ),
+    onLeft: () => undefined,
   });
 }
