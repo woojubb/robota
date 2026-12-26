@@ -16,8 +16,7 @@ import { productSecureMode } from '../product/session-sealing.js';
 import { writeErrorText } from '../terminal-output/for-person.js';
 
 import type { TServedOutput } from './mcp-stdio-output.js';
-import type { TSessionShutdownTimer } from './session-shutdown.js';
-import type { TInteractiveSessionOptions } from '@robota-sdk/agent-framework';
+import type { TInteractiveSessionOptions, TSessionShutdownTimer } from '@robota-sdk/agent-framework';
 import type { TAccessTokenAlgorithm } from '@robota-sdk/agent-interface/transport';
 import type { IMcpRemoteAuditRecord } from '@robota-sdk/agent-transport/mcp';
 

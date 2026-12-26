@@ -1,13 +1,12 @@
 import { Writable } from 'node:stream';
+import { RUNTIME_SHUTDOWN_TIMEOUT_MS, type TSessionShutdownTimer } from '@robota-sdk/agent-framework';
 
 import { installCliDiagnostics } from '../bootstrap-diagnostics.js';
 import { writeErrorLine, writeErrorText } from '../terminal-output/for-person.js';
 import { streamsFor } from '../terminal-output/for-program.js';
 import { exitAfterFlush, flushed } from './print-mode.js';
-import { LEAVE_TIMEOUT_TEXT, reported } from './session-shutdown.js';
+import { reported } from './session-shutdown.js';
 import { leaveUnreadPipesAtExit, writeWithoutWaiting } from './unread-pipe.js';
-
-import type { TSessionShutdownTimer } from './session-shutdown.js';
 
 /**
  * How a write fails whose reader has closed its end. Which one comes depends on the platform, on the
@@ -91,7 +90,8 @@ export function reserveMcpStdout(): IProtocolOutput {
 }
 
 function sayLeft(surface: string): void {
-  writeErrorText(`${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`);
+  const seconds = RUNTIME_SHUTDOWN_TIMEOUT_MS / 1000;
+  writeErrorText(`${surface}: left output its client had not read after ${seconds} seconds.\n`);
 }
 
 /**
