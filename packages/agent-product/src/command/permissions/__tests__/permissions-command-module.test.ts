@@ -285,7 +285,7 @@ describe('createPermissionsCommandModule', () => {
     expect(missing?.message).toMatch(/^Usage: \/permissions retry <n>/);
   });
 
-  it('removes one rule from the settings file it names, spaces in the rule included', async () => {
+  it('removes one rule from the settings file it names, spaces in the rule but not before it', async () => {
     const executor = new SystemCommandExecutor([
       ...(createPermissionsCommandModule().systemCommands ?? []),
     ]);
@@ -295,7 +295,7 @@ describe('createPermissionsCommandModule', () => {
     const removed = await executor.execute(
       'permissions',
       context,
-      'remove user deny Bash(rm -rf *)',
+      'remove user deny   Bash(rm -rf *)',
     );
 
     expect(removeRule).toHaveBeenCalledExactlyOnceWith({
