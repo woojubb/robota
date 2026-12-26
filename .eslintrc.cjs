@@ -76,11 +76,11 @@ const CLOCK_READING =
 const REAL_TIME_MESSAGE =
   'A test must not assert on real time: it then depends on the speed of the machine. Follow an event, or a clock the test controls.';
 /**
- * For test files. Refuses `expect(...)` with a reading of `Date.now()`, `performance.now()` or
- * `process.hrtime` in its argument, and a "less than" or "greater than" assertion on a variable
- * with one of the names below that the same block, or one around it, declares as a difference with
- * such a reading in it; other spellings pass. A selector cannot compare two names, so each
- * name gets its own.
+ * For the test files the override below names. Refuses `expect(...)` with a reading of
+ * `Date.now()`, `performance.now()` or `process.hrtime` in its argument, and a "less than" or
+ * "greater than" assertion on a variable with one of the names below that the same block, or one
+ * around it, declares as a difference with such a reading in it; other spellings pass. A selector
+ * cannot compare two names, so each name gets its own.
  */
 const REAL_TIME_ASSERTION_SYNTAX = [
   `CallExpression[callee.name='expect'] ${CLOCK_READING}`,
@@ -202,6 +202,8 @@ module.exports = {
       files: [
         '**/*.test.ts',
         '**/*.test.tsx',
+        '**/*.spec.ts',
+        '**/*.ptytest.ts',
         '**/*.bintest.ts',
         '**/*.disttest.ts',
         '**/__tests__/fixtures/**/*.{js,mjs,cjs}',
@@ -368,7 +370,7 @@ module.exports = {
     },
     {
       files: ['packages/*/src/**/*.{ts,tsx}'],
-      excludedFiles: ['**/*.test.ts', '**/*.test.tsx', '**/__tests__/**'],
+      excludedFiles: ['**/*.test.ts', '**/*.test.tsx', '**/*.spec.ts', '**/__tests__/**'],
       rules: {
         'no-restricted-syntax': [
           'error',
