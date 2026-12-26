@@ -3,13 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { concurrently, releaseSetProblems, uploadWaves } from '../release-set.mjs';
 import { loadProblems } from '../verify-tarballs.mjs';
 
 const roots = [];
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
@@ -180,6 +181,13 @@ function load(change = () => {}, fromRegistry = false) {
 describe('loading what is uploaded from the packed files', () => {
   it('loads each JavaScript entry with import and require, beside its packed siblings', () => {
     expect(load()).toEqual([]);
+  });
+
+  it('gives the loaded code no path of a file of the runner', () => {
+    vi.stubEnv('GITHUB_ENV', '/runner/env');
+    const reads = ({ core: files }) =>
+      (files['dist/chunk.js'] += "if (process.env.GITHUB_ENV) throw new Error('has the path');");
+    expect(load(reads)).toEqual([]);
   });
 
   it('refuses a name that the packed sibling does not export', () => {

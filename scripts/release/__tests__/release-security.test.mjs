@@ -80,6 +80,8 @@ it('binds the release tag to the dispatched commit at the tip of main, and an SD
       [`sdk-${earlier.slice(0, 12)}`]: tip,
     };
     for (const [tag, target] of Object.entries(tags)) git(origin, 'tag', tag, target);
+    git(origin, 'tag', '--annotate', '--message=annotated', 'v9.0.1', tip);
+    git(origin, 'tag', 'v9.0.2', `${tip}^{tree}`);
     git(dir, 'clone', '--quiet', origin, checkout);
     const bind = (tag, component = 'sdk', dispatched = tip) => {
       const [environment, output] = ['github-env', 'github-output'].map((name) => join(dir, name));
@@ -107,6 +109,13 @@ it('binds the release tag to the dispatched commit at the tip of main, and an SD
       environment: `RELEASE_TAG=${own}\nRELEASE_SOURCE_COMMIT=${tip}\n`,
     });
     expect(bind('v9.0.0', 'cli').status).toBe(0);
+    expect(bind('v9.0.1', 'cli')).toMatchObject({
+      status: 0,
+      environment: `RELEASE_TAG=v9.0.1\nRELEASE_SOURCE_COMMIT=${tip}\n`,
+    });
+    const onTree = bind('v9.0.2', 'cli');
+    expect(onTree.status).not.toBe(0);
+    expect(onTree.environment).toBe('');
     for (const tag of [
       'sdk-v1.2.3',
       'v9.0.0',
@@ -194,8 +203,8 @@ it.each([
 );
 
 it.each([
-  { kept: ['amber.tgz', 'versions.json'], upload: true },
-  { kept: ['versions.json'], upload: false },
+  { kept: ['amber.tgz', 'release.json'], upload: true },
+  { kept: ['release.json'], upload: false },
 ])('asks for the approval only when a tarball is retained: $kept', ({ kept, upload }) => {
   const dir = mkdtempSync(join(tmpdir(), 'release-retained-'));
   try {
@@ -240,23 +249,29 @@ it('gives the publishing identity to the approved upload job alone and no input 
   expect(Object.keys(publish.on)).toEqual(['workflow_dispatch']);
   expect(Object.keys(publish.on.workflow_dispatch.inputs).sort()).toEqual(['component', 'tag']);
   expect(publish.permissions).toEqual({ contents: 'read' });
-  expect(publish.jobs.prepare.permissions).toEqual({ contents: 'read' });
   expect(publish.jobs.prepare.if).toBe("github.ref == 'refs/heads/main'");
-  expect(publish.jobs.publish.permissions).toEqual({
-    contents: 'read',
-    'id-token': 'write',
-    attestations: 'write',
+  // Of every job, so that one added later cannot hold the identity unseen.
+  expect(
+    Object.fromEntries(Object.entries(publish.jobs).map(([name, job]) => [name, job.permissions])),
+  ).toEqual({
+    prepare: { contents: 'read' },
+    publish: { contents: 'read', 'id-token': 'write', attestations: 'write' },
+    receipt: { actions: 'read', contents: 'write' },
   });
-  expect(publish.jobs.receipt.permissions).toEqual({ actions: 'read', contents: 'write' });
   expect(Object.entries(publish.jobs).filter(([, job]) => job.environment)).toEqual([
     ['publish', expect.objectContaining({ environment: 'npm-publish' })],
   ]);
-  const uploads = Object.entries(publish.jobs).filter(([, job]) =>
-    job.steps.some((step) => step.run?.includes('--trusted')),
+  const upload = /--trusted|publish-tarballs|\b(?:npm|npx|pnpm|yarn|bun)\b.*\bpublish\b/u;
+  const steps = Object.entries(publish.jobs).flatMap(([job, { steps }]) =>
+    steps.map((step) => ({ job, ...step })),
   );
-  expect(uploads.map(([name]) => name)).toEqual(['publish']);
-  for (const step of Object.values(publish.jobs).flatMap((job) => job.steps))
-    expect(step.run ?? '', step.name).not.toContain('${{');
+  expect(steps.filter(({ run }) => upload.test(run ?? ''))).toEqual([
+    expect.objectContaining({
+      job: 'publish',
+      run: 'bash scripts/publish/publish-packages.sh --trusted --pack-dir "$RUNNER_TEMP/npm-release/tarballs"',
+    }),
+  ]);
+  for (const step of steps) expect(step.run ?? '', step.name).not.toContain('${{');
   const bind = publish.jobs.prepare.steps.find((step) => step.id === 'release').run;
   expect(bind).toContain(
     '[ "$tag_commit" != "$GITHUB_SHA" ] || [ "$main_commit" != "$GITHUB_SHA" ]',
@@ -637,7 +652,6 @@ function generateManifest(
     const versions = Object.fromEntries(
       members.map((name, index) => [`@robota-sdk/${name}`, `1.2.${index + 3}`]),
     );
-    writeFileSync(join(pack, 'versions.json'), JSON.stringify(versions));
     const integrity = Object.fromEntries(
       packed.map((name) => {
         const payload = join(scratch, name);
@@ -655,6 +669,7 @@ function generateManifest(
         return [`@robota-sdk/${name}`, `sha512-${digest}`];
       }),
     );
+    writeFileSync(join(pack, 'release.json'), JSON.stringify({ versions, integrities: integrity }));
     const npm = join(bin, 'npm');
     writeFileSync(
       npm,

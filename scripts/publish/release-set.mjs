@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { releasePackages } from '../harness/workspace-packages.mjs';
@@ -68,30 +68,40 @@ export function releaseSetProblems(packages, expectedNames, scope) {
   ];
 }
 
-const VERSIONS_FILE = 'versions.json';
+const RETAINED_LIST = 'release.json';
 
-/** Keeps for the upload job the tarballs to upload, and the version of every member of the component. */
+/**
+ * Keeps for the upload job the tarballs to upload, their integrity and the version of every member of the component.
+ * Package code ran since a tarball was read and checked, so only the bytes that were read then are kept.
+ */
 export function retainRelease(directory, uploads, versions) {
-  for (const { tarball } of uploads)
-    copyFileSync(tarball, path.join(directory, path.basename(tarball)));
+  for (const { tarball, integrity } of uploads) {
+    const bytes = readFileSync(tarball);
+    if (integrityOf(bytes) !== integrity)
+      throw new Error(`${path.basename(tarball)} changed after it was checked.`);
+    writeFileSync(path.join(directory, path.basename(tarball)), bytes);
+  }
+  const integrities = uploads.map(({ manifest, integrity }) => [manifest.name, integrity]);
   writeFileSync(
-    path.join(directory, VERSIONS_FILE),
-    `${JSON.stringify(Object.fromEntries(versions), null, 2)}\n`,
+    path.join(directory, RETAINED_LIST),
+    `${JSON.stringify({ versions: Object.fromEntries(versions), integrities: Object.fromEntries(integrities) }, null, 2)}\n`,
   );
 }
 
 /** The retained tarballs and member versions, or an error when they are not a prepared release of `component`. */
 export function readRetainedRelease(directory, { component, scope }) {
   const packages = readReleaseTarballs(directory);
-  const versions = new Map(
-    Object.entries(JSON.parse(readFileSync(path.join(directory, VERSIONS_FILE), 'utf8'))),
-  );
+  const listed = JSON.parse(readFileSync(path.join(directory, RETAINED_LIST), 'utf8'));
+  const versions = new Map(Object.entries(listed.versions));
   const expected = releaseNames(path.join(import.meta.dirname, '..', '..'), component, scope);
   const problems = siblingProblems(
     packages.map(({ manifest }) => manifest),
     versions,
     scope,
   );
+  for (const { manifest, integrity } of packages)
+    if (listed.integrities[manifest.name] !== integrity)
+      problems.push(`${manifest.name} does not have the bytes that were checked`);
   if ([...versions.keys()].sort().join() !== expected.sort().join())
     problems.push(`its members are not the packages of the ${component} component`);
   if (!packages.length) problems.push('it has no tarball to upload');

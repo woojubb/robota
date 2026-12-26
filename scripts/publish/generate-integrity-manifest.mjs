@@ -58,7 +58,7 @@ try {
         cwd: lockRoot,
         stdio: ['inherit', 'inherit', 'pipe'],
         encoding: 'utf8',
-        // Resolving the whole SDK set from an empty cache was measured at 34 s.
+        // Every SDK package at once, the most a release uploads, took 34 s to resolve from an empty cache.
         timeout: 120_000,
       });
       // The captured stderr stays in the job log: it is what the failure kind is recognised from.
