@@ -414,6 +414,10 @@ it('admits release effects only after binding them to reviewed source', () => {
   const restore = publishSteps.find(
     (step) => step.name === 'Restore the exact prepared publication',
   ).run;
+  // The approval can come long after the preparation, so the upload job asks for the tip of main again.
+  expect(restore.split('\n')).toContain(
+    'test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"',
+  );
   expect(restore).toContain('data.RELEASE_SOURCE_COMMIT !== process.env.GITHUB_SHA');
   expect(restore).toContain('data.RELEASE_TAG !== process.env.TAG');
   expect(restore).toContain('data.RELEASE_COMPONENT !== process.env.COMPONENT');
