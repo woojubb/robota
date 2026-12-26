@@ -46,7 +46,6 @@ import {
   parseRecentFolders,
   parseTrustCandidate,
   parseTrustStatusOutput,
-  parseTrustWorkspaceRoot,
   parseTrustedProviderEnvironmentReferences,
   rememberRecentFolder,
   resolveOpenPathTarget,
@@ -270,7 +269,8 @@ async function startDaemon(): Promise<TDaemonStart> {
 
 /**
  * The question to ask before a daemon starts, when the folder is not trusted and a grant could change
- * that. The CLI decides; when it cannot say, nothing is asked and the daemon start gives its reason.
+ * that. The CLI decides; when it cannot say, nothing is asked and the daemon start gives its reason. For a
+ * secure conversation, a folder that no grant can cover has a question too: it offers only Restricted.
  */
 async function readTrustQuestion(): Promise<IAskedTrust | undefined> {
   if (remoteMode) return undefined;
@@ -298,18 +298,16 @@ async function readTrustQuestion(): Promise<IAskedTrust | undefined> {
   pendingTrustCandidate =
     run.spawned && run.exitCode === 0 ? parseTrustCandidate(run.stdout) : undefined;
   pendingTrustRestrictedOnly = false;
-  const asked = run.spawned && run.exitCode === 0 ? parseTrustStatusOutput(run.stdout) : undefined;
-  if (asked || conversationMode !== 'secure' || secureTrustReady || !run.spawned ||
-      run.exitCode !== 0 || !workspaceFolder) return asked;
-  const restrictedRoot = parseTrustWorkspaceRoot(run.stdout);
-  if (!restrictedRoot || !selectedFolderWithinTrustRoot(workspaceFolder, restrictedRoot)) return undefined;
+  const status = run.spawned && run.exitCode === 0 ? parseTrustStatusOutput(run.stdout) : undefined;
+  if (status === undefined || status.askable) return status;
+  if (conversationMode !== 'secure' || secureTrustReady || !workspaceFolder ||
+      !selectedFolderWithinTrustRoot(workspaceFolder, status.workspace)) return undefined;
   const { prepareRestrictedRoot } = await import('@robota-sdk/agent-local-host');
-  const candidate = await prepareRestrictedRoot(productConfig.storage.userRoot, restrictedRoot);
+  const candidate = await prepareRestrictedRoot(productConfig.storage.userRoot, status.workspace);
   if (!candidate) return undefined;
   pendingTrustCandidate = candidate;
   pendingTrustRestrictedOnly = true;
-  // The CLI writes out a folder's name only for a question of its own, so this one shows the path as it is.
-  return { question: { folder: restrictedRoot, loads: [] }, workspace: restrictedRoot };
+  return status;
 }
 
 /** Asked and not answered yet: no daemon starts until the person answers. */

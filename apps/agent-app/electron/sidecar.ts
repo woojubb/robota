@@ -163,7 +163,7 @@ export function windowTitle(appName: string, folder: string | undefined): string
 
 /** What the window asks before a daemon starts in a folder not trusted yet. */
 export interface ITrustQuestion {
-  /** The workspace a grant would cover, as a person is to read it: no path to open, compare or approve. */
+  /** The workspace the answer is about, as a person is to read it: no path to open, compare or approve. */
   readonly folder: string;
   /** The project sources trust would load, one row each. */
   readonly loads: readonly string[];
@@ -174,6 +174,15 @@ export interface IAskedTrust {
   readonly question: ITrustQuestion;
   /** The exact path of the workspace, for the approval and for every other use as a path. */
   readonly workspace: string;
+}
+
+/** The CLI's trust status. In every state it carries both names of the folder, so a question can be made of it. */
+export interface ITrustStatus extends IAskedTrust {
+  /**
+   * Whether a person can be asked to trust the folder. When not, the folder is trusted already or no
+   * grant can cover it.
+   */
+  readonly askable: boolean;
 }
 
 /** The person's answer: trust the folder and start, start it Restricted, or quit the app. */
@@ -187,11 +196,11 @@ export function isTrustChoice(value: unknown): value is TTrustChoice {
 const MAX_TRUST_LOADS = 64;
 
 /**
- * Read the CLI trust status JSON. A question comes back only when the CLI says a person can be asked
- * (the folder is not trusted and a grant could change that); anything else — trusted, not a Git
- * repository, an answer that is not that one line — asks nothing, and the daemon start decides.
+ * Read the CLI trust status JSON. `askable` is true only when the CLI says a person can be asked (the
+ * folder is not trusted and a grant could change that). An answer that is not that one line, or lacks one
+ * of the two names of the folder, is no status: nothing is asked, and the daemon start decides.
  */
-export function parseTrustStatusOutput(stdout: string): IAskedTrust | undefined {
+export function parseTrustStatusOutput(stdout: string): ITrustStatus | undefined {
   const lines = stdout.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lines.length !== 1) return undefined;
   let parsed: unknown;
@@ -207,14 +216,14 @@ export function parseTrustStatusOutput(stdout: string): IAskedTrust | undefined 
     folder?: unknown;
     loads?: unknown;
   };
-  if (askable !== true || typeof workspace !== 'string' || workspace.trim() === '')
-    return undefined;
+  if (typeof workspace !== 'string' || workspace.trim() === '') return undefined;
   if (typeof folder !== 'string' || folder.trim() === '') return undefined;
   const rows = Array.isArray(loads)
     ? loads.filter((row): row is string => typeof row === 'string')
     : [];
   const shown = rows.slice(0, MAX_TRUST_LOADS);
   return {
+    askable: askable === true,
     question: {
       folder,
       loads:
@@ -222,18 +231,6 @@ export function parseTrustStatusOutput(stdout: string): IAskedTrust | undefined 
     },
     workspace,
   };
-}
-
-/** The CLI's resolved root is also the Restricted choice when project trust cannot be offered. */
-export function parseTrustWorkspaceRoot(stdout: string): string | undefined {
-  const lines = stdout.split(/\r?\n/u).filter((line) => line.trim() !== '');
-  if (lines.length !== 1) return undefined;
-  try {
-    const value: unknown = JSON.parse(lines[0]!);
-    if (typeof value !== 'object' || value === null || !('workspace' in value)) return undefined;
-    const root = value.workspace;
-    return typeof root === 'string' && root.trim() !== '' ? root : undefined;
-  } catch { return undefined; }
 }
 
 /** The native main process retains the prepared root token; the renderer receives only the question. */
