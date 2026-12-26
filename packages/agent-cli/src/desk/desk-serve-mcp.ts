@@ -14,7 +14,7 @@ const MAX_ENCODED_OUTPUT_BYTES = 15 * 1024;
 
 /**
  * How long the person's own MCP server may take: to start, for one discovery request, for one call, to end.
- * The server is refused when it is given more than two minutes to start or to end, or less than 4.1 s to end.
+ * The session timer limits startup. The stdio authority requires 4.1 to 120 seconds for cleanup.
  */
 export interface IDeskMcpLimits {
   readonly startupMs: number;

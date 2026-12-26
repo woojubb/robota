@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { LONGEST_TIMER_MS } from '@robota-sdk/agent-core';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
@@ -19,10 +20,9 @@ const fixture = fileURLToPath(new URL('./fixtures/desk-read-stdio.mjs', import.m
 const previousMarker = process.env.DESK_FIXTURE_MARKER;
 const previousLargeCatalog = process.env.DESK_FIXTURE_LARGE_CATALOG;
 const roots: string[] = [];
-/** The longest an MCP server may take to start or to end, and as long as a case here, whose time began earlier. */
-const LONGEST_MS = 120_000;
+// A session can take the longest timer even though the stdio authority caps cleanup at two minutes.
 const limits = {
-  startupMs: LONGEST_MS, requestMs: LONGEST_MS, callMs: LONGEST_MS, cleanupMs: LONGEST_MS,
+  startupMs: LONGEST_TIMER_MS, requestMs: LONGEST_TIMER_MS, callMs: LONGEST_TIMER_MS, cleanupMs: 120_000,
 };
 /** A job that no run is slow enough to outlive. */
 const NEVER_EXPIRES = '9999-01-01T00:00:00.000Z';
