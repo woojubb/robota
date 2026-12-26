@@ -42,6 +42,7 @@ export type TSessionEndReason =
 export interface ICommandHookDefinition {
   type: 'command';
   command: string;
+  /** Seconds the hook may run, from a millisecond to about 24 days; outside that it is not started. */
   timeout?: number;
 }
 
@@ -50,6 +51,7 @@ export interface IHttpHookDefinition {
   type: 'http';
   url: string;
   headers?: Record<string, string>;
+  /** Seconds the hook may run, from a millisecond to about 24 days; outside that it is not started. */
   timeout?: number;
 }
 
@@ -195,7 +197,7 @@ export interface IHookInput {
 export type THookErrorKind =
   /** The executor's own deadline elapsed before the hook answered. */
   | 'timeout'
-  /** The process or transport never started (ENOENT, EACCES, a refused handshake). */
+  /** The process or transport never started (ENOENT, EACCES, a `timeout` no timer holds). */
   | 'spawn-failure'
   /** It started and failed mid-flight — network drop, provider error, session failure. */
   | 'transport-failure'

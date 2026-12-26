@@ -192,6 +192,22 @@ describe('HttpExecutor', () => {
     expect(outcome.outcome).toBe('allow');
   });
 
+  it.each([0, -1, NaN, Infinity, 2_147_484])(
+    'a timeout of %d seconds is held by no timer: nothing is sent, and the reason names it',
+    async (timeout) => {
+      let asked = 0;
+      server.on('request', () => (asked += 1));
+      const outcome = await executor.execute({ type: 'http', url, timeout }, input);
+      expect(outcome).toEqual({
+        outcome: 'error',
+        source: 'http',
+        kind: 'spawn-failure',
+        reason: expect.stringContaining(`The timeout of a http hook, ${timeout} seconds,`),
+      });
+      expect(asked).toBe(0);
+    },
+  );
+
   // ── Source attribution ───────────────────────────────────────────────────────────────────────
   it('every outcome carries source: "http"', async () => {
     const bodies = ['{"ok":true}', '{"ok":false}', '{}'];

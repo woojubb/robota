@@ -22,6 +22,7 @@ import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
 import { prioritizeExecutionError } from '../utils/execution-control-error';
 import { randomId } from '../utils/random-id.js';
+import { LONGEST_TIMER_MS } from '../utils/timer-limit.js';
 
 import type { TExecutionEventCallback, TExecutionEventData } from '../interfaces/agent';
 import type {
@@ -151,7 +152,8 @@ function settlePendingCost(
     const cancelled = (): void => finish(UNAVAILABLE);
     if (signal?.aborted) return finish(UNAVAILABLE);
     signal?.addEventListener('abort', cancelled, { once: true });
-    const withinMs = Number.isFinite(stated.withinMs) && stated.withinMs > 0 ? stated.withinMs : 0;
+    // Bounded and not refused: this never rejects, and the answer the charge belongs to has arrived.
+    const withinMs = stated.withinMs > 0 ? Math.min(stated.withinMs, LONGEST_TIMER_MS) : 0;
     timer = setTimeout(cancelled, withinMs);
     try {
       Promise.resolve(stated.pending).then(

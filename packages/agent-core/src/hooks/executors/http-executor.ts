@@ -8,11 +8,12 @@
  *
  * Transport conditions are outcomes in their own right rather than a shared failure code:
  * non-2xx → `http-status`, deadline elapsed → `timeout`, unreachable → `transport-failure`,
- * unparseable body → `malformed-response`.
+ * unparseable body → `malformed-response`. A `timeout` no timer holds → `spawn-failure`, unsent.
  *
  * Supports env var interpolation in headers: $VAR_NAME
  */
 
+import { readHookTimeout } from '../hook-timeout.js';
 import { decodeHookVerdict } from '../verdict-decoder.js';
 
 import type { IHttpHookDefinition, IHookInput, THookOutcome, IHookTypeExecutor } from '../types.js';
@@ -32,9 +33,8 @@ export class HttpExecutor implements IHookTypeExecutor {
   readonly type = 'http' as const;
 
   async execute(definition: IHttpHookDefinition, input: IHookInput): Promise<THookOutcome> {
-    const timeoutSeconds = definition.timeout ?? DEFAULT_TIMEOUT_SECONDS;
-    // Whole milliseconds: 2.01 seconds times 1000 is a fraction, which `AbortSignal.timeout` refuses.
-    const timeoutMs = Math.ceil(timeoutSeconds * 1000);
+    const timeoutMs = readHookTimeout('http', definition.timeout ?? DEFAULT_TIMEOUT_SECONDS);
+    if (typeof timeoutMs !== 'number') return timeoutMs;
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
