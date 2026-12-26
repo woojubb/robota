@@ -260,9 +260,8 @@ describe('themes through the real binary', () => {
     const rawMark = session.raw().length;
     await session.waitForSince(mark, thenIdle(/Available themes:/));
     const listed = session.snapshotSince(mark);
-    // The pin is reported, not silently obeyed.
-    // What THIS RUN does, and what is saved — two facts, never one in place of the other. This
-    // line once read `reduced motion: off (… pinned by flag)`.
+    // The pin is reported, not silently obeyed: what THIS RUN does, and what is saved. Two facts,
+    // never one in place of the other.
     expect(listed).toContain('reduced motion: on for this run (pinned by flag; saved off)');
     // Colour is untouched by the motion decision.
     expect(sgrVocabulary(session.raw().slice(rawMark)).size).toBeGreaterThan(MINIMUM_SGR_VARIETY);
