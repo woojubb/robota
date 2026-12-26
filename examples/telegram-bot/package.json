@@ -2,7 +2,7 @@
   "name": "robota-example-telegram-bot",
   "version": "0.1.0",
   "private": true,
-  "description": "Robota SDK \u2014 Telegram bot example using grammy",
+  "description": "Robota SDK — Telegram bot example using grammy",
   "type": "module",
   "scripts": {
     "build": "tsc",
@@ -12,9 +12,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",
-    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.7.0",
-    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.5.2",
-    "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.3.5",
+    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.8.0",
+    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.6.0",
+    "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.4.0",
     "dotenv": "^16.4.5",
     "grammy": "^1.45.1"
   },
