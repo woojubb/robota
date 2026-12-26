@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { createFileCredentialStore } from '../../credentials/file-credential-store.js';
 import { createDeviceIdentityService } from '../device-identity-service.js';
@@ -80,14 +80,26 @@ function fakeOpen() {
   const refuse = (refusal: IDeviceMeshRefusal): void => {
     for (const handler of refusals) handler(refusal);
   };
-  const link = (deviceId: string): void => {
+  const link = (deviceId: string) => {
+    const closed = new Set<() => void>();
+    let closeCause: MeshLinkEndedError | undefined;
     const linked = {
       admission: { deviceId, locality: 'local' },
       onMessage: () => () => undefined,
       onFileChannel: () => () => undefined,
-      onClose: () => () => undefined,
+      onClose: (handler: () => void) => {
+        closed.add(handler);
+        return () => closed.delete(handler);
+      },
+      get closeCause() {
+        return closeCause;
+      },
     } as unknown as IDeviceMeshLink;
     for (const handler of links) handler(linked);
+    return (end: MeshLinkEndedError['end'], cause?: unknown) => {
+      closeCause = new MeshLinkEndedError({ end, cause, stage: 'admitted', role: 'answerer' });
+      for (const handler of closed) handler();
+    };
   };
   return { open, close, refuse, refresh, link };
 }
@@ -386,15 +398,43 @@ describe('opening the mesh at startup', () => {
     expect(said.join('\n')).toMatch(/relay\.serve/);
   });
 
-  describe('a device that could not be linked', () => {
+  describe('a device link that ends before or after admission', () => {
     async function opened() {
       await withIdentity();
       const { open, refuse, link } = fakeOpen();
       const said: string[] = [];
       const mesh = host({ mesh: { enabled: true, options: NO_INTERNET } }, open, said);
+      onTestFinished(() => mesh.close());
       await mesh.start({ operatorApprover: APPROVER });
       return { mesh, refuse, link, said };
     }
+
+    it('names the linked device that stopped reading, once, and removes it', async () => {
+      const { mesh, link, said } = await opened();
+      const id = mesh.ownDeviceId()!;
+      const end = link(id);
+      expect(mesh.isLinked(id)).toBe(true);
+      end('stalled', new Error('pending byte limit reached'));
+      expect(mesh.isLinked(id)).toBe(false);
+      expect(said).toEqual(['laptop is no longer linked: it stopped reading what was sent to it']);
+    });
+
+    it('reports a write error but stays quiet about an orderly close', async () => {
+      const { mesh, link, said } = await opened();
+      link('a')('closed', new Error('write failed'));
+      link('b')('closed');
+      expect(mesh.devices()).toEqual([]);
+      expect(said).toEqual(['device a is no longer linked: write failed']);
+    });
+
+    it('ignores the previous link ending after a replacement', async () => {
+      const { mesh, link, said } = await opened();
+      const endPrevious = link('a');
+      link('a');
+      endPrevious('stalled');
+      expect(mesh.isLinked('a')).toBe(true);
+      expect(said).toEqual([]);
+    });
 
     it('is said to need a relay once, with the settings that give it one', async () => {
       const { refuse, said } = await opened();

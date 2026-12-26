@@ -23,6 +23,7 @@ import {
   type IPushHandoffResult,
 } from '../handoff/handoff-push.js';
 import { describeFileRefusal, fileReceiving } from '../peer-files/receiving.js';
+import { describeSendFailure } from './link-end.js';
 
 import type { IHandoffArrival } from '../handoff/handoff-receiving.js';
 import type { TReceiveHandoffOutcome } from '../handoff/handoff-receive.js';
@@ -173,7 +174,7 @@ export async function sendFileToDevice(
   try {
     channel = await link.openFileChannel();
   } catch (error) {
-    return { state: 'failed', reason: error instanceof Error ? error.message : String(error) };
+    return { state: 'failed', reason: describeSendFailure(link.closeCause, error) };
   }
   const outcome = await sendFileOverChannel({
     channel,
@@ -181,6 +182,9 @@ export async function sendFileToDevice(
     source: file.source,
   });
   if (outcome.ok) return { state: 'delivered' };
+  if (outcome.reason === 'closed' && link.closeCause !== undefined) {
+    return { state: 'failed', reason: describeSendFailure(link.closeCause) };
+  }
   const refusedThere =
     outcome.reason !== 'closed' && outcome.reason !== 'timeout' && outcome.reason !== 'unavailable';
   return {

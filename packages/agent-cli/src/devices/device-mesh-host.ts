@@ -325,6 +325,10 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
       if (links.get(deviceId) !== entry) return;
       entry.stop();
       links.delete(deviceId);
+      // The transport closes an old link before handing us its replacement.
+      const end = link.closeCause;
+      if (end === undefined || (end.end === 'closed' && end.cause === undefined)) return;
+      report(`${entry.name ?? `device ${deviceId}`} is no longer linked: ${describeLinkEnd(end)}`);
     });
     links.set(deviceId, entry);
   };
