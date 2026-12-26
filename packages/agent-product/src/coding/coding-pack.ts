@@ -1,8 +1,5 @@
 import { createGitCommandModule } from '../command/index.js';
-import {
-  createEditorCommandModule,
-  createShellCommandModule,
-} from '../command/node.js';
+import { createEditorCommandModule, createShellCommandModule } from '../command/node.js';
 import { BUILT_IN_AGENTS } from '@robota-sdk/agent-framework';
 import { createGitProcess } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
@@ -49,7 +46,11 @@ export interface ICodingPackOptions {
    * through what it offers. Absent, or answering `undefined`, means the disk.
    */
   editorFiles?: () => IEditorFileAccess | undefined;
-  /** Milliseconds one `Grep` search may run before it fails with a timeout. Default: 2000. */
+  /**
+   * Milliseconds one `Grep` search may spend reading and matching files before it fails with a
+   * timeout, from 1 to 2147483647. Listing the files comes before it and is not counted.
+   * Default: 2000.
+   */
   grepDeadlineMs?: number;
 }
 

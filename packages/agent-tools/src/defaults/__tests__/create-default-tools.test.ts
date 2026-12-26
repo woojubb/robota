@@ -38,15 +38,7 @@ describe('createDefaultTools', () => {
 
     expect(
       createDefaultTools({ sandboxClient, cwd: ASSEMBLY_ROOT }).map((tool) => tool.getName()),
-    ).toEqual([
-      'Shell',
-      'Bash',
-      'Read',
-      'Write',
-      'Edit',
-      'WebFetch',
-      'AskUserQuestion',
-    ]);
+    ).toEqual(['Shell', 'Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'AskUserQuestion']);
   });
 
   // The reachability floor for the ENUMERATING tools. The property asserted is that the assembly
@@ -188,6 +180,22 @@ describe('the time one Grep search has', () => {
     await expect(grep.execute({ pattern: '^(a+)+$' })).rejects.toMatchObject({ reason: 'timeout' });
     expect(setTimer.mock.calls[0]?.[1]).toBe(deadlineMs);
   });
+
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'is refused by its own name when it is %d',
+    (grepDeadlineMs) => {
+      expect(() => createDefaultTools({ cwd: ASSEMBLY_ROOT, grepDeadlineMs })).toThrow(
+        /\bgrepDeadlineMs must be a whole number of milliseconds/,
+      );
+    },
+  );
+
+  it('is refused also when the sandbox withholds Grep', () => {
+    const sandboxClient = new InMemorySandboxClient();
+    expect(() =>
+      createDefaultTools({ cwd: ASSEMBLY_ROOT, sandboxClient, grepDeadlineMs: 0 }),
+    ).toThrow(/\bgrepDeadlineMs must be a whole number of milliseconds/);
+  });
 });
 
 /** An editor reaches the host file tools and the searches, never the commands. */
@@ -228,7 +236,10 @@ describe('an editor reaches the host file tools only', () => {
       'EDITOR TEXT',
     );
     await byName('Write').execute({ filePath: 'out.txt', content: 'x' });
-    expect(editor.requests).toEqual([`read ${join(root, 'probe.txt')}`, `write ${join(root, 'out.txt')}`]);
+    expect(editor.requests).toEqual([
+      `read ${join(root, 'probe.txt')}`,
+      `write ${join(root, 'out.txt')}`,
+    ]);
     expect(parse(await byName('Grep').execute({ pattern: 'DISK' })).output).toContain(
       '[Searched the files on disk.',
     );
@@ -260,10 +271,12 @@ describe('an editor reaches the host file tools only', () => {
     expect(JSON.stringify(await read.execute({ filePath: '/sandbox/only.txt' }))).toContain(
       'inside the sandbox',
     );
-    await tools.find((tool) => tool.getName() === 'Write')!.execute({
-      filePath: '/sandbox/out.txt',
-      content: 'x',
-    });
+    await tools
+      .find((tool) => tool.getName() === 'Write')!
+      .execute({
+        filePath: '/sandbox/out.txt',
+        content: 'x',
+      });
     expect(editor.asked).toEqual([]);
   });
 });

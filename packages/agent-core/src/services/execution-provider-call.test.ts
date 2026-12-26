@@ -241,3 +241,24 @@ it('counts reasoning as activity even when the caller does not listen to it', as
     vi.useRealTimers();
   }
 });
+
+it('holds an idle bound longer than a timer does for as long as a timer can', async () => {
+  vi.useFakeTimers();
+  try {
+    const longest = 2 ** 31 - 1;
+    const work = callProviderWithIdleTimeout(
+      async () => new Promise<TUniversalMessage>(() => {}),
+      [],
+      {},
+      longest + 1,
+    ).catch((error: unknown) => error);
+    let settled = false;
+    void work.then(() => (settled = true));
+    await vi.advanceTimersByTimeAsync(longest - 1);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await work).toMatchObject({ message: `Provider call idle timeout after ${longest}ms` });
+  } finally {
+    vi.useRealTimers();
+  }
+});

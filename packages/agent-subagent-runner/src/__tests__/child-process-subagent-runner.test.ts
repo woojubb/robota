@@ -274,6 +274,22 @@ describe('ChildProcessSubagentRunner', () => {
     await expect(handle.result).rejects.toThrow(/never signalled ready/);
   });
 
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a handshake budget of %d when the runner is made',
+    (handshakeBudgetMs) => {
+      expect(
+        () =>
+          new ChildProcessSubagentRunner(createDeps(), {
+            logSealing: 'plain',
+            workerEntry: FIXTURE_WORKER_ENTRY,
+            handshakeBudgetMs,
+            worktreeAdapter: STUB_WORKTREE_ADAPTER,
+            providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+          }),
+      ).toThrow(/\bhandshakeBudgetMs must be a whole number of milliseconds/);
+    },
+  );
+
   it('forks the child into the job worktree, not the request cwd', async () => {
     // The worktree runner does not rewrite `request.cwd` to the worktree path; the worktree rides
     // on the job envelope — and this asserts the fork followed it. `request.cwd` stays at the parent
