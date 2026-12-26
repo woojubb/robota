@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
+import { approveAskedTrust } from '../desktop-trust-root.js';
 import { desktopProductEnvironment } from './product-environment.js';
 
 import {
@@ -108,15 +109,25 @@ describe('buildDaemonStartSpawn', () => {
 /** The window asks about a folder not trusted yet before a daemon starts there. */
 describe('parseTrustStatusOutput', () => {
   const status = (fields: Record<string, unknown>): string =>
-    `${JSON.stringify({ state: 'untrusted', workspace: '/work/repo', askable: true, loads: [], ...fields })}\n`;
+    `${JSON.stringify({ state: 'untrusted', workspace: '/work/repo', folder: '/work/repo', askable: true, loads: [], ...fields })}\n`;
 
   it('asks when the CLI says a person can be asked, naming the folder and what trust would load', () => {
     expect(
       parseTrustStatusOutput(status({ loads: ['  [file] AGENTS.md — Agent instructions'] })),
     ).toEqual({
-      folder: '/work/repo',
-      loads: ['  [file] AGENTS.md — Agent instructions'],
+      question: { folder: '/work/repo', loads: ['  [file] AGENTS.md — Agent instructions'] },
+      workspace: '/work/repo',
     });
+  });
+
+  it('shows the folder as the CLI writes it out, and has the exact path approved', async () => {
+    const workspace = '/work/\u202egnp.repo';
+    const asked = parseTrustStatusOutput(status({ workspace, folder: '/work/<U+202E>gnp.repo' }));
+    expect(asked?.question.folder).toBe('/work/<U+202E>gnp.repo');
+
+    const approve = vi.fn(async (_workspace: string, _candidate: string) => true);
+    await expect(approveAskedTrust(asked!, 'candidate', approve)).resolves.toBe(true);
+    expect(approve.mock.calls).toEqual([[workspace, 'candidate']]);
   });
 
   it('asks nothing for a trusted folder, one a grant cannot change, or an unexpected answer', () => {
@@ -128,11 +139,12 @@ describe('parseTrustStatusOutput', () => {
     expect(parseTrustStatusOutput('Workspace trust: untrusted\n')).toBeUndefined();
     expect(parseTrustStatusOutput(`${status({})}${status({})}`)).toBeUndefined();
     expect(parseTrustStatusOutput(status({ workspace: '' }))).toBeUndefined();
+    expect(parseTrustStatusOutput(status({ folder: undefined }))).toBeUndefined();
   });
 
   it('keeps the rows it can show and counts the rest', () => {
     const loads = Array.from({ length: 70 }, (_, index) => `  [absent] source-${index}`);
-    const question = parseTrustStatusOutput(status({ loads: [...loads, 42] }));
+    const question = parseTrustStatusOutput(status({ loads: [...loads, 42] }))?.question;
     expect(question?.loads).toHaveLength(65);
     expect(question?.loads.at(-1)).toBe('  … 6 more');
   });
