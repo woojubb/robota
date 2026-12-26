@@ -64,6 +64,7 @@ import {
   type IOperatorApprover,
 } from '@robota-sdk/agent-interface/session-mobility';
 
+import { requireTimerLimits } from '../timer-limits.js';
 import { RtcPeer, type RtcChannel } from './rtc-peer.js';
 
 import {
@@ -135,8 +136,12 @@ export interface IDeviceMeshNodeOptions {
   readonly fetchLatestLists?: (signal: AbortSignal) => Promise<unknown>;
   /** Newer verified lists adopted during a handshake, for the caller to persist. */
   readonly onListsAdopted?: (update: IListUpdate) => void;
-  /** From the first signal of an attempt to its admission (default 20 s). */
+  /**
+   * From the first signal of an attempt to its admission, in milliseconds: from 1 to 2147483647, the
+   * longest a timer holds and so the way to say "no limit of mine" (default 20 s).
+   */
   readonly connectTimeoutMs?: number;
+  /** How long the device handshake may take, in the same range; the handshake's own default without it. */
   readonly handshakeTimeoutMs?: number;
   /** Test seam: inject the `node-datachannel` module. */
   readonly loadDataChannel?: () => IDataChannelModule;
@@ -380,7 +385,12 @@ export class DeviceMeshNode {
   private stopped = false;
   private sync: Promise<void> = Promise.resolve();
 
+  /** Throws for a limit no timer can hold; the device handshake is handed the one checked here. */
   public constructor(private readonly options: IDeviceMeshNodeOptions) {
+    requireTimerLimits({
+      connectTimeoutMs: options.connectTimeoutMs,
+      handshakeTimeoutMs: options.handshakeTimeoutMs,
+    });
     this.identity = options.identity;
     this.sessionDescriptor = options.sessionDescriptor;
   }
@@ -612,9 +622,15 @@ export class DeviceMeshNode {
    * An admitted link to `deviceId`: the existing one, or a new one once the peer is reachable.
    * Rejects for a device this node will not talk to, when an attempt is refused, on timeout, or when
    * the node stops. With no `timeoutMs` it waits 20 s, and then for an attempt under way to end within
-   * its own time, so that the attempt's reason is the one reported.
+   * its own time, so that the attempt's reason is the one reported. A `timeoutMs` out of the range of
+   * {@link IDeviceMeshNodeOptions.connectTimeoutMs} is refused, whether or not there is a link already.
    */
   public connect(deviceId: string, timeoutMs?: number): Promise<IDeviceMeshLink> {
+    try {
+      requireTimerLimits({ timeoutMs });
+    } catch (error) {
+      return Promise.reject(error);
+    }
     if (this.stopped) return Promise.reject(new Error('device mesh node stopped'));
     const state = this.peers.get(deviceId);
     if (state === undefined) {

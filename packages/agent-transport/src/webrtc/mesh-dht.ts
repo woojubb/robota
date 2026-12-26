@@ -21,6 +21,7 @@ import {
   type ISigningKeyRevocation,
 } from '@robota-sdk/agent-remote-pairing';
 
+import { requireTimerDelays, requireTimerLimits } from '../timer-limits.js';
 import {
   chunkCount,
   chunkJson,
@@ -71,8 +72,15 @@ export interface IMeshDhtOptions {
   readonly relayEndpoints?: () => readonly IMeshCandidate[];
   /** The newest lists this device holds; absent or `undefined`: no list records are published. */
   readonly lists?: () => IPublishedLists | undefined;
+  /**
+   * The longest delay before a pair's records are published, in milliseconds: up to 2147483647, or 0 to
+   * publish without one. Default {@link DEFAULT_MAX_PUBLISH_JITTER_MS}.
+   */
   readonly maxPublishJitterMs?: number;
-  /** How long a candidate lookup may take. */
+  /**
+   * How long a candidate lookup may take, in milliseconds: from 1 to 2147483647, the longest a timer
+   * holds and so the way to say "no limit of mine". Default 6 s.
+   */
   readonly lookupTimeoutMs?: number;
   readonly random?: () => number;
   readonly now?: () => number;
@@ -119,7 +127,10 @@ export class MeshDht implements IMeshCandidateSource {
   private readonly relayLookups = new Map<string, Promise<void>>();
   private closed = false;
 
+  /** Throws for a limit or a delay no timer can hold. */
   public constructor(private readonly options: IMeshDhtOptions) {
+    requireTimerLimits({ lookupTimeoutMs: options.lookupTimeoutMs });
+    requireTimerDelays({ maxPublishJitterMs: options.maxPublishJitterMs });
     this.timeoutMs = options.lookupTimeoutMs ?? DEFAULT_LOOKUP_TIMEOUT_MS;
   }
 
