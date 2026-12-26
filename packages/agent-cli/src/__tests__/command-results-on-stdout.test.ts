@@ -1,10 +1,12 @@
 /**
- * Three of the commands that quote a name from outside on stdout: their text comes without its control
- * sequence, and where the name stands in their JSON it is the exact one.
+ * Commands that quote a value from outside on stdout: the text of `usage`, `session list` and `daemon`
+ * comes without its control sequence, and the JSON of those and of `session events list` is byte for
+ * byte what the command made, that value and the end of its line included.
  */
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 import { withHoldReadClaim } from '@robota-sdk/agent-interface/session/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +14,11 @@ import { createTestProductRuntime } from './helpers/product-runtime.js';
 import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
 import { runSessionListCommand } from '../session-inventory/session-list-command.js';
 import { createInventoryRuntime } from '../session-inventory/__tests__/product-runtime.js';
+import {
+  connectSupervisedDaemon,
+  listSupervisedExternalEvents,
+  listSupervisedSessions,
+} from '../session-inventory/supervised-session-control.js';
 import { runPreparsedCliCommand } from '../startup/preparsed-command-routing.js';
 import { runUsageCommand } from '../usage/usage-command.js';
 
@@ -19,6 +26,18 @@ import type {
   IInteractiveSessionRecord,
   IInteractiveSessionStore,
 } from '@robota-sdk/agent-interface/session';
+
+// What names a live runtime is an id or an address, so the source of one gives the hostile value here.
+vi.mock('../session-inventory/supervised-session-control.js', async (original) => {
+  const actual =
+    await original<typeof import('../session-inventory/supervised-session-control.js')>();
+  return {
+    ...actual,
+    connectSupervisedDaemon: vi.fn(actual.connectSupervisedDaemon),
+    listSupervisedExternalEvents: vi.fn(actual.listSupervisedExternalEvents),
+    listSupervisedSessions: vi.fn(actual.listSupervisedSessions),
+  };
+});
 
 const NOW = '2026-09-05T10:00:00.000Z';
 /** Colour in the 8-bit spelling, which JSON does not escape and a folder may have in its name. */
@@ -87,6 +106,21 @@ function sessionOf(id: string, modelId: string): IInteractiveSessionRecord {
   };
 }
 
+/** Runs a command that the strict parser never sees, and answers with its exit code. */
+async function preparsed(words: readonly string[], cwd: string): Promise<unknown> {
+  const previous = process.exitCode;
+  try {
+    await runPreparsedCliCommand(
+      { productRuntime: createInventoryRuntime(), providerDefinitions: [] },
+      ['node', 'test-product', ...words],
+      cwd,
+    );
+    return process.exitCode;
+  } finally {
+    process.exitCode = previous;
+  }
+}
+
 describe('the result of a command', () => {
   it('`usage` names a model without its control sequence, and as it is in JSON', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date(NOW) });
@@ -99,7 +133,8 @@ describe('the result of a command', () => {
 
     printed = '';
     expect(runUsageCommand(['--timezone', 'UTC', '--format', 'json'], runtime, saved)).toBe(0);
-    expect(JSON.stringify(JSON.parse(printed))).toContain(COLOURED);
+    expect(printed).toContain(`"label": "${COLOURED}"`);
+    expect(printed).toBe(`${JSON.stringify(JSON.parse(printed), null, 2)}\n`);
   });
 
   it('`session list` names a session without its control sequence, and as it is in JSON', async () => {
@@ -112,28 +147,47 @@ describe('the result of a command', () => {
 
     printed = '';
     expect(await runSessionListCommand(['--format', 'json'], runtime, saved)).toBe(0);
-    expect((JSON.parse(printed) as { saved: unknown }).saved).toEqual([
-      { id: COLOURED, availability: 'valid', source: 'project' },
-    ]);
+    expect(printed).toContain(
+      `"saved":[{"id":"${COLOURED}","availability":"valid","source":"project"}]`,
+    );
+    expect(printed).toBe(`${JSON.stringify(JSON.parse(printed))}\n`);
   });
 
   it('`daemon` names its folder without a control sequence', async () => {
     const folder = join(home, COLOURED);
     mkdirSync(folder);
-    const previous = process.exitCode;
-    try {
-      await runPreparsedCliCommand(
-        {
-          productRuntime: createInventoryRuntime(),
-          providerDefinitions: [],
-        },
-        ['node', 'test-product', 'daemon', 'status'],
-        folder,
-      );
-      expect(process.exitCode).toBe(0);
-    } finally {
-      process.exitCode = previous;
-    }
+    expect(await preparsed(['daemon', 'status'], folder)).toBe(0);
     expect(printed).toBe(`No daemon is running in ${join(home, SHOWN)}.\n`);
+  });
+
+  it('`daemon` gives a program the address of its runtime as it is', async () => {
+    vi.mocked(listSupervisedSessions).mockResolvedValueOnce([
+      {
+        id: 'the-daemon',
+        liveness: 'alive',
+        control: 'available',
+        activity: 'idle',
+        daemon: true,
+        cwd: canonicalDirectory(home),
+        generation: 'the-start',
+      },
+    ]);
+    vi.mocked(connectSupervisedDaemon).mockResolvedValueOnce(`ws://127.0.0.1:9/?token=${COLOURED}`);
+    expect(await preparsed(['daemon', 'status', '--json'], home)).toBe(0);
+    expect(printed).toBe(
+      `{"running":true,"id":"the-daemon","url":"ws://127.0.0.1:9/?token=${COLOURED}"}\n`,
+    );
+  });
+
+  it('`session events list` gives a program the names of its grants as they are', async () => {
+    const counters = { accepted: 1, refused: {} } as never;
+    vi.mocked(listSupervisedExternalEvents).mockResolvedValueOnce([
+      { grantId: COLOURED, principal: 'subject', state: 'open', counters },
+    ]);
+    expect(await preparsed(['session', 'events', 'list', 'the-session', '--json'], home)).toBe(0);
+    expect(printed).toBe(
+      `{"id":"the-session","grants":[{"grantId":"${COLOURED}","principal":"subject",` +
+        '"state":"open","counters":{"accepted":1,"refused":{}}}]}\n',
+    );
   });
 });

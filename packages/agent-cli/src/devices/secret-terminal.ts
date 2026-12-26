@@ -262,7 +262,7 @@ function openControllingTty(): ISecretTerminalTty | undefined {
     return undefined;
   }
   const input = new ReadStream(inFd);
-  const output = openedTerminalWriter(outFd);
+  const output = openedTerminalWriter('typed-line', outFd);
   return {
     input,
     output,

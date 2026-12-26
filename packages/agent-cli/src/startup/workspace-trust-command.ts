@@ -11,6 +11,7 @@ import { trustQuestionFor } from './interactive-trust-prompt.js';
 import { createInitialCliWorkspaceSettingsSources } from './workspace-project-composition.js';
 import { providerEnvironmentReferences } from '../product/restart-environment.js';
 import {
+  QuestionNotAnsweredError,
   askOnTerminal,
   nameForTerminal,
   writeErrorLine,
@@ -104,7 +105,15 @@ export async function runWorkspaceTrustCommand(
       const current = await brokered.inspect(cwd);
       writeText(`Workspace: ${nameForTerminal(accessPath(current) ?? cwd)}\n`);
       writeText(formatProjectContributionPreview(current.identity, cwd, runtime));
-      const answer = await askOnTerminal('Trust this exact folder? [y/N] ');
+      let answer: string;
+      try {
+        answer = await askOnTerminal('Trust this exact folder? [y/N] ', {
+          unanswered: 'Workspace trust was not granted.',
+        });
+      } catch (error) {
+        await brokered.release(prepared).catch(() => undefined);
+        throw error;
+      }
       if (!['y', 'yes'].includes(answer.trim().toLowerCase())) {
         await brokered.release(prepared);
         writeText('Workspace trust was not granted.\n');
@@ -134,7 +143,11 @@ export async function runWorkspaceTrustCommand(
     return 0;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    writeErrorLine(`Workspace trust ${action} failed: ${reason}`);
+    writeErrorLine(
+      error instanceof QuestionNotAnsweredError
+        ? reason
+        : `Workspace trust ${action} failed: ${reason}`,
+    );
     return 1;
   }
 }

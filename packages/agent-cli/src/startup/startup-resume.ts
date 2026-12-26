@@ -43,7 +43,11 @@ import type {
 
 /** Asks on stderr and reads the answer from stdin, which the caller checked are both a terminal. */
 export async function confirmResumeOnTerminal(question: string): Promise<boolean> {
-  return /^y(es)?$/i.test((await askOnTerminal(question, { on: 'stderr' })).trim());
+  const answer = await askOnTerminal(question, {
+    on: 'stderr',
+    unanswered: 'No session was resumed or changed.',
+  });
+  return /^y(es)?$/i.test(answer.trim());
 }
 
 /** What a run asked for, and how it can be answered. */

@@ -25,7 +25,7 @@ export class PrintTerminal implements ITerminalOutput {
     writeErrorLine(text);
   }
   prompt(question: string): Promise<string> {
-    return askOnTerminal(question, { plain: true });
+    return askOnTerminal(question, { plain: true, unanswered: 'Nothing was chosen.' });
   }
   async select(options: string[], initialIndex = 0): Promise<number> {
     for (let i = 0; i < options.length; i++) {

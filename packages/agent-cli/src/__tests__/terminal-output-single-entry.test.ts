@@ -4,12 +4,19 @@
  *
  * That one statement is what this scan holds. `for-person.ts` takes the control sequences out of what
  * it writes and `for-program.ts` writes it as it is, which is worth something only as long as no product
- * file goes around the two. The scan reads the product files under `src` and refuses one that takes
- * `process.stdout` or `process.stderr` for anything but its size, whether it is a terminal, how much of
- * it waits, or its events; that uses the console, emits a warning of the process, writes to descriptor
- * 1 or 2, or makes a stream on a terminal; or that takes `process` itself, or one of these from a module,
- * under a name the scan could not follow. A product file may not call something of its own `process`, so
- * that every `process` here is the one of Node.
+ * file goes around the two. The scan reads the product files under `src` and refuses one that
+ *
+ * - takes `process.stdout` or `process.stderr` for anything but its size, whether it is a terminal, how
+ *   much of it waits, or its events;
+ * - uses the console, or emits a warning of the process;
+ * - takes `process`, `globalThis` or `global` itself, where the scan could not follow it;
+ * - takes the process, the console or what makes a stream on a terminal from a module that a string in
+ *   the source names;
+ * - calls a write of `node:fs` with the number 1 or 2, or takes one from that module under another
+ *   name, as a member in brackets with its name, or for something else than to call it there.
+ *
+ * A product file may not call something of its own `process`, `console`, `globalThis` or `global`, so that
+ * each of these here is the one of Node.
  *
  * There is no list of files that may: a place that cannot do without a stream belongs in one of the two
  * files. It parses with TypeScript, so a comment, a message or a program written in a string for another
@@ -28,7 +35,15 @@
  * - the output of a child that was given the streams of this process;
  * - a descriptor of the terminal under a name or in an option, its path, or a write to `process.stdin`,
  *   which on a terminal leads there as well;
- * - a module loaded under a name that is made at run time.
+ * - a module loaded under a name that is made at run time, or named without `node:` to a loader that
+ *   the same file did not make with `createRequire`, or that it gave a further name;
+ * - `node:fs` where the file has it from something else than an import, a loader or another name of it,
+ *   or through the module's `default`; and a write of it whose name is made at run time or stands in
+ *   brackets in a destructuring, that an assignment to a pattern takes, or that an export hands on
+ *   under its own name;
+ * - a program in a string that this process evaluates;
+ * - `util.debuglog` and a report of the process (`process.report`), which Node writes, and the ways that
+ *   only Bun has, such as `Bun.write`.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -50,7 +65,10 @@ const STREAM_EVENTS: ReadonlySet<string> = new Set(['on', 'once', 'off', 'remove
 /** What of `process` prints on stderr besides the stream. */
 const PROCESS_PRINTS: ReadonlySet<string> = new Set(['emitWarning', '_rawDebug']);
 /** The names that lead to a terminal stream wherever they stand. */
-const WATCHED: ReadonlySet<string> = new Set(['process', 'console', 'globalThis']);
+const WATCHED: ReadonlySet<string> = new Set(['process', 'console', 'globalThis', 'global']);
+/** The modules that hand out a terminal stream, or what makes one. */
+const WATCHED_MODULE = /^(?:node:)?(?:process|console|tty)$/u;
+const FS_MODULE = /^(?:node:)?fs$/u;
 /** The calls of `node:fs` that take a descriptor first. */
 const DESCRIPTOR_WRITES: ReadonlySet<string> = new Set([
   'write',
@@ -79,6 +97,105 @@ function productFiles(directory: string, root = directory): string[] {
   });
 }
 
+/** `node` without the parentheses, the casts and the `await` around it. */
+function bare(node: ts.Expression): ts.Expression {
+  return ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isTypeAssertionExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAwaitExpression(node)
+    ? bare(node.expression)
+    : node;
+}
+
+/** The last name of what a call calls: `write` of `write(…)` and of `fs.write(…)`. */
+function calledName({ expression }: ts.CallExpression): string | undefined {
+  const callee = bare(expression);
+  if (ts.isPropertyAccessExpression(callee)) return callee.name.text;
+  return ts.isIdentifier(callee) ? callee.text : undefined;
+}
+
+/** The module a call names in its first argument, where that is a string in the source. */
+function firstText({ arguments: [first] }: ts.CallExpression): string | undefined {
+  return first !== undefined && ts.isStringLiteralLike(first) ? first.text : undefined;
+}
+
+/** The names in one file that stand for `node:fs`, for a write of it, or for a `require` made here. */
+interface ILocalNames {
+  readonly fs: Set<string>;
+  readonly writes: Set<string>;
+  readonly loaders: Set<string>;
+}
+
+/** Whether a call gives the module it names: an import, `require`, or what `createRequire` made. */
+function loadsModule(call: ts.CallExpression, names: ILocalNames): boolean {
+  const callee = bare(call.expression);
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
+  if (ts.isCallExpression(callee)) return calledName(callee) === 'createRequire';
+  const name = calledName(call);
+  return name === 'require' || name === 'getBuiltinModule' || names.loaders.has(name ?? '');
+}
+
+function isFsModule(node: ts.Expression, names: ILocalNames): boolean {
+  const value = bare(node);
+  if (ts.isIdentifier(value)) return names.fs.has(value.text);
+  if (!ts.isCallExpression(value)) return false;
+  const module = firstText(value) ?? '';
+  return module === 'node:fs' || (FS_MODULE.test(module) && loadsModule(value, names));
+}
+
+/** The names of `root`, in the order of the source, so a name made from another one is known too. */
+function localNames(root: ts.SourceFile): ILocalNames {
+  const names: ILocalNames = { fs: new Set(), writes: new Set(), loaders: new Set() };
+  const bind = (name: ts.Node, value: ts.Expression | undefined): void => {
+    if (value === undefined) return;
+    if (ts.isObjectBindingPattern(name)) {
+      if (!isFsModule(value, names)) return;
+      for (const { name: local } of name.elements)
+        if (ts.isIdentifier(local) && DESCRIPTOR_WRITES.has(local.text))
+          names.writes.add(local.text);
+    }
+    if (!ts.isIdentifier(name)) return;
+    const made = bare(value);
+    if (ts.isCallExpression(made) && calledName(made) === 'createRequire')
+      names.loaders.add(name.text);
+    else if (isFsModule(made, names)) names.fs.add(name.text);
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      const { importClause: clause } = node;
+      if (FS_MODULE.test(node.moduleSpecifier.text) && clause !== undefined) {
+        if (clause.name !== undefined) names.fs.add(clause.name.text);
+        if (clause.namedBindings !== undefined && ts.isNamespaceImport(clause.namedBindings))
+          names.fs.add(clause.namedBindings.name.text);
+        else
+          for (const { name, propertyName } of clause.namedBindings?.elements ?? [])
+            if (propertyName?.text === 'default') names.fs.add(name.text);
+            else if (DESCRIPTOR_WRITES.has(name.text)) names.writes.add(name.text);
+      }
+    } else if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      ts.isStringLiteral(node.moduleReference.expression) &&
+      FS_MODULE.test(node.moduleReference.expression.text)
+    )
+      names.fs.add(node.name.text);
+    else if (
+      ts.isVariableDeclaration(node) ||
+      ts.isParameter(node) ||
+      ts.isBindingElement(node) ||
+      ts.isPropertyDeclaration(node)
+    )
+      bind(node.name, node.initializer);
+    else if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken)
+      bind(node.left, node.right);
+    ts.forEachChild(node, visit);
+  };
+  visit(root);
+  return names;
+}
+
 /** Whether the identifier gives something that name, or names a member, rather than read it. */
 function isNameOf(node: ts.Identifier): 'binding' | 'member' | undefined {
   const { parent } = node;
@@ -88,7 +205,9 @@ function isNameOf(node: ts.Identifier): 'binding' | 'member' | undefined {
       ts.isBindingElement(parent) ||
       ts.isFunctionDeclaration(parent) ||
       ts.isFunctionExpression(parent) ||
-      ts.isClassDeclaration(parent) ||
+      ts.isClassLike(parent) ||
+      ts.isEnumDeclaration(parent) ||
+      (ts.isModuleDeclaration(parent) && (parent.flags & ts.NodeFlags.GlobalAugmentation) === 0) ||
       ts.isImportClause(parent) ||
       ts.isNamespaceImport(parent) ||
       ts.isImportSpecifier(parent) ||
@@ -152,6 +271,7 @@ function refusedModule(specifier: string, names: readonly string[]): string | un
 /** Every way `source` goes around the two files, as `<file>:<line> <what it does>`. */
 function waysAround(file: string, source: string): string[] {
   const root = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const names = localNames(root);
   const found: string[] = [];
   const report = (node: ts.Node, what: string | undefined): void => {
     if (what === undefined) return;
@@ -166,8 +286,8 @@ function waysAround(file: string, source: string): string[] {
     if (!ts.isPropertyAccessExpression(parent) || parent.expression !== node)
       return report(node, `takes ${name} other than as ${name}.<member>`);
     const member = parent.name.text;
-    if (name === 'globalThis') {
-      if (WATCHED.has(member)) report(parent, `takes ${member} from globalThis`);
+    if (name === 'globalThis' || name === 'global') {
+      if (WATCHED.has(member)) report(parent, `takes ${member} from ${name}`);
       return;
     }
     if (PROCESS_PRINTS.has(member)) report(parent, `prints with process.${member}`);
@@ -175,12 +295,59 @@ function waysAround(file: string, source: string): string[] {
       report(parent, `takes process.${member} for more than its state and its events`);
   };
 
+  /** A write of `node:fs` given another name, by an import, an export or a destructuring. */
+  const renamedWrite = (
+    node: ts.ImportSpecifier | ts.ExportSpecifier | ts.BindingElement,
+  ): void => {
+    const taken = node.propertyName;
+    if (taken === undefined || !(ts.isIdentifier(taken) || ts.isStringLiteralLike(taken))) return;
+    if (DESCRIPTOR_WRITES.has(taken.text) && node.name.getText(root) !== taken.text)
+      report(node, `takes ${taken.text} of node:fs under another name`);
+  };
+
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       const module = node.moduleSpecifier;
-      if (module !== undefined && ts.isStringLiteral(module))
+      if (module !== undefined && ts.isStringLiteral(module)) {
         report(node, refusedModule(module.text, takenFrom(node)));
+        const bindings = ts.isImportDeclaration(node)
+          ? node.importClause?.namedBindings
+          : node.exportClause;
+        if (
+          FS_MODULE.test(module.text) &&
+          bindings !== undefined &&
+          (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))
+        )
+          for (const element of bindings.elements) renamedWrite(element);
+      }
     }
+    if (
+      ts.isObjectBindingPattern(node) &&
+      'initializer' in node.parent &&
+      node.parent.initializer !== undefined &&
+      isFsModule(node.parent.initializer as ts.Expression, names)
+    )
+      for (const element of node.elements) renamedWrite(element);
+    // A write that is not called where it is named could be called with any descriptor after that.
+    const write =
+      ts.isPropertyAccessExpression(node) && isFsModule(node.expression, names)
+        ? node.name.text
+        : ts.isIdentifier(node) && names.writes.has(node.text) && isNameOf(node) === undefined
+          ? node.text
+          : undefined;
+    if (
+      write !== undefined &&
+      DESCRIPTOR_WRITES.has(write) &&
+      !(ts.isCallExpression(node.parent) && node.parent.expression === node)
+    )
+      report(node, `takes ${write} of node:fs other than to call it`);
+    if (
+      ts.isElementAccessExpression(node) &&
+      isFsModule(node.expression, names) &&
+      ts.isStringLiteralLike(node.argumentExpression) &&
+      DESCRIPTOR_WRITES.has(node.argumentExpression.text)
+    )
+      report(node, `takes ${node.argumentExpression.text} of node:fs by a computed name`);
     if (
       ts.isImportEqualsDeclaration(node) &&
       !node.isTypeOnly &&
@@ -189,17 +356,13 @@ function waysAround(file: string, source: string): string[] {
     )
       report(node, refusedModule(node.moduleReference.expression.text, ['*']));
     if (ts.isCallExpression(node)) {
-      const [first] = node.arguments;
-      const callee = node.expression;
-      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : callee.getText(root);
-      const loads =
-        callee.kind === ts.SyntaxKind.ImportKeyword ||
-        name === 'require' ||
-        name === 'getBuiltinModule';
-      if (loads && first !== undefined && ts.isStringLiteralLike(first))
-        report(node, refusedModule(first.text, ['*']));
+      const module = firstText(node) ?? '';
+      // With `node:` in front it is a module, whatever the call that takes it is named.
+      if (WATCHED_MODULE.test(module) && (module.startsWith('node:') || loadsModule(node, names)))
+        report(node, refusedModule(module, ['*']));
+      const first = node.arguments[0] && bare(node.arguments[0]);
       if (
-        DESCRIPTOR_WRITES.has(name) &&
+        DESCRIPTOR_WRITES.has(calledName(node) ?? '') &&
         first !== undefined &&
         ts.isNumericLiteral(first) &&
         (first.text === '1' || first.text === '2')
@@ -211,14 +374,6 @@ function waysAround(file: string, source: string): string[] {
       if (role === 'binding') report(node, `names something of its own ${node.text}`);
       if (role === undefined) readName(node);
     }
-    // The older name of `globalThis`, which is an ordinary name too: only what is taken from it tells.
-    if (
-      ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'global' &&
-      WATCHED.has(node.name.text)
-    )
-      report(node, `takes ${node.name.text} from global`);
     ts.forEachChild(node, visit);
   };
   visit(root);
@@ -270,8 +425,13 @@ describe('the product source of this package writes to a terminal stream through
     ['(process as NodeJS.Process).stdout.write(text);', 'takes process other than'],
     ['globalThis.process.stdout.write(text);', 'takes process from globalThis'],
     ['globalThis.console.log(text);', 'takes console from globalThis'],
+    ['globalThis.global.process.stdout.write(text);', 'takes global from globalThis'],
     ['global.process.stdout.write(text);', 'takes process from global'],
     ['global.console.log(text);', 'takes console from global'],
+    ["global['process'].stdout.write(text);", 'takes global other than'],
+    ['(global as Host).process.stdout.write(text);', 'takes global other than'],
+    ['const { process: self } = global;', 'takes global other than'],
+    ['const root = global;\nroot.process.stdout.write(text);', 'takes global other than'],
     ["globalThis['process'].stdout.write(text);", 'takes globalThis other than'],
     ['const { process: self } = globalThis;', 'takes globalThis other than'],
     ["import { stdout } from 'node:process';", 'takes process from a module'],
@@ -282,10 +442,22 @@ describe('the product source of this package writes to a terminal stream through
     ["const { stdout } = require('node:process');", 'takes process from a module'],
     ["import self = require('node:process');", 'takes process from a module'],
     ["process.getBuiltinModule('process').stdout.write(text);", 'takes process from a module'],
+    ["requireFrom('node:process').stdout.write(text);", 'takes process from a module'],
+    [
+      "const requireFrom = createRequire(url);\nrequireFrom('process').stdout.write(text);",
+      'takes process from a module',
+      2,
+    ],
+    ["createRequire(url)('console').log(text);", 'takes console from a module'],
+    ["load('node:tty');", 'takes what makes a stream'],
     ["import { Console } from 'node:console';", 'takes console from a module'],
     ["import process from './process.js';", 'names something of its own process'],
     ['const { process } = adapters;', 'names something of its own process'],
     ['const run = (console: Console) => {};', 'names something of its own console'],
+    ['enum process {\n  stdout,\n}', 'names something of its own process'],
+    ['namespace console {}', 'names something of its own console'],
+    ['run(class process {});', 'names something of its own process'],
+    ['const run = (global: Settings) => {};', 'names something of its own global'],
     ['console.error(text);', 'writes with the console'],
     ['const print = console.log;', 'writes with the console'],
     ['const { log } = console;', 'writes with the console'],
@@ -295,6 +467,37 @@ describe('the product source of this package writes to a terminal stream through
     ["import * as fs from 'node:fs';\nfs.writeSync(2, text);", 'writes to descriptor 2', 2],
     ['fs.write(1, text, done);', 'writes to descriptor 1'],
     ['writeFileSync(2, text);', 'writes to descriptor 2'],
+    ['writeSync((1), text);', 'writes to descriptor 1'],
+    ['fs.writeSync(2 as number, text);', 'writes to descriptor 2'],
+    [
+      "import { writeSync as put } from 'node:fs';",
+      'takes writeSync of node:fs under another name',
+    ],
+    ["export { writeSync as put } from 'fs';", 'takes writeSync of node:fs under another name'],
+    [
+      "import * as fs from 'node:fs';\nconst { writeSync: put } = fs;",
+      'takes writeSync of node:fs under another name',
+      2,
+    ],
+    [
+      "const { appendFileSync: put } = require('fs');",
+      'takes appendFileSync of node:fs under another name',
+    ],
+    ["import { writeSync } from 'node:fs';\nconst put = writeSync;", 'other than to call it', 2],
+    ["import { writeSync } from 'node:fs';\nrun({ writeSync });", 'other than to call it', 2],
+    ["import fs from 'node:fs';\nconst put = fs.writeSync;", 'other than to call it', 2],
+    ["import fs from 'node:fs';\nfs.writeSync.call(fs, 1, text);", 'other than to call it', 2],
+    ["import fs = require('node:fs');\nrun(fs.writeSync);", 'other than to call it', 2],
+    [
+      "const fs = await import('node:fs');\nconst files = fs;\nrun(files.write);",
+      'takes write of node:fs other than to call it',
+      3,
+    ],
+    [
+      "import { default as fs } from 'node:fs';\nfs['writeSync'](1, text);",
+      'takes writeSync of node:fs by a computed name',
+      2,
+    ],
     ["import { WriteStream } from 'node:tty';\nnew WriteStream(fd);", 'takes what makes a stream'],
     ["import { ReadStream, WriteStream as Out } from 'tty';", 'takes what makes a stream'],
     ["import * as tty from 'node:tty';\nnew tty.WriteStream(fd);", 'takes what makes a stream'],
@@ -326,9 +529,15 @@ describe('the product source of this package writes to a terminal stream through
     'type TWrite = typeof process.stdout.write;\nlet self: typeof process;',
     "import type { WriteStream } from 'node:tty';\nimport { isatty, type WriteStream as Out } from 'node:tty';",
     "import type { Process } from 'node:process';",
-    'const global = layers.global;\nprint(global.settings);',
+    'print(layers.global.settings);\ndeclare global {\n  interface Window {}\n}',
     'globalThis.fetch(url);\nconst call: typeof globalThis.fetch = fetch;',
+    'global.fetch(url);\nconst call: typeof global.fetch = fetch;',
     "import { writeSync } from 'node:fs';\nwriteSync(fd, bytes, 1, 2);\nwriteFileSync('1', text);",
+    "import { readFileSync as read, writeSync } from 'node:fs';\nlet put: typeof writeSync;",
+    "import * as fs from 'node:fs';\nfs.writeSync(fd, text);\nconst read = fs.readSync;",
+    'const { write: put } = child.stdin;\nconst print = child.stdin.write;\noptions.write(text);',
+    "import { writeSync as put } from './descriptor.js';",
+    "const requireFrom = createRequire(url);\nrequireFrom('koffi');\nrun('process');",
     '// process.stdout.write(text)\nconst script = "process.stdout.write(\'ready\')";',
     "process.on('SIGINT', stop);\nprocess.exit(1);",
   ])('a file that does not is left alone: %s', (source) => {

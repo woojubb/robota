@@ -18,7 +18,9 @@ export interface IResetConfigOptions {
 }
 
 async function confirmViaReadline(question: string): Promise<boolean> {
-  const answer = (await askOnTerminal(question)).trim().toLowerCase();
+  const answer = (await askOnTerminal(question, { unanswered: 'Nothing was deleted.' }))
+    .trim()
+    .toLowerCase();
   return answer === 'y' || answer === 'yes';
 }
 

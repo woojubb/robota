@@ -59,8 +59,13 @@ export interface IInteractiveTrustPromptOptions {
   readonly grant?: (cwd: string) => Promise<TWorkspaceProjectAccess>;
 }
 
+/** What holds when nobody answers the trust question of a start: no session follows it. */
+export const FOLDER_NOT_TRUSTED = 'The folder was not trusted.';
+
 async function confirmOnTerminal(question: string): Promise<boolean> {
-  const answer = (await askOnTerminal(question)).trim().toLowerCase();
+  const answer = (await askOnTerminal(question, { unanswered: FOLDER_NOT_TRUSTED }))
+    .trim()
+    .toLowerCase();
   return answer === 'y' || answer === 'yes';
 }
 

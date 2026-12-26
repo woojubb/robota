@@ -16,7 +16,7 @@
  * it, words included. `nameForTerminal` is there for a name that must not lose any of it, such as the
  * folder of a trust decision: the caller writes the name out with it first.
  */
-import { createInterface } from 'node:readline/promises';
+import { createInterface } from 'node:readline';
 
 import { sanitizeThemeProse } from '@robota-sdk/agent-ui-terminal';
 
@@ -36,9 +36,14 @@ export function forTerminal(text: string): string {
 }
 
 /**
- * `name` with each character that a person cannot see for what it is written out, as in `<U+009D>`: one
- * that a terminal obeys, one that shows as nothing, and one that shows as a space but is not the plain
- * one. The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
+ * `name` with these characters written out, as in `<U+009D>`, by the properties that Unicode gives them:
+ * control characters, format characters, every separator but the plain space, and those a display is to
+ * ignore by default; and the empty Braille pattern. A terminal obeys some of them, and the others mostly
+ * show as nothing or as a space. The class is wide on purpose, so it writes out a few that ordinary
+ * names hold, such as the variation selector of an emoji; and it is not every blank there is, since a
+ * letter or a symbol can be drawn as one. Letters and the marks on them stay, in every script.
+ *
+ * The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
  * character always is one. For a name in a question or a refusal: a person reads all of it, on one line,
  * and it takes nothing of the sentence around it away.
  */
@@ -72,25 +77,62 @@ export function writeTerminalError(error: unknown, otherwise?: string): void {
 }
 
 export interface IQuestionOptions {
+  /** What holds when nobody answers, as one sentence: what was done, and what was not. */
+  readonly unanswered: string;
   /** The stream the question stands on; stdout without it. */
   readonly on?: 'stdout' | 'stderr';
   /** Take the line as it is sent, with no editing and no history, also when both ends are a terminal. */
   readonly plain?: boolean;
 }
 
-/** Asks `question` and answers with the line read from stdin. */
+/** Nobody answered a question. The message says so, and then what holds, in the words of who asked. */
+export class QuestionNotAnsweredError extends Error {
+  constructor(unanswered: string) {
+    super(`The question was not answered. ${unanswered}`);
+    this.name = 'QuestionNotAnsweredError';
+  }
+}
+
+/** For a stream whose reader the same Ctrl-C ended: what is still said on it is lost, not a crash. */
+const readerGone = (): void => undefined;
+
+/**
+ * Asks `question` and answers with the line read from stdin, an unfinished last one among them.
+ *
+ * Rejects with {@link QuestionNotAnsweredError} when no line comes: the input ends or had ended, or
+ * the person leaves with Ctrl-C. That one arrives as a key where the line can be edited, and as a
+ * signal where it cannot, as with stdout in a pipe. What happens then is decided here and not left to
+ * the `question` of readline, which on one runtime rejects and on another never settles.
+ */
 export async function askOnTerminal(
   question: string,
-  { on = 'stdout', plain = false }: IQuestionOptions = {},
+  { unanswered, on = 'stdout', plain = false }: IQuestionOptions,
 ): Promise<string> {
+  const input = process.stdin;
+  const output = process[on];
   const prompt = createInterface({
-    input: process.stdin,
-    output: process[on],
+    input,
+    output,
+    prompt: forTerminal(question),
     ...(plain ? { terminal: false, historySize: 0 } : {}),
   });
+  let leave = (): void => undefined;
   try {
-    return await prompt.question(forTerminal(question));
+    return await new Promise<string>((answer, reject) => {
+      leave = () => reject(new QuestionNotAnsweredError(unanswered));
+      prompt.once('line', answer).once('close', leave).once('error', reject);
+      process.on('SIGINT', leave);
+      prompt.prompt();
+      if (input.readableEnded || input.destroyed) leave();
+    });
+  } catch (error) {
+    // Out of raw mode first; then what is said next starts on a line of its own.
+    prompt.close();
+    output.off('error', readerGone).on('error', readerGone);
+    output.write('\n');
+    throw error;
   } finally {
+    process.off('SIGINT', leave);
     prompt.close();
   }
 }

@@ -22,6 +22,12 @@
  * safe to start again. The keys are locked again however the command ends, and a failure anywhere
  * after the unlock still ends with the status a repaired key calls for.
  *
+ * A question nobody answers ends the command where it stands, with a line that says what was done and
+ * what was not. That holds at the last question too, whether the migrated sessions are the person's:
+ * the migration is done by then, and `enable` stops before it turns secure conversations on. The next
+ * `enable` goes on from there; it seals nothing again, so it has no sessions to ask about, and each
+ * stays unverified until its first resume asks.
+ *
  * `compact` is the history compaction alone, under a marker of its own: two compactions would each
  * rename over the other's file, so it refuses while another migration or compaction runs, and a
  * migration refuses while it runs. A process building a store meanwhile goes on: terminals append to
@@ -46,7 +52,11 @@ import {
   inspectProductPromptHistory,
 } from '../product/session-stores.js';
 import { userPaths } from '../product/user-paths.js';
-import { askOnTerminal, nameForTerminal } from '../terminal-output/for-person.js';
+import {
+  QuestionNotAnsweredError,
+  askOnTerminal,
+  nameForTerminal,
+} from '../terminal-output/for-person.js';
 import { importSealedProjectArchives, importSealedUserArchive } from './secure-archive-import.js';
 import {
   KeyHolder,
@@ -122,7 +132,6 @@ const PROCEED_QUESTION =
   'Some processes above could not be checked. Type proceed to migrate anyway; anything else cancels: ';
 const YES = /^y(es)?$/i;
 const PROCEED = 'proceed';
-const CANCELLED = 'Cancelled. Nothing was changed.\n';
 
 /** A product process appeared while the migration ran; the run stops, incomplete. */
 export class MigrationInterruptedError extends Error {
@@ -319,7 +328,7 @@ function renderPlan(
 function renderSummary(
   options: ISecureMigrateOptions,
   results: readonly string[],
-  ending: 'done' | 'incomplete' | 'failed',
+  ending: 'done' | 'incomplete' | 'failed' | 'stopped',
   action: 'migrate' | 'enable' = 'migrate',
 ): string {
   const cliName = options.productRuntime.vocabulary.cliName;
@@ -333,8 +342,25 @@ function renderSummary(
   return `${lines.join('\n')}\n`;
 }
 
-function confirmOnTerminal(question: string): Promise<string> {
-  return askOnTerminal(question, { on: 'stderr' });
+/**
+ * What a person typed for `question`, or the line that says why there is no answer and that
+ * `standing` holds. It ends the command there: nothing goes on without an answer.
+ */
+async function answerTo(
+  question: string,
+  standing: string,
+  options: ISecureMigrateOptions,
+): Promise<{ readonly answer: string } | { readonly stopped: string }> {
+  const confirm =
+    options.confirm ??
+    ((asked: string) => askOnTerminal(asked, { on: 'stderr', unanswered: standing }));
+  try {
+    return { answer: (await confirm(question)).trim() };
+  } catch (error) {
+    if (error instanceof QuestionNotAnsweredError) return { stopped: `${error.message}\n` };
+    const why = error instanceof Error ? error.name : 'unknown';
+    return { stopped: `The answer could not be read (${why}). ${standing}\n` };
+  }
 }
 
 /**
@@ -497,32 +523,51 @@ export function migratedUnverifiedMessage(amount: number): string {
   );
 }
 
+/** What holds when nobody answers whether the migrated sessions are theirs. */
+function migratedUnansweredMessage(amount: number, enabling: string | undefined): string {
+  const sessions =
+    amount === 1 ? 'the 1 migrated session is' : `the ${amount} migrated sessions are`;
+  return (
+    `The migration is done, but ${sessions} not marked as yours; each asks whether it is yours the ` +
+    'first time it is resumed.' +
+    (enabling === undefined
+      ? ''
+      : ' Secure conversations are not on, and no session starts until they are: run ' +
+        `\`${enabling}\` again to go on from there.`)
+  );
+}
+
 /**
  * Once a migration finished, offers once to mark the sessions it sealed from plaintext as the
  * owner's: sealing says nothing about who wrote them, so only the person can. Only a run that
  * finished, with a person to answer, asks; any other says they are unverified. A yes raises exactly
- * the bytes the run sealed, after checking no product process appeared meanwhile.
+ * the bytes the run sealed, after checking no product process appeared meanwhile. No answer ends the
+ * command, which is told what to say then; `enabling` is the command that would have gone on.
  */
 async function offerMigratedSessions(
   migrated: readonly IStepMigratedSessions[],
   ending: 'done' | 'incomplete' | 'failed',
   context: IMigrationContext,
   options: ISecureMigrateOptions,
-): Promise<void> {
+  enabling?: string,
+): Promise<{ readonly stopped: string } | undefined> {
   const amount = migrated.reduce((sum, batch) => sum + batch.sessions.count, 0);
-  if (amount === 0) return;
+  if (amount === 0) return undefined;
   const interactive =
     options.interactive ?? (process.stdin.isTTY === true && process.stderr.isTTY === true);
   if (ending !== 'done' || !interactive) {
     options.stdout(migratedUnverifiedMessage(amount));
-    return;
+    return undefined;
   }
-  const answer = await orFailed(options, 'The answer could not be read', async () =>
-    (await (options.confirm ?? confirmOnTerminal)(acceptMigratedQuestion(amount))).trim(),
+  const reply = await answerTo(
+    acceptMigratedQuestion(amount),
+    migratedUnansweredMessage(amount, enabling),
+    options,
   );
-  if (answer === EXIT_FAILED || !YES.test(answer)) {
+  if ('stopped' in reply) return reply;
+  if (!YES.test(reply.answer)) {
     options.stdout(migratedUnverifiedMessage(amount));
-    return;
+    return undefined;
   }
   try {
     context.recheckPresence();
@@ -532,7 +577,7 @@ async function offerMigratedSessions(
       `Not marked: ${count(error.appeared.length, 'process', 'processes')} started meanwhile. ` +
         migratedUnverifiedMessage(amount),
     );
-    return;
+    return undefined;
   }
   let adopted = 0;
   let locked = 0;
@@ -557,6 +602,7 @@ async function offerMigratedSessions(
     }
   }
   options.stdout(`${markedMessage(adopted, locked, changed, held, unmarked)}\n`);
+  return undefined;
 }
 
 /**
@@ -636,6 +682,7 @@ async function migrateUnder(
   holder: KeyHolder,
   steps: readonly IMigrationStep[],
   options: ISecureMigrateOptions,
+  repaired: boolean,
   activation?: {
     readonly beforeRun: () => void;
     readonly afterRun: (context: IMigrationContext) => Promise<void>;
@@ -682,22 +729,37 @@ async function migrateUnder(
     renderPlan(options, reports, found, false, activation === undefined ? 'migrate' : 'enable'),
   );
   const needsProceed = found.length > 0;
-  const answer = await orFailed(options, 'The answer could not be read', async () =>
-    (
-      await (options.confirm ?? confirmOnTerminal)(
-        needsProceed ? PROCEED_QUESTION : CONFIRM_QUESTION,
-      )
-    ).trim(),
+  const standing = repaired
+    ? 'Nothing else was changed; unlocking repaired the keyring file, as the warning says.'
+    : 'Nothing was changed.';
+  const reply = await answerTo(
+    needsProceed ? PROCEED_QUESTION : CONFIRM_QUESTION,
+    standing,
+    options,
   );
-  if (answer === EXIT_FAILED) return EXIT_FAILED;
-  if (needsProceed ? answer !== PROCEED : !YES.test(answer)) {
-    options.stderr(CANCELLED);
+  if ('stopped' in reply) {
+    options.stderr(reply.stopped);
+    return EXIT_FAILED;
+  }
+  if (needsProceed ? reply.answer !== PROCEED : !YES.test(reply.answer)) {
+    options.stderr(`Cancelled. ${standing}\n`);
     return EXIT_FAILED;
   }
   activation?.beforeRun();
   const { results, ending, migrated } = await runSteps(steps, context);
   if (activation !== undefined) {
-    await offerMigratedSessions(migrated, ending, context, options);
+    const left = await offerMigratedSessions(
+      migrated,
+      ending,
+      context,
+      options,
+      `${runtime.vocabulary.cliName} secure enable`,
+    );
+    if (left !== undefined) {
+      options.stdout(renderSummary(options, results, 'stopped', 'enable'));
+      options.stderr(left.stopped);
+      return EXIT_FAILED;
+    }
     if (ending === 'done') {
       try {
         await activation.afterRun(context);
@@ -715,8 +777,9 @@ async function migrateUnder(
     return ending === 'done' ? EXIT_OK : ending === 'failed' ? EXIT_FAILED : EXIT_INCOMPLETE;
   }
   options.stdout(renderSummary(options, results, ending));
-  await offerMigratedSessions(migrated, ending, context, options);
-  if (ending === 'failed') return EXIT_FAILED;
+  const left = await offerMigratedSessions(migrated, ending, context, options);
+  if (left !== undefined) options.stderr(left.stopped);
+  if (left !== undefined || ending === 'failed') return EXIT_FAILED;
   return ending === 'incomplete' ? EXIT_INCOMPLETE : EXIT_OK;
 }
 
@@ -743,6 +806,7 @@ export async function runSecureEnable(
       holder,
       options.migrationSteps ?? MIGRATION_STEPS,
       options,
+      unlocked.repaired,
       {
         beforeRun: () => {
           if (runtime.conversationMode === 'plain') {
@@ -807,7 +871,10 @@ export async function runSecureMigrate(
     }
     marker = markerOrRefusal(options, 'secure migrate');
     if (marker === undefined) return withRepair(EXIT_FAILED, unlocked.repaired);
-    return withRepair(await migrateUnder(marker, holder, steps, options), unlocked.repaired);
+    return withRepair(
+      await migrateUnder(marker, holder, steps, options, unlocked.repaired),
+      unlocked.repaired,
+    );
   } finally {
     marker?.release();
     holder.lock('explicit');
