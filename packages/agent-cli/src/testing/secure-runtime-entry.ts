@@ -9,7 +9,7 @@ import { resolveCliRuntimeContext } from '../startup/product-bootstrap.js';
 const runtime = resolveCliRuntimeContext({
   environment: process.env,
   brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS,
-  // The test that opens a link to this runtime decides how long the opening may take.
+  // This runtime does not end the opening of a link for the time it takes: the side that opens the link has its own limit.
   linkHandshakeTimeoutMs: NO_TIMEOUT.timeoutMs,
 });
 overrideProductSecureMode(runtime, true);
