@@ -238,20 +238,6 @@ module.exports = {
       },
     },
     {
-      files: [
-        '**/*.config.js',
-        '**/*.config.ts',
-        '**/webpack.config.js',
-        '**/vite.config.ts',
-        '**/rollup.config.js',
-      ],
-      rules: {
-        'no-restricted-syntax': 'off',
-        'no-magic-numbers': 'off',
-        'max-lines': 'off',
-      },
-    },
-    {
       files: ['apps/agent-web/**/*.{ts,tsx,js,jsx}'],
       extends: ['plugin:jsx-a11y/recommended'],
       rules: {
@@ -390,21 +376,30 @@ module.exports = {
       rules: { 'no-restricted-syntax': ['error', BARE_BUNDLE_SYNTAX] },
     },
   ],
+  // The one list of what no lint reads. ESLint finds an ignore file only in the directory it is
+  // started in, so a pattern kept there would not hold for a package's own `lint` script. Test files
+  // are linted: a pattern that names them would blind the lint to them.
   ignorePatterns: [
-    'website/**/*',
-    'backup/**/*',
-    'docs/**/*',
-    'apps/docs/**/*',
-    'apps/agent-web/**/*',
-    '**/*.d.ts',
-    'dist',
-    'node_modules',
-    'scripts/**/*',
-    '**/jest.setup.js',
-    '**/jest.config.js',
-    '**/.eslintrc.cjs',
+    // Build output
+    'dist/',
+    'build/',
+    'coverage/',
+    'out/',
+    '*.d.ts',
+    // Tool configuration, test setup and scripts. Most of the typed rules' projects cover the sources of
+    // the whole workspace, so a TypeScript file that none of them holds, such as a package's
+    // `vitest.config.ts`, makes the parser build one after the other until memory runs out.
+    '*.config.js',
+    '*.config.mjs',
+    '*.config.ts',
     'vitest.setup.ts',
-    '**/vitest.setup.ts',
-    'packages/*/examples/**/*',
+    'jest.setup.js',
+    'scripts/',
+    '.eslintrc.cjs',
+    // Documentation, the examples inside a package and product surfaces this configuration does not judge
+    'docs/',
+    '/packages/*/examples/',
+    '/apps/agent-web/',
+    '/apps/blog/src/plugins/',
   ],
 };
