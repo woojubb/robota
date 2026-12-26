@@ -22,7 +22,7 @@ import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
 import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 import { unlessEnded } from './helpers/unless-ended.js';
 
-/** What a case uses of this checkout's `openChildBeacon`; the published SDK has none yet. */
+/** What a case uses of `openChildBeacon`, taken from the SDK of this checkout as the CLI of a case is. */
 interface IHookBeacon {
   readonly program: string;
   /** The next process that runs the program; `answers` settles once it has said it still runs. */
