@@ -90,7 +90,8 @@ describe('agent-tools entry surfaces', () => {
 /**
  * Each tool module tells the permission system what its tool does as it loads, so a tool
  * has a classification on whichever entry carries it. Each case loads one entry into a fresh module
- * registry and asks the permission system about a tool that entry defines.
+ * registry and asks the permission system about a tool that entry defines. The profiles outlive a
+ * module registry, so each case first forgets what the imports at the top of this file declared.
  */
 describe('permission profiles are registered by each entry', () => {
   beforeEach(() => {
@@ -99,6 +100,7 @@ describe('permission profiles are registered by each entry', () => {
 
   it('the main entry classifies its tools', async () => {
     const core = await import('@robota-sdk/agent-core');
+    core.clearRegisteredToolProfiles();
     expect(core.evaluatePermission('ToolSearch', {}, 'plan')).not.toBe('auto');
 
     await import('../index.js');
@@ -109,6 +111,7 @@ describe('permission profiles are registered by each entry', () => {
 
   it('./node classifies its tools', async () => {
     const core = await import('@robota-sdk/agent-core');
+    core.clearRegisteredToolProfiles();
     expect(core.evaluatePermission('Read', {}, 'plan')).not.toBe('auto');
 
     await import('../node.js');
