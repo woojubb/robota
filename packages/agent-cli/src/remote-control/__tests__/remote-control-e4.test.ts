@@ -8,7 +8,7 @@ import {
 } from '@robota-sdk/agent-remote-pairing';
 import type { IConfigurableTransport } from '@robota-sdk/agent-interface/transport';
 import type { IProtocolSession } from '@robota-sdk/agent-transport';
-import type { IConnectionApproval, ISignalingClient } from '@robota-sdk/agent-transport/webrtc';
+import type { ISignalingClient } from '@robota-sdk/agent-transport/webrtc';
 import { TransportRegistry } from '@robota-sdk/agent-framework';
 import { createFileTransportSettingsRepository } from '@robota-sdk/agent-framework/node';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -17,6 +17,7 @@ import { join } from 'node:path';
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import type { ITransportHooks } from '../default-transport-factory.js';
 import type { IHostIdentity } from '../host-identity.js';
 import { RemoteControlController } from '../remote-control-controller.js';
 import { createRemoteControlTransportHost } from '../transport-host-adapter.js';
@@ -51,12 +52,7 @@ function realRegistry(): TransportRegistry {
  */
 
 interface ICreatedTransport {
-  hooks: {
-    onPaired: (r?: { sessionKey: string }) => void;
-    onPairingFailed: () => void;
-    onDropped?: () => void;
-    connectionApproval: IConnectionApproval;
-  };
+  hooks: ITransportHooks;
   reconnect: unknown;
   bridge: unknown;
   rendezvous: string | undefined;
@@ -128,6 +124,7 @@ function setup(
   const roomsOpened = new Promise<void>((resolve) => (openRooms = resolve));
   let reportStartFailure: () => void = () => undefined;
   const startFailed = new Promise<void>((resolve) => (reportStartFailure = resolve));
+  const reported: string[] = [];
   const productRuntime = createTestRuntimeContext('/tmp/remote-control-e4-test');
   const controller = new RemoteControlController({
     productRuntime,
@@ -138,7 +135,10 @@ function setup(
     renderQr: () => Promise.resolve('[QR]'),
     trustedDeviceStore: store,
     loadHostIdentity: () => Promise.resolve(identity),
-    reportError: () => reportStartFailure(),
+    reportError: (message) => {
+      reported.push(message);
+      reportStartFailure();
+    },
     createResumeBridge: () =>
       ({
         dispose: vi.fn(),
@@ -190,6 +190,7 @@ function setup(
     productRuntime,
     roomsOpened,
     startFailed,
+    reported,
   };
 }
 
@@ -376,6 +377,50 @@ describe('RemoteControlController reconnect', () => {
     expect(winner.transport.stop).toHaveBeenCalledTimes(winnerStops + 1);
     expect(original.stop).toHaveBeenCalledTimes(originalStops);
     expect(controller.getStatus()).toEqual({ state: 'paired' });
+  });
+
+  it('says why the paired device was dropped, and still opens the reconnect rooms', async () => {
+    const store = memoryStore();
+    const { controller, created, roomsOpened, reported } = setup(store, await hostIdentity());
+    await controller.enable();
+    (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
+      'dev-1',
+      'spki',
+    );
+    created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
+    await store.seeded('dev-1');
+
+    // The order of the transport: the reason first, then the drop.
+    created[0].hooks.onDeliveryError?.(new Error('budget spent'));
+    created[0].hooks.onDropped?.();
+    await roomsOpened;
+
+    expect(reported).toEqual(['Remote control dropped the connected device: budget spent']);
+    expect(controller.getStatus()).toEqual({ state: 'paired' });
+  });
+
+  it('says why a device that came back was dropped, and nothing for a peer without the device', async () => {
+    const store = memoryStore();
+    const { controller, created, roomsOpened, reported } = setup(store, await hostIdentity());
+    await controller.enable();
+    (created[0].reconnect as { onEnroll: (id: string, spki: string) => void }).onEnroll(
+      'dev-1',
+      'spki',
+    );
+    created[0].hooks.onPaired({ sessionKey: generatePairingSecret().secret });
+    await store.seeded('dev-1');
+    created[0].hooks.onDropped?.();
+    await roomsOpened;
+    const [original, winner, loser] = created;
+
+    winner.hooks.onDeliveryError?.(new Error('a room no device has reached'));
+    winner.hooks.onPaired();
+    original.hooks.onDeliveryError?.(new Error('the abandoned first peer'));
+    loser.hooks.onDeliveryError?.(new Error('the losing room'));
+    expect(reported).toEqual([]);
+
+    winner.hooks.onDeliveryError?.(new Error('budget spent'));
+    expect(reported).toEqual(['Remote control dropped the connected device: budget spent']);
   });
 
   it('the reconnect-window ceiling frees the session when no device returns', async () => {
