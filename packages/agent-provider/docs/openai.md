@@ -178,7 +178,7 @@ required; the constructor throws otherwise.
 | `apiSurface`                | `'responses' \| 'chat-completions'`        | Forces the API surface instead of deriving it from `baseURL`.                                                   |
 | `defaultModel`              | `string`                                   | Model used when a call does not name one.                                                                       |
 | `organization`              | `string`                                   | OpenAI organization ID.                                                                                         |
-| `timeout`                   | `number`                                   | Request timeout in milliseconds.                                                                                |
+| `timeout`                   | `number`                                   | Request timeout in milliseconds, from 1 to 2147483647 (default: the client's own).                              |
 | `strictTools`               | `boolean`                                  | Closes tool object schemas and requests OpenAI strict function calling (see above).                             |
 | `parallelToolCalls`         | `boolean`                                  | Captured native parallel function-call generation policy; omitted by default and incompatible with executors.   |
 | `extraBody`                 | `TOpenAICompatibleExtraBody`               | JSON fields merged into every request body; provider-managed fields are rejected (see above).                   |
