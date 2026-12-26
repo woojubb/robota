@@ -101,9 +101,8 @@ describe('/theme list', () => {
   });
 
   it('reports what THIS RUN does and what is saved, never one in place of the other', () => {
-    // Found at the PTY level: reporting the persisted value beside the tier
-    // printed `reduced motion: off (… pinned by flag)` on a `--reduced-motion` run — a line that
-    // contradicts itself, and that answers "is motion reduced right now" with the wrong word.
+    // The persisted value beside the tier would contradict itself on a `--reduced-motion` run, and
+    // answer "is motion reduced right now" with the wrong word.
     const pinnedOn = executeThemeCommand(catalogue({ reducedMotion: false }, 'flag', true), 'list');
     expect(pinnedOn.message).toContain(
       'reduced motion: on for this run (pinned by flag; saved off)',
