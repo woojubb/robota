@@ -58,13 +58,13 @@ alongside the prompt. A request with `seed` is rejected as invalid.
 | `getVideoTaskPathTemplate`    | `string`                 | Task lookup path; `{taskId}` is replaced (default `/contents/generations/tasks/{taskId}`).       |
 | `cancelVideoTaskPathTemplate` | `string`                 | Task cancellation path; `{taskId}` is replaced (default `/contents/generations/tasks/{taskId}`). |
 | `cancelVideoTaskMethod`       | `'POST' \| 'DELETE'`     | HTTP method for cancellation (default `'DELETE'`).                                               |
-| `timeoutMs`                   | `number`                 | Per-request timeout in milliseconds (default `60000`).                                           |
+| `timeoutMs`                   | `number`                 | Per-request timeout in milliseconds, from 1 to 2147483647 (default `60000`).                     |
 | `defaultHeaders`              | `Record<string, string>` | Extra headers added to every request.                                                            |
 
 ## Errors
 
-Every method returns a result object (`{ ok: true, value }` or `{ ok: false, error }`) instead of
-throwing. `error.code` is normalized, and `error.status` holds the HTTP status when the failure was an
+The constructor throws a `ConfigurationError` for a `timeoutMs` outside its range. Every method returns
+a result object (`{ ok: true, value }` or `{ ok: false, error }`) instead of throwing. `error.code` is normalized, and `error.status` holds the HTTP status when the failure was an
 HTTP response:
 
 | `code`                         | When                                                                                                                                  |
