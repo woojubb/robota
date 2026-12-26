@@ -48,7 +48,7 @@ export interface ICancellationResult {
 
 export interface IChildProcessSubagentResultOptions {
   runtime: IChildProcessRuntime;
-  /** How long the worker may take to say anything. Injectable so a test can reach this branch. */
+  /** Milliseconds the worker may take to say anything, as the runner checked it. */
   handshakeBudgetMs?: number;
   /**
    * A PROMISE, because part of the payload cannot be known synchronously — projecting the
@@ -132,11 +132,8 @@ class ChildProcessSubagentResultController {
     private readonly resolve: (result: ISubagentJobResult) => void,
     private readonly reject: (error: Error) => void,
   ) {
-    // `?? DEFAULT` would turn `0` — the plausible spelling of "no deadline" — into a timer that
-    // rejects every job on the next tick. A non-positive budget is not a way to opt out.
-    const budget = options.handshakeBudgetMs;
-    this.handshakeBudgetMs =
-      budget !== undefined && budget > 0 ? budget : DEFAULT_HANDSHAKE_BUDGET_MS;
+    // The runner refused a budget no timer holds when it was made.
+    this.handshakeBudgetMs = options.handshakeBudgetMs ?? DEFAULT_HANDSHAKE_BUDGET_MS;
     // The payload's failure handler is attached HERE, not in `startWorker`, which may be
     // several ticks away — the child has to say `ready` first. A payload that cannot be BUILT (a
     // sandbox whose `snapshot()` throws) fails the job either way, but without this the rejection
