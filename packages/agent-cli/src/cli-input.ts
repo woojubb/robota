@@ -5,6 +5,11 @@ import type { IUserInteraction } from '@robota-sdk/agent-core';
 
 const PRINTABLE_ASCII_START = 32;
 
+/**
+ * Asks for one value of a setup. Ctrl-C here is a person leaving that setup and no failure: it ends the
+ * CLI with exit code 0, or rejects where the caller gave a `signal`; a question of a command follows
+ * another rule, that of `askOnTerminal` in `terminal-output/for-person.ts`.
+ */
 export const promptInput = (
   label: string,
   masked = false,

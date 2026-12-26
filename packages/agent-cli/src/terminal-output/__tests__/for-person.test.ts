@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { PassThrough, Writable } from 'node:stream';
+import { PassThrough } from 'node:stream';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -107,13 +107,29 @@ describe('a question nobody answers', () => {
     expect(terminal.followed()).toEqual([]);
   });
 
-  it('is answered by a last line that the end of the input leaves unfinished', async () => {
-    const terminal = new HeldTerminal();
+  it.each([
+    ['where the line can be edited', { tty: true }],
+    ['with the output in a pipe', {}],
+  ])('is not answered by a line without Enter when the input ends, %s', async (_where, options) => {
+    vi.stubEnv('TERM', 'xterm');
+    const terminal = new HeldTerminal(options);
     const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
     terminal.types('yes');
     terminal.ends();
+    await expect(answer).rejects.toBeInstanceOf(QuestionNotAnsweredError);
+    expect(terminal.followed()).toEqual([]);
+  });
+
+  it.each([
+    ['where the line can be edited', { tty: true }, 'Delete it? [y/N] yes\r\n'],
+    ['with the output in a pipe', {}, 'Delete it? [y/N] '],
+  ])('is answered when Enter comes together with the end, %s', async (_where, options, shown) => {
+    vi.stubEnv('TERM', 'xterm');
+    const terminal = new HeldTerminal(options);
+    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
+    terminal.ends('yes\r');
     expect(await answer).toBe('yes');
-    expect(terminal.shown('stdout')).toBe('Delete it? [y/N] ');
+    expect(terminal.shown('stdout')).toBe(shown);
     expect(terminal.followed()).toEqual([]);
   });
 
@@ -126,17 +142,16 @@ describe('a question nobody answers', () => {
     expect(terminal.followed()).toEqual([]);
   });
 
-  it('is no crash when the reader of the question went with the same Ctrl-C', async () => {
-    const terminal = new HeldTerminal();
-    const gone = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
-    const pipe = new Writable({
-      write: (chunk: Buffer, _encoding, taken) => taken(String(chunk) === '\n' ? gone : null),
-    });
-    const failed = new Promise((resolve) => pipe.once('close', () => resolve(pipe.errored)));
-    vi.spyOn(process, 'stdout', 'get').mockReturnValue(pipe as never);
-    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
-    terminal.interrupts();
-    await expect(answer).rejects.toBeInstanceOf(QuestionNotAnsweredError);
-    expect(await failed).toBe(gone);
-  });
+  it.each(['stdout', 'stderr'] as const)(
+    'is no crash on either stream when their readers went with the same Ctrl-C, asked on %s',
+    async (on) => {
+      const terminal = new HeldTerminal();
+      const answer = askOnTerminal('Delete it? [y/N] ', { unanswered, on });
+      terminal.interruptsThePipeline();
+      await expect(answer).rejects.toBeInstanceOf(QuestionNotAnsweredError);
+      writeText('What the command says after it.\n');
+      writeErrorText('What the command says after it.\n');
+      expect(await terminal.failsWrites()).toEqual({ stdout: 'EPIPE', stderr: 'EPIPE' });
+    },
+  );
 });

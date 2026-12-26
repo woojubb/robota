@@ -6,10 +6,9 @@
  * function here that writes puts its text through the same one. A sentence of the CLI's own goes
  * through it too and comes out the same, so no caller has to decide which text is from outside.
  *
- * `terminal-output-single-entry.test.ts` holds that a write of this package's own product source to a
- * terminal stream leaves through this file, through `for-program.ts`, or on a stream which that one
- * handed out for a named use. It holds no more than that, and its header says what it does not see: for
- * one, whether a text that a person reads was given to this file.
+ * `terminal-output-single-entry.test.ts` refuses the ways around this file and `for-program.ts` which its
+ * header names, in this package's own product source. Every other way passes it, and it cannot judge
+ * everything: for one, whether a text that a person reads was given to this file.
  *
  * Two limits of the sanitizer. Characters that change the direction of text stay; they can reorder a
  * line on the screen. And a sequence that is opened and never closed takes the rest of its line with
@@ -97,12 +96,20 @@ export class QuestionNotAnsweredError extends Error {
 const readerGone = (): void => undefined;
 
 /**
- * Asks `question` and answers with the line read from stdin, an unfinished last one among them.
+ * Asks `question` and answers with the line read from stdin, which Enter ended.
  *
- * Rejects with {@link QuestionNotAnsweredError} when no line comes: the input ends or had ended, or
- * the person leaves with Ctrl-C. That one arrives as a key where the line can be edited, and as a
- * signal where it cannot, as with stdout in a pipe. What happens then is decided here and not left to
- * the `question` of readline, which on one runtime rejects and on another never settles.
+ * Rejects with {@link QuestionNotAnsweredError} when no such line comes: the input ends, had ended or
+ * closes, or the person leaves with Ctrl-C. What was typed without Enter is no answer then. An input
+ * that cannot be read rejects with its own reason, which is how a terminal that went away can show.
+ *
+ * Ctrl-C arrives as a key where the line can be edited, and as a signal where it cannot, as with
+ * stdout in a pipe. What happens is decided here and not left to readline: its `question` rejects on
+ * one runtime and never settles on another, and it hands on an unfinished line when the input ends.
+ *
+ * Not every question is asked here. `promptInput` in `cli-input.ts` follows another rule on purpose:
+ * Ctrl-C there is a person leaving a setup, and ends the CLI with exit code 0 where the caller does not
+ * take it itself. Among the others are a hidden prompt (`startup/hidden-prompt.ts`) and a question at the
+ * controlling terminal (`secure/secure-terminal.ts`, `session-inventory/terminal-confirmation.ts`).
  */
 export async function askOnTerminal(
   question: string,
@@ -121,6 +128,8 @@ export async function askOnTerminal(
     return await new Promise<string>((answer, reject) => {
       leave = () => reject(new QuestionNotAnsweredError(unanswered));
       prompt.once('line', answer).once('close', leave).once('error', reject);
+      // In front of the listener of readline, which passes an unfinished line on as a line.
+      input.prependListener('end', leave).on('close', leave);
       process.on('SIGINT', leave);
       prompt.prompt();
       if (input.readableEnded || input.destroyed) leave();
@@ -128,11 +137,14 @@ export async function askOnTerminal(
   } catch (error) {
     // Out of raw mode first; then what is said next starts on a line of its own.
     prompt.close();
-    output.off('error', readerGone).on('error', readerGone);
+    // On both streams, whichever one the question stood on: the command can still write to the other.
+    for (const stream of [process.stdout, process.stderr])
+      stream.off('error', readerGone).on('error', readerGone);
     output.write('\n');
     throw error;
   } finally {
     process.off('SIGINT', leave);
+    input.off('end', leave).off('close', leave);
     prompt.close();
   }
 }
