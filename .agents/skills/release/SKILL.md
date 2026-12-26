@@ -12,7 +12,9 @@ npm environment. Use one PR per release; do not create a separate version-bump P
    before running `pnpm run version`. Keep that integration on the release branch, not in an extra promotion PR.
    Generate versions with the repository command, never by hand. Open this branch's PR against main.
    An SDK change reaches the CLI as two releases with a pin move between them: once the SDK release is on npm,
-   `node scripts/product/adopt-sdk-pins.mjs --apply` in its own PR into develop, then the CLI release. Until that
+   `node scripts/product/adopt-sdk-pins.mjs --apply` in its own PR into develop, then the CLI release. The script
+   does not touch the `@robota-sdk/workflows` artifact the CLI bundles: qualify one against exactly the SDK versions
+   being pinned (`vendor/robota-workflows/README.md`), and when the pinned one fails, move it in that PR. Until that
    move keep the product's exact npm aliases, also when Changesets warns about them. The version command applies
    every pending changeset, so for an SDK release move those of the CLI and of the private packages it bundles
    aside while it runs, and put them back; a changeset that names both sides is split on develop first. Raise a
