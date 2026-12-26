@@ -154,8 +154,8 @@ serving a production build). The marketing site (`apps/www`, __PROJECT_WEBSITE_H
 
 ## Publishing
 
-Every package that is not `private` is published to npm under `@robota-sdk/` with its own version.
-Private packages and the apps are never published to npm.
+Every package that is not `private` is published to npm under `@robota-sdk/`. The SDK packages carry one
+version and the command line has its own. Private packages and the apps are never published to npm.
 
 Releases publish from GitHub Actions. Run the **Publish to npm** workflow (`.github/workflows/publish.yml`) on
 `main` with the release `tag`, the `component` (`sdk` or `cli`) and, for an SDK package, its directory name as

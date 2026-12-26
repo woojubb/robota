@@ -40,10 +40,10 @@ capability. Each has its own README and a `dev` script (`tsx src/index.ts`).
 
 ## Install and run
 
-Each example is independent — install and run it separately. An example installs the published `@robota-sdk/*`
-packages from npm, copied out on its own and inside this repository alike: the repository's `.npmrc` sets
-`link-workspace-packages=false`, so the examples are pnpm workspace members for shared tooling only and
-resolve their versioned `@robota-sdk/*` dependencies from the registry. The exception is
+Each example is independent — install and run it separately. An example names the exact published version of
+each `@robota-sdk/*` package it uses (`npm:@robota-sdk/<package>@<version>`) and installs it from npm, copied
+out on its own and inside this repository alike; the examples are pnpm workspace members for shared tooling
+only. In your own application, give all of them the same version. The exception is
 [`capabilities/agent-eval/`](./capabilities/agent-eval/), whose outcome baselines link local packages with
 `workspace:^`, so it installs only inside this repository.
 

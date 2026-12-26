@@ -5,9 +5,10 @@ description: Upgrade from the Robota SDK 2.x packages, earlier 3.0 betas and the
 
 # Migrating to 3.x
 
-SDK packages version independently, so read each package's version from your lockfile or the registry
-instead of assuming one number for the whole SDK. [Architecture](./architecture.md) lists the current
-packages.
+The SDK packages are one set with one version, so give every `@robota-sdk` SDK package in your
+application the same number and save it exactly (`npm install --save-exact`): a minor may remove
+something. Only the versions after 3.2.1 and below 5.0.0 were numbered per package.
+[Architecture](./architecture.md) lists the current packages.
 
 This guide has three parts: moving from the 2.x packages, changes since the 3.0 betas, and the packages
 that are now subpaths of merged ones.
@@ -35,14 +36,15 @@ The 2.x packages had short names; 3.x packages are named by role.
 -  "@robota-sdk/openai": "^2.0.9",
 -  "@robota-sdk/anthropic": "^2.0.9",
 -  "@robota-sdk/google": "^2.0.9",
-+  "@robota-sdk/agent-core": "^3.3.0",
-+  "@robota-sdk/agent-plugin": "^3.2.3",
-+  "@robota-sdk/agent-provider": "^3.3.1",
++  "@robota-sdk/agent-core": "<version>",
++  "@robota-sdk/agent-plugin": "<version>",
++  "@robota-sdk/agent-provider": "<version>",
 +  "openai": "^6.0.0",
 +  "@anthropic-ai/sdk": "^0.114.0",
 +  "@google/genai": "^1.52.0",
 ```
 
+`<version>` stands for one exact SDK version, the same on every line.
 `@robota-sdk/agent-provider` has no root export: each vendor is a subpath, and the vendor SDKs
 (`openai`, `@anthropic-ai/sdk`, `@google/genai`) are optional peers that your application installs for
 the subpaths it imports.
@@ -216,9 +218,8 @@ subpaths, and `@robota-sdk/agent-product` keeps its root export beside its subpa
 
 The libraries a subpath needs are optional peer dependencies, so install the ones for the subpaths you
 import: `@anthropic-ai/sdk`, `openai` or `@google/genai` for a provider; `ws`, `hono`, the MCP or ACP
-SDKs and, for `webrtc` and `link`, `@robota-sdk/agent-remote-pairing` and `@robota-sdk/agent-keyring` for a
-transport carrier; `koffi` for `agent-os/file-authority` and `agent-os/node-lock`; and
-`@robota-sdk/agent-core` for an `agent-interface` family other than `analytics` and `tui`.
+SDKs or the WebRTC libraries for a transport carrier; and `koffi` for `agent-os/file-authority` and
+`agent-os/node-lock`. The other `@robota-sdk` packages a package needs come with it.
 
 ---
 

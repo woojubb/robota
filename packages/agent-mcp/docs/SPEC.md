@@ -18,11 +18,11 @@ authoritative, so each guarantee below is stated, and held, once.
 
 ## Non-goals / Boundaries
 
-- Allowed dependencies: `@robota-sdk/agent-core` (sole workspace peer; its `./node` subpath, which
-  holds the shared egress policy, is reached only from this package's own `./node`) and the MCP
-  client packages (`@modelcontextprotocol/client`, with `@modelcontextprotocol/core` for its
-  schemas). Must not import `agent-framework`, `agent-session`, `agent-cli`, or any other `agent-*`
-  package.
+- Allowed dependencies: `@robota-sdk/agent-core` (its `./node` subpath, which holds the shared
+  egress policy, is reached only from this package's own `./node`), `@robota-sdk/agent-os` (its
+  `node-lock`, likewise only from `./node`) and the MCP client packages
+  (`@modelcontextprotocol/client`, with `@modelcontextprotocol/core` for its schemas). Must not
+  import `agent-framework`, `agent-session`, `agent-cli`, or any other `agent-*` package.
 - The main entry is platform-neutral and has no host default. It reaches no file, process, socket
   or `node:` module, and a capability that needs one — the stdio transport, credential files, the
   loopback listener, destination resolution — is a port a Node composition root fills from `./node`.

@@ -14,29 +14,27 @@ constants, which are aliases of the `runtime*` names.
 
 ```bash
 npm install @robota-sdk/agent-roundtable-robota @robota-sdk/agent-core @robota-sdk/agent-roundtable
-# only if you use sessionParticipant from the /session subpath:
+# only if your code constructs a Session for sessionParticipant from the /session subpath:
 npm install @robota-sdk/agent-session
 ```
 
-`@robota-sdk/agent-roundtable` comes along automatically as a regular dependency of this package, but
-the Quick Start below also imports `createRoundtable` and `MemoryConversationStore` from it directly,
-so your own project needs it as a direct dependency too — install it explicitly as shown above (under
-pnpm's default strict `node_modules` or under Yarn PnP, importing a package your project never
-declared fails even though this package's install brought a copy of it in transitively).
-`@robota-sdk/agent-core` is a peer dependency, and `@robota-sdk/agent-session` an optional one needed
-only by the `/session` subpath. This package runs the `ConversationAgent`/`Session` instances the host
-constructs with them, so the host's copies and this package's must be the same install. See "Version
-and compatibility" below for the versions it supports.
+All three come along as regular dependencies of this package, but your code imports from them directly
+(`createRoundtable` and `MemoryConversationStore` in the Quick Start below), so your own project needs
+them as direct dependencies too: under pnpm's default strict `node_modules` or under Yarn PnP, importing
+a package your project never declared fails even though this package's install brought it in.
+This package runs the `ConversationAgent`/`Session` instances the host constructs with them, so the
+host's copies and this package's must be the same install: give them all the same version. See "Version
+and compatibility" below.
 
 ## Supported environments
 
 The package root (`runtimeParticipant`, `runtimeSelector`, `meterJournal`) is platform-neutral: it imports
 no Node built-in and runs wherever `@robota-sdk/agent-core` and `@robota-sdk/agent-roundtable` run. The
 `/session` subpath is Node-only (its manifest maps `browser` to `null`): `sessionParticipant` uses
-`node:crypto` and the peer `@robota-sdk/agent-session`, which reads and writes the filesystem for
-permissions, hooks and persistence. The `/node` subpath
-is Node-only too (`browser` is `null`) and needs only Node built-ins and `@robota-sdk/agent-core`: it holds the
-file recovery journal below, without agent-session or its native dependency. On Node.js the package requires 22.12 or later, matching
+`node:crypto` and `@robota-sdk/agent-session`, which reads and writes the filesystem for
+permissions, hooks and persistence. The `/node` subpath is Node-only too (`browser` is `null`) and needs
+only Node built-ins and `@robota-sdk/agent-core`: it holds the file recovery journal below, and loads
+neither agent-session nor its native dependency. On Node.js the package requires 22.12 or later, matching
 `@robota-sdk/agent-core` and `@robota-sdk/agent-session`.
 
 ## Capabilities by participant kind
@@ -141,9 +139,9 @@ through `createSessionOptions`; this package owns turning a shared increment int
 metering every provider call it makes, and mapping its one supported wait shape (a tool call awaiting
 approval, `robota-session/approval`) onto the roundtable's own wait/resume protocol.
 
-It is imported from the `/session` subpath, not the package root: `sessionParticipant` pulls in
-`@robota-sdk/agent-session`, a cost a consumer of `runtimeParticipant`/`runtimeSelector` alone should
-never pay. A Node host also passes the session's host ports, as below:
+It is imported from the `/session` subpath, not the package root: `sessionParticipant` loads
+`@robota-sdk/agent-session`, which a consumer of `runtimeParticipant`/`runtimeSelector` alone never
+does. A Node host also passes the session's host ports, as below:
 
 ```typescript
 import { realpathSync } from 'node:fs';
@@ -421,13 +419,11 @@ may bill in `providerAttempts`, and the bound covers them.
 ## Version and compatibility
 
 This package, `@robota-sdk/agent-roundtable`, `@robota-sdk/agent-core` and `@robota-sdk/agent-session`
-are versioned independently. Its `peerDependencies` on the latter two are `workspace:^` in source and
-publish as a `^` range of the version each had at publication, so a package manager also accepts a later
-release of the same major line; `@robota-sdk/agent-session` is needed only when the host uses the
-`/session` subpath, since that peer is optional.
+carry one version, and this package depends on exactly that version of the other three. A host that
+installs one of them at another version gets a second copy, whose agents and sessions this package does
+not support; a minor may remove something, so save the version exactly and move all of them together.
 
-That API version is separate from **checkpoint format compatibility**, which this package owns
-independently of any of those three:
+That API version is separate from **checkpoint format compatibility**, which this package owns:
 
 - `sessionParticipant`'s checkpoint is versioned `robota-session/1`; `runtimeParticipant`'s is
   `robota-agent/1`. Both decoders reject any other `version` string outright — there is no silent
