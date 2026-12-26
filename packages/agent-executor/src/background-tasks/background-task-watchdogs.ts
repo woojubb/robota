@@ -7,6 +7,7 @@ import {
   unrefTimer,
   type ITrackedBackgroundTask,
 } from './background-task-manager-helpers.js';
+import { requireTimerLimitOrNone } from './task-time-limits.js';
 
 import type { IBackgroundTaskManagerOptions, TBackgroundTaskTimeoutReason } from './types.js';
 
@@ -42,7 +43,7 @@ export class BackgroundTaskWatchdogController {
     if (task.request.kind !== 'agent') return;
     this.resetIdleTimer(task);
     const maxRuntimeMs = task.request.maxRuntimeMs ?? this.defaults.agentMaxRuntimeMs;
-    if (maxRuntimeMs > 0) {
+    if (maxRuntimeMs !== 0) {
       task.maxRuntimeTimer = setTimeout(() => {
         this.onTimeout(
           task,
@@ -110,7 +111,7 @@ export class BackgroundTaskWatchdogController {
     if (task.idleTimer) clearTimeout(task.idleTimer);
     const idleTimeoutMs =
       task.request.idleTimeoutMs ?? task.request.timeoutMs ?? this.defaults.agentIdleTimeoutMs;
-    if (idleTimeoutMs <= 0) return;
+    if (idleTimeoutMs === 0) return;
     task.idleTimer = setTimeout(() => {
       this.onTimeout(task, 'idle', `Background agent produced no activity for ${idleTimeoutMs}ms`);
     }, idleTimeoutMs);
@@ -139,8 +140,14 @@ export function createBackgroundTaskWatchdogs(
 ): BackgroundTaskWatchdogController {
   return new BackgroundTaskWatchdogController(
     {
-      agentIdleTimeoutMs: options.agentIdleTimeoutMs ?? DEFAULT_AGENT_IDLE_TIMEOUT_MS,
-      agentMaxRuntimeMs: options.agentMaxRuntimeMs ?? DEFAULT_AGENT_MAX_RUNTIME_MS,
+      agentIdleTimeoutMs: requireTimerLimitOrNone(
+        'agentIdleTimeoutMs',
+        options.agentIdleTimeoutMs ?? DEFAULT_AGENT_IDLE_TIMEOUT_MS,
+      ),
+      agentMaxRuntimeMs: requireTimerLimitOrNone(
+        'agentMaxRuntimeMs',
+        options.agentMaxRuntimeMs ?? DEFAULT_AGENT_MAX_RUNTIME_MS,
+      ),
       agentOutputLimitBytes: options.agentOutputLimitBytes ?? DEFAULT_AGENT_OUTPUT_LIMIT_BYTES,
       agentMaxTextDeltas: options.agentMaxTextDeltas ?? DEFAULT_AGENT_MAX_TEXT_DELTAS,
       repetitionWindow: options.repetitionWindow ?? DEFAULT_REPETITION_WINDOW,

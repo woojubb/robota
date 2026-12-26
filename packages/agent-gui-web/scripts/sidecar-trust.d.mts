@@ -1,6 +1,8 @@
 export interface ISidecarTrustStatus {
   readonly state: string;
   readonly workspace: string;
+  /** `workspace` as a person is to read it; no path to open. */
+  readonly folder: string;
   readonly askable: boolean;
   readonly loads?: readonly string[];
 }

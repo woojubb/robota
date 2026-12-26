@@ -25,6 +25,8 @@
 
 import { createHash, type Hash } from 'node:crypto';
 
+import { requireTimerLimits } from '../timer-limits.js';
+
 import type { IFileFrameChannel, IFileOffer } from '@robota-sdk/agent-interface/session-mobility';
 
 /** Why a transfer did not end with the file kept. */
@@ -327,23 +329,42 @@ async function* rechunk(source: AsyncIterable<Uint8Array>, size: number): AsyncG
   if (pending.length > 0) yield pending;
 }
 
+/** Checks the limits of one transfer; a refused one closes the channel, which is this transfer's to close. */
+function requireLimitsOf(
+  channel: IFileFrameChannel,
+  limits: Readonly<Record<string, number | undefined>>,
+): void {
+  try {
+    requireTimerLimits(limits);
+  } catch (error) {
+    channel.close();
+    throw error;
+  }
+}
+
 export interface ISendFileOptions {
   readonly channel: IFileFrameChannel;
   readonly offer: IFileOffer;
   readonly source: IFileSource;
   readonly chunkBytes?: number;
   readonly window?: number;
+  /**
+   * How long the receiver may send nothing while the file is on its way, in milliseconds: from 1 to
+   * 2147483647, the longest a timer holds and so the way to say "no limit of mine". Default 30 s.
+   */
   readonly idleMs?: number;
-  /** How long the receiving operator may take to answer. */
+  /** How long the receiving operator may take to answer, in the same range. Default 5 minutes. */
   readonly decisionMs?: number;
 }
 
 /**
  * Offer a file and, once accepted, send it. Resolves when the receiver confirms it kept the file, or
- * with why it did not. Closes the channel either way.
+ * with why it did not. Closes the channel either way. A limit no timer can hold is no outcome of a
+ * transfer: it rejects, with nothing offered and the channel closed.
  */
 export async function sendFileOverChannel(options: ISendFileOptions): Promise<TFileSendOutcome> {
   const { channel, offer, source } = options;
+  requireLimitsOf(channel, { idleMs: options.idleMs, decisionMs: options.decisionMs });
   const chunkBytes = options.chunkBytes ?? FILE_CHUNK_BYTES;
   const window = options.window ?? FILE_CREDIT_WINDOW;
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;
@@ -411,17 +432,23 @@ export interface IReceiveFileOptions {
    */
   readonly admit: (offer: IFileOffer, signal: AbortSignal) => Promise<TFileAdmission>;
   readonly window?: number;
+  /**
+   * How long the sender may send nothing, in milliseconds: from 1 to 2147483647, the longest a timer
+   * holds and so the way to say "no limit of mine". Default 30 s.
+   */
   readonly idleMs?: number;
 }
 
 /**
  * Receive one file: the channel's first frame is the offer. Resolves with where the verified file was
- * kept, or with why nothing was. Closes the channel either way.
+ * kept, or with why nothing was. Closes the channel either way. A limit no timer can hold is no outcome of
+ * a transfer: it rejects, with nothing read and the channel closed.
  */
 export async function receiveFileOverChannel(
   options: IReceiveFileOptions,
 ): Promise<TFileReceiveOutcome> {
   const { channel } = options;
+  requireLimitsOf(channel, { idleMs: options.idleMs });
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_FILE_BYTES;
   const window = options.window ?? FILE_CREDIT_WINDOW;
   const idleMs = options.idleMs ?? DEFAULT_IDLE_MS;

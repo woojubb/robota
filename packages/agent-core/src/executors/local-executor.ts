@@ -4,6 +4,7 @@ import {
 } from './local-executor-model-effort';
 import { AbstractExecutor } from '../abstracts/abstract-executor';
 import { createSettlementCollector } from './local-executor-settlement';
+import { requireTimerLimit } from '../utils/timer-limit';
 
 import type {
   IChatExecutionRequest,
@@ -48,11 +49,13 @@ export class LocalExecutor extends AbstractExecutor {
   constructor(config: ILocalExecutorConfig = {}) {
     super();
     this.config = {
-      timeout: 30000,
       maxRetries: 3,
-      retryDelay: 1000,
       enableLogging: false,
       ...config,
+      timeout: requireTimerLimit('timeout', config.timeout ?? 30000),
+      // Zero is no delay: the next attempt starts at once.
+      retryDelay:
+        config.retryDelay === 0 ? 0 : requireTimerLimit('retryDelay', config.retryDelay ?? 1000),
     };
   }
 
@@ -222,13 +225,7 @@ export class LocalExecutor extends AbstractExecutor {
   override validateConfig(): boolean {
     try {
       // Validate executor config
-      if (this.config.timeout <= 0) {
-        return false;
-      }
       if (this.config.maxRetries < 0) {
-        return false;
-      }
-      if (this.config.retryDelay < 0) {
         return false;
       }
 

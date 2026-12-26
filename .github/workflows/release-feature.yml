@@ -87,7 +87,7 @@ jobs:
       contents: read
       packages: write
     env:
-      PRODUCT_BUILD_ENV: ${{ github.event.inputs.product_env || vars.PRODUCT_BUILD_ENV }}
+      PRODUCT_BUILD_ENV: ${{ vars.PRODUCT_BUILD_ENV }}
       NATIVE_RUN_ID: ${{ needs.prerequisites.outputs.native_run }}
       FEATURE_REGISTRY: ghcr.io
       FEATURE_NAMESPACE: woojubb/devcontainer-features

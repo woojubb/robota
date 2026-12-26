@@ -1,5 +1,39 @@
 # @robota-sdk/agent-session
 
+## 3.7.0
+### Minor Changes
+
+- a9002fa: `Session.shutdown()` resolves only when no hook of the session runs any more. Beside `SessionEnd`, which fires as soon as the record is saved, it now waits for the hooks that nothing awaited: `SessionStart`, `PreModelCall`, `PostModelCall`, `PermissionDecision`, `PostToolUse`, `PostCompact`, `Stop` and `StopFailure`. One of them that is slow delays only the end of `shutdown()`. `run()` returns before them as it did, and their failure is still only logged. The wait is as long as the hook's executor allows, 600 seconds by default for a command hook and 10 for an HTTP hook, so a host that has to leave sooner bounds its own wait.
+  
+  `Session.whenBackgroundHooksSettled()` resolves once those hooks have ended.
+- f66e8de: `NodeSessionStore` takes `maxHeldRecords`: how many records a store that seals remembers so it can save them while the keys are locked, beside those of the sessions it runs. It stays 32 when not given. `StoredSessionRecords` takes it with the refusal words, and `IStoredSessionRecordsOptions` names both.
+- 391d531: `Session.shutdown()` and `whenBackgroundHooksSettled()` wait for every hook fired for the session without being awaited, whichever package fires it: `SubagentStart`, `SubagentStop`, `WorktreeCreate`, `WorktreeRemove`, and the hooks of a subagent or fork that runs in the same process. Before, they knew only the hooks the session fired itself, and the others could still run after the shutdown. `agent-core` exports the owner, `BackgroundHooks`, and `Session` accepts one as `backgroundHooks`. The options of `createWorktreeSubagentRunner` state `trackBackgroundHook`, which hands its hooks to that owner.
+
+### Patch Changes
+
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [713468b]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [391d531]
+- Updated dependencies [450a64f]
+- Updated dependencies [496b355]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-os@3.5.0
+  - @robota-sdk/agent-interface@3.7.0
+
 ## 3.6.0
 ### Minor Changes
 

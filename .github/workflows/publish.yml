@@ -1,34 +1,30 @@
 name: Publish to npm
 run-name: ${{ inputs.component == 'sdk' && 'Publish SDK to npm' || 'Publish CLI to npm' }}
 
-# Publishes one package at its release version through npm trusted publishing (OIDC):
-# no npm token is stored anywhere; each run gets a short-lived, run-scoped credential and provenance is
-# attached automatically. npm accepts it only for this workflow file running in the `npm-publish`
-# environment, which requires the owner's approval and allows `main` only. A package's first publish
-# still needs the owner's OTP (a trusted publisher can only be configured for an existing package).
+# Publishes the SDK packages whose versions the registry does not have, or the CLI, through npm trusted
+# publishing (OIDC): no npm token is stored anywhere; each run gets a short-lived, run-scoped credential
+# and provenance is attached automatically. npm accepts it only for this workflow file running in the
+# `npm-publish` environment, which requires the owner's approval and allows `main` only. A package
+# npm has never seen is refused: a trusted publisher can only be configured for an existing package.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing release tag whose commit must exactly equal the protected main commit being published.'
+        description: 'Existing tag of the protected main commit being published: sdk-<first 12 hex digits of that commit>, or the CLI version tag.'
         required: true
         type: string
       component:
-        description: 'Publish either the SDK or the CLI.'
+        description: 'Publish either the SDK packages with a new version, or the CLI.'
         required: true
         type: choice
         options: [cli, sdk]
         default: cli
-      package:
-        description: 'SDK package directory without the scope, for example agent-core. Leave blank for CLI.'
-        required: false
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: npm-publish-${{ inputs.component }}-${{ inputs.package || 'agent-cli' }}
+  group: npm-publish-${{ inputs.component }}
   cancel-in-progress: false
 
 jobs:
@@ -36,14 +32,14 @@ jobs:
     name: prepare release tarballs
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: ${{ inputs.component == 'sdk' && 20 || 8 }}
     env:
       PRODUCT_BUILD_ENV: ${{ vars.PRODUCT_BUILD_ENV }}
       RELEASE_COMPONENT: ${{ inputs.component }}
-      RELEASE_PACKAGE: ${{ inputs.package }}
     outputs:
       release_tag: ${{ steps.release.outputs.tag }}
       artifact_id: ${{ steps.pack.outputs.artifact-id }}
+      upload: ${{ steps.tarballs.outputs.upload }}
     permissions:
       contents: read
     steps:
@@ -69,6 +65,11 @@ jobs:
           main_commit=$(git rev-parse refs/remotes/origin/main)
           if [ "$tag_commit" != "$GITHUB_SHA" ] || [ "$main_commit" != "$GITHUB_SHA" ]; then
             echo "::error::The release tag, workflow source, and protected main must be the same commit."
+            exit 1
+          fi
+          # The SDK packages have no common version, so their tag names the commit it points to.
+          if [ "$RELEASE_COMPONENT" = sdk ] && [ "$TAG" != "sdk-${tag_commit:0:12}" ]; then
+            echo "::error::The SDK release tag of this commit is sdk-${tag_commit:0:12}."
             exit 1
           fi
           echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
@@ -97,22 +98,24 @@ jobs:
           TAG: ${{ github.event.inputs.tag }}
         run: |
           set -euo pipefail
-          node - <<'NODE'
+          node --input-type=module - <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { basename, join } from 'node:path';
+          import { releasePackages } from './scripts/harness/workspace-packages.mjs';
           const component = process.env.RELEASE_COMPONENT;
-          if (!['cli', 'sdk'].includes(component)) throw new Error('Unknown release component');
-          const name = component === 'cli' ? 'agent-cli' : process.env.RELEASE_PACKAGE;
-          if (!/^[a-z0-9][a-z0-9._-]*$/.test(name ?? '') ||
-              (component === 'sdk' && name === 'agent-cli') ||
-              (component === 'cli' && process.env.RELEASE_PACKAGE)) throw new Error('Invalid package selection');
-          const manifest = require(`./packages/${name}/package.json`);
-          if (/^(sdk|app)-/.test(process.env.PROJECT_RELEASE_TAG_PREFIX ?? '')) throw new Error('sdk- and app- are reserved for independent tags');
-          const expectedTag = `${component === 'sdk' ? `sdk-${name}-` : ''}${process.env.PROJECT_RELEASE_TAG_PREFIX ?? ''}${manifest.version}`;
-          if (!process.env.PROJECT_RELEASE_TAG_PREFIX || process.env.TAG !== expectedTag) {
-            throw new Error(`release tag must match the selected component version (${expectedTag})`);
+          const packages = releasePackages('.', component);
+          if (!packages.length) throw new Error('the release component must have public packages');
+          if (component === 'cli') {
+            const { version } = JSON.parse(readFileSync(join(packages[0].dir, 'package.json'), 'utf8'));
+            const prefix = process.env.PROJECT_RELEASE_TAG_PREFIX ?? '';
+            if (/^(sdk|app)-/.test(prefix)) throw new Error('sdk- and app- are reserved for independent tags');
+            if (!prefix || process.env.TAG !== `${prefix}${version}`) {
+              throw new Error(`release tag must match the CLI version (${prefix}${version})`);
+            }
           }
           if (!/^@[a-z0-9][a-z0-9._-]*$/.test(process.env.PRODUCT_PACKAGE_SCOPE ?? '') ||
-              manifest.name !== `${process.env.PRODUCT_PACKAGE_SCOPE}/${name}` || manifest.private === true) {
-            throw new Error('selected public package does not match the configured package scope');
+              packages.some(({ dir, name }) => name !== `${process.env.PRODUCT_PACKAGE_SCOPE}/${basename(dir)}`)) {
+            throw new Error('the public packages do not match the configured package scope');
           }
           if (!/^https:\/\//.test(process.env.PROJECT_NPM_REGISTRY_URL ?? '')) {
             throw new Error('publication requires a configured HTTPS npm registry');
@@ -122,26 +125,24 @@ jobs:
           }
           NODE
       - name: Prepare the configured product packages once
+        id: tarballs
         working-directory: ${{ env.PRODUCT_WORKSPACE }}
         run: |
-          if [ "$RELEASE_COMPONENT" = cli ]; then
-            RELEASE_PACKAGE=agent-cli
-          fi
-          export RELEASE_PACKAGE
-          pnpm install --frozen-lockfile --filter robota-monorepo --filter "{packages/$RELEASE_PACKAGE}..."
-          RELEASE_VERSION=$(node -p "require('./packages/' + process.env.RELEASE_PACKAGE + '/package.json').version")
-          export RELEASE_VERSION RELEASE_PACKAGE
-          bash scripts/publish/publish-packages.sh --prepare-only --pack-dir "$RUNNER_TEMP/npm-release/tarballs"
+          bash scripts/publish/publish-packages.sh --pack-dir "$RUNNER_TEMP/npm-release/tarballs"
           node --input-type=module <<'NODE'
-          import { writeFileSync } from 'node:fs';
+          import { appendFileSync, readdirSync, writeFileSync } from 'node:fs';
           const keys = ['PRODUCT_PACKAGE_SCOPE', 'PROJECT_REPOSITORY_URL', 'PROJECT_NPM_REGISTRY_URL',
             'PROJECT_PACKAGE_ACCESS', 'PRODUCT_CONFIG_SHA256', 'RELEASE_TAG', 'RELEASE_SOURCE_COMMIT',
-            'RELEASE_COMPONENT', 'RELEASE_PACKAGE', 'RELEASE_VERSION'];
+            'RELEASE_COMPONENT'];
           writeFileSync(process.env.RUNNER_TEMP + '/npm-release/publication.json',
             JSON.stringify(Object.fromEntries(keys.map(key => [key, process.env[key] ?? '']))));
+          const upload = readdirSync(process.env.RUNNER_TEMP + '/npm-release/tarballs').some(file => file.endsWith('.tgz'));
+          appendFileSync(process.env.GITHUB_OUTPUT, `upload=${upload}\n`);
+          if (!upload) console.log('::notice::The registry already has every version of this release; nothing is uploaded and no approval is asked for.');
           NODE
       - uses: actions/upload-artifact@v7
         id: pack
+        if: steps.tarballs.outputs.upload == 'true'
         with:
           name: npm-tarballs-${{ github.run_id }}
           path: ${{ runner.temp }}/npm-release
@@ -152,9 +153,10 @@ jobs:
   publish:
     name: publish
     needs: prepare
+    if: needs.prepare.outputs.upload == 'true'
     runs-on: ubuntu-latest
-    # Upload, then wait up to 20 minutes for the registry to serve the version, `latest` and the tarball and for the
-    # install lock to resolve it (scripts/publish/confirm-registry-publication.mjs), then receipt and attestation.
+    # Upload, then wait up to 20 minutes for the registry to serve each version, `latest` and tarball and for the
+    # install lock to resolve them (scripts/publish/confirm-registry-publication.mjs), then receipt and attestation.
     timeout-minutes: 30
     environment: npm-publish
     outputs:
@@ -180,19 +182,22 @@ jobs:
         env:
           TAG: ${{ github.event.inputs.tag }}
           COMPONENT: ${{ inputs.component }}
-          PACKAGE: ${{ inputs.package }}
         run: |
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
           node --input-type=module <<'NODE'
           import { appendFileSync, readFileSync } from 'node:fs';
           const data = JSON.parse(readFileSync(process.env.RUNNER_TEMP + '/npm-release/publication.json'));
-          const name = process.env.COMPONENT === 'cli' ? 'agent-cli' : process.env.PACKAGE;
-          if (data.RELEASE_SOURCE_COMMIT !== process.env.GITHUB_SHA || data.RELEASE_TAG !== process.env.TAG || data.RELEASE_COMPONENT !== process.env.COMPONENT || data.RELEASE_PACKAGE !== name)
+          if (data.RELEASE_SOURCE_COMMIT !== process.env.GITHUB_SHA || data.RELEASE_TAG !== process.env.TAG || data.RELEASE_COMPONENT !== process.env.COMPONENT)
             throw new Error('Prepared publication does not match this release.');
-          for (const [key, value] of Object.entries(data)) {
-            if (!/^[A-Z][A-Z0-9_]*$/.test(key) || /[\r\n]/.test(value)) throw new Error('Invalid publication environment.');
-            appendFileSync(process.env.GITHUB_ENV, key + '=' + value + '\n');
-          }
+          // The later steps of this job read exactly these. The artifact does not choose what is set next to the
+          // publishing identity: another key could be one that later processes obey, such as BASH_ENV or LD_PRELOAD.
+          const keys = ['PRODUCT_PACKAGE_SCOPE', 'PROJECT_REPOSITORY_URL', 'PROJECT_NPM_REGISTRY_URL',
+            'PROJECT_PACKAGE_ACCESS', 'PRODUCT_CONFIG_SHA256', 'RELEASE_TAG', 'RELEASE_SOURCE_COMMIT',
+            'RELEASE_COMPONENT'];
+          const refused = [...new Set([...keys, ...Object.keys(data)])].filter(key =>
+            !keys.includes(key) || typeof data[key] !== 'string' || /[\r\n]/.test(data[key]));
+          if (refused.length) throw new Error('Prepared publication has an unexpected, missing or invalid entry: ' + JSON.stringify(refused));
+          appendFileSync(process.env.GITHUB_ENV, keys.map(key => key + '=' + data[key] + '\n').join(''));
           NODE
       - name: Publish only missing packages from the retained tarballs
         env:
@@ -248,7 +253,15 @@ jobs:
           manifest="$RUNNER_TEMP/release-receipt/npm-release-integrity.json"
           lock="$RUNNER_TEMP/release-receipt/npm-release-package-lock.json"
           notes='Package integrity receipt; native and desktop assets follow their verified workflows.'
-          if [ "$COMPONENT" = sdk ]; then notes='SDK package integrity receipt.'; fi
+          if [ "$COMPONENT" = sdk ]; then
+            notes=$(node -e '
+              const { versions, packages } = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+              const published = new Set(packages.map(({ name }) => name));
+              console.log("The SDK packages of this release. An application that depends on several of them takes these versions together.\n");
+              for (const [name, version] of Object.entries(versions))
+                console.log(`- ${name}@${version}${published.has(name) ? " (new)" : ""}`);
+            ' "$manifest")
+          fi
           if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" \
               --notes "$notes" --latest=false ||

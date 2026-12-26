@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-provider",
-  "version": "3.5.2",
+  "version": "3.6.0",
   "description": "AI provider implementations for the Robota SDK: Anthropic, OpenAI, Gemini, DeepSeek, Qwen, Gemma, ByteDance and the OpenAI-compatible protocol base, one subpath per vendor",
   "type": "module",
   "sideEffects": false,
@@ -192,7 +192,7 @@
     "prepublishOnly": "bash ../../scripts/check-pnpm-publish.sh"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "workspace:^"
+    "@robota-sdk/agent-core": "workspace:*"
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": "^0.114.0",

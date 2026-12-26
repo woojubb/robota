@@ -28,6 +28,10 @@ export interface IToolCallHandoffProvenance {
  * `agent-mcp`) is the one enforcer of the call's actual budget.
  */
 export interface IToolCallHandoffPolicy {
+  /**
+   * Milliseconds a call may hold its turn before it is handed off, a whole number from 1 to 2147483647.
+   * Building the session refuses any other number. A host that wants no handoff gives no policy.
+   */
   readonly thresholdMs: number;
   readonly budgetMs: number;
   readonly toolNames: readonly string[];

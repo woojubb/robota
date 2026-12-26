@@ -11,6 +11,7 @@
  */
 
 import { SdkHttpError } from '@modelcontextprotocol/client';
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { openStatelessSession } from './stateless-session.js';
 import {
   buildDeclaredCapabilities,
@@ -34,6 +35,7 @@ import { createElicitationHandler, MCPElicitationCalls } from './elicitation.js'
 import { MCPStdioError } from './stdio-error.js';
 import { outboundTraceHeaders } from './trace-propagation.js';
 import { withDispatchAdmission } from './effect-dispatch.js';
+import { requireRequestLimit } from './request-limit.js';
 import { MCPDiscoveryError } from '../catalog/types.js';
 
 import type { IMCPDiscovery, IMCPServerIdentity } from '../catalog/types.js';
@@ -204,6 +206,8 @@ function registerListChangedHandlers(
  * pinned (`./stateless-session.ts`). Implemented in this file against the interfaces above.
  */
 export async function openMcpSession(options: IMCPOpenSessionOptions): Promise<IMCPSession> {
+  requireTimerLimit('timeouts.startupMs', options.timeouts.startupMs);
+  requireTimerLimit('timeouts.perCallMs', options.timeouts.perCallMs);
   if (options.skills && options.protocolVersion !== STATELESS_PROTOCOL_VERSION)
     throw new MCPSessionError(
       'unsupported-protocol-version',
@@ -288,6 +292,7 @@ export async function openMcpSession(options: IMCPOpenSessionOptions): Promise<I
     instructions,
     declaredCapabilities,
     async discover(discoverOptions: IMCPDiscoverOptions): Promise<IMCPDiscovery> {
+      requireTimerLimit('perRequestTimeoutMs', discoverOptions.perRequestTimeoutMs);
       try {
         const discovery = await discoverAll(
           client,
@@ -323,6 +328,7 @@ export async function openMcpSession(options: IMCPOpenSessionOptions): Promise<I
       args: TToolParameters,
       callOptions?: IMCPToolCallOptions,
     ): Promise<IMCPToolCallResult> {
+      requireRequestLimit(callOptions);
       const outputSchema = outputSchemas.get(name);
       // The call's own request carries them, and no other: they are this call's per-request headers.
       const traceHeaders =
@@ -394,6 +400,7 @@ export async function openMcpSession(options: IMCPOpenSessionOptions): Promise<I
       uri: string,
       readOptions?: IMCPReadResourceOptions,
     ): Promise<IMCPReadResourceResult> {
+      requireRequestLimit(readOptions);
       if (declaredCapabilities.resources === undefined)
         throw new Error('MCP server did not declare resources');
       try {

@@ -48,14 +48,14 @@ function emittingSession(
 }
 
 describe('SessionSlot', () => {
-  it('moves registered listeners onto the replacing session', async () => {
+  it('moves registered listeners onto the next session', () => {
     const first = emittingSession('s-1');
     const second = emittingSession('s-2');
     const slot = new SessionSlot<IEmittingSession>(first);
     const onText = vi.fn();
     slot.on('text_delta', onText);
 
-    await slot.replace(second);
+    slot.moveTo(second);
 
     first.emit('text_delta', 'old');
     second.emit('text_delta', 'new');
@@ -63,7 +63,7 @@ describe('SessionSlot', () => {
     expect(first.listenerCount()).toBe(0);
   });
 
-  it('does not move a listener that was removed before the replace', async () => {
+  it('does not move a listener that was removed before the move', () => {
     const first = emittingSession('s-1');
     const second = emittingSession('s-2');
     const slot = new SessionSlot<IEmittingSession>(first);
@@ -71,44 +71,31 @@ describe('SessionSlot', () => {
     slot.on('text_delta', onText);
     slot.off('text_delta', onText);
 
-    await slot.replace(second);
+    slot.moveTo(second);
 
     second.emit('text_delta', 'new');
     expect(onText).not.toHaveBeenCalled();
   });
 
-  it('shuts the replaced session down and makes the next one current', async () => {
+  it('makes the next session current', () => {
     const first = emittingSession('s-1');
     const second = emittingSession('s-2');
     const slot = new SessionSlot<IEmittingSession>(first);
 
-    await slot.replace(second);
+    slot.moveTo(second);
 
-    expect(first.shutdown).toHaveBeenCalledTimes(1);
-    expect(second.shutdown).not.toHaveBeenCalled();
     expect(slot.current).toBe(second);
     expect(slot.getSession().getSessionId()).toBe('s-2');
   });
 
-  it("emits session_switched with the new session's id to the slot's listeners", async () => {
+  it("emits session_switched with the new session's id to the slot's listeners", () => {
     const slot = new SessionSlot<IEmittingSession>(emittingSession('s-1'));
     const onSwitched = vi.fn<IInteractiveSessionEvents['session_switched']>();
     slot.on('session_switched', onSwitched);
 
-    await slot.replace(emittingSession('s-2'));
+    slot.moveTo(emittingSession('s-2'));
 
     expect(onSwitched).toHaveBeenCalledTimes(1);
-    expect(onSwitched).toHaveBeenCalledWith({ sessionId: 's-2' });
-  });
-
-  it('still switches when the old session never finishes shutting down', async () => {
-    const wedged = emittingSession('s-1', { shutdown: () => new Promise<void>(() => undefined) });
-    const slot = new SessionSlot<IEmittingSession>(wedged, { shutdownTimeoutMs: 10 });
-    const onSwitched = vi.fn();
-    slot.on('session_switched', onSwitched);
-
-    await slot.replace(emittingSession('s-2'));
-
     expect(onSwitched).toHaveBeenCalledWith({ sessionId: 's-2' });
   });
 
@@ -156,7 +143,7 @@ describe('SessionSlot', () => {
       stopWaitingSelfPacedLoop: vi.fn(async () => ({ kind: 'stopped' as const, loopId: 'loop_a' })),
     });
     const slot = new SessionSlot<IEmittingSession>(emittingSession('s-1'));
-    await slot.replace(second);
+    slot.moveTo(second);
 
     await expect(slot.readExecutionWorkspaceDetail('main')).resolves.toBe(page);
     expect(second.readExecutionWorkspaceDetail).toHaveBeenCalledWith('main');
@@ -171,7 +158,7 @@ describe('SessionSlot', () => {
     const first = emittingSession('s-1');
     const second = emittingSession('s-2');
     const slot = new SessionSlot<IEmittingSession>(first);
-    await slot.replace(second);
+    slot.moveTo(second);
 
     const forwarded = Object.values(SESSION_CAPABILITY_MEMBER_KEYS)
       .flat()

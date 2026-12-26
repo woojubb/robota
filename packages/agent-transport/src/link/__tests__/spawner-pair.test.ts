@@ -16,6 +16,7 @@ import {
 } from '@robota-sdk/agent-keyring';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { UNHELD_LIMITS, refusalOf } from '../../__tests__/unheld-limits.js';
 import {
   SPAWNER_PAIR_FD,
   SpawnerPairError,
@@ -152,40 +153,61 @@ describe('the runtime end of the spawner pair', () => {
 
   it.each([
     ['the spawner wrote nothing', Buffer.alloc(0), undefined],
-    ['the identity refuses what it read', Buffer.alloc(SPAWNER_EXCHANGE_MESSAGE_BYTES, 0), undefined],
-    ['the answer cannot be written', undefined, Object.assign(new Error('broken pipe'), { code: 'EPIPE' })],
-  ])('lets the runtime say why while the spawner still holds the pair when %s', (_name, incoming, failWrite) => {
-    const pair = scriptedPair(incoming ?? startSpawnerExchange().message);
-    pair.failWrite = failWrite;
-    const told: unknown[] = [];
-    let thrown: unknown;
-    try {
-      answerSpawnerPair(createRuntimeIdentity(), {
-        io: pair,
-        onFailure: (error) => { told.push(error); pair.calls.push('told'); },
-      });
-    } catch (error) {
-      thrown = error;
-    }
+    [
+      'the identity refuses what it read',
+      Buffer.alloc(SPAWNER_EXCHANGE_MESSAGE_BYTES, 0),
+      undefined,
+    ],
+    [
+      'the answer cannot be written',
+      undefined,
+      Object.assign(new Error('broken pipe'), { code: 'EPIPE' }),
+    ],
+  ])(
+    'lets the runtime say why while the spawner still holds the pair when %s',
+    (_name, incoming, failWrite) => {
+      const pair = scriptedPair(incoming ?? startSpawnerExchange().message);
+      pair.failWrite = failWrite;
+      const told: unknown[] = [];
+      let thrown: unknown;
+      try {
+        answerSpawnerPair(createRuntimeIdentity(), {
+          io: pair,
+          onFailure: (error) => {
+            told.push(error);
+            pair.calls.push('told');
+          },
+        });
+      } catch (error) {
+        thrown = error;
+      }
 
-    expect(thrown).toBeInstanceOf(Error);
-    expect(told).toEqual([thrown]);
-    expect(pair.calls.slice(-2)).toEqual(['told', 'close']);
-  });
+      expect(thrown).toBeInstanceOf(Error);
+      expect(told).toEqual([thrown]);
+      expect(pair.calls.slice(-2)).toEqual(['told', 'close']);
+    },
+  );
 
   it('closes and keeps its own reason when saying it fails', () => {
     const pair = scriptedPair(Buffer.alloc(0));
 
-    expect(() => answerSpawnerPair(createRuntimeIdentity(), {
-      io: pair,
-      onFailure: () => { throw new Error('stderr is gone'); },
-    })).toThrow(SpawnerPairError);
+    expect(() =>
+      answerSpawnerPair(createRuntimeIdentity(), {
+        io: pair,
+        onFailure: () => {
+          throw new Error('stderr is gone');
+        },
+      }),
+    ).toThrow(SpawnerPairError);
     expect(pair.calls.at(-1)).toBe('close');
   });
 
   it('says nothing of a failure when the exchange is done', () => {
     const onFailure = vi.fn();
-    answerSpawnerPair(createRuntimeIdentity(), { io: scriptedPair(startSpawnerExchange().message), onFailure });
+    answerSpawnerPair(createRuntimeIdentity(), {
+      io: scriptedPair(startSpawnerExchange().message),
+      onFailure,
+    });
 
     expect(onFailure).not.toHaveBeenCalled();
   });
@@ -206,10 +228,14 @@ describe('the runtime end of the spawner pair', () => {
     const pair = scriptedPair(startSpawnerExchange().message);
     pair.isPair = false;
 
-    expect(() => answerSpawnerPair(createRuntimeIdentity(), {
-      io: pair,
-      onFailure: () => { pair.calls.push('told'); },
-    })).toThrow(SpawnerPairError);
+    expect(() =>
+      answerSpawnerPair(createRuntimeIdentity(), {
+        io: pair,
+        onFailure: () => {
+          pair.calls.push('told');
+        },
+      }),
+    ).toThrow(SpawnerPairError);
     expect(pair.calls).toEqual(['check', 'told']);
   });
 });
@@ -281,6 +307,20 @@ describe('the spawner end of the spawner pair', () => {
     await expect(completing).rejects.toBeInstanceOf(SpawnerPairError);
     expect(spawner.destroyed).toBe(true);
   });
+
+  it.each(UNHELD_LIMITS)(
+    'refuses a limit of %d ms before it writes, and closes its end',
+    async (ms) => {
+      const { spawner } = connectedDuplexes();
+      const write = vi.spyOn(spawner, 'write');
+
+      await expect(completeSpawnerPair(spawner, { timeoutMs: ms })).rejects.toThrow(
+        refusalOf('timeoutMs', ms),
+      );
+      expect(spawner.destroyed).toBe(true);
+      expect(write).not.toHaveBeenCalled();
+    },
+  );
 
   it('gives up on a runtime that never answers', async () => {
     const { spawner } = connectedDuplexes();

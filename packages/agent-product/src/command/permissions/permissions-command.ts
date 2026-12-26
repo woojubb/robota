@@ -51,8 +51,11 @@ function executeRetry(
   };
 }
 
-/** `remove <scope> <kind> <rule>`; the rule is the rest of the line, for it may hold spaces. */
-const REMOVE_ARGUMENTS = /^remove\s+(\S+)\s+(allow|deny|ask)\s+(.+)$/su;
+/**
+ * `remove <scope> <kind> <rule>`; the rule is the rest of the line from its first character that is
+ * no space, for it may hold spaces.
+ */
+const REMOVE_ARGUMENTS = /^remove\s+(\S+)\s+(allow|deny|ask)\s+(\S.*)$/su;
 
 function parseRuleRemoval(args: string): IPermissionRuleRemoval | undefined {
   const match = REMOVE_ARGUMENTS.exec(args.trim());

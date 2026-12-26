@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown';
 
 // One entry per contract family: a consumer's bundler reaches only the families it imports.
-// `agent-core` is an optional peer dependency and stays external.
+// `agent-core` is a dependency and stays external.
 export default defineConfig({
   entry: {
     'analytics/index': 'src/analytics/index.ts',

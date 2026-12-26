@@ -30,6 +30,10 @@ export interface IGemmaProviderOptions {
    * other chat-completions server; model ids are passed through verbatim.
    */
   baseURL?: string;
+  /**
+   * Request timeout of the client in milliseconds, from 1 to 2147483647; anything else is refused
+   * when the provider is made. Default: the client's own.
+   */
   timeout?: number;
   defaultModel?: string;
   client?: OpenAI;

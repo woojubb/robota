@@ -1,38 +1,38 @@
-import type { TSessionEndReason } from '@robota-sdk/agent-core';
+import { shutdownSessionBounded } from '@robota-sdk/agent-framework';
 
-export interface ITuiChannelShutdownRequest {
-  reason: TSessionEndReason;
-  message: string;
-}
+import type { TSessionEndReason } from '@robota-sdk/agent-core';
+import type {
+  ISessionToLeave,
+  TSessionShutdownOutcome,
+  TSessionShutdownTimer,
+} from '@robota-sdk/agent-framework';
 
 export interface ITuiChannelLifecycleOperations {
   start(): Promise<void>;
   stop(): Promise<void>;
   beginShutdown(): void;
-  shutdownSession(request: ITuiChannelShutdownRequest): Promise<void>;
-  /**
-   * Ends the session's claim on its record now, whatever its shutdown is still doing; a channel whose
-   * session is not its own has none to end.
-   */
-  releaseSessionClaim(): void;
+  /** The session a teardown leaves; a channel whose session is not its own has nothing to shut down. */
+  readonly session: ISessionToLeave;
 }
 
 /** Marks a startup failure whose rollback also failed, so retrying cannot duplicate live resources. */
 export class TuiChannelStartRollbackError extends AggregateError {}
 
-/** Owns channel lifecycle transitions and bounds SDK shutdown without owning presentation state. */
+/** Owns channel lifecycle transitions and leaves the session once, without owning presentation state. */
 export class TuiChannelLifecycleCoordinator {
   private started = false;
   private startPromise: Promise<void> | undefined;
   private teardownBegun = false;
-  private stopped = false;
+  /** Set once the channel has stopped: what became of its session. */
+  private stoppedWith: TSessionShutdownOutcome | undefined;
   private shuttingDown = false;
-  private shutdownPromise: Promise<void> | undefined;
-  private stopPromise: Promise<void> | undefined;
+  private shutdownPromise: Promise<TSessionShutdownOutcome> | undefined;
+  private stopPromise: Promise<TSessionShutdownOutcome> | undefined;
 
   constructor(
     private readonly operations: ITuiChannelLifecycleOperations,
-    private readonly defaultShutdownTimeoutMs: number,
+    /** The clock the wait for the session's shutdown runs on; the system's when absent. */
+    private readonly startTimer?: TSessionShutdownTimer,
   ) {}
 
   get isShuttingDown(): boolean {
@@ -61,12 +61,13 @@ export class TuiChannelLifecycleCoordinator {
     }
   }
 
-  async stop(): Promise<void> {
+  /** Resolves with what became of the session, also when an earlier `shutdown()` was what left it. */
+  async stop(): Promise<TSessionShutdownOutcome> {
     this.teardownBegun = true;
-    if (this.stopped) return;
+    if (this.stoppedWith !== undefined) return this.stoppedWith;
     this.stopPromise ??= this.performStop();
     try {
-      await this.stopPromise;
+      return await this.stopPromise;
     } catch (error) {
       // A failed teardown is retryable; claiming stopped here would strand owned resources.
       this.stopPromise = undefined;
@@ -74,7 +75,7 @@ export class TuiChannelLifecycleCoordinator {
     }
   }
 
-  private async performStop(): Promise<void> {
+  private async performStop(): Promise<TSessionShutdownOutcome> {
     const pendingStart = this.startPromise;
     let startError: Error | undefined;
     if (pendingStart !== undefined) {
@@ -90,11 +91,8 @@ export class TuiChannelLifecycleCoordinator {
     } catch (error) {
       stopError = error instanceof Error ? error : new Error(String(error));
     }
-    this.shutdownPromise ??= this.shutdownSessionBounded(
-      { reason: 'other', message: 'channel stopped' },
-      this.defaultShutdownTimeoutMs,
-    );
-    await this.shutdownPromise;
+    this.shutdownPromise ??= this.leaveSession('other', 'channel stopped');
+    const end = await this.shutdownPromise;
     if (stopError !== undefined && startError !== undefined) {
       throw new AggregateError(
         [startError, stopError],
@@ -103,11 +101,12 @@ export class TuiChannelLifecycleCoordinator {
     }
     if (stopError !== undefined) throw stopError;
     this.started = false;
-    this.stopped = true;
+    this.stoppedWith = end;
     if (startError !== undefined) throw startError;
+    return end;
   }
 
-  async shutdown(options?: { reason?: TSessionEndReason; timeoutMs?: number }): Promise<void> {
+  async shutdown(options?: { reason?: TSessionEndReason }): Promise<void> {
     this.teardownBegun = true;
     if (!this.shuttingDown) {
       this.shuttingDown = true;
@@ -118,40 +117,27 @@ export class TuiChannelLifecycleCoordinator {
       await pendingStop.catch(() => undefined); // allow-fallback: the stop caller owns teardown failure
       return;
     }
-    this.shutdownPromise ??= this.performShutdown(options);
+    this.shutdownPromise ??= this.performShutdown(options?.reason);
     await this.shutdownPromise;
   }
 
-  private async performShutdown(options?: {
-    reason?: TSessionEndReason;
-    timeoutMs?: number;
-  }): Promise<void> {
+  private async performShutdown(
+    reason: TSessionEndReason = 'prompt_input_exit',
+  ): Promise<TSessionShutdownOutcome> {
     const pendingStart = this.startPromise;
     if (pendingStart !== undefined) {
       await pendingStart.catch(() => undefined); // allow-fallback: the start caller owns startup failure
     }
-    await this.shutdownSessionBounded(
-      { reason: options?.reason ?? 'prompt_input_exit', message: 'CLI shutdown' },
-      options?.timeoutMs ?? this.defaultShutdownTimeoutMs,
-    );
+    return this.leaveSession(reason, 'CLI shutdown');
   }
 
-  private async shutdownSessionBounded(
-    request: ITuiChannelShutdownRequest,
-    timeoutMs: number,
-  ): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, timeoutMs);
-      timer.unref?.();
+  private leaveSession(
+    reason: TSessionEndReason,
+    message: string,
+  ): Promise<TSessionShutdownOutcome> {
+    return shutdownSessionBounded(this.operations.session, message, {
+      reason,
+      ...(this.startTimer !== undefined ? { startTimer: this.startTimer } : {}),
     });
-    await Promise.race([
-      this.operations.shutdownSession(request).catch(() => undefined), // allow-fallback: shutdown is best-effort during process exit and remains timeout-bounded
-      timeout,
-    ]);
-    if (timer) clearTimeout(timer);
-    // The channel is done with the session whichever side won, so its claim on its record ends here:
-    // a shutdown still wedged after the bound cannot overwrite the session that claims the id next.
-    this.operations.releaseSessionClaim();
   }
 }

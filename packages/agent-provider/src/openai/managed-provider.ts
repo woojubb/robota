@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import OpenAI from 'openai';
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import type { IChatOptions, IToolCall, TUniversalMessage } from '@robota-sdk/agent-core';
 import { ManagedOperationStore } from './managed-operation-store';
 import { ManagedReply } from './managed-reply';
@@ -12,6 +13,10 @@ export interface IManagedOpenAIOptions {
   apiKey: string;
   baseURL: string;
   model: string;
+  /**
+   * Request timeout of the client in milliseconds, from 1 to 2147483647; anything else is refused
+   * when the provider is made. Default: the client's own.
+   */
   timeout?: number;
   parallelToolCalls?: boolean;
   credentialGeneration?: string;
@@ -139,6 +144,7 @@ export function createManagedOpenAIProvider(
   options: IManagedOpenAIOptions,
 ): OpenAIProvider & { closeJournal(): void } {
   const { stateDir, apiKey, model, credentialGeneration } = options;
+  if (options.timeout !== undefined) requireTimerLimit('timeout', options.timeout);
   const endpoint = relayEndpoint(options.baseURL);
   const fetchRelay = options.fetch ?? globalThis.fetch;
   if (!apiKey.trim() || !model.trim()) throw failed();

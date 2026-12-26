@@ -223,6 +223,35 @@ describe('WorktreeSubagentRunner', () => {
     expect(adapter.removed).toEqual([TEST_WORKTREE]);
   });
 
+  it('names the worktree that a job which threw at its start left with changes', async () => {
+    setGlobalLoggerSink(SilentLogger);
+    onTestFinished(() => setGlobalLoggerSink(undefined));
+    const adapter = createAdapter(false);
+    const runner = new WorktreeSubagentRunner({
+      runner: {
+        start(): ISubagentJobHandle {
+          throw new Error('startup failed');
+        },
+      },
+      worktreeAdapter: adapter,
+      hookTypeExecutors: [],
+      trackBackgroundHook: undefined,
+    });
+
+    const handle = runner.start(createJob('worktree'));
+
+    expect(handle.taskId).toBe('agent_1');
+    await expect(handle.result).rejects.toThrow('startup failed');
+    await expect(handle.released).resolves.toMatchObject({
+      worktreePath: TEST_WORKTREE.worktreePath,
+      branchName: TEST_WORKTREE.branchName,
+      worktreeStatus: '?? dirty.txt',
+    });
+    await expect(handle.send('and another thing')).rejects.toThrow('failed at its start');
+    await expect(handle.cancel()).resolves.toBeUndefined();
+    expect(adapter.removed).toEqual([]);
+  });
+
   it('removes a clean worktree when an isolated job is cancelled', async () => {
     const adapter = createAdapter(true);
     const deferred = createDeferredResult();

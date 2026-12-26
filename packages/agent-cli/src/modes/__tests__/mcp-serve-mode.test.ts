@@ -3,7 +3,7 @@ import { mkdtemp, readFile, stat, access, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   start: vi.fn(),
@@ -79,6 +79,8 @@ const REMOTE = {
   trustedProxies: ['10.0.0.2'],
 };
 
+const servedOutput = () => ({ protocol: new PassThrough(), readerIsGone: () => false });
+
 describe('MCP serve startup lifecycle', () => {
   it('tears down on SIGTERM even if transport startup has not completed', async () => {
     let started!: () => void;
@@ -95,7 +97,7 @@ describe('MCP serve startup lifecycle', () => {
       createTestProductRuntime(),
       { host: testHost } as TInteractiveSessionOptions,
       '1',
-      new PassThrough(),
+      servedOutput(),
     );
     await unlessEnded(starting, running);
     expect(mock.start).toHaveBeenCalledOnce();
@@ -122,7 +124,7 @@ describe('MCP serve startup lifecycle', () => {
         createTestProductRuntime(),
         { host: testHost } as TInteractiveSessionOptions,
         '1',
-        new PassThrough(),
+        servedOutput(),
         {
           tokenFile,
         },
@@ -173,7 +175,7 @@ describe('MCP serve startup lifecycle', () => {
       createTestProductRuntime(),
       { host: testHost } as TInteractiveSessionOptions,
       '1',
-      new PassThrough(),
+      servedOutput(),
       {
         tokenFile,
       },
@@ -206,7 +208,7 @@ describe('MCP serve startup lifecycle', () => {
         createTestProductRuntime(),
         { host: testHost } as TInteractiveSessionOptions,
         '1',
-        new PassThrough(),
+        servedOutput(),
         {
           port: 8443,
           remote: REMOTE,
@@ -254,7 +256,7 @@ describe('MCP serve startup lifecycle', () => {
           createTestProductRuntime(),
           { host: testHost } as TInteractiveSessionOptions,
           '1',
-          new PassThrough(),
+          servedOutput(),
           { port: 8443, remote: REMOTE },
         ),
       ).rejects.toThrow('the public address is not https');
@@ -266,13 +268,44 @@ describe('MCP serve startup lifecycle', () => {
     }
   });
 
+  it.each(['stdio', 'HTTP'])(
+    'gives the reason the %s carrier failed, though what follows it fails too',
+    async (carrier) => {
+      const overHttp = carrier === 'HTTP';
+      mock.start.mockResolvedValue(undefined);
+      mock.httpStart.mockResolvedValue({ url: 'https://agents.example.test/mcp', listening: 'x' });
+      mock[overHttp ? 'httpWaitForClose' : 'waitForClose'].mockRejectedValue(
+        new Error('carrier broke'),
+      );
+      mock[overHttp ? 'httpStop' : 'stop'].mockRejectedValue(new Error('still open'));
+      mock.shutdown.mockRejectedValue(new Error('a module did not stop'));
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      onTestFinished(() => stderr.mockRestore());
+
+      await expect(
+        runMcpServeMode(
+          createTestProductRuntime(),
+          { host: testHost } as TInteractiveSessionOptions,
+          '1',
+          servedOutput(),
+          overHttp ? { remote: REMOTE } : {},
+        ),
+      ).rejects.toThrow('carrier broke');
+
+      expect(stderr).toHaveBeenCalledWith('MCP: the carrier did not stop: still open\n');
+      expect(stderr).toHaveBeenCalledWith(
+        'MCP: the session did not shut down: a module did not stop\n',
+      );
+    },
+  );
+
   it('refuses the loopback bearer file together with remote authorization', async () => {
     await expect(
       runMcpServeMode(
         createTestProductRuntime(),
         { host: testHost } as TInteractiveSessionOptions,
         '1',
-        new PassThrough(),
+        servedOutput(),
         {
           tokenFile: '/private/token',
           remote: REMOTE,
@@ -305,7 +338,7 @@ describe('MCP serve startup lifecycle', () => {
           createTestProductRuntime(),
           { host: testHost } as TInteractiveSessionOptions,
           '1',
-          new PassThrough(),
+          servedOutput(),
           http,
           askClient,
         );
@@ -340,7 +373,7 @@ describe('MCP over HTTP in secure mode', () => {
           runtime,
           { host: testHost } as TInteractiveSessionOptions,
           '1',
-          new PassThrough(),
+          servedOutput(),
           {
             tokenFile,
           },

@@ -22,6 +22,8 @@ import { networkInterfaces } from 'node:os';
 
 import { rendezvousEpoch, RENDEZVOUS_EPOCH_MS } from '@robota-sdk/agent-remote-pairing';
 
+import { requireTimerDelays, requireTimerLimits } from '../timer-limits.js';
+
 import type { IMeshCandidate, IMeshCandidateSource, IMeshPeerRoute } from './mesh-discovery.js';
 
 /** The DNS-SD service type. Generic on purpose: it must not name the product. */
@@ -88,9 +90,16 @@ export interface IMeshMdnsOptions {
   readonly createTransport?: () => IMdnsTransport;
   /** This device's addresses for the A/AAAA records. Default: its non-internal interfaces. */
   readonly addresses?: () => readonly string[];
+  /**
+   * How long a lookup listens, in milliseconds: from 1 to 2147483647, the longest a timer holds and so
+   * the way to say "no limit of mine".
+   */
   readonly lookupTimeoutMs?: number;
-  /** After the first match, how much longer a lookup listens (within `lookupTimeoutMs`). */
+  /**
+   * After the first match, how much longer a lookup listens (within `lookupTimeoutMs`), in the same range.
+   */
   readonly answerGraceMs?: number;
+  /** The least time between two answers, in milliseconds: up to 2147483647, or 0 to answer each query at once. */
   readonly minAnswerIntervalMs?: number;
   /** mDNS cannot run (e.g. the port is unavailable): the other candidate sources still do. */
   readonly onError?: (error: Error) => void;
@@ -160,7 +169,14 @@ export class MeshMdns implements IMeshCandidateSource {
   private lastAnswer?: number;
   private answerTimer?: ReturnType<typeof setTimeout>;
 
-  public constructor(private readonly options: IMeshMdnsOptions = {}) {}
+  /** Throws for a limit or an interval no timer can hold. */
+  public constructor(private readonly options: IMeshMdnsOptions = {}) {
+    requireTimerLimits({
+      lookupTimeoutMs: options.lookupTimeoutMs,
+      answerGraceMs: options.answerGraceMs,
+    });
+    requireTimerDelays({ minAnswerIntervalMs: options.minAnswerIntervalMs });
+  }
 
   private now(): number {
     return (this.options.now ?? Date.now)();

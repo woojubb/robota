@@ -265,12 +265,79 @@ describe('LocalExecutor', () => {
       expect(validExecutor.validateConfig()).toBe(true);
     });
 
-    it('should fail validation with invalid timeout', () => {
-      const invalidExecutor = new LocalExecutor({
-        timeout: -1000,
+    it.each([0, -1000, 1.5, NaN, Infinity, 2 ** 31])(
+      'refuses a timeout of %d by name when it is made',
+      (timeout) => {
+        expect(() => new LocalExecutor({ timeout })).toThrow(/: timeout must be/u);
+      },
+    );
+
+    it.each([-1, 1.5, NaN, Infinity, 2 ** 31])(
+      'refuses a retryDelay of %d by name when it is made',
+      (retryDelay) => {
+        expect(() => new LocalExecutor({ retryDelay })).toThrow(/: retryDelay must be/u);
+      },
+    );
+
+    const question: TUniversalMessage = {
+      id: 'question',
+      role: 'user',
+      content: 'hi',
+      state: 'complete',
+      timestamp: new Date(0),
+    };
+
+    it('takes a retryDelay of zero: the next attempt starts without a wait', async () => {
+      const chat = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('first attempt'))
+        .mockResolvedValueOnce({
+          id: 'answer',
+          role: 'assistant',
+          content: 'second attempt',
+          state: 'complete',
+          timestamp: new Date(0),
+        });
+      const eager = new LocalExecutor({ maxRetries: 1, retryDelay: 0 });
+      eager.registerProvider('test', { ...mockProvider, chat });
+
+      const result = await eager.executeChat({
+        messages: [question],
+        provider: 'test',
+        model: 'test-model',
       });
 
-      expect(invalidExecutor.validateConfig()).toBe(false);
+      expect(result.message.content).toBe('second attempt');
+      expect(chat).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads a timeout or a retryDelay given as undefined as left out', async () => {
+      vi.useFakeTimers();
+      try {
+        const unset = new LocalExecutor({
+          timeout: undefined,
+          retryDelay: undefined,
+          maxRetries: 1,
+        });
+        const chat = vi.fn(() => new Promise<never>(() => {}));
+        unset.registerProvider('test', { ...mockProvider, chat });
+        const ended = vi.fn();
+        void unset
+          .executeChat({ messages: [question], provider: 'test', model: 'test-model' })
+          .catch(ended);
+
+        // Attempt, delay, attempt: 30 000, 1000 and 30 000 milliseconds.
+        await vi.advanceTimersByTimeAsync(30_999);
+        expect(chat).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(chat).toHaveBeenCalledTimes(2);
+        await vi.advanceTimersByTimeAsync(29_999);
+        expect(ended).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(ended).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('should fail validation with invalid retries', () => {

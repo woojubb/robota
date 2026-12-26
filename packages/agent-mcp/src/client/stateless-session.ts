@@ -6,7 +6,7 @@ import {
   UnsupportedProtocolVersionError,
 } from '@modelcontextprotocol/client';
 
-import { randomId } from '@robota-sdk/agent-core';
+import { randomId, requireTimerLimit } from '@robota-sdk/agent-core';
 
 import { hasAppsCapability } from '../catalog/app-view.js';
 import { MCPSkillError } from '../skills/manifest.js';
@@ -34,6 +34,7 @@ import {
 import { MCPStdioError } from './stdio-error.js';
 import { outboundTraceHeaders } from './trace-propagation.js';
 import { withDispatchAdmission } from './effect-dispatch.js';
+import { requireRequestLimit } from './request-limit.js';
 import { lastHttpAnswerOf } from './transport.js';
 
 import type { Client, Result, Transport } from '@modelcontextprotocol/client';
@@ -320,6 +321,7 @@ export async function openStatelessSession(options: IMCPOpenSessionOptions): Pro
         },
       ],
       discover: async (discoverOptions) => {
+        requireTimerLimit('perRequestTimeoutMs', discoverOptions.perRequestTimeoutMs);
         try {
           const result = await discoverAll(
             {
@@ -344,6 +346,7 @@ export async function openStatelessSession(options: IMCPOpenSessionOptions): Pro
         }
       },
       async callTool(name, args, callOptions) {
+        requireRequestLimit(callOptions);
         if (!declaredCapabilities.tools)
           throw new Error('Stateless MCP server did not declare tools');
         const validateOutput =
@@ -410,6 +413,7 @@ export async function openStatelessSession(options: IMCPOpenSessionOptions): Pro
         }
       },
       async readResource(uri, readOptions) {
+        requireRequestLimit(readOptions);
         if (!declaredCapabilities.resources)
           throw new Error('Stateless MCP server did not declare resources');
         return toReadResourceResult(

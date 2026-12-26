@@ -10,6 +10,20 @@ describe('BytedanceProvider', () => {
     vi.stubGlobal('fetch', fetchMock);
   });
 
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a timeoutMs of %d when it is made',
+    (timeoutMs) => {
+      expect(
+        () =>
+          new BytedanceProvider({
+            apiKey: 'test-key',
+            baseUrl: 'https://api.byteplus.test',
+            timeoutMs,
+          }),
+      ).toThrow(/^Configuration Error: timeoutMs must be a whole number of milliseconds/);
+    },
+  );
+
   it('maps createVideo response to accepted job shape', async () => {
     fetchMock.mockResolvedValue({
       ok: true,

@@ -10,4 +10,7 @@ export {
   executeUserLocalCommand,
   executeUserLocalDirectCommand,
 } from './user-local-command.js';
-export type { IUserLocalDirectCommandOptions } from './user-local-command.js';
+export type {
+  IUserLocalDirectCommandOptions,
+  IUserLocalDirectCommandResult,
+} from './user-local-command.js';

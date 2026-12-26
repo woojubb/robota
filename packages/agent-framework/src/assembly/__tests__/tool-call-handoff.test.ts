@@ -308,6 +308,28 @@ describe('construction-time wrap and additionalTools stays unwrapped', () => {
     ).toThrow(/provenance is missing an entry for tool "McpTool"/);
   });
 
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
+    'refuses a thresholdMs of %d at build time, also without a runner',
+    (thresholdMs) => {
+      const tools = [makeFakeTool(async () => ({ success: true }), 'McpTool')];
+      const options = {
+        toolCallHandoff: {
+          thresholdMs,
+          budgetMs: 5000,
+          toolNames: ['McpTool'],
+          provenance: { McpTool: PROVENANCE },
+        },
+      } as unknown as ICreateSessionOptions;
+      const manager = { spawn: vi.fn() } as unknown as IBackgroundTaskManager;
+
+      expect(() =>
+        buildToolCallHandoff(options, manager, 'session-10e', '/workspace', tools),
+      ).toThrow(
+        /^Configuration Error: toolCallHandoff\.thresholdMs must be a whole number of milliseconds/,
+      );
+    },
+  );
+
   it('is a no-op with no policy or no tool-invocation runner', () => {
     const tool = makeFakeTool(async () => ({ success: true }), 'McpTool');
     const tools = [tool];

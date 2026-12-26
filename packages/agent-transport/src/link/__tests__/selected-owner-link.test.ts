@@ -3,6 +3,7 @@ import { createRuntimeIdentity, startSpawnerExchange, type IOwnerHandover } from
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_OPEN_TIMEOUT_MS, OwnerLinkClosedError, openSelectedOwnerLink, openSelectedSpawnerLink } from '../index.js';
+import { UNHELD_LIMITS, refusalOf } from '../../__tests__/unheld-limits.js';
 import { BINDING, connect, controlEndpoint, keyrings, listen, recordingRuntime, openSpawner, until } from './harness.js';
 
 let owner: IOwnerHandover;
@@ -68,6 +69,18 @@ describe('selected owner link', () => {
       await expect(openSelectedOwnerLink({ binding: BINDING, handover: owner, signal: aborter.signal, openStream: () => connect(server.port) })).rejects.toThrow();
       await closed;
     } finally { await server.close(); }
+  });
+
+  it.each(UNHELD_LIMITS)('refuses a limit of %d ms before opening a carrier, on either link', async (ms) => {
+    const exchange = startSpawnerExchange();
+    const { spawnerKey, instancePublicKey } = exchange.complete(createRuntimeIdentity().answerSpawnerExchange(exchange.message));
+    const openStream = vi.fn(async () => new PassThrough());
+    const carrier = { binding: BINDING, openStream, timeoutMs: ms };
+    try {
+      await expect(openSelectedOwnerLink({ ...carrier, handover: owner })).rejects.toThrow(refusalOf('timeoutMs', ms));
+      await expect(openSelectedSpawnerLink({ ...carrier, spawnerKey, instancePublicKey })).rejects.toThrow(refusalOf('timeoutMs', ms));
+      expect(openStream).not.toHaveBeenCalled();
+    } finally { spawnerKey.wipe(); }
   });
 
   it.each(['owner', 'spawner'] as const)('gives a silent runtime the time its caller allows, on the %s link', async (standing) => {

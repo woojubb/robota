@@ -41,6 +41,30 @@ describe('RemoteUsageStorage (HTTP REST contract)', () => {
     );
   });
 
+  it.each([-1, 1.5, NaN, Infinity, 2 ** 31])('refuses a request timeout of %d', (timeout) => {
+    expect(() => new RemoteUsageStorage('http://example.com/usage', '', timeout)).toThrow(
+      /^Configuration Error: timeout must be a whole number of milliseconds/,
+    );
+  });
+
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a flush interval of %d',
+    (flushInterval) => {
+      expect(
+        () => new RemoteUsageStorage('http://example.com/usage', '', 0, {}, 1, flushInterval),
+      ).toThrow(/^Configuration Error: flushInterval must be a whole number of milliseconds/);
+    },
+  );
+
+  it('a request timeout of zero is no limit', async () => {
+    storage = new RemoteUsageStorage('http://example.com/usage', '', 0, {}, 1);
+    await storage.save(makeStat());
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      'http://example.com/usage',
+      expect.objectContaining({ signal: undefined }),
+    );
+  });
+
   it('re-queues the batch when the endpoint fails', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
     storage = new RemoteUsageStorage('http://example.com/usage', '', 0, {}, 100);

@@ -83,7 +83,8 @@ state. Shell commands in scripts must work on both macOS and Linux.
    you verified it, and reference the issue (`Closes #<issue>`); a bug fix names the test that
    failed before the fix.
 6. **Get CI green.** A pull request is merged only with CI green and after review. Nobody pushes to
-   `develop` or `main` directly; `develop` is promoted to `main` when maintainers cut a release.
+   `develop` or `main` directly; maintainers promote `develop` to `main` through a pull request after a
+   merge, apart from any release.
 
 Issues labeled `good first issue` are a good place to start when there are open ones. For
 questions and ideas, use [GitHub Discussions](__PROJECT_REPOSITORY_URL__/discussions).
@@ -112,15 +113,24 @@ docs(getting-started): add LM Studio local model path (#125)
 ## Changesets
 
 Published packages are versioned independently with [Changesets](https://github.com/changesets/changesets).
-Name the packages you changed; a dependent may also need a release when its compatible dependency range
-changes. When your pull request changes a published package, add a changeset in the same pull request:
+An SDK package, every published package except the command line, names each sibling it needs in
+`dependencies` as `workspace:*`, which publishes as exactly that sibling's version. Name the packages
+you changed; the packages that depend on yours get their patch release by themselves. When your pull
+request changes a published package, add a changeset in the same pull request:
 
 ```bash
 pnpm changeset
 ```
 
-It asks which packages changed and the bump type, and writes a file under `.changeset/`. Describe the
-change for the people who use the package: what it does now and what they need to do, if anything.
+It asks which packages changed and the bump type, and writes a file under `.changeset/`. Give each
+package its own level. It is a `minor` when the change adds an exported name or an option of an export,
+changes what an exported function or port promises (also when only its doc comment states the change),
+removes or renames an export, or refuses a value that was accepted. It is a `patch` when the change
+corrects behavior to what was already promised, changes nothing a caller can name, or changes
+documents. A breaking change ships as a `minor` too. Describe the change for the people who use the
+package: what it does now and what they need to do, if anything.
+A change to an SDK package and to the command line takes two files, because each is released without the
+other.
 A pull request that touches only tests, docs, internal tooling, or private packages needs none, unless
 it changes the desktop app and needs a new app version.
 Maintainers apply the version bumps and publish; do not bump versions in your pull request.

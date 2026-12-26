@@ -221,4 +221,13 @@ describe('grepTool', () => {
     });
     expect(delays).toEqual([750]);
   });
+
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a deadline of %d when the tool is made',
+    (deadlineMs) => {
+      expect(() => createGrepTool({ cwd: fixtureDir, deadlineMs })).toThrow(
+        /\bdeadlineMs must be a whole number of milliseconds/,
+      );
+    },
+  );
 });

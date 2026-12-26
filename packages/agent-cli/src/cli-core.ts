@@ -48,7 +48,6 @@ import {
   writeTerminalError,
   writeText,
 } from './terminal-output/for-person.js';
-import { streamsFor } from './terminal-output/for-program.js';
 import { checkForCliUpdate, formatCliUpdateCheckMessage } from './update-check/update-check.js';
 import { resolveCliUpdateNotice } from './update-check/resolve-cli-update-notice.js';
 import { parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
@@ -178,11 +177,16 @@ import {
   argvCarryingSafeMode,
   createWorkspaceMoveAdapter,
 } from './startup/workspace-move-adapter.js';
-import { exitAfterFlush, runPrintMode } from './modes/print-mode.js';
+import { runPrintMode } from './modes/print-mode.js';
 import { buildServeSessionOptions, runServeMode } from './modes/serve-mode.js';
 import { runAcpMode } from './modes/acp-mode.js';
 import { runMcpServeMode } from './modes/mcp-serve-mode.js';
-import { reserveMcpStdout } from './modes/mcp-stdio-output.js';
+import {
+  exitProtocolMode,
+  leaveFailedProtocolMode,
+  reserveMcpStdout,
+} from './modes/mcp-stdio-output.js';
+import type { IProtocolOutput } from './modes/mcp-stdio-output.js';
 import {
   composeMcpClientForStartup,
   mcpAppSurfaceFor,
@@ -197,7 +201,6 @@ import {
   startProviderDefinitions,
 } from './product/provider-definitions.js';
 import type { TMcpStartupMode } from './startup/mcp-startup.js';
-import type { Writable } from 'node:stream';
 import { resolveMemorySurfaceOptions } from './startup/memory-enablement.js';
 import {
   createProductTuiCliAdapter,
@@ -337,7 +340,7 @@ export async function startCliCore(
       createBackgroundTaskRunners,
       presentation,
       initialInput,
-      protocolOutput?.protocol,
+      protocolOutput,
       parsedProtocolArgs,
       telemetryEnvironment,
       supervisedTransportToken,
@@ -355,7 +358,7 @@ async function runCliCore(
   createBackgroundTaskRunners: (shellExecutable?: string) => IBackgroundTaskRunner[],
   presentation?: ICliPresentation,
   initialInput?: string,
-  protocolStdout?: Writable,
+  protocolOutput?: IProtocolOutput,
   preParsedArgs?: IParsedCliArgs,
   telemetryEnvironment: Readonly<Record<string, string>> = {},
   supervisedTransportToken?: string,
@@ -1280,7 +1283,7 @@ async function runCliCore(
   }
 
   if (mcpServe || acp) {
-    if (protocolStdout === undefined) throw new Error('Protocol stdout was not reserved');
+    if (protocolOutput === undefined) throw new Error('Protocol stdout was not reserved');
     const sessionOptions = buildServeSessionOptions({
       providerOptions,
       productRuntime,
@@ -1324,7 +1327,10 @@ async function runCliCore(
       preset: presetSurface,
       memorySessionOptions,
     });
+    const surface = acp ? 'ACP' : 'MCP';
+    let failed: { readonly error: unknown } | undefined;
     try {
+      protocolOutput.startServing(productRuntime.config.identity.cliName);
       if (acp) {
         await runAcpMode({
           productRuntime,
@@ -1333,14 +1339,12 @@ async function runCliCore(
           cwd,
           startedIn,
           input: process.stdin,
-          output: protocolStdout,
+          output: protocolOutput,
           ...(workspaceComposition.createEditCheckpointStore !== undefined
             ? { createEditCheckpointStore: workspaceComposition.createEditCheckpointStore }
             : {}),
           ...(editorFiles !== undefined ? { editorFiles } : {}),
-          ...(options.sessionShutdownTimer !== undefined
-            ? { shutdownTimer: options.sessionShutdownTimer }
-            : {}),
+          ...(options.leaveTimer !== undefined ? { shutdownTimer: options.leaveTimer } : {}),
           admitWorkspace: () =>
             admitAcpWorkspace({
               access: workspaceComposition.projectAccess,
@@ -1355,19 +1359,22 @@ async function runCliCore(
           productRuntime,
           sessionOptions,
           version,
-          protocolStdout,
+          protocolOutput,
           mcpHttp,
           mcpAskClient,
-          options.sessionShutdownTimer,
+          options.leaveTimer,
         );
       }
+    } catch (error) {
+      failed = { error };
     } finally {
       await scope.close();
     }
-    // The mode is over, whatever a session it left still runs: a hook's process would otherwise
-    // keep this one until it ends. What the client has not been given yet is in the protocol's own
-    // stream.
-    return await exitAfterFlush(0, [protocolStdout, streamsFor('flush').stderr]);
+    if (failed !== undefined) {
+      await leaveFailedProtocolMode(protocolOutput, surface, options.leaveTimer);
+      throw failed.error;
+    }
+    return await exitProtocolMode(protocolOutput, surface, options.leaveTimer);
   }
 
   // The headless runtime host. `apps/agent-app` (GUI) spawns `the product --serve` instead of the ink
@@ -1377,6 +1384,7 @@ async function runCliCore(
   if (args.serve) {
     const serveRun = runServeMode({
       providerOptions,
+      ...(options.leaveTimer !== undefined ? { shutdownTimer: options.leaveTimer } : {}),
       productRuntime,
       host,
       cwd,

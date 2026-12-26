@@ -135,13 +135,12 @@ export interface IExecutor {
  * Configuration options for local executor
  */
 export interface ILocalExecutorConfig {
-  /** Timeout for API requests in milliseconds */
+  /** Limit of one chat attempt: a whole number of milliseconds from 1 to 2147483647. Default 30 000. */
   timeout?: number;
   /** Maximum number of retry attempts */
   maxRetries?: number;
-  /** Base delay between retries in milliseconds */
+  /** Milliseconds between attempts, whole and up to 2147483647; 0 is no delay. Default 1000. */
   retryDelay?: number;
   /** Whether to enable request/response logging */
   enableLogging?: boolean;
 }
-

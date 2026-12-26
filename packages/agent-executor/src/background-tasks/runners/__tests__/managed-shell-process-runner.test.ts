@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createManagedShellProcessRunner } from '../managed-shell-process-runner.js';
 import { NODE_BINARY_ENV, nodeCommand } from './node-shell-command.js';
 import type { IBackgroundTaskHandle, IBackgroundTaskStart } from '../../types.js';
@@ -67,6 +67,30 @@ describe('createManagedShellProcessRunner', () => {
 
     expect(result.output).toContain('from stdin');
   });
+
+  it('sets a process no limit when timeoutMs is zero', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => void vi.useRealTimers());
+    const task = makeTask(nodeCommand('process.stdin.pipe(process.stdout);'));
+    const handle = createManagedShellProcessRunner().start({
+      ...task,
+      request: { ...task.request, timeoutMs: 0 },
+    });
+
+    vi.advanceTimersByTime(3_600_000);
+    await handle.send?.({ stdin: 'still here' });
+
+    expect((await handle.result).output).toContain('still here');
+  });
+
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
+    'is not made with a killGraceMs of %s',
+    (killGraceMs) => {
+      expect(() => createManagedShellProcessRunner({ killGraceMs })).toThrow(
+        /\bkillGraceMs must be/,
+      );
+    },
+  );
 
   it('returns paged log lines with a next cursor', async () => {
     const runner = createManagedShellProcessRunner();

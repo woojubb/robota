@@ -34,7 +34,6 @@ export {
   ATTACHED_SURFACE_MAX_PENDING_BYTES,
   createOutboundDelivery,
   createPendingStallClock,
-  isOverPendingBudget,
   DEFAULT_MAX_PENDING_BYTES,
   DEFAULT_MAX_PENDING_MS,
 } from './outbound-delivery.js';

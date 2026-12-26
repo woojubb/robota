@@ -2,6 +2,7 @@
  * ITerminalOutput implementation for print mode (-p).
  *
  * What it writes is for a person, but for `write`, which a command gives the JSON it was asked for.
+ * The answer of a print run does not pass here: `modes/print-mode.ts` hands it to one of the two writers.
  * The readline-based prompt and select are only invoked if the agent triggers a permission-gated tool,
  * which is rare in one-shot print mode but must still work correctly.
  */

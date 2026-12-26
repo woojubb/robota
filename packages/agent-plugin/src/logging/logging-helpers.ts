@@ -4,7 +4,11 @@
  * @internal
  */
 
-import { ConfigurationError, EVENT_EMITTER_EVENTS } from '@robota-sdk/agent-core';
+import {
+  ConfigurationError,
+  EVENT_EMITTER_EVENTS,
+  requireTimerLimit,
+} from '@robota-sdk/agent-core';
 
 import {
   ConsoleLogStorage,
@@ -60,8 +64,8 @@ export function validateLoggingOptions(options: ILoggingPluginOptions): void {
     throw new ConfigurationError('Batch size must be positive');
   }
 
-  if (options.flushInterval !== undefined && options.flushInterval <= 0) {
-    throw new ConfigurationError('Flush interval must be positive');
+  if (options.flushInterval !== undefined) {
+    requireTimerLimit('flushInterval', options.flushInterval);
   }
 }
 

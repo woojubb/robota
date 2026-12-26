@@ -245,6 +245,30 @@ describe('fetchWithEgressPolicy', () => {
   });
 });
 
+describe('the deadline of an exchange', () => {
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a timeoutMs of %d by name before the host is looked up',
+    async (timeoutMs) => {
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      const lookup = vi.fn<TEgressLookup>(async () => ['93.184.216.34']);
+      const url = 'https://example.com/';
+      const refused = {
+        name: 'ConfigurationError',
+        message: expect.stringMatching(/: timeoutMs must be/u),
+      };
+
+      await expect(
+        fetchWithEgressPolicy(url, { timeoutMs }, {}, { fetch, lookup }),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        postWithEgressPolicy(url, { body: 'x=1', timeoutMs }, {}, { fetch, lookup }),
+      ).rejects.toMatchObject(refused);
+      expect(lookup).not.toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe('postWithEgressPolicy', () => {
   const lookup = tableLookup({ 'intranet.corp': ['10.1.2.3'] });
 

@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -16,8 +17,7 @@ function pipedInput(text: string): TInput {
   return input;
 }
 
-function terminalInput(): { input: TInput; rawModes: boolean[] } {
-  const input: TInput = new PassThrough();
+function terminalInput(input: TInput = new PassThrough()): { input: TInput; rawModes: boolean[] } {
   const rawModes: boolean[] = [];
   input.isTTY = true;
   input.setRawMode = (raw) => {
@@ -78,6 +78,105 @@ describe('promptHiddenLine', () => {
       input.write('abc\u0003');
       await expect(reading).rejects.toBeInstanceOf(HiddenPromptCancelledError);
       await expect(reading).rejects.toThrow('Cancelled.');
+    });
+  });
+
+  describe.each([
+    ['the terminal it requires', { requireTty: true }],
+    ['a terminal it does not require', {}],
+  ])('at %s, where only Enter ends a line', (_name, options) => {
+    it('takes the line that Enter ended', async () => {
+      const { input, rawModes } = terminalInput();
+      const { output } = capturedOutput();
+      const reading = promptHiddenLine('Secret: ', { input, output }, options);
+      input.emit('data', 's3cret\r');
+      await expect(reading).resolves.toBe('s3cret');
+      expect(rawModes).toEqual([true, false]);
+      expect(['data', 'end', 'close', 'error'].map((event) => input.listenerCount(event))).toEqual(
+        ['data', 'end', 'close', 'error'].map((event) => new PassThrough().listenerCount(event)),
+      );
+    });
+
+    it('rejects a ctrl-D after half a line as a cancellation', async () => {
+      const { input } = terminalInput();
+      const { output } = capturedOutput();
+      const reading = promptHiddenLine('Secret: ', { input, output }, options);
+      input.emit('data', 'half\u0004');
+      await expect(reading).rejects.toBeInstanceOf(HiddenPromptCancelledError);
+    });
+
+    it.each([['end'], ['close'], ['error']])(
+      'rejects as a cancellation when the terminal emits %s, and leaves no reader behind',
+      async (event) => {
+        const { input, rawModes } = terminalInput();
+        const { output } = capturedOutput();
+        const reading = promptHiddenLine('Secret: ', { input, output }, options);
+        const outcome = reading.catch((error: unknown) => error);
+        input.emit('data', 'half a secret');
+        input.emit(event, new Error('the terminal is gone'));
+        // Of no use to a read that has ended; one that still waits takes this line, and the case fails.
+        input.emit('data', '\r');
+        expect(await outcome).toBeInstanceOf(HiddenPromptCancelledError);
+        expect(rawModes).toEqual([true, false]);
+        expect(input.listenerCount('data')).toBe(0);
+        // A lost terminal can report its error after its end; without a listener this would throw.
+        input.emit('error', new Error('the terminal is gone'));
+      },
+    );
+
+    it.each([
+      // Not destroyed after its end, so that the end alone is what says that it has gone.
+      ['ended', 'end', { autoDestroy: false }, (input: TInput) => input.resume().end()],
+      ['was closed', 'close', {}, (input: TInput) => input.destroy()],
+    ])(
+      'refuses a terminal that %s before the question',
+      async (_how, event, streamOptions, leave) => {
+        const { input } = terminalInput(new PassThrough(streamOptions));
+        const { output } = capturedOutput();
+        const gone = once(input, event);
+        leave(input);
+        await gone;
+        const reading = promptHiddenLine('Secret: ', { input, output }, options);
+        const outcome = reading.catch((error: unknown) => error);
+        input.emit('data', 'late\r');
+        expect(await outcome).toBeInstanceOf(HiddenPromptCancelledError);
+      },
+    );
+  });
+
+  describe('from a pipe', () => {
+    it('takes what was piped in without a line break once the pipe ends', async () => {
+      const { output } = capturedOutput();
+      await expect(
+        promptHiddenLine('Client secret: ', { input: pipedInput('s3cret'), output }),
+      ).resolves.toBe('s3cret');
+    });
+
+    it.each([['close'], ['error']])(
+      'rejects as a cancellation when the pipe emits %s before its end',
+      async (event) => {
+        const input: TInput = new PassThrough();
+        const { output } = capturedOutput();
+        const reading = promptHiddenLine('Client secret: ', { input, output });
+        const outcome = reading.catch((error: unknown) => error);
+        input.emit('data', 'half a secret');
+        input.emit(event, new Error('the pipe broke'));
+        input.emit('data', '\n');
+        expect(await outcome).toBeInstanceOf(HiddenPromptCancelledError);
+        expect(input.listenerCount('data')).toBe(0);
+      },
+    );
+
+    it('refuses a second question once the pipe has ended', async () => {
+      const input: TInput = new PassThrough({ autoDestroy: false });
+      const { output } = capturedOutput();
+      input.end('s3cret');
+      await expect(promptHiddenLine('Client secret: ', { input, output })).resolves.toBe('s3cret');
+      const outcome = promptHiddenLine('Redirect URL: ', { input, output }).catch(
+        (error: unknown) => error,
+      );
+      input.emit('data', 'late\n');
+      expect(await outcome).toBeInstanceOf(HiddenPromptCancelledError);
     });
   });
 

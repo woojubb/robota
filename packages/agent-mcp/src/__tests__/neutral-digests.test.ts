@@ -12,10 +12,9 @@ import text from './__fixtures__/non-ascii-text.json';
 import type { IMCPResolvedEntry, IMCPServerDefinitionResolved } from '../definition/types.js';
 
 /**
- * These values were written by the `node:crypto` and `Buffer` implementations that preceded the
- * platform-neutral ones. An approval, a catalog name and a skill manifest are kept or compared across
- * runs, so the same input must keep producing the same bytes; each literal below is what `node:crypto`
- * produced for it, not something recomputed by the code under test.
+ * An approval, a catalog name and a skill manifest are kept or compared across runs, so the same
+ * input must keep producing the same bytes. Each literal below is what `node:crypto` or `Buffer`
+ * produced for it, not something recomputed by the platform-neutral code under test.
  */
 const definition = (overrides: Partial<IMCPServerDefinitionResolved> = {}) =>
   ({
@@ -54,7 +53,7 @@ function nodeDigest(parts: readonly string[]): string {
 
 describe('activation identity digests', () => {
   it('keeps the definition fingerprint an earlier approval was bound to', () => {
-    expect(definitionFingerprint(definition())).toBe('4ca261c5a0f74a12885b009569ce326c');
+    expect(definitionFingerprint(definition())).toBe('a07e4637e3b583daaf2eb657c9b1d260');
     expect(
       definitionFingerprint(
         definition({
@@ -64,12 +63,11 @@ describe('activation identity digests', () => {
           env: undefined,
           url: 'https://example.com/mcp',
           headers: { 'X-Team': 'platform' },
-          timeout: 5000,
           protocolVersion: '2026-07-28',
           skills: true,
         }),
       ),
-    ).toBe('d05a312a8c180b7d922239569ee90ca7');
+    ).toBe('803a7b8139cdb5097aa13a384c05ce9d');
     expect(
       definitionFingerprint(
         definition({
@@ -86,13 +84,13 @@ describe('activation identity digests', () => {
           },
         }),
       ),
-    ).toBe('bcf4ece364c3ac6d7ff8a0f133e491fb');
+    ).toBe('9eadb9525a9080966316dda34f9ca041');
   });
 
   it('keeps it for text outside ASCII, including a lone surrogate', () => {
     expect(
       definitionFingerprint(definition({ args: ['--name', text.hangulWithGlobe, 'a\uD800b'] })),
-    ).toBe('5ae4945e520edf5adbe0843107c4d98e');
+    ).toBe('5ce66107bc4bfe6712e1c9c73a487768');
   });
 
   it('keeps the security identity of a configured subject', () => {
@@ -218,12 +216,18 @@ describe('skill manifests', () => {
 });
 
 describe('base64 without Buffer', () => {
-  it.each(['', 'a', 'ab', 'abc', 'id:secret', 'üser:pässwörd', text.hangulGlobePair, 'x'.repeat(1000)])(
-    'encodes the UTF-8 bytes of %j as Buffer does',
-    (sample) => {
-      expect(utf8ToBase64(sample)).toBe(Buffer.from(sample, 'utf8').toString('base64'));
-    },
-  );
+  it.each([
+    '',
+    'a',
+    'ab',
+    'abc',
+    'id:secret',
+    'üser:pässwörd',
+    text.hangulGlobePair,
+    'x'.repeat(1000),
+  ])('encodes the UTF-8 bytes of %j as Buffer does', (sample) => {
+    expect(utf8ToBase64(sample)).toBe(Buffer.from(sample, 'utf8').toString('base64'));
+  });
 
   it.each([0, 1, 2, 3, 4, 5, 255, 256, 1000])('decodes %i bytes as Buffer does', (length) => {
     const bytes = Uint8Array.from({ length }, (_value, index) => (index * 37 + 11) % 256);
@@ -249,12 +253,16 @@ describe('base64 without Buffer', () => {
       }),
     ).toEqual({ ok: true, html, mimeType });
     const oversize = 'é'.repeat(1024 * 1024 + 1);
-    expect(validateAppViewResource(uri, { contents: [{ uri, mimeType, text: oversize }] })).toEqual({
-      ok: false,
-      reason: 'too-large',
-    });
+    expect(validateAppViewResource(uri, { contents: [{ uri, mimeType, text: oversize }] })).toEqual(
+      {
+        ok: false,
+        reason: 'too-large',
+      },
+    );
     expect(
-      validateAppViewResource(uri, { contents: [{ uri, mimeType, text: 'é'.repeat(1024 * 1024) }] }),
+      validateAppViewResource(uri, {
+        contents: [{ uri, mimeType, text: 'é'.repeat(1024 * 1024) }],
+      }),
     ).toMatchObject({ ok: true });
   });
 });

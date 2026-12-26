@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   FILE_CREDIT_WINDOW,
@@ -10,6 +10,7 @@ import {
   type IFileSource,
   type TFileAdmission,
 } from '../node/file-transfer.js';
+import { UNHELD_LIMITS, refusalOf } from './unheld-limits.js';
 
 import type { IFileFrameChannel, IFileOffer } from '@robota-sdk/agent-interface/session-mobility';
 
@@ -299,5 +300,43 @@ describe('file carrier', () => {
     a.send(JSON.stringify({ t: 'file-chunk', seq: 0, data: '' }));
     await expect(receiving).resolves.toMatchObject({ ok: false, reason: 'protocol' });
     expect(sink.state).toBe('discarded');
+  });
+});
+
+describe('the limits a caller sets on a transfer', () => {
+  const file = Buffer.from('content');
+  const offer: IFileOffer = {
+    transferId: 'transfer',
+    name: 'a.txt',
+    size: file.length,
+    sha256: sha256(file),
+  };
+
+  it.each(
+    (['idleMs', 'decisionMs'] as const).flatMap((option) =>
+      UNHELD_LIMITS.map((ms) => [option, ms] as const),
+    ),
+  )('refuses to send with %s %d: nothing is offered and the channel closes', async (option, ms) => {
+    const { a, b } = channelPair();
+    const close = vi.spyOn(a, 'close');
+    const read = vi.fn();
+    b.onFrame(() => b.close()); // an offer that does go out is not left waiting for an answer
+    await expect(
+      sendFileOverChannel({ channel: a, offer, source: { size: file.length, read }, [option]: ms }),
+    ).rejects.toThrow(refusalOf(option, ms));
+    expect(close).toHaveBeenCalledOnce();
+    expect(a.sent).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each(UNHELD_LIMITS)('refuses to receive with idleMs %d and closes the channel', async (ms) => {
+    const { a, b } = channelPair();
+    const close = vi.spyOn(b, 'close');
+    const admit = vi.fn();
+    const receiving = receiveFileOverChannel({ channel: b, admit, idleMs: ms });
+    expect(close).toHaveBeenCalledOnce();
+    a.close(); // a transfer that did begin ends here, as one whose sender left
+    await expect(receiving).rejects.toThrow(refusalOf('idleMs', ms));
+    expect(admit).not.toHaveBeenCalled();
   });
 });

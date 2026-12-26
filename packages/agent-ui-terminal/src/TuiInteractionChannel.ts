@@ -43,16 +43,12 @@ import type {
   IActionRequest,
   TActionResponse as TUserActionResponse,
 } from '@robota-sdk/agent-core';
-import type { InteractiveSession } from '@robota-sdk/agent-framework';
+import type { InteractiveSession, TSessionShutdownOutcome } from '@robota-sdk/agent-framework';
 import type {
   IExecutionDetailCursor,
   IExecutionDetailPage,
 } from '@robota-sdk/agent-interface/execution';
 import type { ICommandInfo, TPermissionResultValue } from '@robota-sdk/agent-interface/session';
-
-/** Upper bound on the graceful session shutdown so a wedged subsystem cannot block process exit
- * (api-boundary "safely cancelled within a configurable timeout"). */
-const SHUTDOWN_TIMEOUT_MS = 5000;
 
 export type { ITuiInteractionChannelOptions } from './tui-channel-options.js';
 
@@ -126,35 +122,27 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
         ? { onDeliveryError: opts.onSessionEventDeliveryError }
         : {}),
     });
-    this.lifecycle = new TuiChannelLifecycleCoordinator(
-      {
-        start: () => this.startRuntime(),
-        stop: async () => {
-          this.eventProjector.unwire();
-          this.cancelAllPermissions();
-          this.cancelAllUserActions();
-          this.followedInit = undefined;
-          this.onChange = null;
-          this.stateManager.dispose();
-          await this.stopTransports();
-        },
-        beginShutdown: () => {
-          // A session shut down before it was initialized did not fail.
-          this.followedInit = undefined;
-          this.cancelAllUserActions();
-          this.cancelAllPermissions();
-          this.stateManager.addEntry(
-            messageToHistoryEntry(createSystemMessage('Shutting down...')),
-          );
-          this.onChange?.();
-        },
-        shutdownSession: async ({ reason, message }) => {
-          await this.interactiveSession.shutdown({ reason, message });
-        },
-        releaseSessionClaim: () => this.interactiveSession.releaseSessionClaim(),
+    this.lifecycle = new TuiChannelLifecycleCoordinator({
+      start: () => this.startRuntime(),
+      stop: async () => {
+        this.eventProjector.unwire();
+        this.cancelAllPermissions();
+        this.cancelAllUserActions();
+        this.followedInit = undefined;
+        this.onChange = null;
+        this.stateManager.dispose();
+        await this.stopTransports();
       },
-      SHUTDOWN_TIMEOUT_MS,
-    );
+      beginShutdown: () => {
+        // A session shut down before it was initialized did not fail.
+        this.followedInit = undefined;
+        this.cancelAllUserActions();
+        this.cancelAllPermissions();
+        this.stateManager.addEntry(messageToHistoryEntry(createSystemMessage('Shutting down...')));
+        this.onChange?.();
+      },
+      session: this.interactiveSession,
+    });
   }
 
   private async startRuntime(): Promise<void> {
@@ -246,10 +234,11 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
    * Full, idempotent channel teardown. Unwires every session listener, drains both request queues,
    * lets go of a session still initializing, disposes the render-state manager, stops transports, and
    * — unless a graceful `shutdown()` already ran — shuts the underlying session down so a discarded
-   * or switched-away channel releases its background tasks, subagent processes, and timers.
+   * or switched-away channel releases its background tasks, subagent processes, and timers. Resolves
+   * with what became of that session.
    */
-  async stop(): Promise<void> {
-    await this.lifecycle.stop();
+  async stop(): Promise<TSessionShutdownOutcome> {
+    return this.lifecycle.stop();
   }
 
   /**
@@ -354,7 +343,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
     if (notice !== undefined) this.addEntry(messageToHistoryEntry(createSystemMessage(notice)));
   }
 
-  async shutdown(options?: { reason?: TSessionEndReason; timeoutMs?: number }): Promise<void> {
+  async shutdown(options?: { reason?: TSessionEndReason }): Promise<void> {
     await this.lifecycle.shutdown(options);
   }
 

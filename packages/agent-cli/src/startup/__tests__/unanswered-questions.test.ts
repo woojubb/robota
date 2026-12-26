@@ -196,6 +196,29 @@ describe('a question of a command that nobody answers', () => {
     expect(trust.release).toHaveBeenCalledExactlyOnceWith('the-candidate');
   });
 
+  it('of `trust grant` on an output nobody reads any more, exits with 1 and says so on stderr', async () => {
+    const { exitCode } = process;
+    onTestFinished(() => void (process.exitCode = exitCode));
+    const terminal = new HeldTerminal({ tty: ['stdin'] });
+    terminal.losesReaders(['stdout']);
+    const run = runPreparsedCliCommand(
+      { productRuntime: runtime, providerDefinitions: [] },
+      ['node', 'cedar', 'trust', 'grant'],
+      home,
+    );
+    // What the command says before the question fails only once the question waits.
+    await terminal.isRead(run);
+    expect(await terminal.failsWrites()).toEqual({ stdout: 'EPIPE' });
+    // Nobody can answer any more: this line only ends the wait where it still goes on.
+    terminal.types('yes\n');
+
+    expect(await run).toBe(true);
+    expect(process.exitCode).toBe(1);
+    expect(terminal.shown('stderr')).toBe(`${NOT_ANSWERED} Workspace trust was not granted.\n`);
+    expect(trust.grant).not.toHaveBeenCalled();
+    expect(trust.release).toHaveBeenCalledExactlyOnceWith('the-candidate');
+  });
+
   it.each([
     ['of `-r` on an unverified session', { resumeId: 'planted' }, 'mark it as yours? [y/N] '],
     ['of `-c` past a newer unverified one', { continueMode: true }, 'to review it. [y/N] '],

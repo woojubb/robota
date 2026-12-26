@@ -26,11 +26,36 @@ describe('ErrorHandlingPlugin', () => {
       );
     });
 
-    it('throws on non-positive retryDelay', () => {
-      expect(() => new ErrorHandlingPlugin({ strategy: 'simple', retryDelay: 0 })).toThrow(
-        ConfigurationError,
+    it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])('refuses a retryDelay of %d', (retryDelay) => {
+      expect(() => new ErrorHandlingPlugin({ strategy: 'simple', retryDelay })).toThrow(
+        /^Configuration Error: retryDelay must be a whole number of milliseconds/,
       );
     });
+  });
+
+  it('a backoff stops doubling at the longest delay a timer holds', async () => {
+    vi.useFakeTimers();
+    try {
+      const plugin = new ErrorHandlingPlugin({
+        strategy: 'exponential-backoff',
+        retryDelay: 2 ** 30,
+        maxRetries: 2,
+      });
+      const work = vi.fn(async () => {
+        throw new Error('still down');
+      });
+      const outcome = expect(plugin.executeWithRetry(work)).rejects.toThrow(/after 2 retries/);
+
+      await vi.advanceTimersByTimeAsync(2 ** 30);
+      expect(work).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(2 ** 31 - 2);
+      expect(work).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(work).toHaveBeenCalledTimes(3);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   describe('handleError', () => {

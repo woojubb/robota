@@ -34,6 +34,7 @@ import { isIP } from 'node:net';
 import { Agent, fetch as pinnedFetch } from 'undici/index.js';
 
 import { isPrivateAddress } from './ip-address.js';
+import { requireTimerLimit } from './timer-limit.js';
 
 export type TEgressLookup = (hostname: string) => Promise<readonly string[]>;
 
@@ -49,7 +50,10 @@ export interface IEgressPolicy {
 export interface IEgressFetchOptions {
   readonly headers?: Readonly<Record<string, string>>;
   readonly signal?: AbortSignal;
-  /** Deadline for the WHOLE exchange, redirects and body included. Default 30 000 ms. */
+  /**
+   * Deadline for the WHOLE exchange, redirects and body included: a whole number of milliseconds
+   * from 1 to 2147483647. Default 30 000.
+   */
   readonly timeoutMs?: number;
   /** Byte cap enforced on `Content-Length` and again while streaming. Default 5 000 000. */
   readonly maxResponseBytes?: number;
@@ -259,9 +263,12 @@ export async function openEgressExchange(
   if (typeof dispatcher.dispatch !== 'function' || typeof dispatcher.destroy !== 'function')
     throw new Error('Pinned HTTP transport is unavailable in this runtime');
   try {
-    const response = await pinnedFetch(url.href, { ...init, signal, redirect: 'manual', dispatcher } as Parameters<
-      typeof pinnedFetch
-    >[1]);
+    const response = await pinnedFetch(url.href, {
+      ...init,
+      signal,
+      redirect: 'manual',
+      dispatcher,
+    } as Parameters<typeof pinnedFetch>[1]);
     // undici implements the standard Response/Headers/body contract used below; DOM/Node type names differ.
     return {
       response: response as unknown as Response,
@@ -275,10 +282,19 @@ export async function openEgressExchange(
   }
 }
 
+/** What ends an exchange: its deadline, or the caller's own signal. */
+function exchangeSignal(options: IEgressFetchOptions): AbortSignal {
+  const deadline = AbortSignal.timeout(
+    requireTimerLimit('timeoutMs', options.timeoutMs ?? DEFAULT_TIMEOUT_MS),
+  );
+  return options.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
+}
+
 /**
  * Fetch `url` under the egress policy. Policy outcomes are RETURNED (`ok: false`); transport errors
  * (DNS failure at connect, refused connection, TLS, abort) are THROWN, as `fetch` throws them, so the
- * caller's own error classification keeps working.
+ * caller's own error classification keeps working. A `timeoutMs` no timer holds is thrown as a
+ * `ConfigurationError`, before anything is looked up.
  */
 export async function fetchWithEgressPolicy(
   url: string,
@@ -288,8 +304,7 @@ export async function fetchWithEgressPolicy(
 ): Promise<TEgressFetchResult> {
   const maxBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
   const maxRedirects = policy.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
+  const signal = exchangeSignal(options);
 
   let current = new URL(url);
   let headers: Record<string, string> = { ...(options.headers ?? {}) };
@@ -354,8 +369,7 @@ export async function postWithEgressPolicy(
   deps: IEgressDeps = {},
 ): Promise<TEgressFetchResult> {
   const maxBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
-  const deadline = AbortSignal.timeout(options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const signal = options.signal ? AbortSignal.any([deadline, options.signal]) : deadline;
+  const signal = exchangeSignal(options);
   const target = new URL(url);
   const exchange = await openEgressExchange(
     target,

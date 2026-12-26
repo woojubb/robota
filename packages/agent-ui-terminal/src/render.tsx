@@ -14,6 +14,7 @@ import { InputReadinessProvider } from './input-readiness-context.js';
 import { openTerminalInput } from './open-terminal-input.js';
 import { ProductDisplayNameProvider } from './product-display-name-context.js';
 import { renderTree } from './render-tree.js';
+import { sessionLeftNotice } from './session-left-notice.js';
 import { writeScreenReaderAnnouncement } from './screen-reader-announcement.js';
 import { ScreenReaderProvider } from './screen-reader-context.js';
 import { ScreenReaderPacingProvider } from './screen-reader-pacing-context.js';
@@ -75,6 +76,7 @@ import type {
   ICreateSessionOptions,
   ILivePromptTracePort,
   TSessionProviderOptions,
+  TSessionShutdownOutcome,
 } from '@robota-sdk/agent-framework';
 import type { TReducedMotionOverride } from '@robota-sdk/agent-interface/command';
 import type {
@@ -414,9 +416,11 @@ export function toChannelOptions(
   };
 }
 
+/** `onSessionLeft` hears what became of the last channel's session, also when the render failed. */
 export async function waitForRenderAndStop<TResult>(
   waitUntilExit: () => Promise<TResult>,
   getActiveChannel: () => Pick<ITuiAppChannelPort, 'stop'> | undefined,
+  onSessionLeft: (end: TSessionShutdownOutcome) => void,
 ): Promise<void> {
   let renderFailure: Error | undefined;
   try {
@@ -426,7 +430,8 @@ export async function waitForRenderAndStop<TResult>(
   }
   let stopFailure: Error | undefined;
   try {
-    await getActiveChannel()?.stop();
+    const end = await getActiveChannel()?.stop();
+    if (end !== undefined) onSessionLeft(end);
   } catch (cause) {
     stopFailure = cause instanceof Error ? cause : new Error(String(cause));
   }
@@ -781,10 +786,14 @@ async function renderStartedApp(
   handoffController.setInkInstance(instance);
   // Unmounting resolves `waitUntilExit`, so an app the host ended leaves the way a user exit does.
   void composition.ended?.then(() => instance.unmount());
+  let leftNotice: string | undefined;
   try {
     await waitForRenderAndStop(
       () => instance.waitUntilExit(),
       () => activeChannel,
+      (end) => {
+        leftNotice = sessionLeftNotice(end);
+      },
     );
   } finally {
     // The last frame of a session must not be the one the park loses: drain before restoring.
@@ -795,5 +804,7 @@ async function renderStartedApp(
     attention.dispose();
     stdin.detach();
     process.stdin.pause();
+    // No transcript is left to say it in, and until here a frame could still have been drawn over it.
+    if (leftNotice !== undefined) process.stderr.write(`${leftNotice}\n`);
   }
 }

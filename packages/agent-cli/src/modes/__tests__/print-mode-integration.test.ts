@@ -9,6 +9,7 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
 import { mkdirSync, mkdtempSync, rmSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Writable } from 'node:stream';
 
 import { createNodeHostSessionStore, loadOrgPolicy } from '@robota-sdk/agent-framework/node';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -165,6 +166,8 @@ describe('print mode session resume integration', () => {
   let cwd: string;
   let stdoutWriteCount = 0;
   let stdoutChunks: string[] = [];
+  /** Stands for the stdout of this process, which says itself whether it is a terminal. */
+  let stdout: Writable & { isTTY: boolean };
 
   beforeEach(() => {
     cwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-print-resume-')));
@@ -173,11 +176,16 @@ describe('print mode session resume integration', () => {
     }) as never);
     stdoutWriteCount = 0;
     stdoutChunks = [];
-    vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
-      stdoutWriteCount += 1;
-      stdoutChunks.push(String(chunk));
-      return true;
-    }) as never);
+    const held = new Writable({
+      decodeStrings: false,
+      write: (chunk: string, _encoding, taken) => {
+        stdoutWriteCount += 1;
+        stdoutChunks.push(chunk);
+        taken();
+      },
+    });
+    stdout = Object.assign(held, { isTTY: false });
+    vi.spyOn(process, 'stdout', 'get').mockReturnValue(stdout as never);
   });
 
   afterEach(() => {
@@ -207,9 +215,27 @@ describe('print mode session resume integration', () => {
     expect(stdoutChunks.join('')).toBe(`${answer}\n`);
   });
 
-  it.each(['json', 'stream-json'] as const)(
-    'gives stdout the %s of a run as it is, and the end of each line',
-    async (outputFormat) => {
+  it.each([
+    ['asked for as text', 'text'],
+    ['with no format named', undefined],
+  ] as const)('shows a person at a terminal the answer %s', async (_how, outputFormat) => {
+    stdout.isTTY = true;
+    const answer = 'all:\n\tcc \u001b[31mmain.c\u001b[0m \u009b2K# done\n\n  \u001b[1Aend';
+    const { provider } = createRecordingProvider(answer);
+    const args = { bare: true, outputFormat };
+    expect(await runPrint(cwd, 'Write', provider, {}, undefined, undefined, args)).toBe(0);
+    expect(stdoutChunks.join('')).toBe('all:\n\tcc main.c # done\n\n  end\n');
+  });
+
+  it.each([
+    ['json', 'a pipe', false],
+    ['stream-json', 'a pipe', false],
+    ['json', 'a terminal', true],
+    ['stream-json', 'a terminal', true],
+  ] as const)(
+    'gives stdout the %s of a run as it is on %s, and the end of each line',
+    async (outputFormat, _where, isTTY) => {
+      stdout.isTTY = isTTY;
       // JSON leaves this character as it is, so nothing but the way out could take it away.
       const answer = 'cc \u009b2Kmain.c # done';
       const { provider } = createRecordingProvider(answer);

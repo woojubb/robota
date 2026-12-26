@@ -7,7 +7,7 @@
  * - any other code → `error` / `nonzero-exit`
  * - killed by a signal (exit code `null`) → `error` / `nonzero-exit`, signal named in the reason
  * - deadline elapsed → `error` / `timeout`, once the process has ended or been sent SIGKILL
- * - the process never started → `error` / `spawn-failure`
+ * - the process never started, also because no timer holds its `timeout` → `error` / `spawn-failure`
  *
  * The last four are an `error` and not a verdict: a gate that reached none must not read as one
  * that approved.
@@ -19,6 +19,7 @@ import { createBoundedOutput, type IBoundedOutput } from '../../utils/bounded-ou
 import { endWithProcess, signalChildGroup, withChildSession } from '../../utils/child-session.js';
 import { resolvePlatformShell } from '../../utils/platform-shell.js';
 import { subprocessTraceEnvironment } from '../../utils/trace-context.js';
+import { readHookTimeout } from '../hook-timeout.js';
 
 import type { ISubprocessTraceEnv } from '../../interfaces/trace-context.js';
 import type {
@@ -106,7 +107,8 @@ export class CommandExecutor implements IHookTypeExecutor {
     traceEnv?: ISubprocessTraceEnv,
   ): Promise<THookOutcome> {
     const timeoutSeconds = definition.timeout ?? DEFAULT_TIMEOUT_SECONDS;
-    const timeoutMs = timeoutSeconds * 1000;
+    const timeoutMs = readHookTimeout('command', timeoutSeconds);
+    if (typeof timeoutMs !== 'number') return Promise.resolve(timeoutMs);
     const inputJson = JSON.stringify(input);
 
     return new Promise<THookOutcome>((resolve) => {

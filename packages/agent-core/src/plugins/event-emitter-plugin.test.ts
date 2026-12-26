@@ -94,3 +94,14 @@ describe('EventEmitterPlugin error containment', () => {
     expect(plugin.getStats().totalErrors).toBe(1);
   });
 });
+
+describe('EventEmitterPlugin options', () => {
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a buffer.flushInterval of %d by name when it is made',
+    (flushInterval) => {
+      expect(
+        () => new EventEmitterPlugin({ buffer: { enabled: true, maxSize: 1000, flushInterval } }),
+      ).toThrow(/: buffer\.flushInterval must be/u);
+    },
+  );
+});

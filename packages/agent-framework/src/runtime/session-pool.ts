@@ -16,10 +16,12 @@
  *   closed: it holds what belongs to the run.
  */
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { isTerminalBackgroundTaskStatus } from '@robota-sdk/agent-executor';
 
 import { SessionChangeRefusal, claimChangeRefusal } from './session-change-refusal.js';
-import { SessionSlot, shutdownSessionBounded } from './session-slot.js';
+import { shutdownSessionBounded } from './session-shutdown.js';
+import { SessionSlot } from './session-slot.js';
 
 import type {
   IInteractiveSession,
@@ -72,11 +74,17 @@ export interface ISessionPoolOptions<TSession> {
   buildAccepted?(sessionId: string, digest: string, signal: AbortSignal): TSession;
   /** Live sessions at most, the primary and sessions still starting included. */
   maxLive?: number;
-  /** How long a session nobody is bound to stays live once idle. */
+  /**
+   * How long a session nobody is bound to stays live once idle, in whole milliseconds from 1 to
+   * 2147483647; {@link SESSION_POOL_IDLE_GRACE_MS} when absent. The constructor refuses any other number.
+   */
   idleGraceMs?: number;
   /** Whether closing `session` now would lose work; defaults to {@link isSessionBusy}. */
   isBusy?(session: TSession): boolean;
-  /** Shut `session` down, bounded; defaults to {@link shutdownSessionBounded}. */
+  /**
+   * Shut `session` down, bounded, and say what became of it where the host can; defaults to
+   * {@link shutdownSessionBounded}, whose outcome nobody is told. A rejection does not fail the pool.
+   */
   shutdown?(session: TSession, message: string): Promise<void>;
 }
 
@@ -185,10 +193,16 @@ export class SessionPool<TSession extends IInteractiveSession> {
 
   constructor(private readonly options: ISessionPoolOptions<TSession>) {
     this.maxLive = options.maxLive ?? SESSION_POOL_MAX_LIVE;
-    this.idleGraceMs = options.idleGraceMs ?? SESSION_POOL_IDLE_GRACE_MS;
+    this.idleGraceMs = requireTimerLimit(
+      'idleGraceMs',
+      options.idleGraceMs ?? SESSION_POOL_IDLE_GRACE_MS,
+    );
     this.isBusy = options.isBusy ?? ((session) => isSessionBusy(session as TPoolBusySession));
     this.shutdownSession =
-      options.shutdown ?? ((session, message) => shutdownSessionBounded(session, message));
+      options.shutdown ??
+      (async (session, message) => {
+        await shutdownSessionBounded(session, message);
+      });
     this.primaryEntry = this.register(options.primary, undefined, 0, true);
   }
 

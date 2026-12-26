@@ -31,7 +31,7 @@ import {
   type WebContents,
 } from 'electron';
 import { registerDesktopSessionAdmission } from './desktop-session-admission.js';
-import { selectedFolderWithinTrustRoot } from './desktop-trust-root.js';
+import { approveAskedTrust, selectedFolderWithinTrustRoot } from './desktop-trust-root.js';
 import { openSecretWindow } from './secret-window.js';
 
 import {
@@ -46,7 +46,6 @@ import {
   parseRecentFolders,
   parseTrustCandidate,
   parseTrustStatusOutput,
-  parseTrustWorkspaceRoot,
   parseTrustedProviderEnvironmentReferences,
   rememberRecentFolder,
   resolveOpenPathTarget,
@@ -54,6 +53,7 @@ import {
   selectRendererResponsePolicy,
   windowTitle,
   type IPickedFile,
+  type IAskedTrust,
   type ITrustQuestion,
   type TDaemonStart,
 } from './sidecar.js';
@@ -269,9 +269,10 @@ async function startDaemon(): Promise<TDaemonStart> {
 
 /**
  * The question to ask before a daemon starts, when the folder is not trusted and a grant could change
- * that. The CLI decides; when it cannot say, nothing is asked and the daemon start gives its reason.
+ * that. The CLI decides; when it cannot say, nothing is asked and the daemon start gives its reason. For a
+ * secure conversation, a folder that no grant can cover has a question too: it offers only Restricted.
  */
-async function readTrustQuestion(): Promise<ITrustQuestion | undefined> {
+async function readTrustQuestion(): Promise<IAskedTrust | undefined> {
   if (remoteMode) return undefined;
   if (conversationMode === 'secure' && restrictedHold) {
     try {
@@ -297,22 +298,27 @@ async function readTrustQuestion(): Promise<ITrustQuestion | undefined> {
   pendingTrustCandidate =
     run.spawned && run.exitCode === 0 ? parseTrustCandidate(run.stdout) : undefined;
   pendingTrustRestrictedOnly = false;
-  const question = run.spawned && run.exitCode === 0 ? parseTrustStatusOutput(run.stdout) : undefined;
-  if (question || conversationMode !== 'secure' || secureTrustReady || !run.spawned ||
-      run.exitCode !== 0 || !workspaceFolder) return question;
-  const restrictedRoot = parseTrustWorkspaceRoot(run.stdout);
-  if (!restrictedRoot || !selectedFolderWithinTrustRoot(workspaceFolder, restrictedRoot)) return undefined;
+  const status = run.spawned && run.exitCode === 0 ? parseTrustStatusOutput(run.stdout) : undefined;
+  if (status === undefined || status.askable) return status;
+  if (conversationMode !== 'secure' || secureTrustReady || !workspaceFolder ||
+      !selectedFolderWithinTrustRoot(workspaceFolder, status.workspace)) return undefined;
   const { prepareRestrictedRoot } = await import('@robota-sdk/agent-local-host');
-  const candidate = await prepareRestrictedRoot(productConfig.storage.userRoot, restrictedRoot);
+  const candidate = await prepareRestrictedRoot(productConfig.storage.userRoot, status.workspace);
   if (!candidate) return undefined;
   pendingTrustCandidate = candidate;
   pendingTrustRestrictedOnly = true;
-  return { folder: restrictedRoot, loads: [] };
+  return status;
 }
 
 /** Asked and not answered yet: no daemon starts until the person answers. */
-let pendingTrust: ITrustQuestion | undefined;
+let pendingTrust: IAskedTrust | undefined;
 let pendingTrustCandidate: string | undefined;
+
+async function approveInBroker(asked: IAskedTrust, candidate: string): Promise<boolean> {
+  const { approvePreparedCandidate } = await import('@robota-sdk/agent-local-host');
+  return approveAskedTrust(asked, candidate, (workspace, prepared) =>
+    approvePreparedCandidate(productConfig.storage.userRoot, workspace, prepared));
+}
 
 /** Only a native dialog in main may turn a secure folder decision into owner authority. */
 async function resolveSecureWorkspaceTrust(win: BrowserWindow): Promise<boolean> {
@@ -321,14 +327,14 @@ async function resolveSecureWorkspaceTrust(win: BrowserWindow): Promise<boolean>
   const restrictedOnly = pendingTrustRestrictedOnly;
   const folder = workspaceFolder;
   const powerEpoch = securePowerEpoch;
-  if (!asked || !folder || !selectedFolderWithinTrustRoot(folder, asked.folder) || !candidate) return false;
+  if (!asked || !folder || !selectedFolderWithinTrustRoot(folder, asked.workspace) || !candidate) return false;
   const decisionCurrent = (): boolean => pendingTrust === asked && workspaceFolder === folder &&
-    selectedFolderWithinTrustRoot(folder, asked.folder) && securePowerEpoch === powerEpoch &&
+    selectedFolderWithinTrustRoot(folder, asked.workspace) && securePowerEpoch === powerEpoch &&
     conversationMode === 'secure' && !win.isDestroyed();
   const answer = await dialog.showMessageBox({
     type: 'question',
     message: 'Open this folder for a secure conversation?',
-    detail: `${asked.folder}\n\nProject sources that Trust would load:\n${asked.loads.join('\n') || '(none)'}`,
+    detail: `${asked.question.folder}\n\nProject sources that Trust would load:\n${asked.question.loads.join('\n') || '(none)'}`,
     buttons: restrictedOnly ? ['Open Restricted', 'Quit'] : ['Trust Folder', 'Open Restricted', 'Quit'],
     defaultId: restrictedOnly ? 1 : 2,
     cancelId: restrictedOnly ? 1 : 2,
@@ -343,7 +349,7 @@ async function resolveSecureWorkspaceTrust(win: BrowserWindow): Promise<boolean>
   }
   if (answer.response === (restrictedOnly ? 0 : 1)) {
     const { retainRestrictedRoot } = await import('@robota-sdk/agent-local-host');
-    const hold = await retainRestrictedRoot(productConfig.storage.userRoot, asked.folder, candidate);
+    const hold = await retainRestrictedRoot(productConfig.storage.userRoot, asked.workspace, candidate);
     if (!hold) { await releasePendingTrustCandidate(); return false; }
     pendingTrustCandidate = undefined;
     if (!decisionCurrent()) {
@@ -352,13 +358,12 @@ async function resolveSecureWorkspaceTrust(win: BrowserWindow): Promise<boolean>
       return false;
     }
     restrictedHold = hold;
-    restrictedHoldRoot = asked.folder;
+    restrictedHoldRoot = asked.workspace;
     restricted = true;
     admittedProviderEnvironmentReferences = [];
     secureTrustReady = true;
   } else if (!restrictedOnly && answer.response === 0) {
-    const { approvePreparedCandidate } = await import('@robota-sdk/agent-local-host');
-    if (!(await approvePreparedCandidate(productConfig.storage.userRoot, asked.folder, candidate))) return false;
+    if (!(await approveInBroker(asked, candidate))) return false;
     pendingTrustCandidate = undefined;
     if (!decisionCurrent()) return false;
     await readTrustQuestion();
@@ -975,7 +980,7 @@ ipcMain.handle('agent-gui:restart', (event): Promise<void> =>
 
 /** The question the page shows before anything starts, or `null` when there is none. */
 ipcMain.handle('agent-gui:trust-question', (): ITrustQuestion | null =>
-  conversationMode === 'secure' ? null : pendingTrust ?? null);
+  conversationMode === 'secure' ? null : pendingTrust?.question ?? null);
 
 /**
  * The composer's attach button: a native multi-file dialog, scoped to this window so it
@@ -1045,8 +1050,7 @@ ipcMain.handle(
           return { error: 'The prepared workspace approval is unavailable.' };
         }
         try {
-          const { approvePreparedCandidate } = await import('@robota-sdk/agent-local-host');
-          if (!(await approvePreparedCandidate(productConfig.storage.userRoot, asked.folder, candidate))) {
+          if (!(await approveInBroker(asked, candidate))) {
             return { error: 'Workspace trust could not be confirmed.' };
           }
         } catch (error) {

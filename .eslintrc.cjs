@@ -71,6 +71,25 @@ const BARE_BUNDLE_SYNTAX = {
   message: 'Construct the bundle plugin loader through the host composition root.',
 };
 
+const CLOCK_READING =
+  "CallExpression:matches([callee.object.name=/^(Date|performance)$/][callee.property.name='now'], [callee.object.name='process'][callee.property.name='hrtime'], [callee.object.property.name='hrtime'])";
+const REAL_TIME_MESSAGE =
+  'A test must not assert on real time: it then depends on the speed of the machine. Follow an event, or a clock the test controls.';
+/**
+ * For the test files the override below names. Refuses `expect(...)` with a reading of
+ * `Date.now()`, `performance.now()` or `process.hrtime` in its argument, and a "less than" or
+ * "greater than" assertion on a variable with one of the names below that the same block, or one
+ * around it, declares as a difference with such a reading in it; other spellings pass. A selector
+ * cannot compare two names, so each name gets its own.
+ */
+const REAL_TIME_ASSERTION_SYNTAX = [
+  `CallExpression[callee.name='expect'] ${CLOCK_READING}`,
+  ...['elapsed', 'elapsedMs', 'duration', 'durationMs', 'took'].map(
+    (name) =>
+      `BlockStatement:has(> VariableDeclaration:has(> VariableDeclarator[id.name='${name}'][init.operator='-']:has(${CLOCK_READING}))) CallExpression[callee.property.name=/^toBe(Less|Greater)Than(OrEqual)?$/] CallExpression[callee.name='expect'] > Identifier[name='${name}']`,
+  ),
+].map((selector) => ({ selector, message: REAL_TIME_MESSAGE }));
+
 /** Single ESLint config for the monorepo. Packages inherit it; only apps with a different product type override it. */
 module.exports = {
   root: true,
@@ -183,6 +202,8 @@ module.exports = {
       files: [
         '**/*.test.ts',
         '**/*.test.tsx',
+        '**/*.spec.ts',
+        '**/*.ptytest.ts',
         '**/*.bintest.ts',
         '**/*.disttest.ts',
         '**/__tests__/fixtures/**/*.{js,mjs,cjs}',
@@ -212,22 +233,8 @@ module.exports = {
         'max-lines': 'off',
         'max-lines-per-function': 'off',
         'no-magic-numbers': 'off',
-        'no-restricted-syntax': 'off',
+        'no-restricted-syntax': ['error', ...REAL_TIME_ASSERTION_SYNTAX],
         '@typescript-eslint/no-require-imports': 'off',
-      },
-    },
-    {
-      files: [
-        '**/*.config.js',
-        '**/*.config.ts',
-        '**/webpack.config.js',
-        '**/vite.config.ts',
-        '**/rollup.config.js',
-      ],
-      rules: {
-        'no-restricted-syntax': 'off',
-        'no-magic-numbers': 'off',
-        'max-lines': 'off',
       },
     },
     {
@@ -349,7 +356,7 @@ module.exports = {
     },
     {
       files: ['packages/*/src/**/*.{ts,tsx}'],
-      excludedFiles: ['**/*.test.ts', '**/*.test.tsx', '**/__tests__/**'],
+      excludedFiles: ['**/*.test.ts', '**/*.test.tsx', '**/*.spec.ts', '**/__tests__/**'],
       rules: {
         'no-restricted-syntax': [
           'error',
@@ -369,21 +376,30 @@ module.exports = {
       rules: { 'no-restricted-syntax': ['error', BARE_BUNDLE_SYNTAX] },
     },
   ],
+  // The one list of what no lint reads. ESLint finds an ignore file only in the directory it is
+  // started in, so a pattern kept there would not hold for a package's own `lint` script. Test files
+  // are linted: a pattern that names them would blind the lint to them.
   ignorePatterns: [
-    'website/**/*',
-    'backup/**/*',
-    'docs/**/*',
-    'apps/docs/**/*',
-    'apps/agent-web/**/*',
-    '**/*.d.ts',
-    'dist',
-    'node_modules',
-    'scripts/**/*',
-    '**/jest.setup.js',
-    '**/jest.config.js',
-    '**/.eslintrc.cjs',
+    // Build output
+    'dist/',
+    'build/',
+    'coverage/',
+    'out/',
+    '*.d.ts',
+    // Tool configuration, test setup and scripts. Most of the typed rules' projects cover the sources of
+    // the whole workspace, so a TypeScript file that none of them holds, such as a package's
+    // `vitest.config.ts`, makes the parser build one after the other until memory runs out.
+    '*.config.js',
+    '*.config.mjs',
+    '*.config.ts',
     'vitest.setup.ts',
-    '**/vitest.setup.ts',
-    'packages/*/examples/**/*',
+    'jest.setup.js',
+    'scripts/',
+    '.eslintrc.cjs',
+    // Documentation, the examples inside a package and product surfaces this configuration does not judge
+    'docs/',
+    '/packages/*/examples/',
+    '/apps/agent-web/',
+    '/apps/blog/src/plugins/',
   ],
 };

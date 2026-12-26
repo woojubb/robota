@@ -46,6 +46,8 @@ export interface ITransportHooks {
   readonly onPaired: (result?: IPairingResult) => void;
   readonly onPairingFailed: () => void;
   readonly onDropped?: () => void;
+  /** Why the host itself ends a connection: something for the peer could not be sent. */
+  readonly onDeliveryError?: (error: Error) => void;
   /** The operator's say over each connection. Required: no connection drives by default. */
   readonly connectionApproval: IConnectionApproval;
 }
@@ -83,6 +85,7 @@ export function defaultCreateTransport(
     onPairingFailed: hooks.onPairingFailed,
     connectionApproval: hooks.connectionApproval,
     ...(hooks.onDropped ? { onDropped: hooks.onDropped } : {}),
+    ...(hooks.onDeliveryError ? { onDeliveryError: hooks.onDeliveryError } : {}),
     ...(ice.iceServers ? { iceServers: ice.iceServers } : {}),
     ...(ice.forceTurn ? { forceTurn: ice.forceTurn } : {}),
     ...(reconnect ? { reconnect } : {}),

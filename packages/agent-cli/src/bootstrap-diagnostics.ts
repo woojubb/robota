@@ -11,21 +11,26 @@ import { writeDiagnosticLine } from './terminal-output/for-person.js';
  * STDERR, not stdout: the TUI owns stdout, and this process already writes its own errors to stderr.
  * The global level defaults to `warn`, so this carries warnings and errors and stays out of the way
  * of normal output.
+ *
+ * `writeLine` is the console, for the sake of the terminal interface. A mode without one can give
+ * another way to stderr: in Bun the console goes around `process.stderr`, and a `write` put there does
+ * not hear of it.
  */
-export function installCliDiagnostics(cliName: string): void {
+export function installCliDiagnostics(
+  cliName: string,
+  writeLine: (line: string) => void = writeDiagnosticLine,
+): void {
+  const writeDiagnostic = (args: unknown[]): void =>
+    writeLine(`[${cliName}] ${formatDiagnostic(args)}`);
   setGlobalLoggerSink({
     debug: () => {},
     info: () => {},
     log: () => {},
     group: () => {},
     groupEnd: () => {},
-    warn: (...args) => writeDiagnostic(cliName, args),
-    error: (...args) => writeDiagnostic(cliName, args),
+    warn: (...args) => writeDiagnostic(args),
+    error: (...args) => writeDiagnostic(args),
   });
-}
-
-function writeDiagnostic(cliName: string, args: unknown[]): void {
-  writeDiagnosticLine(`[${cliName}] ${formatDiagnostic(args)}`);
 }
 
 function formatDiagnostic(args: unknown[]): string {

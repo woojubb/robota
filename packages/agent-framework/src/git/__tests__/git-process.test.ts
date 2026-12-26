@@ -217,6 +217,18 @@ describe('createGitProcess against a real repository', () => {
     expect(outcome).toMatchObject({ kind: 'failed', reason: 'aborted' });
   });
 
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])(
+    'rejects a run whose timeoutMs is %d and starts nothing',
+    async (timeoutMs) => {
+      vi.mocked(spawn).mockClear();
+      const port = createGitProcess({ env: hermeticEnv(), executable: 'no-such-git' });
+      await expect(port.run(['status'], { cwd: tmpdir(), timeoutMs })).rejects.toThrow(
+        /^Configuration Error: timeoutMs must be a whole number of milliseconds/,
+      );
+      expect(spawn).not.toHaveBeenCalled();
+    },
+  );
+
   it('reports output past 16 MiB as failed: output-too-large', async () => {
     const env = hermeticEnv();
     const dir = tempDir('git-big-');

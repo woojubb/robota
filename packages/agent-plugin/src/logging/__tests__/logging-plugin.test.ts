@@ -144,11 +144,14 @@ describe('LoggingPlugin', () => {
       );
     });
 
-    it('should throw on non-positive flushInterval', () => {
-      expect(() => new LoggingPlugin({ strategy: 'silent', flushInterval: 0 })).toThrow(
-        ConfigurationError,
-      );
-    });
+    it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+      'should refuse a flushInterval of %d',
+      (flushInterval) => {
+        expect(() => new LoggingPlugin({ strategy: 'silent', flushInterval })).toThrow(
+          /^Configuration Error: flushInterval must be a whole number of milliseconds/,
+        );
+      },
+    );
   });
 
   // ----------------------------------------------------------------

@@ -1,5 +1,34 @@
 # @robota-sdk/agent-plugin
 
+## 3.4.0
+### Minor Changes
+
+- dc13157: `ExecutionAnalyticsPlugin` takes an optional clock, `now?: () => number`, from which it reads the start, the end and the duration of every run, provider call and tool call. The default is `Date.now`.
+- e82464e: These limits of the plugins are refused, with a `ConfigurationError` that names the option, when the plugin is made and they are not a whole number of milliseconds from 1 to 2147483647: `timeout` of a webhook endpoint and `batching.flushInterval` with batching on, `flushInterval` of `LoggingPlugin`, `flushInterval` and `aggregationInterval` of `UsagePlugin`, `saveInterval` of `ConversationHistoryPlugin`, and `retryDelay` of `ErrorHandlingPlugin`. `Infinity` or a number above the longest used to end a webhook request at once and to run a periodic save or flush every millisecond.
+  
+  `RemoteLogStorage` and `RemoteUsageStorage` refuse such a request timeout, and `RemoteUsageStorage` such a flush interval. A request timeout of zero is still no limit; a negative number and `NaN` no longer are. `WebhookHttpClient.sendRequest` rejects for such an endpoint `timeout` before it sends anything.
+  
+  The delay of an exponential backoff stops doubling at 2147483647 milliseconds. A longer one retried at once.
+
+### Patch Changes
+
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [e68a562]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [391d531]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+
 ## 3.3.0
 ### Minor Changes
 

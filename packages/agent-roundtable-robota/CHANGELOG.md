@@ -1,5 +1,32 @@
 # @robota-sdk/agent-roundtable-robota
 
+## 3.5.0
+### Minor Changes
+
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+
+### Patch Changes
+
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [a9002fa]
+- Updated dependencies [e68a562]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [f66e8de]
+- Updated dependencies [391d531]
+- Updated dependencies [496b355]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-session@3.7.0
+
 ## 3.4.0
 ### Minor Changes
 

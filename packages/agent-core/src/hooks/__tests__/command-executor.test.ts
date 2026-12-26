@@ -142,4 +142,30 @@ describe('CommandExecutor', () => {
     );
     expect(outcome).toMatchObject({ outcome: 'error', source: 'command', kind: 'spawn-failure' });
   });
+
+  // The last is in range as seconds, and no longer once it is in milliseconds.
+  it.each([0, -1, NaN, Infinity, 2_147_484])(
+    'a timeout of %d seconds is held by no timer: the hook is not started, and the reason names it',
+    async (timeout) => {
+      const outcome = await executor.execute(
+        { type: 'command', command: nodeHook('process.exit(0)'), timeout },
+        input,
+      );
+      expect(outcome).toEqual({
+        outcome: 'error',
+        source: 'command',
+        kind: 'spawn-failure',
+        reason: expect.stringContaining(`The timeout of a command hook, ${timeout} seconds,`),
+      });
+    },
+  );
+
+  it('takes a timeout that is a fraction of a second', async () => {
+    const outcome = await executor.execute(
+      // Far longer than the hook takes, and a fraction once it is in milliseconds.
+      { type: 'command', command: nodeHook("console.log('ran')"), timeout: 4000.0001 },
+      input,
+    );
+    expect(outcome).toMatchObject({ outcome: 'allow', source: 'command' });
+  });
 });

@@ -11,6 +11,7 @@
 
 import type { TUniversalMessage } from '../interfaces/messages';
 import type { IChatOptions } from '../interfaces/provider';
+import { readProviderTimeout } from '../providers/provider-timeout';
 import { createAbortError } from '../utils/abort-classification';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
@@ -33,7 +34,7 @@ export async function callProviderWithIdleTimeout(
   timeoutMs: number | undefined,
   awaitProviderSettlement = false,
 ): Promise<TUniversalMessage> {
-  const normalizedTimeoutMs = normalizeTimeoutMs(timeoutMs);
+  const normalizedTimeoutMs = readProviderTimeout(timeoutMs);
   const upstreamSignal = options.signal;
   if (normalizedTimeoutMs === undefined && upstreamSignal === undefined) {
     return chat(messages, options);
@@ -132,12 +133,4 @@ export async function callProviderWithIdleTimeout(
         },
       );
   }
-}
-
-/** The one reading of a configured idle bound: a finite positive number of milliseconds, else none. */
-export function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
-  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    return undefined;
-  }
-  return timeoutMs;
 }

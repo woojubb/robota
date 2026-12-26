@@ -1,11 +1,12 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 
 import { listWorkspacePackageDirs } from '../../harness/workspace-packages.mjs';
-import { adoptWorkspaceVersions, splitSdkResolutions } from '../adopt-sdk-pins.mjs';
+import { adoptWorkspaceVersions, planAdoption, splitSdkResolutions } from '../adopt-sdk-pins.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const versions = new Map([
@@ -37,6 +38,34 @@ it('moves only exact aliases of workspace packages that sit behind their package
 it('refuses a pin ahead of its workspace package', () => {
   const ahead = { dependencies: { core: 'npm:@robota-sdk/agent-core@3.2.0' } };
   expect(() => adoptWorkspaceVersions(ahead, versions)).toThrow(/ahead/u);
+});
+
+it('moves the pins of products and examples alike', () => {
+  const fixture = mkdtempSync(path.join(tmpdir(), 'adopt-sdk-pins-'));
+  onTestFinished(() => rmSync(fixture, { recursive: true, force: true }));
+  const pinned = { dependencies: { '@robota-sdk/agent-core': 'npm:@robota-sdk/agent-core@3.1.0' } };
+  for (const [dir, manifest] of Object.entries({
+    'packages/agent-core': { name: '@robota-sdk/agent-core', version: '3.1.1' },
+    'apps/product': { name: 'product', version: '1.0.0', ...pinned },
+    'examples/bot': { name: 'bot', ...pinned },
+    'examples/capabilities/streaming': { name: 'streaming', ...pinned },
+  })) {
+    mkdirSync(path.join(fixture, dir), { recursive: true });
+    writeFileSync(path.join(fixture, dir, 'package.json'), JSON.stringify(manifest));
+  }
+  const { changed, names: workspaceNames } = planAdoption(fixture);
+  expect(
+    changed.map(({ file, manifest }) => [
+      path.relative(fixture, path.dirname(file)).split(path.sep).join('/'),
+      manifest.dependencies['@robota-sdk/agent-core'],
+    ]),
+  ).toEqual(
+    ['apps/product', 'examples/bot', 'examples/capabilities/streaming'].map((dir) => [
+      dir,
+      'npm:@robota-sdk/agent-core@3.1.1',
+    ]),
+  );
+  expect(workspaceNames).toEqual(['@robota-sdk/agent-core', 'product']);
 });
 
 const names = ['@robota-sdk/agent-core', '@robota-sdk/agent-transport'];

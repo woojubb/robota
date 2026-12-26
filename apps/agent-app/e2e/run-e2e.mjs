@@ -371,9 +371,10 @@ try {
   }
 
   // The CLI prepares the repository root even when the desktop opens one of its subdirectories.
-  // The answer must approve the root shown in the question, not the selected child path.
+  // The answer must approve the exact root the question is about: not the selected child path, and not the
+  // name in the question, where the character that turns the text around is written out.
   stopRecordedDaemon();
-  const nestedRoot = realpathSync(mkdtempSync(join(tmpdir(), 'agent-app-e2e-nested-root-')));
+  const nestedRoot = realpathSync(mkdtempSync(join(tmpdir(), 'agent-app-e2e-nested-\u202eroot-')));
   const nestedFolder = join(nestedRoot, 'subdir');
   const nestedTrustFile = join(stateDir, 'trust-nested');
   mkdirSync(nestedFolder);
@@ -383,11 +384,12 @@ try {
     const page = await nested.firstWindow();
     const question = page.getByRole('dialog', { name: 'Do you trust this folder?' });
     await question.waitFor({ timeout: 20_000 });
-    check('nested folder: the question names the repository root',
-      (await question.textContent())?.includes(nestedRoot) === true);
+    const asked = await question.textContent();
+    check('nested folder: the question names the repository root as a person is to read it',
+      asked?.includes(nestedRoot.replace('\u202e', '<U+202E>')) === true && !asked.includes('\u202e'));
     await question.getByRole('button', { name: 'Trust folder' }).click();
     await connected(page);
-    check('nested folder: its displayed root is granted and its daemon starts',
+    check('nested folder: the exact root is granted and its daemon starts',
       existsSync(nestedTrustFile) && readDaemon()?.workspace === nestedFolder && readDaemon()?.restricted === false);
   } catch (err) {
     const screen = await nested.windows()[0]?.locator('body').innerText().catch(() => 'unavailable');

@@ -108,7 +108,7 @@ function fakeChannel(hostSessions?: readonly ISessionListingEntry[]): IFakeChann
     terminalHandoffController: undefined,
     sessionName: undefined,
     start: idle,
-    stop: idle,
+    stop: async () => ({ outcome: 'finished' }),
     subscribe: (onChange) => {
       listeners.add(onChange);
       return () => listeners.delete(onChange);

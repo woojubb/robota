@@ -7,6 +7,10 @@ export interface IBytedanceProviderOptions {
   getVideoTaskPathTemplate?: string;
   cancelVideoTaskPathTemplate?: string;
   cancelVideoTaskMethod?: 'POST' | 'DELETE';
+  /**
+   * Milliseconds one request may take, from 1 to 2147483647; anything else is refused when the
+   * provider is made. Default: 60000.
+   */
   timeoutMs?: number;
   defaultHeaders?: Record<string, string>;
 }

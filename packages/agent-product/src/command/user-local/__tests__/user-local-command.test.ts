@@ -132,6 +132,94 @@ describe('user-local command', () => {
     expect(parsed.categories.every((item) => item.mayExecuteCommands === false)).toBe(true);
   });
 
+  it.each([
+    ['no format', ['storage', 'list'], undefined, 'text'],
+    ['the option alone', ['storage', 'list'], 'json', 'json'],
+    ['an argument after the others', ['storage', 'list', '--format', 'json'], undefined, 'json'],
+    ['an argument against the option', ['storage', 'list', '--format=text'], 'json', 'text'],
+    ['two arguments', ['--format=text', 'storage', 'list', '--format', 'json'], undefined, 'json'],
+    [
+      'a summary spelled like it',
+      ['storage', 'list', '--summary', '--format=json'],
+      'text',
+      'text',
+    ],
+  ] as const)(
+    'reports the format its arguments ask for, given %s',
+    async (_given, argv, format, expected) => {
+      const workspace = await createTempRoot('agent-test-user-local-format-');
+
+      const result = await executeUserLocalDirectCommand({
+        cwd: path.join(workspace, 'repo'),
+        fsAsync,
+        storageRoot: path.join(workspace, '.fixture-state'),
+        argv,
+        format,
+      });
+
+      expect(result).toMatchObject({ success: true, format: expected });
+      expect(result.message.startsWith('{')).toBe(expected === 'json');
+    },
+  );
+
+  it('reports the format a failed run asked for, and text for one the command does not have', async () => {
+    const workspace = await createTempRoot('agent-test-user-local-failed-format-');
+    const run = (argv: readonly string[]) =>
+      executeUserLocalDirectCommand({
+        cwd: path.join(workspace, 'repo'),
+        fsAsync,
+        storageRoot: path.join(workspace, '.fixture-state'),
+        argv,
+      });
+
+    expect(await run(['storage', 'remove', '--format=json'])).toMatchObject({
+      success: false,
+      format: 'json',
+    });
+    expect(
+      await run(['memory', 'inspect', 'view-preference', 'absent', '--format=json']),
+    ).toMatchObject({
+      success: false,
+      message: 'User-local memory item not found.',
+      format: 'json',
+    });
+    expect(await run(['storage', 'list', '--format=yaml'])).toMatchObject({
+      success: false,
+      message: 'Unsupported user-local output format: yaml',
+      format: 'text',
+    });
+  });
+
+  it('reports the format asked for when a changed memory item is answered with a sentence', async () => {
+    const workspace = await createTempRoot('agent-test-user-local-sentence-format-');
+    const run = (argv: readonly string[]) =>
+      executeUserLocalDirectCommand({
+        cwd: path.join(workspace, 'repo'),
+        fsAsync,
+        storageRoot: path.join(workspace, '.fixture-state'),
+        argv: ['memory', ...argv, '--format=json'],
+        summary: 'Prefers compact output',
+        source: 'user',
+      });
+    const item = ['view-preference', 'density'];
+
+    expect(await run(['set', ...item, 'compact'])).toMatchObject({
+      success: true,
+      message: expect.stringMatching(/^Stored user-local memory item view-preference\/density at /),
+      format: 'json',
+    });
+    expect(await run(['disable', ...item])).toMatchObject({
+      success: true,
+      message: 'Disabled user-local memory item view-preference/density',
+      format: 'json',
+    });
+    expect(await run(['delete', ...item])).toMatchObject({
+      success: true,
+      message: 'Deleted user-local memory item view-preference/density',
+      format: 'json',
+    });
+  });
+
   it('stores, lists, inspects, disables, and deletes user-local memory items', async () => {
     const workspace = await createTempRoot('agent-test-user-local-memory-command-');
     const repo = path.join(workspace, 'repo');

@@ -100,14 +100,14 @@ with `HandoffChunkAssembler`.
 Each carrier is its own subpath, so an application bundles and installs only the protocol library it uses.
 A carrier imports this package's root and nothing from another carrier.
 
-| Import path                          | What it does                                                                      | Install alongside                                                                                              |
-| ------------------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `@robota-sdk/agent-transport/ws`     | Serves a session on a loopback WebSocket server (token-authenticated by default)  | `ws`                                                                                                           |
-| `@robota-sdk/agent-transport/http`   | Hono routes for submitting prompts and reading session state over HTTP + SSE      | `hono`                                                                                                         |
-| `@robota-sdk/agent-transport/mcp`    | Exposes a session as an MCP server over stdio or Streamable HTTP                  | `@modelcontextprotocol/server`, `@modelcontextprotocol/node`                                                   |
-| `@robota-sdk/agent-transport/acp`    | Runs a session as an Agent Client Protocol agent over stdio, for editors          | `@agentclientprotocol/sdk`, `zod`                                                                              |
-| `@robota-sdk/agent-transport/webrtc` | Carries a session peer-to-peer over a pairing-gated data channel (Node host side) | `@robota-sdk/agent-remote-pairing`, `ws`, `bittorrent-dht`, `multicast-dns`, `nostr-tools`, `node-datachannel` |
-| `@robota-sdk/agent-transport/link`   | Carries the owner link of `agent-keyring` over a local control socket             | `@robota-sdk/agent-keyring`                                                                                    |
+| Import path                          | What it does                                                                      | Install alongside                                                          |
+| ------------------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `@robota-sdk/agent-transport/ws`     | Serves a session on a loopback WebSocket server (token-authenticated by default)  | `ws`                                                                       |
+| `@robota-sdk/agent-transport/http`   | Hono routes for submitting prompts and reading session state over HTTP + SSE      | `hono`                                                                     |
+| `@robota-sdk/agent-transport/mcp`    | Exposes a session as an MCP server over stdio or Streamable HTTP                  | `@modelcontextprotocol/server`, `@modelcontextprotocol/node`               |
+| `@robota-sdk/agent-transport/acp`    | Runs a session as an Agent Client Protocol agent over stdio, for editors          | `@agentclientprotocol/sdk`, `zod`                                          |
+| `@robota-sdk/agent-transport/webrtc` | Carries a session peer-to-peer over a pairing-gated data channel (Node host side) | `ws`, `bittorrent-dht`, `multicast-dns`, `nostr-tools`, `node-datachannel` |
+| `@robota-sdk/agent-transport/link`   | Carries the owner link of `agent-keyring` over a local control socket             | Nothing                                                                    |
 
 Every carrier subpath is Node only except `http`, which reaches no Node built-in. Usage of each is in
 [docs/](./docs/README.md): [ws](./docs/ws.md), [http](./docs/http.md), [mcp](./docs/mcp.md),
@@ -122,12 +122,12 @@ starts and stops a set of transports together, live in `@robota-sdk/agent-framew
 - `@robota-sdk/agent-core`
 - `@robota-sdk/agent-interface` (the `analytics`, `command`, `execution`, `session`, `session-mobility` and
   `transport` contract subpaths)
+- `@robota-sdk/agent-remote-pairing` (`webrtc`) and `@robota-sdk/agent-keyring` (`link`)
 - `jose` (access-token signature verification under `./node`)
 
 The carrier libraries (`ws`, `hono`, `@modelcontextprotocol/server` and `@modelcontextprotocol/node`,
 `@agentclientprotocol/sdk` and `zod`, `bittorrent-dht`, `multicast-dns`, `nostr-tools`,
-`node-datachannel`) and the `@robota-sdk/agent-remote-pairing` and `@robota-sdk/agent-keyring` packages are
-optional peer dependencies, needed only by the carrier subpath that names them.
+`node-datachannel`) are optional peer dependencies, needed only by the carrier subpath that names them.
 
 ## Documentation
 

@@ -10,6 +10,7 @@ import type {
   TSessionEndReason,
   TPermissionMode,
 } from '@robota-sdk/agent-core';
+import type { TSessionShutdownOutcome } from '@robota-sdk/agent-framework';
 import type { ICommand } from '@robota-sdk/agent-interface/command';
 import type {
   IExecutionDetailPage,
@@ -97,7 +98,8 @@ export interface ITuiAppChannelPort {
   /** The name shown for the session; a change of it is announced like any other change. */
   readonly sessionName: string | undefined;
   start(): Promise<void>;
-  stop(): Promise<void>;
+  /** Tears the channel down and resolves with what became of the session it left. */
+  stop(): Promise<TSessionShutdownOutcome>;
   subscribe(onChange: () => void): () => void;
   getSnapshot(): ITuiChannelSnapshot;
   getCommandQueryPort(): ITuiCommandQueryPort;
@@ -108,7 +110,7 @@ export interface ITuiAppChannelPort {
   abort(): void;
   cancelQueue(): void;
   stopWaitingSelfPacedLoop(): Promise<void>;
-  shutdown(options?: { reason?: TSessionEndReason; timeoutMs?: number }): Promise<void>;
+  shutdown(options?: { reason?: TSessionEndReason }): Promise<void>;
   selectExecutionWorkspaceEntry(entryId: string): void;
   readExecutionWorkspaceDetail(
     entryId: string,

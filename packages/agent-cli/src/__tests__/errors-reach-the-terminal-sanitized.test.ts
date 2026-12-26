@@ -77,9 +77,10 @@ describe('text for the terminal', () => {
 
   it.each([
     ['that shows as nothing', '\u3164\u115f\uffa0\u034f\ufe0f\u2800'],
-    ['that shows as a space and is not the plain one', '\u00a0\u2009\u202f\u3000'],
     ['that ends a line', '\u2028\u2029\u0085'],
     ['that is only a format character', '\u0600'],
+    ['that changes the direction of text', '\u202e\u2066\u2069\u200e\u061c'],
+    ['that is half of a surrogate pair', '\ud800'],
   ])('has in a name every character %s written out', (_what, characters) => {
     const spelled = [...characters].map(
       (one) => `<U+${one.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,
@@ -101,8 +102,52 @@ describe('text for the terminal', () => {
     ['Hebrew, with its points', '\u05ea\u05b4\u05d9\u05e7\u05d9\u05d9\u05d4 \u05e9\u05c1'],
     ['Thai', '\u0e42\u0e1f\u0e25\u0e40\u0e14\u0e2d\u0e23\u0e4c\u0e17\u0e35\u0e48'],
     ['Devanagari', '\u0939\u093f\u0928\u094d\u0926\u0940'],
-  ])('leaves a name in %s as it is', (_script, name) => {
+    ['Chinese, with the wide space', '\u6587\u4ef6\u3000\u5939'],
+    ['a screenshot, with the narrow space before AM', 'Screenshot 10.00.00\u202fAM'],
+    ['other spaces that have a width', 'a\u00a0b\u2009c'],
+    ['Persian, with a non-joiner', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'],
+    ['Persian, with a mark before the non-joiner', '\u0645\u06cc\u0651\u200c\u062e'],
+    ['Hindi, with a joiner', '\u0915\u094d\u200d\u0937'],
+    ['Hindi, with a non-joiner', '\u0915\u094d\u200c\u0937'],
+    ['Sinhala, with a joiner', '\u0dc1\u0dca\u200d\u0dbb\u0dd3'],
+    ['Malayalam, with a joiner at its end', '\u0d05\u0d35\u0d28\u0d4d\u200d'],
+    ['Bengali, with a joiner before the virama', '\u09b0\u200d\u09cd\u09af\u09be\u09ac'],
+    ['Kannada, with a joiner before the virama', '\u0cb0\u200d\u0ccd\u0caf'],
+    ['an emoji, with its selector', '\u2764\ufe0f notes'],
+    ['a sign asked for as text', '\u26a0\ufe0e'],
+    ['a keycap', '1\ufe0f\u20e3'],
+    ['a family of emoji', '\u{1f468}\u200d\u{1f469}\u200d\u{1f467}'],
+    ['the rainbow flag', '\u{1f3f3}\ufe0f\u200d\u{1f308}'],
+    ['an emoji with a skin tone', '\u{1f469}\u{1f3fd}\u200d\u{1f4bb}'],
+    ['the flag of a country', '\u{1f1f0}\u{1f1f7}'],
+  ])('leaves a name in %s as it is, also through what writes it', (_script, name) => {
     expect(nameForTerminal(name)).toBe(name);
+    expect(forTerminal(nameForTerminal(name))).toBe(name);
+  });
+
+  // The two `|` of a name mark what is to be written out; they are no part of the name.
+  it.each([
+    ['a joiner between Latin letters', 'sa|\u200d|fe'],
+    ['a non-joiner between Latin letters', 'sa|\u200c|fe'],
+    ['a non-joiner between Hangul syllables', '\ud55c|\u200c|\uae00'],
+    ['a joiner between Arabic letters', '\u0645\u06cc|\u200d|\u062e'],
+    ['a second non-joiner', '\u0645\u06cc|\u200c\u200c|\u062e'],
+    ['a non-joiner at the end', '\u0645\u06cc|\u200c|'],
+    ['a mark that shows as nothing before a non-joiner', '\u0645|\u034f\u200c|\u062e'],
+    ['selectors before a non-joiner', '\u0645\u0651|\ufe0f\u{e0101}\u{e0148}\u200c|\u062e'],
+    ['a second joiner after a virama', '\u0915\u094d\u200d|\u200d|\u0937'],
+    ['a selector after a letter', 'a|\ufe0f|b'],
+    ['a selector after a digit that is no keycap', 'v1|\ufe0f|'],
+    ['a second selector', '\u2764\ufe0f|\ufe0f|'],
+    ['a joiner from an emoji to a letter', '\u{1f600}|\u200d|a'],
+    ['a joiner after an emoji at the end', '\u{1f600}|\u200d|'],
+    ['a hidden tag after an emoji', '\u{1f600}|\u{e0041}|'],
+  ])('writes out %s, where it shapes nothing', (_what, marked) => {
+    const [before, hidden, after] = marked.split('|') as [string, string, string];
+    const spelled = [...hidden].map(
+      (one) => `<U+${one.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,
+    );
+    expect(nameForTerminal(before + hidden + after)).toBe(before + spelled.join('') + after);
   });
 
   it('has nothing in a name that reads as a written-out character and is not one', () => {

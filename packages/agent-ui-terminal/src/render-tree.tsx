@@ -91,7 +91,14 @@ function EndsOnRenderError({
   return <RenderErrorBoundary onFailure={exit}>{children}</RenderErrorBoundary>;
 }
 
+/** What a mounted tree offers. Ink's `rerender` is left out: it would replace the boundary as well. */
+type TMountedTree = Pick<Instance, 'clear' | 'unmount' | 'waitUntilExit' | 'waitUntilRenderFlush'>;
+
 /** Ink's `render`, for a tree whose errors are shown sanitized. */
-export function renderTree(tree: React.ReactElement, options: RenderOptions): Instance {
-  return render(<EndsOnRenderError>{tree}</EndsOnRenderError>, options);
+export function renderTree(tree: React.ReactElement, options: RenderOptions): TMountedTree {
+  const { clear, unmount, waitUntilExit, waitUntilRenderFlush } = render(
+    <EndsOnRenderError>{tree}</EndsOnRenderError>,
+    options,
+  );
+  return { clear, unmount, waitUntilExit, waitUntilRenderFlush };
 }

@@ -122,7 +122,7 @@ export abstract class AbstractExecutor implements IExecutor {
    * Execute function with timeout
    *
    * @param promise - Promise to execute with timeout
-   * @param timeoutMs - Timeout in milliseconds
+   * @param timeoutMs - Timeout in milliseconds, checked by the executor that takes it as an option
    * @returns Promise resolving to function result
    */
   protected withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {

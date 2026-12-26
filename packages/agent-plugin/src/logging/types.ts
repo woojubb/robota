@@ -56,7 +56,7 @@ export interface ILoggingPluginOptions extends IPluginOptions {
   logger?: ILogger;
   /** Batch size for remote logging */
   batchSize?: number;
-  /** Flush interval for batched logging in milliseconds */
+  /** Flush interval for batched logging in milliseconds, from 1 to 2147483647 */
   flushInterval?: number;
 }
 

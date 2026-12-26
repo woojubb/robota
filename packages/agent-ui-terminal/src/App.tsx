@@ -10,6 +10,7 @@ import {
   refusalBeforeStop,
   stopJobsNotice,
 } from './flows/session-switch-flow.js';
+import { sessionLeftNotice } from './session-left-notice.js';
 import { TuiCliAdapterProvider } from './tui-cli-adapter-context.js';
 
 import type { IThemeRegistry } from './theme/theme-registry.js';
@@ -72,8 +73,11 @@ interface IActiveChannel {
   readonly state: {
     channel: ITuiAppChannelPort;
     sessionId: string | undefined;
-    /** Words the store gave for a switch that went back to this session, written once it has started. */
-    notice?: string;
+    /**
+     * What a switch has to say, written once this session has started: what became of the session it
+     * left, and the store's words when it went back to this one.
+     */
+    notices?: readonly string[];
   };
   readonly showPicker: boolean;
   readonly error: string | undefined;
@@ -176,7 +180,8 @@ function useActiveChannel(props: IProps, firstChannel: ITuiAppChannelPort): IAct
             }
             // A retry after a failed stop must not ask again about jobs the person already agreed to.
             retry = { sessionId, options: { ...switchOptions, liveJobsApproved: live } };
-            await state.channel.stop();
+            const left = sessionLeftNotice(await state.channel.stop());
+            const notices = left === undefined ? [] : [left];
             if (!mounted.current) return;
             const opened = openOrRefusal(
               props.createChannel,
@@ -184,7 +189,7 @@ function useActiveChannel(props: IProps, firstChannel: ITuiAppChannelPort): IAct
               switchOptions?.acceptedDigest,
             );
             if ('channel' in opened) {
-              setState({ channel: opened.channel, sessionId });
+              setState({ channel: opened.channel, sessionId, notices });
             } else {
               // A writer took the id after it was asked about. The person is back on the session
               // they were on, with the store's words, and the refused id is not tried again.
@@ -195,7 +200,7 @@ function useActiveChannel(props: IProps, firstChannel: ITuiAppChannelPort): IAct
               setState({
                 channel: openChannel(props.createChannel, previous, undefined),
                 sessionId: previous,
-                notice: opened.refusal,
+                notices: [...notices, opened.refusal],
               });
             }
           }
@@ -261,11 +266,11 @@ function ActiveApp(
   props: IProps & { readonly firstChannel: ITuiAppChannelPort },
 ): React.ReactElement {
   const active = useActiveChannel(props, props.firstChannel);
-  const { channel, notice } = active.state;
+  const { channel, notices } = active.state;
   // A child's effects run first, so the channel has started, and restored its transcript, by now.
   useEffect(() => {
-    if (notice !== undefined) channel.addEntry(systemEntry(notice));
-  }, [channel, notice]);
+    for (const notice of notices ?? []) channel.addEntry(systemEntry(notice));
+  }, [channel, notices]);
 
   return (
     <TuiCliAdapterProvider value={props.cliAdapter}>

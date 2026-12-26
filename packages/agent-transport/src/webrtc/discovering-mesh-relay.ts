@@ -19,6 +19,7 @@
 import { rendezvousEpoch, RENDEZVOUS_EPOCH_MS } from '@robota-sdk/agent-remote-pairing';
 import WebSocket from 'ws';
 
+import { requireTimerLimits } from '../timer-limits.js';
 import {
   addressCacheSource,
   createInMemoryMeshAddressCache,
@@ -80,10 +81,18 @@ export interface IDiscoveringMeshRelayOptions {
   readonly advertisers?: readonly IMeshAdvertiser[];
   /** Test seam: open a socket to a candidate. */
   readonly connect?: (candidate: IMeshCandidate) => IWebSocketLike;
+  /**
+   * How long a candidate has to answer a probe, in milliseconds: from 1 to 2147483647, the longest a timer
+   * holds and so the way to say "no limit of mine". Default 1.5 s.
+   */
   readonly probeTimeoutMs?: number;
+  /** How long a source that does not say so itself may look, in the same range. Default 1.5 s. */
   readonly sourceTimeoutMs?: number;
   readonly relayRecheckMs?: number;
-  /** How long a direct path may carry signals without an admission before it is set aside. */
+  /**
+   * How long a direct path may carry signals without an admission before it is set aside, in the same
+   * range. Default 20 s.
+   */
   readonly admissionTimeoutMs?: number;
   readonly onError?: (error: Error) => void;
   readonly now?: () => number;
@@ -213,7 +222,16 @@ export class DiscoveringMeshRelay implements IMeshRelay {
   private closed = false;
   private listenerClosed: Promise<void> = Promise.resolve();
 
+  /** Throws for a limit no timer can hold, its own or one of a source. */
   public constructor(private readonly options: IDiscoveringMeshRelayOptions) {
+    requireTimerLimits({
+      probeTimeoutMs: options.probeTimeoutMs,
+      sourceTimeoutMs: options.sourceTimeoutMs,
+      admissionTimeoutMs: options.admissionTimeoutMs,
+      ...Object.fromEntries(
+        options.sources.map((source, index) => [`sources[${index}].timeoutMs`, source.timeoutMs]),
+      ),
+    });
     for (const carrier of this.carriers()) {
       this.unsubscribes.push(
         carrier.onMessage((topic, data) => this.deliver(topic, data)),
@@ -641,6 +659,14 @@ export interface IStartLanMeshRelayOptions {
 export async function startLanMeshRelay(
   options: IStartLanMeshRelayOptions = {},
 ): Promise<DiscoveringMeshRelay> {
+  // Made before the endpoint is bound: it refuses a limit it cannot keep, and opens nothing until used.
+  const mdns =
+    options.mdns === false
+      ? undefined
+      : new MeshMdns({
+          ...(options.onError !== undefined ? { onError: options.onError } : {}),
+          ...options.mdns,
+        });
   const cache = options.cache ?? createInMemoryMeshAddressCache();
   const lastPort = cache.lastListenPort();
   const listener = await startMeshLanListener({
@@ -653,13 +679,6 @@ export async function startLanMeshRelay(
     // allow-fallback: a port that cannot be remembered only means peers look this device up again
     options.onError?.(error instanceof Error ? error : new Error(String(error)));
   }
-  const mdns =
-    options.mdns === false
-      ? undefined
-      : new MeshMdns({
-          ...(options.onError !== undefined ? { onError: options.onError } : {}),
-          ...options.mdns,
-        });
   const dht = options.internet?.dht;
   const signaling = options.internet?.signaling ?? [];
   return new DiscoveringMeshRelay({

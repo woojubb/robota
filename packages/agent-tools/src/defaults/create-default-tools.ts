@@ -29,6 +29,8 @@ import {
   createWebFetchTool,
 } from '../node.js';
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
+
 import type { FunctionTool } from '@robota-sdk/agent-core';
 import type { IEditorFileAccess, ISandboxClient } from '../index.js';
 
@@ -55,7 +57,11 @@ export interface ICreateDefaultToolsOptions {
    * sandbox with its own filesystem keeps every file tool, since its files are not the editor's.
    */
   editorFiles?: () => IEditorFileAccess | undefined;
-  /** Milliseconds one `Grep` search may run before it fails with a timeout. Default: 2000. */
+  /**
+   * Milliseconds one `Grep` search may spend reading and matching files before it fails with a
+   * timeout, from 1 to 2147483647. Listing the files comes before it and is not counted.
+   * Default: 2000.
+   */
   grepDeadlineMs?: number;
 }
 
@@ -68,6 +74,11 @@ export interface ICreateDefaultToolsOptions {
  * is.
  */
 export function createDefaultTools(options: ICreateDefaultToolsOptions): FunctionTool[] {
+  // Checked under the name this caller gave it, and also when the sandbox withholds `Grep`: the same
+  // options are refused or taken whatever the sandbox is.
+  if (options.grepDeadlineMs !== undefined) {
+    requireTimerLimit('grepDeadlineMs', options.grepDeadlineMs);
+  }
   // The sandbox's filesystem relation decides where file tools read and write. On a
   // SEPARATE filesystem every file tool goes through the sandbox — and `Glob`/`Grep`, which have no
   // sandbox path, are withheld, so a search can never read the host while an edit writes the

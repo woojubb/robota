@@ -73,9 +73,9 @@ subpaths so that importing one never loads another.
 - Session mobility owns handoff authority, offer refusal, and inventory classification; this package
   frames, seals, verifies, and assembles the payload that crosses a carrier.
 - A carrier subpath imports the substrate and its own library and nothing from another carrier. Every
-  carrier library, and the `agent-remote-pairing` and `agent-keyring` packages that `webrtc` and `link`
-  build on, is an optional peer dependency, so a consumer installs only what the carriers it imports
-  need. Every carrier subpath is Node only and maps `browser: null`, except `http`, which reaches no Node
+  carrier library is an optional peer dependency, so a consumer installs only the libraries of the
+  carriers it imports; `agent-remote-pairing` and `agent-keyring`, which `webrtc` and `link` build on,
+  are regular dependencies, because a peer's version would not be held to the one this package was built with. Every carrier subpath is Node only and maps `browser: null`, except `http`, which reaches no Node
   built-in.
 - Does not forward another workspace package.
 

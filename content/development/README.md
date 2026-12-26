@@ -154,29 +154,50 @@ serving a production build). The marketing site (`apps/www`, __PROJECT_WEBSITE_H
 
 ## Publishing
 
-Every package that is not `private` is published to npm under `@robota-sdk/` with its own version.
-Private packages and the apps are never published to npm.
+Every package that is not `private` is published to npm under `@robota-sdk/`, each at its own version. A
+published SDK package names every sibling it needs as a regular dependency at exactly the version it was built
+and tested with. Private packages and the apps are never published to npm.
 
 Releases publish from GitHub Actions. Run the **Publish to npm** workflow (`.github/workflows/publish.yml`) on
-`main` with the release `tag`, the `component` (`sdk` or `cli`) and, for an SDK package, its directory name as
-`package`, then approve the `npm-publish` environment. The tag must already exist and point at the same
-commit as `main`: `sdk-<package directory>-v<version>` for an SDK package (`sdk-agent-core-v3.3.0`), `v<version>`
-for the CLI (`v3.3.0`). The workflow builds and packs the package once, then publishes those exact tarballs
-with npm trusted publishing (OIDC), so no npm token is stored anywhere and every package carries a
-provenance attestation. Packages are published under `latest` only.
+`main` with the release `tag` and the `component` (`sdk` or `cli`), then approve the `npm-publish` environment.
+The tag must already exist and point at the same commit as `main`: `sdk-` and the first 12 hex digits of that
+commit for the SDK packages (`sdk-0123456789ab`), `v<version>` for the CLI (`v4.4.0`). One run:
 
-A package's first publish cannot use trusted publishing, so the workflow refuses a release that contains a
-package npm has never seen. The owner publishes that package locally without provenance and then registers
-the workflow as its trusted publisher, so later releases use the workflow again:
+1. builds, packs and checks every package of the component;
+2. retains the SDK packages whose version npm does not have yet, or the CLI. With no such SDK package the run
+   ends here, green, and asks for no approval;
+3. waits for one approval, then publishes those exact tarballs with npm trusted publishing (OIDC), so no npm token
+   is stored anywhere and every package carries a provenance attestation. A package is uploaded only after the
+   packages it depends on, and the run stops at the first failure;
+4. writes a receipt of every uploaded version with its integrity to a GitHub release, whose notes list the version
+   of every SDK package at that commit.
+
+Packages are published under `latest` only, and a published version is never replaced. When a run stops half-way,
+rerun its failed job while `main` is still the tagged commit: it uploads what is still missing. After `main` has
+moved, tag its new commit and start a new run, which publishes the versions npm still lacks.
+
+To run the same check without publishing anything, use a
+[generated product workspace](../../packages/product-config/README.md#product-builds-and-release-workflows): the
+package manifests of the source checkout name no repository, so the check refuses them there.
 
 ```bash
-RELEASE_PACKAGE=agent-core pnpm publish:beta --dry-run
-RELEASE_PACKAGE=agent-core pnpm publish:beta
+pnpm release:check
+```
+
+It requires `PRODUCT_PACKAGE_SCOPE`, `PROJECT_REPOSITORY_URL` and `PROJECT_NPM_REGISTRY_URL` in the environment,
+taken from the selected product's configuration, and checks the SDK packages, or the CLI with
+`RELEASE_COMPONENT=cli`. The packed files must be all packages of the component and name each other at exactly
+their versions. For the SDK it reads which versions npm has, without a login, and lists the packages the release
+would upload; those must load together with npm's own tarballs of the published siblings they name.
+
+A trusted publisher can only be registered for a package npm already has, so the workflow refuses a release that
+contains one npm has never seen. Before the first release with a new package, the owner publishes a placeholder
+once, from a directory that holds only a `package.json` with the package's name and version `0.0.0-stage`, and
+registers the workflow:
+
+```bash
+npm publish --access public --tag stage
 bash scripts/publish/configure-trusted-publishers.sh @robota-sdk/<new-package>
 ```
 
-The scripts require `PRODUCT_PACKAGE_SCOPE`, `PROJECT_REPOSITORY_URL` and `PROJECT_NPM_REGISTRY_URL` in
-the environment, taken from the selected product's configuration. The command builds the selected package and its dependencies,
-verifies its tarball, and publishes that package only (it prompts for the npm OTP). Set
-`RELEASE_COMPONENT=cli` for the CLI. Publish updated dependencies before packages that need them. If npm
-authentication fails, run `npm login --registry https://registry.npmjs.org/`.
+If npm authentication fails, run `npm login --registry https://registry.npmjs.org/`.

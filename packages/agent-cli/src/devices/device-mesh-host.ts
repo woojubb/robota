@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 import { readSettings } from '@robota-sdk/agent-framework/node';
 import {
+  MeshLinkEndedError,
   MeshRelayNeededError,
   WsMeshRelayClient,
   type IMeshRelay,
@@ -31,6 +32,7 @@ import {
   type IOpenDeviceMeshOptions,
 } from './device-mesh.js';
 import { readIdentityState } from './identity-state.js';
+import { describeLinkEnd } from './link-end.js';
 import {
   acceptDeviceChannels,
   handoffToDevice,
@@ -52,7 +54,7 @@ import type {
   IOperatorApprover,
   IPeerMessageAck,
 } from '@robota-sdk/agent-interface/session-mobility';
-import type { IDeviceMeshLink } from '@robota-sdk/agent-transport/webrtc';
+import type { IDeviceMeshLink, IDeviceMeshRefusal } from '@robota-sdk/agent-transport/webrtc';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
 export interface IDeviceMeshHostOptions {
@@ -176,6 +178,24 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * What a refusal is told apart by when it comes again: how the attempt ended and how far it got. Not
+ * its text, which carries what that one connection went through and differs each time.
+ */
+function refusalKind({ end, error }: IDeviceMeshRefusal): string {
+  if (error instanceof MeshRelayNeededError) return 'relay';
+  return error instanceof MeshLinkEndedError ? `${end}/${error.stage}` : end;
+}
+
+/** Why a device was refused, and what to change when a relay is what it lacks. */
+function describeRefusal({ end, error }: IDeviceMeshRefusal): string {
+  if (error instanceof MeshRelayNeededError) {
+    return `${error.message} See \`transports.mesh.options.relay\` and \`turnServers\`.`;
+  }
+  if (error instanceof MeshLinkEndedError) return describeLinkEnd(error);
+  return error === undefined ? end : message(error);
+}
+
 /** How long to try for the device's mesh before deciding another session holds it. */
 const HOLD_ATTEMPT_MS = 250;
 
@@ -225,8 +245,8 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
   let closed = false;
   let relayErrorSaid = false;
   let internetErrorSaid = false;
-  /** Devices already said to need a relay, until they link. */
-  const relayNeedSaid = new Set<string>();
+  /** The kinds of refusal already said of each device, until it links. */
+  const refusalsSaid = new Map<string, Set<string>>();
   /** Lets go of this device's mesh, held while this session has it open. */
   let release: (() => void) | undefined;
   /** What startup asked for, once it has: an identity created later opens the mesh with it. */
@@ -267,7 +287,7 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
 
   const adopt = (link: IDeviceMeshLink, self: string): void => {
     const deviceId = link.admission.deviceId;
-    relayNeedSaid.delete(deviceId);
+    refusalsSaid.delete(deviceId);
     links.get(deviceId)?.stop();
     const offMessages = messaging.attach(link);
     const offChannels = acceptDeviceChannels(link, {
@@ -456,15 +476,16 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
     own = identity.deviceCertificate.deviceId;
     const self = own;
     opened.node.onLink((link) => adopt(link, self));
-    // A device this network cannot reach without a relay is said once, with why, never left silent.
+    // Every kind of refusal the node reports is said, once per device until it links: a peer that
+    // keeps trying would otherwise repeat it for the whole session.
     opened.node.onRefusal((refusal) => {
-      if (!(refusal.error instanceof MeshRelayNeededError)) return;
-      if (relayNeedSaid.has(refusal.deviceId)) return;
-      relayNeedSaid.add(refusal.deviceId);
-      const name = nameOf(refusal.deviceId);
+      const { deviceId } = refusal;
+      const said = refusalsSaid.get(deviceId) ?? new Set<string>();
+      const kind = refusalKind(refusal);
+      if (said.has(kind)) return;
+      refusalsSaid.set(deviceId, said.add(kind));
       report(
-        `${name !== undefined ? `${name}: ` : ''}${refusal.error.message} ` +
-          'See `transports.mesh.options.relay` and `turnServers`.',
+        `${nameOf(deviceId) ?? `device ${deviceId}`} could not be linked: ${describeRefusal(refusal)}`,
       );
     });
     state = 'on';

@@ -4,6 +4,7 @@ import {
   ConfigurationError,
   type TEventName,
   EVENT_EMITTER_EVENTS,
+  requireTimerLimit,
 } from '@robota-sdk/agent-core';
 
 import type { IPluginTextFileStore } from '../storage/text-file-store';
@@ -86,11 +87,11 @@ export function validateUsageOptions(options: IUsagePluginOptions): void {
   if (options.batchSize !== undefined && options.batchSize <= 0) {
     throw new ConfigurationError('Batch size must be positive');
   }
-  if (options.flushInterval !== undefined && options.flushInterval <= 0) {
-    throw new ConfigurationError('Flush interval must be positive');
+  if (options.flushInterval !== undefined) {
+    requireTimerLimit('flushInterval', options.flushInterval);
   }
-  if (options.aggregationInterval !== undefined && options.aggregationInterval <= 0) {
-    throw new ConfigurationError('Aggregation interval must be positive');
+  if (options.aggregationInterval !== undefined) {
+    requireTimerLimit('aggregationInterval', options.aggregationInterval);
   }
 }
 

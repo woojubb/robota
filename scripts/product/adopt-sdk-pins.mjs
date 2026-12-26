@@ -6,7 +6,11 @@ import { gt, valid } from 'semver';
 import { parse, stringify } from 'yaml';
 
 import { isEntryPoint } from '../harness/entrypoint.mjs';
-import { listWorkspacePackageDirs, regenerateLockfile } from '../harness/workspace-packages.mjs';
+import {
+  listExamplePackageDirs,
+  listWorkspacePackageDirs,
+  regenerateLockfile,
+} from '../harness/workspace-packages.mjs';
 
 const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
 const alias = /^npm:(.+)@([^@]+)$/u;
@@ -69,31 +73,37 @@ export function splitSdkResolutions(lock, workspaceNames) {
   return lines;
 }
 
+// Reads every package, app and example under root and moves the aliases in memory; writes nothing.
+export function planAdoption(root) {
+  const read = (dir) => {
+    const file = path.join(dir, 'package.json');
+    const original = readFileSync(file, 'utf8');
+    return { file, original, manifest: JSON.parse(original) };
+  };
+  const workspace = listWorkspacePackageDirs(root).map(read);
+  const manifests = [...workspace, ...listExamplePackageDirs(root).map(read)];
+  const versions = new Map(workspace.map(({ manifest }) => [manifest.name, manifest.version]));
+  const changed = manifests
+    .map((entry) => ({ ...entry, moves: adoptWorkspaceVersions(entry.manifest, versions) }))
+    .filter(({ moves }) => moves.length > 0);
+  return { manifests, names: [...versions.keys()], changed };
+}
+
 function main() {
   const apply = process.argv[2] === '--apply';
   if (process.argv.length > 3 || (process.argv[2] && !apply))
     throw new Error('Usage: node scripts/product/adopt-sdk-pins.mjs [--apply]');
   const root = path.resolve(import.meta.dirname, '../..');
-  const manifests = listWorkspacePackageDirs(root).map((dir) => {
-    const file = path.join(dir, 'package.json');
-    const original = readFileSync(file, 'utf8');
-    return { file, original, manifest: JSON.parse(original) };
-  });
-  const versions = new Map(manifests.map(({ manifest }) => [manifest.name, manifest.version]));
-  const names = [...versions.keys()];
+  const { manifests, names, changed } = planAdoption(root);
   const lockFile = path.join(root, 'pnpm-lock.yaml');
   const originalLock = readFileSync(lockFile, 'utf8');
-  const changed = [];
-  for (const entry of manifests) {
-    for (const move of adoptWorkspaceVersions(entry.manifest, versions)) {
-      changed.push(entry);
-      console.log(`${path.relative(root, entry.file)} ${move.alias} ${move.from} -> ${move.to}`);
-    }
-  }
+  for (const { file, moves } of changed)
+    for (const move of moves)
+      console.log(`${path.relative(root, file)} ${move.alias} ${move.from} -> ${move.to}`);
   const report = (lines) => lines.forEach((line) => console.log(`split ${line}`));
   if (!apply) return report(splitSdkResolutions(originalLock, names));
   try {
-    for (const { file, manifest } of new Set(changed))
+    for (const { file, manifest } of changed)
       writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
     // Drop every resolution of a workspace-published package, keeping links to workspace sources, so
     // regeneration resolves each one afresh to a single version.

@@ -168,7 +168,7 @@ jobs:
             echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "pushing $TAG to start the native release and then the desktop workflow"
+          echo "pushing $TAG"
           git tag "$TAG"
           git push origin "refs/tags/$TAG"
           # Read the ref back: `git push` reporting success is not the same as the remote serving the tag.

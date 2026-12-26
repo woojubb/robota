@@ -64,17 +64,23 @@ describe('UsagePlugin', () => {
       );
     });
 
-    it('throws ConfigurationError for non-positive flushInterval', () => {
-      expect(() => new UsagePlugin({ strategy: 'memory', flushInterval: 0 })).toThrow(
-        ConfigurationError,
-      );
-    });
+    it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+      'refuses a flushInterval of %d',
+      (flushInterval) => {
+        expect(() => new UsagePlugin({ strategy: 'memory', flushInterval })).toThrow(
+          /^Configuration Error: flushInterval must be a whole number of milliseconds/,
+        );
+      },
+    );
 
-    it('throws ConfigurationError for non-positive aggregationInterval', () => {
-      expect(() => new UsagePlugin({ strategy: 'memory', aggregationInterval: -5 })).toThrow(
-        ConfigurationError,
-      );
-    });
+    it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+      'refuses an aggregationInterval of %d',
+      (aggregationInterval) => {
+        expect(() => new UsagePlugin({ strategy: 'memory', aggregationInterval })).toThrow(
+          /^Configuration Error: aggregationInterval must be a whole number of milliseconds/,
+        );
+      },
+    );
   });
 
   describe('recordUsage', () => {

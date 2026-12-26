@@ -1,5 +1,65 @@
 # @robota-sdk/agent-executor
 
+## 3.3.0
+### Minor Changes
+
+- 2d76a9d: A subagent that commits its work in its own worktree no longer loses it. An empty `git status` made the worktree count as clean, so it was removed and its branch deleted with the commits on it. It is now kept like one with uncommitted changes, and the result names its path and branch and says how many commits it has.
+  
+  `ISubagentWorktreeAdapter.isClean` is to answer `false` for a worktree with commits too. When an adapter describes no status, the result no longer calls a kept worktree dirty.
+- 3708047: The work of a subagent that failed or was cancelled in a worktree of its own can be found again: the task names the kept worktree in the fields a finished one has (`worktreePath`, `branchName`, `worktreeStatus`, `worktreeNextAction`), and `background_task_updated` says so. The same holds for a worktree that changed after the job had answered, and for one left by a job that threw at its start. Only a warning in the log told of it, which the agent that started the job never sees.
+  
+  A worktree git cannot judge is kept and named as well, and `worktreeStatus` gives git's reason. A job that had finished when git could not be asked was reported as failed and lost its output; it now keeps its answer.
+  
+  `released` on a job's handle, and on a task's, carries that worktree (`IKeptTaskWorktree`). The warning stays, for a session whose host does not wait until the worktree is named, and says what to do with it.
+  
+  `IBackgroundTaskManager` gains `whenReleased(taskId)`: it resolves once the runner has let go of the task and the worktree kept for it is on the task, which can be well after the task was cancelled. Whoever saves tasks as a session ends waits for it. A manager of your own has to offer it.
+- d744106: A `timeoutMs` of 0 on a scheduled task means no limit, as it does on a process task. Every firing with a shell command was killed as soon as it had started.
+  
+  A time limit no timer can hold is refused where it is taken, with a message that names it. It has to be a whole number of milliseconds from 1 to 2147483647, or 0 for no limit:
+  
+  - `agentIdleTimeoutMs` and `agentMaxRuntimeMs`, when `BackgroundTaskManager` or `SubagentManager` makes its watchdogs.
+  - `timeoutMs` of an agent, process or scheduled request, and `idleTimeoutMs` and `maxRuntimeMs` of an agent request, when the task is spawned: `spawn` rejects with a `BackgroundTaskError` of the category `validation`, and no task is made.
+  
+  `createManagedShellProcessRunner` refuses such a `killGraceMs` too, and 0 with it: leave the option out for two seconds.
+  
+  `Infinity` and a number above the longest used to end the work after a millisecond, and a negative number meant no limit for an agent and no time at all for a process.
+- 46eb80b: The worktree of an isolated subagent is removed once nothing of the job runs in it any more, instead of when the job answers. A process that was still leaving, or a hook still working there, lost its directory, and Windows refused the removal.
+  
+  - The result's metadata says what was decided: `worktreeDecision` is `keep`, with the path, branch and status as before, or `remove`. It replaces `worktreeRemoved`, which claimed a removal that had yet to happen.
+  - `released` on the job's handle settles after the removal, and an isolated job always has it.
+  - `shutdown()` of the parent session waits for the removal and its `WorktreeRemove` hook.
+  - Changes made after the answer keep the worktree. That, and a removal that fails, are logged and leave the job's outcome alone.
+- 391d531: `Session.shutdown()` and `whenBackgroundHooksSettled()` wait for every hook fired for the session without being awaited, whichever package fires it: `SubagentStart`, `SubagentStop`, `WorktreeCreate`, `WorktreeRemove`, and the hooks of a subagent or fork that runs in the same process. Before, they knew only the hooks the session fired itself, and the others could still run after the shutdown. `agent-core` exports the owner, `BackgroundHooks`, and `Session` accepts one as `backgroundHooks`. The options of `createWorktreeSubagentRunner` state `trackBackgroundHook`, which hands its hooks to that owner.
+- f1ac334: A background or scheduled command's log has one entry per line, and its output keeps every character, wherever the pipe cut them: a line or a multibyte character that arrived in two chunks was two entries, or replacement characters. A line longer than 65,536 UTF-16 code units is logged as several entries of at most that length. A line that is still being written, such as a prompt, stays visible at the end of the log, and a reader who reads on from its last cursor gets that entry whole.
+  
+  A monitor matches a line longer than 65,536 UTF-16 code units piece by piece, so a pattern cannot match across two pieces. It used to hold such a line without a bound, and output that never ended a line ended the host process.
+- 835be53: `ISubagentJobHandle` gains the optional `released`: a promise that settles once nothing of the job is left. Its process is gone, and everything the runner held for it is let go: the lease of its record, its watches of the parent's sandbox and sealing key. It settles after `result`, which a job can give while its process is still leaving, and never rejects. The worktree runner passes it on for the job it isolates. A runner whose jobs have no process of their own leaves it out.
+
+### Patch Changes
+
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [713468b]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [391d531]
+- Updated dependencies [450a64f]
+- Updated dependencies [496b355]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-os@3.5.0
+  - @robota-sdk/agent-interface@3.7.0
+
 ## 3.2.5
 ### Patch Changes
 

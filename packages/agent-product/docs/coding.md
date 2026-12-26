@@ -48,8 +48,9 @@ The pack bundles:
 
 `createCodingPack` passes its `cwd`, `sandboxClient`, `editorFiles`, `shellExecutable`,
 `httpUserAgent` and `grepDeadlineMs` options straight to the default tool factory, so the pack adds,
-drops, or reorders none of those tools. `shellExecutable` also selects the shell for `/shell`; `editorTemporaryDirectoryPrefix`
-and `editorUnavailableMessage` configure `/editor`. The pack's id is `coding`.
+drops, or reorders none of those tools. `shellExecutable` also selects the shell for `/shell`;
+`editorTemporaryDirectoryPrefix` and `editorUnavailableMessage` configure `/editor`. The pack's id
+is `coding`.
 
 ## Why a factory, and why `cwd` is required
 

@@ -546,12 +546,13 @@ which `session/new` and `session/load` must name. Unlike the other headless mode
 at startup for want of workspace trust: the same decision is asked when the editor creates or loads
 the session and answered as a protocol error naming the trust command, because an exit before any
 protocol traffic reads as a crashed agent. When sessions are stored, the editor may load a stored
-session of the same folder in place of the one the process started, which is then shut down; a load
-is refused while that session still has work in progress, and for a stored session that would run a
-goal, loop or schedule on its own, since the editor sees only the turns it prompts. A Restricted
+session of the same folder in place of the one the process started, which is then shut down;
+a shutdown that fails or is not finished in time is said on stderr and does not fail the load. A load
+is refused while the session it would replace still has work in progress, and for a stored session
+that would run a goal, loop or schedule on its own, since the editor sees only the turns it prompts. A Restricted
 start a person chose is admitted as it is elsewhere. From entry until shutdown, all product notices
 use stderr while stdout is reserved for ACP frames. SIGINT, SIGTERM, stdin close, startup failure
-and carrier failure enter one idempotent cleanup path. An editor's `/command` prompt runs as a
+and carrier failure enter one idempotent cleanup path, whose exit is that of `mcp serve`. An editor's `/command` prompt runs as a
 transport-origin command on this machine, so the remote command policy applies to it as it does to a
 WebSocket client. When the editor offers its file system, Read, Write and Edit read and write through
 it behind the same path guard and permission decision, so the agent sees unsaved changes and the
@@ -566,8 +567,18 @@ settings) service. It uses the caller's working directory
 and the same headless project-access/trust decision as `--serve`, and never prompts for trust over
 the protocol stream. From entry until shutdown, all product notices use stderr while stdout is
 reserved for MCP frames. SIGINT, SIGTERM, stdin/client close, startup failure, and carrier failure all
-enter one idempotent cleanup path; a normal close exits 0, a failure exits nonzero. No WebSocket or
-TUI transport starts in this mode.
+enter one idempotent cleanup path; a normal close exits 0, a failure exits nonzero. The first failure
+is the reason the run gives, and one that follows it during cleanup is a line on stderr. After a normal
+close the wait for the session to shut down is bounded, and so is the wait after it for the client to
+take what was written, each on its own, so that a slow hook leaves a client that does read its time.
+What is late is left and said on stderr, and the exit stays 0: the client had already ended the
+conversation. Output lost for another reason than the client closing its end is a failure. How long the
+run's other resources take to close is not bounded here, nor is a session load that is still under way.
+A client that keeps its pipes open unread holds none of this, nor the serving before it: the frames,
+the notices and the logged diagnostics never wait for it on the main thread, and the exit leaves what
+the pipes still hold, on Windows too. In the compiled binary for Windows that is not promised for what
+the runtime writes around the process's streams, such as a process warning or a library's own console
+call. No WebSocket or TUI transport starts in this mode.
 
 The HTTP token-file variant creates the token file exclusively with owner-only permissions, never
 puts the bearer in command arguments or stdout, and removes its own token file during shutdown; it
@@ -872,15 +883,15 @@ overwrites existing files even with `--yes`.
 
 ### Exit codes
 
-| Code | Meaning                                                                                                                                                                                                                                                                                                                 |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success, or a person ending a session or a served runtime, or leaving `init`, the offer of a web search server or the provider setup with Ctrl+C, other than while the setup connects a provider for a start, which then ends for lack of one; never a `--goal` run whose goal is not satisfied                         |
-| 1    | Execution error — argument parse errors, provider API failures, user-local command errors; a question of a command that Ctrl+C, Ctrl+D or an input that ends leaves without an answer (a line without Enter is none), as with `doctor --repair` or `secure enable`, which then changes nothing more and says what holds |
-| 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that repaired a swapped sealing key and finished                                                                                                                          |
-| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                                                                                                                                                                                    |
-| 4    | `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that found a swapped sealing key and could not repair it, or did not finish after the repair                                                                                                                                                    |
-| 5    | `secure enable`, `migrate` and `compact` that ended incomplete: the output says what is left, and the command can run again once that is dealt with; `secure migrate --dry-run` that found a migration would end so                                                                                                     |
-| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress; what a shell reports of a print run (`-p`) that Ctrl+C ends                                                                                                                                                               |
+| Code | Meaning                                                                                                                                                                                                                                                     |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success, or a person leaving a session, a served runtime or a question of a project, provider or web search setup with Ctrl+C, unless a start goes on from that question and finds no provider configured; never a `--goal` run whose goal is not satisfied |
+| 1    | Any other failure that the command line reports: the command was refused, failed, or asked a question that was left without an answer (a line without Enter is none), after which it changes nothing more and says what holds                               |
+| 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that repaired a swapped sealing key and finished                                                              |
+| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                                                                                                                        |
+| 4    | `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that found a swapped sealing key and could not repair it, or did not finish after the repair                                                                                        |
+| 5    | `secure enable`, `migrate` and `compact` that ended incomplete: the output says what is left, and the command can run again once that is dealt with; `secure migrate --dry-run` that found a migration would end so                                         |
+| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress; what a shell reports of a print run (`-p`) that Ctrl+C ends                                                                                                   |
 
 A provider API failure during a model call must never exit 0. The default `/loop` prompt resolves
 from trusted project content before the user's own file and finally a built-in default; project

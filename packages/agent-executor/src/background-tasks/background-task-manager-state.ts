@@ -7,6 +7,7 @@ import {
   type ITrackedBackgroundTask,
 } from './background-task-manager-helpers.js';
 import { isTerminalBackgroundTaskStatus, transitionBackgroundTaskStatus } from './state-machine.js';
+import { requireTaskTimeLimits } from './task-time-limits.js';
 import { BackgroundTaskError } from './types.js';
 
 import type {
@@ -45,6 +46,7 @@ export function validateBackgroundTaskRequest(
   if (!runners.has(request.kind)) {
     throw createRunnerError(`No background task runner registered for kind: ${request.kind}`);
   }
+  requireTaskTimeLimits(request);
 }
 
 function attachBackgroundTaskHandleMetadata(
@@ -200,15 +202,19 @@ interface IStartBackgroundTaskRunnerOptions {
 
 /**
  * Reports the worktree a runner kept once `ended` has settled: the end of the task comes first, so a
- * worktree its result names is on it by then. Nothing is known of one whose `released` rejects.
+ * worktree its result names is on it by then. Nothing is known of one whose `released` rejects. The
+ * task's own `released` settles after that report.
  */
 function followKeptWorktree(
+  task: ITrackedBackgroundTask,
   ended: Promise<void>,
   handle: IBackgroundTaskHandle,
   onWorktreeKept: IStartBackgroundTaskRunnerOptions['onWorktreeKept'],
 ): void {
-  void ended.then(() =>
-    handle.released?.then(
+  const { released } = handle;
+  if (released === undefined) return;
+  task.released = ended.then(() =>
+    released.then(
       (kept) => {
         if (kept) onWorktreeKept(kept);
       },
@@ -240,7 +246,7 @@ export function startBackgroundTaskRunner(options: IStartBackgroundTaskRunnerOpt
         () => undefined,
         () => undefined,
       );
-      followKeptWorktree(ended, handle, options.onWorktreeKept);
+      followKeptWorktree(options.task, ended, handle, options.onWorktreeKept);
       try {
         void handle.cancel('Task ended during runner startup').catch(() => undefined);
       } catch {
@@ -255,7 +261,7 @@ export function startBackgroundTaskRunner(options: IStartBackgroundTaskRunnerOpt
       (result) => options.onCompleted(result),
       (error) => options.onFailed(error instanceof Error ? error : String(error)),
     );
-    followKeptWorktree(ended, handle, options.onWorktreeKept);
+    followKeptWorktree(options.task, ended, handle, options.onWorktreeKept);
   } catch (error) {
     options.onFailed(error instanceof Error ? error : String(error));
   }

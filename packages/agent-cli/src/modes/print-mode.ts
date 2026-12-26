@@ -25,8 +25,10 @@ import { goalRunOptions } from '../goal/goal-run-options.js';
 import { optionArgv } from '../utils/option-argv.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import { describeRefusal } from '../startup/refusal-remedy.js';
-import { writeErrorLine, writeErrorText } from '../terminal-output/for-person.js';
+import { writeErrorLine, writeErrorText, writeText } from '../terminal-output/for-person.js';
 import { streamsFor, writeForProgram } from '../terminal-output/for-program.js';
+import { endsInTime } from './session-shutdown.js';
+import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
@@ -142,6 +144,10 @@ export async function runPrintMode(
     },
   };
 
+  const outputFormat = args.outputFormat ?? 'text';
+  // The kind `print-answer` in `for-program.ts` states for whom an answer is written.
+  const answersPerson = outputFormat === 'text' && process.stdout.isTTY === true;
+
   const permissionMode = args.permissionMode ?? presetOptions.permissionMode ?? 'default';
   const channel = new HeadlessInteractionChannel({
     host,
@@ -168,11 +174,13 @@ export async function runPrintMode(
     ...(skillRoots !== undefined ? { skillRoots } : {}),
     ...(taskContext !== undefined ? { taskContext } : {}),
     output: {
-      stdout: { write: (text) => writeForProgram('print-answer', text) },
+      stdout: {
+        write: answersPerson ? writeText : (text) => writeForProgram('print-answer', text),
+      },
       // The run reports why it failed here, in the provider's words.
       stderr: { write: writeErrorText },
     },
-    outputFormat: args.outputFormat ?? 'text',
+    outputFormat,
     // Forward the resolved model so `--model` takes effect (an invalid model then surfaces the
     // provider's error and a non-zero exit, instead of a silent substitution succeeding with exit 0).
     ...(presetOptions.model !== undefined ? { model: presetOptions.model } : {}),
@@ -296,26 +304,51 @@ function savedGoal(
   return outcome?.status === 'valid' ? outcome.record.goal : undefined;
 }
 
+/** The limit a mode sets for its client to take what was written; a mode without one waits for it. */
+export interface IFlushLimit {
+  /** The timer of the limit; the system's without it. */
+  readonly startTimer?: TSessionShutdownTimer;
+  /** Hears that the limit passed first, before the process exits. */
+  readonly onLeft: () => void;
+}
+
 /**
  * Exit once everything written to stdout and stderr has been handed to the OS. On macOS a piped
  * stdout is asynchronous in Node, so `process.exit` right after the result is written drops its
  * tail (a JSON result over the pipe buffer arrives cut). An empty write's callback runs after every
  * write queued before it; a stream with nothing queued exits at once.
+ *
+ * Without `limit` this waits for as long as the reader takes: a pager may rightly read a print run's
+ * answer minutes later.
  */
 export async function exitAfterFlush(
   code: number,
   streams: readonly NodeJS.WritableStream[] = Object.values(streamsFor('flush')),
+  limit?: IFlushLimit,
 ): Promise<never> {
-  await Promise.all(
-    streams.map(
+  await flushed(streams, limit);
+  process.exit(code);
+}
+
+/** Resolves once `streams` have handed on what was written to them, or `limit` has passed. */
+export async function flushed(
+  streams: readonly NodeJS.WritableStream[],
+  limit?: IFlushLimit,
+): Promise<void> {
+  // One that failed takes nothing more, and on some runtimes never says so to a later write.
+  const unwritten = (streams as readonly NodeJS.WriteStream[]).filter(
+    ({ writableLength, errored }) => writableLength !== 0 && !errored,
+  );
+  const handedOn = Promise.all(
+    unwritten.map(
       (stream) =>
         new Promise<void>((resolve) => {
-          if ((stream as NodeJS.WriteStream).writableLength === 0) return resolve();
           // A reader that closed early (EPIPE) must not turn the run's exit code into a crash.
           stream.once('error', () => resolve());
           stream.write('', () => resolve());
         }),
     ),
   );
-  process.exit(code);
+  if (limit === undefined || unwritten.length === 0) await handedOn;
+  else if (!(await endsInTime(handedOn, limit.startTimer))) limit.onLeft();
 }

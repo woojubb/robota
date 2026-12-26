@@ -123,9 +123,13 @@ transport messages, or logs, but must not mutate manager state directly from a l
 
 ## Watchdog and shutdown contract
 
+- A time limit means the same for an agent, a process and a scheduled task: zero is no limit, and a value
+  no timer can hold is refused where it is taken (a host's default when the manager is made, a request's
+  own limit before its task exists) instead of ending the work at once. The limits on a handed-over tool
+  call are not checked: whoever made the call enforces its limit, and a spent budget does not refuse the task.
 - An idle timeout means no new runner progress event has arrived within the configured window;
   text deltas, tool start/end events, and permission requests all refresh the activity clock.
-- A max-runtime timeout is a separate wall-clock cap, defaulting to no cap (`0`) so background
+- A max-runtime timeout is a separate wall-clock cap, defaulting to no cap so background
   agents are not bounded unless a caller opts in. An agent request's `timeoutMs` maps to the idle
   timeout when `idleTimeoutMs` is absent; a process task's timeout remains its own runner-owned wall-clock timeout.
 - Agent requests may bound output size, text-delta count, and repetition to stop runaway streams.
@@ -172,10 +176,15 @@ follows the inner handle's `released`, and this handle's `released` says when it
 is looked at once more before it is removed.
 
 `released` carries the worktree that is kept for the job, if there is one, and the task manager names
-it on a task whose result did not, because the job failed, was cancelled or changed the worktree after
-its answer. The fields are the ones a result would have filled, so whoever started the job can fetch
-the work. The runner logs a kept worktree that no result of the job names, for a session that ends
-before anyone reads the task, and a removal that fails. None of this changes the job's outcome.
+it on a task whose result did not, because the job failed or was cancelled, or because the worktree was
+clean at its answer and is not known to be clean at that later look. The fields are the ones a result
+would have filled, so whoever started the job can fetch the work. A worktree git cannot judge may hold
+work, so it is kept and named like one that does, with the reason as its status; and a job that throws
+at its start names the worktree it leaves in the same way. The manager says when that is done
+(`whenReleased`), so a session that ends can still save the name with its record. The runner also logs
+a kept worktree that no result of the job names, for a session whose host did not wait that long, and a
+removal that fails: that worktree was clean, so only the log tells of it. None of this changes the job's
+outcome.
 
 The hook executors that run the worktree hooks are required options: running a hook needs a host, so
 the composition root supplies them. The runner awaits none of those hooks and hands each to the owner

@@ -1,13 +1,25 @@
 /**
  * Reading one secret line without echoing it: raw mode on a terminal, the first line of stdin
  * otherwise (so a secret can be piped in rather than typed into a command line or a file).
+ *
+ * At a terminal only Enter makes what was typed an answer. A pipe that ends is complete without a
+ * line break, because what wrote the secret into it need not add one; a pipe that closes or fails
+ * before its end is not. An input that had gone before the prompt gives no answer at all.
  */
-import { SecretInputCancelled, SecretLineReader } from '../devices/secret-terminal.js';
+import {
+  SecretInputCancelled,
+  SecretLineReader,
+  followInput,
+  inputHasGone,
+} from '../devices/secret-terminal.js';
 import { streamsFor } from '../terminal-output/for-program.js';
 
 const DEFAULT_MAX_LENGTH = 4096;
 
-/** The prompt was cancelled: Ctrl-C at the terminal, or the signal aborted. */
+/**
+ * The prompt was cancelled: Ctrl-C or Ctrl-D at the terminal, the signal aborted, or the input went
+ * away before the line was complete.
+ */
 export class HiddenPromptCancelledError extends Error {
   constructor() {
     super('Cancelled.');
@@ -75,19 +87,19 @@ export function promptHiddenLine(
     const onAbort = (): void => finish(new HiddenPromptCancelledError());
     const finish = (error?: Error): void => {
       options.signal?.removeEventListener('abort', onAbort);
-      input.removeListener('data', onData);
-      input.removeListener('end', onEnd);
+      stopFollowing();
       if (raw) input.setRawMode?.(false);
       input.pause();
       if (raw) output.write('\n');
       if (error === undefined) resolve(value);
       else reject(error);
     };
-    const onEnd = (): void => finish();
     const onData = (chunk: Buffer | string): void => {
       for (const char of String(chunk)) {
-        if (char === '\r' || char === '\n' || (raw && char === CTRL_D)) return finish();
-        if (raw && char === CTRL_C) return finish(new HiddenPromptCancelledError());
+        if (char === '\r' || char === '\n') return finish();
+        if (raw && (char === CTRL_C || char === CTRL_D)) {
+          return finish(new HiddenPromptCancelledError());
+        }
         if (raw && BACKSPACE.has(char)) {
           value = value.slice(0, -1);
           continue;
@@ -96,18 +108,22 @@ export function promptHiddenLine(
         if (value.length > maxLength) return finish(new HiddenPromptTooLongError());
       }
     };
-    if (options.signal?.aborted === true) return finish(new HiddenPromptCancelledError());
+    const stopFollowing = followInput(input, onData, (event) =>
+      finish(event === 'end' && !raw ? undefined : new HiddenPromptCancelledError()),
+    );
+    if (options.signal?.aborted === true || inputHasGone(input)) {
+      return finish(new HiddenPromptCancelledError());
+    }
     options.signal?.addEventListener('abort', onAbort, { once: true });
     if (raw) input.setRawMode?.(true);
-    input.on('data', onData);
-    input.on('end', onEnd);
     input.resume();
   });
 }
 
 /**
  * One line through the secret terminal's own reader: escape sequences and control characters are
- * dropped, ctrl-C and ctrl-D cancel, and a character split across two reads is joined.
+ * dropped, ctrl-C, ctrl-D and a terminal that goes away cancel, and a character split across two reads
+ * is joined.
  */
 async function readTerminalLine(
   prompt: string,
@@ -117,19 +133,18 @@ async function readTerminalLine(
 ): Promise<string> {
   const reader = new SecretLineReader({ write: (text) => output.write(text) });
   output.write(prompt);
-  input.setRawMode?.(true);
-  input.on('data', reader.onData);
-  input.resume();
+  const stopFollowing = reader.follow(input);
   try {
+    input.setRawMode?.(true);
+    input.resume();
     const line = await reader.read(echo, signal);
     if (line.length > maxLength) throw new HiddenPromptTooLongError();
     return line;
   } catch (error) {
     throw error instanceof SecretInputCancelled ? new HiddenPromptCancelledError() : error;
   } finally {
-    input.removeListener('data', reader.onData);
-    reader.discard();
     input.setRawMode?.(false);
     input.pause();
+    stopFollowing();
   }
 }

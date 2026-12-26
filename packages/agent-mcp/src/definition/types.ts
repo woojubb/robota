@@ -82,7 +82,6 @@ export interface IMCPServerDefinition {
   readonly env?: Readonly<Record<string, string>>;
   readonly url?: string;
   readonly headers?: Readonly<Record<string, string>>;
-  readonly timeout?: number;
   /** A remote server's dynamic header helper; it runs only under host authority. */
   readonly headersHelper?: IMCPHeadersHelper;
   /** A remote server whose credential is obtained by OAuth sign-in. */

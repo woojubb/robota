@@ -5,6 +5,8 @@
 
 import { createServer } from 'node:http';
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
+
 import {
   CALLBACK_PATH,
   DEFAULT_CALLBACK_TIMEOUT_MS,
@@ -61,6 +63,10 @@ export async function freeLoopbackPort(): Promise<number> {
 export async function startOAuthCallbackServer(
   options: IMCPOAuthCallbackOptions,
 ): Promise<IMCPOAuthCallbackServer> {
+  const timeoutMs = requireTimerLimit(
+    'timeoutMs',
+    options.timeoutMs ?? DEFAULT_CALLBACK_TIMEOUT_MS,
+  );
   let settle: {
     resolve: (result: IMCPOAuthCallbackResult) => void;
     reject: (error: MCPOAuthError) => void;
@@ -127,10 +133,7 @@ export async function startOAuthCallbackServer(
     redirectUri: loopbackRedirectUri(port),
     wait: () => {
       if (timer === undefined && closed === undefined) {
-        timer = setTimeout(
-          () => fail('callback-timeout'),
-          options.timeoutMs ?? DEFAULT_CALLBACK_TIMEOUT_MS,
-        );
+        timer = setTimeout(() => fail('callback-timeout'), timeoutMs);
       }
       return outcome;
     },

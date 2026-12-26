@@ -8,12 +8,12 @@ export function shouldAskToTrust(status, interactive) {
   return interactive && status !== undefined && status.askable === true;
 }
 
-/** The lines shown before the question: the folder and what trust would load, capped. */
+/** The lines shown before the question: the folder, as the CLI says a person is to read it, and what trust would load, capped. */
 export function trustQuestionLines(status, cliName, limit = 12) {
   const loads = status.loads ?? [];
   const shown = loads.slice(0, limit);
   return [
-    `This folder is not trusted: ${status.workspace}`,
+    `This folder is not trusted: ${status.folder}`,
     "Trusting it lets the GUI's session load the project's own settings, hooks, plugins, skills and MCP servers:",
     ...shown,
     ...(loads.length > shown.length

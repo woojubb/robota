@@ -34,25 +34,66 @@ export function forTerminal(text: string): string {
     .join('\n');
 }
 
+/** An emoji, with the selector or the skin tone that belongs to it. */
+const PICTURE = String.raw`(?=\p{Emoji})\p{Extended_Pictographic}(?:[\ufe0e\ufe0f]|\p{Emoji_Modifier})?`;
+/** A letter of the Arabic script, which Persian and Urdu are written in too. */
+const ARABIC_LETTER = String.raw`(?=\p{L})\p{Script=Arabic}`;
+/** A mark on a letter, without those that show as nothing, the variation selectors among them. */
+const SEEN_MARK = String.raw`(?:(?!\p{Default_Ignorable_Code_Point})\p{Mn})`;
+
 /**
- * `name` with these characters written out, as in `<U+009D>`, by the properties that Unicode gives them:
- * control characters, format characters, every separator but the plain space, and those a display is to
- * ignore by default; and the empty Braille pattern. A terminal obeys some of them, and the others mostly
- * show as nothing or as a space. The class is wide on purpose, so it writes out a few that ordinary
- * names hold, such as the variation selector of an emoji; and it is not every blank there is, since a
- * letter or a symbol can be drawn as one. Letters and the marks on them stay, in every script.
+ * Where a character that has no shape of its own can be seen by what it does to the ones beside it.
+ * The fourth line begins with viramas, the signs that suppress a vowel in the scripts of India and Sri Lanka.
+ * They are listed by hand, since JavaScript has no property for them. What this misses is written out.
+ */
+const SHAPES_WHAT_IS_BESIDE_IT = new RegExp(
+  `(${[
+    String.raw`${PICTURE}(?:\u200d${PICTURE})*`,
+    String.raw`[0-9#*]\ufe0f\u20e3`,
+    String.raw`${ARABIC_LETTER}${SEEN_MARK}*\u200c(?=${ARABIC_LETTER})`,
+    String.raw`[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca][\u200c\u200d]`,
+    String.raw`\u09b0\u200d(?=\u09cd)|\u0cb0\u200d(?=\u0ccd)`,
+  ].join('|')})`,
+  'u',
+);
+
+/** Unicode counts the empty Braille pattern, the last of these, as a symbol and not as a space. */
+const HIDES_OR_MOVES =
+  /<(?=U\+)|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/**
+ * `name` with what a terminal obeys or does not show written out, as in `<U+009D>`: control characters,
+ * format characters, among them those that change the direction of text, line separators, half of a
+ * surrogate pair, what Unicode has a display ignore by default, and the empty Braille pattern.
  *
- * The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
- * character always is one. For a name in a question or a refusal: a person reads all of it, on one line,
- * and it takes nothing of the sentence around it away.
+ * The exception is a joiner, a non-joiner or a variation selector in one of the places listed here for
+ * it. A joiner and a selector stay in an emoji, a non-joiner between Arabic letters, a joiner or a
+ * non-joiner after a virama, and a joiner between a Bengali or Kannada ra and its virama. Anywhere else
+ * they are written out, in a few ordinary names too, such as one with a joiner in Khmer. So are the hidden
+ * tags that spell the flag of England. The other letters and marks, and every space that has a width, stay.
+ *
+ * The place is all that is looked at. One that stays can still show as nothing: a non-joiner after an
+ * Arabic letter that never joins the next, a joiner after a virama among Latin letters, or any of them
+ * where the terminal does not shape the script. Letters of a script that is written from right to left
+ * order the line, with the digits and signs between them, as they do anywhere. Nor do two different names
+ * always look different: a no-break space looks like a plain one, a Cyrillic letter like a Latin one.
+ *
+ * The `<` of a `<U+` that the name itself holds is written out too, so each `<U+` in the result begins a
+ * written-out character. For a name in a question or a refusal: nothing of it is removed, it breaks no
+ * line, and it takes nothing of the sentence around it away.
  */
 export function nameForTerminal(name: string): string {
-  return name.replace(
-    // Unicode counts the empty Braille pattern, the last of these, as a symbol and not as a space.
-    /<(?=U\+)|(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu,
-    (character) =>
-      `<U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`,
-  );
+  // Two steps and not one expression with lookarounds: a release of Bun matched such a one wrongly and let
+  // a hidden character pass. Here a place that the first step misses is written out. The odd parts are
+  // the places it found.
+  return name
+    .split(SHAPES_WHAT_IS_BESIDE_IT)
+    .map((part, index) => (index % 2 === 1 ? part : part.replace(HIDES_OR_MOVES, spelledOut)))
+    .join('');
+}
+
+function spelledOut(character: string): string {
+  return `<U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`;
 }
 
 /** Writes `text` to stdout: a report, a list, help, or what a command says it did. */
@@ -84,27 +125,55 @@ export interface IQuestionOptions {
   readonly plain?: boolean;
 }
 
-/** Nobody answered a question. The message says so, and then what holds, in the words of who asked. */
+/**
+ * Nobody answered a question, or the answer could not be read, and then `cause` is why. The message says
+ * which of the two it was, and then what holds, in the words of who asked.
+ */
 export class QuestionNotAnsweredError extends Error {
-  constructor(unanswered: string) {
-    super(`The question was not answered. ${unanswered}`);
+  constructor(unanswered: string, cause?: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      cause === undefined
+        ? `The question was not answered. ${unanswered}`
+        : `The answer could not be read (${reason}). ${unanswered}`,
+      { cause },
+    );
     this.name = 'QuestionNotAnsweredError';
   }
 }
 
-/** For a stream whose reader the same Ctrl-C ended: what is still said on it is lost, not a crash. */
-const readerGone = (): void => undefined;
+/** The streams that said, while a question stood or after one nobody answered, that a write failed. */
+const unread = new WeakSet<NodeJS.WriteStream>();
+
+/** For a stream whose reader is gone: what is still said on it is lost, not a crash. */
+function readerGone(this: NodeJS.WriteStream): void {
+  unread.add(this);
+}
 
 /**
  * Asks `question` and answers with the line read from stdin, which Enter ended.
  *
  * Rejects with {@link QuestionNotAnsweredError} when no such line comes: the input ends, had ended or
  * closes, or the person leaves with Ctrl-C. What was typed without Enter is no answer then. An input
- * that cannot be read rejects with its own reason, which is how a terminal that went away can show.
+ * that cannot be read is no answer either, and the error carries its reason; a terminal that went away
+ * can show that way. Nor is a question answered once its own stream says that a write to it failed, as
+ * a pipe does whose reader is gone: nobody can see it, so nobody is waited for.
+ *
+ * While the question stands, and after one that nobody answered, a failed write to stdout or stderr is
+ * no crash, so the command can still say on the other stream what holds, and end. After an answer that
+ * stays so for a stream that has failed by then: stdout fails each later write anew, and the command does
+ * what the person agreed to, to its end. A first failure of the other stream is again for whoever deals
+ * with it in the rest of the run.
  *
  * Ctrl-C arrives as a key where the line can be edited, and as a signal where it cannot, as with
  * stdout in a pipe. What happens is decided here and not left to readline: its `question` rejects on
  * one runtime and never settles on another, and it hands on an unfinished line when the input ends.
+ * What ends a line is left to it: it also ends one at a pasted U+2028 or U+2029, so such a paste can
+ * count as Enter.
+ *
+ * Another signal, such as the hang-up of a closed terminal, ends the process as it does anywhere, with
+ * nothing said. Where the hang-up signal is ignored, a terminal that goes away may be noticed only at
+ * the next write.
  *
  * Not every question is asked here. `promptInput` in `cli-input.ts` follows another rule on purpose:
  * Ctrl-C there is a person leaving a setup, and ends the CLI with exit code 0 where the caller does not
@@ -123,28 +192,35 @@ export async function askOnTerminal(
     prompt: forTerminal(question),
     ...(plain ? { terminal: false, historySize: 0 } : {}),
   });
+  // On both streams, whichever one the question stands on: the command can still write to the other.
+  const streams = [process.stdout, process.stderr];
+  for (const stream of streams) stream.off('error', readerGone).on('error', readerGone);
   let leave = (): void => undefined;
   try {
-    return await new Promise<string>((answer, reject) => {
+    const answered = await new Promise<string>((answer, reject) => {
       leave = () => reject(new QuestionNotAnsweredError(unanswered));
       prompt.once('line', answer).once('close', leave).once('error', reject);
       // In front of the listener of readline, which passes an unfinished line on as a line.
       input.prependListener('end', leave).on('close', leave);
       process.on('SIGINT', leave);
+      output.once('error', leave);
       prompt.prompt();
-      if (input.readableEnded || input.destroyed) leave();
+      if (input.errored) reject(input.errored);
+      if (input.readableEnded || input.destroyed || output.destroyed) leave();
     });
+    for (const stream of streams) if (!unread.has(stream)) stream.off('error', readerGone);
+    return answered;
   } catch (error) {
     // Out of raw mode first; then what is said next starts on a line of its own.
     prompt.close();
-    // On both streams, whichever one the question stood on: the command can still write to the other.
-    for (const stream of [process.stdout, process.stderr])
-      stream.off('error', readerGone).on('error', readerGone);
     output.write('\n');
-    throw error;
+    throw error instanceof QuestionNotAnsweredError
+      ? error
+      : new QuestionNotAnsweredError(unanswered, error);
   } finally {
     process.off('SIGINT', leave);
     input.off('end', leave).off('close', leave);
+    output.off('error', leave);
     prompt.close();
   }
 }

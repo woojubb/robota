@@ -27,6 +27,8 @@ import {
   type SpawnerKey,
 } from '@robota-sdk/agent-keyring';
 
+import { requireTimerLimits } from '../timer-limits.js';
+
 /** The spawner's pair is the first descriptor after stdio and the IPC channel. */
 export const SPAWNER_PAIR_FD = 4;
 
@@ -182,6 +184,10 @@ export function answerSpawnerPair(
 }
 
 export interface ICompleteSpawnerPairOptions {
+  /**
+   * How long the runtime has to answer, in milliseconds: from 1 to 2147483647, the longest a timer holds
+   * and so the way to say "no limit of mine". {@link DEFAULT_SPAWNER_PAIR_TIMEOUT_MS} without it.
+   */
   readonly timeoutMs?: number;
 }
 
@@ -196,12 +202,19 @@ export interface ISpawnerPairResult {
  * The spawner's end on `stream`, its side of the pair: writes first, reads the runtime's answer,
  * derives the spawner key and closes its end. Rejects with {@link SpawnerPairError} when the runtime
  * closes without answering, answers with anything but exactly its part, or does not answer in time,
- * and with the keyring's refusal when the answer is no key; the stream is closed in each case.
+ * with the keyring's refusal when the answer is no key, and with a `ConfigurationError` for a `timeoutMs`
+ * no timer can hold, before anything is written; the stream is closed in each case.
  */
 export function completeSpawnerPair(
   stream: Duplex,
   options: ICompleteSpawnerPairOptions = {},
 ): Promise<ISpawnerPairResult> {
+  try {
+    requireTimerLimits({ timeoutMs: options.timeoutMs });
+  } catch (error) {
+    stream.destroy();
+    return Promise.reject(error);
+  }
   const exchange = startSpawnerExchange();
   return new Promise<ISpawnerPairResult>((resolve, reject) => {
     const chunks: Buffer[] = [];

@@ -1,7 +1,5 @@
-import { normalizeTimeoutMs } from './execution-provider-call';
-
-/** The longest delay a timer holds; a larger one would fire at once. */
-const MAX_TIMER_MS = 2_147_483_647;
+import { readProviderTimeout } from '../providers/provider-timeout';
+import { LONGEST_TIMER_MS } from '../utils/timer-limit';
 
 export interface IManagedLiveness {
   /** The native run showed it is alive: the idle clock starts over unless a frame is in the host's hands. */
@@ -31,7 +29,7 @@ export function startManagedLiveness(input: {
   /** The run was silent for the whole idle bound. */
   onIdle(idleMs: number): void;
 }): IManagedLiveness {
-  const idleMs = normalizeTimeoutMs(input.idleMs);
+  const idleMs = readProviderTimeout(input.idleMs);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
   let holds = 0;
@@ -48,13 +46,10 @@ export function startManagedLiveness(input: {
   const touch = (): void => {
     if (idleMs === undefined || over || holds > 0 || input.signal.aborted) return;
     stopIdle();
-    idleTimer = setTimeout(
-      () => {
-        idleTimer = undefined;
-        input.onIdle(idleMs);
-      },
-      Math.min(idleMs, MAX_TIMER_MS),
-    );
+    idleTimer = setTimeout(() => {
+      idleTimer = undefined;
+      input.onIdle(idleMs);
+    }, idleMs);
   };
   const startStop = (): void => {
     stopIdle();
@@ -64,7 +59,7 @@ export function startManagedLiveness(input: {
         over = true;
         overrun?.();
       },
-      Math.min(Math.max(input.stopWithinMs, 0), MAX_TIMER_MS),
+      Math.min(Math.max(input.stopWithinMs, 0), LONGEST_TIMER_MS),
     );
   };
 

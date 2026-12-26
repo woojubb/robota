@@ -15,6 +15,11 @@ import type {
   TMCPCapabilityDomain,
 } from '../catalog/types.js';
 
+/**
+ * Every limit in these contracts is a whole number of milliseconds from 1 to `LONGEST_TIMER_MS` of
+ * `@robota-sdk/agent-core`; any other value is refused with a `ConfigurationError` that names it,
+ * before anything is sent.
+ */
 export interface IMCPDiscoverOptions {
   /** Hard bound on list pages per domain; exceeding it is a named `page-bound-exceeded` failure. */
   readonly maxPages: number;

@@ -3,10 +3,10 @@
  * Handles retries, timeouts, and error scenarios
  */
 
+import { requireTimerLimit, type ILogger } from '@robota-sdk/agent-core';
 import jsSHA from 'jssha';
 
 import type { IWebhookRequest } from './types';
-import type { ILogger } from '@robota-sdk/agent-core';
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const DEFAULT_MAX_RETRIES = 3;
@@ -24,11 +24,12 @@ export class WebhookHttpClient {
   }
 
   /**
-   * Send a single webhook request with retries
+   * Send a single webhook request with retries. An endpoint timeout no timer holds is refused before
+   * a request is sent.
    */
   async sendRequest(request: IWebhookRequest): Promise<void> {
     const { endpoint, payload, attempt } = request;
-    const timeout = endpoint.timeout ?? DEFAULT_TIMEOUT_MS;
+    const timeout = requireTimerLimit('timeout', endpoint.timeout ?? DEFAULT_TIMEOUT_MS);
     const maxRetries = endpoint.retries ?? DEFAULT_MAX_RETRIES;
 
     try {

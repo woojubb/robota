@@ -35,6 +35,8 @@ import type {
 } from '@robota-sdk/agent-interface/session';
 
 const PICKER = 'Select a session to resume';
+/** What stopping a channel answers when its session shut down in time. */
+const SHUT_DOWN = { outcome: 'finished' } as const;
 /** What the session of a channel emits when the operator runs `/resume` there. */
 const SHOW_PICKER = { intent: { type: 'show-session-picker' }, requesterDriverId: 'owner' };
 
@@ -46,7 +48,7 @@ interface IFakeChannel {
   permissionRequest: null;
   pendingUserAction: null;
   start: ReturnType<typeof vi.fn>;
-  stop: ReturnType<typeof vi.fn>;
+  stop: Mock<ITuiAppChannelPort['stop']>;
   handleInput: ReturnType<typeof vi.fn>;
   abort: Mock<ITuiAppChannelPort['abort']>;
   cancelQueue: Mock<ITuiAppChannelPort['cancelQueue']>;
@@ -103,7 +105,7 @@ function createFakeChannel(createdFor: string | undefined): IFakeChannel & ITuiA
     permissionRequest: null,
     pendingUserAction: null,
     start: vi.fn(async () => {}),
-    stop: vi.fn(async () => {}),
+    stop: vi.fn(async () => SHUT_DOWN),
     handleInput: vi.fn(async () => {}),
     abort: vi.fn<ITuiAppChannelPort['abort']>(),
     cancelQueue: vi.fn<ITuiAppChannelPort['cancelQueue']>(),
@@ -419,7 +421,7 @@ describe('App session-switch channel ownership', () => {
     const initialChannel = created[0]!;
     let releaseStop: (() => void) | undefined;
     initialChannel.stop.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (releaseStop = resolve)),
+      () => new Promise((resolve) => (releaseStop = () => resolve(SHUT_DOWN))),
     );
 
     await press(stdin, '\r');
@@ -432,12 +434,46 @@ describe('App session-switch channel ownership', () => {
     expect(createChannel).toHaveBeenNthCalledWith(2, 'session-aaaaaaaa');
   });
 
+  it('says in the new transcript that the session left behind had not finished shutting down', async () => {
+    const { stdin } = await openApp();
+    created[0]!.stop.mockResolvedValueOnce({ outcome: 'left', afterMs: 5000 });
+
+    await press(stdin, '\r');
+
+    const said = JSON.stringify(created[1]!.stateManager.history);
+    expect(said).toContain('had not finished shutting down after 5 seconds');
+    expect(said).toContain('the end of that turn may not be saved');
+  });
+
+  it('says in the new transcript why the shutdown of the session left behind failed', async () => {
+    const { stdin } = await openApp();
+    created[0]!.stop.mockResolvedValueOnce({
+      outcome: 'failed',
+      error: new Error('a module would not end'),
+    });
+
+    await press(stdin, '\r');
+
+    expect(JSON.stringify(created[1]!.stateManager.history)).toContain(
+      'did not shut down properly: a module would not end',
+    );
+  });
+
+  it('says nothing about a session that shut down in time', async () => {
+    const { stdin } = await openApp();
+
+    await press(stdin, '\r');
+
+    expect(created).toHaveLength(2);
+    expect(created[1]!.stateManager.history).toEqual([]);
+  });
+
   it('does not construct a replacement after App unmounts during an in-flight switch', async () => {
     const { stdin, lastFrame, unmount } = await openApp();
     expect(lastFrame()).toContain(PICKER);
     let releaseStop: (() => void) | undefined;
     created[0]!.stop.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (releaseStop = resolve)),
+      () => new Promise((resolve) => (releaseStop = () => resolve(SHUT_DOWN))),
     );
 
     await press(stdin, '\r');

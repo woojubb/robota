@@ -215,7 +215,8 @@ agent-core                             ← Foundation: ConversationAgent engine,
 
 ## Packages
 
-Every package below is published on npm under `@robota-sdk/` and has its own version.
+Every package below is published on npm under `@robota-sdk/` and has its own version. An SDK package
+installs the others it needs at exactly the versions it was built with.
 The [packages index](__PROJECT_DOCS_URL__/en/packages/) on the docs site covers each one.
 
 **Start here (embedding):**

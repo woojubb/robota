@@ -9,6 +9,7 @@
 
 import { setImmediate } from 'node:timers/promises';
 
+import { ConfigurationError } from '@robota-sdk/agent-core';
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -473,21 +474,62 @@ describe('the byte budget the boundary enforces itself', () => {
   });
 
   it('applies no budget to a carrier that cannot report backpressure', () => {
-    // `undefined` is unknown, not zero. A default of 0 would refuse every frame on such a carrier —
-    // turning "cannot measure" into "always over budget".
+    // A reading of `undefined` is unknown, and unknown is not over even the tightest budget: "cannot
+    // measure" must not turn into "always over budget".
     const sent: TServerMessage[] = [];
     const deliver = createOutboundDelivery(
       (message) => sent.push(message),
       () => {},
       () => undefined,
-      // A limit BELOW zero, deliberately. With `0`, a mutant collapsing `undefined` to `0` still
-      // passes — `0 > 0` is false — so the case would assert nothing about the collapse it exists to
-      // forbid. Below zero, only "unknown means no budget applies" can explain the frame going out.
-      -1,
+      // The tightest budget there is: any reading above zero is over it.
+      0,
     );
 
     deliver({ type: 'protocol_error', message: 'no reading available' });
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('the budgets a caller sets', () => {
+  // One of these would never be spent, or always: neither is a budget anyone asked for.
+  const UNUSABLE = [NaN, -1, -Infinity];
+
+  it.each(UNUSABLE)('refuses %d bytes where the boundary is built', (bytes) => {
+    const build = (): unknown =>
+      createOutboundDelivery(
+        () => {},
+        () => {},
+        () => 0,
+        bytes,
+      );
+    expect(build).toThrow(ConfigurationError);
+    expect(build).toThrow(
+      `maxPendingBytes must be zero or more, or Infinity for no budget; received ${bytes}`,
+    );
+  });
+
+  it.each(UNUSABLE)('refuses %d milliseconds where the drain clock is made', (ms) => {
+    const make = (): unknown => createPendingStallClock(ms);
+    expect(make).toThrow(ConfigurationError);
+    expect(make).toThrow(
+      `maxPendingMs must be zero or more, or Infinity for no budget; received ${ms}`,
+    );
+  });
+
+  it('keeps Infinity as no budget, for both', () => {
+    let now = 0;
+    const sent: TServerMessage[] = [];
+    const deliver = createOutboundDelivery(
+      (message) => sent.push(message),
+      () => {},
+      () => Number.MAX_SAFE_INTEGER,
+      Infinity,
+      createPendingStallClock(Infinity, () => now),
+    );
+    deliver({ type: 'protocol_error', message: 'the clock starts' });
+    now = Number.MAX_SAFE_INTEGER;
+    deliver({ type: 'protocol_error', message: 'and never runs out' });
+    expect(sent).toHaveLength(2);
   });
 });
 

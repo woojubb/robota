@@ -1,4 +1,9 @@
-import { TRUST_TO_MODE, isToolDeniedOutright, toolNamesToPatterns } from '@robota-sdk/agent-core';
+import {
+  TRUST_TO_MODE,
+  isToolDeniedOutright,
+  requireTimerLimit,
+  toolNamesToPatterns,
+} from '@robota-sdk/agent-core';
 
 import { buildAgentRuntime } from './build-runtime.js';
 import { formatDeferredToolRoster } from './deferred-tool-roster.js';
@@ -116,7 +121,8 @@ export function buildBackgroundProcessTool(
  * session-local `tools` array whose `getName()` is named in `toolCallHandoff.toolNames` with its
  * wrapper — splice by index, in place. `tools` is the fresh, deduped array `assembleSessionTools`
  * built, never `options.additionalTools` itself (`cli.ts` shares that array across every session the
- * process creates). Absent policy or absent runner ⇒ no-op, unchanged behavior.
+ * process creates). Absent policy or absent runner ⇒ no-op, unchanged
+ * behavior, except that a `thresholdMs` no timer can hold is refused with or without a runner.
  */
 export function buildToolCallHandoff(
   options: ICreateSessionOptionsBase,
@@ -127,6 +133,7 @@ export function buildToolCallHandoff(
 ): void {
   const policy = options.toolCallHandoff;
   if (!policy) return;
+  requireTimerLimit('toolCallHandoff.thresholdMs', policy.thresholdMs);
   const runner = options.backgroundTaskRunners?.find((r) => r.kind === 'tool-invocation');
   if (!runner || !('adopt' in runner)) return;
   const adopter = runner as IBackgroundTaskRunner & IToolInvocationAdopter;

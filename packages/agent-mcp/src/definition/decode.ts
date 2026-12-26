@@ -381,14 +381,6 @@ export function decodeEntry(
     definition.env = decoded;
   }
 
-  const timeout = entry['timeout'];
-  if (timeout !== undefined) {
-    if (typeof timeout !== 'number' || !Number.isFinite(timeout) || timeout <= 0) {
-      return problem('`timeout` must be a positive number of milliseconds');
-    }
-    definition.timeout = timeout;
-  }
-
   if (REMOTE_TRANSPORTS.has(transport) && definition.url === undefined) {
     return problem(`a ${transport} definition needs a \`url\``);
   }

@@ -103,7 +103,7 @@ try {
     chooseTrust: async () => 'restricted',
     execute: async (args, environment) => {
       calls.push({ args, environment });
-      if (args[0] === 'trust') return { exitCode: 0, stdout: '{"askable":true,"workspace":"/fixture","loads":["settings"]}', stderr: '' };
+      if (args[0] === 'trust') return { exitCode: 0, stdout: '{"askable":true,"workspace":"/fixture","folder":"/fixture","loads":["settings"]}', stderr: '' };
       return { exitCode: 0, stdout: JSON.stringify({ id: 'fixture-daemon', url: `ws://127.0.0.1:${port++}/?token=fixture` }), stderr: '' };
     },
   });

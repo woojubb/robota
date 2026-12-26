@@ -41,6 +41,7 @@ export interface IMCPOAuthCallbackOptions {
   readonly expectedState: string;
   /** A pre-registered client's fixed port; otherwise the system picks one. */
   readonly port?: number;
+  /** Milliseconds a timer can hold; the listener refuses any other value before it listens. */
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;
 }

@@ -88,6 +88,15 @@ describe('ConversationHistoryPlugin', () => {
     });
   });
 
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a saveInterval of %d when it is made',
+    (saveInterval) => {
+      expect(
+        () => new ConversationHistoryPlugin({ storage: 'memory', autoSave: false, saveInterval }),
+      ).toThrow(/^Configuration Error: saveInterval must be a whole number of milliseconds/);
+    },
+  );
+
   describe('conversation CRUD', () => {
     it('starts a conversation and retrieves it', async () => {
       plugin = new ConversationHistoryPlugin({ storage: 'memory' });

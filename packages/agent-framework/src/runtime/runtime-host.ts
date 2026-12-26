@@ -15,9 +15,12 @@
  * is the serverless request/response factory over a lossy headless option subset.
  */
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
+
 import { InteractiveSession } from '../interactive/interactive-session.js';
 import { SessionPool } from './session-pool.js';
-import { SessionSlot, shutdownSessionBounded } from './session-slot.js';
+import { shutdownSessionBounded } from './session-shutdown.js';
+import { SessionSlot } from './session-slot.js';
 
 import type { TInteractiveSessionOptions } from '../interactive/interactive-session.js';
 import type {
@@ -53,12 +56,21 @@ export interface IRuntimeHostOptions {
    * session.
    */
   pool?: IRuntimeHostPoolOptions;
+  /**
+   * Shut one session of this host down, bounded, and say what became of it where the host can: the
+   * host's own session, and with `pool` every session of the pool. Defaults to
+   * `shutdownSessionBounded`, whose outcome nobody is told. A rejection does not fail the host.
+   */
+  shutdown?(session: InteractiveSession, message: string): Promise<void>;
 }
 
 export interface IRuntimeHostPoolOptions {
   /** Live sessions at most, the primary included. */
   maxLive?: number;
-  /** How long a session no client is on stays live once idle. */
+  /**
+   * How long a session no client is on stays live once idle, in whole milliseconds from 1 to
+   * 2147483647; `SESSION_POOL_IDLE_GRACE_MS` when absent. Any other number refuses the start.
+   */
   idleGraceMs?: number;
 }
 
@@ -89,6 +101,14 @@ export async function startRuntimeHost(opts: IRuntimeHostOptions): Promise<IRunt
       'startRuntimeHost: a session pool builds sessions from a recipe, not an injected session',
     );
   }
+  // Here as well as in the pool, which can be made only once the primary session has been started.
+  if (opts.pool?.idleGraceMs !== undefined) {
+    requireTimerLimit('pool.idleGraceMs', opts.pool.idleGraceMs);
+  }
+  const shutdownSession = async (left: InteractiveSession, message: string): Promise<void> => {
+    if (opts.shutdown !== undefined) await opts.shutdown(left, message);
+    else await shutdownSessionBounded(left, message);
+  };
   const primary = buildRuntimeSession(recipe);
   const session = new SessionSlot(primary);
   const pool =
@@ -106,6 +126,7 @@ export async function startRuntimeHost(opts: IRuntimeHostOptions): Promise<IRunt
               sessionName: undefined,
               acceptedDigest: undefined,
             }),
+          shutdown: shutdownSession,
           ...opts.pool,
         });
   if (opts.transportRegistry) {
@@ -131,7 +152,10 @@ export async function startRuntimeHost(opts: IRuntimeHostOptions): Promise<IRunt
         await opts.transportRegistry.stopAll().catch(() => undefined);
       }
       if (pool !== undefined) await pool.shutdownAll(message);
-      else await shutdownSessionBounded(session, message);
+      else {
+        // allow-fallback: the session is left behind either way; its shutdown cannot fail the host.
+        await shutdownSession(session.current, message).catch(() => undefined);
+      }
     },
   };
 }

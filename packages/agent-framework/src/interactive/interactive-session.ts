@@ -2175,11 +2175,16 @@ export class InteractiveSession
         // then holds the whole turn, and nothing of it writes to the workspace any more.
         await this.execCtrl.executionClaim.turnEnded;
         this.bgTracker.dispose();
+        let worktreeNamed: Promise<boolean> | undefined;
         if (!this.discardedAcceptedAdmission) {
           await this.captureSandboxSnapshot();
           this.persistCurrentSession(preservedSchedules);
+          worktreeNamed = this.worktreeNamedAfterSave();
         }
         await session?.shutdown({ reason: options.reason ?? 'other' });
+        // The save above does not wait for the jobs to leave their worktrees: a host that gives up on
+        // that ends the claim, and with it every later save, so it must cost no more than this one.
+        if (await worktreeNamed) this.persistCurrentSession();
         // Shutdown can still write the session log, so keep the record claimed until it finishes.
         // A refusal still standing is saved as a copy and said while listeners still hear it.
         this.recordClaim?.end();
@@ -2197,6 +2202,25 @@ export class InteractiveSession
       }
     })();
     return this.shutdownPromise;
+  }
+
+  /**
+   * Whether a job in a worktree of its own has that worktree named only after the record saved just
+   * now, once every such job has let go of its worktree. `undefined` when there is none to wait for.
+   */
+  private worktreeNamedAfterSave(): Promise<boolean> | undefined {
+    const manager = this.getBackgroundTaskManager();
+    if (this.sessionStore === undefined || manager === undefined) return undefined;
+    const isNamed = (task: IBackgroundTaskState | undefined): boolean =>
+      task?.kind === 'agent' && task.worktreePath !== undefined;
+    const unnamed = manager
+      .list()
+      .filter((task) => task.kind === 'agent' && task.isolation === 'worktree' && !isNamed(task))
+      .map((task) => task.id);
+    if (unnamed.length === 0) return undefined;
+    return Promise.all(unnamed.map((id) => manager.whenReleased(id))).then(() =>
+      unnamed.some((id) => isNamed(manager.get(id))),
+    );
   }
 
   /**

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { PluginError } from '@robota-sdk/agent-core';
+import { createLogger, PluginError } from '@robota-sdk/agent-core';
 import type {
   IPluginExecutionContext,
   IPluginExecutionResult,
@@ -23,6 +23,7 @@ vi.mock('@robota-sdk/agent-core', async (importOriginal) => {
   };
 });
 
+import { WebhookHttpClient } from '../http-client';
 import { WebhookPlugin } from '../webhook-plugin';
 import type { IWebhookEndpoint, IWebhookEventData, TWebhookEventName } from '../types';
 
@@ -165,6 +166,17 @@ describe('WebhookPlugin', () => {
       ).toThrow(PluginError);
     });
 
+    it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+      'should refuse an endpoint timeout of %d',
+      (timeout) => {
+        expect(
+          () => new WebhookPlugin({ endpoints: [createEndpoint(), createEndpoint({ timeout })] }),
+        ).toThrow(
+          /^Configuration Error: endpoints\[1\]\.timeout must be a whole number of milliseconds/,
+        );
+      },
+    );
+
     it('should accept http:// endpoint URL', () => {
       const plugin = new WebhookPlugin({
         endpoints: [{ url: 'http://localhost:3000/hook' }],
@@ -197,6 +209,24 @@ describe('WebhookPlugin', () => {
   // ----------------------------------------------------------------
   // Event filtering
   // ----------------------------------------------------------------
+  describe('a client used without the plugin', () => {
+    it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+      'should refuse an endpoint timeout of %d unsent',
+      async (timeout) => {
+        const client = new WebhookHttpClient(createLogger('webhook'));
+        await expect(
+          client.sendRequest({
+            endpoint: createEndpoint({ timeout }),
+            payload: { event: 'custom', timestamp: '2026-01-01T00:00:00.000Z', data: {} },
+            attempt: 1,
+            timestamp: new Date(0),
+          }),
+        ).rejects.toThrow(/^Configuration Error: timeout must be a whole number of milliseconds/);
+        expect(fetch).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   describe('event filtering', () => {
     it('should skip events not in plugin event list', async () => {
       const plugin = new WebhookPlugin({
@@ -391,6 +421,31 @@ describe('WebhookPlugin', () => {
   // Batching
   // ----------------------------------------------------------------
   describe('batching', () => {
+    it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+      'should refuse a flush interval of %d',
+      (flushInterval) => {
+        expect(
+          () =>
+            new WebhookPlugin({
+              endpoints: [createEndpoint()],
+              batching: { enabled: true, maxSize: 5, flushInterval },
+            }),
+        ).toThrow(
+          /^Configuration Error: batching\.flushInterval must be a whole number of milliseconds/,
+        );
+      },
+    );
+
+    it('should not read the flush interval while batching is off', () => {
+      expect(
+        () =>
+          new WebhookPlugin({
+            endpoints: [createEndpoint()],
+            batching: { enabled: false, maxSize: 0, flushInterval: 0 },
+          }),
+      ).not.toThrow();
+    });
+
     it('should queue payloads when batching is enabled', async () => {
       const plugin = new WebhookPlugin({
         endpoints: [createEndpoint()],

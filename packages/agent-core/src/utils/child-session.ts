@@ -57,6 +57,7 @@
 import { execFile, spawn } from 'node:child_process';
 
 import { endProcessGroupOnProcessExit } from './process-exit-removals.js';
+import { requireTimerLimit } from './timer-limit.js';
 
 import type { ChildProcess, ExecFileException, ExecFileOptions } from 'node:child_process';
 
@@ -196,6 +197,8 @@ export interface IExecFileInChildSessionOptions extends ExecFileOptions {
   readonly encoding?: BufferEncoding;
   readonly maxBuffer?: number;
   readonly killSignal?: NodeJS.Signals;
+  /** Whole milliseconds up to 2147483647; 0, as when it is left out, is no limit. */
+  readonly timeout?: number;
 }
 
 export type TExecFileCallback = (
@@ -207,7 +210,8 @@ export type TExecFileCallback = (
 /**
  * `execFile(file, args, options, callback)` for a child that is not a terminal-handover child. While
  * the policy is off it is `execFile` itself. While on, the same call runs over `spawn` in the child's
- * own session (see the header), signalling the child's whole group while its leader lives.
+ * own session (see the header), signalling the child's whole group while its leader lives. Both
+ * refuse a `timeout` no timer holds, which `execFile` alone does only in part.
  */
 export function execFileInChildSession(
   file: string,
@@ -216,6 +220,9 @@ export function execFileInChildSession(
   callback: TExecFileCallback,
 ): ChildProcess {
   assertChildSpawnsAllowed();
+  if (options.timeout !== undefined && options.timeout !== 0) {
+    requireTimerLimit('timeout', options.timeout);
+  }
   if (!policy().own) {
     return execFile(file, [...args], options, (error, stdout, stderr) =>
       callback(error, String(stdout), String(stderr)),

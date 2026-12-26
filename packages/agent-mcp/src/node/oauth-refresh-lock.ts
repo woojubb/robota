@@ -4,6 +4,7 @@
  * killed is out of the way at once and one that runs is never displaced.
  */
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 
 import { MCPOAuthError } from '../client/oauth/errors.js';
@@ -11,6 +12,7 @@ import { credentialKeyDigest } from './oauth-file-store.js';
 
 import type { IMCPOAuthRefreshLock } from '../client/oauth/refresh-lock.js';
 
+/** Both are whole milliseconds a timer can hold; any other value is refused when the lock is made. */
 export interface IFileOAuthRefreshLockOptions {
   /** How long a refresh waits for another holder before it fails with `lock-timeout`. */
   readonly timeoutMs?: number;
@@ -46,8 +48,8 @@ export function createFileOAuthRefreshLock(
   directory: string,
   options: IFileOAuthRefreshLockOptions = {},
 ): IMCPOAuthRefreshLock {
-  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const timeoutMs = requireTimerLimit('timeoutMs', options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const pollMs = requireTimerLimit('pollMs', options.pollMs ?? DEFAULT_POLL_MS);
   const markers = createProcessMarkers(directory);
 
   return {

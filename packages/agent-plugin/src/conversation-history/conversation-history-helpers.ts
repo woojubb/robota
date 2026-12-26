@@ -4,7 +4,12 @@
  * @internal
  */
 
-import { ConfigurationError, PluginError, type ILogger } from '@robota-sdk/agent-core';
+import {
+  ConfigurationError,
+  PluginError,
+  requireTimerLimit,
+  type ILogger,
+} from '@robota-sdk/agent-core';
 
 import { MemoryHistoryStorage, FileHistoryStorage, DatabaseHistoryStorage } from './storages/index';
 
@@ -57,6 +62,8 @@ export function validateConversationHistoryOptions(
   if (options.maxMessagesPerConversation !== undefined && options.maxMessagesPerConversation <= 0) {
     throw new ConfigurationError('Max messages per conversation must be positive');
   }
+
+  if (options.saveInterval !== undefined) requireTimerLimit('saveInterval', options.saveInterval);
 }
 
 /**

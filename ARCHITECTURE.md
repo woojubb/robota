@@ -110,7 +110,12 @@ External workflow library
 
 The main package-level edges are drawn in [`diagrams/robota-architecture.mmd`](diagrams/robota-architecture.mmd).
 
-SDK packages develop against workspace dependencies. Standalone examples use published SDK ranges.
+The published SDK packages, every public package except the command line, each keep their own version and
+name every sibling they need as a regular dependency at exactly the version they were built and tested
+with, never as a peer or a range. Installing one of them therefore brings the siblings it was tested
+with, and a release of a package releases its dependents too. An application that names several of them
+takes versions that agree on every sibling they share, as the latest of all of them do; mixed versions
+install second copies. Standalone examples pin exact published SDK versions, as the products do.
 A released product contains only released SDK code: the CLI, the desktop app and the private packages
 they bundle (their product modules, whatever row those sit in) consume exact published SDK versions,
 resolved to one version of each SDK package; their product-to-product links remain local. A product
@@ -133,11 +138,12 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 
 > **What the rows do not show.** Providers are injected: `agent-framework` never depends on an
 > `agent-provider` subpath; the composition root constructs the provider and hands it in.
-> The transport family builds on `agent-core` and `agent-interface`, with `agent-remote-pairing`
-> (`webrtc`) and `agent-keyring` (`link`) as optional peers, not on `agent-framework`;
-> `agent-ui-terminal` depends on both. `agent-subagent-runner` sits above the
-> framework because it assembles child sessions through it. `agent-mcp` depends only on
-> `agent-core`; the CLI connects it to the session. `agent-framework`'s `runGroupChat` is a facade
+> The transport family builds on `agent-core`, `agent-interface`, `agent-remote-pairing`
+> (`webrtc`) and `agent-keyring` (`link`), not on `agent-framework`;
+> `agent-ui-terminal` depends on `agent-transport` and `agent-framework`. `agent-subagent-runner` sits above the
+> framework because it assembles child sessions through it. Of the `@robota-sdk` packages,
+> `agent-mcp` depends on `agent-core` and, from its `./node` entry alone, on `agent-os`; the CLI connects
+> it to the session. `agent-framework`'s `runGroupChat` is a facade
 > over the `agent-roundtable` leaf's `Roundtable` (Assembly → Leaves, a downward edge): the core owns
 > the only turn loop, and the framework never depends on `agent-roundtable-robota`, which sits in
 > Runtime for the product's own Session/Robota participants.
@@ -170,9 +176,10 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 - **Platform-neutral libraries** — A library's main entry runs wherever its consumer runs; host
   code sits behind a Node-only subpath and is injected (see Runtime platforms).
 - **Releases are consistent with themselves** — A change deletes what it replaces: no deprecated
-  alias, shim or staged removal, and no release is held to the exports of the one before it. An SDK
-  publication is refused only when a maintained dependent that does not ship with it (a published
-  sibling, or an artifact a product pins from outside the workspace) imports something it removed.
+  alias, shim or staged removal, and no release is held to the exports of the one before it. One
+  run checks the packed SDK packages together and publishes them. A minor may remove something: a sibling
+  published with an exact version keeps that version, so it does not meet the removal, and an artifact a
+  product pins from outside the workspace meets it when it moves its own SDK version.
 
 ## Runtime platforms
 

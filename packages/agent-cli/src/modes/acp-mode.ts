@@ -15,9 +15,10 @@ import { createAcpTransport } from '@robota-sdk/agent-transport/acp';
 
 import { runAcpSlashCommand } from './acp-command-port.js';
 import { buildPooledSessionOptions } from './serve-mode.js';
-import { shutdownFailedSession, shutdownSession } from './session-shutdown.js';
+import { leaveSession, serveThenLeave } from './session-shutdown.js';
 import { writeForProgram } from '../terminal-output/for-program.js';
 
+import type { TServedOutput } from './mcp-stdio-output.js';
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IEditorFileSlot } from '../product/editor-file-slot.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
@@ -28,7 +29,7 @@ import type {
 } from '@robota-sdk/agent-framework';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 import type { TAcpSessionLoad, TAcpWorkspaceAdmission } from '@robota-sdk/agent-transport/acp';
-import type { Readable, Writable } from 'node:stream';
+import type { Readable } from 'node:stream';
 
 export interface IAcpModeOptions {
   readonly productRuntime: ICliRuntimeContext;
@@ -43,15 +44,15 @@ export interface IAcpModeOptions {
   readonly startedIn: string;
   /** The process input, and the protocol-only output reserved before startup could print to stdout. */
   readonly input: Readable;
-  readonly output: Writable;
+  readonly output: TServedOutput;
   readonly admitWorkspace: () => TAcpWorkspaceAdmission;
   /** Builds a loaded session's own edit checkpoint store, as each served session has its own. */
   readonly createEditCheckpointStore?: () => IEditCheckpointStore;
   /** Where the session's file tools look for the editor's file system; the transport fills it. */
   readonly editorFiles?: IEditorFileSlot;
   /**
-   * The timer that bounds the shutdown of the session this mode leaves; the system's without it. One
-   * the editor replaces is shut down by the slot, within the framework's own limit.
+   * The timer that bounds the shutdown of each session this mode leaves, one the editor replaces
+   * included; the system's without it.
    */
   readonly shutdownTimer?: TSessionShutdownTimer;
 }
@@ -103,7 +104,7 @@ class AcpLoadRefusedError extends Error {
 interface ISessionLoader {
   readonly load: (sessionId: string) => Promise<TAcpSessionLoad>;
   /** Stop accepting loads and wait for one in progress, so teardown shuts the session it left current. */
-  close(): Promise<void>;
+  readonly close: () => Promise<void>;
 }
 
 /**
@@ -188,17 +189,20 @@ function createSessionLoader(
     try {
       await next.whenInitialized();
     } catch (error) {
-      await shutdownFailedSession(next, 'ACP session load failed', 'ACP', options.shutdownTimer);
+      await leaveSession(next, 'ACP session load failed', 'ACP', options.shutdownTimer);
       if (isSessionClaimedError(error)) return refuse(claimedSessionMessage(error));
       throw error;
     }
     // The editor went away while the stored session started: it is not served, so it is shut down.
     if (closing) {
       const reason = 'ACP carrier closed during a session load';
-      await shutdownSession(next, reason, 'ACP', options.shutdownTimer);
+      await leaveSession(next, reason, 'ACP', options.shutdownTimer);
       return refuse('The agent is shutting down.');
     }
-    await slot.replace(next, 'ACP session loaded');
+    const left = slot.current;
+    slot.moveTo(next);
+    // The editor has the session it asked for, however the one it had shuts down.
+    await leaveSession(left, 'ACP session loaded', 'ACP', options.shutdownTimer);
     return { loaded: true };
   };
 
@@ -222,7 +226,7 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
   const loader = createSessionLoader(options, slot);
   const transport = createAcpTransport({
     input: options.input,
-    output: options.output,
+    output: options.output.protocol,
     agentInfo: {
       name: options.productRuntime.config.identity.cliName,
       version: options.version,
@@ -232,8 +236,10 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
     executeCommand: (text, signal) => runAcpSlashCommand(slot, text, signal),
     ...(loader !== undefined ? { loadSession: loader.load } : {}),
     ...(options.editorFiles !== undefined ? { onEditorFileAccess: options.editorFiles.set } : {}),
-    // stdout carries the protocol; what the editor does not receive goes where logs go.
+    // stdout carries the protocol; what the editor does not receive goes where logs go, except
+    // a write whose own error says that the editor closed its end.
     onDeliveryError: (error, context) => {
+      if (options.output.readerIsGone(error)) return;
       writeForProgram('launcher-log', `ACP ${context}: ${error.message}\n`);
     },
   });
@@ -245,19 +251,27 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
   const signal = (): void => onStop?.();
   process.once('SIGINT', signal);
   process.once('SIGTERM', signal);
-  try {
-    // A signal or the editor closing its input must reach teardown even while the carrier starts.
-    await Promise.race([transport.start(), transport.waitForClose(), stopped]);
-    await Promise.race([transport.waitForClose(), stopped]);
-  } finally {
-    process.off('SIGINT', signal);
-    process.off('SIGTERM', signal);
-    try {
-      await transport.stop();
-    } finally {
-      await loader?.close();
-      const reason = 'ACP stdio carrier closed';
-      await shutdownSession(slot.current, reason, 'ACP', options.shutdownTimer);
-    }
-  }
+  await serveThenLeave({
+    serve: async () => {
+      try {
+        // A signal or the editor closing its input must reach teardown even while the carrier starts.
+        await Promise.race([transport.start(), transport.waitForClose(), stopped]);
+        await Promise.race([transport.waitForClose(), stopped]);
+      } finally {
+        process.off('SIGINT', signal);
+        process.off('SIGTERM', signal);
+      }
+    },
+    isClose: options.output.readerIsGone,
+    steps: [
+      { run: () => transport.stop(), failed: 'the carrier did not stop' },
+      ...(loader !== undefined
+        ? [{ run: loader.close, failed: 'a session load did not end' }]
+        : []),
+    ],
+    session: () => slot.current,
+    message: 'ACP stdio carrier closed',
+    surface: 'ACP',
+    startTimer: options.shutdownTimer,
+  });
 }

@@ -2,7 +2,7 @@ name: Release — Bun binaries
 
 # Compile every native Bun executable on its matching host, execute the
 # packaged replay/refusal proof there, then publish verified binaries.
-# Sibling to release.yml (manual npm publish); this workflow never publishes npm packages.
+# This workflow never publishes npm packages.
 
 on:
   push:

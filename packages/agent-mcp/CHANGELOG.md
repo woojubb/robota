@@ -1,5 +1,37 @@
 # @robota-sdk/agent-mcp
 
+## 3.4.0
+### Minor Changes
+
+- f950f8d: Each limit named here is refused with a `ConfigurationError` that names it unless it is a whole number of milliseconds from 1 to 2147483647. Before, a value that reached a timer as zero, negative, `NaN`, `Infinity` or above the longest a timer holds ran out at once. `MCPConnectionSupervisor` refuses its `timeouts`, `backoff.initialMs` and `backoff.maxMs` when it is made, `openMcpSession` its `timeouts`, and a session a request's `timeoutMs` or `perRequestTimeoutMs` before the request is sent. `runMCPOAuthLogin` refuses `callbackTimeoutMs` before it asks the server anything, `startOAuthCallbackServer` its `timeoutMs`, and `createFileOAuthRefreshLock` its `timeoutMs` and `pollMs`. Among the values refused now are some that worked: a `backoff.maxMs` of `Infinity` meant no cap on the delay between attempts, a `backoff.initialMs` of `Infinity` meant a delay of `maxMs` from the first retry, a refresh lock's `timeoutMs` of `Infinity` meant a wait without end, and a session opened without `protocolVersion` never read `timeouts.perCallMs`, so any value passed there. Give a number in the range instead. A supervisor does not retry an open that fails with a `ConfigurationError`.
+  
+  A server definition no longer has a `timeout`: it was read and shown, and no connection ever applied it. An entry that still names one connects as before, and the key is ignored like any other unknown key. The definition fingerprint no longer covers it, so every approval given before this version has to be given once more. The limits of a connection stay with the host.
+- 50c46fd: `MCPConnectionSupervisor.whenBackgroundSettled()` resolves once the work the supervisor started on its own is over: a `list_changed` refresh, an idle close, a scheduled reconnect attempt. `getLastKnownGood()`, `lastRefreshFailure`, `lastCloseFailure` and `getState()` then show what it left, so a host no longer has to poll them.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- 4ca44e2: A stdio authority without `startupMs` no longer ends a session's start after ten seconds: `timeouts.startupMs` of the session is then the limit, as it is over HTTP. An authority that names `startupMs` still shortens it.
+- 2fa3f94: What is over now ends. `Grep` returns its timeout, cancellation or limit even while the system does not answer a file read. `MCPConnectionSupervisor.shutdown()` waits for an idle close in flight and shares its failure, and a session that opens after its start timed out is closed. A command hook that ignores SIGTERM at its timeout is ended with SIGKILL two seconds later.
+
+### Patch Changes
+
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [713468b]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [e68a562]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [391d531]
+- Updated dependencies [450a64f]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-os@3.5.0
+
 ## 3.3.0
 ### Minor Changes
 

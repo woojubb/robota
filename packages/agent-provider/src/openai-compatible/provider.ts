@@ -2,6 +2,7 @@ import {
   AbstractAIProvider,
   ConfigurationError,
   PERMISSIVE_TOOL_SCHEMA_PROFILE,
+  requireTimerLimit,
   SilentLogger,
   toProviderError,
   traceHeadersFor,
@@ -75,6 +76,10 @@ export interface IOpenAICompatibleProviderSpec {
 export interface IOpenAICompatibleProviderOptions {
   apiKey?: string;
   baseURL?: string;
+  /**
+   * Request timeout of the client in milliseconds, from 1 to 2147483647; anything else is refused
+   * when the provider is made. Default: the client's own.
+   */
   timeout?: number;
   defaultModel?: string;
   client?: OpenAI;
@@ -118,6 +123,7 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
     createClient: (init: { apiKey: string; baseURL?: string; timeout?: number }) => OpenAI,
   ) {
     super(options.logger || SilentLogger, options.models);
+    if (options.timeout !== undefined) requireTimerLimit('timeout', options.timeout);
     this.spec = spec;
     this.name = spec.name;
     this.options = options;

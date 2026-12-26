@@ -357,9 +357,8 @@ async function answerTo(
   try {
     return { answer: (await confirm(question)).trim() };
   } catch (error) {
-    if (error instanceof QuestionNotAnsweredError) return { stopped: `${error.message}\n` };
-    const why = error instanceof Error ? error.name : 'unknown';
-    return { stopped: `The answer could not be read (${why}). ${standing}\n` };
+    if (!(error instanceof QuestionNotAnsweredError)) throw error;
+    return { stopped: `${error.message}\n` };
   }
 }
 

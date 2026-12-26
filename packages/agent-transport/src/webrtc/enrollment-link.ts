@@ -15,6 +15,7 @@ import {
   extractDtlsFingerprintAttribute,
 } from '@robota-sdk/agent-remote-pairing';
 
+import { requireTimerLimits } from '../timer-limits.js';
 import { whenRemoteCertificateVerified } from './negotiated-certificate.js';
 import { RtcPeer, type RtcChannel } from './rtc-peer.js';
 
@@ -75,7 +76,10 @@ export interface IEnrollmentRendezvous {
   readonly iceServers?: readonly IIceServer[];
   /** Test seam: inject the `node-datachannel` module. */
   readonly loadDataChannel?: () => IDataChannelModule;
-  /** From the first signal of an attempt to a bound, open channel (default 20 s). */
+  /**
+   * From the first signal of an attempt to a bound, open channel, in milliseconds: from 1 to 2147483647,
+   * the longest a timer holds and so the way to say "no limit of mine" (default 20 s).
+   */
   readonly connectTimeoutMs?: number;
 }
 
@@ -363,11 +367,12 @@ function describe(error: unknown): string {
 
 /**
  * New device: connect to whoever waits at `outbound`. Resolves with the bound channel; rejects when
- * nobody waits there (`absent`), on timeout, or when the connection fails. The relay stays the
- * caller's.
+ * nobody waits there (`absent`), on timeout, when the connection fails, and, before anything is
+ * signaled, for a `connectTimeoutMs` no timer can hold. The relay stays the caller's.
  */
 export function dialEnrollment(options: IEnrollmentRendezvous): Promise<IEnrollmentChannel> {
   return new Promise<IEnrollmentChannel>((resolve, reject) => {
+    requireTimerLimits({ connectTimeoutMs: options.connectTimeoutMs });
     const unsubscribes: (() => void)[] = [];
     const finish = (): void => {
       for (const unsubscribe of unsubscribes.splice(0)) unsubscribe();
@@ -410,7 +415,8 @@ export interface IEnrollmentListener {
 
 /**
  * Existing device: wait at `inbound` for a new device, one attempt at a time. Each bound channel goes
- * to `onChannel`; the next attempt is taken once that channel closes. The relay stays the caller's.
+ * to `onChannel`; the next attempt is taken once that channel closes. The relay stays the caller's. Throws
+ * for a `connectTimeoutMs` no timer can hold.
  */
 export function listenForEnrollment(
   options: IEnrollmentRendezvous & {
@@ -419,6 +425,7 @@ export function listenForEnrollment(
     readonly onAttemptFailed?: (error: EnrollmentLinkError) => void;
   },
 ): IEnrollmentListener {
+  requireTimerLimits({ connectTimeoutMs: options.connectTimeoutMs });
   let active: EnrollmentAttempt | undefined;
   let closed = false;
   const unsubscribe = options.relay.onMessage((topic, data) => {

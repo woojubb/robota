@@ -104,6 +104,22 @@ describe('RemoteLogStorage', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each([-1, 1.5, NaN, Infinity, 2 ** 31])('refuses a request timeout of %d', (timeout) => {
+    expect(() => new RemoteLogStorage('http://example.com/logs', { timeout })).toThrow(
+      /^Configuration Error: timeout must be a whole number of milliseconds/,
+    );
+  });
+
+  it('a request timeout of zero is no limit', async () => {
+    storage = new RemoteLogStorage('http://example.com/logs', { timeout: 0 });
+    await storage.write(entry);
+    await storage.flush();
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      'http://example.com/logs',
+      expect.objectContaining({ signal: undefined }),
+    );
+  });
+
   it('re-queues the batch when the endpoint fails', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500 });
     storage = new RemoteLogStorage('http://example.com/logs');

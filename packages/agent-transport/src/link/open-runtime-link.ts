@@ -51,6 +51,7 @@ import {
   SESSION_FRAME_MAX_BYTES,
 } from './link-bounds.js';
 import { encodeLinkFrame, encodeLinkOpening, readLinkFrames } from './link-stream.js';
+import { requireTimerLimits } from '../timer-limits.js';
 import {
   decodeRuntimeMessage,
   encodeOwnerRequest,
@@ -62,6 +63,10 @@ import {
 export const DEFAULT_OPEN_TIMEOUT_MS = 10_000;
 
 export interface IOpenRuntimeLinkOptions {
+  /**
+   * How long the runtime has to admit the client, in milliseconds: from 1 to 2147483647, the longest a
+   * timer holds and so the way to say "no limit of mine". {@link DEFAULT_OPEN_TIMEOUT_MS} without it.
+   */
   readonly timeoutMs?: number;
   /** Require this authenticated runtime start before sending the client proof. */
   readonly expectedBinding?: ILinkBinding;
@@ -377,6 +382,7 @@ function openRuntimeLink(
   return new Promise((resolve, reject) => {
     let initiator: ReturnType<typeof createLinkInitiator>;
     try {
+      requireTimerLimits({ timeoutMs: options.timeoutMs });
       initiator = createLinkInitiator(auth);
     } catch (error) {
       stream.destroy();
@@ -487,7 +493,8 @@ function openRuntimeLink(
  * Opens a spawner link on `stream`, already connected to the runtime's control endpoint, with the
  * key and instance key the spawner exchange gave. Rejects with `LinkRefusedError` when the runtime
  * is not the one the exchange started, before sending anything secret-derived, and with
- * `OwnerLinkClosedError` when the runtime closes or does not admit the link in time. Listeners
+ * `OwnerLinkClosedError` when the runtime closes or does not admit the link in time. A `timeoutMs` no
+ * timer can hold is refused with a `ConfigurationError`. The stream is closed in each case. Listeners
  * attached in the same tick the open resolves receive everything the runtime sends after its
  * custody notice.
  */
@@ -503,7 +510,8 @@ export async function openSpawnerLink(
 /**
  * Opens an owner link on `stream` with the owner's handover. Rejects with `LinkRefusedError` when the
  * runtime shows no certificate the handover's attach key made for it (an impostor, a runtime nobody
- * certified, or one another keyring certified), before sending anything secret-derived. Listeners
+ * certified, or one another keyring certified), before sending anything secret-derived, and otherwise
+ * as {@link openSpawnerLink} does. Listeners
  * attached in the same tick the open resolves receive everything the runtime sends after its
  * custody notice.
  */

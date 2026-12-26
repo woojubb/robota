@@ -8,7 +8,7 @@ import {
 import { WsSignalingClient } from '@robota-sdk/agent-transport/webrtc';
 
 import { defaultCreateResumeBridge, defaultCreateTransport } from './default-transport-factory.js';
-import type { TUsageReporters } from './default-transport-factory.js';
+import type { ITransportHooks, TUsageReporters } from './default-transport-factory.js';
 import type { IProtocolSession, SessionResumeBridge } from '@robota-sdk/agent-transport';
 
 import { hasTurnServer } from './ice-config.js';
@@ -17,7 +17,6 @@ import { productSecureMode } from '../product/session-sealing.js';
 
 import type { IHostIdentity } from './host-identity.js';
 import type { ITrustedDeviceRecord, ITrustedDeviceStore } from './trusted-device-store.js';
-import type { IPairingResult } from '@robota-sdk/agent-remote-pairing';
 import type {
   IHostReconnectConfig,
   IIceServer,
@@ -80,12 +79,7 @@ export interface IRemoteControlControllerDeps {
     cryptoContext: IIdentityContext,
     signaling: ISignalingClient,
     secret: string,
-    hooks: {
-      onPaired: (result?: IPairingResult) => void;
-      onPairingFailed: () => void;
-      onDropped?: () => void;
-      connectionApproval: IConnectionApproval;
-    },
+    hooks: ITransportHooks,
     ice: { iceServers?: readonly IIceServer[]; forceTurn?: boolean },
     reconnect?: IHostReconnectConfig,
     resumeBridge?: SessionResumeBridge,
@@ -142,16 +136,16 @@ export class RemoteControlController {
     return this.deps.describeKeyStorage?.();
   }
 
-  /**
-   * Every connection a transport admits — a first pair or a trusted device coming back — drives the
-   * session, and `drive` needs the operator's yes for each connection. One authority per connection,
-   * so an earlier yes never carries over.
-   */
   /** The operator of this session, as asked on this machine's terminal; undefined when nobody can be. */
   get operatorApprover(): IOperatorApprover | undefined {
     return this.deps.operatorApprover;
   }
 
+  /**
+   * Every connection a transport admits — a first pair or a trusted device coming back — drives the
+   * session, and `drive` needs the operator's yes for each connection. One authority per connection,
+   * so an earlier yes never carries over.
+   */
   private approvalFor(lifetime: AbortSignal): IConnectionApproval {
     const revokedDevices = this.revokedDevices;
     return {
@@ -307,6 +301,7 @@ export class RemoteControlController {
         onDropped: () => {
           if (this.transport === transport) this.onDropped();
         },
+        onDeliveryError: (error) => this.reportDeliveryError(transport, error),
         connectionApproval: this.approvalFor(signal),
       },
       this.iceConfig,
@@ -411,6 +406,15 @@ export class RemoteControlController {
   }
 
   /**
+   * Say why the device is dropped, when it is this host that drops it. The transport calls this before
+   * `onDropped`, so the peer is still the current one; any other peer has no device connected here.
+   */
+  private reportDeliveryError(peer: TRemoteControlPeer, error: Error): void {
+    if (this.transport !== peer) return;
+    this.deps.reportError?.(`Remote control dropped the connected device: ${error.message}`);
+  }
+
+  /**
    * A PAIRED channel dropped. Keep the session + bridge; register the returning device's
    * reconnect rooms (the `{counter, counter+1}` window) and arm the reconnect-window ceiling. The client runs
    * its own backoff loop toward these rooms; a confirmed reconnect resumes the same session.
@@ -476,6 +480,7 @@ export class RemoteControlController {
         onDropped: () => {
           if (this.transport === peer) this.onDropped();
         },
+        onDeliveryError: (error) => this.reportDeliveryError(peer, error),
         connectionApproval: this.approvalFor(activation.signal),
       },
       this.iceConfig,

@@ -79,6 +79,15 @@ function untrustedRepository(name = 'repo'): string {
   return repo;
 }
 
+/** A folder with no Git identity, so no grant can cover it. */
+function folderOutsideGit(name: string): string {
+  const scratch = makeCanonicalTempDir('test-product-trust-prompt-');
+  scratches.push(scratch);
+  const folder = join(scratch, name);
+  mkdirSync(folder);
+  return folder;
+}
+
 /** A folder whose names hold control characters in the 8-bit spelling, which every platform takes. */
 function hostileFolder(): string {
   const cwd = join(untrustedRepository('safe\u009d-other'), 'pla\u009b31min');
@@ -403,7 +412,7 @@ describe('test-product trust status --json', () => {
         askable: boolean;
         loads: string[];
       };
-      expect(report).toMatchObject({ state: 'untrusted', workspace: repo, askable: true });
+      expect(report).toMatchObject({ state: 'untrusted', workspace: repo, folder: repo, askable: true });
       // A row appears only when its state is known. Only Linux's pinned handle-walk can
       // tell a not-yet-created `the configured project directory/settings.json` apart from one it cannot describe safely, so
       // elsewhere every candidate is unknown before trust and `loads` reports none of them — no
@@ -418,10 +427,24 @@ describe('test-product trust status --json', () => {
       expect(await approveTestWorkspace(repo, runtime)).toBe(0);
       stdout.mockClear();
       await runWorkspaceTrustCommand(['status', '--json'], repo, runtime, productProviderDefinitions());
-      expect(JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join(''))).toMatchObject({
-        state: 'trusted',
-        askable: false,
-        loads: [],
+      const trusted = JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join(''));
+      expect(trusted).toMatchObject({ state: 'trusted', workspace: repo, folder: repo, askable: false, loads: [] });
+    } finally {
+      stdout.mockRestore();
+    }
+  });
+
+  it.each([
+    ['a folder a person can be asked about', 'untrusted', true, untrustedRepository],
+    ['a folder outside Git, which no grant can cover', 'identity-unavailable', false, folderOutsideGit],
+  ])('gives a client the exact path, and beside it the name to read, of %s', async (_what, state, askable, make) => {
+    const folder = make('a\u202eb');
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    try {
+      expect(await runWorkspaceTrustCommand(['status', '--json'], folder, runtime, productProviderDefinitions())).toBe(0);
+      const report: unknown = JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join(''));
+      expect(report).toMatchObject({
+        state, askable, workspace: folder, folder: join(dirname(folder), 'a<U+202E>b'),
       });
     } finally {
       stdout.mockRestore();

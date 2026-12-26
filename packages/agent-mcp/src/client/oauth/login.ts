@@ -29,7 +29,7 @@ import {
   startAuthorization,
   validateClientMetadataUrl,
 } from '@modelcontextprotocol/client';
-import { randomHex } from '@robota-sdk/agent-core';
+import { randomHex, requireTimerLimit } from '@robota-sdk/agent-core';
 
 import {
   DEFAULT_CALLBACK_TIMEOUT_MS,
@@ -90,6 +90,7 @@ export interface IMCPOAuthLoginInput {
    */
   readonly readRedirectWhenBrowserFails?: (signal: AbortSignal) => Promise<string>;
   readonly clientName: string;
+  /** How long the redirect is waited for: a whole number of milliseconds a timer can hold. */
   readonly callbackTimeoutMs?: number;
   readonly now?: () => number;
   readonly signal?: AbortSignal;
@@ -292,9 +293,15 @@ function pastedRedirectReceiver(
   };
 }
 
-/** Run the whole sign-in and store its credential. Every failure is an {@link MCPOAuthError}. */
+/**
+ * Run the whole sign-in and store its credential. Every failure of it is an {@link MCPOAuthError};
+ * a `callbackTimeoutMs` no timer can hold is the host's mistake and a `ConfigurationError`.
+ */
 export async function runMCPOAuthLogin(input: IMCPOAuthLoginInput): Promise<IMCPOAuthLoginResult> {
   // Refused before anything is discovered or registered: a bad configuration changes nothing at the service.
+  if (input.callbackTimeoutMs !== undefined) {
+    requireTimerLimit('callbackTimeoutMs', input.callbackTimeoutMs);
+  }
   const extraParams =
     input.config.authorizationParams === undefined
       ? {}

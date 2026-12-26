@@ -1,3 +1,4 @@
+import { requireRequestLimit } from '../client/request-limit.js';
 import { MCPSkillError, parseSkillEntry, verifySkillResource } from './manifest.js';
 import { statelessCacheHint } from '../client/stateless-result.js';
 import type { Result } from '@modelcontextprotocol/client';
@@ -30,6 +31,7 @@ export function createSkillsSession(
   };
   return {
     async list(options) {
+      requireRequestLimit(options);
       if (!Number.isSafeInteger(options.maxPages) || options.maxPages < 1)
         throw new MCPSkillError('page-bound');
       const refresh = ++epoch;
@@ -77,6 +79,7 @@ export function createSkillsSession(
       throw new MCPSkillError('page-bound');
     },
     async get(uri, options) {
+      requireRequestLimit(options);
       const refresh = ++epoch;
       reserve(uri, refresh);
       const result = await request('skills/get', { uri }, options);
@@ -88,6 +91,7 @@ export function createSkillsSession(
       return entry;
     },
     async read(entry, uri, options) {
+      requireRequestLimit(options);
       const current = observed.get(entry.uri);
       if (
         !current ||

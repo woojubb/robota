@@ -121,7 +121,7 @@ describe('the same keystrokes give the same secret on every platform', () => {
         input.isRaw = mode;
       },
     });
-    const output = { isTTY: true, write: () => true };
+    const output = Object.assign(new PassThrough(), { isTTY: true });
     const session = openSecretTerminal({
       sessionInput: { readableFlowing: null },
       openTty: () => ({ input, output, close: () => undefined }),

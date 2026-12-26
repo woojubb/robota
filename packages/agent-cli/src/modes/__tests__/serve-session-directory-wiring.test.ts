@@ -49,6 +49,7 @@ function fakeSession(id: string): IFake {
     listSelfPacedLoops: () => session.loops,
     getName: () => undefined,
     getSession: () => ({ getSessionId: () => id }),
+    getStatusSnapshot: () => ({ sessionId: id }),
     whenInitialized: async () => undefined,
     on: () => undefined,
     off: () => undefined,
@@ -308,6 +309,45 @@ describe('serve mode session pool wiring', () => {
     for (const id of ['initial', 'stored', 'fresh']) {
       expect(byId(id).shutdown).toHaveBeenCalled();
     }
+  });
+
+  it.each([
+    {
+      what: 'was left before its shutdown had finished',
+      shutdown: () => new Promise<void>(() => {}),
+      limitPasses: true,
+      line: /^Serve: left session stored before its shutdown had finished/u,
+    },
+    {
+      what: 'failed to shut down',
+      shutdown: () => Promise.reject(new Error('a module did not stop')),
+      limitPasses: false,
+      line: /^Serve: session stored did not shut down: a module did not stop\n$/u,
+    },
+  ])('says that a pooled session $what', async ({ shutdown, limitPasses, line }) => {
+    const directory = createServeSessionDirectory<
+      InteractiveSession,
+      SessionSlot<InteractiveSession>
+    >();
+    const options: IServeModeOptions = {
+      ...serveOptions(directory),
+      shutdownTimer: (passLimit) => {
+        if (limitPasses) passLimit();
+        return () => undefined;
+      },
+    };
+    const started = processAdapterInstalled(options.commandHostAdapters);
+    const run = runServeMode(options);
+    await unlessEnded(started, run);
+    await directory.bind('drive').directory.switchSession('stored');
+    byId('stored').shutdown.mockImplementation(shutdown);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    onTestFinished(() => stderr.mockRestore());
+
+    options.commandHostAdapters.process?.requestExit('other');
+    await run;
+
+    expect(stderr).toHaveBeenCalledWith(expect.stringMatching(line));
   });
 
   it('keeps grants on the primary session and reports activity across every live session', async () => {

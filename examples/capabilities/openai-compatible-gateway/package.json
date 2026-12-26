@@ -9,8 +9,8 @@
     "typecheck": "tsgo --noEmit"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "^3.2.3",
-    "@robota-sdk/agent-provider": "^3.3.0",
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.6.0",
+    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.5.2",
     "openai": "^6.0.0"
   },
   "devDependencies": {

@@ -41,7 +41,7 @@ class FakeInput extends EventEmitter implements ISecretTerminalInput {
   }
 }
 
-class FakeOutput implements ISecretTerminalOutput {
+class FakeOutput extends EventEmitter implements ISecretTerminalOutput {
   isTTY = true;
   written = '';
   write(chunk: string): boolean {
@@ -240,6 +240,43 @@ describe('secret terminal', () => {
     expect(input.isRaw).toBe(false);
     expect(output.written.endsWith(LEAVE_ALT_SCREEN)).toBe(true);
     expect(input.listenerCount('data')).toBe(0);
+  });
+
+  it.each([['end'], ['close'], ['error']])(
+    'ends the read when the input emits %s, refuses the next one, and restores the terminal',
+    async (event) => {
+      const { input, output } = io();
+      const ended = await openSecretTerminal({ input, output })!.run(async (terminal) => {
+        const first = terminal.readLine('Secret: ').catch((error: unknown) => error);
+        input.type('abc');
+        input.emit(event, new Error('the terminal is gone'));
+        // Of no use to a read that has ended; one that still waits takes this line, and the case fails.
+        input.type('late\r');
+        const second = terminal.readLine('Again: ').catch((error: unknown) => error);
+        input.type('later\r');
+        return [await first, await second];
+      });
+      expect(ended).toEqual([
+        expect.any(SecretInputCancelled) as unknown,
+        expect.any(SecretInputCancelled) as unknown,
+      ]);
+      expect(input.isRaw).toBe(false);
+      expect(output.written.endsWith(LEAVE_ALT_SCREEN)).toBe(true);
+      expect(['data', 'end', 'close'].map((name) => input.listenerCount(name))).toEqual([0, 0, 0]);
+      // What the two sides of a lost terminal still report afterwards is no crash.
+      expect(() => input.emit('error', new Error('read EIO'))).not.toThrow();
+      expect(() => output.emit('error', new Error('write EIO'))).not.toThrow();
+    },
+  );
+
+  it('leaves nothing on an input that did not go away', async () => {
+    const { input, output } = io();
+    await openSecretTerminal({ input, output })!.run(async (terminal) => {
+      const pending = terminal.readLine('Secret: ');
+      input.type('abc\r');
+      return pending;
+    });
+    expect(input.eventNames()).toEqual([]);
   });
 
   it('withdraws a question when its signal aborts, and still restores the terminal', async () => {

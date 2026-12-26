@@ -21,6 +21,7 @@ import {
   messageToHistoryEntry,
   printablePeerDriver,
 } from '@robota-sdk/agent-core';
+import type { TSessionShutdownOutcome } from '@robota-sdk/agent-framework';
 import { OWNER_DRIVER_ID } from '@robota-sdk/agent-interface/session';
 import { isObserverMessageType } from '@robota-sdk/agent-transport/client';
 
@@ -281,26 +282,22 @@ export class WireTuiChannel implements ITuiAppChannelPort {
           onRecap: (line) => this.manager.addAttentionRecap(line),
         })
       : undefined;
-    this.lifecycle = new TuiChannelLifecycleCoordinator(
-      {
-        start: async () => this.attach(),
-        stop: async () => {
-          this.detach();
-          this.attention?.unwire();
-          this.onChange = null;
-          this.manager.dispose();
-        },
-        beginShutdown: () => {
-          this.detach();
-          this.notice('Detached. The session keeps running.');
-        },
-        // Leaving never ends the host's session: it is shared, and it keeps running without us.
-        shutdownSession: async () => undefined,
-        // The host's session holds its own claim, in the host's process.
-        releaseSessionClaim: () => undefined,
+    this.lifecycle = new TuiChannelLifecycleCoordinator({
+      start: async () => this.attach(),
+      stop: async () => {
+        this.detach();
+        this.attention?.unwire();
+        this.onChange = null;
+        this.manager.dispose();
       },
-      0,
-    );
+      beginShutdown: () => {
+        this.detach();
+        this.notice('Detached. The session keeps running.');
+      },
+      // Leaving never ends the host's session: it is shared, and it keeps running without us.
+      // Its claim on its record is its own too, in the host's process.
+      session: { shutdown: async () => undefined },
+    });
   }
 
   get terminalHandoffController(): TerminalHandoffController | undefined {
@@ -312,11 +309,11 @@ export class WireTuiChannel implements ITuiAppChannelPort {
   }
 
   /** Detaches from the session; the connection belongs to whoever opened it. */
-  async stop(): Promise<void> {
-    await this.lifecycle.stop();
+  async stop(): Promise<TSessionShutdownOutcome> {
+    return this.lifecycle.stop();
   }
 
-  async shutdown(options?: { reason?: TSessionEndReason; timeoutMs?: number }): Promise<void> {
+  async shutdown(options?: { reason?: TSessionEndReason }): Promise<void> {
     await this.lifecycle.shutdown(options);
   }
 
