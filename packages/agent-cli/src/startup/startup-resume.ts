@@ -34,7 +34,7 @@ import {
   unacceptableSessionMessage,
   unverifiedSessionNotice,
 } from '@robota-sdk/agent-framework';
-import { askOnTerminal } from '../terminal-output/for-person.js';
+import { askOnTerminal, nameForTerminal } from '../terminal-output/for-person.js';
 
 import type {
   IInteractiveSessionStore,
@@ -127,7 +127,7 @@ export function continueQuestion(
   session: IResumableSessionSummary,
   newerUnverified: readonly string[],
 ): string {
-  const title = session.title ?? session.name ?? 'untitled';
+  const title = nameForTerminal(session.title ?? session.name ?? 'untitled');
   return (
     `Continue ${session.id} (${title}, ${session.updatedAt})? Newer unverified sessions: ` +
     `${newerUnverified.join(', ')} — ${REVIEW_BY_ID}. [y/N] `
