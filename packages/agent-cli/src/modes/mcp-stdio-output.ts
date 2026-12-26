@@ -2,22 +2,30 @@ import { Writable } from 'node:stream';
 
 import { writeErrorText } from '../terminal-output/for-person.js';
 import { streamsFor } from '../terminal-output/for-program.js';
-import { exitAfterFlush } from './print-mode.js';
+import { exitAfterFlush, flushed } from './print-mode.js';
 import { LEAVE_TIMEOUT_TEXT, reported } from './session-shutdown.js';
+import { writeWithoutWaiting } from './unread-pipe.js';
 
+import type { IFlushLimit } from './print-mode.js';
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 
 /**
  * How a write fails whose reader has closed its end. Which one comes depends on the platform, on the
- * kind of pipe and on whether the reader left something unread.
+ * kind of pipe and on whether the reader left something unread. `EAGAIN` is what Node makes of the
+ * answer of Windows that the pipe is being closed.
  */
-const READER_GONE = new Set(['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_DESTROYED']);
+const READER_GONE = new Set(['EPIPE', 'ECONNRESET', 'EOF', 'EAGAIN', 'ERR_STREAM_DESTROYED']);
 
 /** The output of a mode whose client speaks a protocol with it over stdout. */
 export interface IProtocolOutput {
   readonly protocol: Writable;
   /** Why the protocol's output was lost, when that was not the client closing its end. */
   failure(): Error | undefined;
+  /**
+   * From here on a client that reads neither stdout nor stderr does not stop this process. Before it,
+   * a refusal to start is written whole before the process exits.
+   */
+  startServing(): void;
   restore(): void;
 }
 
@@ -32,10 +40,11 @@ export interface IProtocolOutput {
 export function reserveMcpStdout(): IProtocolOutput {
   const { stdout, stderr } = streamsFor('protocol');
   const originalWrite = stdout.write;
+  let writeFrame = originalWrite;
   let first: NodeJS.ErrnoException | undefined;
   const protocol = new Writable({
     write(chunk, encoding, callback) {
-      originalWrite.call(stdout, chunk, encoding, (error) => {
+      writeFrame.call(stdout, chunk, encoding, (error) => {
         first ??= error ?? undefined;
         callback(error);
       });
@@ -45,16 +54,41 @@ export function reserveMcpStdout(): IProtocolOutput {
   protocol.on('error', heardElsewhere);
   stdout.on('error', heardElsewhere);
   stderr.on('error', heardElsewhere);
-  stdout.write = stderr.write.bind(stderr) as typeof stdout.write;
+  const writeNotice = ((...notice: Parameters<typeof stderr.write>) =>
+    stderr.write(...notice)) as typeof stdout.write;
+  stdout.write = writeNotice;
   return {
     protocol,
     failure: () => (first === undefined || READER_GONE.has(first.code ?? '') ? undefined : first),
+    startServing() {
+      stdout.write = originalWrite;
+      writeFrame = writeWithoutWaiting(stdout);
+      stdout.write = writeNotice;
+      stderr.write = writeWithoutWaiting(stderr);
+    },
     restore() {
       stdout.write = originalWrite;
       stdout.off('error', heardElsewhere);
       stderr.off('error', heardElsewhere);
     },
   };
+}
+
+const leaveLimit = (surface: string, startTimer?: TSessionShutdownTimer): IFlushLimit => ({
+  startTimer,
+  onLeft: () =>
+    void writeErrorText(
+      `${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`,
+    ),
+});
+
+/** Give the client of a mode that failed the same while for the answers it is still owed. */
+export function handOverAnswers(
+  output: IProtocolOutput,
+  surface: string,
+  startTimer?: TSessionShutdownTimer,
+): Promise<void> {
+  return flushed([output.protocol], leaveLimit(surface, startTimer));
 }
 
 /**
@@ -76,11 +110,9 @@ export function exitProtocolMode(
     );
     return 1;
   };
-  return exitAfterFlush(exitCode, [output.protocol, streamsFor('flush').stderr], {
-    startTimer,
-    onLeft: () =>
-      void writeErrorText(
-        `${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`,
-      ),
-  });
+  return exitAfterFlush(
+    exitCode,
+    [output.protocol, streamsFor('flush').stderr],
+    leaveLimit(surface, startTimer),
+  );
 }

@@ -2,10 +2,12 @@ import { isSubagentWorkerModeArgv } from '@robota-sdk/agent-subagent-runner';
 import { installCliDiagnostics } from './bootstrap-diagnostics.js';
 import { installCliCrashPolicy } from './cli-crash-policy.js';
 import { startCli } from './cli.js';
+import { exitAfterFlush } from './modes/print-mode.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
 import { describeRefusal } from './startup/refusal-remedy.js';
 import { serveInternalRootBroker } from './startup/workspace-root-broker-serve.js';
 import { writeErrorLine } from './terminal-output/for-person.js';
+import { streamsFor } from './terminal-output/for-program.js';
 import { optionArgv } from './utils/option-argv.js';
 import type { IStartCliOptions } from './startup/cli-options-types.js';
 
@@ -25,6 +27,12 @@ export async function startCliEntry(options: IStartCliOptions = {}): Promise<voi
     const said = cliName === undefined ? reason : describeRefusal(error, cliName);
     writeErrorLine(said);
     if (isSubagentWorkerModeArgv(optionArgv(process.argv))) process.exitCode = 1;
-    else process.exit(1);
+    else {
+      // Whoever started this gets a while to take the reason, where stderr is written without waiting.
+      await exitAfterFlush(1, [streamsFor('flush').stderr], {
+        startTimer: options.leaveTimer,
+        onLeft: () => undefined,
+      });
+    }
   }
 }

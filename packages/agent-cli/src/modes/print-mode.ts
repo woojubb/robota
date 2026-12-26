@@ -320,8 +320,20 @@ export async function exitAfterFlush(
   streams: readonly NodeJS.WritableStream[] = Object.values(streamsFor('flush')),
   limit?: IFlushLimit,
 ): Promise<never> {
-  const unwritten = streams.filter((stream) => (stream as NodeJS.WriteStream).writableLength !== 0);
-  const flushed = Promise.all(
+  await flushed(streams, limit);
+  process.exit(typeof code === 'number' ? code : code());
+}
+
+/** Resolves once `streams` have handed on what was written to them, or `limit` has passed. */
+export async function flushed(
+  streams: readonly NodeJS.WritableStream[],
+  limit?: IFlushLimit,
+): Promise<void> {
+  // One that failed takes nothing more, and on some runtimes never says so to a later write.
+  const unwritten = (streams as readonly NodeJS.WriteStream[]).filter(
+    ({ writableLength, errored }) => writableLength !== 0 && !errored,
+  );
+  const handedOn = Promise.all(
     unwritten.map(
       (stream) =>
         new Promise<void>((resolve) => {
@@ -331,7 +343,6 @@ export async function exitAfterFlush(
         }),
     ),
   );
-  if (limit === undefined || unwritten.length === 0) await flushed;
-  else if (!(await endsInTime(flushed, limit.startTimer))) limit.onLeft();
-  process.exit(typeof code === 'number' ? code : code());
+  if (limit === undefined || unwritten.length === 0) await handedOn;
+  else if (!(await endsInTime(handedOn, limit.startTimer))) limit.onLeft();
 }

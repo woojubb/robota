@@ -71,7 +71,7 @@ describe('the exit of a mode that speaks a protocol on stdout', () => {
     expect(said).toEqual(['ACP: left output its client had not read after 5 seconds.\n']);
   });
 
-  it.each(['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_DESTROYED'])(
+  it.each(['EPIPE', 'ECONNRESET', 'EOF', 'EAGAIN', 'ERR_STREAM_DESTROYED'])(
     'is 0 and silent when the client closed its end (%s)',
     async (code) => {
       output.protocol.write('an answer');

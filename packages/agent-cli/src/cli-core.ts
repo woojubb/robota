@@ -181,7 +181,7 @@ import { runPrintMode } from './modes/print-mode.js';
 import { buildServeSessionOptions, runServeMode } from './modes/serve-mode.js';
 import { runAcpMode } from './modes/acp-mode.js';
 import { runMcpServeMode } from './modes/mcp-serve-mode.js';
-import { exitProtocolMode, reserveMcpStdout } from './modes/mcp-stdio-output.js';
+import { exitProtocolMode, handOverAnswers, reserveMcpStdout } from './modes/mcp-stdio-output.js';
 import type { IProtocolOutput } from './modes/mcp-stdio-output.js';
 import {
   composeMcpClientForStartup,
@@ -326,8 +326,8 @@ export async function startCliCore(
   // after the launch invocation above, which turns an `open` link into the terminal it starts.
   registerLockedKeyHolder(productRuntime, process.argv, secureRuntime);
   // `mcp serve` and `acp` speak a protocol on stdout: reserve it before startup can print anything.
-  const parsedProtocolArgs =
-    mcpServeProtocolArgs(process.argv.slice(2)) ?? acpProtocolArgs(process.argv.slice(2));
+  const mcpProtocolArgs = mcpServeProtocolArgs(process.argv.slice(2));
+  const parsedProtocolArgs = mcpProtocolArgs ?? acpProtocolArgs(process.argv.slice(2));
   const protocolOutput = parsedProtocolArgs === undefined ? undefined : reserveMcpStdout();
   try {
     await runCliCore(
@@ -343,6 +343,12 @@ export async function startCliCore(
       secureRuntime,
       reportedCredentialNames,
     );
+  } catch (error) {
+    if (protocolOutput !== undefined) {
+      const surface = mcpProtocolArgs === undefined ? 'ACP' : 'MCP';
+      await handOverAnswers(protocolOutput, surface, options.leaveTimer);
+    }
+    throw error;
   } finally {
     protocolOutput?.restore();
   }
@@ -1324,6 +1330,7 @@ async function runCliCore(
       memorySessionOptions,
     });
     try {
+      protocolOutput.startServing();
       if (acp) {
         await runAcpMode({
           productRuntime,
