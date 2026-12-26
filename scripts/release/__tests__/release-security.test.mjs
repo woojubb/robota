@@ -337,7 +337,7 @@ function runDesktopStep(job, name, env) {
 it.each([
   { tag: 'app-v4.5.6', accepted: true },
   { tag: 'app-v4.5.7', accepted: false },
-  { tag: 'sdk-agent-core-v4.5.6', accepted: false },
+  { tag: 'sdk-0123456789ab', accepted: false },
 ])('binds an independent app tag to its desktop version: $tag', ({ tag, accepted }) => {
   const { status, stderr } = runDesktopStep('desktop', 'Validate configured release tag', {
     TAG: tag,
@@ -414,6 +414,10 @@ it('admits release effects only after binding them to reviewed source', () => {
   const restore = publishSteps.find(
     (step) => step.name === 'Restore the exact prepared publication',
   ).run;
+  // The approval can come long after the preparation, so the upload job asks for the tip of main again.
+  expect(restore.split('\n')).toContain(
+    'test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"',
+  );
   expect(restore).toContain('data.RELEASE_SOURCE_COMMIT !== process.env.GITHUB_SHA');
   expect(restore).toContain('data.RELEASE_TAG !== process.env.TAG');
   expect(restore).toContain('data.RELEASE_COMPONENT !== process.env.COMPONENT');

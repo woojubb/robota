@@ -42,8 +42,8 @@ const ARABIC_LETTER = String.raw`(?=\p{L})\p{Script=Arabic}`;
 const SEEN_MARK = String.raw`(?:(?!\p{Default_Ignorable_Code_Point})\p{Mn})`;
 
 /**
- * Where a character that has no shape of its own is seen by what it does to the ones beside it. The
- * fourth line begins with viramas, the signs that suppress a vowel in the scripts of India and Sri Lanka.
+ * Where a character that has no shape of its own can be seen by what it does to the ones beside it.
+ * The fourth line begins with viramas, the signs that suppress a vowel in the scripts of India and Sri Lanka.
  * They are listed by hand, since JavaScript has no property for them. What this misses is written out.
  */
 const SHAPES_WHAT_IS_BESIDE_IT = new RegExp(

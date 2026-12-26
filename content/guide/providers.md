@@ -46,6 +46,17 @@ or what it is priced at, which a bare `baseURL` cannot.
 
 ---
 
+## Request timeout
+
+The providers that take a `timeout` when you construct them take a whole number of milliseconds from 1
+to 2147483647, about 24 days, and throw a `ConfigurationError` for anything else. Leave the option out
+to keep the default of the provider's client.
+
+A `timeout` in the settings of a provider is not refused. One that is not positive sets no timeout, one
+above 2147483647 is read as 2147483647, and a fraction is rounded up to a whole millisecond.
+
+---
+
 ## Browser hosts
 
 A platform-neutral provider entry does not guarantee that every client configuration works in a
@@ -113,7 +124,7 @@ const provider = new AnthropicProvider({
 | `apiKey`         | `string`    | Yes (unless `client` or `executor` provided) | Anthropic API key                                                           |
 | `client`         | `Anthropic` | No                                           | Pre-built Anthropic SDK client                                              |
 | `baseURL`        | `string`    | No                                           | Any Anthropic-Messages-API-compatible endpoint (proxy/gateway)              |
-| `timeout`        | `number`    | No                                           | Request timeout in milliseconds                                             |
+| `timeout`        | `number`    | No                                           | Request timeout in milliseconds, see [Request timeout](#request-timeout)    |
 | `defaultModel`   | `string`    | No                                           | Model used when a request names none                                        |
 | `executor`       | `IExecutor` | No                                           | Remote or local executor override                                           |
 | `enableWebTools` | `boolean`   | No                                           | Attach Anthropic's server-side `web_search` tool to requests (default: off) |
@@ -175,7 +186,7 @@ const provider = new OpenAIProvider({
 | `organization`              | `string`                                   | No                                           | OpenAI organization ID                                                                                                                                                                       |
 | `baseURL`                   | `string`                                   | No                                           | Any OpenAI-compatible endpoint — gateways, Azure, vLLM, local                                                                                                                                |
 | `defaultModel`              | `string`                                   | No                                           | Model used when a request names none                                                                                                                                                         |
-| `timeout`                   | `number`                                   | No                                           | Request timeout in milliseconds                                                                                                                                                              |
+| `timeout`                   | `number`                                   | No                                           | Request timeout in milliseconds, see [Request timeout](#request-timeout)                                                                                                                     |
 | `apiSurface`                | `'responses' \| 'chat-completions'`        | No                                           | API surface (default: `responses` for OpenAI, `chat-completions` when `baseURL` is set)                                                                                                      |
 | `responseFormat`            | `'text' \| 'json_object' \| 'json_schema'` | No                                           | Response format                                                                                                                                                                              |
 | `jsonSchema`                | `IOpenAIJsonSchemaDefinition`              | No                                           | Schema for `responseFormat: 'json_schema'`                                                                                                                                                   |
@@ -338,17 +349,17 @@ const provider = new DeepSeekProvider({
 
 ### Configuration options
 
-| Option            | Type                                              | Required                                     | Description                                     |
-| ----------------- | ------------------------------------------------- | -------------------------------------------- | ----------------------------------------------- |
-| `apiKey`          | `string`                                          | Yes (unless `client` or `executor` provided) | DeepSeek API key                                |
-| `client`          | `OpenAI`                                          | No                                           | Pre-built OpenAI SDK client pointed at DeepSeek |
-| `baseURL`         | `string`                                          | No                                           | Default: `https://api.deepseek.com`             |
-| `defaultModel`    | `string`                                          | No                                           | Default: `deepseek-v4-flash`                    |
-| `thinking`        | `'enabled' \| 'disabled'`                         | No                                           | Enable extended thinking                        |
-| `reasoningEffort` | `'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'` | No                                           | Reasoning depth                                 |
-| `timeout`         | `number`                                          | No                                           | Request timeout in milliseconds                 |
-| `executor`        | `IExecutor`                                       | No                                           | Remote or local executor override               |
-| `logger`          | `ILogger`                                         | No                                           | Internal logger                                 |
+| Option            | Type                                              | Required                                     | Description                                                              |
+| ----------------- | ------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
+| `apiKey`          | `string`                                          | Yes (unless `client` or `executor` provided) | DeepSeek API key                                                         |
+| `client`          | `OpenAI`                                          | No                                           | Pre-built OpenAI SDK client pointed at DeepSeek                          |
+| `baseURL`         | `string`                                          | No                                           | Default: `https://api.deepseek.com`                                      |
+| `defaultModel`    | `string`                                          | No                                           | Default: `deepseek-v4-flash`                                             |
+| `thinking`        | `'enabled' \| 'disabled'`                         | No                                           | Enable extended thinking                                                 |
+| `reasoningEffort` | `'low' \| 'medium' \| 'high' \| 'xhigh' \| 'max'` | No                                           | Reasoning depth                                                          |
+| `timeout`         | `number`                                          | No                                           | Request timeout in milliseconds, see [Request timeout](#request-timeout) |
+| `executor`        | `IExecutor`                                       | No                                           | Remote or local executor override                                        |
+| `logger`          | `ILogger`                                         | No                                           | Internal logger                                                          |
 
 ### Reasoning model with extended thinking
 
@@ -387,17 +398,17 @@ const provider = new QwenProvider({
 
 ### Configuration options
 
-| Option             | Type                          | Required                                     | Description                                       |
-| ------------------ | ----------------------------- | -------------------------------------------- | ------------------------------------------------- |
-| `apiKey`           | `string`                      | Yes (unless `client` or `executor` provided) | DashScope API key                                 |
-| `client`           | `OpenAI`                      | No                                           | Pre-built OpenAI SDK client pointed at DashScope  |
-| `baseURL`          | `string`                      | No                                           | Regional endpoint (see below)                     |
-| `responsesBaseURL` | `string`                      | No                                           | Endpoint for DashScope's Responses-compatible API |
-| `defaultModel`     | `string`                      | No                                           | Default: `qwen-plus`                              |
-| `builtInWebTools`  | `IQwenBuiltInWebToolsOptions` | No                                           | Qwen-native web search / web fetch                |
-| `timeout`          | `number`                      | No                                           | Request timeout in milliseconds                   |
-| `executor`         | `IExecutor`                   | No                                           | Remote or local executor override                 |
-| `logger`           | `ILogger`                     | No                                           | Internal logger                                   |
+| Option             | Type                          | Required                                     | Description                                                              |
+| ------------------ | ----------------------------- | -------------------------------------------- | ------------------------------------------------------------------------ |
+| `apiKey`           | `string`                      | Yes (unless `client` or `executor` provided) | DashScope API key                                                        |
+| `client`           | `OpenAI`                      | No                                           | Pre-built OpenAI SDK client pointed at DashScope                         |
+| `baseURL`          | `string`                      | No                                           | Regional endpoint (see below)                                            |
+| `responsesBaseURL` | `string`                      | No                                           | Endpoint for DashScope's Responses-compatible API                        |
+| `defaultModel`     | `string`                      | No                                           | Default: `qwen-plus`                                                     |
+| `builtInWebTools`  | `IQwenBuiltInWebToolsOptions` | No                                           | Qwen-native web search / web fetch                                       |
+| `timeout`          | `number`                      | No                                           | Request timeout in milliseconds, see [Request timeout](#request-timeout) |
+| `executor`         | `IExecutor`                   | No                                           | Remote or local executor override                                        |
+| `logger`           | `ILogger`                     | No                                           | Internal logger                                                          |
 
 ### Regional endpoints
 
@@ -465,7 +476,7 @@ const provider = new GemmaProvider({
 | `apiKey`       | `string`    | Yes (unless `client` or `executor` provided) | API key; most local servers do not validate it, so any non-empty placeholder works |
 | `baseURL`      | `string`    | No                                           | Server URL including `/v1` path                                                    |
 | `defaultModel` | `string`    | No                                           | Model name as recognised by the server                                             |
-| `timeout`      | `number`    | No                                           | Request timeout in milliseconds                                                    |
+| `timeout`      | `number`    | No                                           | Request timeout in milliseconds, see [Request timeout](#request-timeout)           |
 | `client`       | `OpenAI`    | No                                           | Pre-built OpenAI SDK client                                                        |
 | `executor`     | `IExecutor` | No                                           | Remote or local executor override                                                  |
 | `logger`       | `ILogger`   | No                                           | Internal logger                                                                    |

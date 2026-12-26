@@ -1,4 +1,7 @@
-/** What the registry already serves of a release: read by exact name and version, without a credential. */
+/**
+ * What the registry already serves of a release, read without a credential. The metadata is read by name and holds
+ * the package's whole history; the version is selected from it, and its tarball fetched, by exact version.
+ */
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 
