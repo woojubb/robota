@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   confirmRegistryPublication,
   installLockThroughRegistryLag,
 } from './confirm-registry-publication.mjs';
+import { readRetainedRelease } from './release-set.mjs';
 
 const [packDirectory, output] = process.argv.slice(2);
 if (!packDirectory || !output) {
@@ -19,7 +20,6 @@ const productConfigSha256 = process.env.PRODUCT_CONFIG_SHA256;
 const packageScope = process.env.PRODUCT_PACKAGE_SCOPE;
 const installLockOutput = process.env.RELEASE_INSTALL_LOCK;
 const component = process.env.RELEASE_COMPONENT ?? 'cli';
-const selected = process.env.RELEASE_PACKAGE ?? (component === 'cli' ? 'agent-cli' : '');
 const releaseVersion = process.env.RELEASE_VERSION;
 if (!registry?.startsWith('https://') || !tag || !/^[0-9A-Za-z._+-]+$/u.test(tag)) {
   throw new Error('release registry and a safe release tag are required');
@@ -34,40 +34,25 @@ if (!/^@[a-z0-9][a-z0-9._-]*$/u.test(packageScope ?? '') || !installLockOutput) 
   throw new Error('package scope and release install lock output are required');
 }
 
-const packages = readdirSync(packDirectory)
-  .filter((name) => name.endsWith('.tgz'))
-  .sort()
-  .map((name) => {
-    const tarball = join(packDirectory, name);
-    const manifest = JSON.parse(
-      execFileSync('tar', ['-xzOf', tarball, 'package/package.json'], { encoding: 'utf8' }),
-    );
-    const integrity = `sha512-${createHash('sha512').update(readFileSync(tarball)).digest('base64')}`;
-    return { name: manifest.name, version: manifest.version, integrity };
-  });
-
-if (!['cli', 'sdk'].includes(component) || !/^[a-z0-9][a-z0-9._-]*$/u.test(selected) ||
-    (component === 'cli') !== (selected === 'agent-cli') || packages.length !== 1 ||
-    packages[0].name !== `${packageScope}/${selected}` || packages[0].version !== releaseVersion)
-  throw new Error('invalid release component or tarballs');
+const packages = readRetainedRelease(packDirectory, {
+  component,
+  scope: packageScope,
+  version: releaseVersion,
+}).map(({ name, version, integrity }) => ({ name, version, integrity }));
 // Wait, within one bound shared with the lock generation below, for the registry to serve the uploaded
-// version; a failed receipt can still resume from the retained artifact without rebuilding.
+// versions; a failed receipt can still resume from the retained artifact without rebuilding.
 const waitStarted = Date.now();
 await Promise.all(packages.map((pkg) => confirmRegistryPublication(pkg, registry)));
-const cli = packages.find((entry) => entry.name === `${packageScope}/agent-cli`);
-if (component === 'cli' && !cli) throw new Error('the configured CLI tarball was not published');
-if (component === 'sdk' && cli) throw new Error('the SDK release must not contain the CLI');
-const roots = component === 'cli' ? [cli] : packages;
 
 const lockRoot = mkdtempSync(join(tmpdir(), 'robota-release-lock-'));
 let lockBytes;
 try {
   writeFileSync(
     join(lockRoot, 'package.json'),
-    `${JSON.stringify({ name: component === 'cli' ? 'robota-release-image' : 'robota-sdk-release', private: true, dependencies: Object.fromEntries(roots.map((pkg) => [pkg.name, pkg.version])) }, null, 2)}\n`,
+    `${JSON.stringify({ name: component === 'cli' ? 'robota-release-image' : 'robota-sdk-release', private: true, dependencies: Object.fromEntries(packages.map((pkg) => [pkg.name, pkg.version])) }, null, 2)}\n`,
   );
   await installLockThroughRegistryLag(
-    roots,
+    packages,
     registry,
     (args) => {
       const result = spawnSync('npm', args, {
@@ -85,7 +70,7 @@ try {
   );
   lockBytes = readFileSync(join(lockRoot, 'package-lock.json'));
   const lock = JSON.parse(lockBytes.toString('utf8'));
-  for (const pkg of roots) {
+  for (const pkg of packages) {
     const selected = lock.packages?.[`node_modules/${pkg.name}`];
     if (selected?.version !== pkg.version || selected?.integrity !== pkg.integrity)
       throw new Error(`the release install graph does not select the reviewed ${pkg.name} tarball`);

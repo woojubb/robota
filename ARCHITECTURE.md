@@ -175,9 +175,9 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
   code sits behind a Node-only subpath and is injected (see Runtime platforms).
 - **Releases are consistent with themselves** — A change deletes what it replaces: no deprecated
   alias, shim or staged removal, and no release is held to the exports of the one before it. The SDK
-  packages ship as one set, so a removal and every sibling that used it change under one version, and
-  a minor may remove something. An artifact a product pins from outside the workspace meets the
-  removal when it moves its own SDK version.
+  packages ship as one set, checked from its packed files and published by one run, so a removal and
+  every sibling that used it change under one version, and a minor may remove something. An artifact a
+  product pins from outside the workspace meets the removal when it moves its own SDK version.
 
 ## Runtime platforms
 

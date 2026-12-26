@@ -6,7 +6,7 @@
 #
 # Usage: bash scripts/publish/configure-trusted-publishers.sh [package ...]
 #
-# A package that is not on npm yet cannot be configured (publish it once with the OTP first), and a
+# A package that is not on npm yet cannot be configured (publish its placeholder first), and a
 # package that already has a trusted publisher is reported as failed by npm; both are listed at the end.
 set -euo pipefail
 
