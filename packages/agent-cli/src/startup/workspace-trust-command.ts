@@ -44,7 +44,10 @@ function printAccess(access: TWorkspaceProjectAccess, runtime: ICliRuntimeContex
   }
 }
 
-/** The state, the folder, whether a person can be asked, and what trust would load. */
+/**
+ * The state, the exact path, whether a person can be asked, and what trust would load. `folder` is there
+ * when a person can be asked: the same path as the question is to show it.
+ */
 function trustStatusJson(
   access: TWorkspaceProjectAccess,
   cwd: string,
@@ -57,6 +60,7 @@ function trustStatusJson(
     state: accessState(access),
     workspace: accessPath(access) ?? cwd,
     askable: question !== undefined,
+    ...(question === undefined ? {} : { folder: question.folder }),
     loads: question?.loads ?? [],
     ...(candidate === undefined ? {} : { candidate }),
     ...(access.status === 'trusted' ? {

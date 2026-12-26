@@ -46,7 +46,7 @@ describe('public desktop CLI attachment', () => {
       chooseTrust: async () => 'restricted',
       execute: async (args, env) => {
         calls.push({ args, env });
-        if (args[0] === 'trust') return { exitCode: 0, stdout: '{"askable":true,"workspace":"/work","loads":["settings"]}', stderr: '' };
+        if (args[0] === 'trust') return { exitCode: 0, stdout: '{"askable":true,"workspace":"/work","folder":"/work","loads":["settings"]}', stderr: '' };
         return { exitCode: 0, stdout: JSON.stringify({ id: 'daemon', url: `ws://127.0.0.1:${port++}/?token=secret` }), stderr: '' };
       },
     });
@@ -73,7 +73,7 @@ describe('public desktop CLI attachment', () => {
         calls.push({ args, env });
         if (args[0] === 'trust') return { exitCode: 0, stdout: trusted
           ? '{"state":"trusted","askable":false,"providerEnvRefs":["OPENAI_API_KEY"]}'
-          : '{"askable":true,"workspace":"/work","loads":[],"candidate":"prepared"}', stderr: '' };
+          : '{"askable":true,"workspace":"/work","folder":"/work","loads":[],"candidate":"prepared"}', stderr: '' };
         return { exitCode: 0, stdout: '{"id":"daemon","url":"ws://127.0.0.1:4103/?token=secret"}', stderr: '' };
       },
     });
@@ -84,6 +84,23 @@ describe('public desktop CLI attachment', () => {
     expect(daemon.args).not.toContain('--restricted-workspace');
   });
 
+  it('asks about the folder as a person is to read it, and approves its exact path', async () => {
+    const asked: string[] = [];
+    const approved: string[] = [];
+    const controller = createDesktopCliController({
+      artifact,
+      environment: { HOME: home },
+      chooseTrust: async (question) => { asked.push(question.folder); return 'trust'; },
+      approveTrust: async (workspace) => { approved.push(workspace); return false; },
+      execute: async () => ({ exitCode: 0, stderr: '', stdout: JSON.stringify({
+        askable: true, workspace: '/work/a\u202eb', folder: '/work/a<U+202E>b', loads: [], candidate: 'prepared',
+      }) }),
+    });
+    expect((await controller.start()).ok).toBe(false);
+    expect(asked).toEqual(['/work/a<U+202E>b']);
+    expect(approved).toEqual(['/work/a\u202eb']);
+  });
+
   it('never starts a daemon for an invalid trust answer', async () => {
     const calls: string[] = [];
     const controller = createDesktopCliController({
@@ -92,7 +109,7 @@ describe('public desktop CLI attachment', () => {
       chooseTrust: async () => 'invalid' as never,
       execute: async (args) => {
         calls.push(args[0]!);
-        return { exitCode: 0, stdout: '{"askable":true,"workspace":"/work","loads":[]}', stderr: '' };
+        return { exitCode: 0, stdout: '{"askable":true,"workspace":"/work","folder":"/work","loads":[]}', stderr: '' };
       },
     });
     expect(await controller.start()).toEqual({ ok: false, detail: 'Desktop trust answer was invalid.' });
@@ -101,7 +118,7 @@ describe('public desktop CLI attachment', () => {
 
   it('does not admit references after a grant unless renewal is freshly trusted', async () => {
     const calls: { args: readonly string[]; env: Readonly<Record<string, string>> }[] = [];
-    const revoked = '{"state":"revoked","askable":true,"workspace":"/work","loads":[],"candidate":"prepared","providerEnvRefs":["SYNTHETIC_SECRET"]}';
+    const revoked = '{"state":"revoked","askable":true,"workspace":"/work","folder":"/work","loads":[],"candidate":"prepared","providerEnvRefs":["SYNTHETIC_SECRET"]}';
     const controller = createDesktopCliController({
       artifact,
       environment: { HOME: home, SYNTHETIC_SECRET: 'unforwarded' },
@@ -135,7 +152,7 @@ describe('public desktop CLI attachment', () => {
         if (args[0] === 'trust') {
           statusCount += 1;
           return statusCount === 1
-            ? { exitCode: 0, stdout: '{"state":"untrusted","askable":true,"workspace":"/work","loads":[],"candidate":"prepared"}', stderr: '' }
+            ? { exitCode: 0, stdout: '{"state":"untrusted","askable":true,"workspace":"/work","folder":"/work","loads":[],"candidate":"prepared"}', stderr: '' }
             : { ...renewed, stderr: '' };
         }
         return { exitCode: 0, stdout: '{"id":"daemon","url":"ws://127.0.0.1:4105/?token=secret"}', stderr: '' };
@@ -167,7 +184,7 @@ describe('the default approval of a trust answer', () => {
         const held = await askTestBroker(endpoint, { op: 'inspect', root: folder });
         return { exitCode: 0, stderr: '', stdout: held.status === 'trusted'
           ? '{"state":"trusted","askable":false,"providerEnvRefs":[]}'
-          : JSON.stringify({ askable: true, workspace: folder, loads: [], candidate }) };
+          : JSON.stringify({ askable: true, workspace: folder, folder: 'the folder as it is shown', loads: [], candidate }) };
       },
     });
     const { userRoot } = controller.config.storage;

@@ -221,7 +221,7 @@ it('gives it to the approval a desktop window asks for', async () => {
     chooseTrust: async () => 'trust',
     execute: async () => ({
       exitCode: 0,
-      stdout: '{"askable":true,"workspace":"/work","loads":[],"candidate":"prepared"}',
+      stdout: '{"askable":true,"workspace":"/work","folder":"/work","loads":[],"candidate":"prepared"}',
       stderr: '',
     }),
   });

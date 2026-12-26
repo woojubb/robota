@@ -12,6 +12,7 @@ describe('gui:dev sidecar trust question', () => {
     state: 'untrusted',
     workspace: '/work/repo',
     askable: true,
+    folder: '/work/repo',
     loads: Array.from({ length: 20 }, (_, index) => `  [absent] source-${index}`),
   };
 
@@ -28,6 +29,13 @@ describe('gui:dev sidecar trust question', () => {
     expect(lines).toContain('  [absent] source-11');
     expect(lines).not.toContain('  [absent] source-12');
     expect(lines.at(-1)).toBe('  … 8 more — see test-product trust status');
+  });
+
+  it('names the folder as the CLI has written it out, and not by the raw path', () => {
+    const status = { ...untrusted, workspace: '/work/a\u202eb', folder: '/work/a<U+202E>b' };
+    expect(trustQuestionLines(status, 'test-product')[0]).toBe(
+      'This folder is not trusted: /work/a<U+202E>b',
+    );
   });
 
   it('reads y as trust, r as Restricted, and anything else as quit', () => {
