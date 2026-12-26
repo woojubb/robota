@@ -15,11 +15,11 @@ import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
 import { writeErrorText } from '../terminal-output/for-person.js';
 
+import type { TServedOutput } from './mcp-stdio-output.js';
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { TInteractiveSessionOptions } from '@robota-sdk/agent-framework';
 import type { TAccessTokenAlgorithm } from '@robota-sdk/agent-interface/transport';
 import type { IMcpRemoteAuditRecord } from '@robota-sdk/agent-transport/mcp';
-import type { Writable } from 'node:stream';
 
 /** Every signature algorithm the verifier supports; each is still bound to its own key shape. */
 export const ACCESS_TOKEN_ALGORITHMS: readonly TAccessTokenAlgorithm[] = ['RS256', 'ES256', 'EdDSA'];
@@ -103,7 +103,7 @@ export async function runMcpServeMode(
   productRuntime: ICliRuntimeContext,
   sessionOptions: TInteractiveSessionOptions,
   version: string,
-  stdout: Writable,
+  output: TServedOutput,
   http: IMcpServeHttpOptions = {},
   askClient = false,
   /** The timer that bounds the session's shutdown; the system's without it. */
@@ -212,7 +212,7 @@ export async function runMcpServeMode(
   const transport = createMcpTransport({
     name: productRuntime.config.identity.mcpClientName,
     version,
-    stdout,
+    stdout: output.protocol,
     submitTool: productSubmitTool(productRuntime),
     ...(askClient ? { askClient: true } : {}),
   });
@@ -236,6 +236,7 @@ export async function runMcpServeMode(
         process.off('SIGTERM', signal);
       }
     },
+    isClose: output.readerIsGone,
     steps: [{ run: () => transport.stop(), failed: 'the carrier did not stop' }],
     session: () => session,
     message: 'MCP stdio carrier closed',

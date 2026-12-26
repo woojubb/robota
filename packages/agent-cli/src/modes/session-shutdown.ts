@@ -111,6 +111,8 @@ export interface ILeavingStep {
 export interface IServedRun {
   /** Resolves when the carrier has closed or a signal ended it; rejects with why it could not serve. */
   readonly serve: () => Promise<void>;
+  /** Whether what `serve` rejected with is only its client going away, which is a close like any other. */
+  readonly isClose?: (error: unknown) => boolean;
   /** Run in this order after `serve`, each one whatever happened before it. */
   readonly steps: readonly ILeavingStep[];
   /** The session the mode serves by then, shut down last. */
@@ -130,7 +132,7 @@ export async function serveThenLeave(run: IServedRun): Promise<void> {
   try {
     await run.serve();
   } catch (error) {
-    first = { error };
+    if (run.isClose?.(error) !== true) first = { error };
   }
   const attempt = async (work: () => Promise<void>, failed: () => string): Promise<void> => {
     try {

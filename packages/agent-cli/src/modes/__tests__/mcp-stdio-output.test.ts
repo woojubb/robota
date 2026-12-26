@@ -97,6 +97,33 @@ describe('a mode that speaks a protocol on stdout', () => {
   });
 });
 
+describe('what an error says of the client of that output', () => {
+  const lose = async (code: string): Promise<void> => {
+    const heard = new Promise((resolve) => output.protocol.once('error', resolve));
+    output.protocol.write('an answer');
+    takeFrame!(failed(code));
+    await heard;
+  };
+
+  it('is that it closed its end, once a frame was lost to that', async () => {
+    // What a process that could not be started says, for one, while the client reads.
+    expect(output.readerIsGone(failed('EAGAIN'))).toBe(false);
+
+    await lose('EPIPE');
+
+    expect(output.readerIsGone(failed('EPIPE'))).toBe(true);
+    expect(output.readerIsGone(failed('ERR_STREAM_DESTROYED'))).toBe(true);
+    expect(output.readerIsGone(failed('EIO'))).toBe(false);
+    expect(output.readerIsGone(new Error('no message of the protocol'))).toBe(false);
+  });
+
+  it('is not that when the frames were lost for another reason', async () => {
+    await lose('EIO');
+    expect(output.readerIsGone(failed('EIO'))).toBe(false);
+    expect(output.readerIsGone(failed('ERR_STREAM_DESTROYED'))).toBe(false);
+  });
+});
+
 describe('the exit of a mode that speaks a protocol on stdout', () => {
   it('is 0 and silent once the client has taken everything', async () => {
     const timer = heldTimer();

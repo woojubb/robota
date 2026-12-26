@@ -130,7 +130,7 @@ function setup(
   mock.stop.mockResolvedValue(undefined);
   mock.shutdown.mockResolvedValue(undefined);
   const input = new PassThrough();
-  const output = new PassThrough();
+  const output = { protocol: new PassThrough(), readerIsGone: vi.fn(() => false) };
   const admitWorkspace = vi.fn(() => ({ admitted: true as const }));
   const run = () =>
     runAcpMode({
@@ -164,7 +164,7 @@ describe('ACP mode', () => {
     expect(mock.shutdown).toHaveBeenCalledOnce();
     expect(mock.options).toMatchObject({
       input,
-      output,
+      output: output.protocol,
       // As the editor spelled it; the records of the sessions it may load name the other one.
       cwd: '/started-in',
       admitWorkspace,
@@ -221,6 +221,22 @@ describe('ACP mode', () => {
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('turn'));
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('cause'));
     stderr.mockRestore();
+  });
+
+  it('says nothing of what an editor that is gone does not receive', async () => {
+    mock.start.mockResolvedValue(undefined);
+    mock.waitForClose.mockResolvedValue(undefined);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    onTestFinished(() => stderr.mockRestore());
+    const { output, run } = setup();
+    await run();
+    const gone = new Error('write EPIPE');
+    output.readerIsGone.mockReturnValue(true);
+
+    (mock.options!['onDeliveryError'] as (e: Error, c: string) => void)(gone, 'turn');
+
+    expect(output.readerIsGone).toHaveBeenCalledWith(gone);
+    expect(stderr).not.toHaveBeenCalled();
   });
 
   it('tears down on SIGTERM even if the transport has not finished starting', async () => {
