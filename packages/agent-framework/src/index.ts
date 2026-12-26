@@ -964,7 +964,15 @@ export type {
   IServeOwnerBinding,
 } from './runtime/index.js';
 export { SessionSlot } from './runtime/index.js';
-export type { ISessionSlotOptions, IRuntimeHostPoolOptions } from './runtime/index.js';
+export type { IRuntimeHostPoolOptions } from './runtime/index.js';
+// Leaving a session: one bound on its shutdown, and what became of it.
+export { RUNTIME_SHUTDOWN_TIMEOUT_MS, shutdownSessionBounded } from './runtime/index.js';
+export type {
+  ISessionToLeave,
+  IShutdownSessionBoundedOptions,
+  TSessionShutdownOutcome,
+  TSessionShutdownTimer,
+} from './runtime/index.js';
 export {
   SessionPool,
   isSessionBusy,

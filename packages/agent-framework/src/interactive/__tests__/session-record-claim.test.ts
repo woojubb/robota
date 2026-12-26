@@ -19,7 +19,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { buildRuntimeSession, startRuntimeHost } from '../../runtime/runtime-host.js';
 import { SESSION_STILL_CLOSING_MESSAGE } from '../../runtime/session-change-refusal.js';
-import { shutdownSessionBounded } from '../../runtime/session-slot.js';
+import { shutdownSessionBounded } from '../../runtime/session-shutdown.js';
 import { isSessionAuthorshipRefusedError } from '../session-authorship-gate.js';
 import { decorateSessionStore } from '../session-store-view.js';
 import {
@@ -391,10 +391,16 @@ describe('where a session claims its record', () => {
     const wedged = new Promise<void>((resolve) => {
       unblock = resolve;
     });
+    let wedge: () => void = () => undefined;
+    const wedgedNow = new Promise<void>((resolve) => {
+      wedge = resolve;
+    });
+    const shutdown = (): Promise<void> => {
+      wedge();
+      return wedged;
+    };
     const first = await started(
-      sessionOptions(cwd, store, {
-        commandModules: [{ name: 'wedged-on-shutdown', shutdown: () => wedged }],
-      }),
+      sessionOptions(cwd, store, { commandModules: [{ name: 'wedged-on-shutdown', shutdown }] }),
     );
     const id = first.sessionId;
     try {
@@ -403,7 +409,14 @@ describe('where a session claims its record', () => {
       const second = construct(sessionOptions(cwd, store, { resumeSessionId: id }));
       expect(isSessionClaimedError(second.error)).toBe(true);
 
-      await shutdownSessionBounded(first, 'gave up waiting', 20);
+      const end = await shutdownSessionBounded(first, 'gave up waiting', {
+        // The limit ends once the shutdown is held up.
+        startTimer: (expire) => {
+          void wedgedNow.then(expire);
+          return () => undefined;
+        },
+      });
+      expect(end.outcome).toBe('left');
       const next = await started(sessionOptions(cwd, store, { resumeSessionId: id }));
       next.setName('written by the next session');
     } finally {

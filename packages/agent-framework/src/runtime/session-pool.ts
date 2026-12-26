@@ -19,7 +19,8 @@
 import { isTerminalBackgroundTaskStatus } from '@robota-sdk/agent-executor';
 
 import { SessionChangeRefusal, claimChangeRefusal } from './session-change-refusal.js';
-import { SessionSlot, shutdownSessionBounded } from './session-slot.js';
+import { shutdownSessionBounded } from './session-shutdown.js';
+import { SessionSlot } from './session-slot.js';
 
 import type {
   IInteractiveSession,
@@ -76,7 +77,10 @@ export interface ISessionPoolOptions<TSession> {
   idleGraceMs?: number;
   /** Whether closing `session` now would lose work; defaults to {@link isSessionBusy}. */
   isBusy?(session: TSession): boolean;
-  /** Shut `session` down, bounded; defaults to {@link shutdownSessionBounded}. */
+  /**
+   * Shut `session` down, bounded, and say what became of it where the host can; defaults to
+   * {@link shutdownSessionBounded}, whose outcome nobody is told. A rejection does not fail the pool.
+   */
   shutdown?(session: TSession, message: string): Promise<void>;
 }
 
@@ -188,7 +192,10 @@ export class SessionPool<TSession extends IInteractiveSession> {
     this.idleGraceMs = options.idleGraceMs ?? SESSION_POOL_IDLE_GRACE_MS;
     this.isBusy = options.isBusy ?? ((session) => isSessionBusy(session as TPoolBusySession));
     this.shutdownSession =
-      options.shutdown ?? ((session, message) => shutdownSessionBounded(session, message));
+      options.shutdown ??
+      (async (session, message) => {
+        await shutdownSessionBounded(session, message);
+      });
     this.primaryEntry = this.register(options.primary, undefined, 0, true);
   }
 
