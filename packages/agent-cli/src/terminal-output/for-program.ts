@@ -4,10 +4,9 @@
  * not in one of the two tables does not compile. A program that shows a person what it read here has to
  * sanitize it itself.
  *
- * `terminal-output-single-entry.test.ts` holds that a write of this package's own product source to a
- * terminal stream leaves through this file, on a stream it handed out, or through `for-person.ts`. It
- * holds no more than that, and its header says what it does not see: for one, whether the kind of a
- * write fits, or what is done with a stream.
+ * `terminal-output-single-entry.test.ts` refuses the ways around this file and `for-person.ts` which its
+ * header names, in this package's own product source. Every other way passes it, and it cannot judge
+ * everything: for one, whether the kind of a write fits, or what is done with a stream.
  *
  * Nothing here loads the terminal interface: the broker entry reports through this file, and is
  * started for each state root without the cost of that package.

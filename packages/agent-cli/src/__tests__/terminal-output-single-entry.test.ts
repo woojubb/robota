@@ -2,48 +2,52 @@
  * A write of this package's own product source to a terminal stream leaves through the two files of
  * `terminal-output/`, or on a stream one of them handed out.
  *
- * That one statement is what this scan holds. `for-person.ts` takes the control sequences out of what
- * it writes and `for-program.ts` writes it as it is, which is worth something only as long as no product
- * file goes around the two. The scan reads the product files under `src` and refuses one that
+ * `for-person.ts` takes the control sequences out of what it writes and `for-program.ts` writes it as it
+ * is, which is worth something only as long as no product file goes around the two. This scan reads the
+ * product files under `src` and refuses one that uses a spelling which its cases hold:
  *
- * - takes `process.stdout` or `process.stderr` for anything but its size, whether it is a terminal, how
- *   much of it waits, or its events;
- * - uses the console, or emits a warning of the process;
- * - takes `process`, `globalThis` or `global` itself, where the scan could not follow it;
- * - takes the process, the console or what makes a stream on a terminal from a module that a string in
- *   the source names;
- * - calls a write of `node:fs` with the number 1 or 2, or takes one from that module under another
- *   name, as a member in brackets with its name, or for something else than to call it there.
+ * - `process.stdout` or `process.stderr` for anything but its size, whether it is a terminal, how much
+ *   of it waits, or its events;
+ * - `process`, `globalThis` or `global` other than with a member behind a dot: in brackets, in a cast,
+ *   destructured, passed on, exported, or under another name;
+ * - `process`, `console`, `globalThis` or `global` as a member of `globalThis` or `global`;
+ * - `console` for anything, `process.emitWarning` and `process._rawDebug`;
+ * - an import, a variable, a parameter, a function, a class, an enum or a namespace of its own under the
+ *   name `process`, `console`, `globalThis` or `global`, so that each of these above is the one of Node;
+ * - the module `process` or `console`, and `WriteStream` or the whole of the module `tty`, named by a
+ *   string in an import, an export, `import()`, `require` or `process.getBuiltinModule`, or given to a
+ *   loader that the file made with `createRequire`, imported or destructured under another name too.
+ *   With `node:` in front of the module, a call of any name;
+ * - a call named `write`, `writeSync`, `writev`, `writevSync`, `writeFile`, `writeFileSync`, `appendFile`
+ *   or `appendFileSync` with the number 1 or 2 first, whatever object it is on;
+ * - one of these eight that is taken from `node:fs` under another name, in brackets with its name, or for
+ *   something else than to call it there. The module is known by an import, `import()` or `require`, and
+ *   by a further name that a variable, an assignment or a default gives it.
  *
- * A product file may not call something of its own `process`, `console`, `globalThis` or `global`, so that
- * each of these here is the one of Node.
+ * All other ways of reaching a terminal stream pass it, since it goes by the names in the source: it
+ * catches a mistake, not someone set on getting past it. Among them are
  *
- * There is no list of files that may: a place that cannot do without a stream belongs in one of the two
- * files. It parses with TypeScript, so a comment, a message or a program written in a string for another
- * process never matches. It leaves out the tests and `testing/`, which holds the programs and drivers
- * that tests start.
+ * - a descriptor under a name, in an option or in an expression such as `failed ? 2 : 1`, and the path of
+ *   the terminal;
+ * - a module whose name is made at run time, or, without `node:`, a loader that the file got elsewhere or
+ *   gave a further name;
+ * - `node:fs` out of an object, and a write of it by a name made at run time;
+ * - a write to `process.stdin`, `process.binding`, `util.debuglog`, or a program in a string that this
+ *   process evaluates.
  *
- * It catches a mistake, not someone set on getting past it: it goes by the names in the source. And it
- * says nothing about:
+ * Nor can it judge everything that is written there, for example
  *
- * - whether a write was given to the right file, or a kind chosen rightly: text for a person that is
- *   written as `json-result` passes;
+ * - whether a write was given to the right one of the two files, or under the right kind: text for a
+ *   person that is written as `json-result` passes;
  * - what is done with a stream that `for-program.ts` handed out;
- * - what another package in this process writes, the terminal interface and the libraries alike;
- * - what Node prints itself, such as the line it makes of a warning of the process, or a crash;
- * - `bin/agent.cjs` and the version check a build puts in front of the bundle, which run before this;
- * - the output of a child that was given the streams of this process;
- * - a descriptor of the terminal under a name or in an option, its path, or a write to `process.stdin`,
- *   which on a terminal leads there as well;
- * - a module loaded under a name that is made at run time, or named without `node:` to a loader that
- *   the same file did not make with `createRequire`, or that it gave a further name;
- * - `node:fs` where the file has it from something else than an import, a loader or another name of it,
- *   or through the module's `default`; and a write of it whose name is made at run time or stands in
- *   brackets in a destructuring, that an assignment to a pattern takes, or that an export hands on
- *   under its own name;
- * - a program in a string that this process evaluates;
- * - `util.debuglog` and a report of the process (`process.report`), which Node writes, and the ways that
- *   only Bun has, such as `Bun.write`.
+ * - what another package in this process writes, or a child that was given its streams;
+ * - what Node prints itself, such as a crash or the line it makes of a warning of the process;
+ * - what `bin/agent.cjs` and the version check in front of the bundle write, which run before this.
+ *
+ * No file is excused by name: a place that cannot do without a stream belongs in one of the two files.
+ * The scan parses with TypeScript, so a type, a comment, a message or a program written in a string for
+ * another process is no use of these names. It leaves out the tests and `testing/`, which holds the
+ * programs and drivers that tests start.
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -121,10 +125,14 @@ function firstText({ arguments: [first] }: ts.CallExpression): string | undefine
   return first !== undefined && ts.isStringLiteralLike(first) ? first.text : undefined;
 }
 
-/** The names in one file that stand for `node:fs`, for a write of it, or for a `require` made here. */
+/**
+ * The names in one file that stand for `node:fs`, for a write of it, for `createRequire`, or for what
+ * that one made here.
+ */
 interface ILocalNames {
   readonly fs: Set<string>;
   readonly writes: Set<string>;
+  readonly makers: Set<string>;
   readonly loaders: Set<string>;
 }
 
@@ -132,7 +140,7 @@ interface ILocalNames {
 function loadsModule(call: ts.CallExpression, names: ILocalNames): boolean {
   const callee = bare(call.expression);
   if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
-  if (ts.isCallExpression(callee)) return calledName(callee) === 'createRequire';
+  if (ts.isCallExpression(callee)) return names.makers.has(calledName(callee) ?? '');
   const name = calledName(call);
   return name === 'require' || name === 'getBuiltinModule' || names.loaders.has(name ?? '');
 }
@@ -147,7 +155,12 @@ function isFsModule(node: ts.Expression, names: ILocalNames): boolean {
 
 /** The names of `root`, in the order of the source, so a name made from another one is known too. */
 function localNames(root: ts.SourceFile): ILocalNames {
-  const names: ILocalNames = { fs: new Set(), writes: new Set(), loaders: new Set() };
+  const names: ILocalNames = {
+    fs: new Set(),
+    writes: new Set(),
+    makers: new Set(['createRequire']),
+    loaders: new Set(),
+  };
   const bind = (name: ts.Node, value: ts.Expression | undefined): void => {
     if (value === undefined) return;
     if (ts.isObjectBindingPattern(name)) {
@@ -158,11 +171,16 @@ function localNames(root: ts.SourceFile): ILocalNames {
     }
     if (!ts.isIdentifier(name)) return;
     const made = bare(value);
-    if (ts.isCallExpression(made) && calledName(made) === 'createRequire')
+    if (ts.isCallExpression(made) && names.makers.has(calledName(made) ?? ''))
       names.loaders.add(name.text);
     else if (isFsModule(made, names)) names.fs.add(name.text);
   };
   const visit = (node: ts.Node): void => {
+    if (
+      (ts.isImportSpecifier(node) || ts.isBindingElement(node)) &&
+      node.propertyName?.getText(root) === 'createRequire'
+    )
+      names.makers.add(node.name.getText(root));
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
       const { importClause: clause } = node;
       if (FS_MODULE.test(node.moduleSpecifier.text) && clause !== undefined) {
@@ -430,6 +448,7 @@ describe('the product source of this package writes to a terminal stream through
     ['global.console.log(text);', 'takes console from global'],
     ["global['process'].stdout.write(text);", 'takes global other than'],
     ['(global as Host).process.stdout.write(text);', 'takes global other than'],
+    ['global.globalThis.process.stdout.write(text);', 'takes globalThis from global'],
     ['const { process: self } = global;', 'takes global other than'],
     ['const root = global;\nroot.process.stdout.write(text);', 'takes global other than'],
     ["globalThis['process'].stdout.write(text);", 'takes globalThis other than'],
@@ -449,11 +468,32 @@ describe('the product source of this package writes to a terminal stream through
       2,
     ],
     ["createRequire(url)('console').log(text);", 'takes console from a module'],
+    [
+      "import { createRequire as make } from 'node:module';\nconst load = make(url);\nload('process').stdout.write(text);",
+      'takes process from a module',
+      3,
+    ],
+    [
+      "import { createRequire as make } from 'node:module';\nmake(url)('process').stdout.write(text);",
+      'takes process from a module',
+      2,
+    ],
+    [
+      "const { createRequire: make } = await import('node:module');\nmake(url)('console').log(text);",
+      'takes console from a module',
+      2,
+    ],
+    [
+      "class Host {\n  load = createRequire(url);\n  out = this.load('process').stdout;\n}",
+      'takes process from a module',
+      3,
+    ],
     ["load('node:tty');", 'takes what makes a stream'],
     ["import { Console } from 'node:console';", 'takes console from a module'],
     ["import process from './process.js';", 'names something of its own process'],
     ['const { process } = adapters;', 'names something of its own process'],
     ['const run = (console: Console) => {};', 'names something of its own console'],
+    ['function console() {}', 'names something of its own console'],
     ['enum process {\n  stdout,\n}', 'names something of its own process'],
     ['namespace console {}', 'names something of its own console'],
     ['run(class process {});', 'names something of its own process'],
@@ -463,12 +503,19 @@ describe('the product source of this package writes to a terminal stream through
     ['const { log } = console;', 'writes with the console'],
     ['process.emitWarning(text);', 'prints with process.emitWarning'],
     ['const warn = process.emitWarning;', 'prints with process.emitWarning'],
+    ['process._rawDebug(text);', 'prints with process._rawDebug'],
     ["import { writeSync } from 'node:fs';\nwriteSync(1, text);", 'writes to descriptor 1', 2],
     ["import * as fs from 'node:fs';\nfs.writeSync(2, text);", 'writes to descriptor 2', 2],
     ['fs.write(1, text, done);', 'writes to descriptor 1'],
     ['writeFileSync(2, text);', 'writes to descriptor 2'],
     ['writeSync((1), text);', 'writes to descriptor 1'],
     ['fs.writeSync(2 as number, text);', 'writes to descriptor 2'],
+    ['output.write(2, text);', 'writes to descriptor 2'],
+    ['fs.writev(1, texts, done);', 'writes to descriptor 1'],
+    ['fs.writevSync(1, texts);', 'writes to descriptor 1'],
+    ['await writeFile(1, text);', 'writes to descriptor 1'],
+    ['fs.appendFile(2, text, done);', 'writes to descriptor 2'],
+    ['fs.appendFileSync(2, text);', 'writes to descriptor 2'],
     [
       "import { writeSync as put } from 'node:fs';",
       'takes writeSync of node:fs under another name',
@@ -485,6 +532,18 @@ describe('the product source of this package writes to a terminal stream through
     ],
     ["import { writeSync } from 'node:fs';\nconst put = writeSync;", 'other than to call it', 2],
     ["import { writeSync } from 'node:fs';\nrun({ writeSync });", 'other than to call it', 2],
+    ["const { writeSync } = require('fs');\nconst put = writeSync;", 'other than to call it', 2],
+    ["let files;\nfiles = require('fs');\nrun(files.writeSync);", 'other than to call it', 3],
+    [
+      "import fs from 'node:fs';\nconst start = (files = fs) => run(files.writeSync);",
+      'other than to call it',
+      2,
+    ],
+    [
+      "import fs from 'node:fs';\nconst { files = fs } = options;\nrun(files.writeSync);",
+      'other than to call it',
+      3,
+    ],
     ["import fs from 'node:fs';\nconst put = fs.writeSync;", 'other than to call it', 2],
     ["import fs from 'node:fs';\nfs.writeSync.call(fs, 1, text);", 'other than to call it', 2],
     ["import fs = require('node:fs');\nrun(fs.writeSync);", 'other than to call it', 2],
