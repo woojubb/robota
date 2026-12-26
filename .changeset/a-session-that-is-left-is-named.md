@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-cli': patch
+'@robota-sdk/agent-cli': minor
 ---
 
-The session an editor replaces by loading another one, and the sessions that `--serve` with saved sessions opens beside its first one, are named on stderr when they do not finish shutting down in five seconds, or fail to. They were left without a word, though the end of a turn could be missing from the saved session. The first session of `--serve`, on which every client starts, is named when its shutdown fails or is still not finished after a second five seconds; when it finishes within those, nothing is said, though the end of its turn may be missing all the same.
+When a session fails to shut down or takes longer than five seconds, the CLI names it on stderr because the end of a turn may be missing from the saved session. This covers a session an editor replaces and every session of `--serve`, including its first session and a run with `--no-session-persistence`. The runtime waits for its first session only once. A host's `leaveTimer` applies to that wait too.

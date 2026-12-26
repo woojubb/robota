@@ -19,13 +19,13 @@ import { leaveSession, serveThenLeave } from './session-shutdown.js';
 import { writeForProgram } from '../terminal-output/for-program.js';
 
 import type { TServedOutput } from './mcp-stdio-output.js';
-import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IEditorFileSlot } from '../product/editor-file-slot.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type {
   IEditCheckpointStore,
   InteractiveSession,
   TInteractiveSessionOptions,
+  TSessionShutdownTimer,
 } from '@robota-sdk/agent-framework';
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 import type { TAcpSessionLoad, TAcpWorkspaceAdmission } from '@robota-sdk/agent-transport/acp';

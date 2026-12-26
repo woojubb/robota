@@ -10,6 +10,7 @@ import type {
   ICommandModule,
   IWorkspaceProjectMutation,
   IWorkspaceProjectSettingsWriter,
+  TSessionShutdownTimer,
   TWorkspaceProjectAccess,
 } from '@robota-sdk/agent-framework';
 import type { IOutputStyleSource } from '@robota-sdk/agent-product/preset';
@@ -20,7 +21,6 @@ import type {
   IHostedRuntimeClock,
   THostedRuntimeExecutorFactory,
 } from '../hosted/hosted-runtime-types.js';
-import type { TSessionShutdownTimer } from '../modes/session-shutdown.js';
 import type { IOpenRouterConnectionHost } from './openrouter-connection-host.js';
 
 /**
@@ -58,9 +58,9 @@ export interface IStartCliOptions {
   linkHandshakeTimeoutMs?: number;
   /**
    * The timer that ends each wait of a mode that is leaving: for a session to shut down that `acp`,
-   * `mcp serve` or the session pool of `--serve` leaves, for the client of the first two to take what
-   * was written for it, and for whoever started a run that fails to take the reason. The system's
-   * without it. Host-owned, never chosen by settings or arguments.
+   * `mcp serve` or `--serve` leaves, for the client of the first two to take what was written for it,
+   * and for whoever started a run that fails to take the reason. The system's without it. Host-owned,
+   * never chosen by settings or arguments.
    */
   leaveTimer?: TSessionShutdownTimer;
   /** Host-owned product configuration resolved once per invocation. */

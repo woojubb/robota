@@ -67,14 +67,17 @@ vi.mock('@robota-sdk/agent-framework', async (importOriginal) => {
       built.push(options);
       return fakeSession(String(options['resumeSessionId'] ?? 'fresh'));
     },
-    startRuntimeHost: async (options: { bindTransports?: (slot: unknown) => void }) => {
+    startRuntimeHost: async (options: {
+      bindTransports?: (slot: unknown) => void;
+      shutdown?: (session: IFake, message: string) => Promise<void>;
+    }) => {
       const slot = { current: fakeSession('initial') };
       options.bindTransports?.(slot);
       return {
         session: slot,
-        // The host shuts its own session down; the pool takes the rest.
-        shutdown: async () => {
-          await slot.current.shutdown();
+        shutdown: async (message: string) => {
+          if (options.shutdown) await options.shutdown(slot.current, message);
+          else await actual.shutdownSessionBounded(slot.current, message);
         },
         waitForCompletion: async () => [],
         waitForFailure: () => new Promise(() => undefined),
@@ -269,7 +272,10 @@ describe('serve mode session pool wiring', () => {
     const bindTransports = vi.fn(() => {
       listedAtBind = directory.listSessions().currentSessionId;
     });
-    const options = serveOptions(directory, bindTransports);
+    const options = {
+      ...serveOptions(directory, bindTransports),
+      shutdownTimer: () => () => undefined,
+    };
     const started = processAdapterInstalled(options.commandHostAdapters);
     const run = runServeMode(options);
     await unlessEnded(started, run);
@@ -307,9 +313,39 @@ describe('serve mode session pool wiring', () => {
     await run;
     // Stopping drains the pool: every live session is shut down, not only the runtime's own.
     for (const id of ['initial', 'stored', 'fresh']) {
-      expect(byId(id).shutdown).toHaveBeenCalled();
+      expect(byId(id).shutdown).toHaveBeenCalledOnce();
     }
   });
+
+  it.each([true, false])(
+    'reports a failed primary shutdown once with session persistence set to %s',
+    async (persist) => {
+      const directory = persist
+        ? createServeSessionDirectory<InteractiveSession, SessionSlot<InteractiveSession>>()
+        : undefined;
+      const shutdownTimer = vi.fn(() => () => undefined);
+      const options = {
+        ...serveOptions(directory, vi.fn(), { args: { noSessionPersistence: !persist } }),
+        shutdownTimer,
+      };
+      const started = processAdapterInstalled(options.commandHostAdapters);
+      const run = runServeMode(options);
+      await unlessEnded(started, run);
+      const primary = byId('initial');
+      primary.shutdown.mockRejectedValue(new Error('a module did not stop'));
+      const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      onTestFinished(() => stderr.mockRestore());
+
+      options.commandHostAdapters.process?.requestExit('other');
+      await run;
+
+      expect(primary.shutdown).toHaveBeenCalledOnce();
+      expect(shutdownTimer).toHaveBeenCalledExactlyOnceWith(expect.any(Function), 5000);
+      expect(stderr).toHaveBeenCalledExactlyOnceWith(
+        'Serve: session initial did not shut down: a module did not stop\n',
+      );
+    },
+  );
 
   it.each([
     {
