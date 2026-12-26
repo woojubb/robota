@@ -1,8 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { exitProtocolMode, reserveMcpStdout } from '../mcp-stdio-output.js';
+import {
+  exitProtocolMode,
+  leaveFailedProtocolMode,
+  reserveMcpStdout,
+} from '../mcp-stdio-output.js';
+import { leaveUnreadPipesAtExit } from '../unread-pipe.js';
 
 import type { IProtocolOutput } from '../mcp-stdio-output.js';
+
+// On Windows the real one would end the test process at its own exit.
+vi.mock(import('../unread-pipe.js'), async (original) => ({
+  ...(await original()),
+  leaveUnreadPipesAtExit: vi.fn(),
+}));
 
 type TWritten = (error?: Error | null) => void;
 
@@ -34,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   output.restore();
   vi.restoreAllMocks();
+  vi.mocked(leaveUnreadPipesAtExit).mockClear();
 });
 
 const failed = (code: string): Error => Object.assign(new Error(`${code}: write failed`), { code });
@@ -69,6 +81,22 @@ describe('the exit of a mode that speaks a protocol on stdout', () => {
 
     expect(exit).toHaveBeenCalledExactlyOnceWith(0);
     expect(said).toEqual(['ACP: left output its client had not read after 5 seconds.\n']);
+    expect(leaveUnreadPipesAtExit).toHaveBeenCalledBefore(exit);
+  });
+
+  it('comes, for a mode that failed, after the client has taken what it is owed', async () => {
+    const timer = heldTimer();
+    output.protocol.write('an answer');
+    const done = leaveFailedProtocolMode(output, 'MCP', timer.startTimer);
+    expect(leaveUnreadPipesAtExit).not.toHaveBeenCalled();
+
+    takeFrame!();
+    await done;
+
+    expect(timer.cancel).toHaveBeenCalledOnce();
+    expect(leaveUnreadPipesAtExit).toHaveBeenCalledOnce();
+    expect(exit).not.toHaveBeenCalled();
+    expect(said).toEqual([]);
   });
 
   it.each(['EPIPE', 'ECONNRESET', 'EOF', 'EAGAIN', 'ERR_STREAM_DESTROYED'])(

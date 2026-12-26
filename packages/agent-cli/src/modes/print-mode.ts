@@ -313,15 +313,15 @@ export interface IFlushLimit {
  * write queued before it; a stream with nothing queued exits at once.
  *
  * Without `limit` this waits for as long as the reader takes: a pager may rightly read a print run's
- * answer minutes later. `code` is asked for after the wait when only the end of it says which it is.
+ * answer minutes later.
  */
 export async function exitAfterFlush(
-  code: number | (() => number),
+  code: number,
   streams: readonly NodeJS.WritableStream[] = Object.values(streamsFor('flush')),
   limit?: IFlushLimit,
 ): Promise<never> {
   await flushed(streams, limit);
-  process.exit(typeof code === 'number' ? code : code());
+  process.exit(code);
 }
 
 /** Resolves once `streams` have handed on what was written to them, or `limit` has passed. */

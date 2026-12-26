@@ -1,6 +1,8 @@
 import { write } from 'node:fs';
 import { Writable } from 'node:stream';
 
+import * as koffi from 'koffi';
+
 type TTerminalStream = NodeJS.WriteStream & { fd: number };
 
 /** What Node keeps on stdout and stderr: internals, so `unread-pipe.test.ts` says when they change. */
@@ -52,4 +54,29 @@ export function writeWithoutWaiting(
   stream._writev = undefined;
   // Bun's own `write` does not come to `_write`.
   return Writable.prototype.write as typeof stream.write;
+}
+
+/** The slice of koffi this module uses; tests supply a fake so that the test process lives on. */
+interface IProcessEndKoffi {
+  load(path: string): { func(declaration: string): (...args: unknown[]) => unknown };
+}
+
+/**
+ * Have the coming `process.exit` leave what nobody has read in the pipes of stdout and stderr, where
+ * their reader still finds it. Call it last before that exit.
+ *
+ * On Windows the exit of a process unloads its libraries, and koffi flushes both streams when it is
+ * unloaded. Such a flush waits until the reader has taken every byte a pipe holds, which may be never.
+ * So this process ends itself once the listeners of `exit` have run, before anything is unloaded.
+ */
+export function leaveUnreadPipesAtExit(
+  platform: string = process.platform,
+  native: IProcessEndKoffi = koffi,
+): void {
+  if (platform !== 'win32') return;
+  process.once('exit', (code) => {
+    const kernel = native.load('kernel32.dll');
+    const self = kernel.func('intptr_t __stdcall GetCurrentProcess()')();
+    kernel.func('bool __stdcall TerminateProcess(intptr_t process, uint32_t code)')(self, code);
+  });
 }

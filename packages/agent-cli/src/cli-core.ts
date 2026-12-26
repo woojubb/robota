@@ -181,7 +181,11 @@ import { runPrintMode } from './modes/print-mode.js';
 import { buildServeSessionOptions, runServeMode } from './modes/serve-mode.js';
 import { runAcpMode } from './modes/acp-mode.js';
 import { runMcpServeMode } from './modes/mcp-serve-mode.js';
-import { exitProtocolMode, handOverAnswers, reserveMcpStdout } from './modes/mcp-stdio-output.js';
+import {
+  exitProtocolMode,
+  leaveFailedProtocolMode,
+  reserveMcpStdout,
+} from './modes/mcp-stdio-output.js';
 import type { IProtocolOutput } from './modes/mcp-stdio-output.js';
 import {
   composeMcpClientForStartup,
@@ -326,8 +330,8 @@ export async function startCliCore(
   // after the launch invocation above, which turns an `open` link into the terminal it starts.
   registerLockedKeyHolder(productRuntime, process.argv, secureRuntime);
   // `mcp serve` and `acp` speak a protocol on stdout: reserve it before startup can print anything.
-  const mcpProtocolArgs = mcpServeProtocolArgs(process.argv.slice(2));
-  const parsedProtocolArgs = mcpProtocolArgs ?? acpProtocolArgs(process.argv.slice(2));
+  const parsedProtocolArgs =
+    mcpServeProtocolArgs(process.argv.slice(2)) ?? acpProtocolArgs(process.argv.slice(2));
   const protocolOutput = parsedProtocolArgs === undefined ? undefined : reserveMcpStdout();
   try {
     await runCliCore(
@@ -343,12 +347,6 @@ export async function startCliCore(
       secureRuntime,
       reportedCredentialNames,
     );
-  } catch (error) {
-    if (protocolOutput !== undefined) {
-      const surface = mcpProtocolArgs === undefined ? 'ACP' : 'MCP';
-      await handOverAnswers(protocolOutput, surface, options.leaveTimer);
-    }
-    throw error;
   } finally {
     protocolOutput?.restore();
   }
@@ -1329,6 +1327,8 @@ async function runCliCore(
       preset: presetSurface,
       memorySessionOptions,
     });
+    const surface = acp ? 'ACP' : 'MCP';
+    let failed: { readonly error: unknown } | undefined;
     try {
       protocolOutput.startServing();
       if (acp) {
@@ -1365,10 +1365,16 @@ async function runCliCore(
           options.leaveTimer,
         );
       }
+    } catch (error) {
+      failed = { error };
     } finally {
       await scope.close();
     }
-    return await exitProtocolMode(protocolOutput, acp ? 'ACP' : 'MCP', options.leaveTimer);
+    if (failed !== undefined) {
+      await leaveFailedProtocolMode(protocolOutput, surface, options.leaveTimer);
+      throw failed.error;
+    }
+    return await exitProtocolMode(protocolOutput, surface, options.leaveTimer);
   }
 
   // The headless runtime host. `apps/agent-app` (GUI) spawns `the product --serve` instead of the ink

@@ -4,9 +4,8 @@ import { writeErrorText } from '../terminal-output/for-person.js';
 import { streamsFor } from '../terminal-output/for-program.js';
 import { exitAfterFlush, flushed } from './print-mode.js';
 import { LEAVE_TIMEOUT_TEXT, reported } from './session-shutdown.js';
-import { writeWithoutWaiting } from './unread-pipe.js';
+import { leaveUnreadPipesAtExit, writeWithoutWaiting } from './unread-pipe.js';
 
-import type { IFlushLimit } from './print-mode.js';
 import type { TSessionShutdownTimer } from './session-shutdown.js';
 
 /**
@@ -74,21 +73,21 @@ export function reserveMcpStdout(): IProtocolOutput {
   };
 }
 
-const leaveLimit = (surface: string, startTimer?: TSessionShutdownTimer): IFlushLimit => ({
-  startTimer,
-  onLeft: () =>
-    void writeErrorText(
-      `${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`,
-    ),
-});
+function sayLeft(surface: string): void {
+  writeErrorText(`${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`);
+}
 
-/** Give the client of a mode that failed the same while for the answers it is still owed. */
-export function handOverAnswers(
+/**
+ * Give the client of a protocol mode that failed a while for the answers it is still owed. Whoever
+ * started the run says the reason and exits after this.
+ */
+export async function leaveFailedProtocolMode(
   output: IProtocolOutput,
   surface: string,
   startTimer?: TSessionShutdownTimer,
 ): Promise<void> {
-  return flushed([output.protocol], leaveLimit(surface, startTimer));
+  await flushed([output.protocol], { startTimer, onLeft: () => sayLeft(surface) });
+  leaveUnreadPipesAtExit();
 }
 
 /**
@@ -97,22 +96,30 @@ export function handOverAnswers(
  * written for it. Not taking it is the client's choice and no failure; output that was lost for
  * another reason is one.
  */
-export function exitProtocolMode(
+export async function exitProtocolMode(
   output: IProtocolOutput,
   surface: string,
   startTimer?: TSessionShutdownTimer,
 ): Promise<never> {
-  const exitCode = (): number => {
-    const failure = output.failure();
-    if (failure === undefined) return 0;
+  const { stderr } = streamsFor('flush');
+  let noticesLeft = false;
+  await flushed([output.protocol, stderr], {
+    startTimer,
+    onLeft: () => {
+      // A line behind notices that nobody took would not be taken either.
+      noticesLeft = stderr.writableLength !== 0;
+      sayLeft(surface);
+    },
+  });
+  const failure = output.failure();
+  if (failure !== undefined) {
     writeErrorText(
       `${surface}: could not hand over its last output: ${reported(failure.message)}\n`,
     );
-    return 1;
-  };
-  return exitAfterFlush(
-    exitCode,
-    [output.protocol, streamsFor('flush').stderr],
-    leaveLimit(surface, startTimer),
-  );
+  }
+  leaveUnreadPipesAtExit();
+  return exitAfterFlush(failure === undefined ? 0 : 1, noticesLeft ? [] : [stderr], {
+    startTimer,
+    onLeft: () => undefined,
+  });
 }

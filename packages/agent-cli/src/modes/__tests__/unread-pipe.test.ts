@@ -6,7 +6,7 @@ import { Writable } from 'node:stream';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
-import { writeWithoutWaiting } from '../unread-pipe.js';
+import { leaveUnreadPipesAtExit, writeWithoutWaiting } from '../unread-pipe.js';
 
 type TStream = Parameters<typeof writeWithoutWaiting>[0];
 
@@ -104,5 +104,36 @@ describe('a write to an unread pipe on Windows', () => {
 
     expect(Object.hasOwn(stream, '_write')).toBe(true);
     expect(setBlocking).not.toHaveBeenCalled();
+  });
+});
+
+describe('an exit past an unread pipe', () => {
+  function heldExit(platform: string) {
+    const once = vi.spyOn(process, 'once').mockReturnValue(process);
+    onTestFinished(() => once.mockRestore());
+    const called: unknown[][] = [];
+    const func = (declaration: string) => {
+      const name = /(\w+)\(/u.exec(declaration)![1];
+      return (...args: unknown[]) => {
+        called.push([name, ...args]);
+        return -1;
+      };
+    };
+    leaveUnreadPipesAtExit(platform, { load: () => ({ func }) });
+    return { once, called };
+  }
+
+  it('ends the process on Windows with the code of the exit, and not before it', () => {
+    const { once, called } = heldExit('win32');
+    expect(once).toHaveBeenCalledExactlyOnceWith('exit', expect.any(Function));
+    expect(called).toEqual([]);
+
+    (once.mock.calls[0]![1] as (code: number) => void)(3);
+
+    expect(called).toEqual([['GetCurrentProcess'], ['TerminateProcess', -1, 3]]);
+  });
+
+  it('is an ordinary one elsewhere', () => {
+    expect(heldExit('linux').once).not.toHaveBeenCalled();
   });
 });
