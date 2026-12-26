@@ -19,7 +19,7 @@ import type {
   IProductConfig,
   TConfigEnvironment,
 } from '@robota-sdk/product-config';
-import type { ICliRuntimeContext } from '../product/runtime-context.js';
+import type { ICliHostLimits, ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IStartCliOptions } from './cli-options-types.js';
 import type { IProductCliArtifact } from '../product/artifact.js';
 
@@ -48,9 +48,9 @@ export function resolveCliRuntimeContext(options: IStartCliOptions): ICliRuntime
   const declared = options.providerAdditions?.childEnvironment ?? [];
   const known = new Set(runtime.forwardedEnvironment);
   const limits = { ...hostLimitsOf(runtime), ...hostLimitsOf(options) };
-  const limitsStand =
-    limits.brokerTimeoutMs === runtime.brokerTimeoutMs &&
-    limits.subagentReadyTimeoutMs === runtime.subagentReadyTimeoutMs;
+  const limitsStand = Object.entries(limits).every(
+    ([name, limit]) => runtime[name as keyof ICliHostLimits] === limit,
+  );
   const forwardsAll = declared.every((name) => known.has(name));
   if (forwardsAll && limitsStand) return runtime;
   return Object.freeze({

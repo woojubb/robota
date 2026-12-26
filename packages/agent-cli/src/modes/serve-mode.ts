@@ -855,6 +855,9 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
                 attachTarget,
                 ...(secureWorkspaceFence ? { workspaceFence: secureWorkspaceFence } : {}),
                 restricted: opts.projectAccess?.status === 'restricted',
+                ...(opts.productRuntime.linkHandshakeTimeoutMs === undefined
+                  ? {}
+                  : { handshakeTimeoutMs: opts.productRuntime.linkHandshakeTimeoutMs }),
               });
         supervisedControl = await startListener(SECURE_SURFACES['control-socket'], productSecureMode(opts.productRuntime), () =>
           startSupervisedControl({

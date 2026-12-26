@@ -71,18 +71,20 @@ export interface ICliProductVocabulary extends ICommandProductVocabulary {
   readonly resumeCommand: (sessionId: string) => string;
 }
 
-/** How long this process waits for the ones it asks or starts, where its host says so: see `IStartCliOptions`. */
+/** How long this process waits for the ones it asks or starts or that link to it, where its host says so: see `IStartCliOptions`. */
 export interface ICliHostLimits {
   readonly brokerTimeoutMs?: number;
   readonly subagentReadyTimeoutMs?: number;
+  readonly linkHandshakeTimeoutMs?: number;
 }
 
 /** The limits a host gave, without those it leaves to the product. */
 export function hostLimitsOf(host: ICliHostLimits): ICliHostLimits {
-  const { brokerTimeoutMs, subagentReadyTimeoutMs } = host;
+  const { brokerTimeoutMs, subagentReadyTimeoutMs, linkHandshakeTimeoutMs } = host;
   return {
     ...(brokerTimeoutMs === undefined ? {} : { brokerTimeoutMs }),
     ...(subagentReadyTimeoutMs === undefined ? {} : { subagentReadyTimeoutMs }),
+    ...(linkHandshakeTimeoutMs === undefined ? {} : { linkHandshakeTimeoutMs }),
   };
 }
 

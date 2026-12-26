@@ -49,6 +49,12 @@ export interface IStartCliOptions {
    */
   subagentReadyTimeoutMs?: number;
   /**
+   * How long a client of a secure runtime's control socket, its spawner or its owner, may take to
+   * complete the handshake of its link: a whole number of milliseconds from 1 to 2^31-1, ten seconds
+   * without it. Host-owned, never chosen by settings or arguments.
+   */
+  linkHandshakeTimeoutMs?: number;
+  /**
    * The timer that ends the wait of `acp` and `mcp serve` for their session to shut down; the
    * system's without it. A session the editor replaces by loading another one has the framework's
    * own limit. Host-owned, never chosen by settings or arguments.
