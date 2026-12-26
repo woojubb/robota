@@ -97,11 +97,11 @@ export interface IUsagePluginOptions extends IPluginOptions {
   costRates?: Record<string, { input: number; output: number }>;
   /** Batch size for remote reporting */
   batchSize?: number;
-  /** Flush interval for batched reporting in milliseconds */
+  /** Flush interval for batched reporting in milliseconds, from 1 to 2147483647 */
   flushInterval?: number;
   /** Whether to aggregate statistics */
   aggregateStats?: boolean;
-  /** Aggregation interval in milliseconds */
+  /** Aggregation interval in milliseconds, from 1 to 2147483647 */
   aggregationInterval?: number;
 }
 

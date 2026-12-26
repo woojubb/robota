@@ -4,7 +4,12 @@
  * @internal
  */
 
-import { PluginError, EXECUTION_EVENTS, EXECUTION_EVENT_PREFIX } from '@robota-sdk/agent-core';
+import {
+  PluginError,
+  EXECUTION_EVENTS,
+  EXECUTION_EVENT_PREFIX,
+  requireTimerLimit,
+} from '@robota-sdk/agent-core';
 
 import type { TWebhookEventName, IWebhookEndpoint } from './types';
 
@@ -23,14 +28,15 @@ export const WEBHOOK_ERROR_EVENTS = { OCCURRED: 'error.occurred' as TWebhookEven
 
 /**
  * Validate all configured webhook endpoints. Throws PluginError for any
- * invalid URL or unsupported event name. @internal
+ * invalid URL or unsupported event name, and ConfigurationError for a timeout no
+ * timer holds. @internal
  */
 export function validateWebhookEndpoints(
   endpoints: IWebhookEndpoint[],
   pluginName: string,
   validEvents: TWebhookEventName[],
 ): void {
-  for (const endpoint of endpoints) {
+  for (const [index, endpoint] of endpoints.entries()) {
     if (!endpoint.url) {
       throw new PluginError(`Webhook endpoint URL is required`, pluginName);
     }
@@ -47,6 +53,10 @@ export function validateWebhookEndpoints(
         `Webhook endpoint URL must use http or https: ${endpoint.url}`,
         pluginName,
       );
+    }
+
+    if (endpoint.timeout !== undefined) {
+      requireTimerLimit(`endpoints[${index}].timeout`, endpoint.timeout);
     }
 
     if (endpoint.events) {

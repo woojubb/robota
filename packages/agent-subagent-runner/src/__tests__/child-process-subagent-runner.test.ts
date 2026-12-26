@@ -290,6 +290,59 @@ describe('ChildProcessSubagentRunner', () => {
     },
   );
 
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a kill grace of %d when the runner is made',
+    (killGraceMs) => {
+      expect(
+        () =>
+          new ChildProcessSubagentRunner(createDeps(), {
+            logSealing: 'plain',
+            workerEntry: FIXTURE_WORKER_ENTRY,
+            killGraceMs,
+            worktreeAdapter: STUB_WORKTREE_ADAPTER,
+            providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+          }),
+      ).toThrow(/\bkillGraceMs must be a whole number of milliseconds/);
+    },
+  );
+
+  it.each([-1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses a job whose time limit is %d before it starts a worker',
+    (timeoutMs) => {
+      const runner = new ChildProcessSubagentRunner(createDeps(), {
+        logSealing: 'plain',
+        workerEntry: FIXTURE_WORKER_ENTRY,
+        worktreeAdapter: STUB_WORKTREE_ADAPTER,
+        providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+      });
+      const job = createJob();
+      const limited = { ...job, request: { ...job.request, timeoutMs } };
+      const refusal = /\btimeoutMs must be a whole number of milliseconds/;
+
+      expect(() => runner.preflight(limited)).toThrow(refusal);
+      expect(() => runner.start(limited)).toThrow(refusal);
+      expect(spawnedChildren()).toHaveLength(0);
+    },
+  );
+
+  it('a job whose time limit is zero has none', async () => {
+    const runner = new ChildProcessSubagentRunner(createDeps(), {
+      logSealing: 'plain',
+      workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
+      worktreeAdapter: STUB_WORKTREE_ADAPTER,
+      providerDefinitions: TEST_PROVIDER_DEFINITIONS,
+    });
+    const job = createJob();
+
+    const handle = runner.start({ ...job, request: { ...job.request, timeoutMs: 0 } });
+
+    await expect(handle.result).resolves.toEqual({
+      taskId: 'agent_1',
+      output: 'completed:agent_1',
+    });
+  });
+
   it('forks the child into the job worktree, not the request cwd', async () => {
     // The worktree runner does not rewrite `request.cwd` to the worktree path; the worktree rides
     // on the job envelope — and this asserts the fork followed it. `request.cwd` stays at the parent

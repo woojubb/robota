@@ -1,3 +1,5 @@
+import { requireTimerLimit } from '@robota-sdk/agent-core';
+
 import { requestJson } from './http-client';
 import { decodeCreateVideoTaskResponse, decodeVideoTaskResponse } from './response-decoders';
 import { mapVideoJobSnapshot, mapInitialStatus, toIsoTimestamp } from './status-mapper';
@@ -25,6 +27,7 @@ export class BytedanceProvider implements IVideoGenerationProvider {
   private readonly options: IBytedanceProviderOptions;
 
   public constructor(options: IBytedanceProviderOptions) {
+    if (options.timeoutMs !== undefined) requireTimerLimit('timeoutMs', options.timeoutMs);
     this.options = options;
   }
 

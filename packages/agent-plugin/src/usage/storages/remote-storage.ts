@@ -3,6 +3,7 @@ import {
   type ILogger,
   StorageError,
   type TTimerId,
+  requireTimerLimit,
   startPeriodicTask,
   stopPeriodicTask,
 } from '@robota-sdk/agent-core';
@@ -31,6 +32,10 @@ export class RemoteUsageStorage implements IUsageStorage {
   private timer?: TTimerId;
   private logger: ILogger;
 
+  /**
+   * @param timeout - Milliseconds one request may take, from 1 to 2147483647. Zero is no limit.
+   * @param flushInterval - Milliseconds between two flushes, from 1 to 2147483647.
+   */
   constructor(
     apiUrl: string,
     apiKey: string,
@@ -41,10 +46,10 @@ export class RemoteUsageStorage implements IUsageStorage {
   ) {
     this.apiUrl = apiUrl;
     this.apiKey = apiKey;
-    this.timeout = timeout;
+    this.timeout = timeout === 0 ? 0 : requireTimerLimit('timeout', timeout);
     this.headers = headers;
     this.batchSize = batchSize;
-    this.flushInterval = flushInterval;
+    this.flushInterval = requireTimerLimit('flushInterval', flushInterval);
     this.logger = createLogger('RemoteUsageStorage');
 
     this.timer = startPeriodicTask(

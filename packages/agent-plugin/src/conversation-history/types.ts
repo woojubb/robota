@@ -46,7 +46,7 @@ export interface IConversationHistoryPluginOptions extends IPluginOptions {
   databaseDriver?: IDatabaseDriver;
   /** Whether to auto-save after each message */
   autoSave?: boolean;
-  /** Save interval in milliseconds for batch saving */
+  /** Save interval in milliseconds for batch saving, from 1 to 2147483647 */
   saveInterval?: number;
 }
 

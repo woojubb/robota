@@ -145,6 +145,10 @@ export interface IWebhookEndpoint {
   headers?: Record<string, string>;
   events?: TWebhookEventName[];
   retries?: number;
+  /**
+   * Milliseconds one request may take, from 1 to 2147483647; anything else is refused when the plugin
+   * is made. Default: 5000.
+   */
   timeout?: number;
   secret?: string;
 }
@@ -169,6 +173,7 @@ export interface IWebhookPluginOptions extends IPluginOptions {
   batching?: {
     enabled: boolean;
     maxSize: number;
+    /** Milliseconds between two flushes, from 1 to 2147483647; read only when batching is on */
     flushInterval: number;
   };
   /** Custom payload transformer */

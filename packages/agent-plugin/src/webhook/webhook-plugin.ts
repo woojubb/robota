@@ -13,6 +13,7 @@ import {
   createLogger,
   type ILogger,
   PluginError,
+  requireTimerLimit,
 } from '@robota-sdk/agent-core';
 
 import { WebhookHttpClient } from './http-client';
@@ -130,7 +131,7 @@ export class WebhookPlugin extends AbstractPlugin<IWebhookPluginOptions, IWebhoo
 
     if (this.pluginOptions.batching.enabled) {
       this.queue.setupBatching(
-        this.pluginOptions.batching.flushInterval,
+        requireTimerLimit('batching.flushInterval', this.pluginOptions.batching.flushInterval),
         this.getEndpointsForEvent.bind(this),
       );
     }

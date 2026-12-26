@@ -43,7 +43,7 @@ export interface IErrorHandlingPluginOptions extends IPluginOptions {
   strategy: TErrorHandlingStrategy;
   /** Maximum number of retry attempts */
   maxRetries?: number;
-  /** Initial delay between retries in milliseconds */
+  /** Initial delay between retries in milliseconds, from 1 to 2147483647 */
   retryDelay?: number;
   /** Whether to log errors */
   logErrors?: boolean;
