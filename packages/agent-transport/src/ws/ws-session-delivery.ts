@@ -2,15 +2,11 @@ import {
   createOutboundDelivery,
   createPendingStallClock,
   DEFAULT_MAX_PENDING_BYTES,
-  isOverPendingBudget,
 } from '../index';
+import { spentBudget } from '../outbound-delivery.js';
 import { WebSocket } from 'ws';
 
-import type {
-  IPendingStallClock,
-  TOutboundDeliver,
-  TServerMessage,
-} from '../index';
+import type { IPendingStallClock, TOutboundDeliver, TServerMessage } from '../index';
 
 /**
  * Connection-scoped session delivery lifecycle shared by sync and async WebSocket failures.
@@ -67,10 +63,7 @@ export class WsSessionDelivery {
   readonly deliverBinary = (frame: Uint8Array): void => {
     if (this.closed) return;
     if (this.socket.readyState !== WebSocket.OPEN) return;
-    if (
-      isOverPendingBudget(this.socket.bufferedAmount) ||
-      this.stallClock.observe(this.socket.bufferedAmount) !== undefined
-    ) {
+    if (spentBudget(this.socket.bufferedAmount, this.stallClock) !== undefined) {
       this.close();
       return;
     }
