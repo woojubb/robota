@@ -24,6 +24,7 @@ import type { IOperatorApprover } from '@robota-sdk/agent-interface/session-mobi
 import {
   MeshLinkEndedError,
   MeshRelayNeededError,
+  type IDeviceMeshLink,
   type IDeviceMeshRefusal,
 } from '@robota-sdk/agent-transport/webrtc';
 
@@ -59,9 +60,13 @@ function fakeOpen() {
   const close = vi.fn();
   const refresh = vi.fn(async () => undefined);
   const refusals: ((refusal: IDeviceMeshRefusal) => void)[] = [];
+  const links: ((link: IDeviceMeshLink) => void)[] = [];
   const endpoint = {
     node: {
-      onLink: () => () => undefined,
+      onLink: (handler: (link: IDeviceMeshLink) => void) => {
+        links.push(handler);
+        return () => undefined;
+      },
       onRefusal: (handler: (refusal: IDeviceMeshRefusal) => void) => {
         refusals.push(handler);
         return () => undefined;
@@ -75,7 +80,31 @@ function fakeOpen() {
   const refuse = (refusal: IDeviceMeshRefusal): void => {
     for (const handler of refusals) handler(refusal);
   };
-  return { open, close, refuse, refresh };
+  const link = (deviceId: string): void => {
+    const linked = {
+      admission: { deviceId, locality: 'local' },
+      onMessage: () => () => undefined,
+      onFileChannel: () => () => undefined,
+      onClose: () => () => undefined,
+    } as unknown as IDeviceMeshLink;
+    for (const handler of links) handler(linked);
+  };
+  return { open, close, refuse, refresh, link };
+}
+
+/** An attempt that ended before admission, refused with the transport's own account of it. */
+function ended(
+  deviceId: string,
+  details: Pick<ConstructorParameters<typeof MeshLinkEndedError>[0], 'end' | 'stage'> & {
+    readonly detail?: string;
+    readonly cause?: unknown;
+  },
+): IDeviceMeshRefusal {
+  return {
+    deviceId,
+    end: details.end,
+    error: new MeshLinkEndedError({ role: 'offerer', ...details }),
+  };
 }
 
 const APPROVER: IOperatorApprover = { approve: async () => false };
@@ -357,24 +386,88 @@ describe('opening the mesh at startup', () => {
     expect(said.join('\n')).toMatch(/relay\.serve/);
   });
 
-  it('says when a device needs a relay, once, and says nothing of other refusals', async () => {
-    await withIdentity();
-    const { open, refuse } = fakeOpen();
-    const said: string[] = [];
-    const mesh = host({ mesh: { enabled: true, options: NO_INTERNET } }, open, said);
-    await mesh.start({ operatorApprover: APPROVER });
-    const needed = new MeshRelayNeededError('device-b', 'relay-only');
-    refuse({ deviceId: 'device-b', end: 'signaling', error: needed });
-    refuse({ deviceId: 'device-b', end: 'signaling', error: needed });
-    refuse({
-      deviceId: 'device-c',
-      end: 'handshake',
-      error: new MeshLinkEndedError({ end: 'handshake', stage: 'handshake', role: 'offerer' }),
+  describe('a device that could not be linked', () => {
+    async function opened() {
+      await withIdentity();
+      const { open, refuse, link } = fakeOpen();
+      const said: string[] = [];
+      const mesh = host({ mesh: { enabled: true, options: NO_INTERNET } }, open, said);
+      await mesh.start({ operatorApprover: APPROVER });
+      return { mesh, refuse, link, said };
+    }
+
+    it('is said to need a relay once, with the settings that give it one', async () => {
+      const { refuse, said } = await opened();
+      const needed = new MeshRelayNeededError('device-b', 'relay-only');
+      refuse({ deviceId: 'device-b', end: 'signaling', error: needed });
+      refuse({ deviceId: 'device-b', end: 'signaling', error: needed });
+      expect(said).toEqual([
+        `device device-b could not be linked: ${needed.message} ` +
+          'See `transports.mesh.options.relay` and `turnServers`.',
+      ]);
     });
-    const relayLines = said.filter((line) => line.includes('a relay device is needed'));
-    expect(relayLines).toHaveLength(1);
-    expect(relayLines[0]).toContain('device-b');
-    expect(said.join('\n')).not.toContain('device-c');
+
+    it('is said with what caused the end, and without the relay settings', async () => {
+      const { refuse, said } = await opened();
+      const cause = new Error('the handshake was refused');
+      refuse(ended('device-b', { end: 'handshake', stage: 'handshake', cause }));
+      expect(said).toEqual(['device device-b could not be linked: the handshake was refused']);
+    });
+
+    it("is said with the link's own account when nothing else caused the end", async () => {
+      const { refuse, said } = await opened();
+      refuse(
+        ended('device-b', { end: 'closed', stage: 'connecting', detail: 'connection failed' }),
+      );
+      expect(said).toHaveLength(1);
+      expect(said[0]).toMatch(
+        /^device device-b could not be linked: .*connecting.*connection failed/,
+      );
+    });
+
+    it('is said with the reason of a refusal that no link gave', async () => {
+      const { refuse, said } = await opened();
+      const error = new Error('peer device was revoked');
+      refuse({ deviceId: 'device-b', end: 'closed', error });
+      refuse({ deviceId: 'device-c', end: 'closed' });
+      expect(said).toEqual([
+        'device device-b could not be linked: peer device was revoked',
+        'device device-c could not be linked: closed',
+      ]);
+    });
+
+    it('is called by its name in the device list', async () => {
+      const { mesh, refuse, said } = await opened();
+      refuse({ deviceId: mesh.ownDeviceId()!, end: 'closed' });
+      expect(said).toEqual(['laptop could not be linked: closed']);
+    });
+
+    it('is said once for each kind of refusal, whatever the text and the order they come in', async () => {
+      const { refuse, said } = await opened();
+      const timeout = (detail: string) =>
+        ended('device-b', { end: 'timeout', stage: 'connecting', detail });
+      refuse(timeout('3 candidates'));
+      refuse(timeout('4 candidates'));
+      expect(said).toHaveLength(1);
+      refuse(ended('device-b', { end: 'timeout', stage: 'handshake' }));
+      refuse(ended('device-b', { end: 'closed', stage: 'handshake' }));
+      expect(said).toHaveLength(3);
+      refuse(timeout('5 candidates'));
+      expect(said).toHaveLength(3);
+      // Another device is told apart.
+      refuse(ended('device-c', { end: 'timeout', stage: 'connecting' }));
+      expect(said).toHaveLength(4);
+    });
+
+    it('is said again once it had linked in between', async () => {
+      const { mesh, refuse, link, said } = await opened();
+      const refusal = ended('device-b', { end: 'timeout', stage: 'connecting' });
+      refuse(refusal);
+      link('device-b');
+      expect(mesh.isLinked('device-b')).toBe(true);
+      refuse(refusal);
+      expect(said).toHaveLength(2);
+    });
   });
 
   it('refuses a malformed relay setting at startup, naming it', async () => {
