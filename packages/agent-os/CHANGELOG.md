@@ -1,5 +1,13 @@
 # @robota-sdk/agent-os
 
+## 3.5.0
+### Minor Changes
+
+- 713468b: On Windows `killProcessTree` is over only once the whole tree has ended, as it is on POSIX for a process group. It settled with the direct child, which is often a launcher such as Git for Windows' `git.exe`, while the program behind it was still ending and holding its working directory, so removing that directory right after a stop could fail with `EBUSY`.
+- 450a64f: `IFileAuthorityTestHooks` takes an optional `isRootFileSystemSupported`, so a test of root comparison
+  does not depend on the file system its temporary directory is on. The production entry points are
+  unchanged.
+
 ## 3.4.0
 ### Minor Changes
 
