@@ -580,7 +580,7 @@ describe('teardown hygiene', () => {
     session.shutdown.mockReturnValue(new Promise<void>(() => undefined)); // never resolves
 
     let resolved = false;
-    const done = channel.shutdown({ timeoutMs: 5_000 }).then(() => {
+    const done = channel.shutdown().then(() => {
       resolved = true;
     });
     await vi.advanceTimersByTimeAsync(4_999);
@@ -597,7 +597,7 @@ describe('teardown hygiene', () => {
     const session = getMockSession(channel);
     session.shutdown.mockReturnValue(new Promise<void>(() => undefined)); // never resolves
 
-    const done = channel.shutdown({ timeoutMs: 5_000 });
+    const done = channel.shutdown();
     await vi.advanceTimersByTimeAsync(4_999);
     expect(session.releaseSessionClaim).not.toHaveBeenCalled();
 

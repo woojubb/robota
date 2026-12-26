@@ -31,7 +31,7 @@ function makeFakeChannel(): ITuiAppChannelPort & { emitChange: () => void } {
     terminalHandoffController: undefined,
     sessionName: undefined,
     start: () => Promise.resolve(),
-    stop: () => Promise.resolve(),
+    stop: () => Promise.resolve({ outcome: 'finished' }),
     subscribe: (handler) => {
       onChange = handler;
       return () => {
