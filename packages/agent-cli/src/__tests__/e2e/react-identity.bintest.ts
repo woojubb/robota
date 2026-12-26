@@ -14,8 +14,9 @@ import { removeTestHome } from '../helpers/test-home.js';
 
 /**
  * Installs the packed CLI as a user does, from the npm registry, so its answer is about what the
- * registry serves today and not only about this source. No job runs it; run it on a built CLI, by hand,
- * when the React of the CLI or of its terminal UI changes: `test:bin react-identity`.
+ * registry serves today and not only about this source. That is why the CI job for the built CLI leaves
+ * it out. It is part of the installed-CLI acceptance of a CLI release, run on the built CLI with
+ * `test:bin react-identity`; run it the same way when the React of the CLI or of its terminal UI changes.
  */
 it.for(['19.2.7', '19.3.1'])(
   'starts an installed interactive CLI alongside a web UI using React %s',
