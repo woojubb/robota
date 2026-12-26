@@ -1,12 +1,21 @@
 import type { MeshLinkEndedError } from '@robota-sdk/agent-transport/webrtc';
 
-/**
- * Why a device link ended, in the operator's words: what caused it when something did, else the
- * link's own account of how far it got. An end called `closed` keeps that account too, because a
- * connection that failed under the link ends as `closed` and says so nowhere else.
- */
-export function describeLinkEnd(error: MeshLinkEndedError): string {
-  const { cause } = error;
-  if (cause === undefined) return error.message;
+function message(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+/** Before admission even a plain close can carry the only account of how far the link got. */
+export function describeLinkEnd(error: MeshLinkEndedError | undefined): string {
+  if (error === undefined) return 'the connection closed';
+  if (error.end === 'stalled') return 'it stopped reading what was sent to it';
+  const { cause } = error;
+  if (cause !== undefined) return message(cause);
+  if (error.stage === 'admitted' && error.end === 'closed') return 'the connection closed';
+  return error.message;
+}
+
+/** A failed send can find the link already closed, or fail on a link that is still open. */
+export function describeSendFailure(end: MeshLinkEndedError | undefined, error?: unknown): string {
+  if (end === undefined && error !== undefined) return message(error);
+  return `the link to the device closed: ${describeLinkEnd(end)}`;
 }

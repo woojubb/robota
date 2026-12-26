@@ -103,13 +103,13 @@ const DEFAULT_MCP_CLIENT_TIMEOUTS: IMCPTimeouts = {
 };
 
 /**
- * The five supervisor timeouts with `toolCallMs` set from the resolved
- * `mcp.callTimeoutMs` setting (`mcp-settings.ts`) — `startupMs`, `perCallMs`, `globalDefaultMs` and
- * `idleMs` keep their defaults untouched. The one caller, `mcp-startup.ts`, passes the result
- * as {@link IMcpClientCompositionDeps.timeouts}.
+ * The host bounds session startup. The user's MCP setting governs each tool call independently.
  */
-export function buildMcpClientTimeouts(callTimeoutMs: number): IMCPTimeouts {
-  return { ...DEFAULT_MCP_CLIENT_TIMEOUTS, toolCallMs: callTimeoutMs };
+export function buildMcpClientTimeouts(
+  callTimeoutMs: number,
+  startupMs = DEFAULT_MCP_CLIENT_TIMEOUTS.startupMs,
+): IMCPTimeouts {
+  return { ...DEFAULT_MCP_CLIENT_TIMEOUTS, startupMs, toolCallMs: callTimeoutMs };
 }
 
 /** One helper run the host is asked to perform, for an allowed helper of an admitted server. */

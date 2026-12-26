@@ -78,6 +78,8 @@ export interface IComposeMcpClientForStartupInput {
   readonly projectAccess: TWorkspaceProjectAccess;
   readonly cwd: string;
   readonly env: NodeJS.ProcessEnv;
+  /** The host's limit for starting each session, independent of a tool call's budget. */
+  readonly startupMs?: number;
   /** Host execution capabilities supplied independently of settings. */
   readonly stdioAuthorities?: Readonly<Record<string, IMCPStdioAuthority>>;
   readonly approvalStore?: IMCPActivationApprovalStore;
@@ -328,7 +330,7 @@ export async function composeMcpClientForStartup(
       },
       reportDiagnostic: input.reportDiagnostic,
     }),
-    timeouts: buildMcpClientTimeouts(settings.callTimeoutMs),
+    timeouts: buildMcpClientTimeouts(settings.callTimeoutMs, input.startupMs),
     createResultSpillStore: () =>
       createProductToolResultSpillStore(input.productRuntime, {
         onCleanupFailure: (reason) =>

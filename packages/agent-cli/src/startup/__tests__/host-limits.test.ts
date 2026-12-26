@@ -17,6 +17,7 @@ const ZERO: Record<keyof ICliHostLimits, 'no limit' | 'refused'> = {
   brokerTimeoutMs: 'no limit',
   subagentReadyTimeoutMs: 'refused',
   linkHandshakeTimeoutMs: 'refused',
+  mcpStartupTimeoutMs: 'refused',
 };
 
 describe.each(Object.keys(ZERO) as (keyof ICliHostLimits)[])('%s', (name) => {

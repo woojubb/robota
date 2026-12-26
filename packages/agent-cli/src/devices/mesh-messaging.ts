@@ -15,6 +15,7 @@ import {
   type IPeerIngressPort,
   type IPeerSendOptions,
 } from '../remote-control/local-peer-messaging.js';
+import { describeSendFailure } from './link-end.js';
 
 import type {
   IPeerMessage,
@@ -237,7 +238,7 @@ export class MeshMessaging {
         ACK_TIMEOUT_MS,
       );
       timer.unref?.();
-      const offClose = link.onClose(() => done(failed('the link to the device closed')));
+      const offClose = link.onClose(() => done(failed(describeSendFailure(link.closeCause))));
       const done = (ack: IPeerMessageAck): void => {
         clearTimeout(timer);
         offClose();
@@ -250,7 +251,7 @@ export class MeshMessaging {
     try {
       link.send(JSON.stringify(frame));
     } catch (error) {
-      this.waiting.get(key)?.(failed(error instanceof Error ? error.message : String(error)));
+      this.waiting.get(key)?.(failed(describeSendFailure(link.closeCause, error)));
     }
     return answered;
   }

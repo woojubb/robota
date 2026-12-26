@@ -700,6 +700,9 @@ async function runCliCore(
         mode: mcpStartupMode,
         askSurface: mcpAskSurface,
         appSurface: mcpAppSurface,
+        ...(productRuntime.mcpStartupTimeoutMs === undefined
+          ? {}
+          : { startupMs: productRuntime.mcpStartupTimeoutMs }),
         ...(options.mcpStdioAuthorities === undefined
           ? {}
           : { stdioAuthorities: options.mcpStdioAuthorities }),
