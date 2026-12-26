@@ -568,8 +568,14 @@ and the same headless project-access/trust decision as `--serve`, and never prom
 the protocol stream. From entry until shutdown, all product notices use stderr while stdout is
 reserved for MCP frames. SIGINT, SIGTERM, stdin/client close, startup failure, and carrier failure all
 enter one idempotent cleanup path; a normal close exits 0, a failure exits nonzero. The first failure
-is the reason the run gives, and one that follows it during cleanup is a line on stderr. No WebSocket
-or TUI transport starts in this mode.
+is the reason the run gives, and one that follows it during cleanup is a line on stderr. After a normal
+close the wait for the session to shut down is bounded, and so is the wait after it for the client to
+take what was written, each on its own, so that a slow hook leaves a client that does read its time.
+What is late is left and said on stderr, and the exit stays 0: the client had already ended the
+conversation. Output lost for another reason than the client closing its end is a failure. How long the
+run's other resources take to close is not bounded here, nor is a session load that is still under way.
+On Windows a write blocks until the client reads it, so there a client that keeps the pipe open unread
+can still hold the process. No WebSocket or TUI transport starts in this mode.
 
 The HTTP token-file variant creates the token file exclusively with owner-only permissions, never
 puts the bearer in command arguments or stdout, and removes its own token file during shutdown; it

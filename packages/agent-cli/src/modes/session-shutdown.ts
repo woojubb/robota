@@ -1,8 +1,10 @@
 import { printable } from '../remote-control/operator-approval.js';
 import { writeErrorText } from '../terminal-output/for-person.js';
 
-/** How long a mode waits for a session to shut down before it leaves it. */
-const SHUTDOWN_TIMEOUT_MS = 5000;
+/** How long a mode that is over waits: for its session, and then for its client to take what was written. */
+const LEAVE_TIMEOUT_MS = 5000;
+/** The same as a line on stderr says it. */
+export const LEAVE_TIMEOUT_TEXT = `${LEAVE_TIMEOUT_MS / 1000} seconds`;
 const REPORTED_MAX_CHARS = 256;
 
 /** Calls `callback` once `delayMs` have passed; what it returns cancels that. */
@@ -13,13 +15,32 @@ const systemTimer: TSessionShutdownTimer = (callback, delayMs) => {
   return () => clearTimeout(timer);
 };
 
+/** Whether `work` ends before the limit does; what is late goes on, and nobody waits for it. */
+export async function endsInTime(
+  work: Promise<unknown>,
+  startTimer: TSessionShutdownTimer = systemTimer,
+): Promise<boolean> {
+  let cancelTimer: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      work.then(() => true),
+      new Promise<false>((resolve) => {
+        cancelTimer = startTimer(() => resolve(false), LEAVE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    cancelTimer?.();
+  }
+}
+
 interface IShutdownSession {
   shutdown(options?: { reason?: string; message?: string }): Promise<void>;
   releaseSessionClaim?(): void;
   getStatusSnapshot?(): { readonly sessionId: string };
 }
 
-function reported(text: string): string {
+/** `text` as a line on stderr quotes it. */
+export function reported(text: string): string {
   return printable(text, REPORTED_MAX_CHARS);
 }
 
@@ -43,25 +64,17 @@ export async function shutdownSession(
   session: IShutdownSession,
   message: string,
   surface: string,
-  startTimer: TSessionShutdownTimer = systemTimer,
+  startTimer?: TSessionShutdownTimer,
 ): Promise<void> {
-  let cancelTimer: (() => void) | undefined;
   try {
-    const finished = await Promise.race([
-      session.shutdown({ reason: 'other', message }).then(() => true),
-      new Promise<false>((resolve) => {
-        cancelTimer = startTimer(() => resolve(false), SHUTDOWN_TIMEOUT_MS);
-      }),
-    ]);
-    if (!finished) {
+    if (!(await endsInTime(session.shutdown({ reason: 'other', message }), startTimer))) {
       writeErrorText(
         `${surface}: left ${nameOf(session)} before its shutdown had finished, after ` +
-          `${SHUTDOWN_TIMEOUT_MS / 1000} seconds. A hook or turn of it may still be running, and the ` +
+          `${LEAVE_TIMEOUT_TEXT}. A hook or turn of it may still be running, and the ` +
           'end of that turn may not be saved.\n',
       );
     }
   } finally {
-    cancelTimer?.();
     session.releaseSessionClaim?.();
   }
 }

@@ -1,9 +1,9 @@
 /**
  * `acp` and `mcp serve` end when their client goes away, whatever a hook of the user's still does:
- * the wait for the session is bounded, what is left behind is said on stderr, and the exit is the
- * one of a normal close. Each case runs the real CLI in a process of its own on the SDK of this
+ * the waits for the session and for the client to read are bounded, what is left behind is said on
+ * stderr, and the exit is the one of a normal close. Each case runs the real CLI in a process of its own on the SDK of this
  * checkout, whose session waits for its hooks. The hook holds until the test ends it, and the test
- * holds the timer of the bound, so nothing here depends on how long anything takes.
+ * holds the timer of the bounds, so nothing here depends on how long anything takes.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -172,7 +172,7 @@ async function serveWithHeldHook(
       return limit;
     },
     reached,
-    /** What the process waits for has come: the limit has passed, or its resource has closed. */
+    /** What the process waits for has come: the limit of that wait has passed, or its resource has closed. */
     goOn(): void {
       child.send('go on');
     },
@@ -181,6 +181,7 @@ async function serveWithHeldHook(
 }
 
 const LEFT = /: left session [\w-]+ before its shutdown had finished, after 5 seconds\./u;
+const LEFT_UNREAD = 'MCP: left output its client had not read after 5 seconds.\n';
 
 describe('a server mode whose client went away while a hook still runs', () => {
   it('mcp serve leaves a slow Stop hook and exits as after a normal close', async () => {
@@ -226,14 +227,35 @@ describe('a server mode whose client went away while a hook still runs', () => {
 
   itWithOutputOnItsWay('mcp serve hands over what it has written before it exits', async () => {
     const { server, unread } = await serveUnreadAnswers();
+    const waitsForItsClient = server.reached('limit');
     server.goOn();
     await server.said(LEFT);
+    await waitsForItsClient;
     server.child.stdout!.resume();
 
     expect(await server.ended).toBe(0);
+    expect(server.stderr()).not.toContain(LEFT_UNREAD);
     const answered = new Set(server.answers.map((answer) => answer.id));
     expect(unread.filter((id) => !answered.has(id))).toEqual([]);
   });
+
+  itWithOutputOnItsWay(
+    'mcp serve leaves a client that keeps the pipe and does not read',
+    async () => {
+      const { server } = await serveUnreadAnswers();
+      const waitsForItsClient = server.reached('limit');
+      server.goOn();
+      expect(await waitsForItsClient).toEqual({ at: 'limit', delayMs: 5000 });
+      // The pipe closes for the test only once it is read, so the end of the process is its 'exit'.
+      const exited = new Promise((resolve) => server.child.once('exit', resolve));
+      server.goOn();
+
+      expect(await exited).toBe(0);
+      server.child.stdout!.destroy();
+      await server.ended;
+      expect(server.stderr()).toContain(LEFT_UNREAD);
+    },
+  );
 
   itWithOutputOnItsWay(
     'mcp serve exits the same when the client no longer takes that',

@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { exitProtocolMode, reserveMcpStdout } from '../mcp-stdio-output.js';
+
+import type { IProtocolOutput } from '../mcp-stdio-output.js';
+
+type TWritten = (error?: Error | null) => void;
+
+/** The client's end of stdout: the first frame stays unread until the test has it taken or failed. */
+let takeFrame: TWritten | undefined;
+let said: string[];
+let exit: ReturnType<typeof vi.spyOn>;
+let output: IProtocolOutput;
+
+beforeEach(() => {
+  said = [];
+  takeFrame = undefined;
+  vi.spyOn(process.stdout, 'write').mockImplementation(((
+    _chunk: unknown,
+    _encoding: unknown,
+    written: TWritten,
+  ) => {
+    if (takeFrame !== undefined) written();
+    else takeFrame = written;
+    return false;
+  }) as never);
+  vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => {
+    said.push(String(chunk));
+    return true;
+  });
+  exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+  output = reserveMcpStdout();
+});
+afterEach(() => {
+  output.restore();
+  vi.restoreAllMocks();
+});
+
+const failed = (code: string): Error => Object.assign(new Error(`${code}: write failed`), { code });
+
+function heldTimer() {
+  const cancel = vi.fn();
+  const startTimer = vi.fn((_pass: () => void, _delayMs: number) => cancel);
+  return { cancel, startTimer, pass: () => startTimer.mock.calls[0]![0]() };
+}
+
+describe('the exit of a mode that speaks a protocol on stdout', () => {
+  it('is 0 and silent once the client has taken everything', async () => {
+    const timer = heldTimer();
+    output.protocol.write('an answer');
+    const done = exitProtocolMode(output, 'MCP', timer.startTimer);
+    expect(exit).not.toHaveBeenCalled();
+
+    takeFrame!();
+    await done;
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+    expect(timer.cancel).toHaveBeenCalledOnce();
+    expect(said).toEqual([]);
+  });
+
+  it('is 0 and says so when the client has not read by the limit', async () => {
+    const timer = heldTimer();
+    output.protocol.write('an answer');
+    const done = exitProtocolMode(output, 'ACP', timer.startTimer);
+
+    timer.pass();
+    await done;
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+    expect(said).toEqual(['ACP: left output its client had not read after 5 seconds.\n']);
+  });
+
+  it.each(['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_DESTROYED'])(
+    'is 0 and silent when the client closed its end (%s)',
+    async (code) => {
+      output.protocol.write('an answer');
+      const done = exitProtocolMode(output, 'MCP', heldTimer().startTimer);
+
+      takeFrame!(failed(code));
+      await done;
+
+      expect(output.failure()).toBeUndefined();
+      expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+      expect(said).toEqual([]);
+    },
+  );
+
+  it('is 1 and gives the reason when the output was lost for another one', async () => {
+    output.protocol.write('an answer');
+    output.protocol.write('another one, never tried');
+    const done = exitProtocolMode(output, 'MCP', heldTimer().startTimer);
+
+    takeFrame!(failed('EIO'));
+    await done;
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(said).toEqual(['MCP: could not hand over its last output: EIO: write failed\n']);
+  });
+
+  it('is 1 also when that happened before the mode came to its exit', async () => {
+    const heard = new Promise((resolve) => output.protocol.once('error', resolve));
+    output.protocol.write('an answer');
+    takeFrame!(failed('ENOSPC'));
+    await heard;
+
+    await exitProtocolMode(output, 'MCP', heldTimer().startTimer);
+
+    expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+    expect(said).toEqual(['MCP: could not hand over its last output: ENOSPC: write failed\n']);
+  });
+});
