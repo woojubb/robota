@@ -31,9 +31,7 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
   () => {
     afterEach(endSourceRuns);
 
-    it('saves the original call before its effect and resumes with one unknown-outcome receipt', async ({
-      signal,
-    }) => {
+    it('saves the original call before its effect and resumes with one unknown-outcome receipt', async () => {
       const root = mkdtempSync(join(tmpdir(), 'source-cli-interruption-'));
       const home = join(root, 'home');
       onTestFinished(() => removeTestHome(root, createBuiltInBinaryRuntime(home)));
@@ -118,14 +116,7 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
       const originalPrompt = 'Run the one-time marker command.';
       const owner = spawnSourceRun(
         launcher,
-        [
-          '-p',
-          originalPrompt,
-          '--permission-mode',
-          'bypassPermissions',
-          '--output-format',
-          'json',
-        ],
+        ['-p', originalPrompt, '--permission-mode', 'bypassPermissions', '--output-format', 'json'],
         {
           cwd: workspace,
           env,
@@ -145,11 +136,7 @@ describe.runIf(process.platform === 'linux' || process.platform === 'darwin')(
       // The request closes only when its holder is killed, and the holder ignores SIGTERM: this is the
       // SIGKILL sent to its group, which reaches every member at once. The process table is not asked
       // as well, because members may still be exiting and unreaped ones keep the group listed.
-      // A surviving group ends the wait at the test's limit, so that the clean-up below still runs.
-      const limit = new Promise<never>((_resolve, reject) =>
-        signal.addEventListener('abort', () => reject(new Error('The shell group survived.'))),
-      );
-      await Promise.race([shellGone, limit]);
+      await shellGone;
 
       // Only Linux can prove a project write stays under the trusted root; elsewhere sessions go to the user store.
       const sessions =
