@@ -121,7 +121,7 @@ async function readTerminalLine(
 ): Promise<string> {
   const reader = new SecretLineReader({ write: (text) => output.write(text) });
   output.write(prompt);
-  const stopListening = reader.listen(input);
+  const stopFollowing = reader.follow(input);
   try {
     input.setRawMode?.(true);
     input.resume();
@@ -133,6 +133,6 @@ async function readTerminalLine(
   } finally {
     input.setRawMode?.(false);
     input.pause();
-    stopListening();
+    stopFollowing();
   }
 }

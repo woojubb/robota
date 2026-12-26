@@ -134,10 +134,10 @@ export class SecretLineReader {
   constructor(private readonly output: Pick<ISecretTerminalOutput, 'write'>) {}
 
   /**
-   * Hear `input` until the returned function is called. An input that ends, closes or fails, or had
+   * Follow `input` until the returned function is called. An input that ends, closes or fails, or had
    * before, cancels the read that waits and refuses later ones: a line without Enter is no line.
    */
-  listen(
+  follow(
     input: Pick<ISecretTerminalInput, 'on' | 'off' | 'readableEnded' | 'destroyed'>,
   ): () => void {
     let gone = false;
@@ -350,7 +350,7 @@ export function openSecretTerminal(
       const reader = new SecretLineReader(output);
       // The work may still write when the terminal is gone, and nobody is left to read it.
       output.on('error', terminalGone);
-      const stopListening = reader.listen(input);
+      const stopFollowing = reader.follow(input);
       const terminal: ISecretTerminal = {
         write: (text) => {
           output.write(text);
@@ -371,7 +371,7 @@ export function openSecretTerminal(
       } finally {
         input.setRawMode?.(wasRaw);
         if (wasPaused) input.pause();
-        stopListening();
+        stopFollowing();
         output.write(`${BLANK}${LEAVE_ALT_SCREEN}`);
         tty.close();
       }
