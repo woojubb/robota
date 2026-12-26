@@ -222,6 +222,11 @@ export interface IPreparedRestoredSchedules {
 }
 
 export interface IBackgroundTaskManager {
+  /**
+   * Takes a task on. A time limit of the request (`timeoutMs`, and for an agent task `idleTimeoutMs` and
+   * `maxRuntimeMs`) is a whole number of milliseconds from 1 to 2147483647, or 0 for no limit, whatever
+   * the kind of the task; any other value is rejected as invalid before the task exists.
+   */
   spawn(request: TBackgroundTaskRequest): Promise<IBackgroundTaskState>;
   wait(taskId: string): Promise<IBackgroundTaskResult>;
   /**
@@ -270,7 +275,15 @@ export interface IBackgroundTaskManagerOptions {
   onObserverFailure?: TObserverFailureReporter<TBackgroundTaskEvent>;
   /** Host-selected warning identity used when no custom reporter is supplied. */
   observerFailureWarningCode?: string;
+  /**
+   * Milliseconds an agent task may go without activity, from 1 to 2147483647; 0 is no limit, and the
+   * manager is not made with any other value. A request's own limit comes first. Default: 240000.
+   */
   agentIdleTimeoutMs?: number;
+  /**
+   * Milliseconds an agent task may run in all, by the same rule as `agentIdleTimeoutMs`. A request's own
+   * limit comes first. Default: 0, no limit.
+   */
   agentMaxRuntimeMs?: number;
   agentOutputLimitBytes?: number;
   agentMaxTextDeltas?: number;
