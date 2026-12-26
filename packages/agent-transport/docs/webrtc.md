@@ -126,7 +126,8 @@ ends the node. Between two devices the one with the lower device id offers.
 An `IDeviceMeshLink` carries `admission`, `channelBinding` and an `authority`, the `ConnectionAuthority` of
 `@robota-sdk/agent-interface/session-mobility` that answers what the peer may do on this connection. It
 sends and receives messages (`send`, `onMessage`), opens a channel of its own for one file transfer
-(`openFileChannel`, `onFileChannel`) and reports its end (`onClose`, `close`).
+(`openFileChannel`, `onFileChannel`) and reports its end (`onClose`, `close`), with why in `closeCause`.
+A peer that stops reading its messages loses the connection; the cause then has the end `stalled`.
 
 Discovery and signaling for the mesh try what reveals least first. `startLanMeshRelay` builds a
 `DiscoveringMeshRelay` over this device's direct signaling endpoint that looks for a peer in the address

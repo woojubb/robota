@@ -2,13 +2,11 @@
  * `run()` and `runStream()` are two ENTRIES into one turn, asserted as such.
  *
  * Every case below runs the SAME assertion against BOTH entry points from one table. That shape is
- * the deliverable, not a convenience: the turn used to be implemented twice, and each capability was
- * copied into the second implementation only when someone remembered to. Six were copied one at a
- * time and the seventh — the system prompt — reached a beta missing. A per-path test suite is what
- * made that survivable, so the fix ships with a suite that cannot pass for one path alone.
+ * the deliverable, not a convenience: with a suite per path, a capability that one entry drops
+ * could be missed, and this one cannot pass for one path alone.
  *
  * A capability added to the turn belongs in this table. If it can only be written for one entry
- * point, the seam has been broken again and that is the finding.
+ * point, the seam is broken and that is the finding.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -179,7 +177,7 @@ describe.each(ENTRY_POINTS)('turn parity — %s()', (entry) => {
 
     // Identity is deliberately not asserted: the shared provider helper hands the provider a linked
     // controller of its own so it can also fire the idle timeout. What both entries must do is
-    // supply a signal at all -- one of them used to supply none.
+    // supply a signal at all.
     expect(scripted.chatOptions[0]?.signal).toBeDefined();
   });
 

@@ -103,7 +103,8 @@ describe('SemanticMemoryStore decorator', () => {
 
   it('adapter-gating by composition — decorated store hits the adapter; the plain base does NOT', async () => {
     // The MEANINGFUL contrast: the SAME adapter is reached only through the decorator. A surface that composes the
-    // decorator gets semantic recall + index; a surface that injects the plain base store gets neither (today's behavior).
+    // decorator gets semantic recall + index; a surface that injects the plain base store gets
+    // neither.
     const adapter = createFakeAdapter(async () => SEMANTIC_HIT);
 
     const decoratedBase = createFakeBase();
@@ -163,7 +164,7 @@ describe('SemanticMemoryStore decorator', () => {
     expect(result.content).toContain('<durable body>');
   });
 
-  it('exposes the class + factory (public mechanism, mirrors createFileSystemMemoryStore)', () => {
+  it('the factory composes a base store and an adapter into a SemanticMemoryStore', () => {
     const store = createSemanticMemoryStore(
       createFakeBase(),
       createFakeAdapter(async () => SEMANTIC_HIT),

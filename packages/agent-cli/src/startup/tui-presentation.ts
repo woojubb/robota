@@ -14,6 +14,7 @@ import {
   createProductUserSettingsSources,
   productUserSettingsPath,
 } from '../product/user-settings.js';
+import { writeErrorLine } from '../terminal-output/for-person.js';
 import { resolveFocusReportingOverride } from './focus-reporting-enablement.js';
 import { resolvePromptHistoryRenderFields } from './prompt-history-enablement.js';
 import { resolveProductScreenReaderPacing } from './screen-reader-pacing-projection.js';
@@ -72,8 +73,8 @@ export function createTuiPresentationSources(
     ? presentation.createNodeKeybindingsSource({
         ...createProductKeybindingsOptions(inputs.productRuntime),
         onDiagnostic: (diagnostic) =>
-          process.stderr.write(
-            `Keybindings ${diagnostic.file} ${diagnostic.path}: ${diagnostic.message}\n`,
+          writeErrorLine(
+            `Keybindings ${diagnostic.file} ${diagnostic.path}: ${diagnostic.message}`,
           ),
       })
     : undefined;
@@ -105,7 +106,7 @@ export function resolveTuiPresentationFields(inputs: {
   readonly env: TEnv;
 }): TTuiPresentationFields {
   return {
-    // Off ⇒ today's byte stream is unchanged.
+    // Off ⇒ at most one advisory line is added to the byte stream.
     ...inputs.screenReader,
     screenReaderPacing: resolveProductScreenReaderPacing(inputs.env),
     terminalCapabilities: resolveProductTerminalCapabilities(inputs.env),

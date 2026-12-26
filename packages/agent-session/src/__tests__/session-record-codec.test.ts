@@ -5,8 +5,7 @@
  *   1. a malformed corpus, asserting `corrupt` and never a throw;
  *   2. a single-field mutation per nested contract family, asserting the reported field PATH.
  *
- * The second is the property test the issue asks for, spelled as a table: no single-field mutation
- * of a valid record decodes as valid.
+ * The second is a property spelled as a table: no single-field mutation in it decodes as valid.
  */
 
 import { PARAMETER_SCHEMA_KEYWORDS } from '@robota-sdk/agent-core';
@@ -185,8 +184,8 @@ function maximalRecord(): IInteractiveSessionRecord {
         },
       },
       {
-        // A scheduled-kind task, so `commandPreview`/`nextFireAt`/`schedule` — no longer
-        // legal on the agent-kind `t1` above — are still covered by the maximal fixture.
+        // A scheduled-kind task, so `commandPreview`/`nextFireAt`/`schedule` — not legal on the
+        // agent-kind `t1` above — are covered by the maximal fixture.
         id: 't3',
         kind: 'scheduled',
         label: 'a scheduled task',

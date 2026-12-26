@@ -173,10 +173,9 @@ export abstract class SessionBase {
       maxOutputTokens: options.maxOutputTokens,
     }))
       if (value !== undefined) requireCapability(this.aiProvider, 'requestOptions', name);
-    // `setModel` requires the agent to be fully initialized. On a fresh interactive session the
-    // agent initializes lazily on the first `run()`, so a live model change before any message
-    // (e.g. `/preset` right after launch) would otherwise hit the "must be fully initialized"
-    // guard. Bring the agent to a ready state first — idempotent and side-effect-free.
+    // The agent initializes lazily on the first `run()`, and a live model change can come before
+    // any message (e.g. `/preset` right after launch). Bring the agent to a ready state first; a
+    // ready one stays as it is.
     await this.agent.ensureReady();
     if (this.turnClaim.isRunning()) {
       throw new SessionBusyError('Cannot change the model while a session operation is active');
@@ -239,9 +238,9 @@ export abstract class SessionBase {
   /**
    * Re-apply the agent's identity label to a LIVE session.
    *
-   * A preset's `agentName` reached the agent only at construction, so
-   * starting with a preset set the name while switching to the SAME preset mid-session left the old
-   * one — one preset with two answers, decided by when it was chosen.
+   * A preset's `agentName` is applied at construction and has to be applied here too: otherwise
+   * switching to the SAME preset mid-session would leave the old name — one preset with two
+   * answers, decided by when it was chosen.
    *
    * Goes through `updateConfiguration`, the agent's own config seam: the agent's `name` reads THROUGH
    * its config, so writing the config is the whole rename and no copy is left stale.

@@ -5,8 +5,8 @@ import { DEFAULT_GEMINI_PROVIDER_MODEL } from '../provider-definition';
 
 import type { IProviderModelEffortTable } from '@robota-sdk/agent-core';
 
-/** The effort literal as it stood before the facts moved into model rows. */
-const PREVIOUS_EFFORT_TABLE: IProviderModelEffortTable = {
+/** The effort table the rows must project to. */
+const EXPECTED_EFFORT_TABLE: IProviderModelEffortTable = {
   verifiedAt: '2026-12-02',
   sourceUrl: 'https://ai.google.dev/gemini-api/docs/thinking',
   models: {
@@ -24,8 +24,8 @@ const PREVIOUS_EFFORT_TABLE: IProviderModelEffortTable = {
 };
 
 describe('Gemini model rows', () => {
-  it('projects the effort table the adapter published before the rows existed', () => {
-    expect(GEMINI_TABLES.effort).toEqual(PREVIOUS_EFFORT_TABLE);
+  it('projects the effort table from the rows', () => {
+    expect(GEMINI_TABLES.effort).toEqual(EXPECTED_EFFORT_TABLE);
   });
 
   it('dates each kind of fact by its own source', () => {

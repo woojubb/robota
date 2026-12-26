@@ -78,7 +78,7 @@ describe('WebRtcTransport (loopback)', () => {
     expectTypeOf(transport.attach).toEqualTypeOf<(session: IProtocolSession) => void>();
   });
 
-  it('has the collapsed webrtc metadata and is disabled by default', () => {
+  it('is named webrtc and is disabled by default', () => {
     const [sig] = createInMemorySignalingPair();
     const t = new WebRtcTransport({cryptoContext: testIdentity,
       signaling: sig,

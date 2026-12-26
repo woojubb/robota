@@ -43,8 +43,8 @@ describe('an unevaluable deny is not overridden by a broader allow', () => {
 
   const narrowDenyBroadAllow = { deny: ['MyTool(secrets/**)'], allow: ['MyTool'] };
 
-  it('THE DEFECT: a narrow deny plus a broad allow no longer auto-approves', () => {
-    // Previously `'auto'` — proceed with no prompt at all.
+  it('a narrow deny plus a broad allow does not auto-approve', () => {
+    // Not `'auto'`, which would proceed with no prompt at all.
     expect(
       evaluatePermission('MyTool', { path: 'secrets/key.pem' }, 'default', narrowDenyBroadAllow),
     ).toBe('approve');
@@ -173,8 +173,8 @@ describe('the background/subagent gate has the same rule', () => {
 
   const context = { taskDeny: ['MyTool(secrets/**)'], taskAllow: ['MyTool'] };
 
-  it('THE DEFECT: an unevaluable deny no longer resolves to allow', () => {
-    // Previously `'allow'` — the deny could not match, and the allowlist decided.
+  it('an unevaluable deny does not resolve to allow', () => {
+    // Not `'allow'`: a deny that cannot be matched must not leave the allowlist to decide.
     expect(
       decideByPolicy('preapproved', 'MyTool', { path: 'secrets/key.pem' }, context),
     ).toBe('prompt');
@@ -242,9 +242,9 @@ describe('a third-party tool can be classified, which is what the union prevente
   });
 
   it('its narrow deny beats a broad allow, in default AND acceptEdits', () => {
-    // The item's required regression. Denying a narrow case while allowing the tool broadly is the
-    // ordinary way to write these lists; for a tool the foundation did not know, the narrow deny
-    // simply vanished and the call was auto-approved.
+    // Denying a narrow case while allowing the tool broadly is the ordinary way to write these
+    // lists. The foundation knows this tool only from what its owner declared, and that must be
+    // enough for the narrow deny to decide.
     clearRegisteredToolProfiles();
     registerToolPermissionProfile('MyTool', {
       argument: { key: 'path', kind: 'text' },

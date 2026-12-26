@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { TEST_BROKER_TIMEOUT_MS } from '@robota-sdk/agent-local-host/testing';
 import { describe, expect, it } from 'vitest';
 import { pinHostedWorkerCli } from './helpers/hosted-worker-entrypoint.js';
 import { hostedWorkerCliFixture } from './helpers/hosted-worker-cli.js';
@@ -101,7 +102,7 @@ const authorities = ${
                 })
               : '{}'
           };
-startCli({environment:process.env,mcpApprovalStore:store,mcpStdioAuthorities:authorities}).catch(error=>{process.stderr.write(error.message);process.exitCode=1});
+startCli({environment:process.env,brokerTimeoutMs:${TEST_BROKER_TIMEOUT_MS},mcpApprovalStore:store,mcpStdioAuthorities:authorities}).catch(error=>{process.stderr.write(error.message);process.exitCode=1});
 `,
         );
         const allowed = approved && authority;
@@ -241,7 +242,7 @@ import { MCPDefinitionRegistry, InMemoryMCPActivationApprovalStore } from ${inst
 const store = new InMemoryMCPActivationApprovalStore();
 const registry = new MCPDefinitionRegistry([{name:'local',source:'user',origin:${JSON.stringify(settingsPath)},status:'resolved',definition:${JSON.stringify(definition)},shadowed:[]}]);
 for (const request of registry.list()) store.put({...request,approvalAuthority:'user',decision:'approved',decidedAt:new Date(0).toISOString()});
-startCli({environment:process.env,mcpApprovalStore:store, mcpHttpTransportDeps:${allow ? "{policy:{allowedHosts:['127.0.0.1']}}" : '{}'}}).catch(error=>{process.stderr.write(error.message);process.exitCode=1});
+startCli({environment:process.env,brokerTimeoutMs:${TEST_BROKER_TIMEOUT_MS},mcpApprovalStore:store, mcpHttpTransportDeps:${allow ? "{policy:{allowedHosts:['127.0.0.1']}}" : '{}'}}).catch(error=>{process.stderr.write(error.message);process.exitCode=1});
 `,
         );
         const broker = scriptedHostedBroker(fixture.f, (_body, index) =>

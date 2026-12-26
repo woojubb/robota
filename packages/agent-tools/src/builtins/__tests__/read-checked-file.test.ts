@@ -76,7 +76,7 @@ describe('Read opens once and reads what it checked', () => {
     expect(result.output).toContain('checked');
   });
 
-  it('words a missing file and a directory as before', async () => {
+  it('words a missing file as not found and a directory as not a file', async () => {
     expect(await read(root, join(root, 'absent.txt'))).toMatchObject({
       success: false,
       error: `File not found: ${join(root, 'absent.txt')}`,

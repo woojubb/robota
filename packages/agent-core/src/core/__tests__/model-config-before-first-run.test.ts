@@ -48,7 +48,7 @@ function createProvider(name: string): IAIProvider {
 
 function buildAgent(): ConversationAgent {
   return new ConversationAgent({
-    name: 'core-047',
+    name: 'model-config',
     aiProviders: [createProvider('primary')],
     defaultModel: { provider: 'primary', model: 'primary-model', temperature: 0.5 },
   });
@@ -120,9 +120,8 @@ describe('the model API answers from construction', () => {
   });
 
   it('a DESTROYED agent refuses, and says destroyed rather than "not initialized"', async () => {
-    // Required by the item: the surviving refusal must diagnose the real state. Before this change
-    // a destroyed agent reported "Agent must be fully initialized before getting model
-    // configuration", which sent the reader looking for a missing await that does not exist.
+    // The refusal must diagnose the real state. "Not initialized" would send the reader looking for
+    // a missing await that does not exist.
     const agent = buildAgent();
     await agent.destroy();
 

@@ -1,7 +1,7 @@
 import { announcedWebSocketPort } from '../../modes/websocket-listening-line.js';
 import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../helpers/product-runtime.js';
 import { endSourceRuns, spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../helpers/test-home.js';
 /**
  * Black-box e2e for the real `the product --serve` headless runtime host.
  *
@@ -133,6 +133,7 @@ describe('built-in --serve black-box runtime host', () => {
     binCwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-serve-bin-')));
     homeDir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-serve-home-')));
     writeProviderSettings(homeDir);
+    await startTestHomeBroker(homeDir, createBuiltInBinaryRuntime(homeDir));
     run = spawnSourceRun(
       process.execPath,
       [PRODUCT_BIN, '--serve', '--session-log', FIXTURE, '--no-session-persistence'],

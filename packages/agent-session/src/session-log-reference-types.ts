@@ -2,8 +2,8 @@
  * Leaf type module for {@link IExternalPayloadReference}.
  *
  * Split out of `session-logger.ts` so `session-log-sinks.ts` and `session-log-payload.ts` can
- * depend on this type without importing back from `session-logger.ts`, which previously created
- * import cycles among the three files.
+ * depend on this type without importing back from `session-logger.ts`, which would create import
+ * cycles among the three files.
  */
 export interface IExternalPayloadReference {
   kind: 'external-payload';

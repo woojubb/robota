@@ -230,10 +230,10 @@ export async function callRoundProviderWithEvents(
           route,
         );
         // A provider that returned assembled text without streaming any of it still owes the
-        // caller its deltas — `IChatOptions.onTextDelta`'s contract is what such a provider is violating,
-        // and `run(onTextDelta)` against one emitted nothing at all before this. Routing the assembled
-        // text through the SAME wrapper means both entry points get it, rather than the streaming entry
-        // special-casing it and becoming a second implementation on day one.
+        // caller its deltas — `IChatOptions.onTextDelta`'s contract is what such a provider is
+        // violating. Routing the assembled text through the SAME wrapper means both entry points
+        // get it, rather than the streaming entry special-casing it and becoming a second
+        // implementation.
         //
         // Emitted BEFORE the response events on purpose: every real streaming round delivers its deltas
         // ahead of the normalized response, and a replay consumer folding deltas until that arrives would

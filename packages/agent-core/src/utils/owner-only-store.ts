@@ -11,16 +11,15 @@
  *
  * ## Why this is one module and not a constant each caller repeats
  *
- * `0o600` and `0o700` were already spelled out in five separate files before this existed, and the
- * repository had already learned — in `guarded-directory.ts`, for a pairing rendezvous — that the
- * constants are the easy half. The load-bearing part is that **`mkdirSync(path, { mode })` does not
- * set the mode of a directory that already exists.** `recursive: true` returns successfully and
- * silently adopts whatever mode is there. A directory left at 0777 by an earlier version, by a
- * shared CI checkout, or by another local user who pre-created it, becomes ours with no signal.
+ * The constants `0o600` and `0o700` are the easy half. The load-bearing part is that
+ * **`mkdirSync(path, { mode })` does not set the mode of a directory that already exists.**
+ * `recursive: true` returns successfully and silently adopts whatever mode is there. A directory
+ * left at 0777 by an earlier version, by a shared CI checkout, or by another local user who
+ * pre-created it, becomes ours with no signal.
  *
- * Measured under umask 022 before this module existed: a session log directory pre-created at 0777
- * stayed 0777 through `mkdirSync(dir, { recursive: true, mode: 0o700 })`, and its 0600 records were
- * then removable and replaceable by any local account.
+ * A session log directory pre-created at 0777 stays 0777 through
+ * `mkdirSync(dir, { recursive: true, mode: 0o700 })`, and any local account can then remove and
+ * replace its 0600 records.
  *
  * The same holds for files. `writeFileSync(path, data, { mode })` applies the mode only when the
  * file is CREATED; an existing 0644 record keeps 0644 forever, so a store written by an older

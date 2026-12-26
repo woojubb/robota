@@ -96,7 +96,7 @@ describe('ensureOwnerOnlyDirectory', () => {
 
   it.runIf(POSIX_MODES)('TIGHTENS a directory that already exists at a wider mode', () => {
     // `mkdirSync(path, { recursive: true, mode })` returns successfully on an existing directory
-    // WITHOUT touching its mode. This is the case the old `if (!existsSync) mkdirSync` skipped
+    // WITHOUT touching its mode. This is the case an `if (!existsSync) mkdirSync` would skip
     // entirely, and it is the one an attacker creates by pre-making the directory.
     const target = join(root, 'pre-existing');
     mkdirSync(target);
@@ -221,8 +221,7 @@ describe('verification, not hope', () => {
     // reach on its own: `mkdir` succeeds, `chmod` returns without error, and the mode is still wide.
     // Some network and FAT mounts behave exactly this way.
     //
-    // Before this case existed, deleting the verification entirely changed no test result — the
-    // guard was present and unproven, which is the shape this repository keeps finding.
+    // A case that fails when the verification is deleted.
     const target = join(root, 'ignores-chmod');
     expect(() =>
       ensureOwnerOnlyDirectory(target, {

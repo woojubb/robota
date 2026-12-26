@@ -303,7 +303,7 @@ export class RemoteControlController {
         onPairingFailed: () => {
           if (this.transport === transport) void this.teardown('off');
         },
-        // E4: a PAIRED channel dropped → keep the session + bridge, run the reconnect loop.
+        // A PAIRED channel dropped → keep the session + bridge, run the reconnect loop.
         onDropped: () => {
           if (this.transport === transport) this.onDropped();
         },
@@ -381,7 +381,7 @@ export class RemoteControlController {
             ? { reconnectCounter: existing.reconnectCounter }
             : {}),
         });
-        // E4: remember which device is driving, so a drop knows whose reconnect rooms to re-arm.
+        // Remember which device is driving, so a drop knows whose reconnect rooms to re-arm.
         this.pairedDeviceId = deviceId;
         // Bind the paired device's id as the co-drive driver id for this remote surface, so its
         // submits/prompt-answers are server-attributed (never a client-forged id).

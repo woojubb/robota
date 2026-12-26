@@ -48,7 +48,7 @@ export interface IProductProfile<P extends TExecutionProvider = IAIProvider> {
   /** Product version string. */
   version?: string;
 
-  // (2) provider surface — construction is IN-KERNEL (owner Decision 1)
+  // (2) provider surface — construction is IN-KERNEL
   /**
    * The product's provider surface: the vendor definitions it offers. Required — a product declares which
    * providers it can speak to, and the kernel constructs from this registry. Pass `[]` for a product that
@@ -59,8 +59,7 @@ export interface IProductProfile<P extends TExecutionProvider = IAIProvider> {
    * The ALREADY-RESOLVED provider configuration (name/model/apiKey/baseURL/…). The SHELL performs the
    * settings/env/file reads that produce this value and passes it IN as plain data; the kernel then
    * constructs the provider from it via `createProviderFromConfig`. That keeps the fold pure and IO-free
-   * (guard b) while returning provider construction to the kernel, per the spec's In-kernel boundary
-   * ("Provider construction FROM `TProviderDefinition[]` + already-resolved settings → In-kernel").
+   * with provider construction in the kernel.
    *
    * Absent ⇒ no provider is constructed; the consumer either injects {@link provider} or supplies one at
    * `buildRuntime` time (the Mode A shape, which carries only `providerDefinitions`).

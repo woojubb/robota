@@ -7,9 +7,9 @@
  * in review, which is precisely the failure "'the guard is still there' is not
  * a verdict" names. The real boundary is the permission layer and the sandbox seam.
  *
- * What WAS wrong is separate and is fixed here: the tool ignored the containment root it was
- * constructed with and ran every command in `process.cwd()`. An assembly could scope its file tools
- * to a workspace and still shell out somewhere else entirely.
+ * The default is separate: a command starts in the containment root the tool was constructed with.
+ * In `process.cwd()`, an assembly could scope its file tools to a workspace and still shell out
+ * somewhere else entirely.
  *
  * The second describe block is a CONTROL: it pins the non-containment as a decision that a future
  * reader must overturn explicitly, rather than an omission they might "fix" by reflex.
@@ -74,9 +74,8 @@ describe('Shell — the configured containment root is the DEFAULT working direc
   });
 
   it('runs in the host process cwd when that is the configured root', async () => {
-    // `cwd` is REQUIRED, so "no root configured" is no longer constructible through the
-    // factory — a caller that means the host process directory now says so where a reader can see it.
-    // The observable this case was always about is unchanged: that directory is where the command runs.
+    // `cwd` is REQUIRED, so a caller that means the host process directory says so where a reader
+    // can see it, and that directory is where the command runs.
     const result = await runTool(createShellTool({ cwd: process.cwd() }), { command: PRINT_CWD });
     expect(realpathSync.native(result.output.trim())).toBe(realpathSync.native(process.cwd()));
   });

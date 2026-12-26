@@ -49,6 +49,8 @@ export interface ICodingPackOptions {
    * through what it offers. Absent, or answering `undefined`, means the disk.
    */
   editorFiles?: () => IEditorFileAccess | undefined;
+  /** Milliseconds one `Grep` search may run before it fails with a timeout. Default: 2000. */
+  grepDeadlineMs?: number;
 }
 
 /**
@@ -85,6 +87,7 @@ export function createCodingPack(options: ICodingPackOptions): ICapabilityPack {
     ...(options.shellExecutable !== undefined ? { shellExecutable: options.shellExecutable } : {}),
     ...(options.sandboxClient ? { sandboxClient: options.sandboxClient } : {}),
     ...(options.editorFiles ? { editorFiles: options.editorFiles } : {}),
+    ...(options.grepDeadlineMs !== undefined ? { grepDeadlineMs: options.grepDeadlineMs } : {}),
   };
 
   return {

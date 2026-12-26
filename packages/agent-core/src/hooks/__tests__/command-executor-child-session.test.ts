@@ -1,7 +1,7 @@
 /**
  * A command hook is a program a repository or user configured: in secure mode it runs in its own
  * session, so it cannot reach the owner's terminal, and its timeout ends everything it started. In
- * plain mode it runs exactly as before, in this process's group.
+ * plain mode it runs in this process's group.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +46,7 @@ async function hookLeadsGroup(): Promise<boolean> {
 
 // Process groups and sessions are POSIX: Windows has neither.
 describe.skipIf(process.platform === 'win32')('a command hook and the terminal session', () => {
-  it('runs in this process group in plain mode, as before (guard)', async () => {
+  it('runs in this process group in plain mode', async () => {
     expect(await hookLeadsGroup()).toBe(false);
   });
 
@@ -99,7 +99,7 @@ describe.skipIf(process.platform === 'win32')('a command hook and the terminal s
   // test shows the same hook opening the terminal in plain mode. The open runs in a subshell and the
   // hook exits 1 when it fails: dash (Linux's /bin/sh) exits a shell whose `exec` redirection fails
   // with status 2, which is a hook's way of saying deny, while bash exits 1.
-  it('fails with its own error when it needs a terminal in secure mode (guard)', async () => {
+  it('fails with its own error when it needs a terminal in secure mode', async () => {
     enableOwnChildSessions();
     const outcome = await new CommandExecutor('/bin/sh').execute(
       { type: 'command', command: '(exec 3</dev/tty) || exit 1' },

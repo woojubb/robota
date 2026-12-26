@@ -1076,10 +1076,6 @@ function reportFatal(sender: WebContents, detail: string | undefined): void {
   if (!sender.isDestroyed()) sender.send('agent-gui:state', 'fatal', detail);
 }
 
-// The rejection is ROUTED. `createWindow` starts the daemon and loads the renderer; if that
-// fails the app has no window and, before this, no message either — the process just sat there. `.catch`
-// after `.then`, not `.then(fn, onRejected)`, because the second argument handles a rejection of
-// `whenReady()` alone and would let a `createWindow` failure float on unchanged.
 function installSecurePowerEvents(): void {
   const revoke = (reason: 'screen-lock' | 'suspend'): void => {
     securePowerEpoch += 1;
@@ -1113,6 +1109,10 @@ function installSecurePowerEvents(): void {
   powerMonitor.on('suspend', () => revoke('suspend'));
 }
 
+// The rejection is ROUTED. `createWindow` starts the daemon and loads the renderer; if that fails
+// the app has no window, and unrouted it would have no message either. `.catch` after `.then`, not
+// `.then(fn, onRejected)`, because the second argument handles a rejection of `whenReady()` alone
+// and would let a `createWindow` failure float on.
 app
   .whenReady()
   .then(() => { installSecurePowerEvents(); return createWindow(); })

@@ -5,8 +5,8 @@ import { ANTHROPIC_MODELS, ANTHROPIC_TABLES } from '../models.js';
 
 import type { IProviderModelEffortTable } from '@robota-sdk/agent-core';
 
-/** The effort literal as it stood before the facts moved into model rows. */
-const PREVIOUS_EFFORT_TABLE: IProviderModelEffortTable = {
+/** The effort table the rows must project to. */
+const EXPECTED_EFFORT_TABLE: IProviderModelEffortTable = {
   verifiedAt: '2026-12-01',
   sourceUrl: 'https://platform.claude.com/docs/en/build-with-claude/effort',
   models: {
@@ -84,8 +84,8 @@ const PREVIOUS_EFFORT_TABLE: IProviderModelEffortTable = {
 };
 
 describe('Anthropic model rows', () => {
-  it('projects the effort table the adapter published before the rows existed', () => {
-    expect(ANTHROPIC_TABLES.effort).toEqual(PREVIOUS_EFFORT_TABLE);
+  it('projects the effort table from the rows', () => {
+    expect(ANTHROPIC_TABLES.effort).toEqual(EXPECTED_EFFORT_TABLE);
   });
 
   it('dates each kind of fact by its own source', () => {

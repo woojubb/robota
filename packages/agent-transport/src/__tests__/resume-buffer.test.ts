@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { DEFAULT_MAX_PENDING_BYTES } from '../outbound-delivery.js';
 import { ResumeBuffer } from '../resume-buffer.js';
 import type { TServerMessage } from '../wire-messages.js';
 
@@ -83,6 +84,17 @@ describe('ResumeBuffer', () => {
     // A fresh client can still resume the retained tail.
     const tail = b.tailAfter(b.lastSeq - 1);
     expect(tail.kind).toBe('tail');
+  });
+
+  it('holds no more bytes by default than a replay may leave unwritten, in any script', () => {
+    const b = new ResumeBuffer();
+    const threeBytesEach = '\u20ac'.repeat(100_000);
+    for (let i = 0; i < 40; i += 1) b.append(msg(threeBytesEach));
+    const tail = b.tailAfter(b.lastSeq - b.size);
+    const frames = tail.kind === 'tail' ? tail.frames : [];
+    const bytes = frames.reduce((sum, f) => sum + Buffer.byteLength(JSON.stringify(f)), 0);
+    expect(frames).not.toHaveLength(0);
+    expect(bytes).toBeLessThan(DEFAULT_MAX_PENDING_BYTES);
   });
 
   it('overrun after eviction triggers the full-refresh path for a far-behind client', () => {

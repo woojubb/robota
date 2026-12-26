@@ -1,7 +1,15 @@
+import { writeText } from './terminal-output/for-person.js';
+import { writeForProgram } from './terminal-output/for-program.js';
+
 import type { IUserInteraction } from '@robota-sdk/agent-core';
 
 const PRINTABLE_ASCII_START = 32;
 
+/**
+ * Asks for one value of a setup. Ctrl-C here is a person leaving that setup and no failure: it ends the
+ * CLI with exit code 0, or rejects where the caller gave a `signal`; a question of a command follows
+ * another rule, that of `askOnTerminal` in `terminal-output/for-person.ts`.
+ */
 export const promptInput = (
   label: string,
   masked = false,
@@ -12,7 +20,7 @@ export const promptInput = (
       reject(new DOMException('Input cancelled.', 'AbortError'));
       return;
     }
-    process.stdout.write(label);
+    writeText(label);
     let input = '';
     const stdin = process.stdin;
     const wasRaw = stdin.isRaw;
@@ -37,7 +45,7 @@ export const promptInput = (
       options.signal?.removeEventListener('abort', onAbort);
       stdin.setRawMode(wasRaw ?? false);
       stdin.pause();
-      process.stdout.write('\n');
+      writeText('\n');
     };
     const onAbort = (): void => {
       if (finished) return;
@@ -54,7 +62,7 @@ export const promptInput = (
         } else if (ch === '\x7f' || ch === '\b') {
           if (input.length > 0) {
             input = input.slice(0, -1);
-            process.stdout.write('\b \b');
+            writeForProgram('erased-key', '\b \b');
           }
         } else if (ch === '\x03') {
           if (options.signal !== undefined) {
@@ -65,7 +73,7 @@ export const promptInput = (
           process.exit(0);
         } else if (ch.charCodeAt(0) >= PRINTABLE_ASCII_START) {
           input += ch;
-          process.stdout.write(masked ? '*' : ch);
+          writeText(masked ? '*' : ch);
         }
       }
     };

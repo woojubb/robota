@@ -16,6 +16,7 @@ import {
 import { readProviderSettings } from '@robota-sdk/agent-framework';
 
 import { createProductExecutionJournalStore } from '../product/session-stores.js';
+import { writeErrorText } from '../terminal-output/for-person.js';
 
 import type {
   IAIProvider,
@@ -174,6 +175,6 @@ export async function closeRunProvider(provider: TExecutionProvider): Promise<vo
     await provider.close?.();
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    process.stderr.write(`Provider "${provider.name}" did not close cleanly: ${reason}\n`);
+    writeErrorText(`Provider "${provider.name}" did not close cleanly: ${reason}\n`);
   }
 }

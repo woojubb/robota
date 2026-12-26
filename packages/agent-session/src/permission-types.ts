@@ -163,13 +163,12 @@ export interface IPermissionEnforcerOptions {
 /**
  * How a tool call ended, when it did not simply succeed.
  *
- * Three outcomes used to be indistinguishable from success at this type — a tool that THREW, a user
- * DENIAL, and a hook BLOCK — because each was returned as `{ success: true, data: '{"success":
- * false,…}' }`. Every consumer above had to parse English out of a string and guess, and all three
- * guesses were the same one.
+ * Three outcomes must not be taken for success — a tool that THREW, a user DENIAL, and a hook
+ * BLOCK. Returned as `{ success: true, data: '{"success":false,…}' }`, they would make every
+ * consumer above parse English out of a string and guess.
  *
  * **"Never throw" is correct and "encode the failure as success" is not — they are independent
- * decisions.** Nothing below starts throwing.
+ * decisions.**
  */
 export type TToolFailureOutcome = 'threw' | 'denied' | 'hook-blocked';
 

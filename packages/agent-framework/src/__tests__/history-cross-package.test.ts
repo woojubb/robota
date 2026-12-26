@@ -147,8 +147,7 @@ describe('IHistoryEntry cross-package integration', () => {
     expect(persistedHistory.length).toBeGreaterThan(0);
 
     // Simulate restore: the port returns an OUTCOME, so the double wraps the saved record rather
-    // than returning it bare. Returning the record here used to work because `load`'s
-    // contract was `record | undefined`; a double that still does so now reports `undefined.status`.
+    // than returning it bare.
     mockSessionStore.load.mockReturnValue({ status: 'valid', record: savedRecord });
 
     const restored = new InteractiveSession({

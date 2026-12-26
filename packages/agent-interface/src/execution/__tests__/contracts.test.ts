@@ -4,11 +4,6 @@ import type { IExecutionWorkspaceEntry, IScheduledBackgroundTaskRequest } from '
 
 /**
  * The workspace-entry shape assertion, kept beside the type it covers.
- *
- * It lived in `agent-interface/transport`'s `contracts.test.ts` alongside assertions about transport
- * adapters. Splitting it rather than deleting it is the point: the assertion is about a contract this
- * package now owns, and leaving it behind would have asserted a type the transport package no longer
- * declares.
  */
 describe('execution workspace contracts', () => {
   it('an execution workspace entry carries its origin', () => {

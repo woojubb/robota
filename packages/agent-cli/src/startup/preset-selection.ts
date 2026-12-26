@@ -4,12 +4,11 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * The CLI only selects the preset id and forwards CLI flags as overrides; the
  * precedence merge lives entirely inside the resolver (agent-product/preset), never here.
  *
- * The shell resolves over the kernel's PER-CALL instance registry (`createPresetRegistry`,
- * R8) — not `agent-product/preset`'s module-global `resolvePreset`. {@link resolveShellPreset} returns the
- * registry it resolved over together with the id and the override context, and `createSelectedProductProfile`
- * takes that whole result, so `assembleProduct` adopts the SAME registry and replays the SAME context.
- * One registry, one resolution: the shell and `product.defaultPreset` cannot drift apart, and the
- * module-global registry is no longer on the product's startup resolution path.
+ * The shell resolves over the kernel's PER-CALL instance registry (`createPresetRegistry`).
+ * {@link resolveShellPreset} returns the registry it resolved over together with the id and the
+ * override context, and `createSelectedProductProfile` takes that whole result, so
+ * `assembleProduct` adopts the SAME registry and replays the SAME context. One registry, one
+ * resolution: the shell and `product.defaultPreset` cannot drift apart.
  */
 
 import { join } from 'node:path';
@@ -70,8 +69,7 @@ function buildPresetCliOverrides(args: TShellPresetArgs): IResolvedPresetOptions
     // The tool lists go through the RESOLVER like every other
     // override, so `--allowed-tools` and a preset's list combine by the decided rule — allowlist
     // replaces, denylist unions — rather than by whichever spread happens to come last at a shell.
-    // Before the lists reached a surface at all this did not matter; the moment they do, a shell
-    // that also passes its own copy silently overrides the resolved answer.
+    // A shell that also passed its own copy would silently override the resolved answer.
     ...(parseToolList(args.allowedTools) !== undefined
       ? { allowedTools: parseToolList(args.allowedTools) }
       : {}),
@@ -90,7 +88,7 @@ function buildPresetCliOverrides(args: TShellPresetArgs): IResolvedPresetOptions
  * object, so a mismatch is not expressible.
  */
 export interface IShellPresetResolution {
-  /** The per-call instance-scoped registry (R8) the resolution ran over. Adopted by `assembleProduct`. */
+  /** The per-call instance-scoped registry the resolution ran over; `assembleProduct` adopts it. */
   registry: IPresetRegistry;
   /** The selected preset id (`--preset` > `settings.preset` > `'default'`). */
   presetId: string;
@@ -101,17 +99,12 @@ export interface IShellPresetResolution {
 }
 
 /**
- * Resolve the active preset → framework option bundle, over a per-call instance registry built from the
- * external presets the shell loaded. The merge and the posture mapping stay in agent-product/preset.
- *
- * @throws Error when the selected id matches no preset in the registry.
- */
-/**
- * The shell's ONE preset resolution.
+ * The shell's ONE preset resolution. The merge and the posture mapping stay in
+ * agent-product/preset.
  *
  * `loadProductExternalPresets` reads `the configured user root/presets/*.json` (per-file problems are warnings, never
  * fatal) and REGISTERS NOTHING — it returns the presets it loaded. This builds the kernel's per-call
- * registry (R8) over them and resolves the selected id against it, returning registry + id +
+ * registry over them and resolves the selected id against it, returning registry + id +
  * override context as ONE value that travels whole into the profile. `assembleProduct` adopts that
  * same registry and surfaces it on the command host, which is where in-session `/preset` discovery
  * reads it.
@@ -121,6 +114,8 @@ export interface IShellPresetResolution {
  *
  * (Kept here rather than in `cli.ts`: it describes this function, and the caller only needs to
  * know that resolution happens before command setup.)
+ *
+ * @throws Error when the selected id matches no preset in the registry.
  */
 export function resolveShellPreset(
   externalPresets: readonly IPreset[],
@@ -158,7 +153,7 @@ export function resolveShellPresetOrExit(input: {
     return resolveShellPreset(externalPresetLoad.presets, args, settingsPreset);
   } catch (error) {
     // allow-fallback: unknown preset id is terminal — surface available list, exit
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeError(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
 }

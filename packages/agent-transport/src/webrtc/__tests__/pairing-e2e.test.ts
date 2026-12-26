@@ -5,15 +5,19 @@ import { createTestInteractiveSession } from '@robota-sdk/agent-interface/sessio
 import { extractDtlsFingerprint, startPairingHandshake } from '@robota-sdk/agent-remote-pairing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_MAX_PENDING_BYTES, SessionResumeBridge } from '../../index';
 import { PairingGate } from '../pairing-gate.js';
 import { WebRtcTransport } from '../webrtc-transport.js';
 import { RtcPeer } from '../rtc-peer.js';
 import { createInMemorySignalingPair, type ISignalingClient } from '../signaling.js';
 
 import { admissionOutcome } from './admission-outcome.js';
+import { dataChannelHolding, inProcessDataChannel } from './in-process-datachannel.js';
+import { CLOSE_GRACE_MS, pass } from './mesh-clock.js';
 
 import type { TPairingFrame } from '@robota-sdk/agent-remote-pairing';
 import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
+import type { IDataChannelModule } from '../datachannel-loader.js';
 
 /**
  * End-to-end PAIRED handshake over a REAL data channel. The host is a
@@ -21,6 +25,9 @@ import type { IInteractiveSession } from '@robota-sdk/agent-interface/session';
  * side of the same pairing handshake, then speaks the session protocol only after its own accept. Proves
  * the gate's routing switch works over a real channel: matching secrets → session exposed + round-trips;
  * mismatched secrets → both reject, session never exposed (fail closed).
+ *
+ * The peer that stops reading is the exception: that case runs over connections inside this process,
+ * so that it sets the number of unwritten bytes itself.
  */
 
 function createStubSession(): IInteractiveSession {
@@ -39,6 +46,8 @@ interface IRemoteResult {
   session: Promise<Record<string, unknown>>;
   /** Resolves true if the responder's pairing accepted, false if it rejected/closed. */
   paired: Promise<boolean>;
+  /** Resolves when the remote's data channel closes. */
+  closed: Promise<void>;
   /** Close the remote's data channel — the device going away. */
   close: () => void;
 }
@@ -48,13 +57,19 @@ interface IRemoteResult {
  * own from the answer, runs the responder handshake over the data channel, and — on accept — sends a
  * `get-messages` session frame. Session frames are only sent post-accept (phase separation).
  */
-function connectRemotePaired(signaling: ISignalingClient, secret: string): IRemoteResult {
+function connectRemotePaired(
+  signaling: ISignalingClient,
+  secret: string,
+  loadDataChannel?: () => IDataChannelModule,
+): IRemoteResult {
   let resolveSession!: (v: Record<string, unknown>) => void;
   let resolvePaired!: (v: boolean) => void;
   const session = new Promise<Record<string, unknown>>((res) => (resolveSession = res));
   const paired = new Promise<boolean>((res) => (resolvePaired = res));
+  let resolveClosed!: () => void;
+  const closed = new Promise<void>((res) => (resolveClosed = res));
 
-  const peer = new RtcPeer();
+  const peer = new RtcPeer(loadDataChannel ? { loadDataChannel } : {});
   peer.onLocalCandidate((c) =>
     signaling.send({ kind: 'ice', data: { candidate: c.candidate, sdpMid: c.mid } }),
   );
@@ -79,6 +94,9 @@ function connectRemotePaired(signaling: ISignalingClient, secret: string): IRemo
   let remoteChannel: { close(): void } | undefined;
   peer.onDataChannel((channel) => {
     remoteChannel = channel;
+    channel.onStateChange((state) => {
+      if (state === 'closed') resolveClosed();
+    });
     let accepted = false;
     const controller = startPairingHandshake(testIdentity, {
       secret,
@@ -115,7 +133,7 @@ function connectRemotePaired(signaling: ISignalingClient, secret: string): IRemo
     });
   });
 
-  return { session, paired, close: () => remoteChannel?.close() };
+  return { session, paired, closed, close: () => remoteChannel?.close() };
 }
 
 /** Resolves once the host's gate has taken the history request a paired device sends. */
@@ -159,6 +177,49 @@ describe('WebRtc pairing end-to-end', () => {
     await expect(remote.paired).resolves.toBe(true);
     const reply = await remote.session;
     expect(reply.type).toBe('messages');
+    await transport.stop();
+  });
+
+  it.each([
+    ['of its own handler', false],
+    ['of a resume bridge', true],
+  ])('a paired peer that stops reading is disconnected on the path %s', async (_path, bridged) => {
+    const secret = 'shared-secret-256bit-base64url-xyz';
+    const [hostSig, remoteSig] = createInMemorySignalingPair();
+    const session = createStubSession();
+    const onDeliveryError = vi.fn();
+    const onDropped = vi.fn();
+    let unwritten = 0;
+    const transport = new WebRtcTransport({
+      cryptoContext: testIdentity,
+      signaling: hostSig,
+      secret,
+      loadDataChannel: () => dataChannelHolding(() => unwritten),
+      onDeliveryError,
+      onDropped,
+      ...(bridged ? { resumeBridge: new SessionResumeBridge({ session }) } : {}),
+    });
+    transport.attach(session);
+    const remote = connectRemotePaired(remoteSig, secret, () => inProcessDataChannel);
+    await transport.start();
+    await remote.session;
+    const say = vi.mocked(session.on).mock.calls.find(([event]) => event === 'text_delta')![1] as (
+      delta: string,
+    ) => void;
+
+    unwritten = DEFAULT_MAX_PENDING_BYTES;
+    say('at the limit');
+    expect(onDeliveryError).not.toHaveBeenCalled();
+
+    unwritten += 1;
+    say('over it');
+    expect(onDeliveryError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ message: expect.stringContaining('budget exceeded') }),
+      'text_delta',
+    );
+    expect(onDropped).toHaveBeenCalledTimes(1);
+    await pass(CLOSE_GRACE_MS);
+    await remote.closed;
     await transport.stop();
   });
 

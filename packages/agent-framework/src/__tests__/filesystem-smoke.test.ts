@@ -446,7 +446,7 @@ describe('Filesystem smoke: hook config loading', () => {
       },
     };
 
-    // Local settings ADD hooks (they used to replace them entirely)
+    // Local settings ADD hooks; they do not replace those of the layers before them
     const localSettings = {
       hooks: {
         PreToolUse: [
@@ -467,8 +467,7 @@ describe('Filesystem smoke: hook config loading', () => {
     const config = await loadConfig(projectDir);
 
     expect(config.hooks).toBeDefined();
-    // Both layers' groups survive, earlier first. The previous assertion required the
-    // base hook to be gone, under a title that said "merge".
+    // Both layers' groups survive, earlier first.
     expect(config.hooks!.PreToolUse).toHaveLength(2);
     expect(config.hooks!.PreToolUse![0]!.matcher).toBe('Bash');
     expect(config.hooks!.PreToolUse![1]!.matcher).toBe('Read');

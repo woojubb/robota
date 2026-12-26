@@ -8,14 +8,13 @@
  * this route's own failure boundary), the host-only checks (Node version, CLI version, terminal),
  * and how to render and confirm on a TTY. Everything else is the runner's.
  */
-import { createInterface } from 'node:readline';
-
 import { applyDoctorRepair, renderDoctorReport, runDoctor } from '@robota-sdk/agent-product/command';
 import { createNodeDoctorDeps } from '@robota-sdk/agent-product/command/node';
 import { startProviderDefinitions } from '../product/provider-definitions.js';
 
 import { buildDoctorInputs, resolveDoctorProjectAccess } from './doctor-inputs.js';
 import { resolveCliRuntimeContext } from './product-bootstrap.js';
+import { askOnTerminal } from '../terminal-output/for-person.js';
 
 import type { IStartCliOptions } from './command-setup.js';
 import type { IDoctorRepairPlan } from '@robota-sdk/agent-product/command';
@@ -72,15 +71,11 @@ export interface IDoctorRouteContext {
 }
 
 async function confirmOnTty(plan: IDoctorRepairPlan): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = await new Promise<string>((resolve) =>
-      rl.question(`Repair ${plan.id} — ${plan.description} (${plan.path})? [y/N] `, resolve),
-    );
-    return /^y(es)?$/i.test(answer.trim());
-  } finally {
-    rl.close();
-  }
+  const answer = await askOnTerminal(
+    `Repair ${plan.id} — ${plan.description} (${plan.path})? [y/N] `,
+    { unanswered: 'Nothing was written.' },
+  );
+  return /^y(es)?$/i.test(answer.trim());
 }
 
 /** Run the doctor (and, when asked, one repair). Returns the process exit code. */

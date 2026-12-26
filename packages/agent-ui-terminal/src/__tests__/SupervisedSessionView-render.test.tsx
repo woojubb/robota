@@ -9,17 +9,23 @@ vi.mock('ink', async (importOriginal) => ({
   render: vi.fn(() => ({ waitUntilExit: async () => undefined, unmount: () => undefined })),
 }));
 
+/** The props of the view: it stands in the screen-reader provider, and that in the error boundary. */
+function mountedView<TProps>(): TProps {
+  const boundary = vi.mocked(render).mock.calls[0]?.[0] as React.ReactElement<{
+    children: React.ReactElement<{ children: React.ReactElement<TProps> }>;
+  }>;
+  return boundary.props.children.props.children.props;
+}
+
 describe('production supervised view renderer', () => {
   it('forwards the PR open action and filter state into the live view', async () => {
     const onOpenPr = vi.fn(async () => undefined);
     await renderSupervisedSessionView({
       loadRows: async () => [], onOpenPr, filteredByPr: true, screenReader: false,
     });
-    const wrapper = vi.mocked(render).mock.calls[0]?.[0] as React.ReactElement<{
-      children: React.ReactElement<{ onOpenPr?: typeof onOpenPr; filteredByPr?: boolean }>;
-    }>;
-    expect(wrapper.props.children.props.onOpenPr).toBe(onOpenPr);
-    expect(wrapper.props.children.props.filteredByPr).toBe(true);
+    const view = mountedView<{ onOpenPr?: typeof onOpenPr; filteredByPr?: boolean }>();
+    expect(view.onOpenPr).toBe(onOpenPr);
+    expect(view.filteredByPr).toBe(true);
   });
 
   it('reads keys in raw mode from the start, so none is typed into a line Windows drops', async () => {
@@ -59,10 +65,7 @@ describe('production supervised view renderer', () => {
       unmount: () => undefined,
     }) as never);
     const ended = renderSupervisedSessionView({ loadRows: async () => [], screenReader: false });
-    const wrapper = vi.mocked(render).mock.calls[0]?.[0] as React.ReactElement<{
-      children: React.ReactElement<{ onAttach?: (request: unknown) => void }>;
-    }>;
-    wrapper.props.children.props.onAttach?.({ id: 'x', generation: 'g', mode: 'observe', groupByDirectory: true });
+    mountedView<{ onAttach?: (request: unknown) => void }>().onAttach?.({ id: 'x', generation: 'g', mode: 'observe', groupByDirectory: true });
     exitView();
     expect(await ended).toEqual({ kind: 'attach', id: 'x', generation: 'g', mode: 'observe', groupByDirectory: true });
   });
@@ -75,10 +78,7 @@ describe('production supervised view renderer', () => {
       waitUntilExit: () => new Promise<void>((resolve) => { exitView = resolve; }), unmount,
     }) as never);
     const ended = renderSupervisedSessionView({ loadRows: async () => [], screenReader: false, deferStart: true, onStart: async () => 'id' });
-    const wrapper = vi.mocked(render).mock.calls[0]?.[0] as React.ReactElement<{
-      children: React.ReactElement<{ onDeferredStart?: (choice?: 'restricted') => void }>;
-    }>;
-    wrapper.props.children.props.onDeferredStart?.('restricted');
+    mountedView<{ onDeferredStart?: (choice?: 'restricted') => void }>().onDeferredStart?.('restricted');
     exitView();
     expect(await ended).toEqual({ kind: 'start', choice: 'restricted' });
     expect(unmount).toHaveBeenCalledOnce();
@@ -92,10 +92,7 @@ describe('production supervised view renderer', () => {
       waitUntilExit: () => new Promise<void>((resolve) => { exitView = resolve; }), unmount,
     }) as never);
     const ended = renderSupervisedSessionView({ loadRows: async () => [], screenReader: false, deferPr: true, onOpenPr: async () => {} });
-    const wrapper = vi.mocked(render).mock.calls[0]?.[0] as React.ReactElement<{
-      children: React.ReactElement<{ onDeferredPr?: (id: string, generation: string) => void }>;
-    }>;
-    wrapper.props.children.props.onDeferredPr?.('id', 'generation');
+    mountedView<{ onDeferredPr?: (id: string, generation: string) => void }>().onDeferredPr?.('id', 'generation');
     exitView();
     expect(await ended).toEqual({ kind: 'open-pr', id: 'id', generation: 'generation' });
     expect(unmount).toHaveBeenCalledOnce();

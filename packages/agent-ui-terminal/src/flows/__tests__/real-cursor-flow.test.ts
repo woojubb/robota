@@ -105,27 +105,27 @@ describe('shouldPositionRealCursor (every false row is a SIGSEGV-invariant case)
     expect(shouldPositionRealCursor({ ...ok, y: 0 })).toBe(true);
   });
 
-  it('I5/gate: capability off → never position', () => {
+  it('capability off → never position', () => {
     expect(shouldPositionRealCursor({ ...ok, capability: false })).toBe(false);
   });
 
-  it('I1: no measurement yet → never position (the historical hardcoded y:0 class)', () => {
+  it('no measurement yet → never position (the row would be a guess)', () => {
     expect(shouldPositionRealCursor({ ...ok, hasMeasured: false })).toBe(false);
   });
 
-  it('I2: frame fills the viewport (ink fullscreen path, off-by-one) → never position', () => {
+  it('frame fills the viewport (ink fullscreen path, off-by-one) → never position', () => {
     expect(shouldPositionRealCursor({ ...ok, frameHeight: 24 })).toBe(false);
   });
 
-  it('I2: frame overflows the viewport (cursorUp clamps at screen top — crash geometry) → never', () => {
+  it('frame overflows the viewport (cursorUp clamps at screen top — crash geometry) → never position', () => {
     expect(shouldPositionRealCursor({ ...ok, frameHeight: 30 })).toBe(false);
   });
 
-  it('I2: y below the frame → never position', () => {
+  it('y below the frame → never position', () => {
     expect(shouldPositionRealCursor({ ...ok, y: 8 })).toBe(false);
   });
 
-  it('I2: negative y → never position', () => {
+  it('negative y → never position', () => {
     expect(shouldPositionRealCursor({ ...ok, y: -1 })).toBe(false);
   });
 

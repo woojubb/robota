@@ -3,7 +3,6 @@
  */
 
 import chalk from 'chalk';
-import { render } from 'ink';
 import React from 'react';
 
 import App from './App.js';
@@ -14,6 +13,7 @@ import { KeybindingsProvider } from './keybindings/keybindings-context.js';
 import { InputReadinessProvider } from './input-readiness-context.js';
 import { openTerminalInput } from './open-terminal-input.js';
 import { ProductDisplayNameProvider } from './product-display-name-context.js';
+import { renderTree } from './render-tree.js';
 import { writeScreenReaderAnnouncement } from './screen-reader-announcement.js';
 import { ScreenReaderProvider } from './screen-reader-context.js';
 import { ScreenReaderPacingProvider } from './screen-reader-pacing-context.js';
@@ -238,7 +238,7 @@ export interface IRenderOptionsBase {
   onChannelReady?: (channel: TuiInteractionChannel) => void;
   /**
    * Optional durable-memory store injected by the surface (agent-cli). Forwarded to the
-   * channel → `buildRuntimeSession`; absent ⇒ memory OFF (today's behavior). Enablement is surface-owned.
+   * channel → `buildRuntimeSession`; absent ⇒ memory OFF. Enablement is surface-owned.
    */
   memoryStore?: IMemoryStore;
   /** Optional automatic post-turn capture policy (absent ⇒ capture OFF). */
@@ -248,8 +248,7 @@ export interface IRenderOptionsBase {
   /**
    * The resolved screen-reader mode. DECLARED, not spread through — `toChannelOptions`
    * below copies field by field, so an undeclared field compiles, arrives and is silently dropped
-   * (the containment hazard the `orgPolicy` comment above records). Absent ⇒ mode OFF and
-   * today's byte stream is unchanged.
+   * (the containment hazard the `orgPolicy` comment above records). Absent ⇒ mode OFF.
    */
   screenReader?: boolean | undefined;
   /** Host-selected raw timing overrides; absent values use the renderer's defaults. */
@@ -650,7 +649,7 @@ async function renderStartedApp(
   const pacing = resolvePacing({ enabled: screenReader, overrides: options.screenReaderPacing });
   // The pre-write park. Constructed only when the mode is on AND the interval is
   // non-zero, so with the mode off `stdout` is not passed at all and Ink defaults to
-  // `process.stdout` — the object it keys its instance map by — exactly as today.
+  // `process.stdout` — the object it keys its instance map by.
   const parked =
     screenReader && pacing.preparkMs > 0
       ? createParkedStdout({ stdout: process.stdout, preparkMs: pacing.preparkMs })
@@ -763,7 +762,7 @@ async function renderStartedApp(
       </KeybindingsProvider>
     </ProductDisplayNameProvider>
   );
-  const instance = render(
+  const instance = renderTree(
     <InputReadinessProvider input={stdin} onReady={startSettled}>
       {pacingPort === undefined ? (
         tree

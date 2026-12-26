@@ -1,21 +1,18 @@
 /**
  * The capability-pack TOOL axis at parity with the command and subagent axes.
  *
- * Before this change `createSession` assembled `[...createDefaultTools(), ...additionalTools]` with NO
- * dedupe and NO suppression hook, so:
- *
- *  - a contributor whose tool NAME matched a framework default was listed TWICE, and
- *  - no consumer could remove or replace a framework default at all.
- *
- * Two scoped additive seams close that, mirroring the subagent seams (`builtInAgents`, `agentDefinitions`):
+ * Two seams, mirroring the subagent seams (`builtInAgents`, `agentDefinitions`), keep a contributor
+ * whose tool NAME matches a framework default from being listed TWICE and let a consumer remove or
+ * replace a framework default:
  *
  *  - `defaultTools` REPLACES the framework's `createDefaultTools()` tier (`[]` suppresses it entirely),
  *    exactly as `builtInAgents` replaces `BUILT_IN_AGENTS`;
  *  - the assembled list is deduped BY TOOL NAME, first occurrence wins, over the fixed tier order
- *    `defaultTier ⊕ additionalTools ⊕ goalTool` — the same "first entry for a name wins" rule
- *    `AgentDefinitionLoader` already applies within the built-in tier.
+ *    "default tier, additional tools, the session's own" — the same "first entry for a name wins"
+ *    rule `AgentDefinitionLoader` already applies within the built-in tier.
  *
- * Absent `defaultTools` and absent a duplicate name, every existing path is byte-identical.
+ * Absent `defaultTools` and absent a duplicate name, the list starts with the framework's defaults
+ * and then the additional tools; the session's own tools follow.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -246,9 +243,9 @@ describe('tool residency through session assembly', () => {
     expect(names).toEqual(['Read', 'postgres_query', 'ToolSearch']);
   });
 
-  it("adds NO search tool when nothing is deferred — today's sessions are unchanged", async () => {
-    // The no-regression half: a session of resident tools gets exactly what it gets today, with no
-    // eleventh tool appearing in a prompt that has nothing to load.
+  it('adds NO search tool when nothing is deferred', async () => {
+    // The other half: a session of resident tools gets exactly those tools, with no search tool
+    // appearing in a prompt that has nothing to load.
     const { names } = await assembleToolNames({
       defaultTools: [namedTool('Read', 'resident-Read')],
     });

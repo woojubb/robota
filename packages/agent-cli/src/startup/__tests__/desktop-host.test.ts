@@ -4,15 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
-import { startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
+import { TEST_BROKER_TIMEOUT_MS, startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
 
 import {
   createDesktopCliController,
   desktopContentSecurityPolicy,
   parseDesktopDaemonStart,
 } from '../../desktop-host.js';
+import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-workspace.js';
 import { createTestProductEnvironment } from '../../__tests__/helpers/product-runtime.js';
 import { askTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { launchCliBroker } from '../workspace-root-broker-composition.js';
@@ -148,6 +149,7 @@ describe('public desktop CLI attachment', () => {
 describe('the default approval of a trust answer', () => {
   it('approves the prepared candidate at the broker of the product state root', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'desktop-approval-'));
+    onTestFinished(() => rmSync(parent, { recursive: true, force: true }));
     const folder = join(parent, 'folder');
     mkdirSync(folder);
     execFileSync('git', ['init', '--quiet', folder]);
@@ -156,6 +158,7 @@ describe('the default approval of a trust answer', () => {
     const controller = createDesktopCliController({
       artifact,
       environment: { HOME: home },
+      brokerTimeoutMs: TEST_BROKER_TIMEOUT_MS,
       chooseTrust: async () => 'trust',
       execute: async (args) => {
         if (args[0] !== 'trust') {
@@ -169,18 +172,14 @@ describe('the default approval of a trust answer', () => {
     });
     const { userRoot } = controller.config.storage;
     endpoint = workspaceRootBrokerEndpoint(userRoot);
-    const broker = await startTestWorkspaceRootBroker(
+    onTestFinished(() => stopTestWorkspaceBroker(userRoot));
+    await startTestWorkspaceRootBroker(
       { userRoot, historyFile: join(userRoot, 'workspace-trust.json') }, launchCliBroker,
     );
-    try {
-      const prepared = await askTestBroker(endpoint, { op: 'prepare', root: folder });
-      if (prepared.status !== 'prepared') throw new Error('The test folder could not be prepared.');
-      candidate = prepared.candidate;
-      expect((await controller.start()).ok).toBe(true);
-      expect(await askTestBroker(endpoint, { op: 'inspect', root: folder })).toMatchObject({ status: 'trusted' });
-    } finally {
-      await broker.close();
-      rmSync(parent, { recursive: true, force: true });
-    }
+    const prepared = await askTestBroker(endpoint, { op: 'prepare', root: folder });
+    if (prepared.status !== 'prepared') throw new Error('The test folder could not be prepared.');
+    candidate = prepared.candidate;
+    expect((await controller.start()).ok).toBe(true);
+    expect(await askTestBroker(endpoint, { op: 'inspect', root: folder })).toMatchObject({ status: 'trusted' });
   });
 });

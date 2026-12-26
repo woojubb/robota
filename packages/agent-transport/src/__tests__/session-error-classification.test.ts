@@ -70,7 +70,7 @@ describe('classifySessionErrorForWire', () => {
     expect(classifySessionErrorForWire(wrapped)).toEqual({ code: 'auth', provider: 'openai' });
   });
 
-  it('leaves an unrelated error uncoded, so the caller keeps showing its raw message unchanged', () => {
+  it('gives an unrelated error no code', () => {
     expect(classifySessionErrorForWire(new Error('some internal failure'))).toEqual({});
   });
 });
@@ -97,7 +97,7 @@ describe('the error wire frame carries the classification', () => {
     );
   });
 
-  it('delivers an unrelated error with no code, exactly as before', () => {
+  it('delivers an unrelated error as its message, with no code', () => {
     const send = vi.fn();
     const session = createTestInteractiveSession({ on: vi.fn(), off: vi.fn() });
     subscribeSessionEvents(session, createOutboundDelivery(send, vi.fn()));

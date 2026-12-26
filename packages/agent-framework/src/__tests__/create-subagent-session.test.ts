@@ -282,7 +282,7 @@ describe('createSubagentSession', () => {
     expect(passedOptions['effort']).toBe('high');
   });
 
-  // V1 resolves on the subagent path via the opaque role key.
+  // The subagent path resolves the model through the opaque role key.
   it('resolves the model from the role map (primary of the role’s fallback chain)', () => {
     const agent = makeAgentDef({ role: 'planner' }); // no explicit model alias
     createSubagentSession({
@@ -340,8 +340,8 @@ describe('createSubagentSession', () => {
     expect(passedOptions['model']).toBe('claude-sonnet-4-6'); // parent model (makeParentConfig)
   });
 
-  // V1 runs on the parent provider — it picks the chain entry matching that provider,
-  // never a foreign provider's model string (which would mismatch the parent provider at runtime).
+  // The child runs on the parent provider: it takes the chain entry matching that provider, never a
+  // foreign provider's model string (which would mismatch the parent provider at runtime).
   it('picks the chain entry that matches the parent provider (skips a foreign-provider primary)', () => {
     const agent = makeAgentDef({ role: 'planner' });
     createSubagentSession({
@@ -355,7 +355,7 @@ describe('createSubagentSession', () => {
       cwd: SUBAGENT_ROOT,
       roleModels: {
         planner: [
-          { provider: 'openai', model: 'o3' }, // primary — foreign provider, skipped in v1
+          { provider: 'openai', model: 'o3' }, // primary — foreign provider, skipped
           { provider: 'anthropic', model: 'claude-opus-4-5' }, // matches parent provider
         ],
       },
@@ -943,7 +943,7 @@ describe('the residency contract crosses into the child', () => {
     ).toThrow(DEFERRED_WITHOUT_LOADER_MESSAGE);
   });
 
-  it('leaves a child with no deferred tool exactly as before — no roster, no loader added', () => {
+  it('gives a child with no deferred tool neither the roster nor the loader', () => {
     createSubagentSession({
       host: testHost,
       agentDefinition: makeAgentDef({ tools: ['Read'] }),

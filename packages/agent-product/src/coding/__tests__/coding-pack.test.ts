@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { mergeCapabilityPacks } from '../../capability-pack/index.js';
 import { BUILT_IN_AGENTS } from '@robota-sdk/agent-framework';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCodingPack } from '../coding-pack.js';
 
@@ -46,16 +46,10 @@ async function invoke(
 
 describe("codingPack — contributes exactly agent's current coding toolset", () => {
   it('contributes the default tool set itself, not a copy of it', () => {
-    // A NAME-equality pin used to sit here. It compared this pack's hand-built list against
-    // `createDefaultTools()` and could not fail once the two were kept in sync by hand — it could not
-    // fail, because comparing tool names
-    // cannot distinguish a pack-composed surface from an imported-default one.
-    //
-    // The pack CONSUMES the set now, so the interesting question changed. Name equality is no longer
-    // evidence of anything — it is guaranteed by construction. What is worth asserting is that nothing
-    // was added, dropped or reordered on the way through, and that the pack still supplies no adapter,
-    // so the adapter-gated tools stay absent. The root is required and is `CWD` on both
-    // sides, so the two are assembled alike.
+    // The pack CONSUMES `createDefaultTools()`, so equal names are guaranteed by construction. What
+    // is worth asserting is that nothing was added, dropped or reordered on the way through, and
+    // that the pack still supplies no adapter, so the adapter-gated tools stay absent. The root is
+    // required and is `CWD` on both sides, so the two are assembled alike.
     const expected = createDefaultTools({ cwd: CWD });
     const packTools = createCodingPack({ cwd: CWD }).tools ?? [];
 
@@ -123,11 +117,8 @@ describe('codingPack — the file tools are SCOPED to the supplied cwd', () => {
     expect(result.error).toContain('outside the working directory');
   });
 
-  // The reachability floor. Glob and Grep were registered as MODULE-LEVEL SINGLETONS here,
-  // which are context-free by construction: this pack made `cwd` required so the file-tool guard
-  // could not be disarmed by omission, and then contributed two tools that could enumerate (and, in
-  // Grep's `content` mode, READ) anywhere on the host. Asserting the containment through the PACK,
-  // not through the tool factory, is what pins that the fix is actually wired up.
+  // The reachability floor. Asserting the containment through the PACK, not through the tool
+  // factory, is what pins that the pack hands its `cwd` to Glob and Grep too.
   it('DENIES a Glob rooted outside the working directory', async () => {
     const result = await invoke(createCodingPack({ cwd: CWD }), 'Glob', {
       pattern: '*',
@@ -161,6 +152,30 @@ describe('codingPack — the file tools are SCOPED to the supplied cwd', () => {
     // Outside the OTHER pack's root, so denied — the scope travels with the instance, not the module.
     expect(other.success).toBe(false);
     expect(other.error).toContain('outside the working directory');
+  });
+});
+
+/** The pack hands the caller's search deadline to the Grep tool it builds. */
+describe('codingPack — a search deadline reaches its Grep tool', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['ends a search at the time the options name', { grepDeadlineMs: 750 }, 750],
+    ['leaves a search its two seconds when they name none', {}, 2000],
+  ])('%s', async (_title, options, deadlineMs) => {
+    const cwd = mkdtempSync(join(PRIVATE_BASE, 'deadline-'));
+    // The match backtracks for years, so nothing but the deadline can end it.
+    writeFileSync(join(cwd, 'runaway.txt'), `${'a'.repeat(60)}!`);
+    const pack = createCodingPack({ cwd, ...options });
+    const setTimer = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce((passDeadline) => {
+      queueMicrotask(passDeadline);
+      return undefined as never;
+    });
+
+    await expect(invoke(pack, 'Grep', { pattern: '^(a+)+$' })).rejects.toMatchObject({
+      reason: 'timeout',
+    });
+    expect(setTimer.mock.calls[0]?.[1]).toBe(deadlineMs);
   });
 });
 

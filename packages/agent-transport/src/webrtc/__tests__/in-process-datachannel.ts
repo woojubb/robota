@@ -149,6 +149,22 @@ export const inProcessDataChannel: IDataChannelModule = {
   } as unknown as IDataChannelModule['PeerConnection'],
 };
 
+/** The same connections, where a channel the opening side made holds as many unwritten bytes as told. */
+export function dataChannelHolding(bytes: () => number): IDataChannelModule {
+  return {
+    PeerConnection: function (name: string, config: INdcConfig) {
+      const peer = new inProcessDataChannel.PeerConnection(name, config);
+      return {
+        ...peer,
+        createDataChannel: (label: string) => ({
+          ...peer.createDataChannel(label),
+          bufferedAmount: bytes,
+        }),
+      };
+    } as unknown as IDataChannelModule['PeerConnection'],
+  };
+}
+
 /** The real module over loopback alone, whatever networks this machine is on. */
 export function loopbackDataChannel(): IDataChannelModule {
   const { PeerConnection } = loadDataChannel();

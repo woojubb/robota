@@ -104,20 +104,13 @@ export function parsePattern(pattern: string): {
   return { toolName, argPattern };
 }
 
-/**
- * What a tool's owner declares about it for permission purposes.
- *
- * Both halves used to live in this file as hardcoded product-name tables — an argument-key `switch`
- * and a mode-policy matrix keyed on a closed union of tool names — two layers below the packages
- * that define those tools, with nothing coupling the lists.
- */
-/**
- * The argument a tool's permission patterns are scoped to, and what kind of thing it is. One
- * object, so a key cannot be declared without its kind — a key alone would leave the tool on the
- * string glob that matched a URL's query as its host.
- */
 export type { TArgumentKind, TMatchDirection, TPatternMatch } from './argument-matchers.js';
 
+/**
+ * The argument a tool's permission patterns are scoped to, and what kind of thing it is. One
+ * object, so a key cannot be declared without its kind — a key alone would not say how a pattern is
+ * matched, and one string glob for every kind would match a URL's query as its host.
+ */
 export interface IToolPermissionArgument {
   /** `Shell(rm *)` matches against `command`; `Read(/src/**)` against `filePath`. */
   key: string;
@@ -125,6 +118,12 @@ export interface IToolPermissionArgument {
   kind: TArgumentKind;
 }
 
+/**
+ * What is declared about a tool for permission purposes.
+ *
+ * The package that defines the tool declares it, except `parameters`: a table of product tool names
+ * here would have nothing coupling it to those tools.
+ */
 export interface IToolPermissionProfile {
   /**
    * Which argument this tool's permission patterns are scoped to, and its kind.
@@ -180,8 +179,7 @@ const toolProfiles = new Map<string, IToolPermissionProfile>();
  *
  * Called by the package that DEFINES the tool, at the point it is created, so a tool's existence
  * and its classification arrive together. The foundation cannot know a product's tool inventory,
- * and every attempt to hardcode it drifted: `Agent`, `BackgroundProcess`, `CodebaseRetrieval` and
- * `ExecuteCommand` were all produced tools the old matrix had never heard of.
+ * and a list of tools hardcoded here would drift from it.
  *
  * Merges rather than replaces, so a tool may declare its argument key and its risk class from
  * different places without one silently erasing the other.
@@ -296,9 +294,9 @@ export function matchesAnyPattern(
 /**
  * Whether an argument-scoped pattern for this tool cannot be evaluated at all.
  *
- * `matchesPattern` answers `false` when the argument is unknowable, and `false` from a DENY list
- * means "not denied" — so `MyTool(secrets/**)` lost to a broader `allow: ['MyTool']` and the
- * invocation was auto-approved. "I cannot tell" is not "no".
+ * `matchesAnyPattern` answers `false` when the argument is unknowable, and `false` from a DENY list
+ * means "not denied" — so `MyTool(secrets/**)` would lose to a broader `allow: ['MyTool']` and the
+ * invocation would be auto-approved. "I cannot tell" is not "no".
  */
 export function hasUnevaluableArgumentPattern(
   toolName: string,

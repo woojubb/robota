@@ -261,7 +261,7 @@ describe('search cost on the call statement', () => {
     expect(await costs(provider())).toEqual([unknown, unknown]);
   });
 
-  it('prices a reply that did not search as before', async () => {
+  it('prices a reply that did not search without a search charge', async () => {
     replies.push([reply([{ text: 'plain' }])], [reply([{ text: 'plain' }])]);
     const expected = { status: 'estimated', amountMicroUsd: 4 };
     expect(await costs(provider())).toEqual([expected, expected]);

@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import { startCli } from '../cli.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
-import { removeTestHome } from './helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
 
 import type { IProviderDefinition } from '@robota-sdk/agent-core';
 import { scriptedReplies } from './helpers/scripted-replies.js';
@@ -60,6 +60,7 @@ describe('starting a print run', () => {
       HOME: home,
       PRODUCT_SCRATCH_SWEEP_TEST_KEY: 'test-only-key',
     });
+    await startTestHomeBroker(home, productRuntime);
     const { spill, editor } = productRuntime.layout.userPaths;
     const editorPrefix = basename(productRuntime.vocabulary.editorTemporaryDirectoryPrefix);
     // Scratch holding conversation content: of runs that ended, and of one that still runs.

@@ -8,14 +8,15 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * here — the neutral `agent-framework` memory library is untouched (it stays neutral).
  *
  * Precedence (lowest → highest): `settings.json` `memory.enabled` (SSOT) ← `--memory`/`--no-memory`
- * CLI flag ← `PRODUCT_MEMORY=1|0` env (env wins). Default OFF ⇒ NO memory options injected (today's
- * behavior exactly).
+ * CLI flag ← `PRODUCT_MEMORY=1|0` env (env wins). Default OFF ⇒ NO memory options injected.
  */
 
 import { join } from 'node:path';
 
 import { WorkspaceAuthorityRequiredError } from '@robota-sdk/agent-framework';
 import { supportsWorkspaceProjectMutation } from '@robota-sdk/agent-framework/node';
+
+import { writeErrorText } from '../terminal-output/for-person.js';
 
 import type {
   IMemoryBudget,
@@ -44,8 +45,8 @@ export interface IResolvedMemoryEnablement {
 
 /**
  * The memory-related session option fields. Empty (`{}`) when disabled — spreading it into the resolved
- * `TInteractiveSessionOptions` then injects nothing, preserving today's behavior. Field types are the
- * neutral library's own (`IMemoryStore` / `IAutomaticMemoryConfig` / `IPerTurnRecallConfig`).
+ * `TInteractiveSessionOptions` then injects nothing. Field types are the neutral library's own
+ * (`IMemoryStore` / `IAutomaticMemoryConfig` / `IPerTurnRecallConfig`).
  */
 export interface IMemorySessionOptions {
   memoryStore?: IMemoryStore;
@@ -169,11 +170,6 @@ export function resolveMemorySurfaceOptions(inputs: {
   return options;
 }
 
-
-function writeToStderr(message: string): void {
-  process.stderr.write(message);
-}
-
 /**
  * Print a concise, one-time (per process) enable notice to stderr: what is captured, where it is stored,
  * and how to disable. Best-effort — never throws, and a no-op after the first call.
@@ -181,7 +177,7 @@ function writeToStderr(message: string): void {
 export function printMemoryEnableNoticeOnce(
   cwd: string,
   runtime: ICliRuntimeContext,
-  write: (message: string) => void = writeToStderr,
+  write: (message: string) => void = writeErrorText,
 ): void {
   const storePath = join(cwd, runtime.layout.projectStateDirectories.memory);
   write(
@@ -194,7 +190,7 @@ export function printMemoryEnableNoticeOnce(
 function printMemoryUnavailableNoticeOnce(
   platform: NodeJS.Platform,
   runtime: ICliRuntimeContext,
-  write: (message: string) => void = writeToStderr,
+  write: (message: string) => void = writeErrorText,
 ): void {
   write(
     `Memory is OFF: project memory is kept in ${runtime.layout.projectStateDirectories.memory}, and on this host ` +

@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { InMemorySandboxClient } from '../../index.js';
 import { createDefaultTools } from '../create-default-tools.js';
@@ -49,16 +49,11 @@ describe('createDefaultTools', () => {
     ]);
   });
 
-  // The reachability floor for the ENUMERATING tools. `Glob`/`Grep` used to be registered
-  // here as the module-level singletons, which take no `cwd` at all: the assembly's containment root
-  // reached `Read`/`Write`/`Edit` and stopped. A per-call instance is the whole fix, so the property
-  // asserted is that the assembly produces a CONTAINED tool, not merely that a factory can accept a
-  // `cwd` nobody passes.
+  // The reachability floor for the ENUMERATING tools. The property asserted is that the assembly
+  // produces a CONTAINED tool, not merely that a factory can accept a `cwd` nobody passes.
   it('Glob and Grep are bound to the assembly cwd, not context-free singletons', async () => {
     const contained = createDefaultTools({ cwd: join(PRIVATE_BASE, 'assembly-scope') });
-    // This used to be `createDefaultTools()` with no root at all, which is no longer
-    // constructible. A SECOND root serves the same purpose and states it better: one shared singleton
-    // could not carry two different roots either way.
+    // A SECOND root: one shared singleton could not carry two different roots.
     const otherRoot = createDefaultTools({ cwd: join(PRIVATE_BASE, 'other-scope') });
 
     for (const name of ['Glob', 'Grep']) {
@@ -85,12 +80,11 @@ describe('createDefaultTools', () => {
     }
   });
 
-  // MUST 4: `WebFetch` used to be the module-level singleton `webFetchTool` from
-  // `@robota-sdk/agent-tools` — the SAME object on every call. Two concurrently open sessions each
-  // built from `createDefaultTools({cwd})` then shared it and tripped a resource guard's
-  // `resource-reused` even though nothing about the tool needs sharing across sessions. A fresh
-  // instance per call is the fix, mirroring Glob/Grep.
-  it('MUST 4: WebFetch is a fresh instance per call, not a context-free singleton', () => {
+  // The module-level singleton `webFetchTool` would be the SAME object on every call. Two
+  // concurrently open sessions, each built from `createDefaultTools({cwd})`, would then share it
+  // and trip a resource guard's `resource-reused`, though nothing about the tool needs sharing
+  // across sessions.
+  it('WebFetch is a fresh instance per call, not a context-free singleton', () => {
     const first = createDefaultTools({ cwd: ASSEMBLY_ROOT });
     const second = createDefaultTools({ cwd: ASSEMBLY_ROOT });
     const a = first.find((tool) => tool.getName() === 'WebFetch');
@@ -170,6 +164,29 @@ describe('file tools follow the sandbox filesystem relation', () => {
     const result = await read.execute({ filePath: '/sandbox/only.txt' });
     // The host has no /sandbox root, so the host read fails; it never consults the sandbox's files.
     expect(JSON.stringify(result)).not.toContain('inside the sandbox');
+  });
+});
+
+describe('the time one Grep search has', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it.each([
+    ['is what the options say', { grepDeadlineMs: 750 }, 750],
+    ['is two seconds when they say nothing', {}, 2000],
+  ])('%s', async (_title, options, deadlineMs) => {
+    const root = mkdtempSync(join(PRIVATE_BASE, 'deadline-'));
+    // The match backtracks for years, so nothing but the deadline can end it.
+    writeFileSync(join(root, 'runaway.txt'), `${'a'.repeat(60)}!`);
+    const grep = createDefaultTools({ cwd: root, ...options }).find(
+      (tool) => tool.getName() === 'Grep',
+    )!;
+    const setTimer = vi.spyOn(globalThis, 'setTimeout').mockImplementationOnce((passDeadline) => {
+      queueMicrotask(passDeadline);
+      return undefined as never;
+    });
+
+    await expect(grep.execute({ pattern: '^(a+)+$' })).rejects.toMatchObject({ reason: 'timeout' });
+    expect(setTimer.mock.calls[0]?.[1]).toBe(deadlineMs);
   });
 });
 

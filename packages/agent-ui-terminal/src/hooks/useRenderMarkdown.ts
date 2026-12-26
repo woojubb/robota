@@ -4,7 +4,7 @@ import { useSyntaxHighlighting, useTheme } from '../theme/index.js';
 
 import type { IRenderMarkdownOptions } from '../render-markdown.js';
 
-/** What a call site still decides. The three appearance inputs are no longer among them. */
+/** What a call site still decides. The three appearance inputs are not among them. */
 export type TRenderMarkdownExtras = Omit<
   IRenderMarkdownOptions,
   'theme' | 'syntaxHighlighting' | 'screenReader'

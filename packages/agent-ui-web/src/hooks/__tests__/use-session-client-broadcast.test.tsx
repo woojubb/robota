@@ -4,8 +4,8 @@
  *
  * `session_renamed` updates the surface's session name (co-driving titles follow the host rename);
  * `history_cleared` empties the reconstructed transcript (a clear performed by ANY surface refreshes
- * this one). Red-first: a reducer with no case for either message never learns the name and
- * leaves a cleared conversation rendered.
+ * this one). A reducer with no case for either message would never learn the name and would leave a
+ * cleared conversation rendered.
  */
 
 import { renderHook } from '../../testing/product-provider.js';
@@ -99,7 +99,7 @@ describe('GUI folds the broadcast session events', () => {
     });
   });
 
-  it('an uncoded error frame carries no classification, exactly as before', () => {
+  it('an uncoded error frame carries no classification', () => {
     const { result, deliver } = setup();
     deliver({ type: 'error', message: 'provider failed' });
 

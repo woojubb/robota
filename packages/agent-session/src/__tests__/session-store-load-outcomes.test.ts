@@ -1,5 +1,5 @@
 /**
- * The store says WHICH of the four things happened, and does not destroy.
+ * The store says WHICH thing happened, and does not destroy.
  *
  * The decoder is tested exhaustively elsewhere. **That proves the decoder and says nothing about
  * whether the store routes through it.** A guard is not covered because the module that defines it is
@@ -8,7 +8,7 @@
  *
  * Two cases are deliberately written the hard way:
  *   - one case compares the file BYTES before and after an attempted save, because "the call did not
- *     throw" is not "the call did not write", and the defect being fixed is a write.
+ *     throw" is not "the call did not write", and a write is what would destroy the record.
  *   - another reads the file and parses it, because asserting that a saved record loads back proves
  *     only that the codec agrees with itself; the format change is what is on disk.
  */
@@ -28,7 +28,7 @@ import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/sess
 const SESSION_ID = 'sess_outcomes';
 
 function newStoreDir(): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), 'trans-007-')));
+  return realpathSync(mkdtempSync(path.join(tmpdir(), 'session-load-')));
 }
 
 function record(id = SESSION_ID): IInteractiveSessionRecord {

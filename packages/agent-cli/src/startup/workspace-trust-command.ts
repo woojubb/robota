@@ -1,5 +1,4 @@
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import { createInterface } from 'node:readline/promises';
 import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import {
   type TWorkspaceProjectAccess,
@@ -11,6 +10,15 @@ import { formatProjectContributionPreview } from './project-contribution-preview
 import { trustQuestionFor } from './interactive-trust-prompt.js';
 import { createInitialCliWorkspaceSettingsSources } from './workspace-project-composition.js';
 import { providerEnvironmentReferences } from '../product/restart-environment.js';
+import {
+  QuestionNotAnsweredError,
+  askOnTerminal,
+  nameForTerminal,
+  writeErrorLine,
+  writeErrorText,
+  writeText,
+} from '../terminal-output/for-person.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 
 type TWorkspaceTrustAction = 'status' | 'grant' | 'revoke' | 'release';
 
@@ -23,15 +31,15 @@ function accessPath(access: TWorkspaceProjectAccess): string | undefined {
 }
 
 function printAccess(access: TWorkspaceProjectAccess, runtime: ICliRuntimeContext): void {
-  process.stdout.write(`Workspace trust: ${accessState(access)}\n`);
+  writeText(`Workspace trust: ${accessState(access)}\n`);
   const displayPath = accessPath(access);
-  if (displayPath !== undefined) process.stdout.write(`Workspace: ${displayPath}\n`);
+  if (displayPath !== undefined) writeText(`Workspace: ${nameForTerminal(displayPath)}\n`);
   if (access.status !== 'trusted') {
-    process.stdout.write(
+    writeText(
       'Project settings, hooks, plugins, skills, and provider overrides are disabled.\n',
     );
     if (access.trustState !== 'identity-unavailable') {
-      process.stdout.write(`Grant access with: ${runtime.config.identity.cliName} trust --yes\n`);
+      writeText(`Grant access with: ${runtime.config.identity.cliName} trust --yes\n`);
     }
   }
 }
@@ -71,11 +79,11 @@ export async function runWorkspaceTrustCommand(
   const action = ((argv[0] !== undefined && !argv[0].startsWith('-') ? argv[0] : undefined) ??
     (argv.includes('--yes') ? 'grant' : 'status')) as TWorkspaceTrustAction;
   if (!['status', 'grant', 'revoke', 'release'].includes(action)) {
-    process.stderr.write(`Usage: ${runtime.config.identity.cliName} trust [status [--json]|grant|revoke|release] [--yes]\n`);
+    writeErrorText(`Usage: ${runtime.config.identity.cliName} trust [status [--json]|grant|revoke|release] [--yes]\n`);
     return 1;
   }
   if (action !== 'status' && action !== 'release' && process.stdin.isTTY !== true && !argv.includes('--yes')) {
-    process.stderr.write(`${runtime.config.identity.cliName} trust ${action} requires --yes in headless mode.\n`);
+    writeErrorText(`${runtime.config.identity.cliName} trust ${action} requires --yes in headless mode.\n`);
     return 1;
   }
   try {
@@ -90,23 +98,25 @@ export async function runWorkspaceTrustCommand(
     let prepared: string | undefined;
     if (action === 'grant' && brokered !== undefined) {
       if (process.stdin.isTTY !== true) {
-        process.stderr.write('Workspace trust requires a person at this terminal.\n');
+        writeErrorText('Workspace trust requires a person at this terminal.\n');
         return 1;
       }
       prepared = await brokered.prepare(cwd);
       const current = await brokered.inspect(cwd);
-      process.stdout.write(`Workspace: ${accessPath(current) ?? cwd}\n`);
-      process.stdout.write(formatProjectContributionPreview(current.identity, cwd, runtime));
-      const prompt = createInterface({ input: process.stdin, output: process.stdout });
+      writeText(`Workspace: ${nameForTerminal(accessPath(current) ?? cwd)}\n`);
+      writeText(formatProjectContributionPreview(current.identity, cwd, runtime));
       let answer: string;
       try {
-        answer = await prompt.question('Trust this exact folder? [y/N] ');
-      } finally {
-        prompt.close();
+        answer = await askOnTerminal('Trust this exact folder? [y/N] ', {
+          unanswered: 'Workspace trust was not granted.',
+        });
+      } catch (error) {
+        await brokered.release(prepared).catch(() => undefined);
+        throw error;
       }
       if (!['y', 'yes'].includes(answer.trim().toLowerCase())) {
         await brokered.release(prepared);
-        process.stdout.write('Workspace trust was not granted.\n');
+        writeText('Workspace trust was not granted.\n');
         return 1;
       }
     }
@@ -120,20 +130,23 @@ export async function runWorkspaceTrustCommand(
       // For a client that asks a person itself (the desktop app) before it starts a runtime here.
       const candidate = brokered !== undefined && trustQuestionFor(access, cwd, runtime) !== undefined
         ? await brokered.prepare(cwd) : undefined;
-      process.stdout.write(`${JSON.stringify(trustStatusJson(access, cwd, runtime, providerDefinitions, candidate))}\n`);
+      writeForProgram('json-result', `${JSON.stringify(trustStatusJson(access, cwd, runtime, providerDefinitions, candidate))}\n`);
       return 0;
     }
     printAccess(access, runtime);
     if (action === 'status' && access.status !== 'trusted') {
-      process.stdout.write(formatProjectContributionPreview(access.identity, cwd, runtime));
+      writeText(formatProjectContributionPreview(access.identity, cwd, runtime));
     }
     // A grant succeeds when the folder ends up trusted; a revoke when it no longer is.
     if (action === 'grant') return access.status === 'trusted' ? 0 : 1;
     if (action === 'revoke') return access.status === 'trusted' ? 1 : 0;
     return 0;
   } catch (error) {
-    process.stderr.write(
-      `Workspace trust ${action} failed: ${error instanceof Error ? error.message : String(error)}\n`,
+    const reason = error instanceof Error ? error.message : String(error);
+    writeErrorLine(
+      error instanceof QuestionNotAnsweredError
+        ? reason
+        : `Workspace trust ${action} failed: ${reason}`,
     );
     return 1;
   }

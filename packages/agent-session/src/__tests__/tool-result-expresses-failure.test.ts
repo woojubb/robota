@@ -178,8 +178,8 @@ describe('a crashed tool is not a success', () => {
       data: unknown;
     };
 
-    // The whole defect in one assertion: today this is `true`, and `data` carries the failure as a
-    // JSON string nobody above is obliged to parse.
+    // As a success, `data` would carry the failure as a JSON string nobody above is obliged to
+    // parse.
     expect(result.success, `crash reported as success, data=${JSON.stringify(result.data)}`).toBe(
       false,
     );

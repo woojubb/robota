@@ -279,14 +279,14 @@ describe('HeadlessInteractionChannel session options', () => {
       provider: {} as IAIProvider,
       output: processOutput,
       outputFormat: 'text',
-      model: 'claude-nonexistent-model-core020',
+      model: 'claude-nonexistent-model',
       shellExec: () => '',
     });
     await channel.run('hello');
     expect(sessionCtorSpy).toHaveBeenCalledTimes(1);
     const options = sessionCtorSpy.mock.calls[0]?.[0] as { model?: string };
     // The requested model must reach the session verbatim — not be silently swapped for a default.
-    expect(options.model).toBe('claude-nonexistent-model-core020');
+    expect(options.model).toBe('claude-nonexistent-model');
   });
 
   it('omits model when not provided (session resolves from config, no substitution)', async () => {

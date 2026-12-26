@@ -111,7 +111,8 @@ describe('resuming a sealed session whose keys are locked', () => {
       refusal = error;
     }
     if (interactive !== undefined) {
-      // What the defect did: the session started empty, the keys unlocked, a turn ran and saved.
+      // What starting anyway would lead to: the session starts empty, the keys are unlocked, a turn
+      // runs and is saved.
       await interactive.ready();
       sealer.unlock();
       const handle = await interactive.submit('hello again');

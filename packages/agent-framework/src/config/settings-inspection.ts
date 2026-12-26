@@ -154,8 +154,8 @@ function validateLayer(layer: IReadSettingsLayer): IReadSettingsLayer {
 
 /**
  * The one reader. Every source is read and JSON-classified first, then every parsed layer is
- * schema-validated — the two-phase order `loadConfig` has always had, preserved so the error it
- * raises stays at the same layer as before.
+ * schema-validated: the two phases in which `loadConfig` raises what is wrong, the first across
+ * every layer before the second.
  */
 export function readSettingsLayers(sources: readonly TSettingsSource[]): IReadSettingsLayer[] {
   return sources.map(readLayer).map(validateLayer);

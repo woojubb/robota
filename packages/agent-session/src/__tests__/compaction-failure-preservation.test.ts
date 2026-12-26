@@ -3,8 +3,8 @@
  *
  * An invalid summary (non-string or empty/whitespace provider content) must throw
  * CompactionError BEFORE clearHistory() runs: the conversation history is append-only
- * source data and must survive a failed compaction untouched. The previous behavior
- * replaced the entire history with a '(compaction failed)' marker — data corruption.
+ * source data and must survive a failed compaction untouched. Replacing the history with a
+ * '(compaction failed)' marker would be data corruption.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -45,7 +45,7 @@ function createOrchestrator(): CompactionOrchestrator {
   return new CompactionOrchestrator({
     sideCall: directSideCall,
     hookTypeExecutors: [],
-    sessionId: 'core-019-test',
+    sessionId: 'compaction-failure-test',
     cwd: process.cwd(),
     model: 'test-model',
   });

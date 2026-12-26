@@ -23,6 +23,13 @@ import { createTestRuntimeContext } from './runtime-context-fixture.js';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
 
 const PASSPHRASE = 'amber quarry seventeen';
+/**
+ * A valid phrase of words the product's own text does not use, so finding two of them side by side is
+ * a leak. A drawn phrase can hold a pair that the product says itself.
+ */
+const PHRASE =
+  'avocado bamboo broccoli cactus cinnamon coconut dinosaur dolphin elephant galaxy giraffe hedgehog ' +
+  'jaguar kangaroo lobster mosquito mushroom pelican pumpkin raccoon scorpion tornado volcano lizard';
 
 let home: string;
 let previousHome: string | undefined;
@@ -54,6 +61,7 @@ describe('the recovery phrase never leaves the secret terminal', () => {
         describe: () => 'owner-only file (test)',
       },
       openTerminal: () => operator.session,
+      drawRecoveryPhrase: () => PHRASE,
     });
     session = scriptedSession({
       turns: [{ text: 'first answer' }, { text: 'second answer' }],
@@ -66,7 +74,7 @@ describe('the recovery phrase never leaves the secret terminal', () => {
     results.push(await session.command('devices', 'init laptop'));
     const initOperator = operator;
     const words = initOperator.shownWords();
-    expect(words).toHaveLength(24);
+    expect(words.join(' ')).toBe(PHRASE);
     await session.submit('hello after init');
     results.push(await session.command('devices', ''));
 
@@ -78,7 +86,8 @@ describe('the recovery phrase never leaves the secret terminal', () => {
     expect(results.map((r) => r?.success)).toEqual([true, true, true, true]);
     expect(session.requests.length).toBe(2);
 
-    const fragments = phraseFragments(words, PASSPHRASE);
+    const pairs = words.slice(1).map((word, i) => `${words[i]} ${word}`);
+    const fragments = [...phraseFragments(words, PASSPHRASE), ...pairs];
     // Sanity: the check sees the phrase where it legitimately was — shown once on the secret terminal
     // at init. At recover it was typed there with no echo, so that terminal never shows it.
     expect(leakedIn(initOperator.everything(), fragments).length).toBeGreaterThan(0);

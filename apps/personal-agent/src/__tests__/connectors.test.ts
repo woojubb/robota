@@ -2195,7 +2195,7 @@ describe('a service that gives a client you registered a secret', () => {
     expect(stale.body.connector.status.state).not.toBe('connected');
   });
 
-  it('asks the service to refresh nothing once the unit is sealed, and refreshes as before when it is not', async () => {
+  it('asks the service to refresh nothing once the unit is sealed, and refreshes when it is not', async () => {
     const unit = testUnit();
     const w = await lapsingWorld({ activity: unit.activity });
     const id = await w.add('Notes', 'notes', NOTES_HOST, {
@@ -2411,7 +2411,7 @@ describe('a service that takes a client metadata document in place of a registra
     expect(document.requested).toEqual(['/clients/agent.json']);
   });
 
-  it('registers as before when the service takes no document, and never reads it', async () => {
+  it('registers when the service takes no document, and never reads it', async () => {
     const document = await documentServer();
     const w = await world(
       {},

@@ -29,9 +29,8 @@ const ACTION_DELETE = 'delete';
 const ACTION_RECONNECT = 'reconnect';
 
 /**
- * Ask the user to pick a provider profile, then drive its action menu. Replaces
- * the former returned choice→submit continuation chain — the picker's own option list is the rendered
- * profile list, so the caller no longer prepends a separate list message.
+ * Ask the user to pick a provider profile, then drive its action menu. The picker's own option list
+ * is the rendered profile list, so the caller prepends no separate list message.
  */
 export async function askProviderProfileSelection(
   ui: IUserInteraction,
@@ -65,11 +64,10 @@ async function askProviderProfileAction(
   }
   // No separate 'cancel' option here — the picker's own persistent Cancel affordance
   // (every ask renderer offers one, e.g. `PermissionPrompt`'s ghost Cancel button in agent-ui-web)
-  // is the only Cancel a person sees. A second one, indistinguishable from Switch/Edit/Test/Duplicate
-  // in a flat list, was an audited bug: "Delete looks the same as Switch... plus
-  // a second Cancel." Order matters too — Switch first as the primary action, then Edit/Test/
-  // Duplicate, with Delete last: a client (the GUI's provider-action menu) that wants Delete
-  // separated and styled destructive can rely on it always being the final entry.
+  // is the only Cancel a person sees. A second one would be indistinguishable from
+  // Switch/Edit/Test/Duplicate in a flat list. Order matters too — Switch first as the primary
+  // action, then Edit/Test/Duplicate, with Delete last: a client (the GUI's provider-action menu)
+  // that wants Delete separated and styled destructive can rely on it always being the final entry.
   const response = await ui.ask(
     selectAction('provider-profile-action', `Provider profile: ${profileName}`, [
       { value: ACTION_SWITCH, label: 'Switch' },

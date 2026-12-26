@@ -2,8 +2,7 @@
  * The scheduled-task wake-event foundation.
  * - The scheduled request may carry an `agentInstruction` and omit `command`.
  * - The runner's `background_task_waking` event carries that instruction.
- * - The manager propagates a manager-level `background_task_waking { taskId, instruction }`
- *   (previously this event was swallowed).
+ * - The manager propagates a manager-level `background_task_waking { taskId, instruction }`.
  */
 
 import { describe, expect, it, vi } from 'vitest';
@@ -103,7 +102,7 @@ describe('scheduled agent-wake foundation', () => {
     });
   });
 
-  it('a shell-only wake carries no instruction (no regression)', async () => {
+  it('a shell-only wake carries no instruction', async () => {
     const { runner, started } = createFakeScheduledRunner();
     const events: TBackgroundTaskEvent[] = [];
     const manager = new BackgroundTaskManager({

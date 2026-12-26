@@ -57,9 +57,9 @@ describe('createDefaultCommandModules — module-selection delta', () => {
   const AGENT = 'agent-command-agent';
   const BACKGROUND = 'agent-command-background';
 
-  it('neither enabled nor disabled given → full default set unchanged (no-regression)', () => {
+  it('neither enabled nor disabled given → the full default set', () => {
     const names = moduleNames(baseOptions);
-    // No-regression: the default set length is the documented 37 modules
+    // The default set length is the documented 37 modules
     // (`/plan`, `/peers`, `/fork`, `/mcp`, `/output-style`, `/effort`, `/advisor` and `/model` each
     // add one).
     // The list below is the assertion that matters — a length on its own can be restored by any
@@ -248,7 +248,7 @@ describe('createDefaultCommandModules — module-selection delta', () => {
     });
     // Known-name filtering is unchanged — only the matched module survives.
     expect(result.modules.map((module) => module.name)).toEqual([HELP]);
-    // The unmatched name is surfaced (no longer silently dropped).
+    // The unmatched name is surfaced, not silently dropped.
     expect(result.unknownModuleNames).toEqual([{ name: 'does-not-exist', kind: 'enabled' }]);
   });
 

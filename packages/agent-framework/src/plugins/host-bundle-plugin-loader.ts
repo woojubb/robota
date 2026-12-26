@@ -6,17 +6,16 @@
  * enabled. So a caller that omits the map does not get "enablement unknown" — it gets "everything
  * enabled", which is the same shape as a user who has disabled nothing.
  *
- * Every production site omitted it. A user who disabled a plugin saw it
- * reported as disabled while its hooks, commands and skills kept loading — and disable is a
- * containment action, so the assurance is at its most misleading exactly when it matters.
+ * A user who disabled a plugin would then see it reported as disabled while its hooks, commands and
+ * skills kept loading — and disable is a containment action, so the assurance is at its most
+ * misleading exactly when it matters.
  *
- * The fix is placed HERE rather than at each call site on purpose: the treatment belongs where the
- * loader is MADE, so a new caller cannot obtain one without the enablement state. Repairing the
- * three known sites would have left the next site unguarded by default, which is how these three
- * came to exist.
+ * The enablement state is read HERE rather than at each call site on purpose: it belongs where the
+ * loader is MADE, so a new caller cannot obtain one without it. Left to the call sites, the next
+ * one would be unguarded by default.
  *
  * The raw constructor stays exported — it is public API of a published package, and a consumer who
- * has their own enablement source is entitled to it. What changes is that nothing inside this
+ * has their own enablement source is entitled to it. But nothing inside this
  * repository reaches it without an answer to "which plugins did the user disable?".
  */
 

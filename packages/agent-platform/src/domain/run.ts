@@ -129,7 +129,7 @@ export function discard(run: IRun, now: string): IRun {
 /**
  * Finish a segment. With an owner the lease must still be that owner's. Without one (recovery) it must
  * have expired. A run asked to cancel ends cancelled however the segment ended, and drops its result.
- * `actionId` and `actionExpiresAt` name the action when the segment asks its caller for one.
+ * `action` names the action, and when it expires, when the segment asks its caller for one.
  */
 export function settle(
   run: IRun,

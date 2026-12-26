@@ -99,20 +99,18 @@ export async function compact(
   signal?: AbortSignal,
 ): Promise<void> {
   // Before the nothing-to-compact guard, so a cancelled turn is reported as cancelled whether or
-  // not there was anything to compact. The orchestrator used to make this check for us, and the early
-  // return below would otherwise resolve an aborted compaction quietly — a narrower abort contract
-  // ("rejects if cancelled AND there was work") for no gain over the one already in force.
+  // not there was anything to compact. The early return below would otherwise resolve an aborted
+  // compaction quietly — a narrower abort contract ("rejects if cancelled AND there was work") for
+  // no gain.
   signal?.throwIfAborted();
 
   const history = ctx.agent.getHistory();
 
   // Exclude system messages from compaction — they are preserved and re-injected after
   const nonSystemHistory = history.filter((msg) => msg.role !== 'system');
-  // Guard on what will actually be compacted, not on the full history. Guarding on
-  // `history` and then compacting `nonSystemHistory` let a system-messages-only conversation through
-  // — a fresh session before its first turn holds exactly that — and the replacement below wrote an
-  // empty `[Context Summary]` over it. There is nothing to summarise here, and nothing to summarise
-  // is a no-op, not a failure: the conversation is left exactly as it was found.
+  // Guard on what will actually be compacted, not on the full history: a fresh session before its
+  // first turn holds system messages only, and the orchestrator refuses an empty history. Nothing
+  // to summarise is a no-op, not a failure: the conversation is left exactly as it was found.
   if (nonSystemHistory.length === 0) return;
 
   ctx.contextTracker.updateFromHistory(history);
@@ -195,12 +193,12 @@ export interface IPersistContext {
  *
  * ## Why this can decline to write
  *
- * The existing record is read to preserve the members this function does not own. When `load`
- * answered `undefined` for both "no record" and "the file is damaged", the spread contributed
- * nothing in the damaged case and this function OVERWROTE a recoverable file with a fresh, nearly
- * empty one — on the next autosave, which is however long the user keeps typing.
+ * The existing record is read to preserve the members this function does not own. Were a damaged
+ * file taken for "no record", the spread would contribute nothing and this function would OVERWRITE
+ * a recoverable file with a fresh, nearly empty one — on the next autosave, which is however long
+ * the user keeps typing.
  *
- * So a non-`valid` load is no longer treated as "no prior record". `missing` is the only outcome
+ * So a non-`valid` load is not treated as "no prior record". `missing` is the only outcome
  * that legitimately means there is nothing to preserve; `corrupt` and `unsupported` mean there IS
  * something and this build cannot read it, and writing over it destroys the only copy.
  *

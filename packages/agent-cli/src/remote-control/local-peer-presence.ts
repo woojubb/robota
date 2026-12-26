@@ -32,6 +32,7 @@ import {
   type IWorkspaceVerdict,
   type TRunGit,
 } from './local-peer-workspace.js';
+import { writeProcessWarning } from '../terminal-output/for-person.js';
 
 import type { ICommandHostAdapters } from '@robota-sdk/agent-framework';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
@@ -120,7 +121,7 @@ function scheduleBirthSecondCertification(
   const warnOnce = (reason: string): void => {
     if (warned) return;
     warned = true;
-    process.emitWarning(`Local peer liveness certification delayed: ${reason}`);
+    writeProcessWarning(`Local peer liveness certification delayed: ${reason}`);
   };
   const schedule = (delay: number): void => {
     timer = setTimeout(() => {
@@ -209,7 +210,7 @@ export function announceLocalPeerPresence(options: IPresenceOptions): ILocalPeer
         republish();
       })
       .catch((error: unknown) => {
-        process.emitWarning(`Local peer workspace refresh failed: ${String(error)}`);
+        writeProcessWarning(`Local peer workspace refresh failed: ${String(error)}`);
       })
       .finally(() => {
         refreshing = undefined;
@@ -225,7 +226,7 @@ export function announceLocalPeerPresence(options: IPresenceOptions): ILocalPeer
     try {
       republish(true);
     } catch (error) {
-      process.emitWarning(`Local peer status refresh failed: ${String(error)}`);
+      writeProcessWarning(`Local peer status refresh failed: ${String(error)}`);
     }
   }, 10_000);
   heartbeat.unref?.();

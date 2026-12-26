@@ -11,11 +11,11 @@ import type { IProtocolSession } from '@robota-sdk/agent-transport';
 import type { IConnectionApproval, ISignalingClient } from '@robota-sdk/agent-transport/webrtc';
 import { TransportRegistry } from '@robota-sdk/agent-framework';
 import { createFileTransportSettingsRepository } from '@robota-sdk/agent-framework/node';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { IHostIdentity } from '../host-identity.js';
 import { RemoteControlController } from '../remote-control-controller.js';
@@ -27,10 +27,9 @@ import type { ITrustedDeviceRecord, ITrustedDeviceStore } from '../trusted-devic
 /**
  * The REAL registry, not `{ register: () => {} }`.
  *
- * These suites used to stub `register` with a no-op, which removed the one rule the
- * reconnect path breaks — `register` refuses a duplicate `transport.name`, and every
- * `WebRtcTransport` is named `webrtc`. A double whose refusal is the defect cannot fail on it, so
- * the reconnect tests passed while every reconnect registration threw in production.
+ * A no-op `register` would remove the one rule the reconnect path has to keep — `register` refuses
+ * a duplicate `transport.name`, and every `WebRtcTransport` is named `webrtc` — so these tests
+ * would pass even if every reconnect registration threw.
  *
  * Constructed with a temp settings path: the registry only reads it for saved transport config, and
  * an absent file means "no saved config", which is what these tests want.
@@ -38,13 +37,10 @@ import type { ITrustedDeviceRecord, ITrustedDeviceStore } from '../trusted-devic
 const cryptoContext = createIdentityContext('test-agent-domain');
 
 function realRegistry(): TransportRegistry {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'agent-fixture-rc-registry-')));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
   return new TransportRegistry(
-    createFileTransportSettingsRepository(
-      join(
-        realpathSync(mkdtempSync(join(tmpdir(), 'agent-fixture-rc-registry-'))),
-        'settings.json',
-      ),
-    ),
+    createFileTransportSettingsRepository(join(directory, 'settings.json')),
   );
 }
 

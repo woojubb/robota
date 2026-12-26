@@ -1,3 +1,5 @@
+import { nameForTerminal } from '../terminal-output/for-person.js';
+
 import type { TWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
 
 const HEADLESS_BLOCKING_STATES = new Set([
@@ -21,7 +23,7 @@ export function formatHeadlessWorkspaceTrustError(
   const location = workspace ?? cwd;
   return [
     `Workspace trust is required before headless startup (state: ${state}).`,
-    `Workspace: ${location}`,
+    `Workspace: ${nameForTerminal(location)}`,
     'Project settings, hooks, plugins, skills, and provider overrides were not loaded.',
     `Grant access with: ${cliName} trust --yes`,
     // This refusal is the only thing a non-interactive `--serve --open` (or any other

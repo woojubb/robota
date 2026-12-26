@@ -494,10 +494,9 @@ describe('ConversationHistory', () => {
 
   describe('Tool execution loop prevention integration test', () => {
     it('should prevent infinite tool execution by preserving conversation history correctly', () => {
-      // This test simulates the exact scenario that was causing infinite tool execution
+      // A history that drops the assistant's tool call would leave the model asking for the same
+      // tool again and again.
       const session = new ConversationStore();
-
-      // Simulate the conversation flow that was causing the issue:
 
       // Turn 1: User asks for calculation
       session.addUserMessage('What is 5 plus 3?');
@@ -549,14 +548,12 @@ describe('ConversationHistory', () => {
       // because it can see the tool was already called and the result was provided
     });
 
-    it('should demonstrate the infinite loop scenario that was happening before the fix', () => {
-      // This test documents what was happening before we fixed the content handling
+    it('keeps an empty string and null apart in the content of a message with tool calls', () => {
       const session = new ConversationStore();
 
       session.addUserMessage('What is 5 plus 3?');
 
-      // BEFORE FIX: We were incorrectly storing empty string instead of null
-      // This made the AI think no tool call was made, causing it to call the tool again
+      // An empty string says that the model answered with no text
       const incorrectAssistantMessage = createAssistantMessage('', {
         toolCalls: [
           {
@@ -570,7 +567,7 @@ describe('ConversationHistory', () => {
         ],
       });
 
-      // AFTER FIX: We now correctly store null content
+      // Null is what a vendor sends beside tool calls
       const correctAssistantMessage = createAssistantMessage(null, {
         toolCalls: [
           {
@@ -585,8 +582,8 @@ describe('ConversationHistory', () => {
       });
 
       // Both messages have tool calls, but content differs
-      expect(incorrectAssistantMessage.content).toBe(''); // This was causing the problem
-      expect(correctAssistantMessage.content).toBe(null); // This is the correct way
+      expect(incorrectAssistantMessage.content).toBe(''); // not turned into null
+      expect(correctAssistantMessage.content).toBe(null); // not turned into an empty string
 
       // When converted by OpenAI adapter, both should become content: null
       // But in conversation history, we need to preserve the original null from API

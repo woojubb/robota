@@ -15,6 +15,7 @@ import {
   markBackgroundTaskPaused,
   markBackgroundTaskResumed,
   markBackgroundTaskStarted,
+  markBackgroundTaskWorktreeKept,
   startBackgroundTaskRunner,
   validateBackgroundTaskRequest,
 } from './background-task-manager-state.js';
@@ -47,6 +48,7 @@ import {
   type IBackgroundTaskRunner,
   type IBackgroundTaskStart,
   type IBackgroundTaskState,
+  type IKeptTaskWorktree,
   type IScheduledBackgroundTaskRequest,
   type IScheduleEditPatch,
   type TBackgroundTaskIdFactory,
@@ -778,6 +780,7 @@ export class BackgroundTaskManager implements IBackgroundTaskManager {
       onUpdated: (updated) => this.emit({ type: 'background_task_updated', task: updated }),
       onCompleted: (result) => this.completeTask(task, result),
       onFailed: (error) => this.failTask(task, error),
+      onWorktreeKept: (kept) => this.nameKeptWorktree(task, kept),
     });
   }
 
@@ -807,7 +810,18 @@ export class BackgroundTaskManager implements IBackgroundTaskManager {
       onUpdated: (updated) => this.emit({ type: 'background_task_updated', task: updated }),
       onCompleted: (result) => this.completeTask(task, result),
       onFailed: (error) => this.failTask(task, error),
+      onWorktreeKept: (kept) => this.nameKeptWorktree(task, kept),
     });
+  }
+
+  /**
+   * A job that failed or was cancelled has no result to name its worktree, and one changed after the
+   * answer is in none: whoever started the job reads it here. A closed task has no reader left.
+   */
+  private nameKeptWorktree(task: ITrackedBackgroundTask, kept: IKeptTaskWorktree): void {
+    if (this.tasks.get(task.state.id) !== task) return;
+    const updated = markBackgroundTaskWorktreeKept(task, kept, this.now());
+    if (updated) this.emit({ type: 'background_task_updated', task: updated });
   }
 
   private completeTask(task: ITrackedBackgroundTask, result: IBackgroundTaskResult): void {

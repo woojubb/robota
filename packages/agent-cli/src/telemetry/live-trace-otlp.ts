@@ -22,6 +22,7 @@ import { nameAcceptedTelemetryVariables } from './live-telemetry-env.js';
 import {
   buildOtlpRequestHeaders, mergeOtlpHeaderMaps, otlpProtobufRequestHeaders, parseOtlpHeaderSetting,
 } from './live-otlp-headers.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 import type { TOtlpHeaderMap } from './live-otlp-headers.js';
 import type { ILiveTelemetryHostResource, ILiveTelemetryResource } from './live-resource.js';
 
@@ -39,7 +40,7 @@ export interface INodeOtlpLiveTraceOptions {
   headers?: Headers;
   onFailure?: (code: TLiveTelemetryFailureCode) => void;
   resource?: ILiveTelemetryResource;
-  /** Span naming; `agent` (the default) is the export every collector has always seen. */
+  /** Span naming; `agent` (the default) keeps the product's own span names. */
   semconv?: TOtelProjectionMode;
   /** The `invoke_agent` span's agent name in the GenAI modes: the product's own name. */
   agentName?: string;
@@ -513,7 +514,7 @@ export function createConfiguredNodeOtlpLiveTelemetryPort(
   env: Readonly<Record<string, string | undefined>>,
   onFailure?: INodeOtlpLiveTraceOptions['onFailure'],
   writeConsole: (line: string) => void | Promise<void> = (line) => new Promise<void>((resolve, reject) => {
-    process.stderr.write(line, (error) => error ? reject(error) : resolve());
+    writeForProgram('telemetry-record', line, (error) => error ? reject(error) : resolve());
   }),
   hostResource?: ILiveTelemetryHostResource,
   /** Where a content-free propagation diagnostic goes; only attached when propagation is configured. */

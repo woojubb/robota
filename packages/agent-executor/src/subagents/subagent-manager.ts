@@ -26,7 +26,7 @@ import type {
  */
 type TCarriedSubagentStateKey = Exclude<
   // A subagent job is always an agent-kind task — the agent-kind
-  // member of the now-discriminated `IBackgroundTaskState`, not the bare union, is the source of
+  // member of the discriminated `IBackgroundTaskState`, not the bare union, is the source of
   // truth for which keys a subagent state can carry.
   keyof IBackgroundTaskState<'agent'>,
   // Transformed by the hop.
@@ -37,8 +37,8 @@ type TCarriedSubagentStateKey = Exclude<
   | 'result'
   | 'error'
   // Withheld — task-only, with no subagent-job meaning.
-  // `commandPreview`/`nextFireAt`/`schedule` no longer need excluding by name — they are
-  // structurally absent from `IBackgroundTaskState<'agent'>` now (process/scheduled-only members).
+  // `commandPreview`/`nextFireAt`/`schedule` need no excluding by name: they are structurally
+  // absent from `IBackgroundTaskState<'agent'>` (process/scheduled-only members).
   | 'kind'
   | 'parentTaskId'
   | 'lastActivityAt'
@@ -175,20 +175,19 @@ export class SubagentManager implements ISubagentManager {
   /**
    * A spread, not a 20-key hand-copy. `ISubagentSpawnRequest` IS
    * `Omit<IAgentBackgroundTaskRequest, 'kind'>`, so the only thing this hop adds is the discriminant
-   * the seam fixes. The copy this replaced dropped `parentTaskId` and `providerProfile` and would have
-   * dropped the next field added too — nothing checked it for totality.
+   * the seam fixes. A copy that lists the keys could drop a field, and the next one added too —
+   * nothing would check it for totality.
    */
   private toBackgroundRequest(request: ISubagentSpawnRequest): IAgentBackgroundTaskRequest {
     return { kind: 'agent', ...request };
   }
 
   /**
-   * The state hop of the same seam, and the last hand-written literal on it. It was a
-   * 24-key copy into a `Pick`-derived type, so the ~17 optional keys could be dropped silently —
-   * adding one to `ISubagentJobState`'s `Pick<>` list compiled clean and carried nothing. Now the
-   * pass-through half is the rest of the destructuring, so it is total by construction: only the
-   * keys this hop genuinely TRANSFORMS or deliberately WITHHOLDS are named, and each one that is
-   * withheld is a task-only concept a subagent job has no reader for.
+   * The state hop of the same seam. A key-by-key copy into a `Pick`-derived type could drop an
+   * optional key silently: one added to `ISubagentJobState`'s `Pick<>` list would compile clean and
+   * carry nothing. So the pass-through half is the rest of the destructuring, total by
+   * construction: only the keys this hop genuinely TRANSFORMS or deliberately WITHHOLDS are named,
+   * and each one that is withheld is a task-only concept a subagent job has no reader for.
    *
    * The spread makes the pass-through a blacklist, so the floor below closes the other direction: a
    * field added to `IBackgroundTaskState` and NOT added to `ISubagentJobState`'s `Pick<>` would flow
@@ -253,6 +252,7 @@ function createSubagentBackgroundRunner(runner: ISubagentRunner): IBackgroundTas
         logPath: subagentHandle.logPath,
         transcriptPath: subagentHandle.transcriptPath,
         ...(subagentHandle.transcriptSealed === true ? { transcriptSealed: true as const } : {}),
+        ...(subagentHandle.released !== undefined ? { released: subagentHandle.released } : {}),
         result: subagentHandle.result.then((result) => toBackgroundResult(result)),
         cancel: (reason?: string) => subagentHandle.cancel(reason),
         send: async (input) => {
@@ -276,9 +276,9 @@ function createSubagentBackgroundRunner(runner: ISubagentRunner): IBackgroundTas
 }
 
 /**
- * Destructuring, not a 20-key hand-copy. Dropping `kind` is the entire transformation, and
- * the compiler now guarantees the rest is carried. A hand-written copy would risk omitting fields such as `parentTaskId` and
- * `providerProfile`.
+ * Destructuring, not a hand-copy of the keys. Dropping `kind` is the entire transformation, so the
+ * rest is carried whatever it holds. A hand-written copy would risk omitting fields such as
+ * `parentTaskId` and `providerProfile`.
  */
 function toSubagentStartRequest(request: IAgentBackgroundTaskRequest): ISubagentSpawnRequest {
   const { kind: _kind, ...spawnRequest } = request;
@@ -287,8 +287,8 @@ function toSubagentStartRequest(request: IAgentBackgroundTaskRequest): ISubagent
 
 /**
  * A spread. `ISubagentJobResult` IS
- * `Omit<IBackgroundTaskResult<'agent'>, 'kind'>`, so the only addition is the discriminant. `usage`
- * cannot be dropped here any more — there is no key list to forget it from, which a hand-written copy would have to add back.
+ * `Omit<IBackgroundTaskResult<'agent'>, 'kind'>`, so the only addition is the discriminant. There
+ * is no key list that could leave out a field such as `usage`.
  */
 function toBackgroundResult(result: ISubagentJobResult): IBackgroundTaskResult<'agent'> {
   return { kind: 'agent', ...result };

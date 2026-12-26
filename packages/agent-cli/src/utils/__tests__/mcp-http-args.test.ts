@@ -20,7 +20,7 @@ function resolve(argv: string[], mcpServe = true) {
 }
 
 describe('mcp serve HTTP flags', () => {
-  it('keeps stdio and the loopback token file exactly as before', () => {
+  it('is stdio without flags, takes a token file and a port for loopback HTTP, and refuses either flag outside HTTP mode', () => {
     expect(resolve([])).toBeUndefined();
     expect(resolve(['--http-token-file', '/private/token', '--http-port', '8765'])).toEqual({
       tokenFile: '/private/token',

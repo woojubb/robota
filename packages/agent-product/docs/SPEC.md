@@ -289,7 +289,8 @@ owner-reported facts — never a default value substituted for one that could no
 is the only status that raises the report's exit code. `not-configured` names an absent optional
 capability out loud instead of treating it as healthy. `not-probed` is a closed, enumerated list of
 probes the doctor deliberately does not run; an unexpected inability to probe is `warn` with its
-reason, not `not-probed` — that state must never read as a pass. Every rendered string passes through
+reason, or `fail` when the probe itself throws, not `not-probed` — that state must never read as a
+pass. Every rendered string passes through
 one redaction boundary that masks known secret values, URL userinfo, bearer tokens, and vendor-key
 shapes, fed by a single collector of literal and env-referenced credentials — inspection APIs
 themselves return facts, never raw file content. A probe reads an extension file the way the session
@@ -515,8 +516,7 @@ re-implements none of them.
 
 ### Contract
 
-- The factory passes the caller's tool options (`cwd`, `sandboxClient`, `editorFiles`, `shellExecutable`,
-  `httpUserAgent`) straight through to the default tool factory; it does not maintain a separate tool list, so pack
+- The factory passes the caller's tool options straight through to the default tool factory; it does not maintain a separate tool list, so pack
   composition adds, drops, or reorders no defaults relative to that source.
 - Tools that need an adapter, a credential or an external service (`CodebaseRetrieval`, `Computer`)
   are absent: the default set it consumes holds none.

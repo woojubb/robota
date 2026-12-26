@@ -39,8 +39,11 @@ export interface IDaemonCommandOptions {
   readonly admit: (workspace: string, start: { readonly restricted: boolean }) => Promise<void | { readonly restricted: boolean }>;
   /** Whether the workspace is trusted now, so a daemon started in it would load the project's configuration. */
   readonly trusted: (workspace: string) => Promise<boolean>;
+  /** Where the command says what it did, to a person; a JSON result goes to `json` instead. */
   readonly stdout: (text: string) => void;
   readonly stderr: (text: string) => void;
+  /** Where the result of `--json` goes, for the program that asked for it. */
+  readonly json: (text: string) => void;
   readonly root?: string;
   readonly list?: typeof listSupervisedSessions;
   readonly connect?: typeof connectSupervisedDaemon;
@@ -97,6 +100,11 @@ export async function findWorkspaceDaemon(
     .sort((a, b) => a.id.localeCompare(b.id))[0];
 }
 
+/** Gives the result of a `--json` command to the program that asked for it. */
+function giveJson(options: IDaemonCommandOptions, result: Readonly<Record<string, unknown>>): void {
+  options.json(`${JSON.stringify(result)}\n`);
+}
+
 function findDaemon(options: IDaemonCommandOptions, workspace: string): Promise<TWorkspaceDaemon | undefined> {
   return findWorkspaceDaemon(workspace, { ...options, root: options.root ?? resolveSupervisedDirectory(options.productRuntime) });
 }
@@ -138,7 +146,8 @@ async function startSecureDaemon(
       if (found !== undefined) {
         if (parsed.restricted && found.restricted !== true) throw new Error(`Daemon ${found.id} uses project configuration and cannot be started Restricted.`);
         if (!parsed.restricted && found.restricted === true && await options.trusted(workspace)) throw new Error(`Daemon ${found.id} is Restricted in a trusted workspace. Stop it before starting with project configuration.`);
-        options.stdout(parsed.json ? `${JSON.stringify({ id: found.id, generation: found.generation, mode: 'secure' })}\n` : `Secure daemon ${found.id} is running in ${workspace}.\n`);
+        if (parsed.json) giveJson(options, { id: found.id, generation: found.generation, mode: 'secure' });
+        else options.stdout(`Secure daemon ${found.id} is running in ${workspace}.\n`);
         return 0;
       }
       const admission = await options.admit(workspace, { restricted: parsed.restricted });
@@ -147,7 +156,8 @@ async function startSecureDaemon(
         productRuntime: runtime, root, env: options.env(workspace), handover: owner, daemonRole: true, deadline,
         ...(restricted ? { restricted: true } : {}),
       });
-      options.stdout(parsed.json ? `${JSON.stringify({ ...started, mode: 'secure' })}\n` : `Secure daemon ${started.id} started in ${workspace}.\n`);
+      if (parsed.json) giveJson(options, { ...started, mode: 'secure' });
+      else options.stdout(`Secure daemon ${started.id} started in ${workspace}.\n`);
       return 0;
     } finally { release(); }
   } finally { owner.dispose(); }
@@ -254,18 +264,17 @@ export async function runDaemonCommand(
     }
     if (parsed.action === 'status') {
       if (running === undefined) {
-        options.stdout(parsed.json ? `${JSON.stringify(productSecureMode(options.productRuntime) ? { running: false, mode: 'secure' } : { running: false })}\n` : `No daemon is running in ${workspace}.\n`);
+        if (parsed.json) giveJson(options, productSecureMode(options.productRuntime) ? { running: false, mode: 'secure' } : { running: false });
+        else options.stdout(`No daemon is running in ${workspace}.\n`);
         return 0;
       }
       if (productSecureMode(options.productRuntime)) {
-        options.stdout(parsed.json
-          ? `${JSON.stringify({ running: true, mode: 'secure', id: running.id, generation: running.generation, control: running.control, keyring: localKeyringFingerprint(options.productRuntime), certified: running.secure?.certified ?? null, verified: false })}\n`
-          : `Secure daemon ${running.id} reports it is running in ${workspace}.\n`);
+        if (parsed.json) giveJson(options, { running: true, mode: 'secure', id: running.id, generation: running.generation, control: running.control, keyring: localKeyringFingerprint(options.productRuntime), certified: running.secure?.certified ?? null, verified: false });
+        else options.stdout(`Secure daemon ${running.id} reports it is running in ${workspace}.\n`);
         return 0;
       }
-      options.stdout(parsed.json
-        ? `${JSON.stringify({ running: true, id: running.id, url: await connectRunning(options, running) })}\n`
-        : `Daemon ${running.id} running in ${workspace}.\n`);
+      if (parsed.json) giveJson(options, { running: true, id: running.id, url: await connectRunning(options, running) });
+      else options.stdout(`Daemon ${running.id} running in ${workspace}.\n`);
       return 0;
     }
     let started = false;
@@ -312,9 +321,8 @@ export async function runDaemonCommand(
       }
     }
     if (restrictedRuntime) options.stderr(`${formatHeadlessRestrictedNotice(options.productRuntime.layout.projectSettingsPaths)}\n`);
-    options.stdout(parsed.json
-      ? `${JSON.stringify({ id, url })}\n`
-      : `Daemon ${id} ${started ? 'started' : 'running'} in ${workspace}.\n`);
+    if (parsed.json) giveJson(options, { id, url });
+    else options.stdout(`Daemon ${id} ${started ? 'started' : 'running'} in ${workspace}.\n`);
     return 0;
   } catch (error) {
     options.stderr(`${error instanceof Error ? error.message : 'The daemon command failed.'}\n`);

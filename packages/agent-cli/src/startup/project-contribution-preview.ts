@@ -5,6 +5,7 @@ import { listFrameworkProjectContributionPaths } from '@robota-sdk/agent-framewo
 import { inspectPreTrustProjectPaths } from '@robota-sdk/agent-framework/node';
 import { canonicalDirectory } from '@robota-sdk/agent-local-host';
 
+import { nameForTerminal } from '../terminal-output/for-person.js';
 import { projectOutputStyleDirectories } from './output-style-sources.js';
 
 import type { IProjectContributionPath, IWorkspaceIdentity } from '@robota-sdk/agent-framework';
@@ -88,7 +89,7 @@ export function formatProjectContributionPreview(
   // audiences want "what would this show me", not a diagnostic of what could not be inspected.
   const rows = descriptors.map((descriptor, index) => {
     const kind = inspected[index]?.kind ?? 'unavailable';
-    return `  [${kind}] ${descriptor.relativePath} — ${descriptor.label}`;
+    return `  [${kind}] ${nameForTerminal(descriptor.relativePath)} — ${descriptor.label}`;
   });
   return [
     'Project sources (metadata only; content not read):',

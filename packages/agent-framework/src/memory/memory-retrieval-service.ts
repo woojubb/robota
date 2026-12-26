@@ -38,7 +38,7 @@ export class MemoryRetrievalService {
     this.store = store;
   }
 
-  /** P1R: recall takes only a budget (`IMemoryBudget`) — no fabricated `IAutomaticMemoryConfig`. */
+  /** Beside the query, recall takes only a budget, never a whole `IAutomaticMemoryConfig`. */
   retrieve(query: string, budget: IMemoryBudget): IMemoryRetrievalResult {
     const tokens = tokenize(query);
     if (tokens.length === 0) return { content: '', references: [], truncated: false };

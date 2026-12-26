@@ -167,7 +167,7 @@ function deniedToolCallsFromResult(state: IBackgroundTaskState): number | undefi
 }
 
 /**
- * A `/loop`-managed task's stable loop id (`loopIdOf` in agent-command's loop-command.ts
+ * A `/loop`-managed task's stable loop id (`loopIdOf` in agent-product's loop-command.ts
  * computes the identical answer server-side, for `/loop stop` itself — the two must never drift, so
  * this mirrors it exactly). Absent on any task `/loop` did not create.
  */

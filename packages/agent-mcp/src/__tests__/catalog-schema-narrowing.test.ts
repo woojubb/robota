@@ -2,10 +2,9 @@
  * Schema narrowing happens at catalog registration, exactly once per tool.
  *
  * A discovered tool whose `inputSchema` carries a construct the runtime cannot enforce is narrowed
- * and the unenforceable construct is reported. `buildCatalog` is the successor call site the spec
- * requires now that `mcp-tool.ts` / `relay-mcp-tool.ts` are gone: it must call
- * `narrowToUniversalSubset` itself and invoke the injected reporter exactly once per affected tool,
- * with the CANONICAL name and the dropped paths.
+ * and the unenforceable construct is reported. `buildCatalog` is the one that does it: it calls
+ * `narrowToUniversalSubset` and invokes the injected reporter exactly once per affected tool, with
+ * the CANONICAL name and the dropped paths.
  */
 
 import { describe, expect, it, vi } from 'vitest';

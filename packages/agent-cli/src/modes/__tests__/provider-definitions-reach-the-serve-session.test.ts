@@ -81,7 +81,7 @@ describe('provider definitions reach a served session', () => {
   });
 
   it('a session built like a served session switches profiles and the next turn uses the new one', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'test-product-3282-serve-switch-'));
+    const dir = mkdtempSync(join(tmpdir(), 'test-product-serve-switch-'));
     try {
       const settingsPath = join(dir, 'settings.json');
       const readDoc = (): TProviderSettingsDocument =>
@@ -116,7 +116,7 @@ describe('provider definitions reach a served session', () => {
           usedPercentage: 0,
           remainingPercentage: 100,
         }),
-        getSessionId: () => 'sess-3282',
+        getSessionId: () => 'sess-served',
         getMessageCount: () => 0,
         getSystemMessage: vi.fn().mockReturnValue('system'),
         getToolSchemas: vi.fn().mockReturnValue([]),

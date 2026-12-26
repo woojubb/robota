@@ -69,8 +69,8 @@ describe('plugin path containment on both platforms, from the text of the paths'
     },
   );
 
-  // The case that changed: with both paths relative, the old check resolved each against the process
-  // directory and found `plugins` holding `plugins/a`. Neither is anchored here, so nothing is held.
+  // Two relative paths are not resolved against the process directory, where `plugins` would hold
+  // `plugins/a`. Neither is anchored here, so nothing is held.
   it.each([
     ['plugins', 'plugins/a'],
     ['plugins', 'plugins'],
@@ -84,7 +84,7 @@ describe('plugin path containment on both platforms, from the text of the paths'
     },
   );
 
-  it('refuses a relative source against a relative root, which it used to resolve', () => {
+  it('refuses a relative source against a relative root', () => {
     expect(() => resolveContainedRelative('plugins', 'a', 'load', filesystemWith())).toThrow(
       PluginPathContainmentError,
     );

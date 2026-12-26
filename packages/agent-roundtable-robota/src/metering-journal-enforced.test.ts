@@ -232,7 +232,7 @@ describe('meterJournal with enforcement', () => {
     expect(svc.recorded[0]?.tokens).toBeUndefined();
   });
 
-  it('keeps today’s unbounded admission when no enforcement is given', async () => {
+  it('admits without a bound when no enforcement is given', async () => {
     const svc = services();
     const { inner } = innerJournal();
     await meterJournal(inner, svc).append(modelRequest({}));

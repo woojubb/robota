@@ -146,7 +146,7 @@ describe('provider configuration writes', () => {
         setCurrent: true,
       },
       // The referenced variable must be set at configure time.
-      { env: { ANTHROPIC_API_KEY: 'sk-test-068' } },
+      { env: { ANTHROPIC_API_KEY: 'sk-test-key' } },
     );
 
     const settings = readJson(settingsPath);

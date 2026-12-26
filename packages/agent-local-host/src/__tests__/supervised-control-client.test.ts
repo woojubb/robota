@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ensurePrivateDirectory, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
 import {
-  SupervisedControlTimeoutError,
   lockSupervisedSession,
   openSupervisedAttachSocket,
   requestSupervisedControl,
@@ -18,6 +17,7 @@ import {
   watchControlDeadline,
   type TControlCommand,
 } from '../supervised-control-client.js';
+import { SupervisedControlTimeoutError } from '../supervised-control-timeout.js';
 import { createSupervisedTestRoot, type ISupervisedTestRoot } from '../testing-supervised-root.js';
 import { FIXTURE_GENERATION, replyOf, startControlEndpoint, writeRegistration, type IControlEndpoint, type TControlAnswer } from '../testing/control-endpoint.js';
 import { steppedClock, type ISteppedClock } from './helpers/stepped-clock.js';

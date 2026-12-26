@@ -1,8 +1,8 @@
 /**
  * A stdio MCP server is a program a repository may configure. In secure mode it runs in its own
  * session, its close ends everything it started, and when this process dies without running any
- * code (SIGKILL) the server ends on stdin EOF, as the MCP stdio convention requires. In plain mode it
- * runs exactly as before, in this process's group.
+ * code (SIGKILL) the server ends on stdin EOF, as the MCP stdio convention requires. In plain mode
+ * it runs in this process's group.
  */
 
 import { spawn } from 'node:child_process';
@@ -119,7 +119,7 @@ async function transportFor(kind: keyof typeof STUBS): Promise<MCPStdioTransport
 
 // Process groups and sessions are POSIX: Windows has neither.
 describe.skipIf(process.platform === 'win32')('a stdio MCP server and the terminal session', () => {
-  it('runs in this process group in plain mode, as before (guard)', async () => {
+  it('runs in this process group in plain mode', async () => {
     const transport = await transportFor('eof');
     await transport.start();
     const server = await beacon.next();
@@ -153,7 +153,7 @@ describe.skipIf(process.platform === 'win32')('a stdio MCP server and the termin
     await Promise.all(started.map(({ gone }) => gone));
   });
 
-  it('ends on stdin EOF when this process is SIGKILLed in secure mode (guard)', async () => {
+  it('ends on stdin EOF when this process is SIGKILLed in secure mode', async () => {
     const here = (path: string): string =>
       JSON.stringify(pathToFileURL(fileURLToPath(new URL(path, import.meta.url))).href);
     const script = [

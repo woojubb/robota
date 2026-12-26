@@ -1,10 +1,9 @@
 /**
  * A session record is not readable by another account on the host.
  *
- * These assert the MODE ON DISK after the real writers run, which is how the defect was measured in
- * the first place. Asserting that a helper was called would be a claim about source text, and the
- * defect was never that no mode was requested — `NodeSessionLogSink` requested 0700 and got 0777,
- * because `mkdirSync` does not touch a directory that already exists.
+ * These assert the MODE ON DISK after the real writers run, because requesting a mode is not
+ * getting it: `mkdirSync` does not touch a directory that already exists. Asserting that a helper
+ * was called would be a claim about source text.
  *
  * Every case sets a permissive umask explicitly: under a restrictive one these pass whether the mode
  * is requested or not.
@@ -83,7 +82,7 @@ function record(id: string): IInteractiveSessionRecord {
 
 describe('NodeSessionStore', () => {
   it('a fresh store is 0700 and its records 0600 under umask 022', () => {
-    // Measured before this change: 0755 and 0644.
+    // The defaults under umask 022 would be 0755 and 0644.
     const base = join(root, 'sessions');
     new NodeSessionStore(base, { sealing: 'plain' }).save(record('a'));
     expectMode(base, OWNER_ONLY_DIRECTORY);
@@ -107,13 +106,13 @@ describe('NodeSessionStore', () => {
     expectMode(join(base, 'c.json'), OWNER_ONLY_FILE);
   });
 
-  it('resume still works — save, load, list and delete are unchanged', () => {
-    // A permission change that breaks resume is not a fix. This is the half the mode assertions
+  it('resume works on owner-only records: save, load, list and delete', () => {
+    // Owner-only modes that broke resume would be no use. This is the half the mode assertions
     // cannot see.
     const store = new NodeSessionStore(join(root, 'sessions'), { sealing: 'plain' });
     store.save(record('keep'));
-    // `load` reports WHICH of four things happened, so "the record is there" and "the
-    // record is gone" are now distinct answers rather than two readings of `undefined`.
+    // `load` reports WHICH outcome it met, so "the record is there" and "the record is gone" are
+    // distinct answers rather than two readings of `undefined`.
     expect(loadedOrMissing(store, 'keep')?.id).toBe('keep');
     expect(store.list().map((entry) => entry.id)).toEqual(['keep']);
     store.delete('keep');
@@ -123,10 +122,9 @@ describe('NodeSessionStore', () => {
 
 describe('NodeSessionLogSink', () => {
   it('a log directory pre-created at 0777 is tightened', () => {
-    // The measured case: the sink asked for 0700 and got 0777, because `mkdirSync` with
-    // `recursive: true` succeeds on an existing directory without touching its mode. Records were
-    // 0600 the whole time, so another account could not READ one — it could unlink and replace it,
-    // and could list every session id.
+    // Asking for 0700 is not enough: `mkdirSync` with `recursive: true` succeeds on an existing
+    // directory without touching its mode, so it would stay 0777. The records are 0600, so another
+    // account could not READ one — it could unlink and replace it, and list every session id.
     const logs = join(root, 'logs');
     mkdirSync(logs);
     chmodSync(logs, 0o777);
@@ -182,9 +180,9 @@ describe('NodeSessionLogSink', () => {
 
 describe('the store root the host declares it owns', () => {
   it('a root left at 0755 by an older version is tightened with the sessions directory', () => {
-    // The leaf was 0700 and the directory above it was not, on exactly the path
-    // the change says matters most — the restricted-workspace fallback, where no settings or
-    // device-store write ever runs to tighten the root on the session store's behalf.
+    // A sessions directory at 0700 is not enough under a root that is not. It matters most on the
+    // restricted-workspace fallback, where no settings or device-store write ever runs to tighten
+    // the root on the session store's behalf.
     const owned = join(root, 'store-root');
     mkdirSync(owned);
     chmodSync(owned, 0o755);

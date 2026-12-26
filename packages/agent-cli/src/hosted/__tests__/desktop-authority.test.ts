@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { OrganizationAudit, OrganizationFileLedgerAnchor } from '@robota-sdk/agent-organization-host';
 import {
   organizationOwnerAuditFixture,
@@ -17,9 +17,11 @@ async function fixture() {
   const nowMs = Date.now();
   const nowSeconds = Math.floor(nowMs / 1000);
   const custody = mkdtempSync(join(tmpdir(), 'desktop-owner-'));
+  onTestFinished(() => rmSync(custody, { recursive: true, force: true }));
   const f = organizationOwnerFixture(
     new OrganizationFileLedgerAnchor({ directory: custody, ledger: 'company' }),
   );
+  onTestFinished(() => f.cleanup());
   const a = organizationOwnerAuditFixture();
   const worker = {
     resource: 'worker',
@@ -51,6 +53,7 @@ async function fixture() {
       report: async () => undefined,
     },
   });
+  onTestFinished(() => control.close());
   const binding = {
     id: 'owner-desktop',
     user: 'alice',
@@ -115,78 +118,61 @@ async function fixture() {
     outage: () => {
       unavailable = true;
     },
-    async close() {
-      await control.close();
-      f.cleanup();
-      rmSync(custody, { recursive: true, force: true });
-    },
   };
 }
 
 it('requires independently verified issuer identity, narrow TTL, scope and exact owner session/workload binding', async () => {
   const f = await fixture();
-  try {
-    await expect(f.auth.verify(await f.mint(), f.binding)).resolves.toMatchObject({
-      binding: f.binding,
-    });
-    const now = f.nowSeconds;
-    await expect(
-      f.auth.verify(await f.mint({ exp: now + 120, nbf: now }), f.binding),
-    ).resolves.toMatchObject({ binding: f.binding });
-    for (const claims of [
-      { iss: 'https://wrong.example' },
-      { aud: 'https://wrong.example' },
-      { sub: 'mallory' },
-      { client_id: 'other-client' },
-      { scope: 'desktop:pair' },
-      { tenant: 'another-tenant' },
-      { task: 'another-task' },
-      { session: 'another-session' },
-      { workload: 'another-runtime' },
-      { epoch: 2 },
-      { exp: now - 1 },
-      { nbf: now + 1 },
-      { exp: now + 121 },
-      { jti: '' },
-    ]) {
-      await expect(f.auth.verify(await f.mint(claims), f.binding)).rejects.toThrow();
-    }
-    await expect(f.auth.verify(await f.mint(), { ...f.binding, user: 'mallory' })).rejects.toThrow(
-      'owner-binding',
-    );
-    const token = await f.mint();
-    const [header, payload, signature] = token.split('.');
-    const changed = Buffer.from(
-      JSON.stringify({
-        ...JSON.parse(Buffer.from(payload!, 'base64url').toString()),
-        session: 'another-session',
-      }),
-    ).toString('base64url');
-    await expect(f.auth.verify(`${header}.${changed}.${signature}`, f.binding)).rejects.toThrow(
-      'bad-signature',
-    );
-  } finally {
-    await f.close();
+  await expect(f.auth.verify(await f.mint(), f.binding)).resolves.toMatchObject({
+    binding: f.binding,
+  });
+  const now = f.nowSeconds;
+  await expect(
+    f.auth.verify(await f.mint({ exp: now + 120, nbf: now }), f.binding),
+  ).resolves.toMatchObject({ binding: f.binding });
+  for (const claims of [
+    { iss: 'https://wrong.example' },
+    { aud: 'https://wrong.example' },
+    { sub: 'mallory' },
+    { client_id: 'other-client' },
+    { scope: 'desktop:pair' },
+    { tenant: 'another-tenant' },
+    { task: 'another-task' },
+    { session: 'another-session' },
+    { workload: 'another-runtime' },
+    { epoch: 2 },
+    { exp: now - 1 },
+    { nbf: now + 1 },
+    { exp: now + 121 },
+    { jti: '' },
+  ]) {
+    await expect(f.auth.verify(await f.mint(claims), f.binding)).rejects.toThrow();
   }
+  await expect(f.auth.verify(await f.mint(), { ...f.binding, user: 'mallory' })).rejects.toThrow(
+    'owner-binding',
+  );
+  const token = await f.mint();
+  const [header, payload, signature] = token.split('.');
+  const changed = Buffer.from(
+    JSON.stringify({
+      ...JSON.parse(Buffer.from(payload!, 'base64url').toString()),
+      session: 'another-session',
+    }),
+  ).toString('base64url');
+  await expect(f.auth.verify(`${header}.${changed}.${signature}`, f.binding)).rejects.toThrow(
+    'bad-signature',
+  );
 });
 it('keeps operator approval distinct from drive credentials and fails closed on current authority or issuer outage', async () => {
   const f = await fixture();
-  try {
-    await expect(f.auth.verify(await f.mint({}, true), f.binding, true)).resolves.toBeDefined();
-    await expect(f.auth.verify(await f.mint(), f.binding, true)).rejects.toThrow();
-    await f.auth.verify(await f.mint(), f.binding);
-    f.outage();
-    await expect(f.auth.verify(await f.mint(), f.binding)).rejects.toThrow('keys-unavailable');
-  } finally {
-    await f.close();
-  }
+  await expect(f.auth.verify(await f.mint({}, true), f.binding, true)).resolves.toBeDefined();
+  await expect(f.auth.verify(await f.mint(), f.binding, true)).rejects.toThrow();
+  await f.auth.verify(await f.mint(), f.binding);
+  f.outage();
+  await expect(f.auth.verify(await f.mint(), f.binding)).rejects.toThrow('keys-unavailable');
   const revoked = await fixture();
-  try {
-    revoked.f.ledger.revokeGrant(revoked.f.grant.id);
-    await expect(revoked.auth.verify(await revoked.mint(), revoked.binding)).rejects.toThrow();
-  } finally {
-    await revoked.close();
-  }
+  revoked.f.ledger.revokeGrant(revoked.f.grant.id);
+  await expect(revoked.auth.verify(await revoked.mint(), revoked.binding)).rejects.toThrow();
 });
 // The authority store of hosted execution is proven from the POSIX owner and mode; Windows has neither.
 it.skipIf(process.platform === 'win32')('durably consumes pairing and connection credentials, replaces reconnect generations and rejects authority-store rollback', () => {

@@ -118,8 +118,8 @@ describe('decodeEntry', () => {
       (decodeEntry(raw({ type: 'stdio', command: 'x', headers: { a: 'b' } })) as { reason: string })
         .reason,
     ).toMatch(/must not carry `headers`/);
-    // The fourth pair. This one used to DECODE, silently dropping `args`: a stdio entry mistyped
-    // as `http` lost its whole command line with nothing reported.
+    // The fourth pair. Decoded, it would silently drop `args`: a stdio entry mistyped as `http`
+    // would lose its whole command line with nothing reported.
     expect(
       (
         decodeEntry(raw({ type: 'http', url: 'https://a', args: ['--secret', 'tok'] })) as {

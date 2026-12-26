@@ -1,7 +1,7 @@
 /**
  * The model list a person can switch to, and resolving `/model <id>` against it.
  *
- * One function builds the list; the `/model` command (agent-command) and the session's
+ * One function builds the list; the `/model` command (agent-product) and the session's
  * `listModels()` wire projection (InteractiveSession) both call it with their own settings/session
  * inputs, so the TUI picker, the `list-models` wire response and the id a person types all agree on
  * exactly the same models — never three separately-scraped lists.

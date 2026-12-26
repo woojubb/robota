@@ -71,12 +71,11 @@ export async function forceSummaryCall(
     const syntheticMsg =
       roundState.forcedSummaryInstruction ??
       'Tool round limit reached. Provide your response based on the information gathered so far. If results are incomplete, let the user know what was covered and what remains — the user can request additional analysis in a follow-up message.';
-    // The instruction is a per-call prompt artifact, not conversation. It used to be
-    // APPENDED to the store, sent, then taken back out with `clear()` + re-add — a non-append
-    // rewrite of an append-only history that no event described, so a replay driven from the
-    // session log could not reconstruct the store even in principle. It now only ever exists in the
-    // OUTGOING array, the same shape `applyStructuredOutputTransport` uses for the schema
-    // instruction. Nothing is added, so nothing has to be removed.
+    // The instruction is a per-call prompt artifact, not conversation, so it only ever exists in
+    // the OUTGOING array, the same shape `applyStructuredOutputTransport` uses for the schema
+    // instruction. APPENDED to the store and taken back out, it would be a non-append rewrite of an
+    // append-only history that no event describes, and a replay driven from the session log could
+    // not reconstruct the store.
     const summaryMessages = [
       ...presentMessageOrigins(conversationStore.getMessages()),
       {
@@ -106,12 +105,11 @@ export async function forceSummaryCall(
           ]
         : summaryMessages;
 
-    // This was the one provider call in the turn built by hand -- `{ model, onTextDelta }`,
-    // carrying no `signal`, no `effort` and no idle timeout. That was survivable while the streaming
-    // path had its own engine; now that the streaming entry awaits the turn when its consumer walks
-    // away, an unabortable call here is a hang on the public streaming API. It goes through the same
-    // helper every round call goes through, so there is one implementation of "call the provider".
-    // Tools stay deliberately absent: this call exists to END the tool loop, not to extend it.
+    // This call carries the turn's `signal` and goes through the same helper every round call goes
+    // through, so there is one implementation of "call the provider". The streaming entry awaits
+    // the turn when its consumer walks away, so an unabortable call here would be a hang on the
+    // public streaming API. Tools stay deliberately absent: this call exists to END the tool loop,
+    // not to extend it.
     route = openModelRoute(resolved, resolved.aiProviderInfo.model, executionId);
     const chatOptions: IChatOptions = {
       model: resolved.aiProviderInfo.model,

@@ -21,7 +21,6 @@
  * A store that never seals carries no authorship, so nothing is asked: `-c` takes the newest record,
  * and `-r` an exact id before a name, an unreadable one refused in the session's own words.
  */
-import { createInterface } from 'node:readline/promises';
 
 import {
   SessionAuthorshipRefusedError,
@@ -35,6 +34,7 @@ import {
   unacceptableSessionMessage,
   unverifiedSessionNotice,
 } from '@robota-sdk/agent-framework';
+import { askOnTerminal } from '../terminal-output/for-person.js';
 
 import type {
   IInteractiveSessionStore,
@@ -43,12 +43,11 @@ import type {
 
 /** Asks on stderr and reads the answer from stdin, which the caller checked are both a terminal. */
 export async function confirmResumeOnTerminal(question: string): Promise<boolean> {
-  const prompt = createInterface({ input: process.stdin, output: process.stderr });
-  try {
-    return /^y(es)?$/i.test((await prompt.question(question)).trim());
-  } finally {
-    prompt.close();
-  }
+  const answer = await askOnTerminal(question, {
+    on: 'stderr',
+    unanswered: 'No session was resumed or changed.',
+  });
+  return /^y(es)?$/i.test(answer.trim());
 }
 
 /** What a run asked for, and how it can be answered. */

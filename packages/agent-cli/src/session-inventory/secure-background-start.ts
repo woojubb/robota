@@ -3,6 +3,7 @@ import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { launchCertifiedRuntime } from './certified-runtime-launch.js';
 import { resolveSupervisedDirectory } from './supervised-session-control.js';
+import { writeErrorText } from '../terminal-output/for-person.js';
 
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 import type { ISupervisedLaunchOptions } from './supervised-session-launch.js';
@@ -18,7 +19,7 @@ export async function startSecureBackground(cwd: string, options: Pick<ISupervis
   const owner = await (options.openOwner ?? (() => openOwnerAtTerminal({
     store: createKeyringFileStore({ path: runtime.layout.userPaths.keyring, root: runtime.layout.userRoot }),
     terminal: openSecureTerminal(), purpose: 'start a secure background session',
-    report: (message) => process.stderr.write(`${message}\n`),
+    report: (message) => writeErrorText(`${message}\n`),
   })))();
   if (owner === undefined) throw new Error(`Not started: secure mode needs an unlock. Ask the user to run: ${runtime.vocabulary.cliName} session start --background`);
   try {

@@ -29,12 +29,12 @@ export interface ISessionRecordDecodeIssue {
  *
  * ## Why this is not `record | undefined`
  *
- * `undefined` was one value for four different situations — never saved, damaged, written by a build
- * this one cannot read, and the read itself failed — so every consumer had to guess, and they guessed
- * differently. The cost was not only an uninformative read: a consumer that loads a record to
- * preserve the fields it does not own, and then saves, treats "damaged" as "no prior record" and
- * OVERWRITES the damaged file with a fresh one. A type that makes the caller say which outcome it is
- * handling is what stops that, because the compiler asks the question the caller was not asking.
+ * `undefined` would be one value for four different situations — never saved, damaged, written by a
+ * build this one cannot read, and the read itself failed — so every consumer would have to guess,
+ * each in its own way. The cost is not only an uninformative read: a consumer that loads a record
+ * to preserve the fields it does not own, and then saves, would treat "damaged" as "no prior
+ * record" and OVERWRITE the damaged file with a fresh one. A type that makes the caller say which
+ * outcome it is handling is what stops that, because the compiler asks the question.
  *
  * `missing` is a member HERE and deliberately not a member of the decoder's outcome: absence is a
  * property of a store, not of a value — a file that is not there never reaches a decoder. This is
@@ -122,9 +122,8 @@ export type TSessionProvenance = 'owner' | 'unverified';
 /**
  * One entry in a store listing, carrying WHY it cannot be read when it cannot.
  *
- * A store that distinguishes four outcomes on `load` and then hides two of them from the surface a
- * person browses has moved the defect rather than removed it: the difference a user experiences is
- * between "my session vanished" and "my session needs a different build".
+ * A listing that left out what cannot be read would hide the difference a user experiences between
+ * "my session vanished" and "my session needs a different build".
  */
 export interface ISessionListEntry {
   readonly id: string;

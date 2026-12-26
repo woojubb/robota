@@ -3,13 +3,13 @@
  * be read has nothing to show), but the listing must not read as "nothing saved" — it says how many
  * are there. With none sealed, the output is what it always was.
  */
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestArtifactSealer } from '@robota-sdk/agent-core/testing';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import { executeSessionListCommand } from '../session-list-command.js';
 
@@ -30,6 +30,7 @@ const NO_PEERS = () => ({ status: 'available', peers: [] }) as const;
 function sealedStores(ids: readonly string[]) {
   const sealer = createTestArtifactSealer();
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'session-list-locked-')));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const store = createNodeHostSessionStore(dir, { sealing: { sealer } });
   for (const id of ids) store.save(record(id));
   return { store, sealer, dir };

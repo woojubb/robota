@@ -152,8 +152,8 @@ async function main(): Promise<void> {
     );
 
     // ── 2. error / spawn-failure ─────────────────────────────────────────────────────────────
-    // The hook's process cannot start at all (its working directory does not exist). Before this
-    // change that arrived as exit code 1 and the runner discarded it.
+    // The hook's process cannot start at all (its working directory does not exist). That is an
+    // outcome of its own, not an exit code.
     const spawnHooks = hooksFor('echo unreachable');
     const spawnInput = { ...hookInput(cwd), cwd: join(cwd, 'does-not-exist') };
     const spawnResult = await runHooks(spawnHooks, 'PreToolUse', spawnInput, command);
@@ -162,7 +162,7 @@ async function main(): Promise<void> {
     check(
       // `!spawnResult.blocked` is the half that makes this demo show the DESIGN rather than just
       // the outcome: the runner still does not set `blocked` on an error — it reports and the
-      // BOUNDARY decides. Dropping it left the demo proving the tool was stopped without showing
+      // BOUNDARY decides. Without it the demo would prove the tool was stopped without showing
       // which layer stopped it, which is the whole split between runner and boundary.
       !spawnToolRan &&
         !spawnResult.blocked &&
@@ -174,7 +174,7 @@ async function main(): Promise<void> {
     // ── 3. error / malformed-response ────────────────────────────────────────────────────────
     server = createServer((_req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      // A string, not a boolean. Truthy — so this used to read as approval.
+      // A string, not a boolean. Truthy — so a truthiness test would read it as approval.
       res.end('{"ok":"false"}');
     });
     await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));

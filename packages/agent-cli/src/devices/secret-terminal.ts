@@ -16,7 +16,9 @@
  */
 import { closeSync, openSync } from 'node:fs';
 import { StringDecoder } from 'node:string_decoder';
-import { ReadStream, WriteStream, isatty } from 'node:tty';
+import { ReadStream, isatty } from 'node:tty';
+
+import { openedTerminalWriter } from '../terminal-output/for-program.js';
 
 const ENTER_ALT_SCREEN = '\x1b[?1049h';
 const LEAVE_ALT_SCREEN = '\x1b[?1049l';
@@ -260,7 +262,7 @@ function openControllingTty(): ISecretTerminalTty | undefined {
     return undefined;
   }
   const input = new ReadStream(inFd);
-  const output = new WriteStream(outFd);
+  const output = openedTerminalWriter('typed-line', outFd);
   return {
     input,
     output,

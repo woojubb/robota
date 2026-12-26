@@ -2,23 +2,21 @@
  * The file-tool sandbox must cover the tools that ENUMERATE, not only the ones that read.
  *
  * `checkPathWithinCwd` (Read/Write/Edit) decides containment on the CANONICAL path.
- * `Glob` and `Grep` must call that same guard too; before they did, both resolved an
- * LLM-supplied root against `process.cwd()` and walked it, and neither factory even ACCEPTED the
- * session's containment root — `createDefaultTools`/`createCodingPack` registered the two
- * module-level singletons, so there was nothing to bind a sandbox to. A sandbox that stops you
- * reading a file but lets you enumerate the filesystem around it is not a sandbox, and `Grep` in
- * `content` mode returns the matching LINES, so it discloses file contents outright.
+ * `Glob` and `Grep` must call that same guard on the root the model supplies, and their factories
+ * must take the session's containment root, or there is nothing to bind a sandbox to. A sandbox
+ * that stops you reading a file but lets you enumerate the filesystem around it is not a sandbox,
+ * and `Grep` in `content` mode returns the matching LINES, so it discloses file contents outright.
  *
- * These tests plant REAL files and REAL symlinks on disk. The path-guard hole survived for a long
- * time precisely because the existing suite only ever passed fictional path strings, so nothing was
- * ever on disk to escape to; a test that cannot observe a symlink cannot observe this class of bug.
+ * These tests plant REAL files and REAL symlinks on disk. A suite that passes only fictional path
+ * strings has nothing on disk to escape to, and a test that cannot observe a symlink cannot observe
+ * this class of bug.
  *
  * The markers are ASSEMBLED at runtime rather than written as literals: a `Grep` that is not yet
  * contained searches `process.cwd()` — the repository — and would MATCH THIS FILE, turning a real
- * breach into an accidental green (or, as first observed, an accidental red).
+ * breach into an accidental green (or an accidental red).
  *
- * NOTE on a wrong turn: rejecting `.`/`..`/separator SEGMENTS does not fix this.
- * A symlink named `escape` is a perfectly plain segment. Containment is a canonical-path decision.
+ * Rejecting `.`/`..`/separator SEGMENTS is not enough. A symlink named `escape` is a perfectly
+ * plain segment. Containment is a canonical-path decision.
  */
 
 import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
@@ -79,26 +77,24 @@ afterAll(() => {
 });
 
 /**
- * CONTROL — pins WHY the fix is shaped the way it is (the role of a control test).
+ * CONTROL — pins WHY the guard is shaped the way it is (the role of a control test).
  *
  * The contained cases below assert that out-of-root content is ABSENT. That assertion is worth
  * nothing unless the walk would otherwise reach it, so this pair proves the escape is real: the
  * symlink IS followed and the canary IS returned when the root does not exclude it.
  *
  * The control is driven with a WIDER root (`root`, the parent of both `workdir` and `outside`), not
- * with no root at all. It used to use no root, which worked only because the guard was fail-open —
- * so the control was measuring the disarmed guard rather than the walk, and closing that
- * default turned it red. A control that depends on a defect elsewhere stops being a control the
- * moment that defect is fixed. This shape isolates the one property it is here to establish.
+ * with no root at all: without one the guard refuses, and nothing would be walked. This shape
+ * isolates the one property it is here to establish.
  */
 describe('CONTROL — the escape really is reachable when the root does not exclude it', () => {
   /**
    * Glob's control uses a `..` TRAVERSAL rather than the symlink, because those are guarded by two
    * different mechanisms and only one of them is still observable here. A contained Glob sets
-   * `followSymbolicLinks: false`, so under ANY root a symlinked entry is never emitted at all — the
-   * old symlink control could only see the escape in the rootless mode that no longer exists. The per-
-   * result canonical check is what this pair is a control FOR, and a traversal pattern is what
-   * reaches it: `../outside/secret.txt` survives the wide root and is dropped by the narrow one.
+   * `followSymbolicLinks: false`, so under ANY root a symlinked entry is never emitted at all — a
+   * symlink control could not see the escape. The per-result canonical check is what this pair is
+   * a control FOR, and a traversal pattern is what reaches it: `../outside/secret.txt` survives the
+   * wide root and is dropped by the narrow one.
    */
   it('Glob enumerates out-of-root files through a traversal pattern', async () => {
     const result = await runTool(createGlobTool({ cwd: root }), {
@@ -130,10 +126,9 @@ describe('CONTROL — the escape really is reachable when the root does not excl
 });
 
 /**
- * And with NO root the tools refuse rather than roam. The old control above relied on this
- * being the opposite; it is the whole point of the change.
+ * And with NO root the tools refuse rather than roam.
  *
- * `cwd` is now REQUIRED on the factory, so a TypeScript caller cannot build a rootless tool at all —
+ * `cwd` is REQUIRED on the factory, so a TypeScript caller cannot build a rootless tool at all —
  * these cases have to reach past the type to construct one. That is not a contrived shape: this
  * package ships to JavaScript consumers who get no type check, and the whole reason the guard fails
  * closed rather than merely being required is that a type is not a runtime boundary.

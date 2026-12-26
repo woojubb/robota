@@ -18,7 +18,7 @@ import {
 } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 const testHost = createTestFrameworkHost();
@@ -33,7 +33,7 @@ vi.mock('node:child_process', async (importOriginal) => {
 });
 afterEach(removeAfterChildren);
 
-// The fixture stands in for the composition root's own entry — the runner now spawns
+// The fixture stands in for the composition root's own entry — the runner spawns
 // `execPath args… --flag`, so a test worker is named the same way the real one is.
 const FIXTURE_WORKER_ENTRY = {
   execPath: process.execPath,
@@ -127,6 +127,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -167,6 +168,7 @@ describe('ChildProcessSubagentRunner', () => {
       {
         logSealing: 'plain',
         workerEntry: FORK_PERSISTENCE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       },
@@ -196,18 +198,17 @@ describe('ChildProcessSubagentRunner', () => {
   });
 
   it('reports why a worker died instead of only its exit code', async () => {
-    // This is the defect's own diagnosability. A dead worker presents as
-    // `Subagent worker exited before result: exit code 1` because stderr was `'ignore'`, so the
-    // real cause — `Cannot find module …` — went to a stream nothing read, and the failure had
-    // to be bisected by hand. Pointing the entry at a module that does not exist reproduces
-    // exactly that shape.
+    // `Subagent worker exited before result: exit code 1` alone does not say why. The cause —
+    // `Cannot find module …` — is on the worker's stderr, so the report carries it. Pointing the
+    // entry at a module that does not exist produces exactly that shape.
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: {
         execPath: process.execPath,
-        args: [join(tmpdir(), 'agent-dist-006-no-such-worker.mjs')],
+        args: [join(tmpdir(), 'agent-no-such-worker.mjs')],
         execArgv: [],
       },
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -222,7 +223,7 @@ describe('ChildProcessSubagentRunner', () => {
     // routinely noisy (the CLI installs a `[agent]` stderr sink in it), and the cause of a death
     // is the LAST thing written, never the first. This child writes ~240 KB of noise before the
     // line that matters, so a tail that kept the head would hold only warmup.
-    const noisyWorker = join(temporaryDirectory('agent-dist-006-noisy-'), 'noisy.mjs');
+    const noisyWorker = join(temporaryDirectory('agent-noisy-'), 'noisy.mjs');
     writeFileSync(
       noisyWorker,
       [
@@ -239,6 +240,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: { execPath: process.execPath, args: [noisyWorker], execArgv: [] },
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -252,9 +254,8 @@ describe('ChildProcessSubagentRunner', () => {
     // `startCli` is a public export and the SPEC advertises alternate embeddings, so an embedder
     // can wire `workerEntry` to an entry that does NOT dispatch worker mode. Self-fork then starts
     // a second copy of THEIR app with an IPC channel and no `ready`. `request.timeoutMs` is
-    // optional, so without a handshake deadline the parent waits forever — a silent hang, where
-    // the seam this replaced failed loudly.
-    const silentEntry = join(temporaryDirectory('agent-dist-006-silent-'), 'silent.mjs');
+    // optional, so without a handshake deadline the parent would wait forever — a silent hang.
+    const silentEntry = join(temporaryDirectory('agent-silent-'), 'silent.mjs');
     writeFileSync(silentEntry, 'setTimeout(() => {}, 60_000);\n', 'utf8');
 
     const runner = new ChildProcessSubagentRunner(createDeps(), {
@@ -281,6 +282,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'cwd' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -300,6 +302,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'usage' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -317,6 +320,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'spend' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -340,6 +344,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'progress' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -369,6 +374,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       logsDir,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -387,6 +393,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'wait' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -403,6 +410,7 @@ describe('ChildProcessSubagentRunner', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'wait' },
       killGraceMs: 1_000,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
@@ -416,9 +424,8 @@ describe('ChildProcessSubagentRunner', () => {
   });
 });
 
-// A background agent's permission requests reach the person. Before this change
-// `deps.permissionHandler` was never read here at all, so every one of the child's asks failed
-// closed silently — these pin the forwarding, the fail-closed regression, and the cancellation path.
+// A background agent's permission requests reach the person. These pin the forwarding, that an ask
+// with no approver fails closed, and the cancellation path.
 describe('ChildProcessSubagentRunner forwards a child permission request to the parent approver', () => {
   it('an allow from the parent approver lets the tool proceed, and names this task as the requester', async () => {
     const requesters: unknown[] = [];
@@ -434,6 +441,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -455,6 +463,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -475,10 +484,11 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     });
   });
 
-  it('regression guard: with no approver attached the request is denied immediately, fail-closed', async () => {
+  it('with no approver attached the request is denied immediately, fail-closed', async () => {
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -520,6 +530,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request-wait' },
       killGraceMs: 1_000,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
@@ -546,6 +557,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -587,6 +599,7 @@ describe('ChildProcessSubagentRunner forwards a child permission request to the 
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       env: { AGENT_FIXTURE_MODE: 'permission-request-then-result' },
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
@@ -636,11 +649,10 @@ describe('subagent worker IPC guards', () => {
 });
 
 describe('ChildProcessSubagentRunner — injected built-in agents', () => {
-  // An injected `builtInAgents` set REPLACES the module built-ins, and an empty array
-  // remove them entirely. The in-process sibling honoured it; this runner read only
-  // `customAgentRegistry`, so the composition root's choice reached one runner and not the other.
-  // Every case here drives the real runner, because the defect was that a field on the shared deps
-  // type was never read — an assertion on a helper would not have caught it either.
+  // With no roster (`agentDefinitions`) this runner knows only the injected `builtInAgents`, so an
+  // empty array leaves no built-in; the in-process runner still falls back to them. Every case here
+  // drives the real runner: an assertion on a helper would not notice a field on the shared deps
+  // type that the runner never reads.
   const jobFor = (agentType: string): ISubagentJobStart => ({
     ...createJob(),
     request: { ...createJob().request, agentType },
@@ -658,6 +670,7 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
     const runner = new ChildProcessSubagentRunner(deps, {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
     });
@@ -688,10 +701,9 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
   });
 
   it('resolves from the PARENT’s roster when nothing is injected', async () => {
-    // This used to fall back to `getBuiltInAgent` imported from `agent-framework`'s barrel — the
-    // "compose from imported defaults instead of from the product" shape already closed on the
-    // provider axis and on the tool axis. The parent already computes its roster
-    // (`buildAgentRuntime` sets `agentDefinitions`), so the child reads THAT.
+    // The definition comes from the parent's roster and not from `getBuiltInAgent` of
+    // `agent-framework`: the parent already computes its roster (`buildAgentRuntime` sets
+    // `agentDefinitions`), so the child reads THAT.
     const roster = [
       { name: 'general-purpose', description: 'the parent’s own', systemPrompt: 'do the thing' },
     ] as unknown as IInProcessSubagentRunnerDeps['agentDefinitions'];
@@ -702,10 +714,9 @@ describe('ChildProcessSubagentRunner — injected built-in agents', () => {
   });
 
   it('fails CLOSED when neither an injection nor a roster names the type', async () => {
-    // The behaviour change, stated rather than absorbed: with no import to fall back on, a
-    // composition root that offers nothing gets an error instead of a set it never chose. Silently
-    // supplying the framework's built-ins is exactly what made the runner's surface differ from the
-    // product's.
+    // With no import to fall back on, a composition root that offers nothing gets an error instead
+    // of a set it never chose. Silently supplying the framework's built-ins would make the runner's
+    // surface differ from the product's.
     await expect(startWith(depsWithBuiltIns(undefined), 'general-purpose').result).rejects.toThrow(
       /Unknown agent type: general-purpose/,
     );
@@ -725,6 +736,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         env: { AGENT_FIXTURE_MODE: 'echo-projection' },
@@ -785,6 +797,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       env: { AGENT_FIXTURE_MODE: 'echo-projection' },
@@ -809,6 +822,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
     const runner = new ChildProcessSubagentRunner(createDeps(), {
       logSealing: 'plain',
       workerEntry: FIXTURE_WORKER_ENTRY,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: STUB_WORKTREE_ADAPTER,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       env: { AGENT_FIXTURE_MODE: 'echo-sandbox-updates' },
@@ -882,6 +896,7 @@ describe('ChildProcessSubagentRunner — what the parent PROJECTS onto the wire'
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       },
@@ -907,6 +922,7 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         killGraceMs: 200,
@@ -924,6 +940,7 @@ describe('ChildProcessSubagentRunner — a payload that cannot be built after th
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         killGraceMs: 200,
@@ -958,6 +975,7 @@ describe('ChildProcessSubagentRunner — credential on the wire', () => {
       {
         logSealing: 'plain',
         workerEntry: FIXTURE_WORKER_ENTRY,
+        handshakeBudgetMs: NO_READY_LIMIT_MS,
         worktreeAdapter: STUB_WORKTREE_ADAPTER,
         providerDefinitions: TEST_PROVIDER_DEFINITIONS,
         env: { AGENT_FIXTURE_MODE: 'echo-profile' },

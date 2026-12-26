@@ -97,10 +97,9 @@ function createAgentRequest(
   options: ICreateExecutionWorkspaceTaskSpawnerOptions,
   request: ISpawnAgentTaskRequest,
 ): IAgentBackgroundTaskRequest {
-  // A spread with the spawner's own overrides, NOT a hand-written key list. The list this
-  // replaced omitted `providerProfile` the moment the derivation introduced it — a caller could set it
-  // and get a silent no-op, which is precisely the defect class this item exists to remove, recreated by
-  // its own fix and caught at the done gate. A spread cannot forget a key.
+  // A spread with the spawner's own overrides, NOT a hand-written key list. A list omits a key from
+  // the moment the request type gains one, and a caller could then set it and get a silent no-op. A
+  // spread cannot forget a key.
   //
   // The three overrides after it are what the SPAWNER owns and a caller must not be able to forge:
   // `kind` is fixed by the seam, `parentSessionId` comes from the session, `metadata` from the origin.

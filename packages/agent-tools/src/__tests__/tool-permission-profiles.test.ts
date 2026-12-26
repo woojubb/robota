@@ -6,11 +6,9 @@ import { AGENT_TOOL_PERMISSION_PROFILES } from '../tool-permission-profiles.js';
 /**
  * What THIS package says its tools do.
  *
- * The classification used to live in `@robota-sdk/agent-core`'s permission matrix, keyed on a closed
- * union of product tool names. That put a product's tool inventory in the vendor-neutral foundation
- * with nothing coupling the two lists, and they had drifted — `CodebaseRetrieval` is defined here
- * and the matrix had never heard of it, so a read-only search prompted on every call and was refused
- * in plan mode.
+ * The classification lives with the tools. In `@robota-sdk/agent-core`, keyed on product tool
+ * names, nothing would couple the list to the tools, and a read-only search the list had not heard
+ * of would prompt on every call and be refused in plan mode.
  *
  * Importing this package registers these profiles, which is why `evaluatePermission` below answers
  * without any setup: the registration is a side effect of the tools existing.
@@ -32,8 +30,8 @@ describe('this package classifies every tool it defines', () => {
     ).toBe('deny');
   });
 
-  it('CodebaseRetrieval specifically — the tool the old matrix had never heard of', () => {
-    // Named on its own because it is the concrete cost of the drift: read-only, and it used to be
+  it('CodebaseRetrieval specifically — read-only, so it runs in plan mode too', () => {
+    // Named on its own because it shows what a missing classification would cost: read-only, and
     // refused in the one mode where reading is all you can do.
     expect(evaluatePermission('CodebaseRetrieval', {}, 'plan')).toBe('auto');
     expect(evaluatePermission('CodebaseRetrieval', {}, 'default')).toBe('auto');
@@ -86,7 +84,7 @@ describe('this package classifies every tool it defines', () => {
   });
 
   it('every declared profile says at least one useful thing', () => {
-    // An entry with neither half is a name in a list, which is what this change removed.
+    // An entry with neither half is only a name in a list.
     for (const [tool, profile] of Object.entries(AGENT_TOOL_PERMISSION_PROFILES)) {
       expect(
         profile.riskClass !== undefined || profile.argument?.key !== undefined,
@@ -153,12 +151,11 @@ describe('this package declares the kind of every argument it scopes patterns to
 /**
  * `ToolSearch` has a registered profile.
  *
- * This closes the gap the spec's § Decision verdict (g) names. A rule may legitimately name a tool
- * that is not loaded — the gate decides by NAME and never consults the registry — but an
- * argument-scoped rule on a tool with no registered profile falls to `'unevaluable'` and prompts,
- * which in plan mode is a refusal. Classifying `ToolSearch` is what keeps a rule naming it
- * answerable, and profiles register at module import, so a deferred BUILT-IN keeps its own profile
- * after deferral for exactly the same reason.
+ * A rule may legitimately name a tool that is not loaded — the gate decides by NAME and never
+ * consults the registry — but an argument-scoped rule on a tool with no registered profile falls to
+ * `'unevaluable'` and prompts, which in plan mode is a refusal. Classifying `ToolSearch` is what
+ * keeps a rule naming it answerable, and profiles register at module import, so a deferred BUILT-IN
+ * keeps its own profile after deferral for exactly the same reason.
  */
 describe('the ToolSearch permission profile', () => {
   it('is registered with a riskClass, so a rule naming it is evaluable', () => {
@@ -195,8 +192,8 @@ describe('the ToolSearch permission profile', () => {
   });
 
   it('a rule may name a tool that is deferred and not loaded', () => {
-    // The property verdict (g) asserts: `postgres_query` is registered nowhere in this package and
-    // may not be loaded at all, and the rule still decides.
+    // `postgres_query` is registered nowhere in this package and may not be loaded at all, and the
+    // rule still decides.
     const deny = toolNamesToPatterns(['postgres_query']);
     expect(evaluatePermission('postgres_query', {}, 'default', { deny })).toBe('deny');
   });

@@ -139,7 +139,7 @@ export interface IDefaultCommandModulesOptions {
   loopOptions?: { defaultPrompt?: string; resolveDefaultPrompt?: () => string; disabled?: boolean };
   /**
    * Whitelist of module `name`s to keep. When provided, only modules whose `name`
-   * appears here survive. Omitted → all modules kept (no-regression).
+   * appears here survive. Omitted → all modules kept.
    */
   enabledCommandModules?: readonly string[];
   /**
@@ -154,10 +154,10 @@ export interface IDefaultCommandModulesOptions {
  *
  * Rules: if `enabled` is provided, keep only modules whose `name` is in it; then
  * remove any module whose `name` is in `disabled` (deny > allow). Neither given →
- * the full default set is returned unchanged (no-regression).
+ * the full default set is returned unchanged.
  *
  * Delegates to agent-framework's `selectCommandModules` (the allowed command→framework
- * edge) so the filter body exists once — the previously byte-identical copy here is collapsed.
+ * edge) so the filter body exists once.
  */
 function applyModuleSelection(
   modules: readonly ICommandModule[],

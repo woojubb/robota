@@ -20,6 +20,7 @@ import { completeSpawnerPair } from '@robota-sdk/agent-transport/link';
 import { afterEach, expect, it } from 'vitest';
 
 import { createTestBinaryEnvironment, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { stopRegisteredRuntimes } from '../../__tests__/helpers/real-runtime.js';
 import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { askTestBroker, startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { hostedFixture } from '../../hosted/__tests__/hosted-fixture.js';
@@ -35,6 +36,8 @@ const tsx = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 const roots: string[] = [];
 const children: Array<{ child: ChildProcess; closed: Promise<unknown[]> }> = [];
 const servers: Server[] = [];
+/** Where the runtimes that a start may leave running are registered. */
+const supervisedRoots: string[] = [];
 const brokers: Array<{ close(): Promise<void> }> = [];
 /** Listens for the child's end from the start, so a child that has already left is still heard. */
 function follow(child: ChildProcess): Promise<unknown[]> {
@@ -63,8 +66,10 @@ function nextFrame(
 }
 
 async function trustWorkspace(runtime: ReturnType<typeof createTestProductRuntime>, root: string): Promise<void> {
+  supervisedRoots.push(resolveSupervisedDirectory(runtime));
   const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
   mkdirSync(dirname(endpoint), { recursive: true, mode: 0o700 });
+  roots.push(dirname(endpoint));
   brokers.push(await startWorkspaceRootBroker(endpoint, dirname(endpoint), runtime.layout.userPaths.workspaceTrust, { requestTimeoutMs: 0 }));
   const prepared = await askTestBroker(endpoint, { op: 'prepare', root });
   if (prepared.status !== 'prepared') throw new Error('Workspace trust could not be prepared.');
@@ -77,9 +82,13 @@ afterEach(async () => {
     child.kill();
     await closed;
   }
-  for (const broker of brokers.splice(0)) await broker.close();
-  for (const server of servers.splice(0)) await new Promise<void>((resolve) => server.close(() => resolve()));
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  try {
+    for (const root of supervisedRoots.splice(0)) await stopRegisteredRuntimes(root);
+  } finally {
+    for (const broker of brokers.splice(0)) await broker.close();
+    for (const server of servers.splice(0)) await new Promise<void>((resolve) => server.close(() => resolve()));
+    for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // Secure conversations are unavailable on Windows, and only a secure daemon takes a pair: the entry these
@@ -232,6 +241,8 @@ secureIt('refuses untrusted project startup after forwarding without granting tr
   expect(spawnSync('git', ['init', '-q', root]).status).toBe(0);
   const env = createTestBinaryEnvironment(root, { PRODUCT_TELEMETRY_ENABLED: '0' });
   const runtime = createTestProductRuntime('test-product', env);
+  // The start is to be refused; one that is not leaves its runtime here.
+  supervisedRoots.push(resolveSupervisedDirectory(runtime));
   brokers.push(await startTestRuntimeBroker(runtime));
   const child = spawn(process.execPath, ['--import', tsx, '--import', recorder, '--conditions=product-source', fixture, 'daemon', 'start', '--spawner-fd=4', '--json'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe', 'ipc', 'pipe'] });
   const closed = follow(child);

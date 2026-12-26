@@ -10,6 +10,7 @@ import {
   type IDeskClaim,
 } from './desk-serve-journal.js';
 import { deskManifestPath, readDeskManifest, type IDeskLocalManifest } from './desk-serve-manifest.js';
+import { writeErrorText, writeText } from '../terminal-output/for-person.js';
 
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
@@ -211,8 +212,8 @@ async function handleJob(
 export async function runDeskServeCommand(
   args: readonly string[], runtime: ICliRuntimeContext, deps: IDeskServeDeps = {},
 ): Promise<number> {
-  const stdout = deps.stdout ?? ((text: string) => process.stdout.write(text));
-  const stderr = deps.stderr ?? ((text: string) => process.stderr.write(text));
+  const stdout = deps.stdout ?? writeText;
+  const stderr = deps.stderr ?? writeErrorText;
   if (args.length > 0 && !(args.length === 1 &&
       (args[0] === '--once' || args[0] === '--example'))) {
     stderr(`Usage: ${runtime.config.identity.cliName} desk serve [--once|--example]\n`);

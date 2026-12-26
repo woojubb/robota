@@ -49,7 +49,7 @@ function createOrchestrator(overrides: Partial<ICompactionOptions> = {}): Compac
   return new CompactionOrchestrator({
     sideCall: directSideCall,
     hookTypeExecutors: [],
-    sessionId: 'neut-005-test',
+    sessionId: 'neutral-prompt-test',
     cwd: process.cwd(),
     model: 'test-model',
     ...overrides,

@@ -45,9 +45,8 @@ describe('delivery state is terminal or it is not', () => {
   });
 
   it('keeps `duplicate` distinct from `delivered`', () => {
-    // The issue requires a deterministic, documented outcome for duplicates. A sender that cannot
-    // tell a re-delivery from a first delivery cannot honour that, so the two are separate states
-    // rather than one with a flag.
+    // A sender must be able to tell a re-delivery from a first delivery, so the two are separate
+    // states rather than one with a flag.
     expect(isTerminalPeerDelivery('duplicate')).toBe(true);
     expect<TPeerDeliveryState>('duplicate').not.toBe('delivered');
   });
@@ -88,7 +87,7 @@ describe('possession and origin are two axes, not one', () => {
 describe('the message shape', () => {
   it('separates stable identity from ordering', () => {
     // A retry repeats `id` and keeps `sequence`. Collapsing them would make every retry look like a
-    // new message and defeat the duplicate rule the issue requires.
+    // new message and defeat the duplicate rule.
     const first: IPeerMessage = {
       id: 'msg_1',
       sequence: 1,
@@ -104,8 +103,8 @@ describe('the message shape', () => {
   });
 
   it('carries driverId as attribution only, never as an admission input', () => {
-    // The issue is explicit: `TDriverId` must not become an authentication or authorization input.
-    // Asserted structurally — the admission verdict is unchanged by who the driver claims to be.
+    // `TDriverId` must not become an authentication or authorization input. Asserted structurally —
+    // the admission verdict is unchanged by who the driver claims to be.
     const withDriver = admission({ origin: { sessionId: 's', driverId: 'owner' } });
     const withoutDriver = admission({ origin: { sessionId: 's' } });
 

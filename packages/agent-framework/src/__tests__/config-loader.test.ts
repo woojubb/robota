@@ -235,10 +235,10 @@ describe('loadConfig', () => {
   });
 
   it('a project deny rule does not remove a user-global deny rule', async () => {
-    // The repository's settled combine rule, applied at the one site that disagreed:
-    // `agent-core`'s applyPresetToolLists says "the denylist UNIONS — a denial is not weakened by a
-    // later layer that forgot to repeat it", and settings-layer merging did exactly that weakening.
-    // A project layer declaring ANY deny dropped every deny the user had configured.
+    // The combine rule `agent-core`'s applyPresetToolLists states: "the denylist UNIONS — a denial
+    // is not weakened by a later layer that forgot to repeat it". Merging settings layers by
+    // replacement would let a project layer declaring ANY deny drop every deny the user had
+    // configured.
     writeJson(join(userDir, 'settings.json'), {
       permissions: { deny: ['Bash(rm -rf *)'] },
     });
@@ -263,10 +263,10 @@ describe('loadConfig', () => {
     expect(config.permissions.deny).toEqual(['Bash(rm -rf *)', 'Read(.env)']);
   });
 
-  it('a project allow list no longer discards the user allow list', async () => {
-    // Replacing never stopped a project from widening — it could state any list it liked — but it
-    // did let a checked-in file silently drop the user's own rules. With deny, ask and ceiling
-    // rules outranking every allow, an allow list is not the complete permitted set any more.
+  it('a project allow list does not discard the user allow list', async () => {
+    // Replacing would not stop a project from widening — it can state any list it likes — but it
+    // would let a checked-in file silently drop the user's own rules. Deny, ask and ceiling rules
+    // outrank every allow, so an allow list is not the complete permitted set.
     writeJson(join(userDir, 'settings.json'), { permissions: { allow: ['Bash(git *)'] } });
     writeJson(join(projectDir, 'settings.json'), { permissions: { allow: ['Read(**)'] } });
     const config = await loadConfig(cwd);

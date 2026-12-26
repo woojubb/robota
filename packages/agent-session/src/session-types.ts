@@ -78,12 +78,10 @@ export interface ISessionCommonOptions {
   /**
    * The session's execution root. REQUIRED.
    *
-   * This field did not exist. `Session` read `process.cwd()` in its constructor and that ambient
-   * value became the session's identity everywhere it matters: every hook input,
-   * `CLAUDE_PROJECT_DIR`, `PermissionEnforcer`'s root, and the persisted record. Meanwhile the
-   * subagent spawn contract has always declared `cwd` REQUIRED — and the in-process runner passed
-   * none, because there was no option to pass it to. A session that cannot be told where it runs
-   * silently runs wherever the process happens to be, which for a subagent is not its own workspace.
+   * It is the session's identity everywhere it matters: every hook input, `CLAUDE_PROJECT_DIR`,
+   * `PermissionEnforcer`'s root, and the persisted record. A session that is not told where it runs
+   * could only run wherever the process happens to be, which for a subagent is not its own
+   * workspace.
    *
    * A caller that genuinely means "this process's directory" passes `process.cwd()` where a reader
    * can see the decision.
@@ -261,10 +259,10 @@ export interface ISessionCommonOptions {
   /**
    * Sampling temperature and output cap, threaded to the agent config at CONSTRUCTION.
    *
-   * The live `/preset` path has always applied both through `applyModelOptions`, and startup applied
-   * neither — so one session held two answers for the same preset depending on WHEN it was chosen,
-   * which is what `effort` once did. `maxOutputTokens` maps to the
-   * agent's `maxTokens` channel, the same name `applyModelOptions` already writes.
+   * The live `/preset` path applies both through `applyModelOptions`, and startup must too:
+   * otherwise one session would hold two answers for the same preset depending on WHEN it was
+   * chosen. `maxOutputTokens` maps to the agent's `maxTokens` channel, the same name
+   * `applyModelOptions` already writes.
    */
   temperature?: number;
   maxOutputTokens?: number;

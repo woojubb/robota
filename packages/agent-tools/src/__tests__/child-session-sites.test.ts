@@ -1,7 +1,7 @@
 /**
  * The children this package starts besides the shell tool's — the sandbox probe and run, and the
- * grep worker Bun uses — run in their own session in secure mode and exactly as before in plain mode.
- * The shell tool already ran in its own session on POSIX in both modes; its options do not change.
+ * grep worker Bun uses — run in their own session in secure mode and not in plain mode.
+ * The shell tool runs in its own session on POSIX in both modes.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -13,7 +13,7 @@ import { enableOwnChildSessions } from '@robota-sdk/agent-core/node';
 import { resetChildSessionsForTesting } from '@robota-sdk/agent-core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { IsolatedGrepSearch } from '../builtins/isolated-grep-search.js';
+import { GREP_PROCESS_DIRECTORY, IsolatedGrepSearch } from '../builtins/isolated-grep-search.js';
 import { createShellTool } from '../builtins/shell-tool.js';
 import { OsSandboxClient, detectOsSandbox } from '../sandbox/os-sandbox-client.js';
 
@@ -65,7 +65,7 @@ async function grepSpawnOptions(): Promise<unknown> {
 }
 
 describe.skipIf(!POSIX)('the sandbox and the terminal session', () => {
-  it('runs a sandbox command in this process group in plain mode (guard)', async () => {
+  it('runs a sandbox command in this process group in plain mode', async () => {
     const { group } = await sandboxRunReport();
 
     expect(group).toBe(
@@ -84,7 +84,7 @@ describe.skipIf(!POSIX)('the sandbox and the terminal session', () => {
     expect(group).toBe(pid);
   });
 
-  it('probes the backend with the options it always had in plain mode, and in its own session in secure mode', () => {
+  it('probes the backend in no session of its own in plain mode, and in one in secure mode', () => {
     detectOsSandbox({ platform: 'darwin' });
     const plain = vi.mocked(spawnSync).mock.calls.at(-1)?.[2];
     enableOwnChildSessions();
@@ -97,7 +97,7 @@ describe.skipIf(!POSIX)('the sandbox and the terminal session', () => {
 });
 
 describe.skipIf(!POSIX)('the grep worker Bun uses', () => {
-  it('starts with the options it always had in plain mode, and in its own session in secure mode', async () => {
+  it('starts in no session of its own in plain mode, and in one in secure mode', async () => {
     const plain = await grepSpawnOptions();
     enableOwnChildSessions();
     const secure = await grepSpawnOptions();
@@ -106,13 +106,13 @@ describe.skipIf(!POSIX)('the grep worker Bun uses', () => {
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
     };
 
-    expect(plain).toEqual({ env, cwd: tmpdir(), stdio: 'pipe' });
-    expect(secure).toEqual({ env, cwd: tmpdir(), stdio: 'pipe', detached: true });
+    expect(plain).toEqual({ env, cwd: GREP_PROCESS_DIRECTORY, stdio: 'pipe' });
+    expect(secure).toEqual({ env, cwd: GREP_PROCESS_DIRECTORY, stdio: 'pipe', detached: true });
   });
 });
 
 describe.skipIf(!POSIX)('the shell tool', () => {
-  it('starts with the same options in both modes, since it already had its own session (guard)', async () => {
+  it('starts with the same options in both modes, in its own session', async () => {
     const run = async (): Promise<unknown> => {
       await createShellTool({ cwd: root }).execute({ command: 'true' });
       return vi.mocked(spawn).mock.calls.at(-1)?.[2];

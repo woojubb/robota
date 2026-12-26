@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { onTestFinished } from 'vitest';
 import koreanText from './__fixtures__/korean-text.json';
 
 import { hostedAdmissionBytes } from '../hosted-runtime-admission.js';
@@ -51,6 +52,7 @@ export function drivenClock(start = Date.now()) {
 export async function hostedFixture(options: { readonly now?: () => number } = {}) {
   // Workers report symlink-resolved working directories (macOS tmpdir is under /private/var).
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'hosted-proof-')));
+  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
   const keys = generateKeyPairSync('ed25519');
   let transform = (proof: Omit<IHostedAdmissionProof, 'signature'>): unknown => proof;
   let replay: ((proof: IHostedAdmissionProof) => unknown) | undefined;

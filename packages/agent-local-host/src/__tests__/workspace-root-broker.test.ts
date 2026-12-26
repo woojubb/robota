@@ -18,12 +18,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startTestBrokerProcess } from '../testing.js';
 import { manualTimers } from './fixtures/manual-broker-timers.js';
 import { requestWorkspaceRootBroker, startWorkspaceRootBroker } from './helpers/patient-broker.js';
-import { requestWorkspaceRootBroker as requestWithin } from '../workspace-root-broker.js';
+import {
+  requestWorkspaceRootBroker as requestWithin,
+  startWorkspaceRootBroker as startWithin,
+} from '../workspace-root-broker.js';
 
 import type { Socket } from 'node:net';
 import type { IWorkspaceRootBrokerOptions } from '../workspace-root-broker.js';
@@ -476,6 +479,28 @@ describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer lea
     expect(await holds(f, orphaned.writerLease)).toMatchObject({ status: 'mutation', value: false });
     expect(await holds(f, running.writerLease)).toMatchObject({ status: 'mutation', value: true });
     expect(await acquire(f, 'session_1/.writer')).toMatchObject({ status: 'writerLease' });
+  });
+});
+
+// A Windows pipe leaves nothing behind that a start would have to look at.
+describe.skipIf(process.platform === 'win32')('an endpoint left behind by a broker that crashed', () => {
+  it('is looked at for as long as the start allows, ten seconds by default', async () => {
+    const f = fixture();
+    await stopChild(await spawnBroker(f), 'SIGKILL');
+    expect(existsSync(f.endpoint)).toBe(true);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // Nothing the endpoint says is heard before this turn ends, so only the time decides.
+      const hurried = startWithin(f.endpoint, f.privateDirectory);
+      vi.advanceTimersByTime(10_000);
+      await expect(hurried).rejects.toThrow('The existing root broker endpoint could not be checked.');
+      const patient = startWithin(f.endpoint, f.privateDirectory, undefined, { requestTimeoutMs: 0 });
+      vi.advanceTimersByTime(3_600_000);
+      servers.push(await patient);
+      expect(await requestWorkspaceRootBroker(f.endpoint, { op: 'ping' })).toMatchObject({ status: 'ready' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

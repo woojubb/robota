@@ -2,7 +2,7 @@ import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../h
 import { endSourceRuns, spawnSourceRun, type ISourceRun } from '../helpers/source-run.js';
 import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../helpers/test-home.js';
 import { spawnSync } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 import {
@@ -74,7 +74,7 @@ async function attach(run: ISourceRun, tokenFile: string): Promise<{ client: Cli
 
 describe('built-in mcp serve loopback HTTP binary', () => {
   it('issues a token and serves a real client that shows it', async () => {
-    const { cwd, home } = prepareHome('test-product-mcp-http');
+    const { cwd, home } = await prepareHome('test-product-mcp-http');
     const tokenFile = join(home, 'mcp-token');
     writeFileSync(join(cwd, 'message.txt'), 'MCP_HTTP_OK');
     const run = serveLoopback(cwd, home, tokenFile);
@@ -102,7 +102,7 @@ describe('built-in mcp serve loopback HTTP binary', () => {
   it.skipIf(process.platform === 'win32')(
     'keeps the token to its owner, and on SIGTERM ends with a client attached and removes it',
     async () => {
-      const { cwd, home } = prepareHome('test-product-mcp-http-end');
+      const { cwd, home } = await prepareHome('test-product-mcp-http-end');
       const tokenFile = join(home, 'mcp-token');
       const run = serveLoopback(cwd, home, tokenFile);
       const { client } = await attach(run, tokenFile);
@@ -115,7 +115,7 @@ describe('built-in mcp serve loopback HTTP binary', () => {
   );
 });
 
-function prepareHome(prefix: string): { cwd: string; home: string } {
+async function prepareHome(prefix: string): Promise<{ cwd: string; home: string }> {
   const cwd = makeCanonicalTempDir(`${prefix}-cwd-`);
   const home = makeCanonicalTempDir(`${prefix}-home-`);
   mkdirSync(join(home, '.robota'));
@@ -129,6 +129,7 @@ function prepareHome(prefix: string): { cwd: string; home: string } {
     }),
   );
   scratch.push({ cwd, home });
+  await startTestHomeBroker(home, createBuiltInBinaryRuntime(home));
   return { cwd, home };
 }
 
@@ -195,8 +196,8 @@ async function serveRemote(cwd: string, home: string): Promise<{ port: number; r
 }
 
 describe('built-in mcp serve remote authorization binary', () => {
-  it('refuses a non-loopback bind with the loopback token file', () => {
-    const { cwd, home } = prepareHome('test-product-mcp-refuse');
+  it('refuses a non-loopback bind with the loopback token file', async () => {
+    const { cwd, home } = await prepareHome('test-product-mcp-refuse');
     const tokenFile = join(home, 'mcp-token');
     const result = spawnSync(
       process.execPath,
@@ -209,7 +210,7 @@ describe('built-in mcp serve remote authorization binary', () => {
   });
 
   it('serves protected-resource metadata and challenges a request without a token', async () => {
-    const { cwd, home } = prepareHome('test-product-mcp-remote');
+    const { cwd, home } = await prepareHome('test-product-mcp-remote');
     const { port, run } = await serveRemote(cwd, home);
     const metadata = await get(port, '/.well-known/oauth-protected-resource/test-product/mcp', 'GET');
     expect(metadata.status).toBe(200);
@@ -229,7 +230,7 @@ describe('built-in mcp serve remote authorization binary', () => {
 
   // Windows delivers no SIGTERM: the process ends there without running a handler.
   it.skipIf(process.platform === 'win32')('ends on SIGTERM after it has answered', async () => {
-    const { cwd, home } = prepareHome('test-product-mcp-remote-end');
+    const { cwd, home } = await prepareHome('test-product-mcp-remote-end');
     const { port, run } = await serveRemote(cwd, home);
     expect((await get(port, '/test-product/mcp', 'POST')).status).toBe(401);
     run.child.kill('SIGTERM');

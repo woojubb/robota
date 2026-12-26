@@ -1,9 +1,6 @@
 /**
- * `formatEffortResolution` used to print the internal-field dump
- * `Model effort: requested=…, effective=…, source=…, disposition=…` for headless `/goal` output. It
- * now uses the same plain wording `/effort` itself already uses (`EFFORT_LEVEL_LABELS`), so a person
- * reading headless output and a person reading `/effort`'s reply see the same words for the same
- * outcome.
+ * For headless `/goal` output `formatEffortResolution` names a level with the same plain label
+ * `/effort` uses (`EFFORT_LEVEL_LABELS`), not with a dump of internal fields.
  */
 import {
   AuthenticationError,
@@ -55,7 +52,7 @@ describe('formatEffortResolution', () => {
     expect(text).toBe('Effort: Extra high');
   });
 
-  it('reports the same plain not-applied sentence /effort uses, for a model with no matching control', () => {
+  it('reports a plain not-applied sentence for a model with no matching control', () => {
     const text = formatEffortResolution(
       resolution({ selection: 'low', effective: null, disposition: 'not-applied' }),
     );

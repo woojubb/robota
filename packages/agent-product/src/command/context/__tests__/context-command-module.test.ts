@@ -481,11 +481,9 @@ describe('createContextCommandModule', () => {
 /**
  * `/context` reports what the TOOL SCHEMAS cost.
  *
- * Before this, no surface separated the tool schemas from the system prompt they are billed
- * alongside: `estimateSerializedContextTokens` covered messages only, and the tool line in the
- * breakdown counted tool RESULTS. So the saving deferral exists to produce had no observable at all.
- * These cases pin the figure and, crucially, that it FALLS when tools are deferred — a smaller
- * offered set is a smaller request, which is the whole claim.
+ * They are billed alongside the system prompt, so this figure is what makes the saving of deferral
+ * observable. These cases pin the figure and, crucially, that it FALLS when tools are deferred — a
+ * smaller offered set is a smaller request, which is the whole claim.
  */
 function toolSchema(name: string): IToolSchema {
   return {

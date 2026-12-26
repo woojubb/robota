@@ -6,8 +6,8 @@ import type { ICommandModule, IUnknownCommandModuleName } from '../command-api/i
  * Rules: if `enabled` is provided, keep only modules whose `name` is in it; then remove any module
  * whose `name` is in `disabled` (deny > allow). Neither given → the input set is returned unchanged.
  *
- * This is the framework-owned counterpart of agent-command's `applyModuleSelection` — duplicated
- * here deliberately so agent-framework does not depend on agent-command.
+ * This is the one filter body: agent-product's `applyModuleSelection` delegates here, because
+ * agent-product depends on this package and never the reverse.
  */
 export function selectCommandModules(
   modules: readonly ICommandModule[],

@@ -188,7 +188,7 @@ describe('runInitCommand prompt matrix', () => {
 
   // Project mutation is Linux-only (stable root-anchored host); refused elsewhere.
   it.runIf(process.platform === 'linux')(
-    'TTY without yes → prompts fire as before (interactive regression)',
+    'TTY without yes → prompts fire',
     async () => {
       seedExistingFiles();
       const { terminal, output } = createTerminal();

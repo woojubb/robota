@@ -307,8 +307,8 @@ describe('every commit path keeps usage reported without a total', () => {
 
 describe('a committed reply’s usage feeds the context estimate as input plus output', () => {
   it('ignores a missing or mismatched provider total on tool-round and forced-summary commits', async () => {
-    // The tool round's total is the 0 a surface that omits it used to be mapped to; the summary's
-    // total counts thought tokens beyond input + output, as a Gemini thinking model reports it.
+    // The tool round states a total of 0; the summary's total counts thought tokens beyond input +
+    // output, as a Gemini thinking model reports it.
     const { agent } = build(
       [
         {

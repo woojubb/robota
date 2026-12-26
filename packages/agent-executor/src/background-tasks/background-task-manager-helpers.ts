@@ -7,6 +7,7 @@ import {
   type TBackgroundTaskRequest,
   type IBackgroundTaskResult,
   type IBackgroundTaskState,
+  type IKeptTaskWorktree,
   type IProcessBackgroundTaskState,
   type IScheduledBackgroundTaskState,
   type IToolInvocationBackgroundTaskState,
@@ -74,6 +75,25 @@ export function normalizeBackgroundTaskError(error: Error | string): IBackground
 
 export function toBackgroundTaskErrorMessage(error: Error | string): string {
   return error instanceof Error ? error.message : error;
+}
+
+/** Names a kept worktree on a task that names none yet; says whether it did. */
+export function applyKeptWorktreeToState(
+  state: IBackgroundTaskState,
+  kept: IKeptTaskWorktree,
+): boolean {
+  if (state.kind !== 'agent' || state.worktreePath !== undefined) return false;
+  state.worktreePath = kept.worktreePath;
+  state.branchName = kept.branchName;
+  state.worktreeStatus = kept.worktreeStatus;
+  state.worktreeNextAction = kept.worktreeNextAction;
+  if (kept.worktreeBaseRevision !== undefined) {
+    state.worktreeBaseRevision = kept.worktreeBaseRevision;
+  }
+  if (kept.parentWorktreeStatus !== undefined) {
+    state.parentWorktreeStatus = kept.parentWorktreeStatus;
+  }
+  return true;
 }
 
 export function applyBackgroundTaskResultMetadataToState(
@@ -177,10 +197,9 @@ export function createQueuedBackgroundTaskState(
   now: string,
   previewLength: number,
   /**
-   * `'queued'` for every runner as before; a runner declaring
-   * `admission: 'already-running'` constructs its state as `'running'` from the start, so
-   * `background_task_created` is emitted with a state that is already running — `spawn` never
-   * enqueues or transitions it (`background-task-manager.ts`).
+   * `'queued'`, except that a runner declaring `admission: 'already-running'` constructs its state
+   * as `'running'` from the start, so `background_task_created` is emitted with a state that is
+   * already running — `spawn` never enqueues or transitions it (`background-task-manager.ts`).
    */
   status: TBackgroundTaskStatus = 'queued',
 ): IBackgroundTaskState {
@@ -276,7 +295,7 @@ function cloneBackgroundTaskResult<K extends TBackgroundTaskKind>(
 }
 
 /**
- * `state.result` is now `IBackgroundTaskResult<K>` — correlated with `state.kind` — so a
+ * `state.result` is `IBackgroundTaskResult<K>` — correlated with `state.kind` — so a
  * clone built by spreading `state` and then overwriting `result`/`schedule` generically would let
  * TypeScript re-widen `result` to the full union and lose that correlation. The switch keeps each
  * branch's `state` (and its `result`) narrowed to its own kind throughout.

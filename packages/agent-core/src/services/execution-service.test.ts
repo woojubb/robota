@@ -1223,8 +1223,8 @@ describe('ExecutionService', () => {
         conversationId: 'test-agent',
       });
 
-      // The failure used to be logged and dropped, and the run then answered with the text of the
-      // last tool round as if the turn had completed.
+      // Were the failure only logged, the run would answer with the text of the last tool round as
+      // if the turn had completed.
       expect(result.success).toBe(false);
       expect(result.error).toBe(crash);
       expect(result.response).toBe('Request failed: Provider crashed');

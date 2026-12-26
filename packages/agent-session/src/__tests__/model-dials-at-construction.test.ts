@@ -1,12 +1,12 @@
 /**
  * The model group reaches the agent at CONSTRUCTION, not only mid-session.
  *
- * `applyModelOptions` has always propagated `temperature` and `maxOutputTokens` to the agent on a
- * live session (see `apply-model-options.test.ts`). Startup propagated NEITHER, so one session held
- * two answers for the same preset depending on WHEN it was chosen — exactly what `effort` once did.
+ * `applyModelOptions` propagates `temperature` and `maxOutputTokens` to the agent on a live session
+ * (see `apply-model-options.test.ts`). Were startup to propagate NEITHER, one session would hold
+ * two answers for the same preset depending on WHEN it was chosen.
  *
- * These assert on the agent CONFIG the session builds, because that is the hop that was missing. A
- * check on the session options would pass while the value stopped at the boundary.
+ * These assert on the agent CONFIG the session builds: a check on the session options would pass
+ * while the value stopped at the boundary.
  */
 
 import { describe, it, expect, vi } from 'vitest';

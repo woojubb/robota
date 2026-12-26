@@ -169,7 +169,7 @@ describe('executeRun real-time context updates', () => {
 
     await executeRun('hello', undefined, ctx, new AbortController().signal);
 
-    // pre-run (input) + 2 rounds + post-run = at least 4; certainly > 2 (the old behavior).
+    // pre-run (input), 2 rounds and post-run: more than the two updates around the turn.
     expect(updates.length).toBeGreaterThanOrEqual(3);
   });
 

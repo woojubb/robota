@@ -16,7 +16,8 @@ const SRC_ROOT = fileURLToPath(new URL('..', import.meta.url));
  * So the one pattern that must not come back is a path built by string-joining a name onto
  * `os.tmpdir()`. `mkdtemp(join(tmpdir(), 'prefix-'))` is the sanctioned form and is allowed.
  *
- * This floor is scoped to the framework package until a repo-wide harness scan takes over.
+ * This floor covers `agent-framework` alone. `agent-cli` has one like it; in every other package
+ * only CodeQL itself would find such a path.
  */
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -41,11 +42,10 @@ describe('no insecure temp paths in agent-framework', () => {
       if (file === fileURLToPath(import.meta.url)) continue;
       const source = readFileSync(file, 'utf8');
 
-      // Matched over the WHOLE SOURCE, not line by line. The detector used to run
-      // inside `lines.forEach`, so its `\s*` could never cross a newline and it only fired when
-      // `join(` and `tmpdir()` landed on the same physical line — which Prettier's 100-column wrap
-      // routinely prevents. Falsified: a verbatim CWE-377 `join(\n  tmpdir(),\n  'agent-cache.json',\n)`
-      // in a non-test source left `offenders` empty and this floor green.
+      // Matched over the WHOLE SOURCE, not line by line. Line by line, the `\s*` could never cross
+      // a newline and the detector would only fire when `join(` and `tmpdir()` land on the same
+      // physical line — which Prettier's 100-column wrap routinely prevents: a verbatim CWE-377
+      // `join(\n tmpdir(),\n 'agent-cache.json',\n)` would pass.
       for (const match of source.matchAll(/\bjoin\(\s*tmpdir\(\)/g)) {
         const index = match.index ?? 0;
         const lineNumber = source.slice(0, index).split('\n').length;

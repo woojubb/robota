@@ -2,9 +2,9 @@
  * MODE A — build a product on the published framework, from outside the monorepo.
  *
  * The consumer declares a profile (branding + `providerDefinitions`), calls `assembleProduct`, and gets
- * runnable materials back. The load-bearing claim (owner Decision 1) is that the PROVIDER is
- * constructed IN-KERNEL from the definitions + the shell's already-resolved settings — the consumer never
- * builds a provider itself and never imports a vendor SDK.
+ * runnable materials back. The load-bearing claim is that the PROVIDER is constructed IN-KERNEL
+ * from the definitions + the shell's already-resolved settings — the consumer never builds a
+ * provider itself and never imports a vendor SDK.
  */
 
 import { InteractiveSession } from '@robota-sdk/agent-framework';

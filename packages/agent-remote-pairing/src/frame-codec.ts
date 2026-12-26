@@ -2,11 +2,10 @@
  * Owner-side total decoders for every PRE-AUTH frame.
  *
  * The pairing, reconnect and enrollment frame vocabulary belongs to this package, so its decoding
- * does too. Before this, each carrier (the Node `PairingGate`, the browser `ResponderGate`) kept its
- * own predicate that checked only the `t` discriminator, which let an empty, malformed or unbounded
+ * does too. A check of only the `t` discriminator would let an empty, malformed or unbounded
  * `nonce` / `mac` / `sig` / `deviceId` / `spki` reach crypto and controller code. A decoder here
  * checks presence, type, base64url encoding and an explicit length ceiling BEFORE any crypto work,
- * and both carriers import it.
+ * and both carriers (the Node `PairingGate`, the browser `ResponderGate`) import it.
  *
  * Wire contract — every string field is base64url (`[A-Za-z0-9_-]+`, no padding) and bounded by
  * {@link PRE_AUTH_FRAME_LIMITS}. The ceilings are generous relative to what this package emits

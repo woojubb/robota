@@ -18,10 +18,8 @@ import { createTestAgentJobHost } from '../../testing/agent-job-host-double.js';
 /**
  * Session-runtime overrides and host overrides are SEPARATE parameters.
  *
- * One `Record<string, unknown>` used to be spread into both. Excess-property checking does not
- * apply to a spread, so a host member landed silently on the session runtime too — and the only
- * caller passes `listCommands`, which is a host member, so the runtime was carrying a surplus
- * property the whole time. Surplus is what the deleted cast hid; a shared bag reintroduces it.
+ * Excess-property checking does not apply to a spread. With one `Record<string, unknown>` spread
+ * into both, a host member such as `listCommands` would land silently on the session runtime too.
  */
 function createMockSession(
   overrides?: {
@@ -61,14 +59,10 @@ function createMockSession(
     closeAgentJob: vi.fn(),
   };
 
-  // The session runtime is built from the published double, so the fixture
-  // answers all 18 members. The rest of the old literal was never session-runtime members at
-  // all — they are host and agent-job members, and the single mixed object is what let the
-  // fixture get the contract STRUCTURE wrong with nothing able to tell.
+  // The session runtime is built from the published double, so the fixture answers every member.
+  // Host and agent-job members are not members of a session runtime and do not belong here.
   const underlying = createTestSessionRuntime({
     clearHistory: vi.fn(),
-    // These two were MISSING while the cast was in place — the fixture claimed to be a
-    // conformant ICommandSessionRuntime without them. Turning the check on surfaced it.
     getHistory: vi.fn().mockReturnValue([]),
     getFullHistory: vi.fn().mockReturnValue([]),
     getPermissionMode: vi.fn().mockReturnValue('default'),
@@ -86,9 +80,7 @@ function createMockSession(
     ...overrides?.session,
   });
 
-  // Overrides over a conformant host. The literal this replaced also carried
-  // `_underlying`, a field the contract does not declare and nothing in this file reads —
-  // the cast hid surplus as readily as it hid omissions.
+  // Overrides over a conformant host.
   return createTestCommandHost({
     overrides: {
       getSession: () => underlying,
@@ -100,9 +92,7 @@ function createMockSession(
       listEditCheckpoints: spies.listEditCheckpoints,
       restoreEditCheckpoint: spies.restoreEditCheckpoint,
       rollbackEditCheckpoint: spies.rollbackEditCheckpoint,
-      // The agent-job members are `IAgentJobHostContext`'s, reached through this getter —
-      // the cast let the fixture hang them directly off `ICommandHostContext`, so it had the contract
-      // STRUCTURE wrong and nothing could tell.
+      // The agent-job members are `IAgentJobHostContext`'s, reached through this getter.
       getAgentJobCapability: () => createTestAgentJobHost(spies),
       ...overrides?.host,
       getCwd: () => cwd,

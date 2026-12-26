@@ -17,14 +17,13 @@ import type { IPresetSummary } from '../../preset/index.js';
  *
  * The host supplies the instance it resolved with through the ADAPTER bag — the same path
  * `/permission-mode` and `/plugin` already take to their host capabilities. A host that supplies none
- * gets a fresh built-ins registry. That order is the point: while discovery read a module-global
- * registry directly, two products in one process shared one mutable list, so per-instance
- * resolution was only half-true for an embedded host. A command runs with an `ICommandHostContext`
- * and nothing else, so the context is the only path from here to the instance the shell built.
+ * gets a fresh built-ins registry. That order is the point: with a registry shared by the process,
+ * two products in it would share one mutable list. A command runs with an `ICommandHostContext` and
+ * nothing else, so the context is the only path from here to the instance the shell built.
  *
- * The fallback is deliberate rather than transitional, and it is no longer process state: a host that
- * never loads external presets has nothing to hand over, and `/preset` should still list the
- * built-ins. `createPresetRegistry()` with no argument is exactly that, constructed per call.
+ * The fallback is deliberate, and it is not process state: a host that never loads external presets
+ * has nothing to hand over, and `/preset` should still list the built-ins. `createPresetRegistry()`
+ * with no argument is exactly that, constructed per call.
  */
 /**
  * What `/preset` actually needs from a registry — three members, no assertion.
@@ -133,8 +132,8 @@ export async function executePresetCommand(
 
   const resolved = registry.resolvePreset(id);
   const result = await applyPresetToSession(context, id, resolved);
-  // Surface any preset command-module name that matched no live module as a non-fatal
-  // notice — an in-session `/preset` switch is no longer silent about a short form / typo.
+  // Surface any preset command-module name that matched no live module as a non-fatal notice, so
+  // that an in-session `/preset` switch is not silent about a short form or a typo.
   const noticeLines = result.unknownCommandModules.map(
     ({ name, kind }) =>
       `Preset command-module "${name}" (${kind}) matched no module — expected the agent-command-* form; ignored.`,

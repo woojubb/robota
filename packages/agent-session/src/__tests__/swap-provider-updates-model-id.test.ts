@@ -3,11 +3,10 @@
  * `session_status`'s `model` field, and the GUI's model chip) reflects the NEW provider's model
  * right after a hot-swap, not the previous provider's.
  *
- * Before this change, `swapProvider` called `this.agent.swapDefaultProvider(newProvider, model)` —
- * which updates the AGENT's own config — but never touched `Session`'s own `this.model` cache, which
- * is what `getModelId()` actually reads. A `/provider switch` (or `/model` switching to another
- * profile) left the reported model stale until something else (`applyModelOptions`) happened to
- * touch it.
+ * `this.agent.swapDefaultProvider(newProvider, model)` updates the AGENT's own config, not
+ * `Session`'s `this.model`, which is what `getModelId()` reads. With only the agent told, a
+ * `/provider switch` (or `/model` switching to another profile) would leave the reported model
+ * stale.
  */
 
 import { describe, it, expect, vi } from 'vitest';

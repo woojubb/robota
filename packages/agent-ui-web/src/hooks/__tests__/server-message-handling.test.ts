@@ -10,7 +10,7 @@ describe('server-message handling contract', () => {
     // A command's outcome is part of the conversation, kept in reducer state.
     expect(SERVER_MESSAGE_HANDLING.command_result).toBe('reducer-state');
     expect(SERVER_MESSAGE_HANDLING.usage_report).toBe('reducer-state');
-    // A queued prompt is shown above the composer (Edit/Remove) — no longer dropped.
+    // A queued prompt is shown above the composer (Edit/Remove) — not dropped.
     expect(SERVER_MESSAGE_HANDLING.pending).toBe('reducer-state');
     // The model control's pop-up menu is fed by `list-models` -> `model_list`.
     expect(SERVER_MESSAGE_HANDLING.model_list).toBe('reducer-state');

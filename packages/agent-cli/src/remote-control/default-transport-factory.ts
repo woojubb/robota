@@ -61,8 +61,8 @@ export interface IIceOptions {
  * Optional inputs are spread conditionally rather than passed as `undefined`: the transport's
  * options are `exactOptionalPropertyTypes`-strict, and "absent" is a different statement from
  * "present and undefined" for every one of them — `localPeer` most of all, where absent means the
- * gate behaves as before (a REMOTE peer has no guarded rendezvous to have reached, so demanding one
- * unconditionally would refuse every legitimate remote session).
+ * gate demands no local peer (a REMOTE peer has no guarded rendezvous to have reached, so demanding
+ * one unconditionally would refuse every legitimate remote session).
  */
 export function defaultCreateTransport(
   cryptoContext: IIdentityContext,

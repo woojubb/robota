@@ -1,5 +1,5 @@
 import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from '../helpers/product-runtime.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { removeTestHome, startTestHomeBroker } from '../helpers/test-home.js';
 /**
  * Cross-fidelity proof that `IAgentDriver` is a real contract.
  *
@@ -62,11 +62,12 @@ describe('IAgentDriver cross-fidelity', () => {
   let binCwd: string;
   let homeDir: string;
 
-  beforeEach(() => {
+  beforeEach(async () => {
     progCwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-xf-prog-')));
     binCwd = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-xf-bin-')));
     homeDir = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-xf-home-')));
     writeProviderSettings(homeDir);
+    await startTestHomeBroker(homeDir, createBuiltInBinaryRuntime(homeDir));
   });
 
   afterEach(async () => {

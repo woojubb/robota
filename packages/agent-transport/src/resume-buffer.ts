@@ -27,12 +27,18 @@ export interface IResumeBufferOptions {
   readonly maxFrames?: number;
   /** Max retained bytes across frames (drop-oldest beyond this). Default 4 MiB. */
   readonly maxBytes?: number;
-  /** Serialized size of a message (for the byte budget). Default: JSON length. Injectable for tests. */
+  /** Serialized size of a message (for the byte budget). Default: the bytes of its JSON. */
   readonly sizeOf?: (message: TServerMessage) => number;
 }
 
 const DEFAULT_MAX_FRAMES = 512;
+/**
+ * Below a connection's budget of unwritten bytes, so replaying a full buffer at once does not exceed
+ * it. The time a peer has to drain what it was sent is a separate budget, which a replay does not
+ * extend.
+ */
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
+const utf8 = new TextEncoder();
 
 /**
  * A monotonic, bounded ring of un-acked frames. Sequence numbers are assigned by {@link append} and never
@@ -51,7 +57,7 @@ export class ResumeBuffer {
   public constructor(options: IResumeBufferOptions = {}) {
     this.maxFrames = options.maxFrames ?? DEFAULT_MAX_FRAMES;
     this.maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
-    this.sizeOf = options.sizeOf ?? ((m) => JSON.stringify(m).length);
+    this.sizeOf = options.sizeOf ?? ((m) => utf8.encode(JSON.stringify(m)).byteLength);
   }
 
   /** Append a message, assign + return its monotonic seq, and evict oldest frames beyond the bounds. */

@@ -1,9 +1,8 @@
 /**
  * What the permission system is told about the tools THIS package defines.
  *
- * The first three were the sharpest evidence that the old arrangement could not work: they are produced
- * here, the classification lived in `@robota-sdk/agent-core`'s hardcoded matrix, and that matrix had
- * never heard of any of them. Two of them run commands.
+ * They are declared here because `@robota-sdk/agent-core` cannot know this package's tools: one
+ * that a list there had not heard of would be left unclassified, and some of these run commands.
  *
  * `packages/agent-framework/src/tools/__tests__/tool-permission-profiles.test.ts` asserts the
  * classifications that decide behaviour — the command tools' argument kind and the signal tools' class.

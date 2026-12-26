@@ -66,6 +66,7 @@ const HYPHEN_ID = ['arch', '-020'].join('');
 const UNDERSCORE_ID = ['SEC', '_009_KEY'].join('');
 const GLUED_ID = ['screen', '006', 'Path'].join('');
 const NAMED_ID = ['sec', '-017'].join('');
+const NAMED_ISSUE = ['flow', '-2006'].join('');
 
 describe('tracker reference check', () => {
   it('flags a backlog ID, an issue or PR number and a stage label, with the line', () => {
@@ -94,6 +95,7 @@ describe('tracker reference check', () => {
       'packages/a/src/b.ts': `const key = '${UNDERSCORE_ID}';\nconst ${GLUED_ID} = 1;\n`,
       [`packages/a/src/${NAMED_ID}-scrub.test.ts`]: 'export {};\n',
       [`packages/a/fixtures/${NAMED_ID}.jsonl`]: `${BACKLOG}\n`,
+      [`packages/a/src/${NAMED_ISSUE}-link.test.ts`]: 'export {};\n',
     };
     const violations = findTrackerReferences(Object.keys(files), (file) => files[file]);
     expect(violations.map(({ file, line }) => `${file}:${line}`)).toEqual([
@@ -102,12 +104,13 @@ describe('tracker reference check', () => {
       'packages/a/src/b.ts:2',
       `packages/a/src/${NAMED_ID}-scrub.test.ts:1`,
       `packages/a/fixtures/${NAMED_ID}.jsonl:1`,
+      `packages/a/src/${NAMED_ISSUE}-link.test.ts:1`,
     ]);
   });
 
   it.each([
     'an aarch64 build on x86_64, the architecture and a secure screen-reader mode',
-    'cli-2 and tc-1 are too short, mcp-12345 and sec-123456 too long, secretary20 is a word',
+    'cli-2 and tc-1 are too short, mcp-12345 and sec-123456 too long, secretary20 is a word, workflow-2006 too',
   ])('allows lookalikes of the backlog prefixes: %s', (line) => {
     expect(findTrackerReferences(['packages/a/src/x.ts'], () => line)).toEqual([]);
   });

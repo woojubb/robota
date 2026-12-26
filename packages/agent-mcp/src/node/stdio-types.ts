@@ -2,7 +2,7 @@
  * Leaf type module for the stdio transport/authority contract.
  *
  * Split out of `stdio.ts` so `stdio-transport.ts` and `stdio-authority.ts` can depend on these
- * types without importing back from `stdio.ts`, which previously created import cycles between
+ * types without importing back from `stdio.ts`, which would create an import cycle between
  * `stdio.ts` and each of them.
  */
 import type { IMCPActivationAdmission, IMCPActivationRequest } from '../mcp-activation.js';

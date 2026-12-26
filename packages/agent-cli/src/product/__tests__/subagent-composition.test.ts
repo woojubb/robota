@@ -54,8 +54,8 @@ function createScratchPacks(context: IProductPackContext): ReturnType<typeof cre
 
 describe('test-product composes its own child-process subagents', () => {
   it('a pack tool outside the default mirror reaches the child composition', () => {
-    // Red against the old behaviour: a child built from `createDefaultTools()` cannot
-    // contain this name, because no default tier contributes it.
+    // A child built from `createDefaultTools()` cannot contain this name, because no default tier
+    // contributes it.
     const composition = createProductSubagentComposition(createTestProductRuntime(), workerDefinitions(), createScratchPacks);
 
     expect(toolNames(composition.createTools({ cwd: CWD }))).toEqual([UNIQUE_TOOL_NAME]);

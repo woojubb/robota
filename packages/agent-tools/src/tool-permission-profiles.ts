@@ -1,11 +1,10 @@
 /**
  * What the permission system is told about the tools THIS package defines.
  *
- * The classification used to live in `@robota-sdk/agent-core`'s `permission-mode.ts`, as a matrix
- * keyed on a closed union of product tool names — a vendor-neutral foundation holding a product's
- * tool inventory, two layers below the code that defines it, with nothing coupling the two lists.
- * They drifted: `CodebaseRetrieval` is defined here and the matrix had never heard of it, so a
- * read-only retrieval prompted on every call and was refused outright in plan mode.
+ * A matrix in `@robota-sdk/agent-core` keyed on product tool names would put a product's tool
+ * inventory in a vendor-neutral foundation, two layers below the code that defines it, with nothing
+ * coupling the two lists. A read-only tool the matrix had not heard of would prompt on every call
+ * and be refused outright in plan mode.
  *
  * A tool's own package declares what it does. The foundation decides what each MODE does about that
  * kind of action, and neither restates the other's half.
@@ -31,9 +30,8 @@ export const AGENT_TOOL_PERMISSION_PROFILES: Readonly<Record<string, IToolPermis
   Glob: { argument: { key: 'pattern', kind: 'text' }, riskClass: 'inspect' },
   Grep: { argument: { key: 'pattern', kind: 'text' }, riskClass: 'inspect' },
   WebFetch: { argument: { key: 'url', kind: 'url' }, riskClass: 'inspect' },
-  // The tool that had no classification at all until now. It reads the codebase and returns
-  // excerpts; treating it as unknown meant prompting for every search and refusing it in plan mode,
-  // which is the mode where searching is the only thing you CAN do.
+  // It reads the codebase and returns excerpts. Treated as unknown it would prompt for every search
+  // and be refused in plan mode, which is the mode where searching is the only thing you CAN do.
   CodebaseRetrieval: { riskClass: 'inspect' },
   // Asking the user changes nothing, and prompting for permission to prompt is not a decision
   // anyone wants to make.
@@ -65,7 +63,7 @@ export const AGENT_TOOL_PERMISSION_PROFILES: Readonly<Record<string, IToolPermis
  * Tell the permission system about every tool this package defines. Idempotent.
  *
  * Not exported: the one caller is the line below. A registration a consumer could choose to skip is
- * a registration that might not happen, which is the state this change exists to leave behind.
+ * a registration that might not happen, and its tools would be unclassified.
  */
 function registerAgentToolPermissionProfiles(): void {
   for (const [toolName, profile] of Object.entries(AGENT_TOOL_PERMISSION_PROFILES)) {

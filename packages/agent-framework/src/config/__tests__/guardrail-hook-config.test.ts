@@ -3,9 +3,9 @@ import { describe, it, expect } from 'vitest';
 import { SettingsSchema } from '../config-types.js';
 
 /**
- * A `{ type: 'guardrail' }` hook must be accepted by the settings schema. Before the
- * guardrail variant was added to the Zod discriminated union, such a hook failed `safeParse` and made
- * config loading HARD-THROW; this locks the config path open for guardrail hooks.
+ * A `{ type: 'guardrail' }` hook must be accepted by the settings schema. Without the guardrail
+ * variant in the Zod discriminated union, such a hook would fail `safeParse` and make config
+ * loading THROW.
  */
 describe('guardrail hook parses through the settings schema', () => {
   it('accepts a PreToolUse guardrail hook (no names = all)', () => {
@@ -24,7 +24,7 @@ describe('guardrail hook parses through the settings schema', () => {
     expect(result.success).toBe(true);
   });
 
-  it('still accepts the pre-existing command hook (no regression)', () => {
+  it('accepts a command hook too', () => {
     const result = SettingsSchema.safeParse({
       hooks: {
         PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo ok' }] }],

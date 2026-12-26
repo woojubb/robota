@@ -35,9 +35,8 @@ const TRAVERSAL_IDS = [
 ];
 
 /**
- * A real record. This used to be a stub cast through `as unknown as` — no `cwd` — which
- * the store accepted because it did not decode. It now does, so a fixture that is not a record
- * cannot pretend to be one, and the cast is gone rather than widened.
+ * A real record, with no cast: the store decodes what it reads, so a fixture that is not a record
+ * cannot pretend to be one.
  */
 function makeRecord(id: string): IInteractiveSessionRecord {
   return {

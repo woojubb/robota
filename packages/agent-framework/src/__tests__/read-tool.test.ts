@@ -115,7 +115,7 @@ describe('ReadTool', () => {
     expect(result.output).toContain(filePath);
   });
 
-  // --- P1: directory path returns error ---
+  // --- directory path returns error ---
 
   it('returns error when path is a directory', async () => {
     const result = await run({ filePath: tmpDir });
@@ -123,7 +123,7 @@ describe('ReadTool', () => {
     expect(result.error).toContain('not a file');
   });
 
-  // --- P1: offset + limit combined ---
+  // --- offset + limit combined ---
 
   it('respects offset and limit together', async () => {
     const filePath = join(tmpDir, 'combo.txt');

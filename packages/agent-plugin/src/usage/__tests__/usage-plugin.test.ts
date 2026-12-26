@@ -259,9 +259,8 @@ describe('UsagePlugin', () => {
   });
 
   describe('file strategy', () => {
-    // Write to an isolated temp dir, never a relative path: `./usage.json` resolves to the package
-    // cwd and is a git-tracked artifact, so recording into it dirties the working tree and trips the
-    // pre-push clean-tree gate. See common-mistakes.md (tests must not write to tracked files).
+    // Write to an isolated temp dir, never a relative path: `./usage.json` resolves to the
+    // package's directory, where the next run would find what this one recorded.
     let fileDir: string;
     let filePath: string;
 

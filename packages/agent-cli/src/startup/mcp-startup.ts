@@ -406,7 +406,7 @@ export function mcpUserActionSurfaceFor(mode: TMcpStartupMode): TMCPUserActionSu
  * Whether MCP servers may ask the person for input mid-call: only where a surface that answers
  * asks attaches — the TUI, or the serve host with the desktop app or web GUI driving it. A print
  * run has none, and so do `mcp serve` and the ACP editor agent although they share the `serve`
- * runtime; there no capability is declared and a server that asks anyway is refused as before.
+ * runtime; there no capability is declared and a server that asks anyway is refused.
  */
 export function mcpElicitationFor(mode: TMcpStartupMode, askSurface?: boolean): boolean {
   return mode !== 'print' && askSurface !== false;

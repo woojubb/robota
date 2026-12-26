@@ -127,8 +127,7 @@ function createMockProvider() {
 /**
  * `ISessionOptions.cwd` is required — `Session` does not read `process.cwd()` itself. Every
  * session here is built with `tools: []`, so this root arms no tool guard; it is the session's execution
- * root, which reaches the hook and permission context these cases assert on, and the host process
- * directory is what the constructor used to derive on its own.
+ * root, which reaches the hook and permission context these cases assert on.
  */
 const SESSION_ROOT = process.cwd();
 

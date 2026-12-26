@@ -32,7 +32,9 @@ wss.on('connection', async (ws) => {
   });
   const transport = createWsTransport({
     send: (msg) => ws.send(JSON.stringify(msg)),
-    // Called once if a message cannot be delivered; the transport stops forwarding after it.
+    // What the socket still holds unwritten; this is how a client that stopped reading is noticed.
+    pendingBytes: () => ws.bufferedAmount,
+    // Called once if `send` throws or the client stops reading; nothing more is forwarded after it.
     onDeliveryError: () => ws.close(1011, 'Outbound delivery failed'),
   });
 
@@ -109,6 +111,7 @@ wss.on('connection', (ws) => {
   const deliver = createOutboundDelivery(
     (message) => ws.send(JSON.stringify(message)),
     () => ws.close(1011, 'Outbound delivery failed'),
+    () => ws.bufferedAmount,
   );
   const { onMessage, cleanup } = createSessionMessageHandler({ session, deliver });
 

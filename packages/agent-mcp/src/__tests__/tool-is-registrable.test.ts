@@ -1,19 +1,16 @@
 /**
  * An MCP tool can actually be registered as an agent tool.
  *
- * The package existed to register MCP tools with the runtime and could not: the hand-written
- * `MCPTool`/`RelayMcpTool` stack implemented the narrow `ITool` and lacked `getName()` and
- * `setEventService()`, while the runtime's tool slot is `IToolWithEventService` and registration
- * calls `setEventService` UNCONDITIONALLY. So the failure was not only a type error a caller could
- * cast past — casting produced a `TypeError` at registration.
+ * The runtime's tool slot is `IToolWithEventService`, and `ConversationAgent.updateTools` calls
+ * `setEventService` on every tool it is given: a tool of the narrow `ITool` that a caller cast past
+ * the type error would end in a `TypeError` there.
  *
- * These rows therefore assert the CONTRACT rather than the types. A compile-time check would have
- * passed the moment the methods existed, including if `setEventService` had been a no-op that
- * discarded the service — which satisfies the signature and defeats the reason the runtime calls it.
+ * These rows assert the CONTRACT rather than the types. A compile-time check would pass as soon as
+ * the methods exist, including a `setEventService` that is a no-op and discards the service — which
+ * satisfies the signature and defeats the reason the runtime calls it.
  *
- * The hand-written `MCPTool`/`RelayMcpTool` stack is gone; `createDiscoveredTool`
- * (`../catalog/discovered-tool.js`) is now the one producer of this runtime tool slot, so there is
- * no second class left to parametrise this suite over.
+ * `createDiscoveredTool` (`../catalog/discovered-tool.ts`) is the one producer of this slot in the
+ * package.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -74,7 +71,7 @@ const REQUIRED = ['getName', 'setEventService'] as const;
 
 describe('an MCP tool satisfies the runtime tool slot', () => {
   for (const method of REQUIRED) {
-    it(`implements ${method}, which registration calls unconditionally`, () => {
+    it(`has the ${method} method the runtime tool slot requires`, () => {
       expect(typeof (makeTool() as unknown as Record<string, unknown>)[method]).toBe('function');
     });
   }

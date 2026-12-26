@@ -13,9 +13,9 @@ import { loadedRecordOrMissing } from './session-load-helpers.js';
  * The SessionStore JSON record round-trip must preserve EVERY
  * `IInteractiveSessionRecord` field. The `Required<Omit<IInteractiveSessionRecord, 'pendingExecution'>>` typing forces the fixture
  * to enumerate every field (a new field breaks this fixture's compile until it is populated), so the
- * deep-equal exercises the whole surface — most importantly `goal`, which the old hand-enumerated
- * `fromSessionRecord` silently dropped on load. The structural mirror (`{ ...session }`), not this test,
- * is what makes drift impossible; this test is JSON round-trip integrity + regression coverage.
+ * deep-equal exercises the whole surface — `goal` included, which a copy that lists its fields by
+ * hand could silently drop. The structural mirror (`{ ...session }`), not this test, is what makes
+ * drift impossible; this test is about JSON round-trip integrity.
  */
 // Project mutation is Linux-only (stable root-anchored host); refused elsewhere.
 describe.runIf(process.platform === 'linux')('session persistence round-trip', () => {

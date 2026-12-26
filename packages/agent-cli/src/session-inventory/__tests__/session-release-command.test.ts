@@ -13,8 +13,10 @@ import { join } from 'node:path';
 
 import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { HeldTerminal } from '../../__tests__/helpers/held-terminal.js';
+import { openSecureTerminal } from '../../secure/secure-terminal.js';
 import { runSessionReleaseCommand } from '../session-release-command.js';
 
 import type { ISessionReleaseCommandOptions } from '../session-release-command.js';
@@ -190,6 +192,88 @@ describe('session release', () => {
     });
     expect(accepted.exitCode).toBe(0);
     expect(accepted.stdout).toContain('Released session sess_there in your session store.');
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it('names the machine of a marker whole, with the control sequences of its name written out', async () => {
+    const directory = claimsDirectory();
+    const machine = { ...ANOTHER_MACHINE, hostname: 'box\u001b[2K\nTrust it?\u001b]52;c;aGk=' };
+    leaveProcessMarker(directory, 'sess_there', machine);
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    onTestFinished(() => stderr.mockRestore());
+    const said =
+      'may be open on another machine (box<U+001B>[2K<U+000A>Trust it?<U+001B>]52;c;aGk=), which this one cannot check.';
+
+    // With the command's own writer, as the CLI runs it.
+    await release(['sess_there'], directory, { writeError: undefined });
+    expect(stderr.mock.calls.join('')).toContain(said);
+
+    const confirm = vi.fn(async (_question: string) => false);
+    await release(['sess_there', '--force'], directory, { isTTY: true, confirm });
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(said));
+  });
+
+  it('ends at a question nobody answers, and leaves the marker of the other store', async () => {
+    const [project, user] = [claimsDirectory(), claimsDirectory()];
+    const asked = leaveProcessMarker(project, 'sess_both', ANOTHER_MACHINE);
+    const ended = leaveProcessMarker(user, 'sess_both', { pid: OTHER_PID });
+    const locations = [
+      { label: "this project's session store", directory: project },
+      { label: 'your session store', directory: user },
+    ] as const;
+    const left = await release(['sess_both', '--force'], project, {
+      locations,
+      isTTY: true,
+      confirm: async () => undefined,
+    });
+
+    expect(left).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        "The question was not answered. Session sess_both in this project's session store was not " +
+        'released, and nothing was done after that.\n',
+    });
+    expect([existsSync(asked), existsSync(ended)]).toEqual([true, true]);
+
+    // A no is about the store it was asked for, and the other marker is released.
+    await release(['sess_both', '--force'], project, {
+      locations,
+      isTTY: true,
+      confirm: async () => false,
+    });
+    expect([existsSync(asked), existsSync(ended)]).toEqual([true, false]);
+  });
+
+  it('keeps the marker at a Ctrl-C typed at the terminal, and releases it at a yes typed there', async () => {
+    const directory = claimsDirectory();
+    const marker = leaveProcessMarker(directory, 'sess_there', ANOTHER_MACHINE);
+    const typed = async (keys: string) => {
+      const terminal = new HeldTerminal({ tty: true });
+      const run = release(['sess_there', '--force'], directory, {
+        isTTY: undefined,
+        // The console of this process, whose streams a test can hold on every platform.
+        openTerminal: () => openSecureTerminal({ platform: 'win32' }),
+      });
+      await terminal.shows('Remove the writer marker? [y/N] ', run);
+      terminal.types(keys);
+      return run;
+    };
+
+    expect(await typed('ye\u0003')).toEqual({
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        'The question was not answered. Session sess_there in your session store was not released, ' +
+        'and nothing was done after that.\n',
+    });
+    expect(existsSync(marker)).toBe(true);
+
+    expect(await typed('yes\r')).toEqual({
+      exitCode: 0,
+      stdout: 'Released session sess_there in your session store.\n',
+      stderr: '',
+    });
     expect(existsSync(marker)).toBe(false);
   });
 

@@ -11,13 +11,13 @@ import type { TToolRiskClass } from '../permission-mode';
 import type { TPermissionMode } from '../types';
 
 /**
- * What a permission MODE decides, which is all this package owns.
+ * What a permission MODE decides about each kind of action.
  *
- * This file used to assert that the web tools are auto in every mode. That is a fact
- * about those TOOLS, and it was assertable here only because the foundation held a table of product
- * tool names — the arrangement this item removed. Which class a tool belongs to is now asserted
- * where the tool is defined (`packages/agent-tools/src/__tests__/tool-permission-profiles.test.ts`);
- * what belongs here is the policy those classes are decided by.
+ * That the web tools are auto in every mode, say, is a fact about those TOOLS: a tool's owner
+ * declares its risk class, and the mode policy is keyed by class, not by tool name. Which class a
+ * tool belongs to is asserted where the tool is defined
+ * (`packages/agent-tools/src/__tests__/tool-permission-profiles.test.ts`); what belongs here is the
+ * policy those classes are decided by.
  */
 
 const ALL_MODES: TPermissionMode[] = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
@@ -89,9 +89,9 @@ describe('permission mode policy', () => {
     expect(UNCLASSIFIED_TOOL_FALLBACK.acceptEdits).toBe('approve');
   });
 
-  it('names no product tool', () => {
-    // Asserted mechanically: this package cannot know a product's tool
-    // inventory, and every attempt to hold one drifted from the tools actually produced.
+  it('is keyed by the three risk classes, and names no product tool', () => {
+    // The policy is keyed by risk class: a name here would have nothing coupling it to the tool it
+    // means.
     const policyKeys = new Set(Object.values(RISK_CLASS_POLICY).flatMap((row) => Object.keys(row)));
     expect([...policyKeys].sort()).toEqual(['execute', 'inspect', 'modify']);
   });

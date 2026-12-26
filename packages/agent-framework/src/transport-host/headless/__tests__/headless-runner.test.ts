@@ -115,7 +115,7 @@ describe('createHeadlessRunner (text format)', () => {
 
   it('a slash-command that THROWS exits non-zero instead of hanging', async () => {
     const session = createMockSession('complete');
-    // A thrown executeCommand previously left the exit-code promise unresolved (the `.then` had no `.catch`).
+    // A thrown executeCommand must settle the exit-code promise rather than leave it unresolved.
     (session.executeCommand as ReturnType<typeof vi.fn>).mockRejectedValue(
       new Error('command boom'),
     );

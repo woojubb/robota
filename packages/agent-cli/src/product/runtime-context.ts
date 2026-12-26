@@ -71,8 +71,23 @@ export interface ICliProductVocabulary extends ICommandProductVocabulary {
   readonly resumeCommand: (sessionId: string) => string;
 }
 
+/** How long this process waits for the ones it asks or starts, where its host says so: see `IStartCliOptions`. */
+export interface ICliHostLimits {
+  readonly brokerTimeoutMs?: number;
+  readonly subagentReadyTimeoutMs?: number;
+}
+
+/** The limits a host gave, without those it leaves to the product. */
+export function hostLimitsOf(host: ICliHostLimits): ICliHostLimits {
+  const { brokerTimeoutMs, subagentReadyTimeoutMs } = host;
+  return {
+    ...(brokerTimeoutMs === undefined ? {} : { brokerTimeoutMs }),
+    ...(subagentReadyTimeoutMs === undefined ? {} : { subagentReadyTimeoutMs }),
+  };
+}
+
 /** One host invocation owns its config, path layout and cryptographic domain. */
-export interface ICliRuntimeContext {
+export interface ICliRuntimeContext extends ICliHostLimits {
   readonly config: IProductConfig;
   readonly environment: TConfigEnvironment;
   readonly conversationMode: TProductConversationMode;
@@ -83,8 +98,6 @@ export interface ICliRuntimeContext {
   readonly artifact?: IProductCliRuntimeArtifact;
   /** Variables the entry declared besides the product's own; every child and restart environment carries them. */
   readonly forwardedEnvironment?: readonly string[];
-  /** How long the workspace-root broker may stay silent on each request: see `IStartCliOptions`. */
-  readonly brokerTimeoutMs?: number;
 }
 
 function freeze<T>(value: T): T {
@@ -102,7 +115,7 @@ export function createCliRuntimeContext(
   artifact?: IProductCliRuntimeArtifact,
   conversationMode: TProductConversationMode = 'plain',
   forwardedEnvironment?: readonly string[],
-  brokerTimeoutMs?: number,
+  hostLimits: ICliHostLimits = {},
 ): ICliRuntimeContext {
   for (const root of [config.storage.userRoot, config.storage.cacheRoot, config.storage.logRoot]) {
     if (!isAbsolute(root)) throw new Error('CLI product state, cache and log roots must be resolved absolute paths.');
@@ -198,7 +211,7 @@ export function createCliRuntimeContext(
     cryptoContext: createIdentityContext(config.crypto.namespace),
     ...(artifact === undefined ? {} : { artifact }),
     ...(forwardedEnvironment === undefined ? {} : { forwardedEnvironment }),
-    ...(brokerTimeoutMs === undefined ? {} : { brokerTimeoutMs }),
+    ...hostLimitsOf(hostLimits),
     vocabulary: {
       displayName: config.identity.displayName,
       cliName: config.identity.cliName,
@@ -223,11 +236,11 @@ export function deriveCliRuntimeContext(
   runtime: ICliRuntimeContext,
   replaced: Partial<Pick<ICliRuntimeContext, 'environment' | 'artifact' | 'conversationMode'>>,
 ): ICliRuntimeContext {
-  const { config, environment, artifact, conversationMode, forwardedEnvironment, brokerTimeoutMs } = {
+  const { config, environment, artifact, conversationMode, forwardedEnvironment } = {
     ...runtime,
     ...replaced,
   };
   return createCliRuntimeContext(
-    config, environment, artifact, conversationMode, forwardedEnvironment, brokerTimeoutMs,
+    config, environment, artifact, conversationMode, forwardedEnvironment, runtime,
   );
 }

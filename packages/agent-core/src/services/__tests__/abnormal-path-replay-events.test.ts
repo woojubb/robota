@@ -1,23 +1,19 @@
 /**
  * The abnormal paths must emit the REQUIRED replay event families.
  *
- * `agent-core/docs/SPEC.md` declares `provider_request`, `assistant_message_committed` and
- * `history_mutation` REQUIRED, and `agent-session` builds its session log from them. The ordinary
- * round emits all three. Three sites did not, so a replay driven from the log diverged from the
- * store at exactly the moments a reader most needs it to agree — the round cap, the capacity block,
- * and a provider failure.
+ * `agent-session` builds its session log from `provider_request`, `assistant_message_committed` and
+ * `history_mutation`. The ordinary round emits all three, and so must the forced summary at the
+ * round cap; the capacity block and a provider failure must announce the message they append. A
+ * replay driven from the log would otherwise diverge from the store at exactly the moments a reader
+ * most needs it to agree.
  *
- * Worse than a missing event, the forced-summary path performed a mutation the log could not have
- * described even in principle: it appended a synthetic user instruction to the conversation store,
- * called the provider, then removed it with `clear()` + re-add — a non-append rewrite of an
- * append-only history, announced to nobody. The instruction is a per-call prompt artifact, not
- * conversation, so it no longer enters the store at all; it is appended to the OUTGOING array only,
- * the same shape the structured-output guard uses for the schema instruction.
+ * The synthetic instruction of the forced summary is a per-call prompt artifact, not conversation,
+ * so it never enters the store; it is appended to the OUTGOING array only, the same shape the
+ * structured-output guard uses for the schema instruction. Added to the store and removed again, it
+ * would be a non-append rewrite of an append-only history, which no event can describe.
  *
  * The streaming path emits the families too, because there is no second engine —
- * `runStream` runs the same `execute()`. That is
- * asserted here rather than assumed, because "it is covered by another change" is exactly the claim
- * that should be checked.
+ * `runStream` runs the same `execute()`. That is asserted here rather than assumed.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -61,7 +57,7 @@ function build(
   const scripted = createScriptedProvider(turns);
   const events: ICapturedEvent[] = [];
   const agent = new ConversationAgent({
-    name: 'core-033',
+    name: 'abnormal-path',
     aiProviders: [scripted.provider],
     defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
     tools: [new PingTool()],
@@ -127,20 +123,19 @@ describe('the forced-summary call is a provider call like any other', () => {
   });
 
   it('a replay built from the announced mutations reconstructs the real history', async () => {
-    // THE assertion this item is about, and the only one that catches both halves of the defect at
-    // once: the missing events, and the unannounced rewrite.
+    // The one assertion that catches a missing event and an unannounced rewrite at once.
     //
-    // Checking that the synthetic instruction is absent from the FINAL history would pass against
-    // the defect — the old code appended it and then stripped it, so the end state was already
-    // clean. What was never true is that the announced mutations ADD UP to the history. Replaying
-    // them is exactly what a session-log consumer does, so a divergence here is a divergence there.
+    // Checking that the synthetic instruction is absent from the FINAL history would not: appended
+    // and then stripped, it leaves a clean end state. What must hold is that the announced
+    // mutations ADD UP to the history. Replaying them is exactly what a session-log consumer does,
+    // so a divergence here is a divergence there.
     const { agent, events } = build(toolLoopScript(2, 'summary text'), { maxExecutionRounds: 2 });
     try {
       await agent.run('loop please', { onExecutionEvent: record(events) });
 
       const mutations = events.filter((e) => e.event === 'history_mutation');
-      // Every mutation is an append. A `clear()` + re-add has no vocabulary here, which is why it
-      // had to be removed rather than described.
+      // Every mutation is an append. A `clear()` + re-add has no vocabulary here, so a turn must
+      // not do one.
       expect(mutations.every((e) => e.data['mutation'] === 'append_message')).toBe(true);
 
       const replayed = mutations.map((e) =>
@@ -165,7 +160,7 @@ describe('diagnostic appends announce themselves', () => {
     };
     const events: ICapturedEvent[] = [];
     const agent = new ConversationAgent({
-      name: 'core-033-failure',
+      name: 'abnormal-path-failure',
       aiProviders: [failing],
       defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
       logging: { level: 'silent', enabled: false },
@@ -192,7 +187,7 @@ describe('diagnostic appends announce themselves', () => {
     const scripted = createScriptedProvider([{ text: 'never reached' }]);
     const events: ICapturedEvent[] = [];
     const agent = new ConversationAgent({
-      name: 'core-033-capacity',
+      name: 'abnormal-path-capacity',
       aiProviders: [scripted.provider],
       defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
       contextMaxTokens: 200_000,

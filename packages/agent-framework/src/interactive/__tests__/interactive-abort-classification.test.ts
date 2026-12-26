@@ -26,7 +26,7 @@ describe('isAbortError on the interactive path', () => {
     }
   });
 
-  it('still recognises a real abort — the DOMException the old code tested for', () => {
+  it('recognises a real abort — a DOMException named AbortError', () => {
     expect(isAbortError(new DOMException('The operation was aborted.', 'AbortError'))).toBe(true);
   });
 

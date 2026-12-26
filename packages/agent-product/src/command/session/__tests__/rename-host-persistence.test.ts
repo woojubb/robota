@@ -1,5 +1,5 @@
 /**
- * Red-first `/rename` host-side persistence proof.
+ * `/rename` is applied and persisted by the host.
  *
  * `executeRenameCommand` only RETURNS the `session-renamed` effect; the HOST executes the rename
  * inside the `executeCommand` pipeline, so a session with NO TUI attached still renames. The host
@@ -52,7 +52,7 @@ describe('/rename persists host-side without any TUI handler', () => {
 
     expect(result?.success).toBe(true);
     expect(result?.message).toBe('Session renamed to "My Renamed Session".');
-    // The HOST executed the mutation — no surface handler involved (the defect this TC pins).
+    // The HOST executed the mutation — no surface handler involved.
     expect(session.getName()).toBe('My Renamed Session');
     // Broadcast so every attached surface (incl. co-driving ones) updates its title.
     expect(renamedEvents).toEqual([{ name: 'My Renamed Session' }]);

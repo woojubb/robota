@@ -59,7 +59,8 @@ class LoggerConfig {
   private globalSink: ILogger | undefined;
 
   private constructor() {
-    // Set default level (environment variables no longer used for browser compatibility)
+    // The default level. No environment variable is read here, because this package also runs in a
+    // browser.
     this.globalLevel = 'warn';
   }
 
@@ -94,8 +95,8 @@ export interface ILoggerOptions {
   /**
    * This logger's own threshold, so a component can be quieter or louder than the process.
    *
-   * Without it the only knob was `setGlobalLogLevel`, which is why a per-agent `logging` config
-   * ended up silencing the whole process.
+   * Without it the only knob would be `setGlobalLogLevel`, and a per-agent `logging` config would
+   * silence the whole process.
    */
   level?: TUtilLogLevel;
 }
@@ -108,10 +109,8 @@ export class ConsoleLogger implements ILogger {
   /**
    * This logger's own threshold. `undefined` means "follow the process-wide level".
    *
-   * The field existed and nothing ever set it, so the only way to change a level was
-   * `setGlobalLogLevel` — and `ConversationAgent`'s constructor called it from `config.logging`, which meant one
-   * agent's per-agent setting silenced every other agent AND every other package in the process.
-   * A per-agent option has to reach a per-agent logger.
+   * A per-agent option has to reach a per-agent logger: applied through `setGlobalLogLevel`, one
+   * agent's setting would silence every other agent AND every other package in the process.
    */
   private level?: TUtilLogLevel;
   private packageName: string;
@@ -119,12 +118,6 @@ export class ConsoleLogger implements ILogger {
 
   /**
    * The sink is resolved PER CALL, not frozen at construction.
-   *
-   * It used to be `logger || SilentLogger`, decided once in the constructor. No call site in the
-   * repository ever passed one and there was no way to set one afterwards, so every diagnostic this
-   * package emits — 157 `logger.*` calls, including "ConversationAgent initialization failed" and every
-   * catch-and-log-only path — went to `SilentLogger` by construction. Not "was not configured":
-   * could not be.
    *
    * Resolving late is what makes a host able to turn logging on at all, and it is also why a logger
    * created during module initialisation still honours a sink installed afterwards.
@@ -248,9 +241,7 @@ export function getGlobalLogLevel(): TUtilLogLevel {
 /**
  * Install the process-wide sink every logger writes to.
  *
- * Without this there was no way to receive anything this package logs: `createLogger`'s optional
- * sink parameter had no caller anywhere in the repository, and nothing could supply one later, so
- * `SilentLogger` was not a default — it was the only reachable outcome.
+ * Without one, what this package logs goes nowhere: `SilentLogger` receives it.
  *
  * The default stays SILENT. A library that starts writing to `console` because it was imported is a
  * different defect, so turning diagnostics on remains something a host does deliberately. Pass

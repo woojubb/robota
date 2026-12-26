@@ -68,6 +68,7 @@ import {
 import { createDefaultPluginCommandAdapter } from '../plugins/default-plugin-command-adapter.js';
 import { productUserSettingsPath } from '../product/user-settings.js';
 import { userLocalStorageRoot, userPaths } from '../product/user-paths.js';
+import { writeTerminalError } from '../terminal-output/for-person.js';
 import { buildOutputStyleSources } from './output-style-sources.js';
 import type { IOutputStyleRegistry } from '@robota-sdk/agent-product/preset';
 import {
@@ -456,6 +457,6 @@ export function buildCommandSetupOrExit(
 export function exitOnUnreadableOrgPolicy(error: unknown): never {
   if (!(error instanceof OrgPolicyParseError)) throw error;
   // allow-fallback: an unreadable org policy is terminal — surface the file, exit
-  process.stderr.write(`${error.message}\n`);
+  writeTerminalError(error);
   process.exit(1);
 }

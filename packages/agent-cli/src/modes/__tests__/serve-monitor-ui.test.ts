@@ -301,10 +301,10 @@ describe('startMonitorUiServer', () => {
   });
 
   it('returns 404 (not a crash) when the resolved path is a DIRECTORY', async () => {
-    // `existsSync` is true for a directory, so the handler fell through to `readFileSync(dir)`, which
-    // throws EISDIR synchronously inside the request callback — an uncaught exception that kills the
-    // whole serve host. Localhost is treated as hostile: a co-resident process must not be able to
-    // DoS the running agent with a one-line `GET /assets`.
+    // `existsSync` is true for a directory. A handler going by it alone would reach
+    // `readFileSync(dir)`, which throws EISDIR synchronously inside the request callback — an
+    // uncaught exception that kills the whole serve host. Localhost is treated as hostile: a
+    // co-resident process must not be able to DoS the running agent with a one-line `GET /assets`.
     const res = await rawGet(server.url, '/assets');
     expect(res.status).toBe(404);
     // the server must still be alive afterward
@@ -312,18 +312,18 @@ describe('startMonitorUiServer', () => {
   });
 
   it('rejects a bare-dot path instead of crashing on webRoot itself', async () => {
-    // `/.` used to resolve to webRoot and reach readFileSync(<dir>) → EISDIR → uncaught crash.
-    // A `.` is not a plain path segment, so it is now refused up front (403 rather than 404).
+    // `/.` resolves to webRoot, a directory and not a file to read. A `.` is not a plain path
+    // segment, so it is refused up front (403 rather than 404).
     const res = await rawGet(server.url, '/.');
     expect(res.status).toBe(403);
     expect((await fetch(`${server.url}/`)).status).toBe(200);
   });
 
   it('does not follow a symlink under webRoot that escapes it', async () => {
-    // The containment check was LEXICAL: `normalize`/`join` do not resolve symlinks, so a link
-    // sitting inside webRoot satisfied `startsWith(webRoot + sep)` while `openSync` followed it
+    // A LEXICAL containment check is not enough: `normalize`/`join` do not resolve symlinks, so a
+    // link sitting inside webRoot satisfies `startsWith(webRoot + sep)` while `openSync` follows it
     // straight out. `escape` is an ordinary path segment, so segment validation cannot catch this —
-    // only canonicalizing the resolved path can. Same class as the agent-tools path-guard escape.
+    // only canonicalizing the resolved path can.
     const res = await rawGet(server.url, '/escape/secret.txt');
     expect(res.status).toBe(403);
     expect(res.body).not.toContain('top-secret');
@@ -337,8 +337,7 @@ describe('startMonitorUiServer', () => {
 });
 
 /**
- * `--serve --open` used to print "Web monitor: <url>", naming an observability tool
- * rather than the running session the person just opened.
+ * `--serve --open` names the running session the person just opened, not an observability tool.
  */
 describe('servedAtMessage', () => {
   it('says test-product Agent is open, not "Web monitor"', () => {

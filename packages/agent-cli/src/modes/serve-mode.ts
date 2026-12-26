@@ -77,6 +77,8 @@ import {
   areSessionLoopsDisabled,
   createLoopDefaultPromptResolver,
 } from '../startup/loop-options.js';
+import { writeErrorLine, writeErrorText, writeText } from '../terminal-output/for-person.js';
+import { writeForProgram } from '../terminal-output/for-program.js';
 import type {
   IAgentConfig,
   TProviderDefinition,
@@ -193,8 +195,8 @@ export interface IServeModeOptions {
   sandboxClient?: ISandboxClient;
   /**
    * The wrapper policy for MCP tool calls that outlive the threshold. Serve is one of
-   * the two runtimes that adopts it (spec § Modes); absent ⇒ no MCP tool is wrapped, today's
-   * behavior. Built by `mcp.buildToolCallHandoff(permissionMode)` AFTER `mcp.connect()`.
+   * the two runtimes that adopts it (spec § Modes); absent ⇒ no MCP tool is wrapped. Built by
+   * `mcp.buildToolCallHandoff(permissionMode)` AFTER `mcp.connect()`.
    */
   toolCallHandoff?: IToolCallHandoffPolicy;
   commandModules: readonly ICommandModule[];
@@ -209,7 +211,7 @@ export interface IServeModeOptions {
    */
   model?: string;
   preset: IServeModePresetOptions;
-  /** Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior). */
+  /** Surface-resolved memory fields (empty ⇒ memory OFF). */
   memorySessionOptions?: IMemorySessionOptions;
   /**
    * Resolve the live WS URL for the served monitor (`ws://127.0.0.1:<boundPort>`), read AFTER the
@@ -226,7 +228,7 @@ export interface IServeModeOptions {
   /**
    * `provider` is a placeholder (never calls a model) because no provider was configured.
    * The session refuses a submitted turn and reports it in `session_status`, instead of the process
-   * exiting the way a served runtime with a missing provider used to.
+   * exiting.
    */
   setupRequired?: boolean;
   /** Also serve the agent HTTP API on this loopback port, admitted by this bearer. */
@@ -362,7 +364,7 @@ export function buildServeSessionOptions(opts: IServeModeOptions): TInteractiveS
     // Onto the SEED key, never onto `systemPrompt` — that one replaces the composed prompt.
     ...(preset.systemPrompt !== undefined ? { presetSystemPrompt: preset.systemPrompt } : {}),
     ...(preset.productSections !== undefined ? { productSections: preset.productSections } : {}),
-    // Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior).
+    // Surface-resolved memory fields (empty ⇒ memory OFF).
     ...(opts.memorySessionOptions ?? {}),
     ...(opts.setupRequired === true ? { setupRequired: true } : {}),
   };
@@ -627,11 +629,11 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     // its launcher shows whatever it wrote to stderr as the reason of a start that failed.
     const webSocketPort = /^ws:\/\/127\.0\.0\.1:(\d+)/u.exec(opts.getMonitorWsUrl?.() ?? '')?.[1];
     if (webSocketPort !== undefined && args.supervisedSessionId === undefined) {
-      process.stderr.write(`${webSocketListeningLine(Number(webSocketPort))}\n`);
+      writeForProgram('launcher-log', `${webSocketListeningLine(Number(webSocketPort))}\n`);
     }
     const observerPort = opts.observer?.boundPort();
     if (observerPort !== undefined) {
-      process.stderr.write(`Observer listening on ws://127.0.0.1:${observerPort} (read-only)\n`);
+      writeErrorText(`Observer listening on ws://127.0.0.1:${observerPort} (read-only)\n`);
     }
     // Started before anything waits on the host, so a port that cannot be served fails the start
     // instead of leaving a runtime its HTTP clients cannot reach.
@@ -645,10 +647,10 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
             ...(http.remote !== undefined ? { remote: http.remote } : { token: http.token }),
             session: () => host.session.current,
             onStreamFailure: (error) => {
-              process.stderr.write(`HTTP API stream failed: ${error.message}\n`);
+              writeErrorLine(`HTTP API stream failed: ${error.message}`);
             },
             onRefusal: (record) => {
-              process.stderr.write(
+              writeErrorText(
                 `HTTP API refused: ${record.refusal} (${record.remote}${record.throttled ? ', throttled' : ''})\n`,
               );
             },
@@ -661,7 +663,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
           `HTTP API could not be served on ${opts.http.remote?.host ?? '127.0.0.1'}:${opts.http.port}: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
-      process.stderr.write(
+      writeErrorText(
         opts.http.remote !== undefined
           ? `HTTP API listening on ${httpEndpoint.listening} for ${httpEndpoint.url}; authorization server: ${opts.http.remote.issuer}\n`
           : `HTTP API served at ${httpEndpoint.url}\n`,
@@ -688,11 +690,11 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
           monitorUi = await startListener(SECURE_SURFACES['serve-monitor'], productSecureMode(opts.productRuntime), () =>
             startMonitorUiServer(webRoot, wsUrl, opts.productRuntime),
           );
-          process.stdout.write(servedAtMessage(monitorUi.url, opts.productRuntime));
-          process.stdout.write(`Monitor access code: ${monitorUi.accessCode}\n`);
+          writeText(servedAtMessage(monitorUi.url, opts.productRuntime));
+          writeText(`Monitor access code: ${monitorUi.accessCode}\n`);
           openInBrowser(monitorUi.url);
         } else if (!webRoot) {
-          process.stderr.write(
+          writeErrorText(
             `${opts.productRuntime.config.identity.displayName} web assets not found (dist/web) — run a full CLI build.\n`,
           );
         }
@@ -746,7 +748,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
             process.exitCode = code;
           },
           writeError: (message) => {
-            process.stderr.write(message);
+            writeErrorText(message);
           },
         },
         settle,

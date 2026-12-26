@@ -1,3 +1,5 @@
+import { writeProcessWarning } from '../terminal-output/for-person.js';
+
 import type { ILocalPeerPresence } from './local-peer-presence.js';
 
 type TActivityStatus = 'working' | 'needs-input' | 'idle' | undefined;
@@ -11,7 +13,7 @@ interface IObservedChannel {
 export function bindLocalPeerStatus(
   presence: Pick<ILocalPeerPresence, 'publishStatus'>,
   channel: IObservedChannel,
-  report: (message: string) => void = (message) => process.emitWarning(message),
+  report: (message: string) => void = writeProcessWarning,
 ): () => void {
   let lastStatus: TActivityStatus;
   let reportedFailure = false;

@@ -8,7 +8,8 @@ import { NO_DEADLINE } from './grep-timers.js';
 const statCallCount = vi.hoisted(() => ({ count: 0 }));
 
 // `vi.spyOn` cannot redefine a non-configurable ESM named export (node:fs/promises), so the walk's
-// `stat` fan-out is counted through a mock instead — same technique as grep-cancel-join.test.ts.
+// `stat` fan-out is counted through a mock instead — same technique as
+// grep-unanswered-read.test.ts.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>();
   return {
@@ -24,11 +25,11 @@ const { collectFiles } = await import('../builtins/grep-search.js');
 const { createGrepTool } = await import('../builtins/grep-tool.js');
 
 /**
- * CPU/IO budget: `collectFiles` used to walk and `stat` every file under the search
- * root before `headLimit` ever got a chance to truncate anything — memory and stat fan-out scaled
- * with the whole tree, not with any limit. These tests drive the walk with a small `maxFiles`
- * override (the real default, `DEFAULT_MAX_COLLECTED_FILES`, is too large to exercise cheaply) and
- * assert the walk itself — not just the reported output — stops at the ceiling.
+ * CPU/IO budget: `headLimit` truncates what is reported, so on its own it would let `collectFiles`
+ * walk and `stat` every file under the search root — memory and stat fan-out would scale with the
+ * whole tree, not with any limit. These tests drive the walk with a small `maxFiles` override (the
+ * real default, `DEFAULT_MAX_COLLECTED_FILES`, is too large to exercise cheaply) and assert the
+ * walk itself — not just the reported output — stops at the ceiling.
  */
 describe('collectFiles bounds enumeration', () => {
   let root: string;
@@ -65,8 +66,7 @@ describe('collectFiles bounds enumeration', () => {
 
 /**
  * Tool-level: `Grep`'s output states truncation explicitly, and cancellation still works when
- * enumeration is bounded (see grep-cancel-join.test.ts for the read-cancellation path this must not
- * regress).
+ * enumeration is bounded (see grep-unanswered-read.test.ts for the read-cancellation path).
  */
 describe('Grep tool surfaces enumeration truncation', () => {
   it('does not claim "(no matches)" when the file walk was cut short', async () => {

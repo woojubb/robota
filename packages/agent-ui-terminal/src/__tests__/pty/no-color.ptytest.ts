@@ -77,7 +77,7 @@ describe('color/motion through the real binary', () => {
     await removeCliFixture(projectDir);
   });
 
-  it('S1: NO_COLOR=1 → legible output, zero SGR color sequences, no animation', async () => {
+  it('NO_COLOR=1 → legible output and zero SGR color sequences', async () => {
     session = spawnTui({
       projectDir,
       homeDir: join(projectDir, 'home'),
@@ -96,7 +96,7 @@ describe('color/motion through the real binary', () => {
     expect(sgrColorParams(session.raw())).toEqual([]);
   });
 
-  it('S2: color on → tool summary uses the themes status color, labels use accent, diff uses the themes pairs', async () => {
+  it('color on → the tool summary has the theme status color, the assistant label the accent, an added diff line its pair', async () => {
     session = spawnTui({
       projectDir,
       homeDir: join(projectDir, 'home'),

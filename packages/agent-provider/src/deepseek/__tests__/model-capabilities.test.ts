@@ -7,23 +7,19 @@ import { DeepSeekProvider } from '../provider';
 import type { IChatOptions } from '@robota-sdk/agent-core';
 
 /**
- * The self-contradiction this provider carried.
+ * What the vendor supports and what one model supports are two questions.
  *
- * `supportsTools()` returned an unconditional `true` while this package's own model catalog said
- * `deepseek-reasoner` has no `tools`. Two answers to the same question, and the only one anything
- * read was the wrong one — so a reasoning model was offered the whole toolset.
- *
- * They are no longer two answers to one question. The boolean answers for the VENDOR, which is the
- * only thing a provider-granular flag can honestly say; the catalog answers for the MODEL, and the
- * execution seam asks it before offering tools.
+ * `supportsTools()` answers for the VENDOR, which is the only thing a provider-granular flag can
+ * honestly say. The capability table answers for the MODEL, and the execution seam asks it before
+ * offering tools: read alone, the flag would have a reasoning model offered the whole toolset.
  */
 
-describe('deepseek stops contradicting its own catalog', () => {
+describe('deepseek answers for the vendor and for each model', () => {
   const provider = new DeepSeekProvider({ apiKey: 'test-key-not-used' });
 
   it('surfaces its capability table, so the per-model answer is reachable at call time', () => {
-    // The claims existed before — in the model catalog on `provider-definition.ts`, which the
-    // running provider never holds. Written down somewhere nothing reads is how the two drifted.
+    // The running provider does not hold `provider-definition.ts`, so a claim that stood only there
+    // would be read by nothing at call time.
     expect(provider.capabilityTable()).toBe(DEEPSEEK_CAPABILITY_TABLE);
   });
 
@@ -41,8 +37,9 @@ describe('deepseek stops contradicting its own catalog', () => {
   });
 
   it('a model nobody listed gets the vendor default, not a denial', () => {
-    // The rule that makes a deviation list safe. Before this, a model absent from the catalog was
-    // indistinguishable from one that declares nothing, so the whole table had to enumerate.
+    // The rule that makes a deviation list safe. A model the table does not name takes the vendor
+    // default; were it to read as one that declares nothing, the table would have to enumerate
+    // every model.
     expect(
       modelDeclaresCapability(provider.capabilityTable(), 'deepseek-v9-unreleased', 'tools'),
     ).toBe(true);
@@ -54,8 +51,7 @@ describe('deepseek stops contradicting its own catalog', () => {
     const table = provider.capabilityTable();
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'reasoning')).toBe(true);
     // `json_object`, not `json_schema`. DeepSeek guarantees the response PARSES; it takes
-    // no schema parameter and enforces no shape, and the old claim is why a structured turn sent an
-    // option the endpoint ignored.
+    // no schema parameter and enforces no shape, so a structured turn must not send one.
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'json_object')).toBe(true);
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'json_schema')).toBe(false);
     expect(modelDeclaresCapability(table, 'deepseek-reasoner', 'streaming')).toBe(true);

@@ -144,7 +144,7 @@ describe('the session is not exposed until the rendezvous nonce is presented', (
     expect(channel.close).toHaveBeenCalled();
   });
 
-  it('without the option configured, the gate behaves exactly as before', async () => {
+  it('without the option configured, the handshake alone opens the session', async () => {
     // A remote peer over WebRTC has no rendezvous to have reached; demanding one unconditionally
     // would refuse every legitimate remote session.
     const { gate, sessionOnMessage, channel, hs } = makeGate();

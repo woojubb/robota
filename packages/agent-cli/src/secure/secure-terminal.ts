@@ -15,6 +15,7 @@ import {
   promptHiddenLine,
   type IHiddenPromptStreams,
 } from '../startup/hidden-prompt.js';
+import { streamsFor } from '../terminal-output/for-program.js';
 
 import type { ISecretTerminal, ISecretTerminalSession } from '../devices/secret-terminal.js';
 
@@ -79,5 +80,7 @@ export function openSecureTerminal(
   options: IOpenSecureTerminalOptions = {},
 ): ISecretTerminalSession | undefined {
   if ((options.platform ?? process.platform) !== 'win32') return openSecretTerminal();
-  return openConsoleTerminal(options.console ?? { input: process.stdin, output: process.stderr });
+  return openConsoleTerminal(
+    options.console ?? { input: process.stdin, output: streamsFor('typed-line').stderr },
+  );
 }

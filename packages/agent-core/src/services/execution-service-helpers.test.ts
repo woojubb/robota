@@ -60,8 +60,8 @@ describe('buildFinalResult provider-error marking', () => {
   });
 
   it('the ORIGINAL provider error survives to result.error, not a prose reconstruction', () => {
-    // The round trip through `Request failed: ${message}` destroyed the failure's class, code,
-    // category, recoverable flag, stack and cause — result.error was a bare Error rebuilt from
+    // A round trip through `Request failed: ${message}` would destroy the failure's class, code,
+    // category, recoverable flag, stack and cause: result.error would be a bare Error rebuilt from
     // display text. The original object must arrive by identity.
     class ProviderHttpError extends Error {
       code = 'ECONNRESET';
@@ -206,8 +206,8 @@ describe('initializeConversationStore restore robustness', () => {
   it('restores conversation history even when a system prompt was pre-seeded before first run', () => {
     const store = new ConversationStore();
     // Simulate ConversationAgent.updateSystemPrompt('LIVE SYSTEM') before the first run: it sets config AND the
-    // store head to the same value. A pre-seeded system head used to make the `getMessageCount() === 0`
-    // restore guard false and silently drop the history.
+    // store head to the same value. With that head in the store, a restore guard of
+    // `getMessageCount() === 0` would be false and silently drop the history.
     store.setSystemPrompt('LIVE SYSTEM');
     const conversationHistory = { getConversationStore: () => store };
     const messages: TUniversalMessage[] = [

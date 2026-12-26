@@ -513,7 +513,7 @@ describe('deleting a project session (virtual host)', () => {
     expect([...project.files.keys()].sort()).toEqual(before);
   });
 
-  it('removes only the record when built without deletion, as before', async () => {
+  it('removes only the record when built without deletion', async () => {
     const f = await fixture();
     f.seed(DOOMED);
     const store = f.store();

@@ -1,7 +1,7 @@
 /**
  * Leaf formatting helpers for the auto-compact threshold line. Split out of `context-command.ts`
  * so `context-breakdown.ts` can use {@link formatAutoCompactLine} without importing back from
- * `context-command.ts`, which previously created an import cycle between the two.
+ * `context-command.ts`, which would create an import cycle between the two.
  */
 import type { TAutoCompactThreshold, TAutoCompactThresholdSource } from '@robota-sdk/agent-framework';
 

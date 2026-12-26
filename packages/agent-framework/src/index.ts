@@ -896,8 +896,8 @@ export { SettingsParseError } from './config/settings-parse-error.js';
 export { NoCurrentProviderProfileError } from './config/no-current-provider-profile-error.js';
 
 // ── Git utilities ─────────────────────────────────────────────
-// The git process port and the `/git status` + `/git diff` readers moved
-// here from `agent-command` (which depends on this package, never the reverse) so the Project panel's
+// The git process port and the `/git status` + `/git diff` readers live here rather than in
+// `agent-product` (which depends on this package, never the reverse) so the Project panel's
 // session-level reads and the `/git` command run through the exact SAME functions — never a second,
 // possibly-drifting implementation of "what changed" or "what does this diff show".
 export {

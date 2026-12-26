@@ -6,12 +6,11 @@
  * `agent-product/coding`; and a deliberate id collision is REPORTED on the rejection channel rather than silently
  * dropped or silently overridden.
  *
- * TOOL AXIS. All three axes are now additive on the same terms. `agent-framework`'s
- * `createSession` no longer hard-codes its default tool set: `defaultTools` REPLACES that tier (`[]`
- * suppresses it entirely) and the assembled list is deduped BY NAME, first occurrence wins. So a pack
- * contributing a NEW tool is additive, a pack whose tools mirror the framework defaults is no longer
- * DUPLICATED, and a product profile can hand the whole tool surface to its packs. Section C5 measures
- * each of those from the published surface.
+ * TOOL AXIS. All three axes are additive on the same terms. In `agent-framework`'s `createSession`,
+ * `defaultTools` REPLACES the default tier (`[]` suppresses it entirely) and the assembled list is
+ * deduped BY NAME, first occurrence wins. So a pack contributing a NEW tool is additive, a pack
+ * whose tools mirror the framework defaults is not DUPLICATED, and a product profile can hand the
+ * whole tool surface to its packs. Section C5 measures each of those from the published surface.
  */
 
 import { mergeCapabilityPacks } from '@robota-sdk/agent-product/capability-pack';
@@ -189,9 +188,8 @@ export async function runModeC(): Promise<void> {
     (options.agentDefinitions ?? []).some((definition) => definition.name === 'acme-triager'),
   );
   section('C5 — the tool axis at PARITY with the command and subagent axes');
-  // `cwd` is required. This proof only compares tool NAMES, so any root would do — which
-  // is exactly why it must be an explicit one rather than an omission: the omission is what used to
-  // produce a tool set with no containment boundary at all.
+  // `cwd` is required: it is the root the file tools are contained by. This proof only compares
+  // tool NAMES, so any root would do.
   const frameworkDefaultToolNames = createDefaultTools({ cwd: process.cwd() }).map((tool) =>
     tool.getName(),
   );
@@ -201,11 +199,9 @@ export async function runModeC(): Promise<void> {
     !frameworkDefaultToolNames.includes('AcmeTicketLookup') &&
       (options.additionalTools ?? []).some((tool) => tool.getName() === 'AcmeTicketLookup'),
   );
-  // The four assertions the item's verification scenario names. Until this change the
-  // aggregator was published by `@robota-sdk/agent-framework` and `agent-product/coding` rebuilt the same list
-  // by hand; the two were held together by a NAME-equality pin, which is a pin that can pass while
-  // being unable to fail. The set has ONE owner now, so the questions worth
-  // asking from outside the monorepo changed.
+  // The default set has ONE owner, `@robota-sdk/agent-tools/defaults`, and `agent-product/coding`
+  // consumes it. These checks ask from outside the monorepo what the set holds, and that the
+  // published packages agree on it.
   const ALWAYS_PRESENT = [
     'Shell',
     'Bash',
@@ -283,8 +279,7 @@ export async function runModeC(): Promise<void> {
   );
 
   // The property that makes suppression SAFE, measured from outside: because the pack is built by a
-  // factory bound to a cwd, the file tools it contributes are scoped to it. A context-free pack would
-  // hand a product that suppresses the framework tier an UNSANDBOXED Read/Write/Edit.
+  // factory bound to a cwd, the file tools it contributes are scoped to it.
   const packRead = (packOwnedOptions.additionalTools ?? []).find(
     (tool) => tool.getName() === 'Read',
   );
@@ -311,13 +306,13 @@ export async function runModeC(): Promise<void> {
       'pack contributing a tool the framework already ships is deduped, never duplicated; and a product ' +
       'that wants its packs to OWN the tool surface passes `defaultTools: []`. Removing a pack from such ' +
       'a profile removes its tools from the product — the same load-bearing property the command and ' +
-      'subagent axes already had.',
+      'subagent axes have.',
   );
   note(
     'SAFETY: a pack that owns the tool surface MUST carry the session context. `createCodingPack` takes a ' +
-      'REQUIRED `cwd` for exactly that reason — `agent-tools` USED TO disarm its working-directory path guard ' +
-      'when `cwd` is undefined, so a context-free pack paired with `defaultTools: []` would ship an ' +
-      'unsandboxed Read/Write/Edit. There is deliberately no context-free `codingPack` constant.',
+      'REQUIRED `cwd` for exactly that reason: its file tools are contained in that root, and without one ' +
+      '`agent-tools` refuses every path, so a context-free pack paired with `defaultTools: []` would ship ' +
+      'a Read/Write/Edit that opens nothing. There is deliberately no context-free `codingPack` constant.',
   );
   note(
     'PRECEDENCE, and why it points this way: a name collision keeps the FRAMEWORK default and drops the ' +
@@ -331,10 +326,11 @@ export async function runModeC(): Promise<void> {
   note(
     "NOT MEASURABLE FROM OUTSIDE: the framework exposes no public accessor for a built session's final " +
       'tool list, so the dedupe ITSELF is measured in-repo (agent-framework ' +
-      'src/__tests__/create-session-default-tools.test.ts, 8 red-first cases). What this proof measures ' +
+      'src/__tests__/create-session-default-tools.test.ts: a colliding tool is listed once, the first ' +
+      'occurrence wins, a new name is admitted). What this proof measures ' +
       'from the published surface is the seam that makes it reachable: the `defaultTools` option on the ' +
       'shipped session-options type, the overlay that carries the pack tools into it, and the scoping of ' +
-      'the pack-owned file tools. the reference CLI now consumes exactly this shape — its profile builds ' +
+      'the pack-owned file tools. The reference CLI consumes exactly this shape — its profile builds ' +
       'agent-product/coding with the shell cwd and passes `defaultTools: []`, so its coding tools come FROM the ' +
       'pack (asserted in-repo by agent-cli src/__tests__/product-runtime-seam.test.ts).',
   );

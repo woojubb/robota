@@ -11,9 +11,9 @@ import type { ICreateQueryOptions } from '../query.js';
 import type { IStatelessRuntimeConfig } from '../runtime/stateless-runtime.js';
 
 /**
- * The working directory is passed in, never read from the process. `createSession` and
- * `createQuery` used to fall back to `process.cwd()` when a caller left `cwd` out; a JavaScript
- * caller who still does is refused instead of being given whichever directory the process is in.
+ * The working directory is passed in, never read from the process. A JavaScript caller who leaves
+ * `cwd` out of `createSession` or `createQuery` is refused instead of being given whichever
+ * directory the process is in.
  */
 const host = createTestFrameworkHost();
 const provider = createScriptedProvider([]).provider;

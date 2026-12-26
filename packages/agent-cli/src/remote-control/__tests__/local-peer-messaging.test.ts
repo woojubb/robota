@@ -25,7 +25,7 @@ let guardedDirectory: string;
 
 /** A 0700 directory, because that mode is the whole same-user-same-host argument. */
 beforeEach(() => {
-  guardedDirectory = realpathSync(mkdtempSync(path.join(tmpdir(), 'peer-006-')));
+  guardedDirectory = realpathSync(mkdtempSync(path.join(tmpdir(), 'peer-msg-')));
   rmSync(guardedDirectory, { recursive: true, force: true });
   mkdirSync(guardedDirectory, { mode: 0o700, recursive: true });
 });

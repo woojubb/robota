@@ -5,9 +5,8 @@
  * submission is ACCEPTED and then never runs. A session runs one turn at a time and queues the rest,
  * and the co-drive queue does not promise every entry a turn: a same-driver input coalesces into the
  * one behind it, an input arriving at capacity is dropped, and clearing the queue discards whatever
- * is in it. Each of those used to be invisible — `submit` returned nothing, so there was no one to
- * tell. A caller holding a handle for one of them would wait forever, which is worse than the
- * ambiguity the handle exists to remove.
+ * is in it. A handle that nobody settled for one of them would leave its caller waiting forever,
+ * which is worse than the ambiguity the handle exists to remove.
  *
  * These cases work directly against the execution controller rather than a whole session, because
  * the queue is what decides these outcomes and driving a real model turn to reach it would be a

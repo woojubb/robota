@@ -7,9 +7,9 @@ import type { ITool, IToolRegistry } from '../interfaces/tool';
 /**
  * The parameter kinds a registered tool may declare — every member of `TJSONSchemaKind`.
  *
- * This list previously omitted `integer` and `null`, so a tool declaring an `integer`
- * parameter was refused at registration by a type the subset itself defines. Derived from the union
- * rather than re-listed, so a new kind cannot be added to the subset and forgotten here.
+ * A kind missing here would make registration refuse a tool over a type the subset itself defines.
+ * The compiler rejects an entry that is no kind of the subset, but does not notice one that is
+ * missing.
  */
 const VALID_PARAMETER_TYPES: readonly TJSONSchemaKind[] = [
   'string',

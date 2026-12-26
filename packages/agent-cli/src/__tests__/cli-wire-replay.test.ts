@@ -1,7 +1,7 @@
 import { execFile, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,7 +10,9 @@ import { expect, it, onTestFinished } from 'vitest';
 import { z } from 'zod';
 
 import { stopTestWorkspaceBroker } from './helpers/approve-test-workspace.js';
-import { createBuiltInBinaryEnvironment } from './helpers/product-runtime.js';
+import { createBuiltInBinaryEnvironment, createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
+import { removeTestHome, startTestHomeBroker } from './helpers/test-home.js';
+import { endChild } from './helpers/real-runtime.js';
 import { respondAnthropic, wireReceipts } from './helpers/provider-wire-fixture.js';
 import { WORKSPACE_SDK_CLI } from './helpers/source-run.js';
 import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
@@ -54,6 +56,8 @@ async function withReplay(
   const home = join(scratch, 'home');
   const state = join(scratch, 'state');
   const workspace = join(scratch, 'workspace');
+  const runtime = createBuiltInBinaryRuntime(home, { PRODUCT_USER_STATE_DIR: state });
+  onTestFinished(() => removeTestHome(scratch, runtime));
   const credential = randomUUID();
   const redact = (text: string): string => text.replaceAll(credential, '[redacted]');
   const cleanFailure = (error: unknown): Error =>
@@ -104,6 +108,7 @@ async function withReplay(
         ...(ask && { permissions: { ask } }),
       }),
     );
+    await startTestHomeBroker(home, runtime);
     const env = createBuiltInBinaryEnvironment(home, {
       PRODUCT_USER_STATE_DIR: state,
       PRODUCT_TELEMETRY_ENABLED: '0',
@@ -123,6 +128,10 @@ async function withReplay(
           redact,
         );
         terminals.push(terminal);
+        onTestFinished(async () => {
+          terminal.kill();
+          await terminal.exit();
+        });
         return terminal;
       },
       print: (prompt) =>
@@ -141,7 +150,7 @@ async function withReplay(
             child,
             closed: new Promise((closed) => child.once('close', () => closed())),
           });
-          onTestFinished(() => void child.kill('SIGKILL'));
+          onTestFinished(() => endChild(child));
         }),
       saved: () => {
         const sessions = join(state, 'sessions');
@@ -183,8 +192,6 @@ async function withReplay(
         cleanupFailure = new Error('Replay credential appeared in ' + [...leaked].join(', ') + '.');
     } catch (error) {
       cleanupFailure = cleanFailure(error);
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
     }
   }
   if (cleanupFailure) {

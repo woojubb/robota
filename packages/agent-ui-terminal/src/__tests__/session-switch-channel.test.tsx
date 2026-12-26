@@ -221,7 +221,7 @@ describe('App session-switch channel ownership', () => {
   let initialStartIntent: boolean;
 
   beforeEach(() => {
-    cwd = mkdtempSync(join(tmpdir(), 'agent-b11-'));
+    cwd = mkdtempSync(join(tmpdir(), 'agent-switch-'));
     created = [];
     initialStartError = undefined;
     initialStartIntent = false;
@@ -466,8 +466,7 @@ describe('App session-switch channel ownership', () => {
   });
 
   it('App renders from the factory alone — no channel prop exists', async () => {
-    // The old no-factory fallback is deleted: createChannel
-    // is required and `channel` is no longer a prop (enforced at the type level —
+    // createChannel is required and `channel` is not a prop (enforced at the type level —
     // passing one is a compile error). This pins the runtime half: a render with
     // only the factory boots, starts the initial channel, and keeps rendering.
     const { lastFrame } = await openApp();

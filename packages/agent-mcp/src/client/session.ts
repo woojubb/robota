@@ -1,10 +1,10 @@
 /**
  * One initialized MCP protocol session over an admitted transport.
  *
- * Ownership (spec § Decision, connection-state allocation): a session owns the NEGOTIATED FACTS of
- * one protocol session — `protocolVersion`, `serverInfo`, `instructions`, capabilities, the SDK
- * `Client` handle — and is STATELESS ABOUT LIVENESS. Open / reuse / close, retry state and the single
- * connection-state union belong to `../supervisor/connection.ts`.
+ * Ownership: a session owns the NEGOTIATED FACTS of one protocol session — `protocolVersion`,
+ * `serverInfo`, `instructions`, capabilities, the SDK `Client` handle — and is STATELESS ABOUT
+ * LIVENESS. Open / reuse / close, retry state and the single connection-state union belong to
+ * `../supervisor/connection.ts`.
  *
  * Contract file: the interfaces below are authoritative for every consumer; the implementation is
  * completed against them (per-request timeout, close).

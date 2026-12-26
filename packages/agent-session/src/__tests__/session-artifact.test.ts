@@ -17,17 +17,12 @@ import { loadedOrMissing } from './store-load-helpers.js';
  */
 
 /**
- * A record that actually satisfies `IInteractiveSessionRecord`.
+ * A record that satisfies `IInteractiveSessionRecord`, with no cast: a cast lets a fixture drift
+ * from the contract it claims to be, and the suite would then assert round-trip fidelity for a
+ * value that is no session record.
  *
- * This fixture used to be a stub cast through `as unknown as IInteractiveSessionRecord` —
- * messages with no `id`, `timestamp` or `state`, history entries with a `text` member the contract
- * does not declare, background tasks carrying two of ten required members, a goal missing five. It
- * passed because nothing on this path validated anything, so the suite asserted round-trip fidelity
- * for a value that was never a session record. The cast is gone deliberately: it is what let the
- * fixture drift from the contract it claims to be.
- *
- * The secret used by the redact test now lives in `messages[0].metadata`, which the contract leaves
- * open, rather than on the message itself where no such member exists.
+ * The secret used by the redact test lives in `messages[0].metadata`, which the contract leaves
+ * open.
  */
 function fullRecord(): IInteractiveSessionRecord {
   return {
@@ -147,9 +142,9 @@ describe('session artifact — schema-version guard', () => {
     );
   });
 
-  // The rejection is now LOCATED. The assertion moved from "the message says malformed"
-  // to "the message names where", because a decoder that refuses without saying where leaves the
-  // holder of an unimportable artifact with a boolean and no next step.
+  // The message names WHERE, not only that the artifact is malformed: a decoder that refuses
+  // without saying where leaves the holder of an unimportable artifact with a boolean and no next
+  // step.
   it('rejects a degenerate/crafted record (array, {}, or missing id) and names the field', () => {
     for (const record of [[], {}, { name: 'no-id' }]) {
       expect(() =>
@@ -240,9 +235,8 @@ describe('session artifact — a REDACTED artifact still resumes on B with impor
 /**
  * The importer decodes the whole record, not the envelope and one field.
  *
- * Before this leaf `deserializeSessionArtifact` checked `schemaVersion`, then that `record` was a
- * non-array object whose `id` was a string, and returned everything else unchecked. Every case below
- * imported successfully then.
+ * A check of `schemaVersion` and of the `id` of `record` would import every record of the table
+ * below.
  */
 describe('session artifact — the record is decoded, not cast', () => {
   function artifactOf(record: unknown): string {
@@ -282,10 +276,7 @@ describe('session artifact — the record is decoded, not cast', () => {
     ],
   ])('refuses %s and names %s', (_case, record, expectedPath) => {
     // A plain string, not a constructed RegExp: `toThrow(string)` is a substring match, which is
-    // exactly the assertion, and it removes the escaping question entirely. The previous form built
-    // a pattern by escaping `[]().` and not `\`, which CodeQL correctly flagged as incomplete —
-    // harmless here because every input is a literal in this table, and still the wrong shape: the
-    // test never needed a regex to ask whether a message contains a path.
+    // exactly the assertion, and it removes the escaping question entirely.
     expect(() => deserializeSessionArtifact(artifactOf(record))).toThrow(expectedPath);
   });
 

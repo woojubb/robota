@@ -58,7 +58,7 @@ describe('the guard trips at N+1, not N', () => {
   it('throws on the call after that, carrying what tripped it', () => {
     // The error is caught and inspected rather than matched with `toThrow(SomeClass)`. If the class
     // reference were ever undefined, `toThrow(undefined)` degenerates to "threw anything" and this
-    // case would go green against a bare `Error` — which is precisely the state this item found.
+    // case would go green against a bare `Error`.
     const roundState = state();
     for (let i = 0; i < 3; i += 1) {
       checkSameToolInputLimit([call('ping', '{}')], roundState, 3);
@@ -112,7 +112,7 @@ describe('the guard reports a FAILED run, not a successful interruption', () => 
       Array.from({ length: 8 }, () => ({ toolCalls: [{ name: 'loop', args: {} }] })),
     );
     const agent = new ConversationAgent({
-      name: 'core-035',
+      name: 'same-tool-input',
       aiProviders: [scripted.provider],
       defaultModel: { provider: 'scripted-test-provider', model: 'test-model' },
       tools: [new LoopTool()],

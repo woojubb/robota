@@ -109,7 +109,7 @@ describe('buildForkedSessionRecord', () => {
   let store: NodeSessionStore;
 
   beforeEach(() => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-1994-fork-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-fork-')));
     store = new NodeSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
     store.save(sourceRecord(cwd));
   });

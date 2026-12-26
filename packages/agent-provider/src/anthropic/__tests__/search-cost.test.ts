@@ -103,7 +103,7 @@ describe('Anthropic call that searched', () => {
     expect(await costs(provider(3))).toEqual([expected, expected]);
   });
 
-  it('prices a reply that did not search as before', async () => {
+  it('prices a reply that did not search without a search charge', async () => {
     const expected = { status: 'estimated', amountMicroUsd: tokenMicroUsd() };
     expect(await costs(provider(undefined))).toEqual([expected, expected]);
     expect(await costs(provider(0))).toEqual([expected, expected]);

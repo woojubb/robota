@@ -1,9 +1,8 @@
 /**
- * The Settings screen's server-side read/write. Every field but `language` applies
- * through `session.executeCommand` — the exact call a `/mode`, `/output-style`, `/preset`,
- * `/sandbox`, `/provider` or `/model` command would make — so a refusal a command gives is the
- * refusal the Settings screen gives. `language` writes the same settings document `/language` writes,
- * without its restart.
+ * The Settings screen's server-side read/write. Every field but the removal of a permission rule
+ * applies through `session.executeCommand` — the exact call a `/language`, `/mode`, `/output-style`,
+ * `/preset`, `/sandbox`, `/provider` or `/model` command would make — so a refusal a command gives is
+ * the refusal the Settings screen gives. `/language` runs without the restart it asks for.
  *
  * Every adapter but one is an in-memory fake, so nothing here touches `the configured user root` — there is nothing
  * to point HOME at. The one exception: the `providers` section is read through
@@ -321,6 +320,39 @@ describe('createSettingsReporter', () => {
     expect(requestRestart).toHaveBeenCalledExactlyOnceWith('other', 'unrelated restart');
   });
 
+  it.each([
+    ['the first', 'ko', 'ja'],
+    ['the second', 'ja', 'ko'],
+  ])('keeps the restart out of two changes at once, when %s ends first', async (_, first, last) => {
+    // Two windows can each change the language while the session they share still initializes.
+    const ends = new Map<string, () => void>();
+    const executeCommand = vi.fn(async (name: string, args: string) => {
+      if (name !== 'language') return listResult({ outputStyles: [], presets: [] });
+      await new Promise<void>((resolve) => ends.set(args, resolve));
+      commandHostAdapters.process?.requestRestart('other', 'Language change restart');
+      return { success: true, message: 'ok' };
+    });
+    const realProcess = { requestExit: vi.fn(), requestRestart: vi.fn() };
+    const { session, reporter, commandHostAdapters } = setup({
+      executeCommand,
+      commandHostAdapters: { process: realProcess },
+    });
+    const changes = new Map(
+      ['ko', 'ja'].map((language) => [
+        language,
+        reporter.updateSettings(session, { field: 'language', language }),
+      ]),
+    );
+
+    for (const language of [first, last]) {
+      ends.get(language)!();
+      expect(await changes.get(language)).toMatchObject({ ok: true });
+    }
+
+    expect(realProcess.requestRestart).not.toHaveBeenCalled();
+    expect(commandHostAdapters.process).toBe(realProcess);
+  });
+
   it('reports the command result message as the refusal when /language fails, writing nothing', async () => {
     const settings = fakeSettingsAdapter({ language: 'en' });
     const executeCommand = vi.fn(async (name: string, args: string) => {
@@ -349,24 +381,21 @@ describe('createSettingsReporter', () => {
     expect(settings.read()).toEqual({ language: 'en' });
   });
 
-  it('with no process adapter, falls back to writing the settings document directly', async () => {
-    const executeCommand = vi.fn(async (name: string, args: string) => {
-      if (name === 'output-style' && args === 'list') return listResult({ outputStyles: [] });
-      if (name === 'preset' && args === 'list') return listResult({ presets: [] });
-      return null;
-    });
-    const settings = fakeSettingsAdapter({ language: 'en', outputStyle: 'default' });
-    const { session, reporter } = setup({
-      executeCommand,
-      commandHostAdapters: { settings },
-    });
+  it('changes no language before the host has a process adapter, by command or by itself', async () => {
+    const executeCommand = vi.fn(async () => ({ success: true, message: 'ok' }));
+    const settings = fakeSettingsAdapter({ language: 'en' });
+    const { session, reporter } = setup({ executeCommand, commandHostAdapters: { settings } });
 
     const outcome = await reporter.updateSettings(session, { field: 'language', language: 'ko' });
 
-    expect(executeCommand).not.toHaveBeenCalledWith('language', expect.anything(), 'remote');
-    expect(settings.read()).toEqual({ language: 'ko', outputStyle: 'default' });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok) expect(outcome.settings.language.current).toBe('ko');
+    expect(outcome).toEqual({
+      ok: false,
+      code: 'not_available',
+      message:
+        'The language cannot be changed before this session has started. Try again in a moment.',
+    });
+    expect(settings.read()).toEqual({ language: 'en' });
+    expect(executeCommand).not.toHaveBeenCalled();
   });
 
   it('removes a permission rule through the adapter and leaves other rules and files untouched', async () => {

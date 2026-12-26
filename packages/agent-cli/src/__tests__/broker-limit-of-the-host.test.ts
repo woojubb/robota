@@ -10,11 +10,14 @@ import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
 import {
   BrokeredWorkspaceTrustService,
+  approvePreparedCandidate,
   ensureWorkspaceRootBroker,
   requestWorkspaceRootBroker,
 } from '@robota-sdk/agent-local-host';
+import { embeddedProductIdentity } from '@robota-sdk/product-config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createDesktopCliController } from '../desktop-host.js';
 import { applyLaunchInvocation } from '../launch-intent/open-invocation-host.js';
 import { deriveCliRuntimeContext } from '../product/runtime-context.js';
 import { overrideProductSecureMode } from '../product/session-sealing.js';
@@ -38,6 +41,7 @@ const GENERATION = 'Gq3vK8mP2xR9tY5wZ1aB4c';
 // No broker runs here: what is asked of one, and with which limit, is all that is recorded.
 vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-local-host')>()),
+  approvePreparedCandidate: vi.fn(async () => false),
   ensureWorkspaceRootBroker: vi.fn(async () => 'broker'),
   requestWorkspaceRootBroker: vi.fn(async () => ({ status: 'untrusted', generation: 0 })),
   proveWorkspaceDaemon: async () => ({ id: ID, generation: GENERATION }),
@@ -207,4 +211,26 @@ it('gives it to the trust a launch link asks for', async () => {
   }
 
   expect(requestLimits()).toEqual([LIMIT]);
+});
+
+it('gives it to the approval a desktop window asks for', async () => {
+  const controller = createDesktopCliController({
+    artifact: { identity: embeddedProductIdentity(runtime.config), version: '1.2.3' },
+    environment: runtime.environment,
+    brokerTimeoutMs: LIMIT,
+    chooseTrust: async () => 'trust',
+    execute: async () => ({
+      exitCode: 0,
+      stdout: '{"askable":true,"workspace":"/work","loads":[],"candidate":"prepared"}',
+      stderr: '',
+    }),
+  });
+
+  expect(await controller.start()).toEqual({ ok: false, detail: 'Workspace trust grant failed.' });
+  expect(approvePreparedCandidate).toHaveBeenCalledExactlyOnceWith(
+    runtime.layout.userRoot,
+    '/work',
+    'prepared',
+    { timeoutMs: LIMIT },
+  );
 });

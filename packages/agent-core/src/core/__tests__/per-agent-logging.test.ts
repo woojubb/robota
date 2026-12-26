@@ -1,10 +1,10 @@
 /**
  * `config.logging` is a per-agent setting and must behave like one.
  *
- * It was applied with `setGlobalLogLevel`, which is process-wide. So constructing one agent with
- * `{ enabled: false }` silenced every other agent — and every other package — in the same process,
- * from a constructor. A library that quiets its host because something else was built is the
- * context-dependent-module-state failure, and it is invisible: the other agent simply stops
+ * Applied with `setGlobalLogLevel`, which is process-wide, one agent built with
+ * `{ enabled: false }` would silence every other agent — and every other package — in the same
+ * process, from a constructor. A library that quiets its host because something else was built is
+ * the context-dependent-module-state failure, and it is invisible: the other agent simply stops
  * reporting, which looks exactly like an agent with nothing to report.
  */
 
@@ -59,8 +59,8 @@ describe('per-agent logging configuration', () => {
     // A neighbour that was created first and asked for nothing unusual.
     const neighbour = createLogger('Neighbour');
 
-    // Constructing this used to call `setGlobalLogLevel('silent')` — process-wide, from a
-    // constructor — and the neighbour went quiet without anyone asking it to.
+    // Were the level applied to the whole process, the neighbour would go quiet without anyone
+    // asking it to.
     buildAgent({ enabled: false, level: 'silent' });
 
     neighbour.error('the neighbour still reports');
@@ -86,7 +86,7 @@ describe('per-agent logging configuration', () => {
     const recorder = recordingSink();
     setGlobalLoggerSink(recorder.sink);
 
-    // Whichever was constructed last used to win for both, because there was one knob.
+    // With one knob for the process, whichever was constructed last would win for both.
     buildAgent({ enabled: false, level: 'silent' });
     buildAgent({ enabled: true, level: 'debug' });
 

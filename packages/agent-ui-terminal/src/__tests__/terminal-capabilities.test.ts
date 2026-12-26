@@ -66,28 +66,28 @@ describe('supportsImeCursorPositioning', () => {
     expect(supportsImeCursorPositioning()).toBe(false);
   });
 
-  it('I5: Apple_Terminal is OFF by default (Korean-IME SIGSEGV is an Apple-side bug)', () => {
+  it('Apple_Terminal is OFF by default (Korean-IME SIGSEGV is an Apple-side bug)', () => {
     vi.stubEnv('PRODUCT_IME_CURSOR', undefined);
     setTty(true);
     vi.stubEnv('TERM_PROGRAM', 'Apple_Terminal');
     expect(supportsImeCursorPositioning()).toBe(false);
   });
 
-  it('I5: PRODUCT_IME_CURSOR=1 opts Apple_Terminal in explicitly', () => {
+  it('a host override of true opts Apple_Terminal in', () => {
     setTty(true);
     vi.stubEnv('TERM_PROGRAM', 'Apple_Terminal');
     vi.stubEnv('PRODUCT_IME_CURSOR', '1');
     expect(supportsImeCursorPositioning({ override: true })).toBe(true);
   });
 
-  it('ignores an ambient Fixture Agent override without a host choice', () => {
+  it('ignores PRODUCT_IME_CURSOR in the environment without a host override', () => {
     setTty(true);
     vi.stubEnv('TERM_PROGRAM', 'Apple_Terminal');
     vi.stubEnv('PRODUCT_IME_CURSOR', '1');
     expect(supportsImeCursorPositioning()).toBe(false);
   });
 
-  it('PRODUCT_IME_CURSOR=0 is a kill switch even on a capable terminal', () => {
+  it('a host override of false turns it off even on a capable terminal', () => {
     setTty(true);
     vi.stubEnv('TERM_PROGRAM', undefined);
     vi.stubEnv('PRODUCT_IME_CURSOR', '0');

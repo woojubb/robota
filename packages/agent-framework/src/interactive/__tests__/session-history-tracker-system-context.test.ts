@@ -114,14 +114,11 @@ describe('SessionHistoryTracker — system context files', () => {
     expect(allRefs).toHaveLength(2);
   });
 
-  it('regression: system refs cannot be duplicated as manual by simulated prompt execution', () => {
-    // This is the exact regression scenario:
-    // Before the fix, getContextReferences() returned listContextReferences() which included
-    // system refs. preparePromptInput resolved them as 'manual', and recordContextReferenceUsage
-    // added AGENTS.md again with loadType='manual', causing double display.
-    //
-    // After the fix, getContextReferences() calls listInjectionContextReferences() (no system
-    // refs), so the manual conversion never happens.
+  it('system refs cannot be duplicated as manual by simulated prompt execution', () => {
+    // The execution controller hands a turn `listInjectionContextReferences()`, which holds no
+    // system refs. With `listContextReferences()`, which does, `preparePromptInput` would resolve
+    // them as 'manual' and `recordContextReferenceUsage` would add AGENTS.md again with
+    // loadType='manual': shown twice.
     const tracker = createTracker();
 
     tracker.recordSystemContextFiles([

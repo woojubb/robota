@@ -1,5 +1,5 @@
-import { cleanupTestProductRuntimes, createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
-import { removeTestHome } from '../../__tests__/helpers/test-home.js';
+import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { openTestHome } from '../../__tests__/helpers/test-home.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { MODEL_EFFORT_VALUES } from '@robota-sdk/agent-core';
@@ -34,8 +34,6 @@ const NOT_IN_GLOBAL_HELP = new Set([
   'p',
   'help',
 ]);
-
-afterEach(cleanupTestProductRuntimes);
 
 describe('test-product --help', () => {
   it('lists every option the parser accepts, except those not meant for people', () => {
@@ -174,16 +172,13 @@ describe('the help router hands --help to commands with their own help', () => {
     vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     process.exitCode = undefined;
     const productRuntime = createTestProductRuntime();
+    await openTestHome(productRuntime.userHome!, productRuntime);
 
-    try {
-      await runPreparsedCliCommand(
-        { productRuntime, providerDefinitions: [] },
-        ['node', 'test-product', ...subcommand, '--help'],
-        '/nonexistent-test-product-help-cwd',
-      );
-    } finally {
-      await removeTestHome(productRuntime.userHome!, productRuntime);
-    }
+    await runPreparsedCliCommand(
+      { productRuntime, providerDefinitions: [] },
+      ['node', 'test-product', ...subcommand, '--help'],
+      '/nonexistent-test-product-help-cwd',
+    );
 
     expect(stdout.mock.calls.flat().join('')).toContain(expected);
   });

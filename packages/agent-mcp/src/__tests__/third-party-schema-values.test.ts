@@ -228,7 +228,7 @@ describe('`type` beside `anyOf`', () => {
     expect(unenforceable).toEqual(['.anyOf']);
   });
 
-  it('no longer costs the tool its place in the request', () => {
+  it('does not cost the tool its place in the request', () => {
     const tool: IToolSchema = discoveredTool(eitherOr).schema;
     const projected = projectToolSchema(tool, {
       ...PERMISSIVE_TOOL_SCHEMA_PROFILE,
@@ -257,7 +257,7 @@ describe('what a discovered tool accepts', () => {
     expect(discoveredTool(root).validateParameters(anyArguments).isValid).toBe(false);
   });
 
-  it('a pattern from another dialect no longer throws at validation', () => {
+  it('a pattern from another dialect does not throw at validation', () => {
     const tool = discoveredTool({
       type: 'object',
       properties: { name: { type: 'string', pattern: '(?i)abc' } },
@@ -298,7 +298,7 @@ describe('a schema nested past what any walk should follow', () => {
     ['items', (inner: unknown) => ({ type: 'array', items: inner })],
     ['additionalProperties', (inner: unknown) => ({ type: 'object', additionalProperties: inner })],
     ['anyOf', (inner: unknown) => ({ anyOf: [inner] })],
-  ])('through %s no longer overflows, and the tool stays offerable', (_route, wrap) => {
+  ])('through %s does not overflow, and the tool stays offerable', (_route, wrap) => {
     const tool = discoveredTool(nested(wrap));
     const projected = projectToolSchema(tool.schema, {
       ...PERMISSIVE_TOOL_SCHEMA_PROFILE,

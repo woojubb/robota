@@ -24,6 +24,7 @@ import {
   runEval,
 } from '@robota-sdk/agent-framework';
 import { modelStepProviderDefinitions } from '../product/provider-definitions.js';
+import { writeErrorText, writeText } from '../terminal-output/for-person.js';
 import { createProviderFromConfig } from '@robota-sdk/agent-core';
 import type { TProviderDefinition, TProviderCredentialResolver } from '@robota-sdk/agent-core';
 
@@ -155,7 +156,7 @@ export async function runEvalCommand(
 ): Promise<number> {
   const args = parseEvalArgs(argv);
   if (!args.definitionPath || args.thresholdInvalid) {
-    process.stderr.write('Usage: eval <definition-file> [--threshold <0..1>]\n');
+    writeErrorText('Usage: eval <definition-file> [--threshold <0..1>]\n');
     return 1;
   }
 
@@ -167,9 +168,8 @@ export async function runEvalCommand(
     defineEval(definition); // validate early — throws on an empty/invalid definition
   } catch (error) {
     // allow-fallback: an unloadable/invalid eval definition is a terminal gate failure (exit 1), surfaced on stderr
-    process.stderr.write(
-      `Failed to load eval definition: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    writeErrorText(`Failed to load eval definition: ${reason}\n`);
     return 1;
   }
 
@@ -181,12 +181,11 @@ export async function runEvalCommand(
     report = await runEval(definition, runFn);
   } catch (error) {
     // allow-fallback: a failed agent run / unconfigured provider is a terminal gate failure (exit 1), on stderr
-    process.stderr.write(
-      `Eval run failed: ${error instanceof Error ? error.message : String(error)}\n`,
-    );
+    const reason = error instanceof Error ? error.message : String(error);
+    writeErrorText(`Eval run failed: ${reason}\n`);
     return 1;
   }
 
-  process.stdout.write(formatEvalReport(report));
+  writeText(formatEvalReport(report));
   return report.passed ? 0 : 1;
 }

@@ -10,7 +10,7 @@
 import { setImmediate } from 'node:timers/promises';
 
 import { createTestInteractiveSession } from '@robota-sdk/agent-interface/session/testing';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createOutboundDelivery, createPendingStallClock } from '../outbound-delivery.js';
 import { createSessionMessageHandler } from '../session-message-handler.js';
@@ -455,6 +455,21 @@ describe('the byte budget the boundary enforces itself', () => {
 
     deliver({ type: 'protocol_error', message: 'first frame, already over' });
     expect(sent).toHaveLength(0);
+  });
+
+  it('reports a reading that throws instead of throwing at the caller', () => {
+    const send = vi.fn();
+    const onDeliveryError = vi.fn();
+    const gone = new Error('the socket has no count any more');
+    const deliver = createOutboundDelivery(send, onDeliveryError, () => {
+      throw gone;
+    });
+
+    expect(() => deliver({ type: 'protocol_error', message: 'no answer' })).not.toThrow();
+    deliver({ type: 'protocol_error', message: 'after the failure' });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(onDeliveryError).toHaveBeenCalledExactlyOnceWith(gone, 'protocol_error');
   });
 
   it('applies no budget to a carrier that cannot report backpressure', () => {

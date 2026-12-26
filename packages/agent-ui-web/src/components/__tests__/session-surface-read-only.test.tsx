@@ -3,7 +3,7 @@
 /**
  * While the host has the client observe, `SessionSurface` renders read-only: the conversation and its
  * work stay visible, every control that changes the session or its work is absent. `drive` and a role
- * the host has not answered yet (`null`) render exactly as before.
+ * the host has not answered yet (`null`) render every control.
  */
 
 import { render } from '../../testing/product-provider.js';
@@ -358,7 +358,7 @@ describe('SessionSurface read-only presentation', () => {
     expect(screen.getByRole('main', { name: 'Conversation' })).toBeTruthy();
   });
 
-  it.each([['drive' as const], [null]])('%s renders the controls as before', (role) => {
+  it.each([['drive' as const], [null]])('%s renders the controls', (role) => {
     render(<SessionSurface state={state({ role })} personalUsageEnabled />);
     expect(screen.getByRole('textbox')).toBeTruthy();
     expect(screen.queryByText('Read-only: you are watching this session.')).toBeNull();

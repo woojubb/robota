@@ -39,7 +39,7 @@ function createFakeMemoryStore(): IMemoryStore {
 }
 
 async function main(): Promise<void> {
-  const cwd = mkdtempSync(join(tmpdir(), 'mem-2055-example-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'memory-example-'));
   let session: InteractiveSession | undefined;
   let result: { usedMemoryReferences: unknown; emittedMemoryEventTypes: string[] } | undefined;
 

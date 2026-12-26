@@ -27,8 +27,8 @@ describe('corrupt settings fail fast', () => {
   let cwd: string;
 
   beforeEach(() => {
-    home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-069-home-')));
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-069-cwd-')));
+    home = realpathSync(mkdtempSync(join(tmpdir(), 'corrupt-home-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'corrupt-cwd-')));
     vi.stubEnv('HOME', home);
   });
 
@@ -93,7 +93,7 @@ describe('corrupt settings fail fast', () => {
     expect(() => readProviderSettings([], { env: {} })).toThrowError(ProviderConfigError);
   });
 
-  it('valid settings files resolve unchanged (regression)', async () => {
+  it('a valid settings file resolves to the provider and model it names', async () => {
     writeSettingsFile(
       cwd,
       JSON.stringify({

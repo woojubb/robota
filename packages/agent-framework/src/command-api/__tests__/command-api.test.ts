@@ -221,7 +221,7 @@ describe('command-api contracts', () => {
         apiKeyEnv: 'OPENAI_API_KEY',
       },
       // The referenced variable must be set at configure time.
-      { env: { OPENAI_API_KEY: 'sk-test-068' } },
+      { env: { OPENAI_API_KEY: 'sk-test-key' } },
     );
 
     expect(profile.apiKey).toBe(formatEnvReference('OPENAI_API_KEY'));
@@ -315,7 +315,7 @@ describe('command-api contracts', () => {
 
   it('exposes memory command common APIs without command implementation imports', async () => {
     const context = createCommandHostContext();
-    // P1R: createCommandMemoryStores returns the single injected IMemoryStore.
+    // `createCommandMemoryStores` returns the single injected IMemoryStore.
     const store = createCommandMemoryStores(context);
 
     expect(buildMemoryCommandSubcommands().map((command) => command.name)).toEqual([

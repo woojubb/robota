@@ -12,8 +12,7 @@ import type { IExternalPresetLoadResult } from '../load-external-presets.js';
 
 /**
  * A load registers nothing, so what a load makes visible is asked of a registry built over
- * what it RETURNED. These cases used to read the module-global `listPresets()`, which is why they
- * needed a clear before and after each one; a value nobody shares needs neither.
+ * what it RETURNED. A value nobody shares needs no clear before or after a case.
  */
 function listAfter(result: IExternalPresetLoadResult): readonly string[] {
   return createPresetRegistry(result.presets)
@@ -198,14 +197,13 @@ describe('validateExternalPreset', () => {
     }
   });
 
-  it('drops `defaultTrustLevel`, which the preset contract no longer carries', () => {
-    // Removed by owner decision, and the reason is stronger than "nothing read it": a preset already
-    // states its posture three ways — `permissionMode`, `defaultPermissionMode` and `autonomy`, the
-    // last two of which `resolvePreset` PROMOTES into the first. A fourth spelling would be a second
-    // answer to one question.
+  it('drops `defaultTrustLevel`, which the preset contract does not carry', () => {
+    // A preset already states its posture three ways — `permissionMode`, `defaultPermissionMode`
+    // and `autonomy`, the last two of which `resolvePreset` PROMOTES into the first. A fourth
+    // spelling would be a second answer to one question.
     //
-    // The trust axis itself is untouched: `config.defaultTrustLevel` still reaches the session and
-    // still maps to a permission mode. What is gone is the preset's own copy of it.
+    // The trust axis itself is the config's: `config.defaultTrustLevel` reaches the session and
+    // maps to a permission mode. A preset carries no copy of it.
     const result = validateExternalPreset({
       id: 'x',
       title: 'X',

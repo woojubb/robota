@@ -18,7 +18,7 @@ export interface IKillProcessOptions {
    * and, once the grace passes, killed. Pass it only when the child was spawned with
    * `detached: true` on POSIX, so its pid is its own group id; a child that shares its parent's
    * group has no group of its own to end. Without this a shell child's grandchildren survive the
-   * SIGTERM (the grandchild-survival regression). No effect on Windows, where the tree always ends.
+   * SIGTERM. No effect on Windows, where the tree always ends.
    */
   processGroup?: boolean;
   /**

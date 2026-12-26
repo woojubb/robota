@@ -1,9 +1,9 @@
 /**
  * `js/polynomial-redos` regression floor for `agent-tools`.
  *
- * Two sites: the flagged sandbox-root normaliser (alert 47) and `WebFetch`'s HTML-to-text conversion, which
- * CodeQL did **not** flag and which is the only quadratic in this slice whose input is a live response body from
- * an arbitrary URL. Each fix ships a hostile input and an equivalence test pinning the output.
+ * Two sites: the sandbox-root normaliser, and `WebFetch`'s HTML-to-text conversion, whose input is
+ * a live response body from an arbitrary URL. Each has a hostile input and an equivalence test
+ * pinning the output.
  *
  * The hostile inputs are so large that the quadratic source needs many times the bound at which a test is taken
  * to hang, while a linear pass takes a fraction of a second: no stopwatch is needed to tell them apart.

@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ChildProcessSubagentRunner } from '../index.js';
 import { followFixtureSteps } from './fixture-steps.js';
 import { removeAfterChildren, spawnedChildren, temporaryDirectory } from './spawned-children.js';
-import { sourceWorkerEntry } from './worker-source-entry.js';
+import { NO_READY_LIMIT_MS, sourceWorkerEntry } from './worker-source-entry.js';
 
 const spawning = vi.hoisted(() => ({
   fails: false,
@@ -151,6 +151,7 @@ describe('a plain parent’s child-process fork', () => {
     const runner = new ChildProcessSubagentRunner(createDeps(parent), {
       logSealing: 'plain',
       workerEntry: SEALING_WORKER,
+      handshakeBudgetMs: NO_READY_LIMIT_MS,
       worktreeAdapter: NO_WORKTREES,
       providerDefinitions: TEST_PROVIDER_DEFINITIONS,
       env: { SEALING_FIXTURE_HOLD_UNTIL: release },

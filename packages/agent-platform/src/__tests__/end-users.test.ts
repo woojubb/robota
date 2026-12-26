@@ -50,7 +50,7 @@ describe.each(STORAGES)('runs for the end users of a project over %s storage', (
       await expect(caller.putRun('run-whose-0001', other)).rejects.toMatchObject({
         code: 'run_conflict',
       });
-    // A run for no one is known by the digest it has always had.
+    // A run for no one is known by a digest that says nothing of an end user.
     await caller.putRun('run-whose-0002', echo('hi'));
     const stored = await storage.transaction((tx) => tx.getRun(id, 'run-whose-0002'));
     expect(stored?.requestDigest).toBe(await sha256Hex('["text.echo@1",{"text":"hi"}]'));

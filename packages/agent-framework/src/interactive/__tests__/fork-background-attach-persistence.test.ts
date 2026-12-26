@@ -32,7 +32,7 @@ describe('background fork persistence for attach', () => {
   });
 
   it('updates the fork record while leaving the parent record separate', async () => {
-    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-2675-')));
+    cwd = realpathSync(mkdtempSync(join(tmpdir(), 'agent-attach-')));
     const store = new NodeSessionStore(join(cwd, 'sessions'), { sealing: 'plain' });
     const copiedMessages = [
       {

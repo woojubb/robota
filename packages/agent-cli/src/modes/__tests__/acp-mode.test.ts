@@ -248,6 +248,35 @@ describe('ACP mode', () => {
     expect(mock.shutdown).toHaveBeenCalledOnce();
   });
 
+  it('leaves a session that has not shut down when the timer it is given says so', async () => {
+    mock.start.mockResolvedValue(undefined);
+    mock.waitForClose.mockResolvedValue(undefined);
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    const { run } = setup(
+      {},
+      {
+        shutdownTimer: (passLimit) => {
+          passLimit();
+          return () => undefined;
+        },
+      },
+    );
+    mock.shutdown.mockReturnValue(new Promise<void>(() => {}));
+
+    await expect(run()).resolves.toBeUndefined();
+
+    expect(stderr).toHaveBeenCalledWith(expect.stringMatching(/^ACP: left session started-1 /u));
+    stderr.mockRestore();
+  });
+
+  it('fails when the session fails to shut down', async () => {
+    mock.start.mockResolvedValue(undefined);
+    mock.waitForClose.mockResolvedValue(undefined);
+    const { run } = setup();
+    mock.shutdown.mockRejectedValue(new Error('a module did not stop'));
+    await expect(run()).rejects.toThrow('a module did not stop');
+  });
+
   it('offers no session loading when nothing is saved', async () => {
     mock.start.mockResolvedValue(undefined);
     mock.waitForClose.mockResolvedValue(undefined);
@@ -330,6 +359,31 @@ describe('ACP mode', () => {
 
     expect(failing.shutdown).toHaveBeenCalledOnce();
     expect(served.slot.current).toBe(mock.session);
+    await served.stop();
+  });
+
+  it('gives the editor the reason a load failed, though that session then fails to shut down', async () => {
+    const served = await serving({ sessionStore: storeWith({ id: 'stored-1' }) as never });
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    mock.next = [
+      {
+        ...fakeSession('stored-1'),
+        whenInitialized: vi
+          .fn()
+          .mockRejectedValue(new SessionClaimedError('stored-1', 'has_writer')),
+        shutdown: vi.fn().mockRejectedValue(new Error('a module did not stop')),
+      },
+    ];
+
+    await expect(served.load('stored-1')).resolves.toEqual({
+      loaded: false,
+      message: SESSION_STILL_CLOSING_MESSAGE,
+    });
+
+    expect(stderr).toHaveBeenCalledWith(
+      'ACP: session stored-1 did not shut down: a module did not stop\n',
+    );
+    stderr.mockRestore();
     await served.stop();
   });
 

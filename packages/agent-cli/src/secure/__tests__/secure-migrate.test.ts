@@ -780,6 +780,7 @@ describeSealing('secure migrate', () => {
     seedHistory();
     leavePresence('process-', ELSEWHERE, 'serve');
     leavePresence('process-', { pid: 4343, hostname: undefined, bootId: 'another-boot' }, 'print');
+    leavePresence('process-', { ...ELSEWHERE, pid: 4545, hostname: 'box\u001b[2K' }, 'print');
 
     const declined = await secure(['migrate'], 'no');
 
@@ -789,6 +790,7 @@ describeSealing('secure migrate', () => {
     );
     expect(out()).toContain(`pid 4242 on another-machine.example (serve; ${WHY_ELSEWHERE})`);
     expect(out()).toContain(`pid 4343 (print; ${WHY_ELSEWHERE})`);
+    expect(out()).toContain(`pid 4545 on box<U+001B>[2K (print; ${WHY_ELSEWHERE})`);
   });
 
   it('says the same of a process of this kernel whose marker is reached through another filesystem', async () => {

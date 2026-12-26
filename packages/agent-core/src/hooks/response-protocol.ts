@@ -135,9 +135,9 @@ function parseHookJson(stdout: string): Record<string, unknown> | null {
  *
  * Scoped by event exactly as `runHooks` scopes them: `continue: false` blocks on every
  * event; `decision: "block"` is the `UserPromptSubmit` vocabulary; `permissionDecision: "deny"` is
- * the `PreToolUse` vocabulary. The decoder used to read all three on any event, so a body like
- * `{"ok": "maybe", "decision": "block"}` denied a tool call the runner would not have blocked — one
- * vocabulary, two sets of rules. Now there is one set.
+ * the `PreToolUse` vocabulary. Read on any event, a body like
+ * `{"ok": "maybe", "decision": "block"}` would deny a tool call the runner would not block — one
+ * vocabulary, two sets of rules.
  */
 export function explicitBlockDirective(body: unknown, event: THookEvent): string | null {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) return null;

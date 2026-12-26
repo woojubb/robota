@@ -8,11 +8,11 @@ import type { IParameterSchema } from '../interfaces/provider';
 /**
  * The tool-INPUT walk enforces the depth the tool schema advertises.
  *
- * Before this, `case 'object'` stopped at `typeof`: a schema could declare a nested object's fields
- * and requirements and nothing on the input path would ever look at them. The depth now belongs to
- * `validateAgainstJsonSchema`, the one complete walk, so the two cannot disagree about the same
- * payload. These tests also pin the ROOT messages callers depend on, because delegating depth must
- * not change what a caller already reads.
+ * Were a nested object checked by `typeof` alone, a schema could declare its fields and
+ * requirements and nothing on the input path would ever look at them. The depth belongs to
+ * `validateAgainstJsonSchema`, the one complete walk, so tool input and model output cannot be
+ * judged by different rules. These tests also pin the ROOT messages callers depend on, because
+ * delegating depth must not change what a caller already reads.
  */
 function errorsFor(
   parameters: Parameters<typeof getValidationErrors>[0],
@@ -133,8 +133,8 @@ describe('tool-input validation — what a call may hold', () => {
 
 describe('tool-input validation — nodes the subset cannot interpret', () => {
   it('refuses a node declaring neither a type nor anyOf instead of accepting it', () => {
-    // Making `type` optional (for union nodes) made this reachable. A silently accepted node is the
-    // failure this item exists to remove, so it is an error rather than a fallthrough.
+    // Reachable because `type` is optional, for union nodes. A silently accepted node would leave
+    // its parameter unchecked, so it is an error rather than a fallthrough.
     const errors = errorsFor({ odd: 1 }, [], { odd: {} });
     expect(errors).toEqual(['Parameter "odd" declares neither a type nor anyOf']);
   });

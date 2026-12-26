@@ -1,6 +1,6 @@
 /**
- * The macOS readers start `ps` and `sysctl`. In secure mode they run in their own session; in plain
- * mode they get exactly the options they always had.
+ * The macOS readers start `ps` and `sysctl`. In secure mode each starts in its own session; in
+ * plain mode, in none of its own.
  */
 
 import { execFileSync } from 'node:child_process';
@@ -30,7 +30,7 @@ function readAll(): Array<[unknown, unknown, Record<string, unknown>]> {
 }
 
 describe('the readers of a start time and of the boot', () => {
-  it('give each probe the options it always had in plain mode', () => {
+  it('start each probe in no session of its own in plain mode', () => {
     const calls = readAll();
 
     expect(calls.map(([file, , options]) => [file, options])).toEqual([

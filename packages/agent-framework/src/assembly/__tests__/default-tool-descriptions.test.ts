@@ -22,7 +22,6 @@ const testHost = createTestFrameworkHost();
  *
  * What these cases do NOT check, stated because the gap is the point: nothing here ties a description
  * to a tool that is actually assembled. The list is hard-coded and the coupling is cross-package.
- * Filed separately; asserting it here would be asserting the defect.
  *
  * The deferred roster below is the one part that IS derived. It has to be: which tools
  * a session withholds is a per-session fact, and a deferred tool the model is never told about
@@ -119,9 +118,9 @@ describe('the deferred roster reaches the assembled system prompt', () => {
     ]);
   });
 
-  it("is byte-identical to today's prompt when nothing is deferred", () => {
-    // The whole no-regression claim in one assertion: a session of resident tools — every session in
-    // the tree today — produces exactly the prompt it produced before the roster existed.
+  it('adds nothing to the prompt when nothing is deferred', () => {
+    // A session of resident tools gets the same prompt as one with no tools to list: no roster, no
+    // header.
     expect(promptFor([RESIDENT])).toBe(promptFor([]));
     expect(promptFor([RESIDENT])).not.toContain(DEFERRED_TOOL_ROSTER_HEADER);
     expect(formatDeferredToolRoster([RESIDENT])).toEqual([]);

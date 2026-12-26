@@ -57,6 +57,7 @@ function harness(rows: readonly ISupervisedSessionRow[], overrides: Partial<IDae
     admit,
     trusted,
     stdout: (text) => { stdout += text; },
+    json: (text) => { stdout += text; },
     stderr: (text) => { stderr += text; },
     root: join(scratch, 'supervised'),
     list: list as unknown as IDaemonCommandOptions['list'],
@@ -162,6 +163,20 @@ describe('test-product daemon', () => {
     expect(await runDaemonCommand(['status'], status.options)).toBe(0);
     expect(status.out()).toBe(`Daemon ${LIVE} running in ${workspace}.\n`);
     for (const out of [started.out(), reused.out(), status.out()]) expect(out).not.toContain(TOKEN);
+  });
+
+  it('gives the program its JSON apart from what it says to a person', async () => {
+    const given: string[] = [];
+    const json = (text: string): void => void given.push(text);
+    for (const args of [['start', '--json'], ['status', '--json'], ['status']]) {
+      const h = harness([daemonRow(LIVE)], { json });
+      expect(await runDaemonCommand(args, h.options)).toBe(0);
+      expect(h.out()).toBe(args.includes('--json') ? '' : `Daemon ${LIVE} running in ${workspace}.\n`);
+    }
+    expect(given.map((text) => JSON.parse(text))).toEqual([
+      { id: LIVE, url: URL_WITH_TOKEN },
+      { running: true, id: LIVE, url: URL_WITH_TOKEN },
+    ]);
   });
 
   it('refuses to launch where admission fails, on stderr with exit 1', async () => {

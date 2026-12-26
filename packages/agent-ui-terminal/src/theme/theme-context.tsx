@@ -2,9 +2,9 @@
  * The resolved theme, published to the tree.
  *
  * The `screen-reader-context` shape: one resolved value in a React context, defaulting to the `dark`
- * built-in outside a provider so a component rendered in a test behaves exactly as it did before the
- * theme existed. Components read `usePalette()` where they used to import `PALETTE`; nothing takes the
- * theme as a prop, so a missed prop cannot leave one component on another theme.
+ * built-in outside a provider so a component rendered in a test needs none. Components read
+ * `usePalette()`; nothing takes the theme as a prop, so a missed prop cannot leave one component on
+ * another theme.
  */
 import React, { createContext, useContext } from 'react';
 
@@ -45,12 +45,12 @@ export function useTheme(): ITuiTheme {
   return useContext(ThemeContext);
 }
 
-/** The colour tokens — the direct replacement for the former `PALETTE` import. */
+/** The colour tokens. */
 export function usePalette(): IThemeColors {
   return useTheme().colors;
 }
 
-/** The animation ramp — the direct replacement for the former `MOTION` import. */
+/** The animation ramp. */
 export function useMotionTokens(): IThemeMotion {
   return useTheme().motion;
 }

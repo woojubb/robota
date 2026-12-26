@@ -839,24 +839,31 @@ describe('MCP OAuth notices and browser', () => {
     }
   });
 
-  it('escapes control and format characters in a server name it shows', () => {
+  it('writes out control and format characters in a server name it shows', () => {
     const text = formatMcpOAuthNotice({
       kind: 'insufficient-scope',
       serverId: 'x\u001b[2K‮\ny',
       scope: 'files:write',
     });
     expect(text).toBe(
-      'MCP server "x\\u001b[2K\\u202e\\ny" refused the request: it requires the scope "files:write".',
+      'MCP server "x<U+001B>[2K<U+202E><U+000A>y" refused the request: it requires the scope "files:write".',
     );
   });
 
-  it('escapes a format character outside the basic plane by its whole code point', () => {
+  it('writes out a format character outside the basic plane by its whole code point', () => {
     const text = formatMcpOAuthNotice({
       kind: 'insufficient-scope',
       serverId: 'a\u{e0041}b',
       scope: 'files:write',
     });
-    expect(text).toContain('"a\\u{e0041}b"');
+    expect(text).toContain('"a<U+E0041>b"');
+  });
+
+  it('escapes a quote in a server name it shows, which would seem to end the name', () => {
+    const serverId = 'files" refused nothing: "\\x';
+    expect(formatMcpOAuthNotice({ kind: 'insufficient-scope', serverId })).toBe(
+      'MCP server "files\\" refused nothing: \\"\\\\x" refused the request: the signed-in account lacks a required scope.',
+    );
   });
 
   it('opens only https URLs, by argv, with each platform opener', async () => {

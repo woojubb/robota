@@ -723,7 +723,7 @@ describe('decodeClientMessage', () => {
     });
   });
 
-  it('keeps the protocol wording for a bad submit prompt', () => {
+  it('says what a submit prompt must be when it refuses one', () => {
     expect(decodeClientMessage({ type: 'submit', prompt: 1 })).toEqual({
       ok: false,
       reason: 'prompt must be a non-empty string',

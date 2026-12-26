@@ -130,7 +130,7 @@ describe('startRuntimeHost', () => {
   beforeEach(() => {
     cwd = makeCanonicalTempDir('runtime-host-');
     // Keep the Node home used for plugin directory resolution isolated from the developer's home.
-    // The runtime has no ambient user settings source, so this no longer admits hooks by itself.
+    // The runtime has no ambient user settings source, so this does not admit hooks by itself.
     homeRoot = makeCanonicalTempDir('runtime-host-home-');
     home = join(homeRoot, 'home');
     mkdirSync(home);
@@ -169,10 +169,6 @@ describe('startRuntimeHost', () => {
     // The bound exists so a WEDGED subsystem cannot block exit. Its own timer must therefore not
     // become a reason to stay alive: the losing side of a `Promise.race` is not cancelled, so an
     // un-unref'd bound keeps the process alive for its full 5s even when shutdown finished in 1ms.
-    //
-    // Measured on `agent --serve` before the fix: teardown done at 1ms, process exit at 5006ms,
-    // with zero handles and a single `Timeout` as the only live resource. The bintest's 8s budget
-    // was passing with a 3s margin over a cost paid on every shutdown.
     //
     // Asserted on the identity of the timers armed during the host's lifetime rather than on elapsed
     // time: a timer armed while the host lived — by the host or the session it built — that has

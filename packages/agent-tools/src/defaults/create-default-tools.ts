@@ -45,10 +45,8 @@ export interface ICreateDefaultToolsOptions {
   /**
    * The execution root every file tool is contained by. REQUIRED.
    *
-   * It was optional, and `child-process-subagent-worker.ts` called this factory with no argument at
-   * all: `cwd` was `undefined`, the path guard was fail-open, and the subagent's `Read` returned
-   * `/etc/hostname`. Requiring it means a construction site that forgets does not compile, which is
-   * the only way a containment root stays a contract rather than a convention.
+   * Requiring it means a construction site that forgets does not compile, which is the only way a
+   * containment root stays a contract rather than a convention.
    */
   cwd: string;
   /**
@@ -57,16 +55,17 @@ export interface ICreateDefaultToolsOptions {
    * sandbox with its own filesystem keeps every file tool, since its files are not the editor's.
    */
   editorFiles?: () => IEditorFileAccess | undefined;
+  /** Milliseconds one `Grep` search may run before it fails with a timeout. Default: 2000. */
+  grepDeadlineMs?: number;
 }
 
 /**
  * Returns `FunctionTool[]`, which is what every factory below actually returns.
  *
- * An earlier revision cast each one to `IToolWithEventService` because session assembly consumes that
- * interface. The cast was lossy in the direction that mattered: `ICapabilityPack.tools` is
- * `readonly FunctionTool[]`, so a pack CONSUMING this set could not assign it without a second cast
- * back — one erasure creating the need for another. `FunctionTool` satisfies `IToolWithEventService`,
- * so session assembly is unaffected and no cast is needed at either end.
+ * Not `IToolWithEventService[]`, the interface session assembly consumes. `ICapabilityPack.tools`
+ * is `readonly FunctionTool[]`, so a pack CONSUMING this set could then not assign it without a
+ * cast. `FunctionTool` satisfies `IToolWithEventService`, so session assembly takes the set as it
+ * is.
  */
 export function createDefaultTools(options: ICreateDefaultToolsOptions): FunctionTool[] {
   // The sandbox's filesystem relation decides where file tools read and write. On a
@@ -86,14 +85,17 @@ export function createDefaultTools(options: ICreateDefaultToolsOptions): Functio
     createReadTool(fileOptions),
     createWriteTool(fileOptions),
     createEditTool(fileOptions),
-    // Built per call, NOT the module-level singletons. A singleton is context-free by
-    // construction, so registering one meant `Glob`/`Grep` could enumerate outside the session's
-    // working directory while `Read`/`Write`/`Edit` were contained.
-    ...(separate ? [] : [createGlobTool(hostFileOptions), createGrepTool(hostFileOptions)]),
-    // MUST 4: also built per call, for the same reason — `webFetchTool` is a module-level
-    // singleton in `agent-tools`, so two concurrently open sessions built from this set (e.g. two
-    // `sessionParticipant`s) shared it and tripped `resource-reused` even though nothing about a
-    // WebFetch tool actually needs to be shared across sessions.
+    // Built per call, because each is bound to this session's `cwd`: a shared instance would search
+    // under another session's root.
+    ...(separate
+      ? []
+      : [
+          createGlobTool(hostFileOptions),
+          createGrepTool({ ...hostFileOptions, deadlineMs: options.grepDeadlineMs }),
+        ]),
+    // Also built per call. `webFetchTool` is a module-level singleton in `agent-tools`: two
+    // concurrently open sessions built from this set (e.g. two `sessionParticipant`s) would share
+    // it and trip `resource-reused`, though nothing about a WebFetch tool needs sharing.
     createWebFetchTool({ userAgent: options.httpUserAgent }),
     createAskUserQuestionTool(),
   ];

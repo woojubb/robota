@@ -1114,10 +1114,10 @@ try {
     await sidebar.locator('[aria-current="true"]', { hasText: 'What did we decide' }).waitFor();
   });
 
-  // Regression for the MUST fix: `session_switched` clears the status before `get-status` answers, so
-  // every switch passes through a transient no-session-id moment, not only the very first one. A
-  // composer that mistook that moment for "no session has ever been known" would leak keystrokes
-  // typed mid-switch into whichever session answered next (or the pre-session fallback key).
+  // `session_switched` clears the status before `get-status` answers, so every switch passes
+  // through a transient no-session-id moment, not only the very first one. A composer that mistook
+  // that moment for "no session has ever been known" would leak keystrokes typed mid-switch into
+  // whichever session answered next (or the pre-session fallback key).
   await scenario('switching between two sidebar sessions keeps each one\'s own draft', async () => {
     // Currently on "What did we decide about the parser?" (the previous scenario switched to it).
     await page.getByLabel('message').fill('draft for the parser session');
@@ -1203,10 +1203,8 @@ try {
     async () => {
       await page.setViewportSize({ width: 390, height: 800 });
       try {
-        // The session-list-covers-the-composer overlay at a narrow width is a separate bug
-        // (the sheet-with-backdrop fix is out of scope here — this PR only owns the
-        // status controls' own collapse). Close it first, the same way a person would, so this
-        // scenario checks what it owns: the status chips and composer, not that unrelated overlay.
+        // At a narrow width the open session list covers the composer. Close it first, the same way
+        // a person would, so this scenario checks what it owns: the status chips and the composer.
         const hideSessions = page.getByRole('button', { name: 'Hide sessions' });
         if ((await hideSessions.count()) > 0) {
           await hideSessions.click();

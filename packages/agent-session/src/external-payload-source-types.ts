@@ -3,7 +3,7 @@
  *
  * Split out of `session-log-sources.ts` so `external-payload-resolution-contracts.ts` can depend
  * on {@link IExternalPayloadSource} without importing back from `session-log-sources.ts`, which
- * previously created an import cycle between the two.
+ * would create an import cycle between the two.
  */
 
 /** Workspace-neutral byte source for relative external-payload references. */

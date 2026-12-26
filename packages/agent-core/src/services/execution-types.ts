@@ -101,7 +101,7 @@ export interface IResolvedProviderInfo {
   /**
    * The tools the model is offered, read PER ROUND — never a per-run snapshot. A deferred
    * tool loaded by a round-N tool call is on the wire in round N+1, which is what a search tool
-   * needs and what the snapshot this replaced made impossible.
+   * needs and what a snapshot would make impossible.
    */
   readAvailableTools: () => IToolSchema[];
   /** The catalog a forcing `toolChoice` loads through before the request is asserted. */
@@ -132,10 +132,9 @@ export interface IExecutionRoundState {
   /**
    * The ORIGINAL value a provider call threw, when a round ended in a provider failure.
    *
-   * The failure used to survive only as `Request failed: ${message}` prose in the
-   * conversation store, and the final result's `error` was rebuilt from that display string —
-   * class, `code`, `category`, `recoverable`, stack and `cause` all destroyed by the round trip.
-   * Carrying the thrown value itself is the only representation that loses nothing.
+   * The conversation store keeps only `Request failed: ${message}`, and an `error` rebuilt from
+   * that display string would have lost its class, `code`, `category`, `recoverable`, stack and
+   * `cause`. Carrying the thrown value itself is the only representation that loses nothing.
    */
   providerFailure?: unknown;
 }

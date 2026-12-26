@@ -126,6 +126,7 @@ async function runPrint(
   sessionResolution: IPrintModeSessionResolution = {},
   beforeExit?: () => Promise<void>,
   orgPolicy?: IOrgPolicy,
+  args: Partial<IParsedCliArgs> = {},
 ): Promise<number> {
   const sessionStore = createNodeHostSessionStore(join(cwd, '.test-product', 'sessions'), {
     sealing: 'plain',
@@ -133,7 +134,7 @@ async function runPrint(
   try {
     await runPrintMode(
       createTestProductRuntime(), testHost, cwd,
-      makeArgs({ positional: [prompt] }),
+      makeArgs({ positional: [prompt], ...args }),
       { provider },
       sessionStore,
       [],
@@ -196,6 +197,42 @@ describe('print mode session resume integration', () => {
     expect(await runPrint(cwd, 'hello', failingProvider, {}, cleanup)).toBe(1);
     expect(cleanup).toHaveBeenCalledTimes(1);
   });
+
+  it('gives stdout the answer as the model wrote it, and the end of its line', async () => {
+    const answer = 'all:\n\tcc \u001b[31mmain.c\u001b[0m\t\u009b2K# done';
+    const { provider } = createRecordingProvider(answer);
+    // A bare run adds no line of its own about the effort.
+    const run = runPrint(cwd, 'Write a Makefile', provider, {}, undefined, undefined, { bare: true });
+    expect(await run).toBe(0);
+    expect(stdoutChunks.join('')).toBe(`${answer}\n`);
+  });
+
+  it.each(['json', 'stream-json'] as const)(
+    'gives stdout the %s of a run as it is, and the end of each line',
+    async (outputFormat) => {
+      // JSON leaves this character as it is, so nothing but the way out could take it away.
+      const answer = 'cc \u009b2Kmain.c # done';
+      const { provider } = createRecordingProvider(answer);
+      const args = { bare: true, outputFormat };
+      expect(await runPrint(cwd, 'Write', provider, {}, undefined, undefined, args)).toBe(0);
+
+      const store = createNodeHostSessionStore(join(cwd, '.test-product', 'sessions'), {
+        sealing: 'plain',
+      });
+      const session_id = store.list()[0]?.id;
+      const written = stdoutChunks.join('');
+      const result = { type: 'result', result: answer, session_id, subtype: 'success' };
+      const streamed = {
+        type: 'stream_event',
+        event: { type: 'content_block_delta', delta: { type: 'text_delta', text: answer } },
+        session_id,
+        // Made up for the event, so it is read from it.
+        uuid: (JSON.parse(written.split('\n')[0]!) as { uuid?: string }).uuid,
+      };
+      const events = outputFormat === 'json' ? [result] : [streamed, result];
+      expect(written).toBe(events.map((event) => `${JSON.stringify(event)}\n`).join(''));
+    },
+  );
 
   it('starts exactly one new session when no resume id is given (continue-or-start)', async () => {
     const { provider } = createRecordingProvider('first answer');

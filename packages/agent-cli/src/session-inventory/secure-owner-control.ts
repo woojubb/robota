@@ -2,6 +2,7 @@ import { createKeyringFileStore, openRegisteredOwnerLink, withinDeadline } from 
 import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
 import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from './supervised-session-control.js';
+import { writeErrorText } from '../terminal-output/for-person.js';
 
 import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 import type { TOwnerControlResult } from '@robota-sdk/agent-transport/link';
@@ -29,7 +30,7 @@ export async function secureOwnerControl(options: {
   const owner = await (options.openOwner ?? (() => openOwnerAtTerminal({
     store: createKeyringFileStore({ path: runtime.layout.userPaths.keyring, root: runtime.layout.userRoot }),
     terminal: openSecureTerminal(), purpose: `${options.command} on ${options.id}`,
-    report: (message) => process.stderr.write(`${message}\n`),
+    report: (message) => writeErrorText(`${message}\n`),
   })))();
   if (owner === undefined) {
     const cli = runtime.vocabulary.cliName;
@@ -38,7 +39,7 @@ export async function secureOwnerControl(options: {
     throw new Error(`Secure runtime control needs an unlock in an interactive terminal. Ask the user to run: ${command}`);
   }
   try {
-    const link = await openRegisteredOwnerLink({ root, id: options.id, generation: row.generation, handover: owner });
+    const link = await openRegisteredOwnerLink({ root, id: options.id, generation: row.generation, handover: owner, deadline });
     try {
       return await withinDeadline(link.control({ command: options.command, fields: options.fields }),
         { deadline, defaultMs: 10_000, expired: 'Secure runtime control timed out.' });

@@ -10,10 +10,12 @@ import {
   createMcpTransport,
 } from '@robota-sdk/agent-transport/mcp';
 
-import { shutdownSession } from './session-shutdown.js';
+import { shutdownFailedSession, shutdownSession } from './session-shutdown.js';
 import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
+import { writeErrorText } from '../terminal-output/for-person.js';
 
+import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { TInteractiveSessionOptions } from '@robota-sdk/agent-framework';
 import type { TAccessTokenAlgorithm } from '@robota-sdk/agent-interface/transport';
 import type { IMcpRemoteAuditRecord } from '@robota-sdk/agent-transport/mcp';
@@ -53,6 +55,7 @@ async function serveHttpCarrier<T>(
   host: IHttpCarrier<T>,
   announce: (endpoint: T) => Promise<void>,
   release: () => Promise<void>,
+  shutdownTimer?: TSessionShutdownTimer,
 ): Promise<void> {
   let onStop: (() => void) | undefined;
   const stopped = new Promise<void>((resolve) => {
@@ -78,14 +81,14 @@ async function serveHttpCarrier<T>(
       try {
         await release();
       } finally {
-        await shutdownSession(session, 'MCP HTTP carrier closed', 'MCP');
+        await shutdownSession(session, 'MCP HTTP carrier closed', 'MCP', shutdownTimer);
       }
     }
   }
 }
 
 function auditToStderr(record: IMcpRemoteAuditRecord): void {
-  process.stderr.write(
+  writeErrorText(
     `MCP HTTP refused: ${record.refusal} (${record.remote}${record.throttled ? ', throttled' : ''})\n`,
   );
 }
@@ -98,6 +101,8 @@ export async function runMcpServeMode(
   stdout: Writable,
   http: IMcpServeHttpOptions = {},
   askClient = false,
+  /** The timer that bounds the session's shutdown; the system's without it. */
+  shutdownTimer?: TSessionShutdownTimer,
 ): Promise<void> {
   if (http.remote !== undefined) {
     if (http.tokenFile !== undefined) {
@@ -132,7 +137,8 @@ export async function runMcpServeMode(
         },
       });
     } catch (error) {
-      await shutdownSession(session, 'MCP HTTP carrier refused its configuration', 'MCP');
+      const reason = 'MCP HTTP carrier refused its configuration';
+      await shutdownFailedSession(session, reason, 'MCP', shutdownTimer);
       throw error;
     }
     return serveHttpCarrier(
@@ -140,11 +146,12 @@ export async function runMcpServeMode(
       session,
       host,
       async (endpoint) => {
-        process.stderr.write(
+        writeErrorText(
           `MCP HTTP listening on ${endpoint.listening} for ${endpoint.url}; authorization server: ${remote.issuer}\n`,
         );
       },
       async () => undefined,
+      shutdownTimer,
     );
   }
   if (http.tokenFile !== undefined && !isAbsolute(http.tokenFile)) {
@@ -179,7 +186,7 @@ export async function runMcpServeMode(
         } finally {
           await file.close();
         }
-        process.stderr.write(
+        writeErrorText(
           `MCP HTTP listening at ${endpoint.url}; bearer token file: ${tokenFile}\n`,
         );
       },
@@ -193,6 +200,7 @@ export async function runMcpServeMode(
           await unlink(tokenFile);
         }
       },
+      shutdownTimer,
     );
     return;
   }
@@ -222,7 +230,7 @@ export async function runMcpServeMode(
     try {
       await transport.stop();
     } finally {
-      await shutdownSession(session, 'MCP stdio carrier closed', 'MCP');
+      await shutdownSession(session, 'MCP stdio carrier closed', 'MCP', shutdownTimer);
     }
   }
 }

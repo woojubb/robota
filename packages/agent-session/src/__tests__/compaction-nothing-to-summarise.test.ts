@@ -1,21 +1,19 @@
 /**
  * A compaction with nothing to summarise must not replace the conversation.
  *
- * `session-history-ops.compact()` guarded on the FULL history and then compacted a DIFFERENT array:
- * it filters system messages out before calling the orchestrator. So a conversation consisting only
- * of system messages passed the guard with a non-empty history, reached the orchestrator with an
- * empty one, took its `return ''` shortcut, and came back as a summary the caller then wrote over
- * the conversation with — clearing it and injecting an empty `[Context Summary]` block.
+ * `session-history-ops.compact()` filters system messages out before calling the orchestrator, so a
+ * guard on the FULL history would let a conversation consisting only of system messages through and
+ * hand the orchestrator an empty one. A summary of nothing, written over the conversation, would
+ * clear it and inject an empty `[Context Summary]` block.
  *
  * That path is reachable from the product: `/compact` is a user-invocable command
- * (`packages/agent-command/src/compact/compact-command-module.ts`) and a fresh session holds exactly
- * one message, the system message, before the first turn.
+ * (`packages/agent-product/src/command/compact/compact-command-module.ts`) and a fresh session
+ * holds exactly one message, the system message, before the first turn.
  *
  * The two halves are tested where they live. The guard belongs to the caller, which is the only
  * thing that knows a system-only conversation is a no-op rather than an error. The orchestrator's
- * `''` contradicted its own documented contract ("always a non-empty string") and was the value that
- * made the overwrite possible, so an empty history reaching it is now a broken invariant, not a
- * silent shortcut.
+ * contract is "always a non-empty string", so an empty history reaching it is a broken invariant,
+ * not a silent shortcut.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -151,10 +149,9 @@ describe('nothing to summarise is a no-op, not a summary', () => {
 
   it('still reports a cancelled turn as cancelled, even with nothing to compact', async () => {
     const session = createSession();
-    // The orchestrator used to make this check for us. The early return happens before the
-    // orchestrator is reached, so the caller has to keep the abort contract itself — otherwise a
-    // cancelled no-op resolves quietly and the contract narrows to "rejects if cancelled AND there
-    // was work", which is a different promise.
+    // The early return happens before the orchestrator is reached, so the caller has to keep the
+    // abort contract itself — otherwise a cancelled no-op resolves quietly and the contract narrows
+    // to "rejects if cancelled AND there was work", which is a different promise.
     mockHistory = [{ role: 'system', content: 'test system' }];
 
     await expect(session.compact(undefined, 'manual', AbortSignal.abort())).rejects.toThrow();
@@ -182,7 +179,7 @@ describe('nothing to summarise is a no-op, not a summary', () => {
     const orchestrator = new CompactionOrchestrator({
       sideCall: directSideCall,
       hookTypeExecutors: [],
-      sessionId: 'core-031-test',
+      sessionId: 'nothing-to-summarise-test',
       cwd: process.cwd(),
       model: 'test-model',
     });
@@ -197,8 +194,8 @@ describe('nothing to summarise is a no-op, not a summary', () => {
       }),
     } as unknown as IAIProvider;
 
-    // The value that made the overwrite possible was `''` — a string the caller happily wrote over
-    // the conversation with. It must not come back at all.
+    // `''` is a string the caller would write over the conversation as its summary. It must not
+    // come back at all.
     await expect(orchestrator.compact(provider, [])).rejects.toBeInstanceOf(CompactionError);
   });
 });

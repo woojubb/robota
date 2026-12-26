@@ -76,7 +76,7 @@ function initRepo(path: string, env: NodeJS.ProcessEnv): void {
 }
 
 async function makeFixture(): Promise<IFixture> {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-flow2006-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-deeplink-')));
   const home = join(root, 'home');
   mkdirSync(home, { recursive: true });
   writeProviderSettings(home);
@@ -186,7 +186,7 @@ describe('configured open deep link through the CLI binary', () => {
     session = spawnTui({
       projectDir: current.elsewhere,
       homeDir: current.home,
-      args: ['open', link(current), '--name', 'flow2006'],
+      args: ['open', link(current), '--name', 'deeplink'],
       env: current.env as Record<string, string>,
     });
 

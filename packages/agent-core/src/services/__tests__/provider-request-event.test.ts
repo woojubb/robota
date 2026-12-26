@@ -1,14 +1,14 @@
 /**
  * `provider_request` must describe the request that was actually sent.
  *
- * The event was emitted BEFORE the provider call, carrying the caller's `conversationMessages`. The
- * structured-output transport guard adds a system instruction that array does not contain — so for a
- * provider with no schema parameter, the session log recorded a request the model never received,
- * and a replay driven from that log could not reproduce the turn.
+ * The structured-output transport guard adds a system instruction that the caller's
+ * `conversationMessages` do not contain. An event that carried those would, for a provider with no
+ * schema parameter, record a request the model never received, and a replay driven from that log
+ * could not reproduce the turn.
  *
- * This drives a real `ConversationAgent` turn rather than calling the round helper directly, because the defect
- * lives in the ORDER of two calls in `execution-round-streaming.ts`: emit, then assemble. A test that
- * calls the assembler cannot see that ordering, which is exactly why the emit path had no guard.
+ * This drives a real `ConversationAgent` turn rather than calling the round helper directly,
+ * because what matters is the ORDER in `execution-round-provider.ts`: assemble the request, then
+ * report it. A test that calls the assembler cannot see that ordering.
  */
 
 import { describe, expect, it } from 'vitest';
@@ -138,12 +138,12 @@ describe('provider_request describes what was sent', () => {
   });
 
   /**
-   * The same rule, now applied to `tools`.
+   * The same rule, for `tools`.
    *
-   * The event logged `resolved.availableTools`, the array the round was ASSEMBLED from. That already
-   * diverged from the wire whenever the model-capability guard removed the tools, and residency
-   * makes the gap routine: the request carries the offered projection, not the registry. A replay
-   * driven from an envelope describing tools the model was never shown cannot reproduce the turn.
+   * The event carries the tools the request carries, not the registry the round is assembled from.
+   * The two differ whenever the model-capability guard removes the tools, and residency makes the
+   * gap routine: the request carries the offered projection. A replay driven from an envelope
+   * describing tools the model was never shown cannot reproduce the turn.
    *
    * The loader is registered because withholding a schema without one is refused
    * (`DEFERRED_WITHOUT_LOADER_MESSAGE`): a catalogue the model cannot search is a dead end, so a

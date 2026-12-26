@@ -31,7 +31,7 @@ import {
   createDefaultTuiCliAdapter,
   createNodeKeybindingsSource,
 } from '@robota-sdk/agent-ui-terminal';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startCli } from '../../cli.js';
 import { startCliCore } from '../../cli-core.js';
@@ -110,6 +110,7 @@ process.setMaxListeners(process.getMaxListeners() + 40);
 
 const testHost = createTestFrameworkHost();
 const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-secure-writer-')));
+afterAll(() => rmSync(TMP_BASE, { recursive: true, force: true }));
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
 const PROMPT = 'PROMPT-CANARY-writer-surface-7c1e';
@@ -573,7 +574,7 @@ describe('the writer surfaces in secure conversations', () => {
       await options.transportRegistry.stopAll();
     });
 
-    it('binds its WebSocket listener in a plain state root, as before', async () => {
+    it('binds its WebSocket listener in a plain state root', async () => {
       const plainHome = join(TMP_BASE, 'plain-terminal-home');
       mkdirSync(plainHome, { recursive: true });
       const plain = createTestProductRuntime('test-product', { HOME: plainHome });

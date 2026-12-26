@@ -17,6 +17,7 @@ import { join } from 'node:path';
 
 import { createRemoteUrlReader, resolveLaunchInvocation, stripOpenInvocation } from './index.js';
 import { userPaths } from '../product/user-paths.js';
+import { writeErrorText } from '../terminal-output/for-person.js';
 
 import type { IResolveLaunchInvocationDeps, TLaunchTargetTrust } from './index.js';
 
@@ -93,7 +94,7 @@ export async function applyLaunchInvocation(runtime: ICliRuntimeContext): Promis
   const outcome = await resolveLaunchInvocation(process.argv, createLaunchInvocationDeps(runtime));
   if (outcome.kind === 'not-an-open-invocation') return { kind: 'continue' };
   if (outcome.kind === 'refused') {
-    process.stderr.write(`${outcome.message}\n`);
+    writeErrorText(`${outcome.message}\n`);
     process.exitCode = outcome.exitCode;
     return { kind: 'refused' };
   }

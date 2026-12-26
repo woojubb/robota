@@ -6,18 +6,16 @@ import { OpenAIProvider } from '../provider';
 import type { IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
 
 /**
- * `strictTools` no longer closes schemas inside `responses-converter.ts`; the
- * projection step (`AbstractAIProvider.projectTools()`, `STRICT_TOOL_SCHEMA_PROFILE`) runs BEFORE the
- * converter now. This test drives the real `OpenAIProvider` end to end (profile → projector →
- * converter) over a fake Responses client and asserts the request's `parameters` is byte-identical to
- * today's `closeObjectSchemas(input, { requireAllProperties: true, optionalAsNullable: true })` for a
- * fixture the projector does not reject — strict mode keeps the capability it had when closing ran
- * inline.
+ * With `strictTools`, the projection step (`AbstractAIProvider.projectTools()`,
+ * `STRICT_TOOL_SCHEMA_PROFILE`) closes the schemas, BEFORE `responses-converter.ts` runs. This test
+ * drives the real `OpenAIProvider` end to end (profile → projector → converter) over a fake
+ * Responses client and asserts the request's `parameters` is byte-identical to
+ * `closeObjectSchemas(input, { requireAllProperties: true, optionalAsNullable: true })` for a
+ * fixture the projector does not reject.
  *
- * This stays true below: strict mode does not accept an arbitrary JSON Schema —
- * every object node, nested included, must carry `additionalProperties: false` and list all of its
- * properties in `required` — so a schema that is correct for this repository was rejected whenever a
- * caller opted in, root included.
+ * Strict mode does not accept an arbitrary JSON Schema — every object node, nested included, must
+ * carry `additionalProperties: false` and list all of its properties in `required` — so a schema
+ * that is correct for this repository would be rejected as it is, root included.
  */
 
 vi.mock('openai', () => {

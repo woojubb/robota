@@ -40,6 +40,8 @@ export interface IDesktopCliControllerOptions {
   readonly chooseTrust: (question: IDesktopTrustQuestion) => Promise<TDesktopTrustChoice>;
   /** A host-owned approval action; by default the Electron main process calls the live broker. */
   readonly approveTrust?: (folder: string, candidate: string) => Promise<boolean>;
+  /** How long the live broker may stay silent on that approval: ten seconds without it, no limit at 0. */
+  readonly brokerTimeoutMs?: number;
 }
 
 const OS_VARIABLES = [
@@ -103,7 +105,7 @@ export function desktopContentSecurityPolicy(port: number | undefined): string {
 /** One attachment owner for initial launch and reconnect. The CLI daemon outlives this controller. */
 export function createDesktopCliController(options: IDesktopCliControllerOptions) {
   const environment = Object.freeze({ ...options.environment });
-  const runtime = createProductCliHost(options.artifact).resolveRuntime({ environment });
+  const runtime = createProductCliHost(options.artifact).resolveRuntime({ environment, brokerTimeoutMs: options.brokerTimeoutMs });
   const config = runtime.config;
   const scoped = scopeProductEnvironment(environment, embeddedProductIdentity(config));
   let latest: Promise<TDesktopAttachment> | null = null;
@@ -139,7 +141,9 @@ export function createDesktopCliController(options: IDesktopCliControllerOptions
       if (choice === 'trust') {
         if (trust.candidate === undefined) return { ok: false, detail: 'The prepared workspace approval is unavailable.' };
         const approved = options.approveTrust === undefined
-          ? await approvePreparedCandidate(config.storage.userRoot, trust.question.folder, trust.candidate)
+          ? await approvePreparedCandidate(config.storage.userRoot, trust.question.folder, trust.candidate, {
+              timeoutMs: runtime.brokerTimeoutMs,
+            })
           : await options.approveTrust(trust.question.folder, trust.candidate);
         if (!approved) return { ok: false, detail: 'Workspace trust grant failed.' };
         const renewed = await options.execute(['trust', 'status', '--json'], childEnvironment());

@@ -86,9 +86,9 @@ export function loadSessionRecord(
   activeBranch: IActiveBranchPointer | undefined;
   /**
    * The ASSEMBLED system message the record was persisted with. Every persist writes it
-   * (`interactive-session-persistence.ts`) and, until this item, nothing read it back. A fork
-   * inherits it verbatim — that is what "a copy of the conversation" means for the prompt half.
-   * `undefined` for a record written without one, which then rebuilds the prompt as before.
+   * (`interactive-session-persistence.ts`). A fork inherits it verbatim — that is what "a copy of
+   * the conversation" means for the prompt half. `undefined` for a record written without one,
+   * which then rebuilds the prompt.
    */
   restoredSystemPrompt: string | undefined;
   /** The sections `restoredSystemPrompt` was composed from, when the record carried them. */

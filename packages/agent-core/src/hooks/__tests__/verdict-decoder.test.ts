@@ -1,11 +1,10 @@
 /**
  * The shared `{ ok, reason }` decoder.
  *
- * Three executors used to carry three copies of `(body as { ok: boolean }).ok` plus a truthiness
- * test, so a malformed body produced a verdict rather than a failure — and WHICH verdict depended
- * on which side of JavaScript's truthiness the junk fell on. The table below is deliberately
- * exhaustive over both sides, because a decoder tested only on the truthy half would still coerce
- * the falsy half into a denial nobody issued.
+ * A truthiness test on `ok` would turn a malformed body into a verdict rather than a failure — and
+ * WHICH verdict would depend on which side of JavaScript's truthiness the junk falls on. The table
+ * below is deliberately exhaustive over both sides, because a decoder tested only on the truthy
+ * half would still coerce the falsy half into a denial nobody issued.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -49,7 +48,7 @@ describe('decodeHookVerdict', () => {
     });
   });
 
-  // The truthy half — each of these USED to be read as allow, silently disabling the gate.
+  // The truthy half — read as allow, each of these would silently disable the gate.
   describe('a truthy non-boolean `ok` is error, never allow', () => {
     it.each([
       ['string "false"', { ok: 'false' }],
@@ -65,8 +64,8 @@ describe('decodeHookVerdict', () => {
     });
   });
 
-  // The falsy half — each of these USED to be read as deny, blocking a tool call on a verdict no
-  // hook rendered. This is the direction that is easy to miss, because "it blocked" looks safe.
+  // The falsy half — read as deny, each of these would block a tool call on a verdict no hook
+  // rendered. This is the direction that is easy to miss, because "it blocked" looks safe.
   describe('a falsy or absent `ok` is error, never deny', () => {
     it.each([
       ['empty object', {}],
@@ -117,9 +116,9 @@ describe('decodeHookVerdict', () => {
     expect(outcome.reason).toContain('…');
   });
 
-  // ── Regression: an explicit denial survives an undecodable `ok` ────────────────────────────
+  // ── An explicit denial survives an undecodable `ok` ────────────────────────────
   //
-  // An endpoint that answered `{"ok":"false","continue":false}` explicitly said block. One
+  // An endpoint that answers `{"ok":"false","continue":false}` explicitly says block. One
   // malformed field must not turn the WHOLE body into an `error`: that outcome says the hook
   // reached no verdict, so the denial and its reason would be lost.
   describe('an explicit block directive is a verdict even when `ok` is undecodable', () => {
@@ -156,8 +155,8 @@ describe('decodeHookVerdict', () => {
     });
 
     it('a FALSY undecodable `ok` with a directive still blocks', () => {
-      // The other truthiness direction: `{}`-shaped bodies used to block by accident. With a real
-      // directive present they must block on purpose.
+      // The other truthiness direction: a falsy `ok` must not block by accident, and with a real
+      // directive present the body must block on purpose.
       const body = { ok: null, continue: false };
       expect(decodeHookVerdict(JSON.stringify(body), 'agent', 'PreToolUse').outcome).toBe('deny');
     });
@@ -174,9 +173,9 @@ describe('decodeHookVerdict', () => {
 
   // ── The decoder scopes directives by event exactly as `runHooks` does ──────────
   //
-  // `{"ok": "maybe", "decision": "block"}` on PreToolUse used to DENY here while the runner reads
-  // `decision` only on UserPromptSubmit — one vocabulary, two sets of rules, and the decoder's
-  // broader reading escaped the runner's narrower one because a `deny` outcome is never re-scoped.
+  // `{"ok": "maybe", "decision": "block"}` on PreToolUse must not DENY here: the runner reads
+  // `decision` only on UserPromptSubmit and never re-scopes a `deny` outcome, so a broader reading
+  // by the decoder would escape the runner's narrower one.
   describe('block directives are scoped by event, as the runner scopes them', () => {
     it('decision: "block" is not a PreToolUse directive — the body stays undecodable', () => {
       const body = { ok: 'maybe', decision: 'block' };

@@ -1,8 +1,8 @@
 /**
  * The CLI's WebSocket transport opens through its `SECURE_SURFACES` row. The TUI,
  * `--serve`, a daemon and the desktop sidecar all start it through the transport registry, so the
- * gate wraps the bound adapter the CLI registers. Plain mode binds exactly as before: loopback, the
- * launch token, and the settings `/transport` lists. Secure mode refuses it before anything binds.
+ * gate wraps the bound adapter the CLI registers. Plain mode binds loopback, admits only the launch
+ * token, and keeps the settings `/transport` lists. Secure mode refuses it before anything binds.
  */
 import { request } from 'node:http';
 
@@ -68,7 +68,7 @@ function closeCode(url: string): Promise<number> {
 }
 
 describe('the WebSocket transport in plain mode', () => {
-  it('binds loopback and admits only the launch token, as before the gate', async () => {
+  it('listens on loopback and refuses a client without the launch token', async () => {
     const { registry, wsTransport } = await transports();
     await registry.startAll();
     try {

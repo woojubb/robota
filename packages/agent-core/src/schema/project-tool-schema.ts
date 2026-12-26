@@ -1,14 +1,11 @@
 /**
  * Project an MCP tool's schema into what one provider's wire format can actually carry.
  *
- * Four converters used to reshape `IToolSchema.parameters` independently and disagreed with each
- * other and with the provider APIs (Anthropic cast it straight through, the openai-compatible family
- * shallow-spread it, OpenAI closed objects only when `strictTools` was on, Gemini rebuilt it field by
- * field and silently dropped anything it did not copy). A schema a provider rejects failed the WHOLE
- * request, or was silently narrowed. `projectToolSchema` is the one shared, tested projector every
- * provider calls instead: pure, deterministic, never throws, never mutates its input. A tool that
- * cannot be projected is REJECTED with a structured diagnostic — never dropped silently, never sent
- * in another shape (No Fallback Policy).
+ * Providers accept different subsets of JSON Schema, and a schema one of them rejects fails the
+ * WHOLE request. A converter per provider could disagree with the others, or narrow a schema
+ * silently. `projectToolSchema` is the one shared, tested projector every provider calls: pure,
+ * deterministic, never throws, never mutates its input. A tool that cannot be projected is REJECTED
+ * with a structured diagnostic — never dropped silently, never sent in another shape.
  *
  * This is NOT a second validator. `agent-mcp/src/third-party-schema.ts` stays the one
  * narrowing step for untrusted third-party schemas down to `IParameterSchema`; this module only
@@ -215,9 +212,9 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The refusal walk (§ Decision, "Refusals"). Depth and node count are counted over the WHOLE graph,
- * not just the branch that eventually fails, so two calls on the same schema agree regardless of
- * which branch a caller happens to look at (determinism).
+ * The refusal walk. Depth and node count are counted over the WHOLE graph, not just the branch that
+ * eventually fails, so two calls on the same schema agree regardless of which branch a caller
+ * happens to look at (determinism).
  */
 function findRejection(
   node: unknown,

@@ -1,9 +1,9 @@
 /**
  * Several served runtimes in one workspace, each started by the real CLI composition in a process of
- * its own. A runtime's launch used to reuse the workspace's empty saved session even when another
- * live runtime held that session's writer claim, so the next background session or daemon was
- * refused with a claim message about a session nobody had opened. Now a claimed session is skipped
- * and a fresh one starts, while the claim stays the only fence: no two processes write one session.
+ * its own. A launch reuses the workspace's empty saved session, but not one whose writer claim
+ * another live runtime holds: that one is skipped and a fresh one starts. Otherwise the next
+ * background session or daemon would be refused with a claim message about a session nobody had
+ * opened. And the claim stays the only fence: no two processes write one session.
  */
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';

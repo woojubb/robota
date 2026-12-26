@@ -19,8 +19,8 @@ function row(
   extra: { live?: boolean; clients?: number } = {},
   updatedAt = '2026-09-26T00:00:00.000Z',
 ) {
-  // `title` is what the row now shows; `preview` still rides along on the wire but is no
-  // longer what the sidebar renders, so it is set to the same text here for these count-focused tests.
+  // `title` is what the row shows; `preview` is only the row's tooltip, so it is set to the same
+  // text here for these count-focused tests.
   return { id, cwd: '/w', updatedAt, messageCount: 1, preview, title: preview, ...extra };
 }
 
@@ -133,10 +133,10 @@ describe('SessionSidebar rows have a clean accessible name and a description', (
     expect(document.getElementById(describedBy!)?.textContent).toBe('just now');
   });
 
-  it('REGRESSION: a live row with other clients keeps that status reachable via aria-describedby, not just in the (now name-overridden) visible text', () => {
+  it('a live row with other clients gives that status, beside the relative time, through aria-describedby', () => {
     // The explicit aria-label above replaces name-from-content outright, so the live dot's and "N
-    // other(s)" span's own text stopped reaching the accessible name — this asserts they are folded
-    // back in as a description instead, alongside the relative time.
+    // other(s)" span's own text do not reach the accessible name — this asserts they are given as a
+    // description instead, alongside the relative time.
     renderSidebar({
       currentSessionId: 'shared',
       sessions: [

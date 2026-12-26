@@ -490,10 +490,10 @@ describe('ConversationAgent Class - New Configuration API', () => {
     });
 
     it('should handle multiple destroy calls safely', async () => {
-      // This used to assert `expect(true).toBe(true)` — it could only have caught a
-      // synchronous throw, so a second destroy that re-ran the whole cleanup chain (double-disposing
-      // every plugin) would have kept it green. Idempotency is the claim, so idempotency is what is
-      // measured: the terminal-state guard in ConversationAgent.destroy() must short-circuit the second call.
+      // A check that nothing throws would stay green for a second destroy that re-ran the whole
+      // cleanup chain and disposed every plugin twice. Idempotency is the claim, so idempotency is
+      // what is measured: the terminal-state guard in ConversationAgent.destroy() must
+      // short-circuit the second call.
       const agent = new ConversationAgent(config);
       const pluginDispose = vi.spyOn(mockPlugin, 'dispose');
 

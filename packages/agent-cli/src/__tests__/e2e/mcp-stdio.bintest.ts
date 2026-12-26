@@ -6,7 +6,8 @@ import {
 import { fromSource } from '../helpers/source-run.js';
 import { NO_REQUEST_TIMEOUT } from '../helpers/start-deadline.js';
 import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { endChild } from '../helpers/real-runtime.js';
+import { openTestHome } from '../helpers/test-home.js';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -14,7 +15,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 const PRODUCT_BIN = fileURLToPath(new URL('../../../bin/agent.cjs', import.meta.url));
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'cross-fidelity.jsonl');
@@ -128,12 +129,21 @@ async function startExternalMcpProbe(): Promise<{
   };
 }
 
+/** A working folder that goes with the test, after what the test started in it. */
+function makeWorkingDirectory(prefix: string): string {
+  const cwd = makeCanonicalTempDir(prefix);
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  return cwd;
+}
+
 describe('MCP serve through a synthetic host and the built-in binary', () => {
   it('serves and consumes MCP tools through one admitted product session', async () => {
     const server = await startExternalMcpProbe();
-    const cwd = makeCanonicalTempDir('test-product-mcp-bidirectional-cwd-');
+    onTestFinished(() => server.close());
+    const cwd = makeWorkingDirectory('test-product-mcp-bidirectional-cwd-');
     const home = makeCanonicalTempDir('test-product-mcp-bidirectional-home-');
-    mkdirSync(join(home, '.test-product'));
+    await openTestHome(home);
+    mkdirSync(join(home, '.test-product'), { recursive: true });
     writeFileSync(join(cwd, 'served-after-client-close.txt'), 'SERVED_STILL_READY');
     writeFileSync(
       join(home, '.test-product', 'settings.json'),
@@ -162,67 +172,60 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       stderr: 'pipe',
     });
     const client = new Client({ name: 'bidirectional-test', version: '1' });
+    onTestFinished(() => client.close());
     let diagnostics = '';
-    let carrierClosed = false;
     transport.stderr?.on('data', (chunk: Buffer) => {
       diagnostics += chunk.toString();
     });
-    try {
-      await client.connect(transport, NO_REQUEST_TIMEOUT).catch((error: unknown) => {
-        throw new Error(`Bidirectional host refused startup: ${String(error)}\n${diagnostics}`);
-      });
-      const names = (await client.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
-      expect(names).toContain('probe__echo');
-      expect(names).toContain('test-product_submit');
-      const turn = await client.callTool({
-        name: 'test-product_submit',
-        arguments: { prompt: 'Use probe' },
-      }, NO_REQUEST_TIMEOUT);
-      expect(turn.isError, diagnostics).not.toBe(true);
-      expect(JSON.stringify(turn)).toContain('BIDIRECTIONAL_COMPLETE');
-      const turnCall = server.calls.find((call) => call.method === 'tools/call');
-      expect(turnCall?.params).toEqual({ name: 'echo', arguments: { text: 'BIDIRECTIONAL_CALL' } });
-      const directResult = await client.callTool({
-        name: 'probe__echo',
-        arguments: { text: 'DIRECT_CALL' },
-      }, NO_REQUEST_TIMEOUT);
-      expect(directResult.isError).not.toBe(true);
-      expect(JSON.stringify(directResult)).toContain('EXTERNAL_MCP_OK');
-      expect(server.calls.filter((call) => call.method === 'tools/call').at(-1)?.params).toEqual({
-        name: 'echo',
-        arguments: { text: 'DIRECT_CALL' },
-      });
-      await server.streamOpened;
-      expect(server.isStreamClosed()).toBe(false);
-      server.failCalls();
-      const failedOutbound = await client.callTool({
-        name: 'probe__echo',
-        arguments: { text: 'FAIL_CALL' },
-      }, NO_REQUEST_TIMEOUT);
-      expect(failedOutbound.isError).toBe(true);
-      expect(JSON.stringify(failedOutbound)).toContain('EXTERNAL_MCP_FAILURE');
-      const servedAfterClientClose = await client.callTool({
-        name: 'Read',
-        arguments: { filePath: join(cwd, 'served-after-client-close.txt') },
-      }, NO_REQUEST_TIMEOUT);
-      expect(servedAfterClientClose.isError).not.toBe(true);
-      expect(JSON.stringify(servedAfterClientClose)).toContain('SERVED_STILL_READY');
-      await client.close();
-      carrierClosed = true;
-      await server.streamClosed;
-      expect(server.isStreamClosed()).toBe(true);
-    } finally {
-      if (!carrierClosed) await client.close();
-      await server.close();
-      rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home);
-    }
+    await client.connect(transport, NO_REQUEST_TIMEOUT).catch((error: unknown) => {
+      throw new Error(`Bidirectional host refused startup: ${String(error)}\n${diagnostics}`);
+    });
+    const names = (await client.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
+    expect(names).toContain('probe__echo');
+    expect(names).toContain('test-product_submit');
+    const turn = await client.callTool({
+      name: 'test-product_submit',
+      arguments: { prompt: 'Use probe' },
+    }, NO_REQUEST_TIMEOUT);
+    expect(turn.isError, diagnostics).not.toBe(true);
+    expect(JSON.stringify(turn)).toContain('BIDIRECTIONAL_COMPLETE');
+    const turnCall = server.calls.find((call) => call.method === 'tools/call');
+    expect(turnCall?.params).toEqual({ name: 'echo', arguments: { text: 'BIDIRECTIONAL_CALL' } });
+    const directResult = await client.callTool({
+      name: 'probe__echo',
+      arguments: { text: 'DIRECT_CALL' },
+    }, NO_REQUEST_TIMEOUT);
+    expect(directResult.isError).not.toBe(true);
+    expect(JSON.stringify(directResult)).toContain('EXTERNAL_MCP_OK');
+    expect(server.calls.filter((call) => call.method === 'tools/call').at(-1)?.params).toEqual({
+      name: 'echo',
+      arguments: { text: 'DIRECT_CALL' },
+    });
+    await server.streamOpened;
+    expect(server.isStreamClosed()).toBe(false);
+    server.failCalls();
+    const failedOutbound = await client.callTool({
+      name: 'probe__echo',
+      arguments: { text: 'FAIL_CALL' },
+    }, NO_REQUEST_TIMEOUT);
+    expect(failedOutbound.isError).toBe(true);
+    expect(JSON.stringify(failedOutbound)).toContain('EXTERNAL_MCP_FAILURE');
+    const servedAfterClientClose = await client.callTool({
+      name: 'Read',
+      arguments: { filePath: join(cwd, 'served-after-client-close.txt') },
+    }, NO_REQUEST_TIMEOUT);
+    expect(servedAfterClientClose.isError).not.toBe(true);
+    expect(JSON.stringify(servedAfterClientClose)).toContain('SERVED_STILL_READY');
+    await client.close();
+    await server.streamClosed;
+    expect(server.isStreamClosed()).toBe(true);
   });
 
   it('serves canonical tools, executes an allowed tool, denies a blocked tool and exits on stdin close', async () => {
-    const cwd = makeCanonicalTempDir('test-product-mcp-cwd-');
+    const cwd = makeWorkingDirectory('test-product-mcp-cwd-');
     const home = makeCanonicalTempDir('test-product-mcp-home-');
-    mkdirSync(join(home, '.robota'));
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
+    mkdirSync(join(home, '.robota'), { recursive: true });
     writeFileSync(
       join(home, '.robota', 'settings.json'),
       JSON.stringify({
@@ -246,17 +249,15 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     const env = createBuiltInBinaryEnvironment(home);
     // Control: without the deny, the same server lists `Shell`, so its absence below is the deny's doing.
     const control = new Client({ name: 'binary-test-control', version: '1' });
+    onTestFinished(() => control.close());
     await control.connect(
       new StdioClientTransport({ command: process.execPath, args: serveArgs, cwd, env }),
       NO_REQUEST_TIMEOUT,
     );
-    try {
-      const controlNames = (await control.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
-      expect(controlNames).toContain('Shell');
-      expect(controlNames).toContain('Bash');
-    } finally {
-      await control.close();
-    }
+    const controlNames = (await control.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
+    expect(controlNames).toContain('Shell');
+    expect(controlNames).toContain('Bash');
+    await control.close();
     const transport = new StdioClientTransport({
       command: process.execPath,
       args: [...serveArgs, '--denied-tools', 'Shell'],
@@ -265,42 +266,39 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       stderr: 'pipe',
     });
     const client = new Client({ name: 'binary-test', version: '1' });
+    onTestFinished(() => client.close());
     let diagnostics = '';
     transport.stderr?.on('data', (chunk: Buffer) => {
       diagnostics += chunk.toString();
     });
-    try {
-      await client.connect(transport, NO_REQUEST_TIMEOUT);
-      const names = (await client.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
-      expect(names).toContain('Read');
-      expect(names).toContain('robota_submit');
-      // A tool denied outright by name is withheld from the catalog rather than listed and then refused.
-      expect(names).not.toContain('Shell');
-      // `Bash` is an alias of the same shell tool, so denying `Shell` withholds it too.
-      expect(names).not.toContain('Bash');
-      const allowed = await client.callTool({
-        name: 'Read',
-        arguments: { filePath: join(cwd, 'message.txt') },
-      }, NO_REQUEST_TIMEOUT);
-      expect(allowed.isError).not.toBe(true);
-      expect(JSON.stringify(allowed)).toContain('MCP_STDIO_OK');
-      const denied = await client.callTool({ name: 'Shell', arguments: { command: 'true' } }, NO_REQUEST_TIMEOUT);
-      expect(denied.isError).toBe(true);
-      expect(JSON.stringify(denied)).toContain('Unknown tool: Shell');
-      expect(diagnostics).not.toMatch(/MCP_STDIO_OK/);
-    } finally {
-      await client.close();
-      rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home, createBuiltInBinaryRuntime(home));
-    }
+    await client.connect(transport, NO_REQUEST_TIMEOUT);
+    const names = (await client.listTools(undefined, NO_REQUEST_TIMEOUT)).tools.map((tool) => tool.name);
+    expect(names).toContain('Read');
+    expect(names).toContain('robota_submit');
+    // A tool denied outright by name is withheld from the catalog rather than listed and then refused.
+    expect(names).not.toContain('Shell');
+    // `Bash` is an alias of the same shell tool, so denying `Shell` withholds it too.
+    expect(names).not.toContain('Bash');
+    const allowed = await client.callTool({
+      name: 'Read',
+      arguments: { filePath: join(cwd, 'message.txt') },
+    }, NO_REQUEST_TIMEOUT);
+    expect(allowed.isError).not.toBe(true);
+    expect(JSON.stringify(allowed)).toContain('MCP_STDIO_OK');
+    const denied = await client.callTool({ name: 'Shell', arguments: { command: 'true' } }, NO_REQUEST_TIMEOUT);
+    expect(denied.isError).toBe(true);
+    expect(JSON.stringify(denied)).toContain('Unknown tool: Shell');
+    expect(diagnostics).not.toMatch(/MCP_STDIO_OK/);
   });
 
   it('keeps startup refusal off stdout and exits nonzero', async () => {
     const home = makeCanonicalTempDir('test-product-mcp-invalid-home-');
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
     const child = spawn(process.execPath, [PRODUCT_BIN, 'mcp', 'serve', '--serve'], {
       stdio: ['pipe', 'pipe', 'pipe'],
       env: createBuiltInBinaryEnvironment(home),
     });
+    onTestFinished(() => endChild(child));
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
@@ -309,39 +307,35 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
     expect(exit).toBe(1);
     expect(stdout).toBe('');
     expect(stderr).toContain('cannot be combined');
-    await removeTestHome(home, createBuiltInBinaryRuntime(home));
   });
 
   it('refuses an untrusted Git workspace before connecting the carrier', async () => {
-    const cwd = makeCanonicalTempDir('test-product-mcp-untrusted-cwd-');
+    const cwd = makeWorkingDirectory('test-product-mcp-untrusted-cwd-');
     const home = makeCanonicalTempDir('test-product-mcp-untrusted-home-');
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
     execFileSync('git', ['init', '-q', cwd]);
     const child = spawn(process.execPath, [PRODUCT_BIN, 'mcp', 'serve'], {
       cwd,
       env: createBuiltInBinaryEnvironment(home),
       stdio: ['pipe', 'pipe', 'pipe'],
     });
+    onTestFinished(() => endChild(child));
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()));
     child.stderr.on('data', (chunk: Buffer) => (stderr += chunk.toString()));
-    try {
-      const exit = await new Promise<number | null>((resolve) => child.once('close', resolve));
-      expect(exit).toBe(1);
-      expect(stdout).toBe('');
-      expect(stderr).toContain('Workspace trust is required');
-    } finally {
-      if (child.exitCode === null) child.kill('SIGKILL');
-      rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home, createBuiltInBinaryRuntime(home));
-    }
+    const exit = await new Promise<number | null>((resolve) => child.once('close', resolve));
+    expect(exit).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('Workspace trust is required');
   });
 
   // Windows delivers no SIGTERM: the process ends there without running a handler.
   it.skipIf(process.platform === 'win32')('exits cleanly on SIGTERM after the carrier is ready', async () => {
-    const cwd = makeCanonicalTempDir('test-product-mcp-signal-cwd-');
+    const cwd = makeWorkingDirectory('test-product-mcp-signal-cwd-');
     const home = makeCanonicalTempDir('test-product-mcp-signal-home-');
-    mkdirSync(join(home, '.robota'));
+    await openTestHome(home, createBuiltInBinaryRuntime(home));
+    mkdirSync(join(home, '.robota'), { recursive: true });
     writeFileSync(
       join(home, '.robota', 'settings.json'),
       JSON.stringify({
@@ -360,6 +354,7 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
         stdio: ['pipe', 'pipe', 'pipe'],
       },
     );
+    onTestFinished(() => endChild(child));
     let stdout = '';
     const ready = new Promise<void>((resolve) => {
       child.stdout.on('data', (chunk: Buffer) => {
@@ -368,33 +363,27 @@ describe('MCP serve through a synthetic host and the built-in binary', () => {
       });
     });
     const exit = new Promise<number | null>((resolve) => child.once('close', resolve));
-    try {
-      child.stdin.write(
-        JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'initialize',
-          params: {
-            protocolVersion: '2025-03-26',
-            capabilities: {},
-            clientInfo: { name: 'signal-test', version: '1' },
-          },
-        }) + '\n',
-      );
-      await ready;
-      expect(JSON.parse(stdout.split('\n')[0] ?? '')).toMatchObject({ id: 1, result: {} });
-      child.kill('SIGTERM');
-      expect(await exit).toBe(0);
-      expect(
-        stdout
-          .trim()
-          .split('\n')
-          .every((line) => JSON.parse(line).jsonrpc === '2.0'),
-      ).toBe(true);
-    } finally {
-      if (child.exitCode === null) child.kill('SIGKILL');
-      rmSync(cwd, { recursive: true, force: true });
-      await removeTestHome(home, createBuiltInBinaryRuntime(home));
-    }
+    child.stdin.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'signal-test', version: '1' },
+        },
+      }) + '\n',
+    );
+    await ready;
+    expect(JSON.parse(stdout.split('\n')[0] ?? '')).toMatchObject({ id: 1, result: {} });
+    child.kill('SIGTERM');
+    expect(await exit).toBe(0);
+    expect(
+      stdout
+        .trim()
+        .split('\n')
+        .every((line) => JSON.parse(line).jsonrpc === '2.0'),
+    ).toBe(true);
   });
 });

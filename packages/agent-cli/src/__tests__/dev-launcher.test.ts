@@ -20,14 +20,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
-import {
-  approveTestWorkspaceCommand,
-  stopTestWorkspaceBroker,
-} from './helpers/approve-test-workspace.js';
+import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
+import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
 import { SOURCE_CLI, endSourceRuns, runSource, spawnSourceRun } from './helpers/source-run.js';
+import { removeTestHome } from './helpers/test-home.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
@@ -76,6 +75,7 @@ describe('scripts/dev/agent', () => {
     const [command, prefix] = startsByLauncher ? [launcher, []] : [process.execPath, SOURCE_CLI];
     const root = mkdtempSync(path.join(tmpdir(), 'test-product-launcher-session-'));
     const userHome = path.join(root, 'home');
+    onTestFinished(() => removeTestHome(root, createBuiltInBinaryRuntime(userHome)));
     const workspace = path.join(root, 'workspace');
     const environment = launcherEnvironment(userHome);
     const state = path.join(userHome, '.robota');
@@ -103,90 +103,87 @@ describe('scripts/dev/agent', () => {
         response.writeHead(500).end('Provider fixture failed');
       }
     });
+    onTestFinished(() => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    });
     const run = (args: string[]) =>
       runSource(command, [...prefix, ...args], { cwd: workspace, env: environment });
-    try {
-      mkdirSync(workspace, { recursive: true });
-      mkdirSync(path.join(userHome, '.claude'), { recursive: true });
-      mkdirSync(state, { recursive: true });
-      const git = spawnSync('git', ['init', '--quiet'], {
-        cwd: workspace,
-        env: environment,
-        encoding: 'utf8',
-      });
-      expect(git.status, git.stderr).toBe(0);
-      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-      const address = server.address();
-      if (!address || typeof address === 'string') throw new Error('Missing provider fixture port');
-      writeFileSync(
-        path.join(state, 'settings.json'),
-        JSON.stringify({
-          currentProvider: 'openai',
-          providers: {
-            openai: {
-              type: 'openai',
-              model: 'fixture-model',
-              apiKey: 'unused-fixture-key',
-              baseURL: `http://127.0.0.1:${address.port}/v1`,
-              options: { apiSurface: 'chat-completions' },
-            },
+    mkdirSync(workspace, { recursive: true });
+    mkdirSync(path.join(userHome, '.claude'), { recursive: true });
+    mkdirSync(state, { recursive: true });
+    const git = spawnSync('git', ['init', '--quiet'], {
+      cwd: workspace,
+      env: environment,
+      encoding: 'utf8',
+    });
+    expect(git.status, git.stderr).toBe(0);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Missing provider fixture port');
+    writeFileSync(
+      path.join(state, 'settings.json'),
+      JSON.stringify({
+        currentProvider: 'openai',
+        providers: {
+          openai: {
+            type: 'openai',
+            model: 'fixture-model',
+            apiKey: 'unused-fixture-key',
+            baseURL: `http://127.0.0.1:${address.port}/v1`,
+            options: { apiSurface: 'chat-completions' },
           },
-        }),
-      );
-      writeFileSync(
-        path.join(userHome, '.claude', 'settings.json'),
-        JSON.stringify({
-          permissions: {
-            allow: [
-              'github.com',
-              'docs.anthropic.com',
-              'www.npmjs.com',
-              'raw.githubusercontent.com',
-              'hono.dev',
-              'vercel.com',
-            ].map((domain) => `WebFetch(domain:${domain})`),
-          },
-        }),
-      );
-      const trust = await approveTestWorkspaceCommand(command, workspace, environment, prefix);
-      expect(trust.code, trust.stderr).toBe(0);
-      expect(trust.stdout).toContain('Workspace trust: trusted');
+        },
+      }),
+    );
+    writeFileSync(
+      path.join(userHome, '.claude', 'settings.json'),
+      JSON.stringify({
+        permissions: {
+          allow: [
+            'github.com',
+            'docs.anthropic.com',
+            'www.npmjs.com',
+            'raw.githubusercontent.com',
+            'hono.dev',
+            'vercel.com',
+          ].map((domain) => `WebFetch(domain:${domain})`),
+        },
+      }),
+    );
+    const trust = await approveTestWorkspaceCommand(command, workspace, environment, prefix);
+    expect(trust.code, trust.stderr).toBe(0);
+    expect(trust.stdout).toContain('Workspace trust: trusted');
 
-      const prompt = 'Verify the launcher normal prompt.';
-      const normal = await run(['-p', prompt, '--output-format', 'json']);
-      const diagnostics = `Provider requests: ${requests.length}\n${normal.stdout}\n${normal.stderr}`;
-      expect(normal.status, diagnostics).toBe(0);
-      expect(serverFailure).toBeUndefined();
-      expect(JSON.parse(normal.stdout.trim())).toMatchObject({
-        type: 'result',
-        subtype: 'success',
-        result: 'LAUNCHER_PROMPT_OK',
-      });
-      expect(
-        requests.some((request) =>
-          request.messages.some(
-            (message) => message.role === 'user' && String(message.content).includes(prompt),
-          ),
+    const prompt = 'Verify the launcher normal prompt.';
+    const normal = await run(['-p', prompt, '--output-format', 'json']);
+    const diagnostics = `Provider requests: ${requests.length}\n${normal.stdout}\n${normal.stderr}`;
+    expect(normal.status, diagnostics).toBe(0);
+    expect(serverFailure).toBeUndefined();
+    expect(JSON.parse(normal.stdout.trim())).toMatchObject({
+      type: 'result',
+      subtype: 'success',
+      result: 'LAUNCHER_PROMPT_OK',
+    });
+    expect(
+      requests.some((request) =>
+        request.messages.some(
+          (message) => message.role === 'user' && String(message.content).includes(prompt),
         ),
-      ).toBe(true);
+      ),
+    ).toBe(true);
 
-      const count = requests.length;
-      const slash = await run(['-p', '/help', '--output-format', 'json']);
-      expect(slash.status, slash.stderr).toBe(0);
-      const help = JSON.parse(slash.stdout.trim()) as {
-        type: string;
-        subtype: string;
-        result: string;
-      };
-      expect(help).toMatchObject({ type: 'result', subtype: 'success' });
-      expect(help.result).toContain('(/help)');
-      expect(requests).toHaveLength(count);
-      expect(serverFailure).toBeUndefined();
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      await stopTestWorkspaceBroker(state);
-      rmSync(root, { recursive: true, force: true });
-    }
+    const count = requests.length;
+    const slash = await run(['-p', '/help', '--output-format', 'json']);
+    expect(slash.status, slash.stderr).toBe(0);
+    const help = JSON.parse(slash.stdout.trim()) as {
+      type: string;
+      subtype: string;
+      result: string;
+    };
+    expect(help).toMatchObject({ type: 'result', subtype: 'success' });
+    expect(help.result).toContain('(/help)');
+    expect(requests).toHaveLength(count);
+    expect(serverFailure).toBeUndefined();
   });
 });

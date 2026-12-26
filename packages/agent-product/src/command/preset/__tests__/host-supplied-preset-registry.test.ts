@@ -5,11 +5,10 @@ import { executePresetCommand } from '../preset-command.js';
 /**
  * `/preset` discovers through the registry the HOST resolved with.
  *
- * Startup preset resolution uses a per-call instance registry, but `/preset` would otherwise keep
- * reading the `preset` subpath's module-global one, because a command runs with only an
- * `ICommandHostContext` and had no path to the instance the shell built. That left the last mutable
- * process-global on this axis load-bearing, and it made the per-instance property — two products in one
- * process, each with its own presets — only half-true: both would have shared one registry.
+ * Startup preset resolution uses a per-call instance registry, and a command runs with only an
+ * `ICommandHostContext`. With no path from there to the instance the shell built, `/preset` would
+ * list only the built-ins, and a registry shared by the process would give two products in it each
+ * other's presets.
  *
  * The registry arrives in the host-ADAPTER bag, the path `/permission-mode` and `/plugin` already take
  * to their host capabilities. A capability the composition root supplies is what that bag is for, and

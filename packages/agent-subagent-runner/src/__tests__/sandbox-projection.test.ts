@@ -38,7 +38,7 @@ describe('a sandbox projects by (type, snapshot), not by handle', () => {
   it('THROWS on a type the composition did not register, rather than running unsandboxed', async () => {
     // The load-bearing case. A child told it is sandboxed, that quietly is not, breaches containment —
     // a subagent could read outside its root. Degrading to host tools here
-    // would be the silent-success failure `enforcement-architecture.md` refuses.
+    // would report success for a sandbox that is not there.
     await expect(
       restoreProjectedSandbox(
         { type: 'e2b', snapshotId: 'snap-42' },

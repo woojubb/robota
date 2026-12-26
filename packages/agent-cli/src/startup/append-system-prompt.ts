@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { writeTerminalError } from '../terminal-output/for-person.js';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
 
 function readTaskFilePrompt(cwd: string, taskFile: string): string {
@@ -19,7 +20,7 @@ export function buildAppendSystemPrompt(cwd: string, args: IParsedCliArgs): stri
       appendParts.push(readTaskFilePrompt(cwd, args.taskFile));
     } catch (error) {
       // allow-fallback: terminal failure — task file read failure exits process
-      process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      writeTerminalError(error);
       process.exit(1);
     }
   }

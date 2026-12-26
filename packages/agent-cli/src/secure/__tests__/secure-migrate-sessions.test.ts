@@ -5,21 +5,33 @@
  * `secure-migrate.test.ts` drives the rest of the command.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { createNodeWorkspaceTrustService } from '@robota-sdk/agent-framework/node';
-import { serializeKeyring } from '@robota-sdk/agent-keyring';
+import { createKeyring, serializeKeyring } from '@robota-sdk/agent-keyring';
 import { NodeSessionStore } from '@robota-sdk/agent-session/node';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { HeldTerminal, WITHOUT_AN_ANSWER } from '../../__tests__/helpers/held-terminal.js';
 import { resolveRuntimeAgain } from '../../__tests__/helpers/secure-product-state.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
-import { overrideProductSecureMode } from '../../product/session-sealing.js';
+import {
+  assertProductConversationLaunch,
+  overrideProductSecureMode,
+} from '../../product/session-sealing.js';
 import { KeyHolderArtifactSealer } from '@robota-sdk/agent-local-host';
 import { KeyHolder } from '@robota-sdk/agent-local-host';
 import { createKeyringFileStore, writeProductConversationMode } from '@robota-sdk/agent-local-host';
@@ -29,9 +41,16 @@ import {
   migratedUnverifiedMessage,
   type IMigrationStep,
 } from '../secure-migrate.js';
-import { FIXTURE_PASSPHRASE, fixtureKeyring, scriptedSecureTerminal } from './helpers.js';
+import {
+  FIXTURE_PASSPHRASE,
+  OTHER_PASSPHRASE,
+  fixtureKeyring,
+  scriptedSecureTerminal,
+  withSwappedSealingKey,
+} from './helpers.js';
 import { patientMigrationSteps } from './patient-migration-steps.js';
 
+import type { IHeldTerminalOptions } from '../../__tests__/helpers/held-terminal.js';
 import type { ICliRuntimeContext } from '../../product/runtime-context.js';
 
 const CANARY = 'CANARY-5c2a-migrated-session';
@@ -142,11 +161,14 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
   }
 
   /** Whose a newly unlocked process says each record is. */
-  async function authorshipOf(ids: readonly string[]): Promise<unknown[]> {
+  async function authorshipOf(
+    ids: readonly string[],
+    directory = runtime.layout.userPaths.sessions,
+  ): Promise<unknown[]> {
     const holder = new KeyHolder({ store: fileStore(), policy: { idleMs: 0 } });
     await holder.unlock({ type: 'passphrase', passphrase: FIXTURE_PASSPHRASE });
     const sealer = new KeyHolderArtifactSealer(holder);
-    const store = new NodeSessionStore(runtime.layout.userPaths.sessions, {
+    const store = new NodeSessionStore(directory, {
       sealing: { sealer },
     });
     const seen = ids.map((id) => {
@@ -278,6 +300,230 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     );
     expect(await authorshipOf(['plain_one', 'plain_two'])).toEqual(['unverified', 'unverified']);
   });
+
+  /** `secure <action>` whose questions stand on this process's own terminal, on which `replies` come in order. */
+  async function atTheTerminal(
+    action: 'enable' | 'migrate',
+    replies: ReadonlyArray<readonly [question: string, reply: (terminal: HeldTerminal) => void]>,
+    { tty = true, ...overrides }: IHeldTerminalOptions & Partial<ISecureCommandOptions> = {},
+  ): Promise<{ readonly code: number; readonly asked: string }> {
+    vi.stubEnv('TERM', 'xterm');
+    onTestFinished(() => void vi.unstubAllEnvs());
+    log = [];
+    const terminal = new HeldTerminal({ tty });
+    const run = secure([action], undefined, {
+      confirm: undefined,
+      stdinIsTTY: undefined,
+      stdoutIsTTY: undefined,
+      ...overrides,
+    });
+    for (const [question, reply] of replies) {
+      await terminal.shows(question, run);
+      reply(terminal);
+    }
+    const { code } = await run;
+    expect(terminal.shown('stdout')).toBe('');
+    return { code, asked: terminal.shown('stderr') };
+  }
+
+  const FIRST = 'Migrate now? [y/N] ';
+  const yes = (terminal: HeldTerminal): void => terminal.types('y\r\n');
+  const [, leave] = WITHOUT_AN_ANSWER[0]!;
+  const plainRecord = (): string =>
+    readFileSync(join(runtime.layout.userPaths.sessions, 'plain_one.json'), 'utf8');
+
+  it.each(['migrate', 'enable'] as const)(
+    'stay plain when nobody answers whether to start `secure %s`, which ends with 1',
+    async (action) => {
+      await installFixtureKeyring();
+      seedPlainSessions();
+      const before = plainRecord();
+
+      const { code } = await atTheTerminal(action, [[FIRST, leave]]);
+
+      expect(code).toBe(1);
+      expect(err()).toBe('The question was not answered. Nothing was changed.\n');
+      expect(plainRecord()).toBe(before);
+      expect(resolveRuntimeAgain(runtime).conversationMode).toBe('plain');
+    },
+  );
+
+  it('stay plain when nobody answers after the unlock repaired the keyring file, which is said', async () => {
+    const { keyring } = await fixtureKeyring();
+    mkdirSync(runtime.layout.userPaths.secure, { recursive: true });
+    const stranger = await createKeyring({ passphrase: OTHER_PASSPHRASE });
+    stranger.unlocked.lock();
+    const swapped = serializeKeyring(withSwappedSealingKey(keyring, stranger.keyring));
+    writeFileSync(runtime.layout.userPaths.keyring, swapped, { mode: 0o600 });
+    seedPlainSessions();
+    const before = plainRecord();
+
+    const { code } = await atTheTerminal('migrate', [[FIRST, leave]]);
+
+    // What every ending but a finished one exits with after a repair, a no among them.
+    expect(code).toBe(4);
+    expect(err().split('\n').slice(-2)).toEqual([
+      'The question was not answered. Nothing else was changed; unlocking repaired the keyring ' +
+        'file, as the warning says.',
+      '',
+    ]);
+    expect(plainRecord()).toBe(before);
+    expect(readFileSync(runtime.layout.userPaths.keyring, 'utf8')).toBe(serializeKeyring(keyring));
+  });
+
+  it.each(WITHOUT_AN_ANSWER)(
+    'are sealed and not marked when nobody answers at the end of `secure migrate`, which ends with 1: %s',
+    async (_how, left, options) => {
+      await installFixtureKeyring();
+      seedPlainSessions();
+
+      const { code } = await atTheTerminal(
+        'migrate',
+        [
+          [FIRST, yes],
+          [acceptMigratedQuestion(2), left],
+        ],
+        { ...options, stdinIsTTY: true, interactive: true },
+      );
+
+      expect(code).toBe(1);
+      expect(out()).toContain('test-product secure migrate: done\n');
+      expect(err()).toBe(
+        'The question was not answered. The migration is done, but the 2 migrated sessions are not ' +
+          'marked as yours; each asks whether it is yours the first time it is resumed.\n',
+      );
+      expect(await authorshipOf(['plain_one', 'plain_two'])).toEqual(['unverified', 'unverified']);
+    },
+  );
+
+  it('leave `secure enable` unfinished when nobody answers at its end, and it goes on from there', async () => {
+    await installFixtureKeyring();
+    seedPlainSessions();
+    const archive = join(runtime.layout.userRoot, 'secure-v1', 'sessions');
+
+    const first = await atTheTerminal('enable', [
+      [FIRST, yes],
+      [acceptMigratedQuestion(2), leave],
+    ]);
+
+    expect(first.code).toBe(1);
+    expect(out()).toContain('test-product secure enable: stopped\n');
+    expect(out()).not.toContain('Secure conversations are on');
+    expect(err()).toBe(
+      'The question was not answered. The migration is done, but the 2 migrated sessions are not ' +
+        'marked as yours; each asks whether it is yours the first time it is resumed. Secure ' +
+        'conversations are not on, and no session starts until they are: run `test-product secure ' +
+        'enable` again to go on from there.\n',
+    );
+    expect(existsSync(archive)).toBe(false);
+    const between = resolveRuntimeAgain(runtime);
+    expect(between.conversationMode).toBe('preparing');
+    expect(() => assertProductConversationLaunch(between, ['node', 'test-product'])).toThrow(
+      'Secure conversation preparation is incomplete; run `test-product secure enable` to finish it',
+    );
+    expect(() =>
+      assertProductConversationLaunch(between, ['node', 'test-product', 'secure', 'enable']),
+    ).not.toThrow();
+
+    const second = await atTheTerminal('enable', [[FIRST, yes]], { productRuntime: between });
+
+    expect(second.code, `${out()}\n${err()}`).toBe(0);
+    // Nothing is left to seal, so nothing is there to be marked at the end.
+    expect(second.asked).not.toContain('Mark ');
+    expect(out()).toContain('Secure conversations are on.');
+    expect(resolveRuntimeAgain(runtime).conversationMode).toBe('secure');
+    expect(await authorshipOf(['plain_one', 'plain_two'], archive)).toEqual([
+      'unverified',
+      'unverified',
+    ]);
+  });
+
+  it('stay unverified at a no at the end of `secure enable`, which turns secure conversations on', async () => {
+    await installFixtureKeyring();
+    seedPlainSessions();
+
+    const { code } = await atTheTerminal('enable', [
+      [FIRST, yes],
+      [acceptMigratedQuestion(2), (terminal) => terminal.types('n\r\n')],
+    ]);
+
+    expect(code, `${out()}\n${err()}`).toBe(0);
+    expect(err()).toBe('');
+    expect(out()).toContain(migratedUnverifiedMessage(2));
+    expect(out()).toContain('Secure conversations are on.');
+    expect(resolveRuntimeAgain(runtime).conversationMode).toBe('secure');
+    const archive = join(runtime.layout.userRoot, 'secure-v1', 'sessions');
+    expect(await authorshipOf(['plain_one', 'plain_two'], archive)).toEqual([
+      'unverified',
+      'unverified',
+    ]);
+  });
+
+  it.each([
+    ['migrate', /$/u],
+    ['enable', / Secure conversations are not on, and no session starts until they are: run `test-product secure enable` again/u],
+  ] as const)(
+    'are said to be sealed when the answer at the end of `secure %s` cannot be read',
+    async (action, holds) => {
+      await installFixtureKeyring();
+      seedPlainSessions();
+
+      const { code } = await atTheTerminal(action, [
+        [FIRST, yes],
+        [
+          acceptMigratedQuestion(2),
+          (terminal) => terminal.input.destroy(new TypeError('The terminal is gone.')),
+        ],
+      ]);
+
+      expect(code).toBe(1);
+      expect(err()).toMatch(
+        /^The answer could not be read \(TypeError\)\. The migration is done, but the 2 migrated sessions are not marked as yours;/u,
+      );
+      expect(err()).toMatch(holds);
+      expect(resolveRuntimeAgain(runtime).conversationMode).not.toBe('secure');
+    },
+  );
+
+  it.each([
+    ['migrate', 'plain', 'test-product secure migrate: done\n'],
+    ['enable', 'secure', 'Secure conversations are on.'],
+  ] as const)(
+    'are not asked about at the end of `secure %s` with stderr in a pipe: it finishes and says they are unverified',
+    async (action, mode, finished) => {
+      await installFixtureKeyring();
+      seedPlainSessions();
+
+      const { code, asked } = await atTheTerminal(action, [[FIRST, yes]], {
+        tty: ['stdin', 'stdout'],
+      });
+
+      expect(code, `${out()}\n${err()}`).toBe(0);
+      expect(asked).toBe(FIRST);
+      expect(out()).toContain(finished);
+      expect(out()).toContain(migratedUnverifiedMessage(2));
+      expect(err()).toBe('');
+      expect(resolveRuntimeAgain(runtime).conversationMode).toBe(mode);
+    },
+  );
+
+  it.each(['migrate', 'enable'] as const)(
+    'stay plain with stdin in a pipe: `secure %s` asks nothing and ends with 1',
+    async (action) => {
+      await installFixtureKeyring();
+      seedPlainSessions();
+      const before = plainRecord();
+
+      const { code, asked } = await atTheTerminal(action, [], { tty: ['stdout', 'stderr'] });
+
+      expect(code).toBe(1);
+      expect(asked).toBe('');
+      expect(out()).toBe('');
+      expect(err()).toContain(`secure ${action} needs an interactive terminal`);
+      expect(plainRecord()).toBe(before);
+      expect(resolveRuntimeAgain(runtime).conversationMode).toBe('plain');
+    },
+  );
 
   // Only Linux can prove that a project write stays under the trusted root, so only there does a project hold records.
   it.skipIf(process.platform !== 'linux')(

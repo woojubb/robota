@@ -91,11 +91,9 @@ describe('readProviderFailureDetails', () => {
 });
 
 describe('scrubSecrets', () => {
-  // The previous implementation shared one replace callback across every pattern and keyed its
-  // output on whether `group` was `undefined` — but for a pattern with no capture group, `replace`
-  // passes the match's numeric OFFSET as that argument, not `undefined`, so the check was always
-  // true and the offset itself leaked into the output (e.g. `"...(25: [REDACTED]"`, dropping the
-  // rest of the line as well since the `authorization` pattern also read to the end of the string).
+  // One replace callback shared by every pattern cannot tell a missing capture group by
+  // `undefined`: for a pattern with no group, `replace` passes the match's numeric OFFSET as that
+  // argument, and the offset would leak into the output (e.g. `"...(25: [REDACTED]"`).
   it('redacts only the credential in an Authorization header, keeping what comes after it', () => {
     expect(
       scrubSecrets('Cannot POST /wrong/path (Authorization: Bearer sk-live-should-not-leak)'),
@@ -326,8 +324,7 @@ describe('toProviderError', () => {
 
   // Anthropic's real not-found body is just `model: <name>` (no distinguishing code); Gemini's is
   // `models/<name> is not found for API version ...`. Either way the vendor names the model, so this
-  // stays ModelNotAvailableError — and keeps the vendor's message instead of the old
-  // `new ModelNotAvailableError(undefined, provider)`, which threw the text away entirely.
+  // stays ModelNotAvailableError — and keeps the vendor's message.
   it('maps a 404 that names the model as not found to ModelNotAvailableError, keeping the vendor message', () => {
     const error = toProviderError(
       Object.assign(new Error('model: claude-nonexistent'), { status: 404, type: 'not_found_error' }),

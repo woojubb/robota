@@ -30,21 +30,24 @@ bundle that imports the root or `./client` never pulls one in.
 
 ## Usage: bridging a connection to a session
 
-A carrier (your socket, data channel, or stream) turns each connection into three things: an outbound
-sink, a failure policy, and a feed of inbound text frames. The package does the rest.
+A carrier (your socket, data channel, or stream) turns each connection into four things: an outbound
+sink, a failure policy, a reading of what the sink still holds unwritten, and a feed of inbound text
+frames. The package does the rest.
 
 ```typescript
 import { createOutboundDelivery, createSessionMessageHandler } from '@robota-sdk/agent-transport';
 import type { IProtocolSession, TServerMessage } from '@robota-sdk/agent-transport';
 
 declare const session: IProtocolSession; // e.g. an InteractiveSession from @robota-sdk/agent-framework
-declare const socket: { send(text: string): void; close(): void }; // one client connection
+// One client connection.
+declare const socket: { bufferedAmount: number; send(text: string): void; close(): void };
 
 // Outbound: every frame to this connection goes through one delivery boundary. A failed send, or a
 // peer that stops reading, calls the error handler once; the carrier then closes the connection.
 const deliver = createOutboundDelivery(
   (message: TServerMessage) => socket.send(JSON.stringify(message)),
   () => socket.close(),
+  () => socket.bufferedAmount, // how the boundary sees that the peer stopped reading
 );
 
 const handler = createSessionMessageHandler({ session, deliver });

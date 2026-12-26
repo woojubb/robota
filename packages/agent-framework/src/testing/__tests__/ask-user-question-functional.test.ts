@@ -83,9 +83,9 @@ describe('AskUserQuestion tool — functional, via the scripted-session harness'
   });
 
   it('fails closed (each question cancelled, never guesses) when no surface is subscribed — headless contract', async () => {
-    // The framework now always wires the transport-neutral ask default, so a model
-    // question with NO subscribed surface fails closed to per-question `cancelled` (not the old
-    // static `unavailable`). The model still continues autonomously — cancellation is data, not an error.
+    // The framework always wires the transport-neutral ask default, so a model question with NO
+    // subscribed surface fails closed to per-question `cancelled`. The model still continues
+    // autonomously — cancellation is data, not an error.
     harness = scriptedSession({
       turns: [
         {

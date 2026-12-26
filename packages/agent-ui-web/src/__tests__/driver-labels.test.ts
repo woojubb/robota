@@ -42,7 +42,7 @@ describe('isSameSurface', () => {
     expect(isSameSurface('browser', 'app')).toBe(false);
   });
 
-  it('REGRESSION: a mesh peer\'s turn is never "the same surface" as a plain WS viewer\'s own id, even though both display as "a remote device"', () => {
+  it('a mesh peer\'s turn is never "the same surface" as a plain WS viewer\'s own id, even though both display as "a remote device"', () => {
     // 'remote:ws' is the id a plain (non-desktop, non--open) WS connection learns as its OWN id.
     // 'peer:<sessionId>' is a mesh peer's turn, broadcast to every connected surface —
     // an unrelated co-driver, never this connection's own turn.

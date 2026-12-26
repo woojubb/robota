@@ -6,8 +6,8 @@
  * the queue. It also keeps a live writer handle out of the presentation tree, which declares itself
  * free of channels, sessions and mutable state.
  *
- * Outside a provider (every existing test, and every run with the mode off) the port is inert:
- * arming does nothing and writes go straight to the process's own stdout, exactly as today.
+ * Outside a provider (most tests, and every run with the mode off) the port is inert:
+ * arming does nothing and writes go straight to the process's own stdout.
  */
 
 import React, { createContext, useContext } from 'react';

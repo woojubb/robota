@@ -23,7 +23,7 @@ export async function proveWorkspaceDaemon<TRow extends IWorkspaceDaemonCandidat
   if (!held) {
     const { root, handover } = options;
     held = { root, prover: createWorkspaceDaemonProver({
-      open: ({ id, generation }, signal) => openRegisteredOwnerLink({ root, id, generation, handover, signal }),
+      open: ({ id, generation }, signal) => openRegisteredOwnerLink({ root, id, generation, handover, signal, deadline: signal }),
     }) };
     provers.set(handover, held);
   }

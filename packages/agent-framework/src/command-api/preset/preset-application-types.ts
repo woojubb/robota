@@ -11,9 +11,9 @@ import type { TModelEffortSelection, TPermissionMode } from '@robota-sdk/agent-c
 /**
  * Resolved-preset option subset that can be re-applied to a *live* session.
  *
- * This is a framework-owned shape. The agent-preset package's `IResolvedPresetOptions` satisfies it
- * structurally, so a consumer can hand a `resolvePreset(...)` result straight to
- * {@link applyPresetToSession} without framework importing agent-preset (no dependency cycle).
+ * This is a framework-owned shape. `agent-product`'s `IResolvedPresetOptions` satisfies it
+ * structurally, so a consumer can hand a `resolvePreset(...)` result straight to {@link
+ * applyPresetToSession} without framework importing agent-product (no dependency cycle).
  *
  * It carries the permission/trust group (`permissionMode`), the model group (`model`, `effort`,
  * `temperature`, `maxOutputTokens`), the `persona` block, re-applied to the live system prompt, and

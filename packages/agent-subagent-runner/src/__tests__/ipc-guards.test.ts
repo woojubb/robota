@@ -233,10 +233,8 @@ describe('a result message carrying spend by model', () => {
 });
 
 /**
- * A test that asserted `getDefaultSubagentWorkerPath()` returned "an
- * absolute path ending in child-process-subagent-worker.js" would PASS while the
- * built binary could not spawn a subagent at all, because a string's shape says nothing about
- * whether the file is there. The resolver is gone; what is left to check is the argv contract.
+ * This package names no worker file: whether one is there is a property of the packaging, and the
+ * shape of a path would say nothing about it. What there is to check is the argv contract.
  */
 describe('subagent worker mode', () => {
   it('recognises the flag only when it is actually present', () => {

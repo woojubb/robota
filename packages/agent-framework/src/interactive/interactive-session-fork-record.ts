@@ -65,11 +65,11 @@ export function buildForkedSessionRecord(
  * than one rebuilt from scratch. Applied after assembly because the message is the session's, not
  * an option the constructor takes.
  *
- * Three conditions, each a declared branch and none a fallback. Only a FORK inherits — a plain
- * resume is not a copy and rebuilds from the current AGENTS.md/preset, so edits made between
- * sessions reach it, exactly as before. Only a record that carried a prompt has one to inherit; one
- * written without it rebuilds, the unchanged pre-existing path. And an explicit `systemPrompt`
- * option is the operator replacing the prompt on purpose, which still wins.
+ * Three conditions, each a declared branch and none a fallback. Only a fork inherits, or a session
+ * `/cd` moved (`isFork` is true for both) — a plain resume is not a copy and rebuilds from the
+ * current AGENTS.md/preset, so edits made between sessions reach it. Only a record that carried a
+ * prompt has one to inherit; one written without it rebuilds. And an explicit `systemPrompt` option
+ * is the operator replacing the prompt on purpose, which still wins.
  */
 export function applyForkedSystemPrompt(
   session: { updateSystemMessage: (message: string, manifest?: ISystemPromptManifest) => void },
@@ -107,8 +107,8 @@ function takenNames(sessionStore: IInteractiveSessionStore): ReadonlySet<string>
  *
  * `resolveSessionIdByIdOrName` matches by name with `.find()`, so two records sharing one name make
  * `--resume <name>` pick an arbitrary one — the "is a copy" property lost through the lookup rather
- * than through the data. Checking only against the SOURCE's name was not enough: forking the same
- * parent twice produced two records both called `<source> (fork)`, which is the same defect one step
+ * than through the data. Checking only against the SOURCE's name is not enough: forking the same
+ * parent twice would give two records both called `<source> (fork)`, the same defect one step
  * removed. The generated name therefore counts up — `(fork)`, `(fork 2)`, `(fork 3)` — while an
  * operator's explicit name is REFUSED when it is taken, because silently renaming what they typed
  * would hand them a fork they cannot find by the name they chose.

@@ -61,10 +61,9 @@ export function setCommandAutoCompactThreshold(
   threshold: TAutoCompactThreshold,
   source: TAutoCompactThresholdSource,
 ): void {
-  // One path. The branch this replaced fell back to
-  // `getSession().setAutoCompactThreshold(threshold)` when the host member was absent — and the two
-  // were NOT the same operation: the fallback silently dropped `source`, so a session-scoped change
-  // was recorded as whatever the reader assumed. Exactly the `clearConversationHistory` shape.
+  // One path. `getSession().setAutoCompactThreshold(threshold)` is NOT the same operation: it takes
+  // no `source`, so after a change made through it the host would still report the source of the
+  // earlier threshold.
   context.setAutoCompactThreshold(threshold, source);
 }
 

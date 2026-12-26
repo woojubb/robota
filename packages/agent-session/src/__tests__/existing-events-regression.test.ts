@@ -1,5 +1,5 @@
 /**
- * Regression: the existing catalogued events still fire at their documented
+ * The catalogued events fire at their documented
  * agent-session fire-sites, via the shared `runHooks` / `hookTypeExecutors` path.
  *
  * Covers the events fired directly by the turn owner: `UserPromptSubmit` and `Stop` (executeRun
@@ -130,7 +130,7 @@ function makeTool(name: string): IToolWithEventService {
   } as unknown as IToolWithEventService;
 }
 
-describe('existing events still fire (agent-session sites)', () => {
+describe('the catalogued events fire (agent-session sites)', () => {
   it('fires UserPromptSubmit and Stop on the executeRun happy path', async () => {
     const { executor, events, background } = makeRecordingExecutor();
     const agent = createFakeConversationAgent('ok');

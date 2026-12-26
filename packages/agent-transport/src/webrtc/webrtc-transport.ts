@@ -256,7 +256,8 @@ export class WebRtcTransport implements IConfigurableTransport<IProtocolSession>
     if (!secret || !this.localFingerprint) return;
     this.pairingGate = new PairingGate({
       cryptoContext: this.options.cryptoContext,
-      channel: { send: (d) => channel.send(d), close: () => channel.close() },
+      // The channel itself: its `bufferedAmount` is what the delivery's backpressure budget reads.
+      channel,
       session,
       secret,
       role: 'initiator',

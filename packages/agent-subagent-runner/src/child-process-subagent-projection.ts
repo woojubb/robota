@@ -318,10 +318,9 @@ export function projectProviderConnection(
  * asking it for a snapshot and `snapshot()` returns a promise.
  *
  * NOT an `async` function, deliberately. `resolveAgentDefinition` throws for an unknown agent type,
- * and `start()` has always surfaced that SYNCHRONOUSLY — an `async` body would turn it into a
- * rejected result promise, which is a contract change no caller asked for and which the synchronous-throw
- * cases catch immediately. Everything that can be known now is computed now; only the sandbox half
- * waits.
+ * and this function throws it synchronously, so `start()` refuses the job in the same turn: it
+ * cancels the child and returns a handle whose result rejects. Everything that can be known now is
+ * computed now; only the sandbox half waits.
  *
  * `request` crosses VERBATIM — for a fork job that means `resumeSessionId` and
  * nothing more. For a plain parent the conversation the id names stays in the session store on the
@@ -383,11 +382,11 @@ export function projectStartPayload(
 }
 
 /**
- * `builtInAgents` is threaded through because an injected set REPLACES the
- * module built-ins — an empty array removes them entirely — and the in-process sibling already
- * honours it (`agent-framework/src/subagents/in-process-subagent-runner.ts`). Reading only
- * `customAgentRegistry` here meant the composition root's choice reached one runner and not the
- * other, so selecting a runner for isolation silently also selected a capability.
+ * `builtInAgents` is read here as the in-process runner reads it
+ * (`agent-framework/src/subagents/in-process-subagent-runner.ts`): were only `customAgentRegistry`
+ * read, the composition root's choice would reach one runner and not the other, and selecting a
+ * runner for isolation would silently also select a capability. An unmatched type fails here: this
+ * package has no built-ins of its own.
  */
 function resolveAgentDefinition(
   agentType: string,

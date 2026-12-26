@@ -25,12 +25,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createTestCommandHost } from '@robota-sdk/agent-framework/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 
+import { PrintTerminal } from '../print-terminal.js';
 import { createProductCapabilityPacks } from '../product/product-profile.js';
 import { userLocalStorageRoot } from '../product/user-paths.js';
 import { buildCommandSetup } from '../startup/command-setup.js';
 import { runUserLocalDirectCommandIfRequested } from '../user-local-direct-command.js';
+import { parseCliArgs } from '../utils/cli-args.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 
 import type { ISystemCommand } from '@robota-sdk/agent-framework';
@@ -164,7 +166,7 @@ describe('buildCommandSetup gives the commands their host ports', () => {
 
   it('the `user-local` subcommand reads the same storage through the Node file system', async () => {
     const lines: string[] = [];
-    const terminal = { writeLine: (line: string) => lines.push(line) };
+    const terminal = { write: (text: string) => lines.push(text) };
 
     const ran = await runUserLocalDirectCommandIfRequested(
       {
@@ -177,7 +179,53 @@ describe('buildCommandSetup gives the commands their host ports', () => {
     );
 
     expect(ran).toBe(true);
-    expect(JSON.parse(lines.join('\n'))).toMatchObject({ root: userLocalStorageRoot(runtime) });
+    expect(JSON.parse(lines.join(''))).toMatchObject({ root: userLocalStorageRoot(runtime) });
+  });
+
+  it('the `user-local` subcommand prints JSON as it is, for the program that parses it, and text without control characters', async () => {
+    const written = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => written.mockRestore());
+    const summary = 'Open \u009d the\u0085panel';
+    const run = (positional: readonly string[], options: object): Promise<boolean> =>
+      runUserLocalDirectCommandIfRequested(
+        { positional: ['user-local', 'memory', ...positional], ...options } as unknown as IParsedCliArgs,
+        REPOSITORY,
+        new PrintTerminal(),
+        runtime,
+      );
+    await run(['set', 'view-preference', 'raw', 'panel'], { summary, source: 'user-input' });
+    written.mockClear();
+
+    await run(['inspect', 'view-preference', 'raw'], { format: 'json' });
+
+    expect(JSON.stringify(JSON.parse(written.mock.calls.join('')))).toContain(summary);
+    written.mockClear();
+
+    await run(['inspect', 'view-preference', 'raw'], {});
+
+    const shown = written.mock.calls.join('');
+    expect(shown).toContain('Open');
+    expect(shown).not.toMatch(/[\u0085\u009d]/u);
+
+    // The format counts for what goes out wherever it stands, the last one alone.
+    const inspect = async (...options: readonly string[]): Promise<string> => {
+      written.mockClear();
+      const words = ['user-local', 'memory', 'inspect', 'view-preference', 'raw'];
+      const args = parseCliArgs([...words, ...options]);
+      await runUserLocalDirectCommandIfRequested(args, REPOSITORY, new PrintTerminal(), runtime);
+      return written.mock.calls.join('');
+    };
+    for (const options of [
+      ['--', '--format', 'json'],
+      ['--', '--format=json'],
+      ['--format', 'text', '--', '--format', 'json'],
+    ]) {
+      const json = await inspect(...options);
+      expect(json).toContain(summary);
+      expect(json).toBe(`${JSON.stringify(JSON.parse(json), null, 2)}\n`);
+    }
+    expect(await inspect('--format', 'json', '--', '--format', 'text')).toBe(shown);
+    expect(await inspect('--', '--summary', '--format', '--format')).toBe(shown);
   });
 
   it('/git reads a real repository', async () => {

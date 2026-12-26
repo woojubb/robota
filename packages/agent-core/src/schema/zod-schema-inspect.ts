@@ -15,11 +15,12 @@ import type { TUniversalValue } from '../interfaces/types';
 export const MAX_WRAPPER_DEPTH = 64;
 
 /**
- * Map Zod's three unknown-key modes onto the subset, which previously saw only two.
+ * Map Zod's three unknown-key modes onto the subset.
  *
  * `strip` is Zod's DEFAULT and means "extra keys are accepted at the boundary, then dropped" — so it
- * is `true`, not omitted. Emitting omitted (which the subset reads as CLOSED) told every consumer to
- * reject payloads the author's own schema accepts. `strict` is the mode that actually rejects.
+ * is `true`, not omitted. Emitting omitted (which the subset reads as CLOSED) would tell every
+ * consumer to reject payloads the author's own schema accepts. `strict` is the mode that actually
+ * rejects.
  */
 export function resolveAdditionalProperties(
   objectDef: IZodSchemaDef,

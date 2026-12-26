@@ -3,6 +3,7 @@
  * otherwise (so a secret can be piped in rather than typed into a command line or a file).
  */
 import { SecretInputCancelled, SecretLineReader } from '../devices/secret-terminal.js';
+import { streamsFor } from '../terminal-output/for-program.js';
 
 const DEFAULT_MAX_LENGTH = 4096;
 
@@ -55,7 +56,10 @@ export interface IHiddenPromptStreams {
 
 export function promptHiddenLine(
   prompt: string,
-  streams: IHiddenPromptStreams = { input: process.stdin, output: process.stderr },
+  streams: IHiddenPromptStreams = {
+    input: process.stdin,
+    output: streamsFor('typed-line').stderr,
+  },
   options: IHiddenPromptOptions = {},
 ): Promise<string> {
   const { input, output } = streams;

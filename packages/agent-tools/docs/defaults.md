@@ -66,6 +66,7 @@ When the sandbox shares the host filesystem, file tools stay on the host, contai
 | `shellExecutable` | `string`                               | Host-selected executable for `Shell` and `Bash`.                                                                                                                                    |
 | `httpUserAgent`   | `string`                               | The `User-Agent` header `WebFetch` sends.                                                                                                                                           |
 | `editorFiles`     | `() => IEditorFileAccess \| undefined` | An editor that has the workspace open, asked at each call. It carries the host file tools only; commands never use it, and a sandbox with its own filesystem keeps every file tool. |
+| `grepDeadlineMs`  | `number`                               | Milliseconds one `Grep` search may run before it fails with a timeout. Default: 2000.                                                                                               |
 
 `ISandboxClient` is exported by the main `@robota-sdk/agent-tools` entry.
 

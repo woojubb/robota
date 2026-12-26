@@ -5,29 +5,28 @@
  */
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
-import {
-  approveTestWorkspaceCommand,
-  stopTestWorkspaceBroker,
-} from './helpers/approve-test-workspace.js';
+import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
+import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
 import { endSourceRuns, runSource } from './helpers/source-run.js';
+import { removeTestHome } from './helpers/test-home.js';
 
 const repoRoot = fileURLToPath(new URL('../../../..', import.meta.url));
 const launcher = path.join(repoRoot, 'scripts', 'dev', 'agent');
-const KEY = 'fixture-credential-value-3429';
+const KEY = 'fixture-credential-value';
 const runtimeValues = {
-  PRODUCT_HTTP_TOKEN: 'fixture-http-token-3452-0123456789abcdef',
-  ROBOTA_HTTP_TOKEN: 'fixture-http-alias-3452-0123456789abcdef',
-  PRODUCT_WS_TOKEN: 'fixture-ws-token-3452-0123456789abcdef',
-  ROBOTA_WS_TOKEN: 'fixture-ws-alias-3452-0123456789abcdef',
+  PRODUCT_HTTP_TOKEN: 'fixture-http-token-0123456789abcdef',
+  ROBOTA_HTTP_TOKEN: 'fixture-http-alias-0123456789abcdef',
+  PRODUCT_WS_TOKEN: 'fixture-ws-token-0123456789abcdef',
+  ROBOTA_WS_TOKEN: 'fixture-ws-alias-0123456789abcdef',
   PRODUCT_OBSERVER_TOKEN: 'fixture-observer-token-0123456789abcdef',
   ROBOTA_OBSERVER_TOKEN: 'fixture-observer-alias-0123456789abcdef',
   PRODUCT_TELEMETRY_ENABLED: '0',
@@ -68,6 +67,7 @@ async function runScenario(userSettings: Record<string, unknown>): Promise<{
 }> {
   const root = mkdtempSync(path.join(tmpdir(), 'test-product-credential-isolation-'));
   const userHome = path.join(root, 'home');
+  onTestFinished(() => removeTestHome(root, createBuiltInBinaryRuntime(userHome)));
   const workspace = path.join(root, 'workspace');
   const state = path.join(userHome, '.robota');
   const environment = baseEnvironment(userHome);
@@ -99,83 +99,80 @@ async function runScenario(userSettings: Record<string, unknown>): Promise<{
       response.writeHead(500).end('Provider fixture failed');
     }
   });
-  const run = (args: string[]) => runSource(launcher, args, { cwd: workspace, env: environment });
-  try {
-    mkdirSync(workspace, { recursive: true });
-    mkdirSync(state, { recursive: true });
-    expect(spawnSync('git', ['init', '--quiet'], { cwd: workspace, env: environment }).status).toBe(
-      0,
-    );
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    const address = server.address();
-    if (!address || typeof address === 'string') throw new Error('Missing provider fixture port');
-    writeFileSync(
-      path.join(state, 'settings.json'),
-      JSON.stringify({
-        currentProvider: 'openai',
-        providers: {
-          openai: {
-            type: 'openai',
-            model: 'fixture-model',
-            apiKey: '$ENV:OPENAI_API_KEY',
-            baseURL: `http://127.0.0.1:${address.port}/v1`,
-            options: { apiSurface: 'chat-completions' },
-          },
-        },
-        ...userSettings,
-      }),
-    );
-    // A skill's `!` preprocessing is a command too, started from the runtime's own snapshot.
-    mkdirSync(path.join(state, 'skills', 'probe'), { recursive: true });
-    writeFileSync(
-      path.join(state, 'skills', 'probe', 'SKILL.md'),
-      '---\nname: probe\ndescription: Inspect command environment isolation with synthetic credentials.\n---\n!`printf "%s" "${OPENAI_API_KEY:-absent}" > skill-probe.txt`\n' +
-        `!\`${runtimeProbeCommand('runtime-probe.json')}\`\n`,
-    );
-    const trust = await approveTestWorkspaceCommand(launcher, workspace, environment);
-    expect(trust.code, trust.stderr).toBe(0);
-    const result = await run([
-      '-p',
-      'Run the probe.',
-      '--output-format',
-      'json',
-      '--permission-mode',
-      'bypassPermissions',
-    ]);
-    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
-    expect(serverFailure).toBeUndefined();
-    expect(JSON.parse(result.stdout.trim())).toMatchObject({
-      subtype: 'success',
-      result: 'PROBE_DONE',
-    });
-    const skill = await run(['-p', '/probe', '--output-format', 'json']);
-    expect(skill.status, `${skill.stdout}\n${skill.stderr}`).toBe(0);
-    expect(JSON.parse(skill.stdout.trim())).toMatchObject({
-      subtype: 'success',
-      result: 'PROBE_DONE',
-    });
-    // The provider commands check `$ENV:` credentials against the startup snapshot, not the
-    // live env the runtime just emptied — so validation passes and the probe itself runs.
-    const providerTest = await run(['-p', '/provider test openai', '--output-format', 'json']);
-    expect(providerTest.status, `${providerTest.stdout}\n${providerTest.stderr}`).toBe(0);
-    return {
-      providerTest: (JSON.parse(providerTest.stdout.trim()) as { result: string }).result,
-      probe: readFileSync(path.join(workspace, 'probe.txt'), 'utf8'),
-      skillProbe: readFileSync(path.join(workspace, 'skill-probe.txt'), 'utf8'),
-      authorizations: headers.map((entry) => entry.authorization),
-      runtimeProbe: JSON.parse(
-        readFileSync(path.join(workspace, 'runtime-probe.json'), 'utf8'),
-      ) as object,
-      bashRuntimeProbe: JSON.parse(
-        readFileSync(path.join(workspace, 'bash-runtime-probe.json'), 'utf8'),
-      ) as object,
-    };
-  } finally {
+  onTestFinished(() => {
     server.closeAllConnections();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-    await stopTestWorkspaceBroker(state);
-    rmSync(root, { recursive: true, force: true });
-  }
+    return new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const run = (args: string[]) => runSource(launcher, args, { cwd: workspace, env: environment });
+  mkdirSync(workspace, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  expect(spawnSync('git', ['init', '--quiet'], { cwd: workspace, env: environment }).status).toBe(
+    0,
+  );
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing provider fixture port');
+  writeFileSync(
+    path.join(state, 'settings.json'),
+    JSON.stringify({
+      currentProvider: 'openai',
+      providers: {
+        openai: {
+          type: 'openai',
+          model: 'fixture-model',
+          apiKey: '$ENV:OPENAI_API_KEY',
+          baseURL: `http://127.0.0.1:${address.port}/v1`,
+          options: { apiSurface: 'chat-completions' },
+        },
+      },
+      ...userSettings,
+    }),
+  );
+  // A skill's `!` preprocessing is a command too, started from the runtime's own snapshot.
+  mkdirSync(path.join(state, 'skills', 'probe'), { recursive: true });
+  writeFileSync(
+    path.join(state, 'skills', 'probe', 'SKILL.md'),
+    '---\nname: probe\ndescription: Inspect command environment isolation with synthetic credentials.\n---\n!`printf "%s" "${OPENAI_API_KEY:-absent}" > skill-probe.txt`\n' +
+      `!\`${runtimeProbeCommand('runtime-probe.json')}\`\n`,
+  );
+  const trust = await approveTestWorkspaceCommand(launcher, workspace, environment);
+  expect(trust.code, trust.stderr).toBe(0);
+  const result = await run([
+    '-p',
+    'Run the probe.',
+    '--output-format',
+    'json',
+    '--permission-mode',
+    'bypassPermissions',
+  ]);
+  expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+  expect(serverFailure).toBeUndefined();
+  expect(JSON.parse(result.stdout.trim())).toMatchObject({
+    subtype: 'success',
+    result: 'PROBE_DONE',
+  });
+  const skill = await run(['-p', '/probe', '--output-format', 'json']);
+  expect(skill.status, `${skill.stdout}\n${skill.stderr}`).toBe(0);
+  expect(JSON.parse(skill.stdout.trim())).toMatchObject({
+    subtype: 'success',
+    result: 'PROBE_DONE',
+  });
+  // The provider commands check `$ENV:` credentials against the startup snapshot, not the
+  // live env the runtime just emptied — so validation passes and the probe itself runs.
+  const providerTest = await run(['-p', '/provider test openai', '--output-format', 'json']);
+  expect(providerTest.status, `${providerTest.stdout}\n${providerTest.stderr}`).toBe(0);
+  return {
+    providerTest: (JSON.parse(providerTest.stdout.trim()) as { result: string }).result,
+    probe: readFileSync(path.join(workspace, 'probe.txt'), 'utf8'),
+    skillProbe: readFileSync(path.join(workspace, 'skill-probe.txt'), 'utf8'),
+    authorizations: headers.map((entry) => entry.authorization),
+    runtimeProbe: JSON.parse(
+      readFileSync(path.join(workspace, 'runtime-probe.json'), 'utf8'),
+    ) as object,
+    bashRuntimeProbe: JSON.parse(
+      readFileSync(path.join(workspace, 'bash-runtime-probe.json'), 'utf8'),
+    ) as object,
+  };
 }
 
 // `scripts/dev/agent` is a POSIX shell script.

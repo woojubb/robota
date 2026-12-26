@@ -1,9 +1,9 @@
 /**
  * The monitor entry's composition contracts, tested without a browser.
  *
- * `main.tsx` used to hold all three inline, which is why the package had no suite: nothing could be
- * imported without mounting. Each contract now lives in its own module and `main.tsx` only wires
- * them, so a wrong fallback host or a silently tolerated missing root fails here.
+ * Each contract lives in a module of its own, because `main.tsx` cannot be imported without
+ * mounting; it only wires them, so a wrong fallback host or a silently tolerated missing root fails
+ * here.
  */
 
 import { describe, expect, it } from 'vitest';

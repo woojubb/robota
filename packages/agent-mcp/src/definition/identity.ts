@@ -2,9 +2,8 @@
  * Activation identity and fingerprint for a resolved definition.
  *
  * The admission service treats a changed `definitionFingerprint` or `securityIdentity` as
- * `stale` and refuses the activation until it is approved again. Until now nothing computed those
- * values from a definition — the caller passed whatever string it liked, so the invalidation was a
- * contract with no producer. This module is that producer.
+ * `stale` and refuses the activation until it is approved again. This module computes those values
+ * from a definition, so that they are not whatever string a caller likes.
  *
  * Two values, because they answer two questions:
  *

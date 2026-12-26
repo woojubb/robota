@@ -9,15 +9,17 @@ import { executePermissionsCommand } from './permissions-command.js';
 import type { ICommandModule, ISystemCommand } from '@robota-sdk/agent-framework';
 import type { ICommand, ICommandSource } from '@robota-sdk/agent-interface/command';
 
+const ARGUMENT_HINT = `${PERMISSION_MODE_ARGUMENT_HINT} | retry <n> | remove <scope> <kind> <rule>`;
+
 export function createPermissionsCommandEntry(): ICommand {
   return {
     name: 'permissions',
     displayName: 'Permissions',
     description: PERMISSIONS_COMMAND_DESCRIPTION,
     source: 'permissions',
-    argumentHint: PERMISSION_MODE_ARGUMENT_HINT,
+    argumentHint: ARGUMENT_HINT,
     subcommands: buildPermissionModeSubcommands('permissions'),
-    // User-only: edits permission rules; permission widening is the user's.
+    // User-only: removes permission rules and changes the mode; permission widening is the user's.
     modelInvocable: false,
   };
 }

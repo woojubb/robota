@@ -6,15 +6,28 @@ import { resolveCliRuntimeContext } from '../product-bootstrap.js';
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { createRestrictedWorkspaceProjectAccess } from '@robota-sdk/agent-framework';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { askToTrustWorkspace, startsNewTuiSession, trustQuestionFor } from '../interactive-trust-prompt.js';
 import { resolveInitialCliWorkspaceProjectAccess } from '../workspace-project-composition.js';
 import { productProviderDefinitions } from '../../product/provider-definitions.js';
+import { askServeOpenTrustQuestion } from '../headless-serve-trust-prompt.js';
+import { formatHeadlessWorkspaceTrustError } from '../workspace-trust-admission.js';
 import { runWorkspaceTrustCommand } from '../workspace-trust-command.js';
+import { forTerminal } from '../../terminal-output/for-person.js';
 import { approveTestWorkspace } from '../../__tests__/helpers/approve-test-workspace.js';
 import { startTestRuntimeBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
@@ -58,13 +71,86 @@ afterEach(() => {
 });
 
 /** A Git workspace nobody was asked about yet. */
-function untrustedRepository(): string {
+function untrustedRepository(name = 'repo'): string {
   const scratch = makeCanonicalTempDir('test-product-trust-prompt-');
   scratches.push(scratch);
-  const repo = join(scratch, 'repo');
+  const repo = join(scratch, name);
   execFileSync('git', ['init', '--quiet', repo]);
   return repo;
 }
+
+/** A folder whose names hold control characters in the 8-bit spelling, which every platform takes. */
+function hostileFolder(): string {
+  const cwd = join(untrustedRepository('safe\u009d-other'), 'pla\u009b31min');
+  mkdirSync(cwd);
+  return cwd;
+}
+
+describe('a folder whose name holds a control sequence, opened and not closed in one of them', () => {
+  it.each([
+    [
+      'the question before a start',
+      async (cwd: string): Promise<unknown> =>
+        askToTrustWorkspace(
+          await resolveInitialCliWorkspaceProjectAccess(cwd, { productRuntime: runtime }),
+          cwd,
+          { productRuntime: runtime, interactive: true, accessFixed: false, confirm: async () => false },
+        ),
+    ],
+    [
+      '`trust status`',
+      (cwd: string): Promise<unknown> =>
+        runWorkspaceTrustCommand(['status'], cwd, runtime, productProviderDefinitions()),
+    ],
+    [
+      'the question before a served start',
+      async (cwd: string): Promise<unknown> =>
+        askServeOpenTrustQuestion(
+          await resolveInitialCliWorkspaceProjectAccess(cwd, { productRuntime: runtime }),
+          cwd,
+          { productRuntime: runtime, ask: async () => 'n' },
+        ),
+    ],
+    [
+      'the refusal of a start with no one to ask',
+      async (cwd: string): Promise<unknown> => {
+        const access = await resolveInitialCliWorkspaceProjectAccess(cwd, { productRuntime: runtime });
+        return process.stdout.write(
+          forTerminal(formatHeadlessWorkspaceTrustError(access, cwd, 'test-product')),
+        );
+      },
+    ],
+  ])('is named whole, with it written out, by %s', async (_what, show) => {
+    const cwd = hostileFolder();
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => stdout.mockRestore());
+
+    await show(cwd);
+
+    const shown = stdout.mock.calls.join('');
+    expect(shown).toMatch(/safe<U\+009D>-other$/mu);
+    expect(shown).not.toMatch(/[\u009b\u009d]/u);
+  });
+
+  it('has its sources listed whole, and is named to a program as it is', async () => {
+    const cwd = hostileFolder();
+    const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    onTestFinished(() => stdout.mockRestore());
+    const definitions = productProviderDefinitions();
+
+    await runWorkspaceTrustCommand(['status'], cwd, runtime, definitions);
+    expect(stdout.mock.calls.join('')).toContain(
+      `${join('pla<U+009B>31min', '.test-product', 'plugins')} — Project plugins`,
+    );
+    stdout.mockClear();
+
+    await runWorkspaceTrustCommand(['status', '--json'], cwd, runtime, definitions);
+    const json = stdout.mock.calls.join('');
+    expect(json).toContain(`"workspace":${JSON.stringify(dirname(cwd))},`);
+    expect(json).toContain('safe\u009d-other"');
+    expect(json).toBe(`${JSON.stringify(JSON.parse(json))}\n`);
+  });
+});
 
 describe('askToTrustWorkspace', () => {
   it('asks at an interactive start, and a yes starts it Trusted and records the grant', async () => {

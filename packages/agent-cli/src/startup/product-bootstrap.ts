@@ -11,7 +11,7 @@ import {
 import { homedir } from 'node:os';
 import { robotaEnvironment } from '../../../../products/robota.mjs';
 
-import { createCliRuntimeContext, deriveCliRuntimeContext } from '../product/runtime-context.js';
+import { createCliRuntimeContext, deriveCliRuntimeContext, hostLimitsOf } from '../product/runtime-context.js';
 import { readProductConversationMode } from '@robota-sdk/agent-local-host';
 
 import type {
@@ -40,19 +40,22 @@ export function withConsumerCliArtifact(options: IStartCliOptions, artifact: IPr
 
 /**
  * The Node host resolves one invocation before launch, trust, network or persistent storage. The
- * variables the entry declares through `providerAdditions` and its limit on the broker become part of
- * the context, so an entry resolves its context with them before anything is registered on it.
+ * variables the entry declares through `providerAdditions` and the limits it gives become part of the
+ * context, so an entry resolves its context with them before anything is registered on it.
  */
 export function resolveCliRuntimeContext(options: IStartCliOptions): ICliRuntimeContext {
   const runtime = resolveBaseRuntimeContext(options);
   const declared = options.providerAdditions?.childEnvironment ?? [];
   const known = new Set(runtime.forwardedEnvironment);
-  const brokerTimeoutMs = options.brokerTimeoutMs ?? runtime.brokerTimeoutMs;
+  const limits = { ...hostLimitsOf(runtime), ...hostLimitsOf(options) };
+  const limitsStand =
+    limits.brokerTimeoutMs === runtime.brokerTimeoutMs &&
+    limits.subagentReadyTimeoutMs === runtime.subagentReadyTimeoutMs;
   const forwardsAll = declared.every((name) => known.has(name));
-  if (forwardsAll && brokerTimeoutMs === runtime.brokerTimeoutMs) return runtime;
+  if (forwardsAll && limitsStand) return runtime;
   return Object.freeze({
     ...runtime,
-    ...(brokerTimeoutMs === undefined ? {} : { brokerTimeoutMs }),
+    ...limits,
     ...(forwardsAll
       ? {}
       : { forwardedEnvironment: Object.freeze([...new Set([...known, ...declared])]) }),

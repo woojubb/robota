@@ -1,5 +1,7 @@
 import { setGlobalLoggerSink } from '@robota-sdk/agent-core';
 
+import { writeDiagnosticLine } from './terminal-output/for-person.js';
+
 /**
  * The runtime's diagnostics have a destination in this product.
  *
@@ -22,13 +24,8 @@ export function installCliDiagnostics(cliName: string): void {
   });
 }
 
-/**
- * `console.error`, not a raw stderr write: while the TUI is mounted, Ink intercepts the console and
- * prints the line above its frame. A raw write lands inside the live frame and corrupts the prompt.
- */
 function writeDiagnostic(cliName: string, args: unknown[]): void {
-  // eslint-disable-next-line no-console -- the console is the channel Ink knows how to render around
-  console.error(`[${cliName}] ${formatDiagnostic(args)}`);
+  writeDiagnosticLine(`[${cliName}] ${formatDiagnostic(args)}`);
 }
 
 function formatDiagnostic(args: unknown[]): string {

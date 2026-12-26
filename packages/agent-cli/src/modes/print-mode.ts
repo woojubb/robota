@@ -25,6 +25,8 @@ import { goalRunOptions } from '../goal/goal-run-options.js';
 import { optionArgv } from '../utils/option-argv.js';
 import { presetSessionFields } from '../startup/preset-session-fields.js';
 import { describeRefusal } from '../startup/refusal-remedy.js';
+import { writeErrorLine, writeErrorText } from '../terminal-output/for-person.js';
+import { streamsFor, writeForProgram } from '../terminal-output/for-program.js';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
@@ -120,7 +122,7 @@ export async function runPrintMode(
   }
 
   if (!isGoalRun && !prompt) {
-    process.stderr.write('Print mode (-p) requires a prompt argument (or --goal <objective>).\n');
+    writeErrorText('Print mode (-p) requires a prompt argument (or --goal <objective>).\n');
     await beforeExit?.();
     process.exit(1);
   }
@@ -134,7 +136,7 @@ export async function runPrintMode(
       /* satisfied by the end-of-run process.exit(channel.getExitCode()) contract */
     },
     requestRestart: (_reason, message) => {
-      process.stderr.write(
+      writeErrorText(
         `Restart requested (${message}) — print mode cannot restart itself; run the command again.\n`,
       );
     },
@@ -165,7 +167,11 @@ export async function runPrintMode(
     ...(contributionSources !== undefined ? { contributionSources } : {}),
     ...(skillRoots !== undefined ? { skillRoots } : {}),
     ...(taskContext !== undefined ? { taskContext } : {}),
-    output: { stdout: process.stdout, stderr: process.stderr },
+    output: {
+      stdout: { write: (text) => writeForProgram('print-answer', text) },
+      // The run reports why it failed here, in the provider's words.
+      stderr: { write: writeErrorText },
+    },
     outputFormat: args.outputFormat ?? 'text',
     // Forward the resolved model so `--model` takes effect (an invalid model then surfaces the
     // provider's error and a non-zero exit, instead of a silent substitution succeeding with exit 0).
@@ -237,7 +243,7 @@ export async function runPrintMode(
       : {}),
     commandModules,
     commandHostAdapters,
-    // Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior).
+    // Surface-resolved memory fields (empty ⇒ memory OFF).
     ...memorySessionOptions,
     ...(editCheckpointStore !== undefined ? { editCheckpointStore } : {}),
   });
@@ -272,7 +278,8 @@ export async function runPrintMode(
       await channel.run(prompt);
     }
   } catch (error) {
-    process.stderr.write(describeRefusal(error, productRuntime.config.identity.cliName) + '\n');
+    const said = describeRefusal(error, productRuntime.config.identity.cliName);
+    writeErrorLine(said);
     await beforeExit?.();
     await exitAfterFlush(1);
   }
@@ -297,7 +304,7 @@ function savedGoal(
  */
 export async function exitAfterFlush(
   code: number,
-  streams: readonly NodeJS.WritableStream[] = [process.stdout, process.stderr],
+  streams: readonly NodeJS.WritableStream[] = Object.values(streamsFor('flush')),
 ): Promise<never> {
   await Promise.all(
     streams.map(

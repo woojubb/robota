@@ -1,11 +1,10 @@
 /**
  * The token model and the style builder.
  *
- * The load-bearing assertion is the `dark` theme against the values the package shipped before the
- * theme existed: themes are only safe if a user who sets nothing sees the same colours. The
- * four recorded byte exceptions (chalk's paired closers, the builder's SGR chain order, `type` keeping
- * `dim`, and `strong`/`em`/`listitem` not being theme tokens) are asserted by name here rather than
- * discovered later.
+ * `dark` is what a user who sets nothing sees, so what it should give is written out here and not
+ * read from the theme: the colours of the Ink components, the markdown styles, three syntax styles
+ * and the diff rows. What no theme decides is held too: chalk's paired closers, the order of a
+ * style's escapes, `type` staying dim, and `strong`, `em`, `listitem` and `hr` not being tokens.
  */
 import chalk from 'chalk';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -94,8 +93,8 @@ describe('theme colour grammar', () => {
   });
 });
 
-describe('the dark theme reproduces todays rendering', () => {
-  it('keeps every Ink colour value the package shipped', () => {
+describe('theme styles', () => {
+  it('holds the default theme to these Ink colours and this wave', () => {
     expect(DARK_THEME.colors).toEqual({
       text: {
         accent: 'cyan',
@@ -155,20 +154,20 @@ describe('the dark theme reproduces todays rendering', () => {
     expect(syntax.string?.('S')).toBe(chalk.red('S'));
   });
 
-  it('paints diff rows with the former ANSI background/foreground pair', () => {
+  it('paints an added and a removed row on a background, a hunk header in a colour, metadata dim', () => {
     const styles = diffRowStyles(DARK_THEME);
     const added = styles.added('+row');
-    // The former literal escapes: 48;5;22 background, 38;5;120 foreground.
+    // 48;5;22 is the background, 38;5;120 the foreground.
     expect(added).toContain(`${SGR}48;5;22m`);
     expect(added).toContain(`${SGR}38;5;120m`);
     const removed = styles.removed('-row');
     expect(removed).toContain(`${SGR}48;5;52m`);
     expect(removed).toContain(`${SGR}38;5;210m`);
     // The hunk header takes the theme's colour; the `diff `/`index ` metadata rows take dim over the
-    // INHERITED foreground, exactly as this renderer always wrote them — no colour, no exception.
+    // INHERITED foreground, and no colour.
     expect(styles.hunk('@@ -1 +1 @@')).toBe(chalk.cyan('@@ -1 +1 @@'));
     expect(styles.meta('diff --git a/x b/x')).toBe(chalk.dim('diff --git a/x b/x'));
-    // Recorded exception: chalk closes with the paired resets, not the blanket reset.
+    // chalk closes the foreground and the background each with its own reset, not the blanket one.
     expect(added.endsWith(`${SGR}0m`)).toBe(false);
     expect(added).toContain(`${SGR}39m`);
     expect(added).toContain(`${SGR}49m`);
@@ -182,17 +181,14 @@ describe('the dark theme reproduces todays rendering', () => {
   });
 
   it('THROWS on a value outside the grammar rather than answering with a default style', () => {
-    // These two answered the same question differently and silently —
-    // `foreground` with its base, `background` with `chalk.reset` — so a value neither could encode
-    // rendered as unstyled text in one place and as a reset in another. Unreachable while every
-    // value came from a validated built-in; reachable the moment a parsed file reaches the builder,
-    // which is why `parseThemeDocument` refuses a file WHOLE and this refuses what gets past it.
+    // A default would hide the mistake: the text would only look unstyled. And it is a mistake of this
+    // package: `parseThemeDocument` refuses a file WHOLE for such a value, and the test of the
+    // built-in themes holds each of theirs to the grammar.
     expect(() => foreground('not-a-colour')).toThrow(/not-a-colour/u);
     expect(() => background('not-a-colour')).toThrow(/not-a-colour/u);
-    // The refusal names the grammar, because the value came from a file someone has to fix — and
-    // it names it COMPLETELY. `HEX` has always accepted the three-digit form, so a grammar string
-    // that lists only `#rrggbb` tells an author a value the builder accepts is invalid, in the one
-    // message they will read about it.
+    // The refusal names the grammar COMPLETELY, in the words `parseThemeDocument` gives the author of
+    // a file. `HEX` accepts the three-digit form, so a grammar that listed only `#rrggbb` would tell
+    // them that a value the builder accepts is invalid.
     expect(() => foreground('not-a-colour')).toThrow(/#rgb \| #rrggbb/u);
   });
 

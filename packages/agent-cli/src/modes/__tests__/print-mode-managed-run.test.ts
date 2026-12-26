@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
+import { OUTSIDE, OUTSIDE_SHOWN } from '../../__tests__/helpers/failing-interface.js';
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { PRODUCT_MODEL_ALIASES } from '../../product/model-aliases.js';
 import { runPrintMode } from '../print-mode.js';
 
 const seen = vi.hoisted(() => vi.fn());
+const turn = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock('@robota-sdk/agent-framework', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@robota-sdk/agent-framework')>()),
@@ -19,7 +21,7 @@ vi.mock('@robota-sdk/agent-framework', async (importOriginal) => ({
       seen(options);
     }
 
-    async run(): Promise<void> {}
+    run = turn;
 
     async runGoal(): Promise<void> {}
 
@@ -88,6 +90,37 @@ describe('print mode with a managed provider', () => {
     expect('helperProvider' in options).toBe(false);
     expect('providerOwnership' in options).toBe(false);
   });
+
+  it.each([
+    [
+      'throws',
+      (): Promise<void> => Promise.reject(new Error(`The provider refused: ${OUTSIDE}`)),
+      1,
+    ],
+    [
+      'reports it',
+      async (): Promise<void> => {
+        const { output } = seen.mock.calls[0]![0] as {
+          output: { stderr: { write(text: string): void } };
+        };
+        output.stderr.write(`The provider refused: ${OUTSIDE}\n`);
+      },
+      0,
+    ],
+  ])(
+    'prints why a run failed without the control sequences of outside text, when it %s',
+    async (_how, run, code) => {
+      const printed = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      turn.mockImplementationOnce(run);
+
+      await runWith({ provider: { name: 'model-step' } });
+
+      expect(printed.mock.calls.map(([text]) => text)).toContain(
+        `The provider refused: ${OUTSIDE_SHOWN}\n`,
+      );
+      expect(process.exit).toHaveBeenCalledWith(code);
+    },
+  );
 
   it('teaches the channel the product model aliases, and states the effort the result reports', async () => {
     await runWith({ provider: { name: 'model-step' } });

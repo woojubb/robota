@@ -42,10 +42,8 @@ describe('checkSameToolInputLimit', () => {
     checkSameToolInputLimit([call], state, 3);
     checkSameToolInputLimit([call], state, 3);
 
-    // A named error, not a bare one — the message no longer says "aborting", because an
-    // abort means the caller asked the turn to stop and here the agent gave up. The type and its
-    // failure semantics are pinned in `__tests__/same-tool-input-guard.test.ts`; this case owns the
-    // threshold, which is unchanged.
+    // A named error, not a bare one. Its type and failure semantics are pinned in
+    // `__tests__/same-tool-input-guard.test.ts`; this case owns the threshold.
     expect(() => checkSameToolInputLimit([call], state, 3)).toThrow(
       /Tool "WebFetch" was called with identical input 4 times/,
     );

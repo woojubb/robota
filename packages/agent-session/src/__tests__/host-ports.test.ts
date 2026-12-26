@@ -1,7 +1,7 @@
 /**
- * What a Node host used to be read from the machine is now handed to the session:
- * the executors that run hook handlers, the home directory, the workspace resolver and the path
- * canonicalizer. Each is optional where "unknown" has a safe meaning and required where it does not.
+ * What only a Node host can read from its machine is handed to the session: the executors that run
+ * hook handlers, the home directory, the workspace resolver and the path canonicalizer. Each is
+ * optional where "unknown" has a safe meaning and required where it does not.
  */
 
 import { homedir } from 'node:os';

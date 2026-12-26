@@ -8,8 +8,9 @@
  *
  * The STRUCTURE of a markdown or syntax token is fixed here, not themed: a heading is bold, a first
  * heading underlined and bold, a blockquote italic, a deletion dim and struck through, an href
- * underlined, and a syntax `type` dim — exactly what the two dependencies do today. A theme changes
- * the colour and nothing else, which is what keeps the `dark` theme's rendering the one users know.
+ * underlined, and a syntax `type` dim — as the two dependencies' own defaults have it. A theme
+ * changes the colour and nothing else, which is what keeps the `dark` theme's rendering the one
+ * users know.
  */
 import chalk, { Chalk, backgroundColorNames, foregroundColorNames } from 'chalk';
 
@@ -107,8 +108,7 @@ export function background(color: TThemeColor, base: ChalkInstance = chalk): Cha
 /**
  * The diff rows are written by this package, not by a dependency, and their caller decides colour
  * with its own `color` flag — so a caller that asked for colour gets it even where chalk's own
- * detection says level 0. That is the behaviour the renderer had when it wrote the escapes by hand,
- * and the reason `renderMarkdown(md, { color: true })` still emits them off a TTY.
+ * detection says level 0: `renderMarkdown(md, { color: true })` colours a diff row off a TTY too.
  *
  * What is forced is colour, NOT depth. Overriding a DETECTED level would downsample the rest of the
  * frame while these rows alone emit truecolor — visible on a 256-colour terminal with a hex-valued
@@ -169,8 +169,7 @@ export function diffRowStyles(theme: ITuiTheme): IDiffRowStyles {
     added: (row) => addedBackground(addedForeground(row)),
     removed: (row) => removedBackground(removedForeground(row)),
     hunk: foreground(markdown.diffHunk, base),
-    // Dim over the INHERITED foreground, as this renderer always wrote it — colouring it would be a
-    // rendering change dressed as a theme.
+    // Dim over the INHERITED foreground: no theme token colours these rows.
     meta: (row) => base.dim(row),
   };
 }

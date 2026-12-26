@@ -238,8 +238,8 @@ describe('createInteractiveRuntime', () => {
 
     await channel.simulateSubmit('/mode');
 
-    // The runtime no longer disambiguates via a channel prompt — the command resolves any needed
-    // input itself through the injected ask seam (session askHandler → channel.askUser).
+    // The runtime does not disambiguate via a channel prompt: a command that needs input asks for
+    // it itself, and the question reaches the channel's `askUser` through the session.
     expect(session.executeCommand).toHaveBeenCalledWith('mode', '');
   });
 

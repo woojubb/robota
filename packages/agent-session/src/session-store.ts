@@ -219,11 +219,9 @@ export class NodeSessionStore implements IInteractiveSessionStore {
   /**
    * Ensure the storage directory exists AND that only its owner can enter it.
    *
-   * The `existsSync` guard this replaces is the whole defect. It skipped the case that matters: a
-   * directory some earlier version, a shared CI checkout, or another local user left at a wider
-   * mode was adopted as ours with no signal. Measured under umask 022 before this change, a fresh
-   * sessions directory came out 0755 and its records 0644 — and a directory pre-created at 0777
-   * stayed 0777.
+   * That the directory exists already is the case that matters: one that some earlier version, a
+   * shared CI checkout, or another local user left at a wider mode must not be adopted as ours with
+   * no signal, so its mode is set and verified each time.
    */
   private ensureDir(durable = false): void {
     ensureOwnerOnlyDirectory(this.baseDir, {
@@ -240,10 +238,10 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    *
    * `assertSafeSessionId` is the guard, and it is sound — no separator, no `.`/`..`
    * can pass it. But it is a regex reject behind a helper, which static analysis does not model as
-   * a path sanitizer, so `js/path-injection` re-opened on `load` every time this function changed
-   * length. The containment check below is the shape such tools DO recognise: the resolved path
-   * must stay inside the resolved base directory. It is unreachable after the assertion and costs
-   * one `resolve`; it exists so the guard is visible where the sink is, not to replace the guard.
+   * a path sanitizer, so on its own it leaves `js/path-injection` reported. The containment check
+   * below is the shape such tools DO recognise: the resolved path must stay inside the resolved
+   * base directory. It is unreachable after the assertion and costs one `resolve`; it exists so the
+   * guard is visible where the sink is, not to replace the guard.
    */
   private filePath(id: string): string {
     assertSafeSessionId(id);
@@ -265,11 +263,10 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * a crash mid-write can therefore never leave a truncated JSON where the previous
    * record used to be. Same-directory is load-bearing: cross-device rename is a copy.
    *
-   * The atomic write now comes from `writeOwnerOnlyFile`, which carries the mode from the
-   * moment the temp file is created. The hand-rolled version here wrote it at the umask's default
-   * and let `rename` carry that mode to the final path, so every record was 0644 — and even setting
-   * the mode after the write would leave a window in which the full transcript was world-readable
-   * on disk.
+   * The atomic write comes from `writeOwnerOnlyFile`, which carries the mode from the moment the
+   * temp file is created. Written at the umask's default, the temp file would hand that mode to the
+   * final path through `rename`, and even setting the mode after the write would leave a window in
+   * which the full transcript is world-readable on disk.
    */
   save(session: IInteractiveSessionRecord, options: ISessionSaveOptions = {}): void {
     this.saveRecord(session, options, false);
@@ -353,11 +350,11 @@ export class NodeSessionStore implements IInteractiveSessionStore {
   /**
    * Load a session by its ID, saying WHICH of the five things happened.
    *
-   * `undefined` used to answer the first four — never saved, damaged, written by a build this one
-   * cannot read, and the read failed — and a caller that meant to preserve fields it does not own
-   * then treated "damaged" as "no prior record" and overwrote the file. The outcome type is what
-   * removes that, by making the caller answer the question it was not asking. The fifth, `locked`,
-   * is a sealed file this process cannot open right now: present and intact, so neither of the two.
+   * Beside a record that loads they are: never saved, damaged or not to be read (`corrupt`), and
+   * written by a build this one cannot read. One `undefined` for these would let a caller that
+   * means to preserve fields it does not own take "damaged" for "no prior record" and overwrite the
+   * file; the outcome type makes the caller answer that question. The last, `locked`, is a sealed
+   * file this process cannot open right now: present and intact, so neither of the two.
    *
    * Only a load that asks to `hold` the session remembers a sealed record it opens (see
    * {@link StoredSessionRecords.load}); a probe and the listing remember nothing.
@@ -379,9 +376,9 @@ export class NodeSessionStore implements IInteractiveSessionStore {
     } catch (error) {
       if (errnoCode(error) === 'ENOENT') return { file: { kind: 'absent' }, unreadable: MISSING };
       // Only "no such file" is missing. A file that cannot be read — or a path that cannot even be
-      // looked at — may be a session that is still there; reporting it as missing is what let a
-      // recovery path run over one. Fixed text and the errno code: the error's own message names the
-      // path and says nothing the code does not.
+      // looked at — may be a session that is still there; reported as missing, it could be run over
+      // by a recovery path. Fixed text and the errno code: the error's own message names the path
+      // and says nothing the code does not.
       return {
         file: { kind: 'unreadable' },
         unreadable: {
@@ -434,10 +431,8 @@ export class NodeSessionStore implements IInteractiveSessionStore {
   /**
    * Every session this directory holds, each with what the store concluded about it.
    *
-   * Unreadable entries are REPORTED rather than skipped. A store that distinguishes four outcomes on
-   * `load` and then hides two of them from the surface a person browses has moved the defect rather
-   * than removed it: the difference a user experiences is between "my session vanished" and "my
-   * session needs a different build".
+   * Unreadable entries are REPORTED rather than skipped. Skipped, they would hide the difference a
+   * user experiences between "my session vanished" and "my session needs a different build".
    *
    * The one exception is a sealed session this process cannot open: there is no record to describe
    * (no title, no time, no workspace), so it is not an entry, and {@link scan} is how a surface
@@ -478,11 +473,10 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * `load` validates the id, because an id reaching it is a caller's value and a malformed one is a
    * bug or an attack. A name read out of the directory is neither: the store did not
    * choose it, and one file it cannot use as an id must not take the whole listing down with it.
-   * Routing `list` through `load` made exactly that happen — a single `my session.json` in the
-   * sessions directory threw, and the resume picker went with it.
+   * Routing `list` through `load` would do exactly that — a single `my session.json` in the
+   * sessions directory would throw, and the resume picker would go with it.
    *
-   * Reporting it is the same answer `list` gives for every other file it cannot read, which is the
-   * property this work exists to establish.
+   * Reporting it is the same answer `list` gives for every other file it cannot read.
    */
   private outcomeForListedId(id: string): TSessionLoadOutcome {
     if (!isSafeSessionId(id)) {

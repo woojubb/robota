@@ -13,11 +13,8 @@ const testHost = createTestFrameworkHost();
 /**
  * The `agentDefinitions` injection seam.
  *
- * Before this seam the framework's subagent roster was closed: `buildAgentRuntime` constructed
- * `new AgentDefinitionLoader(cwd)` with the hard-coded `BUILT_IN_AGENTS`, so a capability pack's
- * subagents could never reach the runtime — `assembleProduct` could only expose them as inert material.
- * The seam is a SCOPED ADDITIVE change: an absent `agentDefinitions` leaves every existing path
- * byte-identical.
+ * Through it a capability pack's subagents reach the runtime. With nothing injected the roster is
+ * the discovered definitions and `BUILT_IN_AGENTS`.
  *
  * Precedence, highest → lowest (asserted below):
  *   discovered definitions (project/user `agents/` dirs)  >  injected `agentDefinitions`  >  BUILT_IN_AGENTS
@@ -41,7 +38,7 @@ function runtimeOptions(overrides: Partial<ICreateSessionOptions> = {}): ICreate
   } as unknown as ICreateSessionOptions;
 }
 
-describe('buildAgentRuntime — injected agentDefinitions (owner Decision 2)', () => {
+describe('buildAgentRuntime — injected agentDefinitions', () => {
   it('passes an intentionally empty hook executor set to child sessions without restoring defaults', () => {
     const result = buildAgentRuntime(
       runtimeOptions(),

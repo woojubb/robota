@@ -137,7 +137,7 @@ describe('themes through the real binary', () => {
     await removeCliFixture(projectDir);
   });
 
-  it('S1: lists user and plugin themes, refuses a broken file out loud, and switches without a restart', async () => {
+  it('lists user and plugin themes, refuses a broken file out loud, and switches without a restart', async () => {
     session = spawnTui({
       projectDir,
       homeDir,
@@ -168,7 +168,7 @@ describe('themes through the real binary', () => {
     );
   });
 
-  it('S2: the picker previews on move, restores on escape, and shows the refused file as a row', async () => {
+  it('the picker previews on move, restores on escape, and shows the refused file as a row', async () => {
     session = spawnTui({
       projectDir,
       homeDir,
@@ -205,7 +205,7 @@ describe('themes through the real binary', () => {
     expect(session.snapshotSince(escapeMark)).not.toContain('Applied: theme');
   });
 
-  it('S3: syntax highlighting is switched off for later renders and the scrollback keeps its own', async () => {
+  it('a snippet rendered again after /theme syntax off carries fewer styles than the highlighted one', async () => {
     session = spawnTui({
       projectDir,
       homeDir,
@@ -247,7 +247,7 @@ describe('themes through the real binary', () => {
     expect([...highlightedLine].some((sequence) => !plainLine.has(sequence))).toBe(true);
   });
 
-  it('S4: --reduced-motion is reported as pinned for the run, and colour stays on', async () => {
+  it('--reduced-motion is reported as pinned for the run, and colour stays on', async () => {
     session = spawnTui({
       projectDir,
       homeDir,

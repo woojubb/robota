@@ -1,8 +1,8 @@
 /**
  * The run's `AbortSignal` reaches the SDK request on every call site of every provider here
- * (agent-core SPEC, Cancellation Contract). The non-streaming `chat()` path — the one agent-core's
- * forced summary takes — and the raw `chatStream()` path on Chat Completions used to send no
- * signal, so aborting a run left those requests running to completion.
+ * (agent-core SPEC, Cancellation Contract). That includes the non-streaming `chat()` path — the one
+ * agent-core's forced summary takes — and the raw `chatStream()` path on Chat Completions: a
+ * request sent without the signal would run to completion after the run is aborted.
  */
 import { describe, expect, it, vi } from 'vitest';
 

@@ -3,8 +3,7 @@
  *
  * The session already offers a REPLACE seam (`ICreateSessionOptions.systemPrompt`). Pointing a preset
  * at it would silently drop the AGENTS.md, project-notes, skill and capability sections the framework
- * composes — context the person choosing a preset did not ask to lose. Owner decision 2026-08-20:
- * seed, do not replace.
+ * composes — context the person choosing a preset did not ask to lose.
  *
  * The decisive case is the last one. "The text appears" is true of a replacement too; only "the text
  * appears AND the surrounding sections survive" tells the two apart.

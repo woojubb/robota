@@ -23,10 +23,10 @@ import { hasUnquotedCommandSeparator, splitCommandSegments } from './command-seg
  *               segment, `**` crosses.
  * - `command` — a shell-style glob (`*` any run of characters) over ONE command: on the ALLOW side
  *               an argument that carries a separator (`;` `&` `|` newline) or a substitution (`$(`
- *               backtick `<(` `>(`) outside single quotes is not a command the pattern names;
- * on the DENY side the same line is cut at those boundaries and every
- *               command it runs is judged, so a chained command cannot walk past a deny entry.
- * - `text`    — today's glob, for arguments that are neither (a search query, a glob pattern).
+ *               backtick `<(` `>(`) outside single quotes is not a command the pattern names; on
+ *               the DENY side the same line is cut at those boundaries and every command it runs
+ *               is judged, so a chained command cannot walk past a deny entry.
+ * - `text`    — a plain glob, for arguments that are neither (a search query, a glob pattern).
  *
  * A bare `*` or `**` argument pattern matches ANY invocation of the tool, for every kind and for a
  * tool that declared no argument at all — the contract `toolNamesToPatterns` (preset
@@ -39,9 +39,10 @@ export type TArgumentKind = 'path' | 'url' | 'command' | 'text';
  * declared kind is UNEVALUABLE — `url`: the argument does not parse, carries userinfo, has no host
  * or a non-special scheme, or a path segment does not percent-decode or decodes to a separator
  * (`%2F`); the pattern does not fit the grammar, its literal host does not parse, or a segment of
- * its path does not decode; `path`: a relative argument under an absolute pattern. An unevaluable deny is not "not denied" ("I cannot tell" is not "no"):
- * `hasUnevaluableArgumentPattern` reports it and the gate prompts instead of falling through to the
- * allow list and the mode policy, which for an `inspect` tool is `auto` in every mode.
+ * its path does not decode; `path`: a relative argument under an absolute pattern. An unevaluable
+ * deny is not "not denied" ("I cannot tell" is not "no"): `hasUnevaluableArgumentPattern` reports
+ * it and the gate prompts instead of falling through to the allow list and the mode policy, which
+ * for an `inspect` tool is `auto` in every mode.
  */
 export type TPatternMatch = 'match' | 'no-match' | 'unevaluable';
 
@@ -50,11 +51,11 @@ export type TPatternMatch = 'match' | 'no-match' | 'unevaluable';
  * are not mirror images of each other, and treating them as one is a permission bypass.
  *
  * An allow pattern answers "is THIS the command I blessed?", so a line carrying a second command is
- * not it. A deny pattern answers "does this line RUN the command I forbade?", and
- * there the same rule reads "not denied": `deny: ['Bash(rm *)']` stopped matching
- * `rm -rf / ; echo done`, which then fell through to `allow: ['Bash']` or to the mode policy and
- * was auto-approved. Appending `; echo done` to walk past a deny entry is precisely what a deny
- * list exists to stop, so the deny direction looks INSIDE the line instead of refusing to judge it.
+ * not it. A deny pattern answers "does this line RUN the command I forbade?", and there the same
+ * rule would read "not denied": `deny: ['Bash(rm *)']` would not match `rm -rf / ; echo done`,
+ * which would then fall through to `allow: ['Bash']` or to the mode policy. Appending `; echo done`
+ * to walk past a deny entry is precisely what a deny list exists to stop, so the deny direction
+ * looks INSIDE the line instead of refusing to judge it.
  *
  * Every other kind (`path`, `url`, `text`) matches identically in both directions and ignores this.
  */

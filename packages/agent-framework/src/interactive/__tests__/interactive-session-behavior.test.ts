@@ -1118,11 +1118,10 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
   });
 
   // ══════════════════════════════════════════════════════════════
-  // Regression tests — these were broken during the SDK/CLI
-  // separation refactoring and must never break again.
+  // What a submit hands to the session, and what a surface reads back
   // ══════════════════════════════════════════════════════════════
 
-  // ── Regression: session.run() must receive rawInput for hooks ──
+  // ── session.run() must receive rawInput for hooks ──────────────
 
   it('submit passes rawInput to session.run() for hook matching', async () => {
     const mockSession = createMockSession();
@@ -1153,7 +1152,7 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     expect(mockSession.run).toHaveBeenCalledWith('hello', undefined);
   });
 
-  // ── Regression: displayInput controls user message text ────────
+  // ── displayInput controls user message text ────────────────────
 
   it('displayInput overrides user message (skill prompt not shown as You:)', async () => {
     const session = new InteractiveSession({
@@ -1184,7 +1183,7 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     expect(userMsg!.content).toBe('Hello world');
   });
 
-  // ── Regression: no raw JSON tool summaries in messages ─────────
+  // ── no raw JSON tool summaries in messages ─────────────────────
 
   it('messages do not contain raw JSON tool summaries', async () => {
     const mockSession = createMockSession({
@@ -1216,7 +1215,7 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     }
   });
 
-  // ── Regression: activeTools survives execution end ─────────────
+  // ── activeTools survives execution end ─────────────────────────
 
   it('activeTools not cleared when execution ends (cleared on next start)', async () => {
     const mockSession = createMockSession();
@@ -1251,7 +1250,7 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     expect(Array.isArray(session.getActiveTools())).toBe(true);
   });
 
-  // ── Regression: queued prompt rawInput is preserved ────────────
+  // ── queued prompt rawInput is preserved ────────────────────────
 
   it('queued prompt preserves displayInput and rawInput', async () => {
     const mockSession = createMockSession();
@@ -1291,7 +1290,7 @@ describe('InteractiveSession — User Behavior Scenarios', () => {
     expect(calls[1][1]).toBe('/plugin:skill args');
   });
 
-  // ── Regression: abort preserves interrupted assistant text ─────
+  // ── abort preserves interrupted assistant text ─────────────────
 
   it('abort preserves partial assistant text in messages', async () => {
     const abortError = new DOMException('The operation was aborted.', 'AbortError');

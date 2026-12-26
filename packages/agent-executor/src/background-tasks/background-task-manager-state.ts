@@ -1,5 +1,6 @@
 import {
   applyBackgroundTaskResultMetadataToState,
+  applyKeptWorktreeToState,
   cloneBackgroundTaskState,
   createRunnerError,
   normalizeBackgroundTaskError,
@@ -15,6 +16,7 @@ import type {
   IBackgroundTaskRunner,
   IBackgroundTaskStart,
   IBackgroundTaskState,
+  IKeptTaskWorktree,
   TBackgroundTaskRunnerEvent,
 } from './types.js';
 
@@ -93,8 +95,8 @@ export function markBackgroundTaskCancelled(
   reason: string | undefined,
   now: string,
 ): { task: IBackgroundTaskState } {
-  // `wasActive` was dropped — slot accounting is now id-keyed and idempotent
-  // (releaseSlot), so the caller no longer needs a was-it-active flag to decide the decrement.
+  // Slot accounting is id-keyed and idempotent (releaseSlot), so the caller needs no was-it-active
+  // flag to decide the decrement.
   task.state.status = transitionBackgroundTaskStatus(task.state.status, 'CANCEL');
   task.state.error = {
     category: 'runner',
@@ -104,6 +106,17 @@ export function markBackgroundTaskCancelled(
   task.state.completedAt = now;
   task.state.updatedAt = now;
   return { task: cloneBackgroundTaskState(task.state) };
+}
+
+/** Names the worktree kept for an ended task whose result did not; `undefined` when it is named already. */
+export function markBackgroundTaskWorktreeKept(
+  task: ITrackedBackgroundTask,
+  kept: IKeptTaskWorktree,
+  now: string,
+): IBackgroundTaskState | undefined {
+  if (!applyKeptWorktreeToState(task.state, kept)) return undefined;
+  task.state.updatedAt = now;
+  return cloneBackgroundTaskState(task.state);
 }
 
 /** Non-destructive pause — `paused` is non-terminal; the schedule stops firing but is kept. */
@@ -182,6 +195,26 @@ interface IStartBackgroundTaskRunnerOptions {
   onUpdated: (state: IBackgroundTaskState) => void;
   onCompleted: (result: IBackgroundTaskResult) => void;
   onFailed: (error: Error | string) => void;
+  onWorktreeKept: (kept: IKeptTaskWorktree) => void;
+}
+
+/**
+ * Reports the worktree a runner kept once `ended` has settled: the end of the task comes first, so a
+ * worktree its result names is on it by then. Nothing is known of one whose `released` rejects.
+ */
+function followKeptWorktree(
+  ended: Promise<void>,
+  handle: IBackgroundTaskHandle,
+  onWorktreeKept: IStartBackgroundTaskRunnerOptions['onWorktreeKept'],
+): void {
+  void ended.then(() =>
+    handle.released?.then(
+      (kept) => {
+        if (kept) onWorktreeKept(kept);
+      },
+      () => undefined,
+    ),
+  );
 }
 
 export function startBackgroundTaskRunner(options: IStartBackgroundTaskRunnerOptions): void {
@@ -203,7 +236,11 @@ export function startBackgroundTaskRunner(options: IStartBackgroundTaskRunnerOpt
       ? options.startOverride(input as IBackgroundTaskStart)
       : options.runner.start(input as never);
     if (isTerminalBackgroundTaskStatus(options.task.state.status)) {
-      void handle.result.catch(() => undefined);
+      const ended = handle.result.then(
+        () => undefined,
+        () => undefined,
+      );
+      followKeptWorktree(ended, handle, options.onWorktreeKept);
       try {
         void handle.cancel('Task ended during runner startup').catch(() => undefined);
       } catch {
@@ -214,10 +251,11 @@ export function startBackgroundTaskRunner(options: IStartBackgroundTaskRunnerOpt
     const updated = attachBackgroundTaskHandleMetadata(options.task, handle, options.now);
     if (updated) options.onUpdated(updated);
     options.onStarted();
-    handle.result.then(
+    const ended = handle.result.then(
       (result) => options.onCompleted(result),
       (error) => options.onFailed(error instanceof Error ? error : String(error)),
     );
+    followKeptWorktree(ended, handle, options.onWorktreeKept);
   } catch (error) {
     options.onFailed(error instanceof Error ? error : String(error));
   }

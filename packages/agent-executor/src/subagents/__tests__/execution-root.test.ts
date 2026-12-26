@@ -7,18 +7,14 @@ import type { ISubagentExecutionEnvelope } from '../execution-root.js';
 /**
  * Which directory a spawned subagent actually runs in.
  *
- * This is where the audit's measured breach was: neither runner read `request.cwd`, so both children
- * fell back to `process.cwd()` — the parent's directory — and their file tools, built with no
- * containment root, had no boundary at all. A subagent `Read` of `/etc/hostname` returned the file.
- *
- * The type now FORCES a root at both call sites, but a type cannot force the RIGHT one: a regression
- * to `process.cwd()` here would compile and every existing test would stay green. That is what these
- * cases are for, and why the rule lives in one function rather than being written out at each runner.
+ * The type FORCES a root at both call sites, but a type cannot force the RIGHT one:
+ * `process.cwd()`, the parent's directory, would compile here. That is what these cases are for,
+ * and why the rule lives in one function rather than being written out at each runner.
  */
 /**
  * The envelope, not the request. The worktree is runner-PRODUCED — it does not exist when a
- * caller builds a request — so it rides beside the request rather than on it, and the runner no longer
- * rewrites `request.cwd` to the same path (two carriers for one rule could disagree).
+ * caller builds a request — so it rides beside the request rather than on it, and the runner does
+ * not rewrite `request.cwd` to the same path (two carriers for one rule could disagree).
  */
 function envelope(cwd: string, worktreePath?: string): ISubagentExecutionEnvelope {
   return {
@@ -29,7 +25,7 @@ function envelope(cwd: string, worktreePath?: string): ISubagentExecutionEnvelop
 
 describe('subagentExecutionRoot', () => {
   it('uses the request cwd — never the process directory', () => {
-    // The defect in one line: both runners produced the parent's directory here.
+    // The process directory is the parent's, which is not what the request asked for.
     expect(subagentExecutionRoot(envelope('/some/workspace'))).toBe('/some/workspace');
     expect(subagentExecutionRoot(envelope('/some/workspace'))).not.toBe(process.cwd());
   });

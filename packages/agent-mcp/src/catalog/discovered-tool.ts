@@ -4,12 +4,7 @@
  * `IMCPCatalogToolEntry` is data — a name, a narrowed schema, a source name. This turns it into
  * something the runtime can actually call: an {@link IToolWithEventService}, the SAME generic
  * dynamic-tool contract every other tool in this repo satisfies. Nothing MCP-specific is added to
- * that contract — `agent-framework` is untouched by this unit.
- *
- * Deliberately does NOT extend `AbstractTool`: `agent-mcp` sits below `agent-framework` in the
- * dependency graph, and `AbstractTool` lives in `agent-core` alongside types that pull the
- * framework back in, which is the circular-dependency rule `mcp-tool.ts` and `relay-mcp-tool.ts`
- * already avoid the same way.
+ * that contract.
  */
 
 import { admitToolResult, settleAgainstJsonSchema } from '@robota-sdk/agent-core';
@@ -155,7 +150,7 @@ function toObjectParameterSchema(schema: IParameterSchema): IObjectParameterSche
   return { additionalProperties: true, ...root, type: 'object', properties: {} };
 }
 
-/** Joins every text content block, in order — the same convention `processMCPResponse` uses. */
+/** Joins every text content block, in order. */
 function joinTextContent(content: readonly IUniversalObjectValue[]): string {
   const parts: string[] = [];
   for (const block of content) {
@@ -169,9 +164,9 @@ function joinTextContent(content: readonly IUniversalObjectValue[]): string {
 /**
  * The runtime tool for one catalog entry.
  *
- * A class, not a closure-backed object literal: `tool-is-registrable.test.ts` (and this unit's
- * mirror of it, `dynamic-tool-registration.test.ts`) assert retention by reading the `eventService`
- * field back off the instance, the same way `MCPTool` and `RelayMcpTool` expose theirs.
+ * A class, not a closure-backed object literal: `tool-is-registrable.test.ts` and
+ * `dynamic-tool-registration.test.ts` assert retention by reading the `eventService` field back off
+ * the instance.
  */
 class DiscoveredMCPTool implements IToolWithEventService {
   readonly schema: IToolSchema;

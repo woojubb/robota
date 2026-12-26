@@ -49,12 +49,9 @@ describe('a created rendezvous directory is verified, not assumed', () => {
   posixOnly(
     'a umask cannot widen the result, and this pins the reason the chmod is NOT for that',
     () => {
-      // This test previously claimed the umask could turn a 0700 request into 0755, and it passed
-      // with the chmod removed — an assertion that holds either way asserts nothing. A umask only
-      // ever CLEARS bits, so the request can come back tighter and never looser.
+      // A umask only ever CLEARS bits, so the request can come back tighter and never looser.
       //
-      // Kept, restated, because the wrong reason is worth one test to keep from being re-adopted:
-      // if this ever fails, the platform's umask semantics changed and the module's justification
+      // If this ever fails, the platform's umask semantics changed and the module's justification
       // needs re-reading.
       const previous = process.umask(0o077);
       try {

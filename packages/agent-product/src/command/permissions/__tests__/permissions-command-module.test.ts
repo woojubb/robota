@@ -3,6 +3,7 @@ import type {
   ICommandHostContext,
   IEditCheckpointRestoreResult,
   IPermissionRuleLayer,
+  IPermissionRuleRemoval,
   IPermissionsCommandState,
 } from '@robota-sdk/agent-framework';
 import { SystemCommandExecutor } from '@robota-sdk/agent-framework';
@@ -11,6 +12,10 @@ import { createTestCommandHost } from '@robota-sdk/agent-framework/testing';
 
 type TPermissionModeName = 'plan' | 'default' | 'acceptEdits' | 'bypassPermissions';
 type TSetPermissionModeSpy = ReturnType<typeof vi.fn<(nextMode: TPermissionModeName) => void>>;
+
+const ARGUMENT_HINT =
+  'plan | default | acceptEdits | bypassPermissions | auto' +
+  ' | retry <n> | remove <scope> <kind> <rule>';
 
 function createCheckpointResult(): IEditCheckpointRestoreResult {
   return {
@@ -35,6 +40,7 @@ function createCommandHostContext(options?: {
   denials?: IPermissionsCommandState['recentDenials'];
   layers?: readonly IPermissionRuleLayer[];
   retryDenial?: (index: number) => IPermissionsCommandState['recentDenials'][number] | undefined;
+  removeRule?: (removal: IPermissionRuleRemoval) => boolean;
 }): ReturnType<typeof createTestCommandHost> & { setPermissionMode: TSetPermissionModeSpy } {
   let mode = options?.mode ?? 'default';
   const setPermissionMode = vi.fn((nextMode: TPermissionModeName) => {
@@ -56,8 +62,13 @@ function createCommandHostContext(options?: {
             listRecentDenials: () => options?.denials ?? [],
             retryDenial: (index: number) => options?.retryDenial?.(index),
           },
-          ...(options?.layers !== undefined
-            ? { permissionRules: { readLayers: () => options.layers! } }
+          ...(options?.layers !== undefined || options?.removeRule !== undefined
+            ? {
+                permissionRules: {
+                  readLayers: () => options.layers ?? [],
+                  ...(options.removeRule !== undefined ? { removeRule: options.removeRule } : {}),
+                },
+              }
             : {}),
         }),
         getContextState: () => ({
@@ -95,7 +106,7 @@ describe('createPermissionsCommandModule', () => {
       expect.objectContaining({
         name: 'permissions',
         description: 'Show/change permission mode and permission rules',
-        argumentHint: 'plan | default | acceptEdits | bypassPermissions | auto',
+        argumentHint: ARGUMENT_HINT,
         source: 'permissions',
         modelInvocable: false,
       }),
@@ -111,7 +122,7 @@ describe('createPermissionsCommandModule', () => {
       expect.objectContaining({
         name: 'permissions',
         description: 'Show/change permission mode and permission rules',
-        argumentHint: 'plan | default | acceptEdits | bypassPermissions | auto',
+        argumentHint: ARGUMENT_HINT,
         lifecycle: 'inline',
         modelInvocable: false,
       }),
@@ -272,5 +283,125 @@ describe('createPermissionsCommandModule', () => {
     const missing = await executor.execute('permissions', context, 'retry 2');
     expect(missing?.success).toBe(false);
     expect(missing?.message).toMatch(/^Usage: \/permissions retry <n>/);
+  });
+
+  it('removes one rule from the settings file it names, spaces in the rule included', async () => {
+    const executor = new SystemCommandExecutor([
+      ...(createPermissionsCommandModule().systemCommands ?? []),
+    ]);
+    const removeRule = vi.fn(() => true);
+    const context = createCommandHostContext({ removeRule });
+
+    const removed = await executor.execute(
+      'permissions',
+      context,
+      'remove user deny Bash(rm -rf *)',
+    );
+
+    expect(removeRule).toHaveBeenCalledExactlyOnceWith({
+      scope: 'user',
+      kind: 'deny',
+      pattern: 'Bash(rm -rf *)',
+    });
+    expect(removed).toEqual({
+      success: true,
+      message:
+        'Removed the deny rule "Bash(rm -rf *)" from the user settings. ' +
+        'Sessions that start from now on do not have it; this one keeps it.',
+    });
+    expect(context.setPermissionMode).not.toHaveBeenCalled();
+  });
+
+  it('says so when there is no such rule, and when the host cannot change rules', async () => {
+    const executor = new SystemCommandExecutor([
+      ...(createPermissionsCommandModule().systemCommands ?? []),
+    ]);
+
+    const missing = await executor.execute(
+      'permissions',
+      createCommandHostContext({ removeRule: () => false }),
+      'remove project ask Read',
+    );
+    expect(missing).toEqual({
+      success: false,
+      message: 'There is no ask rule "Read" in the project settings.',
+    });
+
+    const readOnly = await executor.execute(
+      'permissions',
+      createCommandHostContext({ layers: [] }),
+      'remove project ask Read',
+    );
+    expect(readOnly).toEqual({
+      success: false,
+      message: 'Permission rules cannot be changed on this host.',
+    });
+  });
+
+  it('names the other files that declare the rule, whether it removed one or none', async () => {
+    const executor = new SystemCommandExecutor([
+      ...(createPermissionsCommandModule().systemCommands ?? []),
+    ]);
+    const shared = { scope: 'user', allow: ['Bash(git push *)'], deny: [], ask: [] };
+    const layers = [
+      { ...shared, source: '~/.shared/settings.json' },
+      { ...shared, source: '.fixture-state/settings.json', scope: 'project' },
+    ];
+    const run = (removeRule: () => boolean) =>
+      executor.execute(
+        'permissions',
+        createCommandHostContext({ layers, removeRule }),
+        'remove user allow Bash(git push *)',
+      );
+
+    expect(await run(() => true)).toEqual({
+      success: true,
+      message:
+        'Removed the allow rule "Bash(git push *)" from the user settings. It still applies, ' +
+        'because it also stands in ~/.shared/settings.json, .fixture-state/settings.json.',
+    });
+    // Nothing was removed, so only the scope that was named is of interest.
+    expect(await run(() => false)).toEqual({
+      success: false,
+      message:
+        'This host does not change ~/.shared/settings.json. ' +
+        'Delete the allow rule "Bash(git push *)" by editing the file.',
+    });
+  });
+
+  it.each(['remove', 'remove user', 'remove user deny', 'remove user maybe Read'])(
+    'removes nothing for "%s" and says how to name a rule',
+    async (args) => {
+      const executor = new SystemCommandExecutor([
+        ...(createPermissionsCommandModule().systemCommands ?? []),
+      ]);
+      const removeRule = vi.fn(() => true);
+
+      const result = await executor.execute(
+        'permissions',
+        createCommandHostContext({ removeRule }),
+        args,
+      );
+
+      expect(result?.success).toBe(false);
+      expect(result?.message).toMatch(/^Usage: \/permissions remove <scope> <allow\|deny\|ask>/);
+      expect(removeRule).not.toHaveBeenCalled();
+    },
+  );
+
+  it('is never run for the model, removal included', async () => {
+    const executor = new SystemCommandExecutor([
+      ...(createPermissionsCommandModule().systemCommands ?? []),
+    ]);
+    const removeRule = vi.fn(() => true);
+
+    const result = await executor.executeModelInvocable(
+      'permissions',
+      createCommandHostContext({ removeRule }),
+      'remove user deny Read',
+    );
+
+    expect(result).toBeNull();
+    expect(removeRule).not.toHaveBeenCalled();
   });
 });

@@ -163,7 +163,8 @@ describe('session-loop creation durability', () => {
         expect(entry).toBeDefined();
         // The real dispatcher (`readWorkspaceDetail`, wired through `InteractiveSession`), not a
         // component-level mock of the detail read: a `pending` self-paced loop has no
-        // `IBackgroundTaskState` of its own, so this used to throw "Unknown background task".
+        // `IBackgroundTaskState` of its own, and reading its detail must not end in "Unknown
+        // background task".
         const detail = await interactive.readExecutionWorkspaceDetail(entry!.id);
         expect(detail.entryId).toBe(entry!.id);
         expect(detail.records.map((record) => record.text)).toEqual([

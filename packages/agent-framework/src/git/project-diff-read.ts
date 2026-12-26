@@ -26,7 +26,7 @@ export type TProjectGitDiffResult =
   | { ok: false; code: 'outside_workspace'; message: string }
   | { ok: false; code: 'git_failed'; message: string };
 
-/** Matches `MAX_WRITE_DIFF_LINES` in `interactive-session-streaming.ts` — the ONE diff-line cap a
+/** Matches `MAX_DIFF_LINES` in `interactive-session-streaming.ts` — the ONE diff-line cap a
  *  surface already renders correctly (DiffLines has no fold of its own; a builder caps its output). */
 export const MAX_PROJECT_DIFF_LINES = 500;
 

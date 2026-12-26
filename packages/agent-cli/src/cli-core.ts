@@ -42,6 +42,13 @@ import { applyModelFallbackChain } from './startup/model-fallback-startup.js';
 import { createSetupPlaceholderProvider } from './startup/setup-placeholder-provider.js';
 import { readCliProviderSettings } from './startup/provider-startup.js';
 import { createCliOpenRouterConnectionHost } from './startup/openrouter-connection-host.js';
+import {
+  writeErrorLine,
+  writeErrorText,
+  writeTerminalError,
+  writeText,
+} from './terminal-output/for-person.js';
+import { streamsFor } from './terminal-output/for-program.js';
 import { checkForCliUpdate, formatCliUpdateCheckMessage } from './update-check/update-check.js';
 import { resolveCliUpdateNotice } from './update-check/resolve-cli-update-notice.js';
 import { parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
@@ -171,7 +178,7 @@ import {
   argvCarryingSafeMode,
   createWorkspaceMoveAdapter,
 } from './startup/workspace-move-adapter.js';
-import { runPrintMode } from './modes/print-mode.js';
+import { exitAfterFlush, runPrintMode } from './modes/print-mode.js';
 import { buildServeSessionOptions, runServeMode } from './modes/serve-mode.js';
 import { runAcpMode } from './modes/acp-mode.js';
 import { runMcpServeMode } from './modes/mcp-serve-mode.js';
@@ -235,7 +242,7 @@ function readHandedOverTransportTokenOrExit(): string | undefined {
     return readSupervisedTransportToken();
   } catch (error) {
     // allow-fallback: a runtime told to expect a token must not start under another — exit is the correct response
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
 }
@@ -391,7 +398,7 @@ async function runCliCore(
     args = { ...args, safeMode };
   } catch (error) {
     // allow-fallback: argument validation errors are terminal — exit is the correct response
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
   const version = runtimeVersion(productRuntime);
@@ -439,12 +446,12 @@ async function runCliCore(
     ...(args.goalPr !== undefined || args.goalContinue === true ? GITHUB_TOKEN_VARIABLES : []),
   ]);
   if (args.help) {
-    process.stdout.write(printHelp(productRuntime));
+    writeText(printHelp(productRuntime));
     return;
   }
 
   if (args.version) {
-    process.stdout.write(`${productRuntime.config.identity.cliName} ${version}\n`);
+    writeText(`${productRuntime.config.identity.cliName} ${version}\n`);
     return;
   }
 
@@ -456,10 +463,11 @@ async function runCliCore(
     });
     const message = formatCliUpdateCheckMessage(result);
     if (result.status === 'error') {
-      process.stderr.write(`${message}\n`);
+      // The reason can quote what the registry, or a proxy before it, answered.
+      writeErrorLine(message);
       process.exit(1);
     }
-    process.stdout.write(`${message}\n`);
+    writeText(`${message}\n`);
     return;
   }
 
@@ -504,8 +512,8 @@ async function runCliCore(
       }
       projectAccess = answer.access;
     } else {
-      process.stderr.write(
-        `${formatHeadlessWorkspaceTrustError(projectAccess, cwd, productRuntime.config.identity.cliName)}\n`,
+      writeErrorLine(
+        formatHeadlessWorkspaceTrustError(projectAccess, cwd, productRuntime.config.identity.cliName),
       );
       process.exitCode = 1;
       return;
@@ -516,7 +524,7 @@ async function runCliCore(
     (args.printMode || args.goal !== undefined || args.serve || mcpServe || acp) &&
     projectAccess.status === 'restricted'
   ) {
-    process.stderr.write(
+    writeErrorText(
       `${formatHeadlessRestrictedNotice(productRuntime.layout.projectSettingsPaths)}\n`,
     );
   }
@@ -564,8 +572,8 @@ async function runCliCore(
 
   // Setting up a project or a provider reads no conversation. In secure conversations a command has
   // no key holder, so no conversation store may be built for it, and the startup below builds them
-  // before it reaches the setup: these run on their own instead. A plain state root keeps the startup
-  // order it has always had for them.
+  // before it reaches the setup: these run on their own instead. In a plain state root they run in
+  // the startup below.
   if (isProjectSetupInvocation(args) && productSecureMode(productRuntime)) {
     await runProjectSetupWithoutStores({ cwd, args, startOptions: startupOptions, terminal });
     return;
@@ -612,7 +620,7 @@ async function runCliCore(
   });
   const sandboxProblem = sandboxStartupProblem(sandbox);
   if (sandboxProblem !== undefined) {
-    process.stderr.write(`${sandboxProblem.message}\n`);
+    writeErrorLine(sandboxProblem.message);
     if (sandboxProblem.fatal) {
       process.exitCode = 1;
       return;
@@ -758,7 +766,7 @@ async function runCliCore(
   try {
     outputStyle = resolveOutputStyle(outputStyleRegistry, outputStyleId);
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
   const outputStyleWasSelected =
@@ -766,7 +774,7 @@ async function runCliCore(
   if (outputStyleWasSelected) {
     const outputStyleNotice = `Output style: ${outputStyle.name} (${outputStyle.id}; input cost ${outputStyle.tokenCost})`;
     if (args.printMode) {
-      process.stderr.write(`${outputStyleNotice}\n`);
+      writeErrorLine(outputStyleNotice);
     } else {
       terminal.writeLine(outputStyleNotice);
     }
@@ -818,7 +826,7 @@ async function runCliCore(
         terminal.writeLine(line),
       );
     } catch (error) {
-      process.stderr.write(`${error instanceof Error ? error.message : 'grant refused'}\n`);
+      writeTerminalError(error, 'grant refused');
       process.exit(1);
     }
     commandHostAdapters.externalEvents = tuiExternalEvents.adapter;
@@ -842,9 +850,7 @@ async function runCliCore(
       scope.add('External event endpoint', () => endpoint.stop());
       await startListener(SECURE_SURFACES['external-events'], productSecureMode(productRuntime), () => endpoint.start());
     } catch (error) {
-      process.stderr.write(
-        `${error instanceof Error ? error.message : 'External event endpoint could not start.'}\n`,
-      );
+      writeTerminalError(error, 'External event endpoint could not start.');
       process.exit(1);
     }
   }
@@ -928,21 +934,18 @@ async function runCliCore(
       resolvedPreset,
     );
   } catch (error) {
-    process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+    writeTerminalError(error);
     process.exit(1);
   }
   if (safeMode) {
     const notice = `${SAFE_MODE_NOTICE}\n`;
-    if (args.printMode) process.stderr.write(notice);
+    if (args.printMode) writeErrorText(notice);
     else terminal.writeLine(notice.trimEnd());
   }
   if (providerSettings.source === 'env-default' && providerSettings.sourceEnvVar !== undefined) {
-    const notice = `Using ${providerSettings.name} (${modelId}) via ${providerSettings.sourceEnvVar} — run \`${productRuntime.config.identity.cliName} --configure\` to persist a profile.\n`;
-    if (args.printMode) {
-      process.stderr.write(notice);
-    } else {
-      terminal.writeLine(notice.trimEnd());
-    }
+    const notice = `Using ${providerSettings.name} (${modelId}) via ${providerSettings.sourceEnvVar} — run \`${productRuntime.config.identity.cliName} --configure\` to persist a profile.`;
+    if (args.printMode) writeErrorLine(notice);
+    else terminal.writeLine(notice);
   }
   // These are the fold's INPUTS. The modes below never read them — they bind
   // to the identities `assembleProduct` returns (`bindAssembledCollaborators`), like every other
@@ -958,7 +961,7 @@ async function runCliCore(
       callerSuppliedDefinitions: callerSuppliedProviderDefinitions,
       replayProvider: args.sessionLog !== undefined,
     },
-    notice: (message) => process.stderr.write(`${message}\n`),
+    notice: writeErrorLine,
     persistTranscripts: !args.noSessionPersistence,
   });
 
@@ -1002,7 +1005,7 @@ async function runCliCore(
   const livePromptTracePort = createConfiguredNodeOtlpLiveTelemetryPort(
     telemetryEnvironment,
     () =>
-      process.stderr.write(
+      writeErrorText(
         `${productRuntime.config.identity.displayName} telemetry export failed.\n`,
       ),
     undefined,
@@ -1012,7 +1015,7 @@ async function runCliCore(
       envPrefix: productRuntime.config.identity.envPrefix,
       surface: resolveLiveTelemetrySurface(args, mcpServe, acp),
     },
-    (message) => process.stderr.write(`${message}\n`),
+    writeErrorLine,
     createCliLiveContentRedaction({
       startedIn,
       projectAccess: workspaceComposition.projectAccess,
@@ -1045,7 +1048,7 @@ async function runCliCore(
           ...(orgPolicy !== undefined && { orgPolicy }),
           announceMoves: args.printMode,
           notice: (message) =>
-            args.printMode ? process.stderr.write(`${message}\n`) : terminal.writeLine(message),
+            args.printMode ? writeErrorLine(message) : terminal.writeLine(message),
         });
   // The collaborators every mode receives are the ones assembly returned.
   const { backgroundTaskRunners: assembledBackgroundTaskRunners, subagentRunnerFactory } =
@@ -1058,7 +1061,7 @@ async function runCliCore(
   const backgroundTaskRunners = [...assembledBackgroundTaskRunners];
   if (provider === undefined) {
     // Unreachable with the product's profile (it always supplies providerSettings) — surfaced, never silent.
-    process.stderr.write('No provider could be constructed from the resolved settings.\n');
+    writeErrorText('No provider could be constructed from the resolved settings.\n');
     process.exit(1);
   }
 
@@ -1118,7 +1121,7 @@ async function runCliCore(
   // The TUI shows them in its own transcript, after the screen-reader announcement they must not
   // precede. Every other surface writes them to stderr, so a run's stdout stays its output alone.
   const deliverStartupNotices = createStartupNoticeDelivery(tuiSurface ? startupNotices : []);
-  if (!tuiSurface) for (const notice of startupNotices) process.stderr.write(`${notice}\n`);
+  if (!tuiSurface) startupNotices.forEach((notice) => writeErrorLine(notice));
   // The kernel's RUNTIME SEAM. `commandModules`, `agentDefinitions`, `toolOptions` and
   // `permissionMode` bind here; the runner collaborators bind to `product` just above. The one
   // surface that does NOT pass through this assembly is `the product eval`, a documented shell exception —
@@ -1218,7 +1221,7 @@ async function runCliCore(
         stderrIsTTY: process.stderr.isTTY === true,
       },
       confirm: confirmResumeOnTerminal,
-      write: (text) => process.stderr.write(text),
+      write: writeErrorText,
     }),
     (idOrName) => resumeTargetNotFoundMessage(sessionStore, idOrName),
   );
@@ -1335,6 +1338,9 @@ async function runCliCore(
             ? { createEditCheckpointStore: workspaceComposition.createEditCheckpointStore }
             : {}),
           ...(editorFiles !== undefined ? { editorFiles } : {}),
+          ...(options.sessionShutdownTimer !== undefined
+            ? { shutdownTimer: options.sessionShutdownTimer }
+            : {}),
           admitWorkspace: () =>
             admitAcpWorkspace({
               access: workspaceComposition.projectAccess,
@@ -1352,12 +1358,16 @@ async function runCliCore(
           protocolStdout,
           mcpHttp,
           mcpAskClient,
+          options.sessionShutdownTimer,
         );
       }
     } finally {
       await scope.close();
     }
-    return;
+    // The mode is over, whatever a session it left still runs: a hook's process would otherwise
+    // keep this one until it ends. What the client has not been given yet is in the protocol's own
+    // stream.
+    return await exitAfterFlush(0, [protocolStdout, streamsFor('flush').stderr]);
   }
 
   // The headless runtime host. `apps/agent-app` (GUI) spawns `the product --serve` instead of the ink
@@ -1558,7 +1568,7 @@ async function runCliCore(
       : {}),
     // Remote-control enable/stop run HOST-side via the `remoteControl` command
     // host adapter (wired above) — no TUI-prop wiring remains.
-    // Surface-resolved memory fields (empty ⇒ memory OFF, today's behavior).
+    // Surface-resolved memory fields (empty ⇒ memory OFF).
     ...memorySessionOptions,
     // The presentation every TUI entry resolves alike.
     ...resolveTuiRenderFields({

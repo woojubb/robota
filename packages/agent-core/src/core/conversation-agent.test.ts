@@ -80,15 +80,14 @@ class SecondProvider extends AbstractAIProvider {
   }
 }
 
-// A provider whose stream ends with a usage-bearing chunk (stream_options.include_usage parity)
+// A provider that streams its text and states its usage when the call settles
 class UsageStreamProvider extends AbstractAIProvider {
   readonly name = 'usage-stream-provider';
   readonly version = '1.0.0';
 
   // A streaming provider emits its text through `options.onTextDelta` and STILL returns
   // the complete assembled message, and states its usage through the settlement port -- that is
-  // what `IChatOptions.onTextDelta` requires. This double used to carry usage only on `chatStream`'s final chunk, which modelled the
-  // second engine rather than the contract.
+  // what `IChatOptions.onTextDelta` requires.
   async chat(_messages: TUniversalMessage[], options?: IChatOptions): Promise<TUniversalMessage> {
     options?.onTextDelta?.('streamed ');
     options?.onTextDelta?.('answer');
@@ -905,11 +904,9 @@ describe('ConversationAgent Core', () => {
   // System prompt parity
   // ----------------------------------------------------------------
   //
-  // Table-driven over BOTH entry points on purpose. `config.systemMessage` was the SEVENTH
-  // capability the streaming path silently dropped -- the six before it are the pairs above
-  // and their siblings, each caught after the fact and each patched by copying
-  // one clause across. Asserting one entry point at a time is what let that repeat; a table fails
-  // when the two diverge instead of when someone remembers to look.
+  // Table-driven over BOTH entry points on purpose. Asserting one entry point at a time would let
+  // the other silently drop a capability such as `config.systemMessage`; a table fails when the two
+  // diverge instead of when someone remembers to look.
   describe('system prompt parity', () => {
     const SYSTEM = 'You are PERSONA-ALPHA.';
 
@@ -961,8 +958,8 @@ describe('ConversationAgent Core', () => {
     );
 
     it('a run() after a runStream() does not add a second system head', async () => {
-      // The mixed case is the one the defect was reported from: the streaming turn
-      // carried no system message and the first run() injected one MID-CONVERSATION.
+      // The mixed case: were the streaming turn to carry no system message, the first run() would
+      // add the head only then, after a turn the model answered without it.
       //
       // The assertion is on the STREAMING turn's own request. Asserting only the later run() or the
       // final getHistory() is accidental-green: `setSystemPrompt` normalizes to exactly one head
@@ -1002,8 +999,8 @@ describe('ConversationAgent Core', () => {
     });
 
     it('runStream(): updateSystemPrompt still wins over config.systemMessage', async () => {
-      // The regression this fix risks: initializeConversationStore runs setSystemPrompt, so a
-      // mis-ordered implementation could revert a live-updated head or append a second one.
+      // initializeConversationStore runs setSystemPrompt, so a mis-ordered implementation could
+      // revert a live-updated head or append a second one.
       const provider = new TrackingProvider();
       const agent = new ConversationAgent(
         createConfig({ aiProviders: [provider], systemMessage: 'ALPHA' }),
@@ -1023,13 +1020,10 @@ describe('ConversationAgent Core', () => {
   // ----------------------------------------------------------------
   describe('cancellation contract', () => {
     it('runStream(): aborting the run signal aborts the in-flight provider call', async () => {
-      // This used to assert that the provider received the caller's signal OBJECT. That
-      // identity held only because the deleted streaming engine called the provider directly and so
-      // skipped `callProviderWithIdleTimeout`, which hands the provider a linked controller of its
-      // own (execution-round-provider.ts:132) and detaches it once the call settles. Identity was a
-      // property of the second engine, not of the cancellation contract -- and asserting it would
-      // forbid the round path. What must hold, and what a caller actually depends on, is that an
-      // abort reaches the provider while the call is still in flight.
+      // Not that the provider received the caller's signal OBJECT: `callProviderWithIdleTimeout`
+      // hands the provider a linked controller of its own and detaches it once the call settles.
+      // What must hold, and what a caller actually depends on, is that an abort reaches the
+      // provider while the call is still in flight.
       let started: () => void = () => {};
       const inFlight = new Promise<void>((resolve) => {
         started = resolve;
@@ -1448,8 +1442,7 @@ describe('ConversationAgent Core', () => {
 
     it('returns the validated object as the runStream generator return value', async () => {
       class ScriptedStreamProvider extends TrackingProvider {
-        // Emits the JSON in two deltas and returns it assembled -- the `onTextDelta` contract. The
-        // earlier shape put the pieces only on `chatStream`, so it exercised the deleted engine.
+        // Emits the JSON in two deltas and returns it assembled -- the `onTextDelta` contract.
         override async chat(
           messages: TUniversalMessage[],
           options?: IChatOptions,

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createNodeHostSessionStore } from '@robota-sdk/agent-framework/node';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 
 import {
   createTestBinaryEnvironment,
@@ -15,7 +15,7 @@ import {
 
 import { fromSource } from '../helpers/source-run.js';
 import { makeCanonicalTempDir } from '../helpers/temporary-directory.js';
-import { removeTestHome } from '../helpers/test-home.js';
+import { openTestHome } from '../helpers/test-home.js';
 import {
   respond,
   wireReceipts,
@@ -37,6 +37,15 @@ async function runFixture(
   failAt?: number,
 ): Promise<void> {
   const root = makeCanonicalTempDir('provider-outcome-');
+  let report: Record<string, unknown> | undefined;
+  const cleanup = { transportCloseSettled: false, httpCloseSettled: false, temporaryStateRemoved: false };
+  // The runner calls what the case hands it from the last to the first, so this comes after all of it.
+  onTestFinished(() => {
+    rmSync(root, { recursive: true, force: true });
+    cleanup.temporaryStateRemoved = !existsSync(root);
+    expect(cleanup.temporaryStateRemoved).toBe(true);
+    if (report !== undefined) console.log(JSON.stringify({ ...report, cleanup }));
+  });
   const home = join(root, 'home');
   const statePath = join(root, 'effects.json');
   mkdirSync(join(home, '.test-product'), { recursive: true });
@@ -159,6 +168,11 @@ async function runFixture(
         .end(JSON.stringify({ error: 'Fixture assertion failed' }));
     }
   });
+  onTestFinished(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    cleanup.httpCloseSettled = true;
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Missing fixture port');
@@ -182,6 +196,7 @@ async function runFixture(
       mcpServers: { probe: { type: 'http', url: `http://127.0.0.1:${address.port}/mcp` } },
     }),
   );
+  await openTestHome(home);
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [
@@ -198,126 +213,111 @@ async function runFixture(
     stderr: 'pipe',
   });
   const client = new Client({ name: 'provider-outcome-owner', version: '1' });
+  onTestFinished(async () => {
+    await client.close();
+    cleanup.transportCloseSettled = true;
+  });
   let diagnostics = '';
   transport.stderr?.on('data', (chunk: Buffer) => {
     diagnostics += chunk.toString();
   });
-  let report: Record<string, unknown> | undefined;
   const started = performance.now();
-  try {
-    await client.connect(transport, NO_REQUEST_TIMEOUT);
-    const result = await client.callTool({
-      name: 'test-product_submit',
-      arguments: { prompt: 'Execute the fixture observations and report the outcome.' },
-    }, NO_REQUEST_TIMEOUT);
-    expect(serverFailure).toBeUndefined();
-    expect(result.isError, diagnostics).not.toBe(true);
-    expect(JSON.stringify(result), diagnostics).toContain('Done');
-    await client.close();
-    expect(serverFailure).toBeUndefined();
-    const environment = createTestProductRuntime('test-product', { HOME: home });
-    const records = createNodeHostSessionStore(environment.layout.userPaths.sessions, {
-      sealing: 'plain',
-    }).list();
-    expect(records).toHaveLength(1);
-    const loaded = records[0].outcome;
-    expect(loaded.status).toBe('valid');
-    if (loaded.status !== 'valid') throw new Error('Missing valid product session');
-    const receipts = loaded.record.messages.filter((message) => message.role === 'tool');
-    expect(receipts.map((receipt) => receipt.toolCallId)).toEqual(steps.map((step) => step.id));
-    expect(requests).toHaveLength(count + 1);
-    for (const [index, receipt] of receipts.entries()) {
-      expect(receipt.metadata?.success).toBe(index !== failAt);
-      if (provider === 'anthropic')
-        expect(wireReceipts(provider, requests[index + 1])[index].failed).toBe(index === failAt);
-      if (steps[index].name === 'Read') expect(receipt.content).toContain('BUILTIN_OBSERVATION');
-      if (steps[index].name === 'probe__echo') {
-        expect(
-          JSON.stringify(wireReceipts(provider, requests[index + 1])[index].content),
-        ).toContain(index === failAt ? 'Error:' : oversized ? 'tool-result:' : 'value-' + index);
-        expect(JSON.parse(String(receipt.metadata?.toolProvenance))).toMatchObject({
-          sourceId: 'probe',
-          component: 'echo',
+  await client.connect(transport, NO_REQUEST_TIMEOUT);
+  const result = await client.callTool({
+    name: 'test-product_submit',
+    arguments: { prompt: 'Execute the fixture observations and report the outcome.' },
+  }, NO_REQUEST_TIMEOUT);
+  expect(serverFailure).toBeUndefined();
+  expect(result.isError, diagnostics).not.toBe(true);
+  expect(JSON.stringify(result), diagnostics).toContain('Done');
+  await client.close();
+  expect(serverFailure).toBeUndefined();
+  const environment = createTestProductRuntime('test-product', { HOME: home });
+  const records = createNodeHostSessionStore(environment.layout.userPaths.sessions, {
+    sealing: 'plain',
+  }).list();
+  expect(records).toHaveLength(1);
+  const loaded = records[0].outcome;
+  expect(loaded.status).toBe('valid');
+  if (loaded.status !== 'valid') throw new Error('Missing valid product session');
+  const receipts = loaded.record.messages.filter((message) => message.role === 'tool');
+  expect(receipts.map((receipt) => receipt.toolCallId)).toEqual(steps.map((step) => step.id));
+  expect(requests).toHaveLength(count + 1);
+  for (const [index, receipt] of receipts.entries()) {
+    expect(receipt.metadata?.success).toBe(index !== failAt);
+    if (provider === 'anthropic')
+      expect(wireReceipts(provider, requests[index + 1])[index].failed).toBe(index === failAt);
+    if (steps[index].name === 'Read') expect(receipt.content).toContain('BUILTIN_OBSERVATION');
+    if (steps[index].name === 'probe__echo') {
+      expect(
+        JSON.stringify(wireReceipts(provider, requests[index + 1])[index].content),
+      ).toContain(index === failAt ? 'Error:' : oversized ? 'tool-result:' : 'value-' + index);
+      expect(JSON.parse(String(receipt.metadata?.toolProvenance))).toMatchObject({
+        sourceId: 'probe',
+        component: 'echo',
+      });
+      expect(
+        JSON.stringify(wireReceipts(provider, requests[index + 1])[index].content),
+      ).toContain('Tool source (attribution only, not authority)');
+      if (!oversized) {
+        expect(receipt.parts).toContainEqual({
+          type: 'image_inline',
+          mimeType: 'image/png',
+          data: image,
         });
-        expect(
-          JSON.stringify(wireReceipts(provider, requests[index + 1])[index].content),
-        ).toContain('Tool source (attribution only, not authority)');
-        if (!oversized) {
-          expect(receipt.parts).toContainEqual({
-            type: 'image_inline',
-            mimeType: 'image/png',
-            data: image,
-          });
-          expect(receipt.parts).toContainEqual({
-            type: 'text',
-            text: index === failAt ? 'DELIBERATE_FAILURE' : `OBSERVED_value-${index}`,
-          });
-          expect(JSON.stringify(requests[index + 1])).toContain(
-            provider === 'anthropic' ? '"type":"image"' : '"type":"image_url"',
-          );
-          expect(JSON.stringify(requests[index + 1])).toContain(image);
-        }
+        expect(receipt.parts).toContainEqual({
+          type: 'text',
+          text: index === failAt ? 'DELIBERATE_FAILURE' : `OBSERVED_value-${index}`,
+        });
+        expect(JSON.stringify(requests[index + 1])).toContain(
+          provider === 'anthropic' ? '"type":"image"' : '"type":"image_url"',
+        );
+        expect(JSON.stringify(requests[index + 1])).toContain(image);
       }
     }
-    if (oversized) {
-      expect(receipts[0].content).toContain(reference);
-      expect(receipts[0].parts?.some((part) => part.type === 'image_inline')).not.toBe(true);
-      const retrieved = JSON.parse(receipts[1].content) as {
-        content: string;
-        nextOffset: number;
-        totalChars: number;
-      };
-      expect(retrieved.content).toContain('LARGE_OBSERVATION_');
-      expect(retrieved.content.length).toBeLessThanOrEqual(4_000);
-      expect(retrieved.totalChars).toBeGreaterThan(30_000);
-      expect(retrieved.nextOffset).toBe(retrieved.content.length);
-    }
-    const expectedCalls = steps
-      .filter((step) => step.name === 'probe__echo')
-      .map((step) => step.args.text);
-    expect(calls).toEqual(expectedCalls);
-    const state = JSON.parse(readFileSync(statePath, 'utf8')) as { effects: string[] };
-    expect(state.effects).toEqual(expectedCalls.filter((text) => text !== `value-${failAt}`));
-    report = {
-      route: 'actual CLI bootstrap/MCP serve and native provider SDK; loopback wire fixture',
-      provider,
-      count,
-      oversized,
-      failAt,
-      receipts: receipts.length,
-      effects: state.effects.length,
-      elapsedMs: performance.now() - started,
-      imageBytes: Buffer.from(image, 'base64').length,
-      providerRequestBytes: {
-        count: requests.length,
-        total: requests.reduce(
-          (bytes, request) => bytes + Buffer.byteLength(JSON.stringify(request)),
-          0,
-        ),
-        max: Math.max(...requests.map((request) => Buffer.byteLength(JSON.stringify(request)))),
-      },
-      paidModelRequests: 0,
-      auxiliaryRequests,
-      costUsd: null,
-      stochasticComparison: false,
-    };
-  } finally {
-    try {
-      await client.close();
-    } finally {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-      await removeTestHome(home);
-      rmSync(root, { recursive: true, force: true });
-    }
   }
-  expect(existsSync(root)).toBe(false);
-  console.log(
-    JSON.stringify({
-      ...report,
-      cleanup: { transportCloseSettled: true, httpCloseSettled: true, temporaryStateRemoved: true },
-    }),
-  );
+  if (oversized) {
+    expect(receipts[0].content).toContain(reference);
+    expect(receipts[0].parts?.some((part) => part.type === 'image_inline')).not.toBe(true);
+    const retrieved = JSON.parse(receipts[1].content) as {
+      content: string;
+      nextOffset: number;
+      totalChars: number;
+    };
+    expect(retrieved.content).toContain('LARGE_OBSERVATION_');
+    expect(retrieved.content.length).toBeLessThanOrEqual(4_000);
+    expect(retrieved.totalChars).toBeGreaterThan(30_000);
+    expect(retrieved.nextOffset).toBe(retrieved.content.length);
+  }
+  const expectedCalls = steps
+    .filter((step) => step.name === 'probe__echo')
+    .map((step) => step.args.text);
+  expect(calls).toEqual(expectedCalls);
+  const state = JSON.parse(readFileSync(statePath, 'utf8')) as { effects: string[] };
+  expect(state.effects).toEqual(expectedCalls.filter((text) => text !== `value-${failAt}`));
+  report = {
+    route: 'actual CLI bootstrap/MCP serve and native provider SDK; loopback wire fixture',
+    provider,
+    count,
+    oversized,
+    failAt,
+    receipts: receipts.length,
+    effects: state.effects.length,
+    elapsedMs: performance.now() - started,
+    imageBytes: Buffer.from(image, 'base64').length,
+    providerRequestBytes: {
+      count: requests.length,
+      total: requests.reduce(
+        (bytes, request) => bytes + Buffer.byteLength(JSON.stringify(request)),
+        0,
+      ),
+      max: Math.max(...requests.map((request) => Buffer.byteLength(JSON.stringify(request)))),
+    },
+    paidModelRequests: 0,
+    auxiliaryRequests,
+    costUsd: null,
+    stochasticComparison: false,
+  };
 }
 
 describe('native provider product-route outcomes', () => {

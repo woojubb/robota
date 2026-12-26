@@ -74,14 +74,7 @@ export type TToolMetadata = Record<
 >;
 
 /**
- * Tool execution data - domain payload for tool results.
- *
- * IMPORTANT:
- * - This must support structured tool outputs without resorting to `any`.
- * - Prefer `ToolResultData` (derived from the canonical `UniversalValue` axis).
- */
-/**
- * Tool execution result - extended for ToolExecutionData compatibility
+ * Tool execution result
  */
 export interface IToolResult {
   success: boolean;

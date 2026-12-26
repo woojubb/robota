@@ -15,17 +15,18 @@ import {
 } from '../native-owner-trust.js';
 import { startTestWorkspaceRootBroker } from '../testing.js';
 import { workspaceRootBrokerEndpoint } from '../workspace-root-broker-process.js';
+import { requestWorkspaceRootBroker as requestOfTheShell } from '../workspace-root-broker.js';
 import { requestWorkspaceRootBroker } from './helpers/patient-broker.js';
 import { fixtureBrokerLauncher, testProductState } from './helpers/fixture-broker.js';
 
-// Without a limit on silence: only the broker's answer or its end is the end of what the shell asks.
+// Without a limit on silence, whatever one was given: only the broker's answer or its end ends a request.
 vi.mock('../workspace-root-broker.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../workspace-root-broker.js')>();
   const { requestWorkspaceRootBroker: request } = actual;
   return {
     ...actual,
-    requestWorkspaceRootBroker: ((endpoint, asked, version) =>
-      request(endpoint, asked, version, { timeoutMs: 0 })) satisfies typeof request,
+    requestWorkspaceRootBroker: vi.fn<typeof request>((endpoint, asked, version) =>
+      request(endpoint, asked, version, { timeoutMs: 0 })),
   };
 });
 
@@ -63,6 +64,27 @@ function replaceFolder(parent: string, root: string, other: string): void {
 }
 
 describe('a native owner shell asks the live broker', () => {
+  it('and lets it be silent for as long as its caller says, whatever it asks', async () => {
+    const asked = vi.mocked(requestOfTheShell).mockClear().mock.calls;
+    const limit = { timeoutMs: 60_000 };
+    const nobody = join(tmpdir(), randomUUID());
+    // No broker answers for this state; what was asked, and under which limit, is there all the same.
+    await Promise.allSettled([
+      prepareRestrictedRoot(nobody, 'root', limit),
+      approvePreparedCandidate(nobody, 'root', 'candidate', limit),
+      retainRestrictedRoot(nobody, 'root', 'candidate', limit),
+      assertRestrictedRoot(nobody, 'root', 'hold', limit),
+      releaseRestrictedRoot(nobody, 'hold', limit),
+    ]);
+    expect(asked.map(([, request, , given]) => [request.op, given])).toEqual([
+      ['prepare', limit],
+      ['approve', limit],
+      ['retainRestricted', limit],
+      ['assertRestricted', limit],
+      ['releaseRestricted', limit],
+    ]);
+  });
+
   describe('approving a prepared candidate', () => {
     it('trusts the folder the candidate was prepared for, once', async () => {
       const { userRoot, endpoint, root } = await startProduct();

@@ -7,7 +7,7 @@
  * never that the turn is torn down.
  *
  * The `/loop` command's own semantics (routing to `stopSelfPacedLoop` / `cancelBackgroundTask`, the
- * `/loop` confirmation flow) are exercised in `agent-command`'s `loop-command.test.ts`; this file
+ * `/loop` confirmation flow) are exercised in `agent-product`'s `loop-command.test.ts`; this file
  * only tests the framework-level bypass with a stub command module, decoupled from that package.
  */
 
