@@ -1,10 +1,10 @@
 /**
  * A limit a caller hands to this package is refused where it is taken, by the name the caller knows
- * it by, when a timer cannot hold it. A timer given such a number fires at once, or throws.
+ * it by, unless it is a whole number of milliseconds that a timer can hold.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { LONGEST_TIMER_MS } from '@robota-sdk/agent-core';
+import { LONGEST_TIMER_MS, sha256Hex } from '@robota-sdk/agent-core';
 
 import { FakeSupervisorClock, fixtureTimeouts } from './supervisor-test-helpers.js';
 import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
@@ -36,10 +36,13 @@ const CAPABILITIES = {
   extensions: { 'io.modelcontextprotocol/skills': {} },
 };
 const SKILL_URI = 'skill://team/demo/SKILL.md';
+const SKILL_TEXT = '# Demo';
 const SKILL = {
   uri: SKILL_URI,
   frontmatter: { name: 'demo', description: 'A demo workflow' },
-  resources: [{ uri: SKILL_URI, size: 0, digest: `sha256:${'0'.repeat(64)}` }],
+  resources: [
+    { uri: SKILL_URI, size: SKILL_TEXT.length, digest: `sha256:${sha256Hex(SKILL_TEXT)}` },
+  ],
 };
 
 /**
@@ -62,6 +65,12 @@ function recordingTransport(): { readonly transport: Transport; readonly sent: s
       capabilities: CAPABILITIES,
     },
     'skills/get': { resultType: 'complete', ttlMs: 0, cacheScope: 'private', skill: SKILL },
+    'resources/read': {
+      resultType: 'complete',
+      ttlMs: 0,
+      cacheScope: 'private',
+      contents: [{ uri: SKILL_URI, text: SKILL_TEXT }],
+    },
   };
   const transport: Transport & { readonly sensitiveDiagnostics: true } = {
     sensitiveDiagnostics: true,
@@ -195,13 +204,16 @@ describe('the limit of a Skills request', () => {
     await expect(skills.get(SKILL_URI, { timeoutMs: value })).rejects.toEqual(
       refusalOf('timeoutMs'),
     );
-    // A manifest the refusals had dropped would be reported as changed before the limit is read.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      await expect(skills.read(entry, SKILL_URI, { timeoutMs: value })).rejects.toEqual(
-        refusalOf('timeoutMs'),
-      );
-    }
+    await expect(skills.read(entry, SKILL_URI, { timeoutMs: value })).rejects.toEqual(
+      refusalOf('timeoutMs'),
+    );
     expect(sent).toEqual(before);
+
+    // Only a session that still has the manifest sends this read; without it the entry is refused.
+    await expect(skills.read(entry, SKILL_URI, { timeoutMs: HANG_ONLY_MS })).resolves.toMatchObject(
+      { text: SKILL_TEXT },
+    );
+    expect(sent).toEqual([...before, 'resources/read']);
   });
 });
 
