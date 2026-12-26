@@ -1,6 +1,7 @@
 /**
  * Whoever started a job finds its work on the task: a worktree that is kept although no result names
- * it, because the job failed, was cancelled, or changed it after its answer.
+ * it, because the job failed, was cancelled, threw at its start, or changed it after its answer; and one
+ * that git cannot judge.
  */
 import { setGlobalLoggerSink, SilentLogger } from '@robota-sdk/agent-core';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -28,6 +29,19 @@ const NAMED = {
   worktreeBaseRevision: WORKTREE.baseRevision,
 };
 
+const GIT_IS_GONE = 'git status --porcelain failed';
+/** The same of a worktree git cannot judge. */
+const NAMED_UNJUDGED = {
+  ...NAMED,
+  worktreeStatus: `(not known: git could not be asked: ${GIT_IS_GONE})`,
+};
+
+/** What the adapter of a job finds, and how often it removed the worktree. */
+interface IWorktreeState {
+  clean: boolean | 'unknown';
+  removed: number;
+}
+
 const REQUEST: ISubagentSpawnRequest = {
   agentType: 'general-purpose',
   label: 'Isolated job',
@@ -52,7 +66,8 @@ afterEach(() => setGlobalLoggerSink(undefined));
  * `duringStart` runs while its runner starts it.
  */
 async function startIsolatedJob(
-  duringStart: (manager: SubagentManager, taskId: string) => void = () => undefined,
+  duringStart: (manager: SubagentManager, taskId: string, worktree: IWorktreeState) => void = () =>
+    undefined,
 ) {
   let answer: (result: ISubagentJobResult) => void = () => undefined;
   let fail: (error: Error) => void = () => undefined;
@@ -62,12 +77,12 @@ async function startIsolatedJob(
     fail = reject;
   });
   const gone = new Promise<void>((resolve) => (leave = resolve));
-  const worktree = { clean: true, removed: 0 };
+  const worktree: IWorktreeState = { clean: true, removed: 0 };
   let handle: ISubagentJobHandle | undefined;
   const isolated = new WorktreeSubagentRunner({
     runner: {
       start: (job) => {
-        duringStart(manager, job.taskId);
+        duringStart(manager, job.taskId, worktree);
         return {
           taskId: job.taskId,
           result,
@@ -79,7 +94,10 @@ async function startIsolatedJob(
     },
     worktreeAdapter: {
       prepare: () => WORKTREE,
-      isClean: () => worktree.clean,
+      isClean: () => {
+        if (worktree.clean === 'unknown') throw new Error(GIT_IS_GONE);
+        return worktree.clean;
+      },
       getStatus: () => '?? work.txt',
       remove: () => void (worktree.removed += 1),
     },
@@ -179,6 +197,59 @@ describe('a kept worktree that no result names is on the task', () => {
     void job.leave();
     expect(await job.updated).toMatchObject({ task: { status: 'completed', ...NAMED } });
   });
+
+  it('of a job that threw at its start with changes', async () => {
+    const job = await startIsolatedJob((_manager, _taskId, worktree) => {
+      worktree.clean = false;
+      throw new Error('no worker could be started');
+    });
+
+    await expect(job.manager.wait(job.id)).rejects.toThrow('no worker could be started');
+    await settlePromises();
+    expect(job.tasks.get(job.id)).toMatchObject({
+      status: 'failed',
+      error: { message: 'no worker could be started' },
+      ...NAMED,
+    });
+    expect(types(job.events)).toContain('background_task_updated');
+    expect(job.worktree.removed).toBe(0);
+  });
+});
+
+describe('a worktree git cannot judge is kept and on the task', () => {
+  it('of a job that answered, which keeps its answer', async () => {
+    const job = await startIsolatedJob();
+    job.worktree.clean = 'unknown';
+    job.answer();
+
+    await expect(job.manager.wait(job.id)).resolves.toMatchObject({
+      output: 'done',
+      metadata: { worktreeDecision: 'keep', ...NAMED_UNJUDGED },
+    });
+    await job.leave();
+    expect(job.tasks.get(job.id)).toMatchObject({ status: 'completed', ...NAMED_UNJUDGED });
+    expect(job.worktree.removed).toBe(0);
+  });
+
+  it.each(['completed', 'failed', 'cancelled'])(
+    'of a %s job, when git fails only once the job is gone',
+    async (status) => {
+      const job = await startIsolatedJob();
+      if (status === 'completed') {
+        job.answer();
+        await job.manager.wait(job.id);
+      } else {
+        if (status === 'cancelled') await job.manager.cancel(job.id);
+        job.fail(new Error('the worker died'));
+      }
+      job.worktree.clean = 'unknown';
+
+      await job.leave();
+      expect(job.tasks.get(job.id)).toMatchObject({ status, ...NAMED_UNJUDGED });
+      expect(types(job.events)).toContain('background_task_updated');
+      expect(job.worktree.removed).toBe(0);
+    },
+  );
 });
 
 describe('a task is left as it ended', () => {
@@ -201,6 +272,18 @@ describe('a task is left as it ended', () => {
       }
     },
   );
+
+  it('when the job threw at its start and its worktree is clean', async () => {
+    const job = await startIsolatedJob(() => {
+      throw new Error('no worker could be started');
+    });
+    await expect(job.manager.wait(job.id)).rejects.toThrow('no worker could be started');
+    await settlePromises();
+
+    expect(job.worktree.removed).toBe(1);
+    expect(job.tasks.get(job.id)).not.toHaveProperty('worktreePath');
+    expect(types(job.events)).not.toContain('background_task_updated');
+  });
 
   it('when its result has named the worktree already', async () => {
     const job = await startIsolatedJob();

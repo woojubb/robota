@@ -815,8 +815,9 @@ export class BackgroundTaskManager implements IBackgroundTaskManager {
   }
 
   /**
-   * A job that failed or was cancelled has no result to name its worktree, and one changed after the
-   * answer is in none: whoever started the job reads it here. A closed task has no reader left.
+   * A job that failed or was cancelled has no result to name its worktree, and one that was clean at the
+   * answer and is kept all the same is in none: whoever started the job reads it here. A closed task has
+   * no reader left.
    */
   private nameKeptWorktree(task: ITrackedBackgroundTask, kept: IKeptTaskWorktree): void {
     if (this.tasks.get(task.state.id) !== task) return;
