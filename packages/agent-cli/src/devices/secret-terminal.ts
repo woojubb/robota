@@ -253,18 +253,20 @@ export class SecretLineReader {
       this.escape = 'none';
       return false;
     }
+    if (ch === ESCAPE) {
+      // Also inside a sequence: Escape pressed before an arrow key, or Alt with one, sends two.
+      this.escape = 'escape';
+      return true;
+    }
     if (this.escape === 'escape') {
       // CSI (`ESC [`) and SS3 (`ESC O`) continue; anything else was an Alt+key, which ends here.
       this.escape = ch === '[' || ch === 'O' ? 'sequence' : 'none';
       return true;
     }
     if (this.escape === 'sequence') {
-      // A sequence ends on a final byte in 0x40–0x7e.
-      if (ch >= '@' && ch <= '~') this.escape = 'none';
-      return true;
-    }
-    if (ch === ESCAPE) {
-      this.escape = 'escape';
+      // A sequence ends on a final byte in 0x40–0x7e, but not on `[`: the Linux console sends
+      // F1 to F5 as `ESC [ [` and a letter.
+      if (ch >= '@' && ch <= '~' && ch !== '[') this.escape = 'none';
       return true;
     }
     return false;
