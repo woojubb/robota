@@ -236,7 +236,8 @@ export async function runAcpMode(options: IAcpModeOptions): Promise<void> {
     executeCommand: (text, signal) => runAcpSlashCommand(slot, text, signal),
     ...(loader !== undefined ? { loadSession: loader.load } : {}),
     ...(options.editorFiles !== undefined ? { onEditorFileAccess: options.editorFiles.set } : {}),
-    // stdout carries the protocol; what the editor does not receive goes where logs go, unless it left.
+    // stdout carries the protocol; what the editor does not receive goes where logs go, except
+    // a write whose own error says that the editor closed its end.
     onDeliveryError: (error, context) => {
       if (options.output.readerIsGone(error)) return;
       writeForProgram('launcher-log', `ACP ${context}: ${error.message}\n`);
