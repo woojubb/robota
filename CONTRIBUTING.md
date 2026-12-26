@@ -83,7 +83,8 @@ state. Shell commands in scripts must work on both macOS and Linux.
    you verified it, and reference the issue (`Closes #<issue>`); a bug fix names the test that
    failed before the fix.
 6. **Get CI green.** A pull request is merged only with CI green and after review. Nobody pushes to
-   `develop` or `main` directly; `develop` is promoted to `main` when maintainers cut a release.
+   `develop` or `main` directly; maintainers promote `develop` to `main` through a pull request after a
+   merge, apart from any release.
 
 Issues labeled `good first issue` are a good place to start when there are open ones. For
 questions and ideas, use [GitHub Discussions](__PROJECT_REPOSITORY_URL__/discussions).
