@@ -184,6 +184,14 @@ describe('HttpExecutor', () => {
     expect(outcome.outcome === 'error' && outcome.kind).toBe('timeout');
   });
 
+  it('a timeout that is no whole number of milliseconds still lets the endpoint answer', async () => {
+    // Far longer than the answer takes, and a fraction once it is in milliseconds.
+    const timeout = 4000.0001;
+    expect(Number.isInteger(timeout * 1000)).toBe(false);
+    const outcome = await executor.execute({ type: 'http', url, timeout }, input);
+    expect(outcome.outcome).toBe('allow');
+  });
+
   // ── Source attribution ───────────────────────────────────────────────────────────────────────
   it('every outcome carries source: "http"', async () => {
     const bodies = ['{"ok":true}', '{"ok":false}', '{}'];

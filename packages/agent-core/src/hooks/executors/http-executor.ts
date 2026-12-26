@@ -33,7 +33,8 @@ export class HttpExecutor implements IHookTypeExecutor {
 
   async execute(definition: IHttpHookDefinition, input: IHookInput): Promise<THookOutcome> {
     const timeoutSeconds = definition.timeout ?? DEFAULT_TIMEOUT_SECONDS;
-    const timeoutMs = timeoutSeconds * 1000;
+    // Whole milliseconds: 2.01 seconds times 1000 is a fraction, which `AbortSignal.timeout` refuses.
+    const timeoutMs = Math.ceil(timeoutSeconds * 1000);
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',

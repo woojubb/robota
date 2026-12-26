@@ -14,6 +14,7 @@ import type { IChatOptions } from '../interfaces/provider';
 import { createAbortError } from '../utils/abort-classification';
 import { ExecutionJournalError } from '../utils/execution-journal-error';
 import { ExecutionRefusedError } from '../utils/execution-refused-error';
+import { LONGEST_TIMER_MS } from '../utils/timer-limit';
 
 type TProviderChat = (
   messages: TUniversalMessage[],
@@ -134,10 +135,14 @@ export async function callProviderWithIdleTimeout(
   }
 }
 
-/** The one reading of a configured idle bound: a finite positive number of milliseconds, else none. */
+/**
+ * The one reading of a configured idle bound: a finite positive number of milliseconds, else none.
+ * One that is longer than a timer holds is read as the longest a timer does, because the timer would
+ * otherwise end the call at once.
+ */
 export function normalizeTimeoutMs(timeoutMs: number | undefined): number | undefined {
   if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     return undefined;
   }
-  return timeoutMs;
+  return Math.min(timeoutMs, LONGEST_TIMER_MS);
 }

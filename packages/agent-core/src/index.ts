@@ -198,6 +198,7 @@ export {
 export { constantTimeEqual, hmacSha256Hex, randomHex, sha1Hex, sha256Hex } from './utils/digest.js';
 export { createBoundedOutput } from './utils/bounded-output.js';
 export { shellArgumentForDisplay } from './utils/shell-argument.js';
+export { LONGEST_TIMER_MS, requireTimerLimit } from './utils/timer-limit.js';
 export type {
   IBoundedOutput,
   IBoundedOutputOptions,
