@@ -19,12 +19,13 @@ const thisRuntime = { platform: process.platform, bun: process.versions.bun };
  *
  * On Windows a write to such a pipe waits on the main thread until the reader takes it. Once the pipe is
  * full no timer passes, no signal is heard and not even the end of stdin is seen. Elsewhere, and for a
- * terminal or a file, `stream` is written as before.
+ * terminal, `stream` is written as before. So is a file in Node, where only a pipe has such a write.
  *
  * - Node puts a blocking write on these two sockets alone. Without it they have the write of every other
  *   socket, and one that is under way does not hold `process.exit`.
  * - Bun has no such socket. There the write is the asynchronous one of `node:fs`, which does not hold its
- *   exit either. In Node it would, so the one way cannot serve both.
+ *   exit either. In Node it would, so the one way cannot serve both. A file is written that way too: its
+ *   writes are done in order, but no longer by the time `write` returns, so an exit has to flush them.
  */
 export function writeWithoutWaiting(
   stream: TTerminalStream,

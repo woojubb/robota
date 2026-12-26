@@ -1,6 +1,7 @@
 import { Writable } from 'node:stream';
 
-import { writeErrorText } from '../terminal-output/for-person.js';
+import { installCliDiagnostics } from '../bootstrap-diagnostics.js';
+import { writeErrorLine, writeErrorText } from '../terminal-output/for-person.js';
 import { streamsFor } from '../terminal-output/for-program.js';
 import { exitAfterFlush, flushed } from './print-mode.js';
 import { LEAVE_TIMEOUT_TEXT, reported } from './session-shutdown.js';
@@ -22,9 +23,10 @@ export interface IProtocolOutput {
   failure(): Error | undefined;
   /**
    * From here on a client that reads neither stdout nor stderr does not stop this process. Before it,
-   * a refusal to start is written whole before the process exits.
+   * a refusal to start is written whole before the process exits. The runtime's diagnostics, which
+   * `cliName` begins, take the same way to stderr as the notices from then on.
    */
-  startServing(): void;
+  startServing(cliName: string): void;
   restore(): void;
 }
 
@@ -59,11 +61,12 @@ export function reserveMcpStdout(): IProtocolOutput {
   return {
     protocol,
     failure: () => (first === undefined || READER_GONE.has(first.code ?? '') ? undefined : first),
-    startServing() {
+    startServing(cliName) {
       stdout.write = originalWrite;
       writeFrame = writeWithoutWaiting(stdout);
       stdout.write = writeNotice;
       stderr.write = writeWithoutWaiting(stderr);
+      installCliDiagnostics(cliName, writeErrorLine);
     },
     restore() {
       stdout.write = originalWrite;

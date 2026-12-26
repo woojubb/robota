@@ -3,7 +3,10 @@ import {
   installProductProcessEnvironment,
 } from './product/process-environment.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
-import { assertLocalForwardingPosture, readHostedRuntimeConfig } from './hosted/hosted-runtime-config.js';
+import {
+  assertLocalForwardingPosture,
+  readHostedRuntimeConfig,
+} from './hosted/hosted-runtime-config.js';
 import { runHostedRuntime } from './hosted/hosted-runtime-startup.js';
 
 import { PrintTerminal } from './print-terminal.js';
@@ -107,7 +110,10 @@ import {
   SUPERVISED_TRANSPORT_TOKEN_FLAG,
   type ISecureServeRuntime,
 } from '@robota-sdk/agent-local-host';
-import { registerLockedKeyHolder, startSecureRuntimeOrExit } from './startup/secure-runtime-composition.js';
+import {
+  registerLockedKeyHolder,
+  startSecureRuntimeOrExit,
+} from './startup/secure-runtime-composition.js';
 import { createConfiguredNodeOtlpLiveTelemetryPort } from './telemetry/live-trace-otlp.js';
 import { takeProductTelemetryEnvironment } from './telemetry/live-telemetry-env.js';
 import { resolveLiveTelemetrySurface } from './telemetry/live-resource.js';
@@ -150,10 +156,21 @@ import {
   canAskServeOpenTrustQuestion,
 } from './startup/headless-serve-trust-prompt.js';
 import { runPreparsedCliCommand } from './startup/preparsed-command-routing.js';
-import { isEarlyForwardedDaemon, runEarlyForwardedDaemon, validateForwardedEnvironment } from './startup/early-forwarded-daemon.js';
-import { forwardedEnvironmentRequested, receiveForwardedEnvironment } from './startup/forwarded-environment.js';
+import {
+  isEarlyForwardedDaemon,
+  runEarlyForwardedDaemon,
+  validateForwardedEnvironment,
+} from './startup/early-forwarded-daemon.js';
+import {
+  forwardedEnvironmentRequested,
+  receiveForwardedEnvironment,
+} from './startup/forwarded-environment.js';
 import { deriveCliRuntimeContext } from './product/runtime-context.js';
-import { assertProductConversationLaunch, copyProductSecureMode, productSecureMode } from './product/session-sealing.js';
+import {
+  assertProductConversationLaunch,
+  copyProductSecureMode,
+  productSecureMode,
+} from './product/session-sealing.js';
 import { applyLaunchInvocation } from './launch-intent/open-invocation-host.js';
 import {
   isProjectSetupInvocation,
@@ -269,21 +286,37 @@ export async function startCliCore(
   let reportedCredentialNames: readonly string[] | undefined;
   const hasForwardedEnvironment = forwardedEnvironmentRequested(process.argv);
   const earlyForwardedDaemon = isEarlyForwardedDaemon(process.argv);
-  if (hasForwardedEnvironment || earlyForwardedDaemon) assertLocalForwardingPosture(initialRuntime.environment);
-  if (earlyForwardedDaemon && productSecureMode(initialRuntime)) installProductChildSessions(initialRuntime);
+  if (hasForwardedEnvironment || earlyForwardedDaemon)
+    assertLocalForwardingPosture(initialRuntime.environment);
+  if (earlyForwardedDaemon && productSecureMode(initialRuntime))
+    installProductChildSessions(initialRuntime);
   if (hasForwardedEnvironment) {
     if (spawnerIdentity === undefined || !productSecureMode(initialRuntime)) {
       throw new Error('A forwarded environment requires a secure runtime and its spawner pair.');
     }
     const forwarded = await receiveForwardedEnvironment(process.argv);
     installProductChildSessions(initialRuntime);
-    await validateForwardedEnvironment(initialRuntime, startProviderDefinitions(initialOptions, initialRuntime), process.cwd(), optionArgv(process.argv).includes('--restricted-workspace'), forwarded.environment, forwarded.availableCredentialNames);
+    await validateForwardedEnvironment(
+      initialRuntime,
+      startProviderDefinitions(initialOptions, initialRuntime),
+      process.cwd(),
+      optionArgv(process.argv).includes('--restricted-workspace'),
+      forwarded.environment,
+      forwarded.availableCredentialNames,
+    );
     reportedCredentialNames = forwarded.availableCredentialNames;
-    productRuntime = deriveCliRuntimeContext(initialRuntime, { environment: { ...initialRuntime.environment, ...forwarded.environment } });
+    productRuntime = deriveCliRuntimeContext(initialRuntime, {
+      environment: { ...initialRuntime.environment, ...forwarded.environment },
+    });
     copyProductSecureMode(initialRuntime, productRuntime);
   }
   if (earlyForwardedDaemon) {
-    await runEarlyForwardedDaemon(productRuntime, startProviderDefinitions(initialOptions, productRuntime), process.argv, initialOptions.forwardedStartDeadline);
+    await runEarlyForwardedDaemon(
+      productRuntime,
+      startProviderDefinitions(initialOptions, productRuntime),
+      process.argv,
+      initialOptions.forwardedStartDeadline,
+    );
     return;
   }
   // The pair and the secure mode of this state root must agree, before the process listens on anything.
@@ -516,7 +549,11 @@ async function runCliCore(
       projectAccess = answer.access;
     } else {
       writeErrorLine(
-        formatHeadlessWorkspaceTrustError(projectAccess, cwd, productRuntime.config.identity.cliName),
+        formatHeadlessWorkspaceTrustError(
+          projectAccess,
+          cwd,
+          productRuntime.config.identity.cliName,
+        ),
       );
       process.exitCode = 1;
       return;
@@ -691,11 +728,14 @@ async function runCliCore(
         cwd,
         // An embedding host that supplied the exact access object owns its trust decision.
         // Product starts without that object recheck the live broker below.
-        ...(options.projectAccess === projectAccess ? {
-          inspectTrust: async () => projectAccess.status === 'trusted'
-            ? { state: 'trusted' as const, generation: 0 }
-            : { state: projectAccess.trustState, generation: 0 },
-        } : {}),
+        ...(options.projectAccess === projectAccess
+          ? {
+              inspectTrust: async () =>
+                projectAccess.status === 'trusted'
+                  ? { state: 'trusted' as const, generation: 0 }
+                  : { state: projectAccess.trustState, generation: 0 },
+            }
+          : {}),
         env: productRuntime.environment,
         mode: mcpStartupMode,
         askSurface: mcpAskSurface,
@@ -851,7 +891,11 @@ async function runCliCore(
         audit: createRefusalReporter((line) => terminal.writeLine(line)),
       });
       scope.add('External event endpoint', () => endpoint.stop());
-      await startListener(SECURE_SURFACES['external-events'], productSecureMode(productRuntime), () => endpoint.start());
+      await startListener(
+        SECURE_SURFACES['external-events'],
+        productSecureMode(productRuntime),
+        () => endpoint.start(),
+      );
     } catch (error) {
       writeTerminalError(error, 'External event endpoint could not start.');
       process.exit(1);
@@ -1008,9 +1052,7 @@ async function runCliCore(
   const livePromptTracePort = createConfiguredNodeOtlpLiveTelemetryPort(
     telemetryEnvironment,
     () =>
-      writeErrorText(
-        `${productRuntime.config.identity.displayName} telemetry export failed.\n`,
-      ),
+      writeErrorText(`${productRuntime.config.identity.displayName} telemetry export failed.\n`),
     undefined,
     {
       serviceVersion: version,
@@ -1330,7 +1372,7 @@ async function runCliCore(
     const surface = acp ? 'ACP' : 'MCP';
     let failed: { readonly error: unknown } | undefined;
     try {
-      protocolOutput.startServing();
+      protocolOutput.startServing(productRuntime.config.identity.cliName);
       if (acp) {
         await runAcpMode({
           productRuntime,

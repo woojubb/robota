@@ -574,9 +574,11 @@ take what was written, each on its own, so that a slow hook leaves a client that
 What is late is left and said on stderr, and the exit stays 0: the client had already ended the
 conversation. Output lost for another reason than the client closing its end is a failure. How long the
 run's other resources take to close is not bounded here, nor is a session load that is still under way.
-A client that keeps its pipes open unread holds none of this, nor the serving before it: a write to
-them never waits on the main thread, and the exit leaves what they still hold, on Windows too. No
-WebSocket or TUI transport starts in this mode.
+A client that keeps its pipes open unread holds none of this, nor the serving before it: the frames,
+the notices and the logged diagnostics never wait for it on the main thread, and the exit leaves what
+the pipes still hold, on Windows too. In the compiled binary for Windows that is not promised for what
+the runtime writes around the process's streams, such as a process warning or a library's own console
+call. No WebSocket or TUI transport starts in this mode.
 
 The HTTP token-file variant creates the token file exclusively with owner-only permissions, never
 puts the bearer in command arguments or stdout, and removes its own token file during shutdown; it
