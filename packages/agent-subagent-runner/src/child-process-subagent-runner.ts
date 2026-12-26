@@ -35,6 +35,7 @@ import {
   cancelUnstartedChild,
   createCancellationResult,
   createChildProcessSubagentResult,
+  requireJobTimeLimit,
 } from './child-process-subagent-runner-result.js';
 import {
   cancelChildProcess,
@@ -95,6 +96,11 @@ export interface IChildProcessSubagentRunnerOptions {
    * definition here is refused, because its connection cannot be checked.
    */
   providerDefinitions: readonly IProviderDefinition[];
+  /**
+   * Milliseconds a cancelled worker may take to leave by itself before it is signalled, and again to
+   * leave after the signal before it is killed, from 1 to 2147483647; anything else is refused when
+   * the runner is made. Default: 2000.
+   */
   killGraceMs?: number;
   /**
    * Milliseconds a spawned worker may take to signal `ready` before the runner gives up, from 1 to
@@ -190,7 +196,10 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
     options: IChildProcessSubagentRunnerOptions,
   ) {
     this.workerEntry = options.workerEntry;
-    this.killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
+    this.killGraceMs = requireTimerLimit(
+      'killGraceMs',
+      options.killGraceMs ?? DEFAULT_KILL_GRACE_MS,
+    );
     if (options.handshakeBudgetMs !== undefined) {
       this.handshakeBudgetMs = requireTimerLimit('handshakeBudgetMs', options.handshakeBudgetMs);
     }
@@ -227,17 +236,19 @@ export class ChildProcessSubagentRunner implements ISubagentRunner {
   }
 
   /**
-   * Refuses, before anything is made for it, a job whose payload could not carry what the parent's
-   * sealing needs, or whose fork record already has a writer (see
+   * Refuses, before anything is made for it, a job whose `timeoutMs` no timer holds (see
+   * {@link requireJobTimeLimit}), whose payload could not carry what the parent's sealing needs, or whose fork record already has a writer (see
    * {@link preflightStartPayloadSealing}): the worktree runner calls this before it prepares a
    * worktree. It only looks — a fork record is lent and handed over by {@link start} — so a job that
    * fails in between can be run again.
    */
   preflight(job: ISubagentJobStart): void {
+    requireJobTimeLimit(job);
     preflightStartPayloadSealing(job, this.deps, this.logSealing);
   }
 
   start(job: ISubagentJobStart): ISubagentJobHandle {
+    requireJobTimeLimit(job);
     // `spawn` rather than `fork` — `fork` is `spawn(process.execPath, [module, …])` with
     // an ipc stdio, and the module is exactly the thing that cannot be named for every artifact.
     // Stating execPath and args outright is the same mechanism without the assumption.

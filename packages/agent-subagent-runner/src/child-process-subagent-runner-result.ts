@@ -1,3 +1,4 @@
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { BackgroundTaskError, type ISubagentJobStart } from '@robota-sdk/agent-executor';
 
 import {
@@ -401,6 +402,15 @@ export function createCancellationResult(taskId: string): ICancellationResult {
       rejectFn(new BackgroundTaskError('runner', reason ?? `Subagent job cancelled: ${taskId}`));
     },
   };
+}
+
+/**
+ * Refuses a job whose `timeoutMs` no timer holds, so that it is not started only to be ended at once.
+ * Zero is no limit, as it is for the idle and runtime limits of the same request.
+ */
+export function requireJobTimeLimit(job: ISubagentJobStart): void {
+  const { timeoutMs } = job.request;
+  if (timeoutMs !== undefined && timeoutMs !== 0) requireTimerLimit('timeoutMs', timeoutMs);
 }
 
 function createTimeoutTimer(
