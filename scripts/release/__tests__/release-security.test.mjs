@@ -18,6 +18,9 @@ import { parse } from 'yaml';
 import { releasePackages } from '../../harness/workspace-packages.mjs';
 
 const root = new URL('../../../', import.meta.url);
+const gitAmbientEnv = JSON.parse(
+  readFileSync(new URL('scripts/harness/git-ambient-env.json', root), 'utf8'),
+);
 const workflows = new URL('../../../.github/workflows/', import.meta.url);
 const readWorkflow = (name) => parse(readFileSync(new URL(name, workflows), 'utf8'));
 const stepIndex = (steps, predicate) => steps.findIndex(predicate);
@@ -29,26 +32,133 @@ function expectStepBefore(steps, first, second) {
   expect(firstIndex).toBeLessThan(secondIndex);
 }
 
+const prepareStep = (name) =>
+  readWorkflow('publish.yml').jobs.prepare.steps.find((step) => step.name === name).run;
+
+it('binds the release tag to the dispatched commit at the tip of main, and an SDK tag to its digits', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-tag-binding-'));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !gitAmbientEnv.variables.includes(name)),
+  );
+  const git = (cwd, ...args) => {
+    const identity = ['-c', 'user.name=fixture', '-c', 'user.email=fixture@example.invalid'];
+    return execFileSync('git', [...identity, '-c', 'tag.gpgSign=false', ...args], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    }).trim();
+  };
+  try {
+    const origin = join(dir, 'origin');
+    const checkout = join(dir, 'checkout');
+    mkdirSync(origin);
+    git(origin, 'init', '--quiet', '--initial-branch=main');
+    const commit = (message) => {
+      git(
+        origin,
+        '-c',
+        'commit.gpgSign=false',
+        'commit',
+        '--quiet',
+        '--allow-empty',
+        '-m',
+        message,
+      );
+      return git(origin, 'rev-parse', 'HEAD');
+    };
+    const earlier = commit('earlier');
+    const tip = commit('tip');
+    const own = `sdk-${tip.slice(0, 12)}`;
+    const tags = {
+      [own]: tip,
+      [`sdk-${tip.slice(0, 11)}`]: tip,
+      [`sdk-${tip}`]: tip,
+      'sdk-v1.2.3': tip,
+      'v9.0.0': tip,
+      // Another commit's digits.
+      [`sdk-${earlier.slice(0, 12)}`]: tip,
+    };
+    for (const [tag, target] of Object.entries(tags)) git(origin, 'tag', tag, target);
+    git(dir, 'clone', '--quiet', origin, checkout);
+    const bind = (tag, component = 'sdk', dispatched = tip) => {
+      const [environment, output] = ['github-env', 'github-output'].map((name) => join(dir, name));
+      for (const file of [environment, output]) writeFileSync(file, '');
+      const { status, stdout } = spawnSync(
+        'bash',
+        ['-c', prepareStep('Bind publication to the release tag and protected main')],
+        {
+          cwd: checkout,
+          encoding: 'utf8',
+          env: {
+            ...env,
+            TAG: tag,
+            RELEASE_COMPONENT: component,
+            GITHUB_SHA: dispatched,
+            GITHUB_ENV: environment,
+            GITHUB_OUTPUT: output,
+          },
+        },
+      );
+      return { status, stdout, environment: readFileSync(environment, 'utf8') };
+    };
+    expect(bind(own)).toMatchObject({
+      status: 0,
+      environment: `RELEASE_TAG=${own}\nRELEASE_SOURCE_COMMIT=${tip}\n`,
+    });
+    expect(bind('v9.0.0', 'cli').status).toBe(0);
+    for (const tag of [
+      'sdk-v1.2.3',
+      'v9.0.0',
+      `sdk-${tip.slice(0, 11)}`,
+      `sdk-${tip}`,
+      `sdk-${earlier.slice(0, 12)}`,
+    ])
+      expect(bind(tag), tag).toMatchObject({
+        status: 1,
+        stdout: expect.stringContaining(`The SDK release tag of this commit is ${own}`),
+        environment: '',
+      });
+    // The right tag of a commit that is not the tip of main, whichever of the two the run was dispatched on.
+    git(origin, 'tag', '--force', `sdk-${earlier.slice(0, 12)}`, earlier);
+    for (const dispatched of [tip, earlier])
+      expect(bind(`sdk-${earlier.slice(0, 12)}`, 'sdk', dispatched)).toMatchObject({
+        status: 1,
+        stdout: expect.stringContaining('must be the same commit'),
+        environment: '',
+      });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 it.each([
-  { tag: 'sdk-v1.2.3', accepted: true },
   { tag: 'v9.0.0', component: 'cli', accepted: true },
-  { tag: 'sdk-agent-core-v1.2.3', accepted: false },
-  { tag: 'v1.2.3', accepted: false },
-  { tag: 'sdk-v9.0.0', accepted: false },
+  { tag: 'v9.0.1', component: 'cli', accepted: false },
   { tag: 'sdk-v9.0.0', component: 'cli', accepted: false },
-  { tag: 'sdk-v1.2.3', scope: '@another', accepted: false },
-  { tag: 'sdk-v1.2.3', keyring: '1.2.4', accepted: false },
-  { tag: 'sdk-v1.2.3', component: 'app', accepted: false },
+  { tag: 'sdk-v9.0.0', component: 'cli', prefix: 'sdk-v', accepted: false },
+  { tag: '9.0.0', component: 'cli', prefix: '', accepted: false },
+  { accepted: true },
+  { scope: '@another', accepted: false },
+  { registry: 'http://registry.example', accepted: false },
+  { component: 'app', accepted: false },
 ])(
-  'binds the release tag to the one version of its component: $tag $component $scope $keyring',
-  ({ tag, component = 'sdk', scope = '@robota-sdk', keyring = '1.2.3', accepted }) => {
+  'validates the product identity, and the CLI version in its tag: $component $tag $prefix $scope $registry',
+  ({
+    tag = 'sdk-0123456789ab',
+    component = 'sdk',
+    prefix = 'v',
+    scope = '@robota-sdk',
+    registry = 'https://registry.example',
+    accepted,
+  }) => {
     const dir = mkdtempSync(join(tmpdir(), 'package-release-tag-'));
     try {
       const helper = 'scripts/harness/workspace-packages.mjs';
       cpSync(new URL(helper, root), join(dir, helper));
       for (const [name, version, isPrivate] of [
         ['agent-core', '1.2.3', false],
-        ['agent-keyring', keyring, false],
+        ['agent-keyring', '1.2.4', false],
         ['agent-cli', '9.0.0', false],
         ['private-package', '1.0.0', true],
       ]) {
@@ -59,35 +169,71 @@ it.each([
           JSON.stringify({ name: `@robota-sdk/${name}`, version, private: isPrivate }),
         );
       }
-      const script = readWorkflow('publish.yml').jobs.prepare.steps.find(
-        (step) =>
-          step.name === 'Validate the tag and canonical product identity before publication',
-      ).run;
-      const environment = join(dir, 'github-env');
-      writeFileSync(environment, '');
-      const { status, stderr } = spawnSync('bash', ['-c', script], {
-        cwd: dir,
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          RELEASE_COMPONENT: component,
-          TAG: tag,
-          PRODUCT_PACKAGE_SCOPE: scope,
-          GITHUB_ENV: environment,
-          PROJECT_RELEASE_TAG_PREFIX: 'v',
-          PROJECT_NPM_REGISTRY_URL: 'https://registry.example',
-          PRODUCT_CONFIG_SHA256: 'a'.repeat(64),
+      const { status, stderr } = spawnSync(
+        'bash',
+        ['-c', prepareStep('Validate the tag and canonical product identity before publication')],
+        {
+          cwd: dir,
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            RELEASE_COMPONENT: component,
+            TAG: tag,
+            PRODUCT_PACKAGE_SCOPE: scope,
+            PROJECT_RELEASE_TAG_PREFIX: prefix,
+            PROJECT_NPM_REGISTRY_URL: registry,
+            PRODUCT_CONFIG_SHA256: 'a'.repeat(64),
+          },
         },
-      });
-      expect(status === 0, stderr).toBe(accepted);
-      expect(readFileSync(environment, 'utf8')).toBe(
-        accepted ? `RELEASE_VERSION=${component === 'cli' ? '9.0.0' : '1.2.3'}\n` : '',
       );
+      expect(status === 0, stderr).toBe(accepted);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   },
 );
+
+it.each([
+  { kept: ['amber.tgz', 'versions.json'], upload: true },
+  { kept: ['versions.json'], upload: false },
+])('asks for the approval only when a tarball is retained: $kept', ({ kept, upload }) => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-retained-'));
+  try {
+    const script = join(dir, 'scripts/publish/publish-packages.sh');
+    mkdirSync(join(dir, 'scripts/publish'), { recursive: true });
+    writeFileSync(
+      script,
+      `mkdir -p "$2"; ${kept.map((file) => `touch "$2/${file}"`).join('; ')}\n`,
+    );
+    const output = join(dir, 'github-output');
+    writeFileSync(output, '');
+    const { status, stdout, stderr } = spawnSync(
+      'bash',
+      ['-e', '-c', prepareStep('Prepare the configured product packages once')],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, RUNNER_TEMP: dir, GITHUB_OUTPUT: output },
+      },
+    );
+    expect(status, stderr).toBe(0);
+    expect(readFileSync(output, 'utf8')).toBe(`upload=${upload}\n`);
+    expect(stdout.includes('nothing is uploaded')).toBe(!upload);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const { prepare, publish, receipt } = readWorkflow('publish.yml').jobs;
+  expect(prepare.steps.find((step) => step.id === 'tarballs').name).toBe(
+    'Prepare the configured product packages once',
+  );
+  expect(prepare.outputs.upload).toBe('${{ steps.tarballs.outputs.upload }}');
+  expect(prepare.steps.find((step) => step.id === 'pack').if).toBe(
+    "steps.tarballs.outputs.upload == 'true'",
+  );
+  expect(publish.if).toBe("needs.prepare.outputs.upload == 'true'");
+  // A job whose `needs` was skipped is skipped, unless it has a condition of its own.
+  expect(receipt.if).toBeUndefined();
+});
 
 it('gives the publishing identity to the approved upload job alone and no input to a shell line', () => {
   const publish = readWorkflow('publish.yml');
@@ -115,6 +261,52 @@ it('gives the publishing identity to the approved upload job alone and no input 
   expect(bind).toContain(
     '[ "$tag_commit" != "$GITHUB_SHA" ] || [ "$main_commit" != "$GITHUB_SHA" ]',
   );
+});
+
+it('lists the version of every SDK package in the notes of an SDK release, the uploaded ones as new', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-notes-'));
+  try {
+    mkdirSync(join(dir, 'release-receipt'));
+    writeFileSync(
+      join(dir, 'release-receipt/npm-release-integrity.json'),
+      JSON.stringify({
+        versions: { '@amber/core': '3.7.2', '@amber/tools': '3.1.0' },
+        packages: [{ name: '@amber/tools', version: '3.1.0' }],
+      }),
+    );
+    const gh = join(dir, 'gh');
+    writeFileSync(
+      gh,
+      `#!/bin/sh
+case "$*" in
+  --version) echo 'gh version 2.102.0' ;;
+  'release create'*) shift 5; printf '%s' "$2" > "$RUNNER_TEMP/notes" ;;
+  'release view'*--json*) ;;
+  'release view'*) exit 1 ;;
+esac
+`,
+      { mode: 0o755 },
+    );
+    const step = readWorkflow('publish.yml').jobs.receipt.steps.find(
+      ({ name }) => name === 'Preserve the attested receipt with the release',
+    );
+    const { status, stderr } = spawnSync('bash', ['-c', step.run], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${dir}:${process.env.PATH}`,
+        RUNNER_TEMP: dir,
+        RELEASE_TAG: 'sdk-0123456789ab',
+        COMPONENT: 'sdk',
+      },
+    });
+    expect(status, stderr).toBe(0);
+    expect(readFileSync(join(dir, 'notes'), 'utf8')).toMatch(
+      /\n\n- @amber\/core@3\.7\.2\n- @amber\/tools@3\.1\.0 \(new\)$/u,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** Runs one shell step of the desktop release workflow in a workspace whose app is at 4.5.6. */
@@ -405,7 +597,7 @@ it.each([
  * that serve `published(integrity)` for each, and hands the result to `check`.
  */
 function generateManifest(
-  { packed = ['agent-cli'], published = (integrity) => integrity, env = {} },
+  { packed = ['agent-cli'], members = packed, published = (integrity) => integrity, env = {} },
   check,
 ) {
   const scratch = mkdtempSync(join(tmpdir(), 'release-integrity-'));
@@ -425,21 +617,33 @@ function generateManifest(
       Date.now = () => realNow() + skew;
       globalThis.setTimeout = (callback, ms, ...args) => { skew += ms; return realSetTimeout(callback, 0, ...args); };
       const integrity = JSON.parse(process.env.FIXTURE_INTEGRITY);
+      const versions = JSON.parse(process.env.FIXTURE_VERSIONS);
+      const served = (url) => {
+        const name = decodeURIComponent(String(url)).split('/').slice(-2).join('/');
+        return [versions[name], integrity[name]];
+      };
       globalThis.fetch = async (url) => ({
         ok: true, status: 200,
         json: async () => ({
-          versions: { '1.2.3': { dist: { integrity: integrity[decodeURIComponent(String(url)).split('/').slice(-2).join('/')] } } },
-          'dist-tags': { latest: '1.2.3' } })
+          versions: Object.fromEntries([served(url)].map(([version, own]) => [version, { dist: { integrity: own } }])),
+          'dist-tags': { latest: served(url)[0] } })
       });
     `,
     );
+    const versions = Object.fromEntries(
+      members.map((name, index) => [`@robota-sdk/${name}`, `1.2.${index + 3}`]),
+    );
+    writeFileSync(join(pack, 'versions.json'), JSON.stringify(versions));
     const integrity = Object.fromEntries(
       packed.map((name) => {
         const payload = join(scratch, name);
         mkdirSync(join(payload, 'package'), { recursive: true });
         writeFileSync(
           join(payload, 'package', 'package.json'),
-          JSON.stringify({ name: `@robota-sdk/${name}`, version: '1.2.3' }),
+          JSON.stringify({
+            name: `@robota-sdk/${name}`,
+            version: versions[`@robota-sdk/${name}`],
+          }),
         );
         const tarball = join(pack, `${name}.tgz`);
         execFileSync('tar', ['-czf', tarball, '-C', payload, 'package']);
@@ -485,13 +689,13 @@ fi
           RELEASE_SOURCE_COMMIT: 'a'.repeat(40),
           PRODUCT_CONFIG_SHA256: 'b'.repeat(64),
           PRODUCT_PACKAGE_SCOPE: '@robota-sdk',
-          RELEASE_VERSION: '1.2.3',
           RELEASE_INSTALL_LOCK: lockOutput,
           FIXTURE_INTEGRITY: JSON.stringify(
             Object.fromEntries(
               Object.entries(integrity).map(([name, own]) => [name, published(own)]),
             ),
           ),
+          FIXTURE_VERSIONS: JSON.stringify(versions),
           FIXTURE_NPM_CALLS: npmCalls,
           NODE_OPTIONS: `--import=${pathToFileURL(fetchStub).href}`,
           ...env,
@@ -501,6 +705,7 @@ fi
     check({
       ...result,
       integrity,
+      versions,
       manifest: () => JSON.parse(readFileSync(output, 'utf8')),
       lock: () => readFileSync(lockOutput),
       npmCalls: () => readFileSync(npmCalls, 'utf8').trim().split('\n'),
@@ -522,11 +727,12 @@ function expectReceipt(result, names) {
     packageScope: '@robota-sdk',
     registry: 'https://registry.example',
     installLockSha256: createHash('sha256').update(lock).digest('hex'),
+    versions: result.versions,
   });
   expect(manifest.packages.map(({ name }) => name).sort()).toEqual([...names].sort());
   const locked = JSON.parse(lock).packages;
   for (const { name, ...own } of manifest.packages) {
-    expect(own).toEqual({ version: '1.2.3', integrity: result.integrity[name] });
+    expect(own).toEqual({ version: result.versions[name], integrity: result.integrity[name] });
     expect(locked[`node_modules/${name}`]).toMatchObject(own);
   }
 }
@@ -538,16 +744,18 @@ it('generates the CLI release manifest and lock from the reviewed tarball', () =
   generateManifest({}, (result) => expectReceipt(result, ['@robota-sdk/agent-cli']));
 });
 
-it('generates one SDK release manifest and lock for the whole set', () => {
-  generateManifest({ packed: packedSdk, env: { RELEASE_COMPONENT: 'sdk' } }, (result) =>
-    expectReceipt(result, sdkPackages),
+it('generates an SDK release manifest and lock of the uploaded packages, with every member version', () => {
+  const uploaded = packedSdk.slice(0, 3);
+  generateManifest(
+    { packed: uploaded, members: packedSdk, env: { RELEASE_COMPONENT: 'sdk' } },
+    (result) => expectReceipt(result, sdkPackages.slice(0, 3)),
   );
 });
 
-it('refuses an SDK release that lacks a package', () => {
+it('refuses an SDK release whose members lack a package', () => {
   generateManifest({ packed: packedSdk.slice(1), env: { RELEASE_COMPONENT: 'sdk' } }, (result) => {
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain(`${sdkPackages[0]} is missing`);
+    expect(result.stderr).toContain('its members are not the packages of the sdk component');
   });
 });
 
