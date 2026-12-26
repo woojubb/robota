@@ -22,6 +22,17 @@ describe('startPeriodicTask', () => {
     vi.useRealTimers();
   });
 
+  it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+    'refuses an interval of %d, naming the task, and starts no timer',
+    (intervalMs) => {
+      const task = vi.fn().mockResolvedValue(undefined);
+      expect(() =>
+        startPeriodicTask(createMockLogger(), { name: 'test-task', intervalMs }, task),
+      ).toThrow(/: intervalMs of test-task must be/u);
+      expect(vi.getTimerCount()).toBe(0);
+    },
+  );
+
   it('should call the task at the specified interval', async () => {
     const logger = createMockLogger();
     const task = vi.fn().mockResolvedValue(undefined);

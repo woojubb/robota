@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import ts from 'typescript';
-import { satisfies, valid, validRange } from 'semver';
+import { satisfies, valid } from 'semver';
 import { parseDocument, stringify, visit as visitYaml } from 'yaml';
 import { embeddedProductIdentity, embeddedProductRuntimeDefaults, productConfigEntries, publicProductConfig } from '../../packages/product-config/src/index.ts';
 
@@ -751,15 +751,11 @@ async function connectExternalWorkflowPeers(sourceRoot, outputDirectory, package
     for (const section of ['dependencies', 'devDependencies', 'optionalDependencies']) {
       for (const [name, entry] of Object.entries(importer[section] ?? {})) {
         const mapped = productNameOf(name);
-        const alias = entry.specifier?.startsWith(`npm:${PRODUCT_SCOPE}/`);
-        const example = dir.startsWith('examples/') && mapped && validRange(entry.specifier) &&
-          !entry.version?.startsWith('link:');
-        if (!alias && !example) continue;
+        if (!entry.specifier?.startsWith(`npm:${PRODUCT_SCOPE}/`)) continue;
         if (!mapped) throw new Error(`Registry alias ${name} has no product mapping.`);
-        const specifier = alias ? entry.specifier : `npm:${name}@${entry.specifier}`;
         product ??= JSON.parse(await readFile(path.join(outputDirectory, dir, 'package.json'), 'utf8'));
-        product[section][mapped] = specifier;
-        lock.importers[dir][section][mapped] = { ...entry, specifier, version: `${name}@${entry.version}` };
+        product[section][mapped] = entry.specifier;
+        lock.importers[dir][section][mapped] = { ...entry, version: `${name}@${entry.version}` };
       }
     }
     if (product) await writeFile(path.join(outputDirectory, dir, 'package.json'), `${JSON.stringify(product, null, 2)}\n`);

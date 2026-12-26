@@ -45,16 +45,24 @@
     "prepublishOnly": "bash ../../scripts/check-pnpm-publish.sh"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "workspace:^",
-    "@robota-sdk/agent-framework": "workspace:^",
-    "@robota-sdk/agent-interface": "workspace:^",
-    "@robota-sdk/agent-transport": "workspace:^",
+    "@robota-sdk/agent-core": "workspace:*",
+    "@robota-sdk/agent-framework": "workspace:*",
+    "@robota-sdk/agent-interface": "workspace:*",
+    "@robota-sdk/agent-transport": "workspace:*",
     "chalk": "^5.6.2",
     "ink": "^7.1.1",
     "marked": "^9.1.6",
     "marked-terminal": "^7.3.0",
     "react": "^19.2.0",
     "string-width": "^8.2.2"
+  },
+  "peerDependencies": {
+    "@types/react": "^19.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@homebridge/node-pty-prebuilt-multiarch": "^0.14.1",

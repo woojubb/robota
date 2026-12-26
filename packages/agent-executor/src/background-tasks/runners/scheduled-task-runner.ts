@@ -337,18 +337,18 @@ function runOneFire(state: IScheduledTaskState): void {
 
   // Croner `protect: true` skips a fire while the previous one still runs,
   // so a hung fire starves EVERY future fire. A per-fire timeout kills the hung child (process
-  // group) so `close` fires, the schedule re-sleeps, and the next cron tick runs.
-  const fireTimeout =
-    state.request.timeoutMs !== undefined
-      ? setTimeout(() => {
-          appendPrefixedLogLines(
-            state.logs,
-            'system',
-            `fire timed out after ${state.request.timeoutMs}ms — killing`,
-          );
-          void killProcessTree(child, { processGroup: SPAWN_DETACHED });
-        }, state.request.timeoutMs)
-      : undefined;
+  // group) so `close` fires, the schedule re-sleeps, and the next cron tick runs. Zero is no limit,
+  // as it is for a process task.
+  const fireTimeout = state.request.timeoutMs
+    ? setTimeout(() => {
+        appendPrefixedLogLines(
+          state.logs,
+          'system',
+          `fire timed out after ${state.request.timeoutMs}ms — killing`,
+        );
+        void killProcessTree(child, { processGroup: SPAWN_DETACHED });
+      }, state.request.timeoutMs)
+    : undefined;
   const clearFireTimeout = (): void => {
     if (fireTimeout) clearTimeout(fireTimeout);
   };

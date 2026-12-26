@@ -60,7 +60,7 @@ jobs:
           git fetch --force origin "+refs/heads/main:refs/remotes/origin/main"
           if [ "$(git rev-parse HEAD)" != "$expected" ] ||
              [ "$expected" != "$(git rev-parse refs/remotes/origin/main)" ]; then
-            echo "::error::The npm workflow source is not the checked-out commit on protected main history."
+            echo "::error::The source commit of this run is not the checked-out commit, or is not the current tip of main."
             exit 1
           fi
       - uses: pnpm/action-setup@v6

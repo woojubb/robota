@@ -106,6 +106,7 @@ export interface IEventEmitterPluginOptions extends IPluginOptions {
   buffer?: {
     enabled: boolean;
     maxSize: number;
+    /** Whole milliseconds between two flushes, from 1 to 2147483647. */
     flushInterval: number;
   };
   metrics?: IEventEmitterMetrics;

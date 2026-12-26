@@ -34,6 +34,7 @@ import {
   type IRuntimeCustodyState,
 } from './link-ports.js';
 import { encodeLinkFrame, readLinkFrames } from './link-stream.js';
+import { requireTimerLimits } from '../timer-limits.js';
 import {
   MAX_REQUESTS_IN_FLIGHT,
   OWNER_FRAME_MAX_BYTES,
@@ -95,7 +96,15 @@ export interface IRuntimeLinkDeps {
   readonly binding: ILinkBinding;
   /** The bytes after the request line that arrived with it. */
   readonly rest?: Uint8Array;
+  /**
+   * How long a client has to finish the handshake, in milliseconds: from 1 to 2147483647, the longest a
+   * timer holds and so the way to say "no limit of mine". {@link DEFAULT_HANDSHAKE_TIMEOUT_MS} without it.
+   */
   readonly handshakeTimeoutMs?: number;
+  /**
+   * How long a client has to take its queue and close once the runtime ended the link, in the same range.
+   * {@link DEFAULT_CLOSE_FLUSH_TIMEOUT_MS} without it.
+   */
   readonly closeFlushTimeoutMs?: number;
   /**
    * Called once the handshake admitted the client; the ports it returns serve that link. The opening
@@ -116,11 +125,16 @@ function refusalOf(error: unknown): { readonly code: string; readonly message: s
 
 /**
  * Serves one owner link on `stream`, which the control endpoint has read the request line from and
- * paused. Returns at once; the link lives until the stream closes.
+ * paused. Returns at once; the link lives until the stream closes. Throws, and closes the stream, for a
+ * limit no timer can hold.
  */
 export function serveRuntimeLink(stream: Duplex, deps: IRuntimeLinkDeps): void {
   let responder: ReturnType<typeof createLinkResponder>;
   try {
+    requireTimerLimits({
+      handshakeTimeoutMs: deps.handshakeTimeoutMs,
+      closeFlushTimeoutMs: deps.closeFlushTimeoutMs,
+    });
     responder = createLinkResponder(deps.identity, deps.binding);
   } catch (error) {
     stream.destroy();

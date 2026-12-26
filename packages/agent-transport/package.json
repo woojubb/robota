@@ -136,16 +136,16 @@
     "smoke:bun:link": "bun scripts/smoke.mjs"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "workspace:^",
-    "@robota-sdk/agent-interface": "workspace:^",
+    "@robota-sdk/agent-core": "workspace:*",
+    "@robota-sdk/agent-interface": "workspace:*",
+    "@robota-sdk/agent-keyring": "workspace:*",
+    "@robota-sdk/agent-remote-pairing": "workspace:*",
     "jose": "6.2.3"
   },
   "peerDependencies": {
     "@agentclientprotocol/sdk": "1.9.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
-    "@robota-sdk/agent-keyring": "workspace:^",
-    "@robota-sdk/agent-remote-pairing": "workspace:^",
     "bittorrent-dht": "^11.0.12",
     "hono": "^4.13.16",
     "multicast-dns": "^7.2.5",
@@ -162,12 +162,6 @@
       "optional": true
     },
     "@modelcontextprotocol/server": {
-      "optional": true
-    },
-    "@robota-sdk/agent-keyring": {
-      "optional": true
-    },
-    "@robota-sdk/agent-remote-pairing": {
       "optional": true
     },
     "bittorrent-dht": {
@@ -197,8 +191,6 @@
     "@modelcontextprotocol/client": "^2.4.0",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
-    "@robota-sdk/agent-keyring": "workspace:^",
-    "@robota-sdk/agent-remote-pairing": "workspace:^",
     "@types/node": "^20.19.43",
     "@types/ws": "^8.18.1",
     "bittorrent-dht": "^11.0.12",

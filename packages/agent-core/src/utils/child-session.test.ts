@@ -264,6 +264,22 @@ function start(
   return { child, result };
 }
 
+it.each([-1, 1.5, NaN, Infinity, 2 ** 31])(
+  'refuses a timeout of %d by name in either mode, before a program starts',
+  (timeout) => {
+    const callback = vi.fn();
+    const call = (): ChildProcess =>
+      execFileInChildSession(process.execPath, ['-v'], { timeout }, callback);
+    vi.mocked(execFile).mockClear();
+
+    expect(call).toThrow(/: timeout must be/u);
+    enableOwnChildSessions();
+    expect(call).toThrow(/: timeout must be/u);
+    expect(execFile).not.toHaveBeenCalled();
+    expect(callback).not.toHaveBeenCalled();
+  },
+);
+
 /** What a call reports whose program ended by itself, with exit code 0. */
 const SUCCEEDED = { code: null, killed: null, signal: null, name: null };
 
@@ -344,6 +360,16 @@ describe.skipIf(!POSIX)('execFile in a child session', () => {
       expect(await run()).toEqual(plain);
     });
   }
+
+  it('reads a timeout of zero as no limit, as execFile does', async () => {
+    enableOwnChildSessions();
+    stopTheClock();
+    const { child, result } = start('cat', [], { timeout: 0 });
+
+    expect(vi.getTimerCount()).toBe(0);
+    child.stdin?.end('through');
+    expect(await result).toMatchObject({ ...SUCCEEDED, stdout: 'through' });
+  });
 
   // The program has already exited and a descendant still holds its output. On a timeout or an
   // overflow `execFile` lets go of the pipes, so it settles at once rather than when the descendant

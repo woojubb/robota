@@ -28,6 +28,8 @@
  * a fresh boundary per `attach`, which is what un-latches the session after a reconnect.
  */
 
+import { ConfigurationError } from '@robota-sdk/agent-core';
+
 import type { TServerMessage } from './wire-messages.js';
 
 declare const outboundDeliveryBrand: unique symbol;
@@ -81,8 +83,8 @@ export type TDeliveryErrorHandler = (error: Error, event: TServerMessage['type']
  *
  * A carrier that cannot report `pendingBytes` is not subject to it: `undefined` is unknown, not zero,
  * so no threshold applies to it. That is deliberate and it is a gap — a carrier with no backpressure
- * reading has no budget — recorded rather than hidden behind a default of `0`, which would refuse
- * every frame on such a carrier.
+ * reading has no budget — recorded rather than hidden behind a default of `0`, which would claim that
+ * the peer has read everything.
  */
 const BYTES_PER_MIB = Number('1024') * Number('1024');
 export const DEFAULT_MAX_PENDING_BYTES = Number('8') * BYTES_PER_MIB;
@@ -95,6 +97,19 @@ export const DEFAULT_MAX_PENDING_BYTES = Number('8') * BYTES_PER_MIB;
  * only; the session never waits for a reader, so other surfaces keep streaming.
  */
 export const ATTACHED_SURFACE_MAX_PENDING_BYTES = BYTES_PER_MIB;
+
+/**
+ * Refuses a budget that says nothing about a peer. No reading is ever above `NaN`, so it would switch off
+ * the budget it is given for without anybody being told; below zero, no reading is within the budget, or
+ * none but that of an empty carrier.
+ */
+function requireBudget(option: string, budget: number): void {
+  if (!(budget >= 0)) {
+    throw new ConfigurationError(
+      `${option} must be zero or more, or Infinity for no budget; received ${budget}`,
+    );
+  }
+}
 
 /**
  * Is this carrier holding more than the budget allows?
@@ -115,7 +130,8 @@ function isOverPendingBudget(pending: number | undefined, limit: number): boolea
  * zero between bursts, so the clock resets, whereas a peer that keeps SOMETHING pending for two
  * minutes straight is holding a session, its resume buffer, and a socket it does not intend to read.
  * A badly chosen figure here disconnects real users, which is why it is one named constant and an
- * argument, never an inline number. `Infinity` disables the budget.
+ * argument, never an inline number. `Infinity` disables the budget: it is compared with a clock's
+ * reading and never handed to a timer.
  */
 export const DEFAULT_MAX_PENDING_MS = Number('120') * Number('1000');
 
@@ -135,10 +151,12 @@ export interface IPendingStallClock {
   observe: (pending: number | undefined) => number | undefined;
 }
 
+/** Throws for a `maxPendingMs` that is `NaN` or below zero; `Infinity` is no budget. */
 export function createPendingStallClock(
   maxPendingMs: number = DEFAULT_MAX_PENDING_MS,
   now: () => number = Date.now,
 ): IPendingStallClock {
+  requireBudget('maxPendingMs', maxPendingMs);
   let nonEmptySince: number | undefined;
   return {
     maxPendingMs,
@@ -196,6 +214,8 @@ export function spentBudget(
  * @param pendingBytes - the carrier's own backpressure reading. Optional because not every carrier
  *   has one; omitted, the boundary answers `undefined` rather than inventing a number. One that
  *   throws while a frame is delivered is reported as a failed send is.
+ * @param maxPendingBytes - how much the carrier may hold unwritten; `Infinity` is no budget. Throws for
+ *   `NaN` and for one below zero.
  */
 export function createOutboundDelivery(
   send: (message: TServerMessage) => void,
@@ -204,6 +224,7 @@ export function createOutboundDelivery(
   maxPendingBytes: number = DEFAULT_MAX_PENDING_BYTES,
   stallClock: IPendingStallClock = createPendingStallClock(),
 ): TOutboundDeliver {
+  requireBudget('maxPendingBytes', maxPendingBytes);
   let closed = false;
   const deliver = (message: TServerMessage): void => {
     if (closed) return;

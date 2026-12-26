@@ -3,13 +3,37 @@
   "changelog": "@changesets/cli/changelog",
   "prettier": false,
   "commit": false,
-  "fixed": [],
+  "fixed": [
+    [
+      "@robota-sdk/agent-core",
+      "@robota-sdk/agent-executor",
+      "@robota-sdk/agent-framework",
+      "@robota-sdk/agent-interface",
+      "@robota-sdk/agent-keyring",
+      "@robota-sdk/agent-mcp",
+      "@robota-sdk/agent-organization",
+      "@robota-sdk/agent-os",
+      "@robota-sdk/agent-plugin",
+      "@robota-sdk/agent-product",
+      "@robota-sdk/agent-provider",
+      "@robota-sdk/agent-remote-pairing",
+      "@robota-sdk/agent-roundtable",
+      "@robota-sdk/agent-roundtable-acp",
+      "@robota-sdk/agent-roundtable-robota",
+      "@robota-sdk/agent-session",
+      "@robota-sdk/agent-session-analytics",
+      "@robota-sdk/agent-subagent-runner",
+      "@robota-sdk/agent-telemetry-otel",
+      "@robota-sdk/agent-tools",
+      "@robota-sdk/agent-transport",
+      "@robota-sdk/agent-ui-terminal",
+      "@robota-sdk/agent-ui-web",
+      "@robota-sdk/product-config"
+    ]
+  ],
   "linked": [],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": [],
-  "___experimentalUnsafeOptions_WILL_CHANGE_IN_PATCH": {
-    "onlyUpdatePeerDependentsWhenOutOfRange": true
-  }
+  "ignore": []
 }

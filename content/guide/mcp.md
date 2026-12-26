@@ -95,7 +95,6 @@ redirects to.
 | `headersHelper` | remote     | `{ "command": "/absolute/path", "args": [...] }` — a program whose output (a JSON object of headers) is sent as request headers. |
 | `oauth`         | remote     | `{ "clientId", "callbackPort", "authServerMetadataUrl", "scopes" }`, all optional; `clientId` needs `callbackPort`.              |
 | `env`           | stdio      | Object of environment values for the process.                                                                                    |
-| `timeout`       | all        | Positive number of milliseconds.                                                                                                 |
 
 `command`, `args`, `cwd`, `env`, `url` and `headers` may use `${VAR}` and `${VAR:-default}`, filled
 from the environment. An unset variable with no default is reported and left as literal text rather

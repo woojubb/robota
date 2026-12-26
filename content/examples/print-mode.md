@@ -99,3 +99,5 @@ The `json` result object has `type: "result"`, `result` (the answer), `session_i
 
 - `0` — the turn completed.
 - `1` — an error, including a missing prompt.
+- `3` — no usable provider is configured: fix the settings, do not retry.
+- `130` — Ctrl+C ended the run, as a shell on macOS or Linux reports it.

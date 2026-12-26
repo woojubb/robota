@@ -4,6 +4,7 @@
  * Contains validation logic, event processing, and stats computation.
  */
 import { PluginError } from '../utils/errors';
+import { requireTimerLimit } from '../utils/timer-limit';
 
 import type { ILogger } from '../utils/logger';
 import type { IEventEmitterMetrics } from './event-emitter/metrics';
@@ -21,7 +22,7 @@ import type {
 
 /**
  * Validate EventEmitterPlugin constructor options.
- * Throws PluginError if any value is out of range.
+ * Throws PluginError if a count is out of range, ConfigurationError if no timer holds the interval.
  */
 export function validateEventEmitterOptions(
   options: IEventEmitterPluginOptions,
@@ -43,16 +44,8 @@ export function validateEventEmitterOptions(
       pluginName,
       { bufferMaxSize: options.buffer.maxSize },
     );
-  if (
-    options.buffer !== undefined &&
-    options.buffer.flushInterval !== undefined &&
-    options.buffer.flushInterval < 0
-  )
-    throw new PluginError(
-      `Invalid buffer.flushInterval option: ${options.buffer.flushInterval}. Must be a non-negative number.`,
-      pluginName,
-      { bufferFlushInterval: options.buffer.flushInterval },
-    );
+  if (options.buffer !== undefined && options.buffer.flushInterval !== undefined)
+    requireTimerLimit('buffer.flushInterval', options.buffer.flushInterval);
 }
 
 /**

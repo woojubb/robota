@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
@@ -78,6 +79,38 @@ describe('promptHiddenLine', () => {
       input.write('abc\u0003');
       await expect(reading).rejects.toBeInstanceOf(HiddenPromptCancelledError);
       await expect(reading).rejects.toThrow('Cancelled.');
+    });
+
+    it.each([['end'], ['close'], ['error']])(
+      'rejects as a cancellation when the terminal emits %s, and leaves no reader behind',
+      async (event) => {
+        const { input, rawModes } = terminalInput();
+        const { output } = capturedOutput();
+        const reading = promptHiddenLine('Passphrase: ', { input, output }, { requireTty: true });
+        const outcome = reading.catch((error: unknown) => error);
+        input.emit('data', 'half a passphrase');
+        input.emit(event, new Error('the terminal is gone'));
+        // Of no use to a read that has ended; one that still waits takes this line, and the case fails.
+        input.emit('data', '\r');
+        expect(await outcome).toBeInstanceOf(HiddenPromptCancelledError);
+        expect(rawModes).toEqual([true, false]);
+        expect(input.listenerCount('data')).toBe(0);
+      },
+    );
+
+    it.each([
+      ['ended', (input: TInput) => input.resume().end()],
+      ['was closed', (input: TInput) => input.destroy()],
+    ])('refuses a terminal that %s before the question', async (_name, leave) => {
+      const { input } = terminalInput();
+      const { output } = capturedOutput();
+      const closed = once(input, 'close');
+      leave(input);
+      await closed;
+      const reading = promptHiddenLine('Passphrase: ', { input, output }, { requireTty: true });
+      const outcome = reading.catch((error: unknown) => error);
+      input.emit('data', 'late\r');
+      expect(await outcome).toBeInstanceOf(HiddenPromptCancelledError);
     });
   });
 

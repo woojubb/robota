@@ -17,8 +17,9 @@ Requires Node.js 22.12 or later. The WebRTC implementation, `node-datachannel` (
 native module), is an optional peer dependency loaded lazily. If it is not installed or has no
 prebuilt binary for the platform, `start()` fails with an explicit `WebRTC transport unavailable`
 error; there is no fallback implementation. The other libraries, `ws`, `bittorrent-dht`,
-`multicast-dns` and `nostr-tools`, and `@robota-sdk/agent-remote-pairing` are optional peer dependencies
-of the package, installed for this subpath only. `@robota-sdk/agent-transport` provides the
+`multicast-dns` and `nostr-tools`, are optional peer dependencies of the package, installed for this
+subpath only. The package brings `@robota-sdk/agent-remote-pairing` itself; name it too, at the same
+version, because the code below imports from it. `@robota-sdk/agent-transport` provides the
 `IProtocolSession` type used below.
 
 ## Usage
@@ -120,6 +121,8 @@ requires attaching again.
 applies newer lists or a new descriptor from the next handshake on, and drops peers the lists no longer
 name. `connect(deviceId, timeoutMs?)` resolves with an admitted `IDeviceMeshLink` (the existing one if there
 is one); with no `timeoutMs` it waits 20 s, and then for an attempt under way to end and say why.
+These three limits are whole numbers of milliseconds from 1 to 2147483647, the longest a timer holds and so
+the way to say "no limit of mine"; anything else is refused with a `ConfigurationError` that names the option.
 `link(deviceId)`, `roleFor(deviceId)`, `onLink(handler)` and `onRefusal(handler)` read the state; `stop()`
 ends the node. Between two devices the one with the lower device id offers.
 

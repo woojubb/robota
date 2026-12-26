@@ -24,10 +24,11 @@ carrier, the sealing, the record decoding and the persistence.
   reach all of them.
 - **Platform-neutral.** Every subpath runs in a browser, a worker and Node: no Node built-in, no
   Node global, no DOM-only global (`pnpm lint:platform` bundles each subpath to prove it).
-- **`@robota-sdk/agent-core` is an optional peer dependency, and the only `@robota-sdk` package a
+- **`@robota-sdk/agent-core` is a regular dependency, and the only `@robota-sdk` package a
   declaration names.** `analytics` and `tui` need nothing; the other families name `agent-core`
-  types. As a regular dependency it would install `agent-core` for an importer of `analytics` or
-  `tui`, which need nothing, so the packages that import the other families declare it themselves.
+  types, which have to be those of the version this package was built with. An importer of `analytics`
+  or `tui` alone installs `agent-core` unused: sparing it takes an optional peer, whose version nothing
+  holds to this package's.
 - **A contract stays with its owner.** `agent-core` owns the provider contracts and every type the
   families name from it; this package adds no re-export of them. The one exception is `TActionResponse`
   from `transport`: `agent-ui-web` reaches it only through here.

@@ -22,12 +22,14 @@ import {
   type IRuntimeIdentity,
   type SpawnerKey,
 } from '@robota-sdk/agent-keyring';
+import { UNHELD_LIMITS, refusalOf } from '../../__tests__/unheld-limits.js';
 import { MAX_INBOUND_FRAME_BYTES } from '../../index';
 
 import {
   LINK_REQUEST_LINE,
   OwnerLinkClosedError,
   OwnerRequestRefusedError,
+  openOwnerLink,
   openSpawnerLink,
   serveRuntimeLink,
   type IAdmittedRuntimeLink,
@@ -798,6 +800,48 @@ describe('a stream that cannot answer', () => {
       timeoutMs: 50,
     });
     await expect(opening).rejects.toBeInstanceOf(OwnerLinkClosedError);
+  });
+
+  it.each(UNHELD_LIMITS)(
+    'refuses to open with a timeout of %d ms, and closes the stream unwritten',
+    async (ms) => {
+      const { spawnerKey, instancePublicKey } = await startRuntime();
+      const openings = [
+        (stream: Duplex) =>
+          openSpawnerLink(stream, spawnerKey, instancePublicKey, { timeoutMs: ms }),
+        (stream: Duplex) => openOwnerLink(stream, owner, { timeoutMs: ms }),
+      ];
+      for (const open of openings) {
+        const stream = new PassThrough();
+        const write = vi.spyOn(stream, 'write');
+        await expect(open(stream)).rejects.toThrow(refusalOf('timeoutMs', ms));
+        expect(stream.destroyed).toBe(true);
+        expect(write).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it.each(
+    (['handshakeTimeoutMs', 'closeFlushTimeoutMs'] as const).flatMap((option) =>
+      UNHELD_LIMITS.map((ms) => [option, ms] as const),
+    ),
+  )('refuses to serve with %s %d, closing the stream and starting no timer', (option, ms) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const stream = new PassThrough();
+      const serve = (): void =>
+        serveRuntimeLink(stream, {
+          identity: createRuntimeIdentity(),
+          binding: BINDING,
+          admit: vi.fn(),
+          [option]: ms,
+        });
+      expect(serve).toThrow(refusalOf(option, ms));
+      expect(stream.destroyed).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('serves a stream that is already closed by admitting nothing and releasing its handshake timer', async () => {
