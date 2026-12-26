@@ -24,6 +24,7 @@ const hosts: Array<{ shutdown: ReturnType<typeof vi.fn> }> = [];
 const controls: Array<Record<string, unknown>> = [];
 const startedHosts = vi.fn();
 const openedFence = vi.fn();
+const madeCustody = vi.fn();
 
 vi.mock('@robota-sdk/agent-framework', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@robota-sdk/agent-framework')>();
@@ -67,19 +68,28 @@ vi.mock('../../session-inventory/supervised-session-control.js', () => ({
 vi.mock('../../startup/workspace-root-broker-composition.js', () => ({
   ensureWorkspaceRootBroker: async (runtime: ICliRuntimeContext) => `/test-broker/${runtime.brokerTimeoutMs}`,
 }));
-vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@robota-sdk/agent-local-host')>()),
-  SecureWorkspaceRootFence: class {
-    constructor(...args: unknown[]) {
-      openedFence(...args);
-    }
-    assertCurrent() {}
-    proof() {
-      return { tag: 'test-root', generation: 1, trustTag: 'untrusted' };
-    }
-    close() {}
-  },
-}));
+vi.mock('@robota-sdk/agent-local-host', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@robota-sdk/agent-local-host')>();
+  return {
+    ...actual,
+    SecureWorkspaceRootFence: class {
+      constructor(...args: unknown[]) {
+        openedFence(...args);
+      }
+      assertCurrent() {}
+      proof() {
+        return { tag: 'test-root', generation: 1, trustTag: 'untrusted' };
+      }
+      close() {}
+    },
+    RuntimeCustody: class extends actual.RuntimeCustody {
+      constructor(options: ConstructorParameters<typeof actual.RuntimeCustody>[0]) {
+        super(options);
+        madeCustody(options);
+      }
+    },
+  };
+});
 
 const { runServeMode } = await import('../serve-mode.js');
 
@@ -98,6 +108,7 @@ beforeEach(() => {
   controls.length = 0;
   startedHosts.mockClear();
   openedFence.mockClear();
+  madeCustody.mockClear();
   sent = [];
   let announceAcknowledged!: () => void;
   acknowledged = new Promise<void>((resolve) => (announceAcknowledged = resolve));
@@ -252,6 +263,30 @@ describe('a secure runtime at start', () => {
       undefined,
       { timeoutMs: 47_000 },
     );
+
+    (controls[0]!['onStop'] as () => void)();
+    await run;
+  });
+
+  it('gives a client of its control socket as long for the link handshake as its host says', async () => {
+    const productRuntime = { ...createTestProductRuntime(), linkHandshakeTimeoutMs: 47_000 };
+    const run = runServeMode(secureOptions({}, { productRuntime }));
+    await unlessEnded(acknowledged, run);
+
+    expect(madeCustody).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ handshakeTimeoutMs: 47_000 }),
+    );
+
+    (controls[0]!['onStop'] as () => void)();
+    await run;
+  });
+
+  it('leaves the limit of the link handshake to its custody when its host says none', async () => {
+    const run = runServeMode(secureOptions());
+    await unlessEnded(acknowledged, run);
+
+    expect(madeCustody).toHaveBeenCalledTimes(1);
+    expect(madeCustody.mock.calls[0]![0]).not.toHaveProperty('handshakeTimeoutMs');
 
     (controls[0]!['onStop'] as () => void)();
     await run;
