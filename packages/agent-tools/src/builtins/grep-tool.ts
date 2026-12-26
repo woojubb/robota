@@ -17,7 +17,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 
 import { z } from 'zod';
-import { ToolExecutionError } from '@robota-sdk/agent-core';
+import { requireTimerLimit, ToolExecutionError } from '@robota-sdk/agent-core';
 
 import { collectFiles } from './grep-search.js';
 import { withDiskSearchNotice } from './editor-files.js';
@@ -275,9 +275,11 @@ function buildGrepDescription(shellToolName: string): string {
 }
 
 /**
- * Create a GrepTool instance — register with agent tools registry.
+ * Create a GrepTool instance — register with agent tools registry. A `deadlineMs` no timer holds is
+ * refused here, before any search starts a worker.
  */
 export function createGrepTool(options: IGrepToolOptions): FunctionTool {
+  if (options.deadlineMs !== undefined) requireTimerLimit('deadlineMs', options.deadlineMs);
   return createZodFunctionTool(
     'Grep',
     options.description ?? buildGrepDescription(options.shellToolName ?? DEFAULT_SHELL_TOOL_NAME),

@@ -59,14 +59,14 @@ When the sandbox shares the host filesystem, file tools stay on the host, contai
 
 `createDefaultTools(options: ICreateDefaultToolsOptions): FunctionTool[]`
 
-| Option            | Type                                   | Description                                                                                                                                                                         |
-| ----------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cwd`             | `string`                               | Required. The root that host file tools are contained by (not file tools routed to a separate-filesystem sandbox), and the default working directory for `Shell` / `Bash`.          |
-| `sandboxClient`   | `ISandboxClient`                       | Runs commands (and, on a separate filesystem, file tools) in a sandbox.                                                                                                             |
-| `shellExecutable` | `string`                               | Host-selected executable for `Shell` and `Bash`.                                                                                                                                    |
-| `httpUserAgent`   | `string`                               | The `User-Agent` header `WebFetch` sends.                                                                                                                                           |
-| `editorFiles`     | `() => IEditorFileAccess \| undefined` | An editor that has the workspace open, asked at each call. It carries the host file tools only; commands never use it, and a sandbox with its own filesystem keeps every file tool. |
-| `grepDeadlineMs`  | `number`                               | Milliseconds one `Grep` search may run before it fails with a timeout. Default: 2000.                                                                                               |
+| Option            | Type                                   | Description                                                                                                                                                                                    |
+| ----------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cwd`             | `string`                               | Required. The root that host file tools are contained by (not file tools routed to a separate-filesystem sandbox), and the default working directory for `Shell` / `Bash`.                     |
+| `sandboxClient`   | `ISandboxClient`                       | Runs commands (and, on a separate filesystem, file tools) in a sandbox.                                                                                                                        |
+| `shellExecutable` | `string`                               | Host-selected executable for `Shell` and `Bash`.                                                                                                                                               |
+| `httpUserAgent`   | `string`                               | The `User-Agent` header `WebFetch` sends.                                                                                                                                                      |
+| `editorFiles`     | `() => IEditorFileAccess \| undefined` | An editor that has the workspace open, asked at each call. It carries the host file tools only; commands never use it, and a sandbox with its own filesystem keeps every file tool.            |
+| `grepDeadlineMs`  | `number`                               | Milliseconds one `Grep` search may spend reading and matching files before it fails with a timeout, from 1 to 2147483647. Listing the files comes before it and is not counted. Default: 2000. |
 
 `ISandboxClient` is exported by the main `@robota-sdk/agent-tools` entry.
 

@@ -177,6 +177,12 @@ describe('codingPack — a search deadline reaches its Grep tool', () => {
     });
     expect(setTimer.mock.calls[0]?.[1]).toBe(deadlineMs);
   });
+
+  it('is refused by the name the pack takes it under when no timer holds it', () => {
+    expect(() => createCodingPack({ cwd: CWD, grepDeadlineMs: Infinity })).toThrow(
+      /\bgrepDeadlineMs must be a whole number of milliseconds/,
+    );
+  });
 });
 
 /** The pack hands the caller's editor access to the file tools it builds. */

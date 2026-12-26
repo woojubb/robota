@@ -24,8 +24,9 @@ export interface IGrepTimers {
 
 export interface IGrepDeadlineOptions {
   /**
-   * Milliseconds the worker of one search may live. Past them it is ended and the search fails with
-   * a timeout. Default: 2000.
+   * Milliseconds one search may spend reading and matching files before its worker is ended and it
+   * fails with a timeout, from 1 to 2147483647. Listing the files comes before it and is not
+   * counted. Default: 2000.
    */
   deadlineMs?: number;
   timers?: IGrepTimers;
