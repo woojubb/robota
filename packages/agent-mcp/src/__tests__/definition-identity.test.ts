@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   activationIdentity,
-  activationEndpoint, definitionFingerprint,
+  activationEndpoint,
+  definitionFingerprint,
   securityIdentity,
 } from '../definition/identity.js';
 
@@ -57,7 +58,6 @@ describe('definitionFingerprint', () => {
     const base = definitionFingerprint(definition());
     expect(definitionFingerprint(definition({ command: 'other' }))).not.toBe(base);
     expect(definitionFingerprint(definition({ args: ['--port', '2'] }))).not.toBe(base);
-    expect(definitionFingerprint(definition({ timeout: 1000 }))).not.toBe(base);
     expect(definitionFingerprint(definition({ cwd: 'work' }))).not.toBe(base);
     expect(
       definitionFingerprint(

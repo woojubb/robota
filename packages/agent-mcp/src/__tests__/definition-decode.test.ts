@@ -21,12 +21,18 @@ const raw = (entry: Record<string, unknown>, name = 'alpha'): IMCPServerDefiniti
 
 describe('decodeEntry', () => {
   it('preserves explicit stateless selection and refuses unsupported selections', () => {
-    expect(decodeEntry(raw({ type: 'http', url: 'https://a.example', protocolVersion: '2026-07-28' }))).toMatchObject({ protocolVersion: '2026-07-28' });
+    expect(
+      decodeEntry(raw({ type: 'http', url: 'https://a.example', protocolVersion: '2026-07-28' })),
+    ).toMatchObject({ protocolVersion: '2026-07-28' });
     for (const protocolVersion of ['2025-11-25', 'future', 42, null]) {
-      expect(decodeEntry(raw({ type: 'http', url: 'https://a.example', protocolVersion }))).toMatchObject({ reason: expect.stringMatching(/protocolVersion/) });
+      expect(
+        decodeEntry(raw({ type: 'http', url: 'https://a.example', protocolVersion })),
+      ).toMatchObject({ reason: expect.stringMatching(/protocolVersion/) });
     }
     for (const type of ['sse', 'ws']) {
-      expect(decodeEntry(raw({ type, url: 'https://a.example', protocolVersion: '2026-07-28' }))).toMatchObject({ reason: expect.stringMatching(/protocolVersion.*transport/) });
+      expect(
+        decodeEntry(raw({ type, url: 'https://a.example', protocolVersion: '2026-07-28' })),
+      ).toMatchObject({ reason: expect.stringMatching(/protocolVersion.*transport/) });
     }
   });
 
@@ -156,10 +162,9 @@ describe('decodeEntry', () => {
     ).toMatch(/`headers\.A` must be a string/);
   });
 
-  it('refuses a non-positive timeout', () => {
-    expect(
-      (decodeEntry(raw({ type: 'stdio', command: 'x', timeout: 0 })) as { reason: string }).reason,
-    ).toMatch(/positive number of milliseconds/);
+  it.each([5000, 0, 'soon'])('takes no `timeout`: %s is ignored as any unknown key is', (value) => {
+    const entry = { type: 'stdio', command: 'x' };
+    expect(decodeEntry(raw({ ...entry, timeout: value }))).toEqual(decodeEntry(raw(entry)));
   });
 });
 
