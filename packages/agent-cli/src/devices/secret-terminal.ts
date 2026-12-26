@@ -87,6 +87,44 @@ export interface ISecretTerminalInput {
   isPaused(): boolean;
 }
 
+type TFollowedInput = Pick<ISecretTerminalInput, 'on' | 'off' | 'readableEnded' | 'destroyed'>;
+
+/** Whether nothing more comes from `input`. What it said when it went is not said again. */
+export function inputHasGone(input: TFollowedInput): boolean {
+  return input.readableEnded === true || input.destroyed === true;
+}
+
+/**
+ * Listen to an input a secret is read from until the returned function is called. `onGone` hears
+ * which event said that nothing more comes; an input that had gone before says nothing, so ask
+ * {@link inputHasGone} as well.
+ */
+export function followInput(
+  input: TFollowedInput,
+  onData: (chunk: Buffer | string) => void,
+  onGone: (event: TInputGoneEvent) => void,
+): () => void {
+  let gone = inputHasGone(input);
+  const goneListeners = INPUT_GONE_EVENTS.map((event) => {
+    const listener = (): void => {
+      gone = true;
+      onGone(event);
+    };
+    return [event, listener] as const;
+  });
+  input.on('data', onData);
+  for (const [event, listener] of goneListeners) input.on(event, listener);
+  return () => {
+    input.off('data', onData);
+    for (const [event, listener] of goneListeners) input.off(event, listener);
+    if (gone) {
+      // An input can end first and report its error after that, when nobody reads here any more.
+      input.off('error', terminalGone);
+      input.on('error', terminalGone);
+    }
+  };
+}
+
 /** The output side of the controlling terminal. */
 export interface ISecretTerminalOutput {
   readonly isTTY?: boolean;
@@ -137,25 +175,11 @@ export class SecretLineReader {
    * Follow `input` until the returned function is called. An input that ends, closes or fails, or had
    * before, cancels the read that waits and refuses later ones: a line without Enter is no line.
    */
-  follow(
-    input: Pick<ISecretTerminalInput, 'on' | 'off' | 'readableEnded' | 'destroyed'>,
-  ): () => void {
-    let gone = false;
-    const onGone = (): void => {
-      gone = true;
-      this.cancel();
-    };
-    input.on('data', this.onData);
-    for (const event of INPUT_GONE_EVENTS) input.on(event, onGone);
-    if (input.readableEnded === true || input.destroyed === true) onGone();
+  follow(input: TFollowedInput): () => void {
+    const stopFollowing = followInput(input, this.onData, () => this.cancel());
+    if (inputHasGone(input)) this.cancel();
     return () => {
-      input.off('data', this.onData);
-      for (const event of INPUT_GONE_EVENTS) input.off(event, onGone);
-      if (gone) {
-        // An input can end first and report its error after that, when nobody reads here any more.
-        input.off('error', terminalGone);
-        input.on('error', terminalGone);
-      }
+      stopFollowing();
       this.discard();
     };
   }
