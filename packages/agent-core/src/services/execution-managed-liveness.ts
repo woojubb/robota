@@ -1,5 +1,5 @@
+import { readProviderTimeout } from '../providers/provider-timeout';
 import { LONGEST_TIMER_MS } from '../utils/timer-limit';
-import { normalizeTimeoutMs } from './execution-provider-call';
 
 export interface IManagedLiveness {
   /** The native run showed it is alive: the idle clock starts over unless a frame is in the host's hands. */
@@ -29,7 +29,7 @@ export function startManagedLiveness(input: {
   /** The run was silent for the whole idle bound. */
   onIdle(idleMs: number): void;
 }): IManagedLiveness {
-  const idleMs = normalizeTimeoutMs(input.idleMs);
+  const idleMs = readProviderTimeout(input.idleMs);
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
   let holds = 0;

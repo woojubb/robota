@@ -97,7 +97,7 @@ Any other key or value is an error rather than a silently disabled search.
 | ---------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `apiKey`         | `string`    | Anthropic API key used to create the SDK client.                                                                       |
 | `baseURL`        | `string`    | Endpoint base URL (default: Anthropic's official endpoint). Any endpoint that speaks the Anthropic Messages API works. |
-| `timeout`        | `number`    | Request timeout in milliseconds.                                                                                       |
+| `timeout`        | `number`    | Request timeout in milliseconds, from 1 to 2147483647 (default: the client's own).                                     |
 | `defaultModel`   | `string`    | Model to request when a call names none.                                                                               |
 | `client`         | `Anthropic` | A pre-built `@anthropic-ai/sdk` client, used instead of `apiKey` (for authentication set up outside the API-key flow). |
 | `executor`       | `IExecutor` | Delegates chat calls to an executor instead of calling the API directly.                                               |

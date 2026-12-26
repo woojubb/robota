@@ -107,7 +107,7 @@ constructor throws otherwise.
 | -------------- | ----------- | --------------------------------------------------------------------------------------------- |
 | `apiKey`       | `string`    | API key used to create the `openai` client.                                                   |
 | `baseURL`      | `string`    | Endpoint base URL. Any OpenAI-compatible server works; model ids are passed through verbatim. |
-| `timeout`      | `number`    | Request timeout in milliseconds.                                                              |
+| `timeout`      | `number`    | Request timeout in milliseconds, from 1 to 2147483647 (default: the client's own).            |
 | `defaultModel` | `string`    | Model used when a call does not name one.                                                     |
 | `client`       | `OpenAI`    | A pre-built `openai` client, used instead of `apiKey`.                                        |
 | `executor`     | `IExecutor` | Delegates chat calls to an executor instead of calling the API directly.                      |

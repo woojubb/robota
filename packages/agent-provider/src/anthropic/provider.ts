@@ -4,6 +4,7 @@ import {
   ConfigurationError,
   createModelEffortOutcome,
   PERMISSIVE_TOOL_SCHEMA_PROFILE,
+  requireTimerLimit,
   resolveModelEffort,
   traceHeadersFor,
   ValidationError,
@@ -86,6 +87,7 @@ export class AnthropicProvider extends AbstractAIProvider {
 
   constructor(options: IAnthropicProviderOptions) {
     super(undefined, options.models);
+    if (options.timeout !== undefined) requireTimerLimit('timeout', options.timeout);
     this.options = options;
     this.enableWebTools = options.enableWebTools === true;
 
@@ -102,7 +104,7 @@ export class AnthropicProvider extends AbstractAIProvider {
       } else if (options.apiKey) {
         this.client = new Anthropic({
           apiKey: options.apiKey,
-          ...(options.timeout && { timeout: options.timeout }),
+          ...(options.timeout !== undefined && { timeout: options.timeout }),
           ...(options.baseURL && { baseURL: options.baseURL }),
         });
       } else {

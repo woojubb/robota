@@ -262,3 +262,19 @@ it('holds an idle bound longer than a timer does for as long as a timer can', as
     vi.useRealTimers();
   }
 });
+
+it('reads a fraction as the next whole millisecond, as the client of the provider is given it', async () => {
+  vi.useFakeTimers();
+  try {
+    const work = callProviderWithIdleTimeout(
+      async () => new Promise<TUniversalMessage>(() => {}),
+      [],
+      {},
+      1.5,
+    ).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await work).toMatchObject({ message: 'Provider call idle timeout after 2ms' });
+  } finally {
+    vi.useRealTimers();
+  }
+});

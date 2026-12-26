@@ -1,4 +1,9 @@
-import { AbstractAIProvider, ConfigurationError, randomId } from '@robota-sdk/agent-core';
+import {
+  AbstractAIProvider,
+  ConfigurationError,
+  randomId,
+  requireTimerLimit,
+} from '@robota-sdk/agent-core';
 import { createModelEffortOutcome } from '@robota-sdk/agent-core';
 import { STRICT_TOOL_SCHEMA_PROFILE } from '@robota-sdk/agent-core';
 import { resolveModelEffort } from '@robota-sdk/agent-core';
@@ -74,6 +79,7 @@ export class OpenAIProvider extends AbstractAIProvider {
 
   constructor(options: IOpenAIProviderOptions) {
     super(options.logger || SilentLogger, options.models);
+    if (options.timeout !== undefined) requireTimerLimit('timeout', options.timeout);
     this.options = options;
     this.parallelToolCalls = parseOpenAIParallelToolCalls(
       options.parallelToolCalls,
@@ -96,7 +102,7 @@ export class OpenAIProvider extends AbstractAIProvider {
         this.client = new OpenAI({
           apiKey: options.apiKey,
           ...(options.organization && { organization: options.organization }),
-          ...(options.timeout && { timeout: options.timeout }),
+          ...(options.timeout !== undefined && { timeout: options.timeout }),
           ...(options.baseURL && { baseURL: options.baseURL }),
         });
       } else {

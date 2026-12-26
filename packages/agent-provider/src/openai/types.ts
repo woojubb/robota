@@ -77,7 +77,8 @@ export interface IOpenAIProviderOptions {
   organization?: string;
 
   /**
-   * API request timeout (milliseconds)
+   * Request timeout of the client in milliseconds, from 1 to 2147483647; anything else is refused
+   * when the provider is made. Default: the client's own.
    */
   timeout?: number;
 
