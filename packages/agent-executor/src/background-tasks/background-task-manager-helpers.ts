@@ -24,6 +24,8 @@ export interface ITrackedBackgroundTask {
   resolve: (result: IBackgroundTaskResult) => void;
   reject: (error: BackgroundTaskError) => void;
   handle?: IBackgroundTaskHandle;
+  /** Settles once `handle` has released and the worktree it kept is on `state`; absent when it cannot say. */
+  released?: Promise<void>;
   idleTimer?: ReturnType<typeof setTimeout>;
   maxRuntimeTimer?: ReturnType<typeof setTimeout>;
   recentText: string;

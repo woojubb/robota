@@ -6,4 +6,6 @@ The work of a subagent that failed or was cancelled in a worktree of its own can
 
 A worktree git cannot judge is kept and named as well, and `worktreeStatus` gives git's reason. A job that had finished when git could not be asked was reported as failed and lost its output; it now keeps its answer.
 
-`released` on a job's handle, and on a task's, carries that worktree (`IKeptTaskWorktree`). The warning stays, for a session that ends before anyone reads the task, and says what to do with the worktree.
+`released` on a job's handle, and on a task's, carries that worktree (`IKeptTaskWorktree`). The warning stays, for a session whose host does not wait until the worktree is named, and says what to do with it.
+
+`IBackgroundTaskManager` gains `whenReleased(taskId)`: it resolves once the runner has let go of the task and the worktree kept for it is on the task, which can be well after the task was cancelled. Whoever saves tasks as a session ends waits for it. A manager of your own has to offer it.

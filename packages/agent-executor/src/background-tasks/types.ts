@@ -224,6 +224,13 @@ export interface IPreparedRestoredSchedules {
 export interface IBackgroundTaskManager {
   spawn(request: TBackgroundTaskRequest): Promise<IBackgroundTaskState>;
   wait(taskId: string): Promise<IBackgroundTaskResult>;
+  /**
+   * Resolves once the runner has let go of a started task (its handle's `released`) and the worktree
+   * kept for it, if there is one, is on the task. That can be well after the task ended, or was
+   * cancelled. It resolves at once for a task whose handle has no `released`, and one not started yet
+   * has none. Never rejects for how the task ended.
+   */
+  whenReleased(taskId: string): Promise<void>;
   list(filter?: IBackgroundTaskListFilter): IBackgroundTaskState[];
   get(taskId: string): IBackgroundTaskState | undefined;
   /** Synchronously reserve restored IDs before any task starts; reject IDs already owned by this manager. */
