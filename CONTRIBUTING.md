@@ -112,12 +112,11 @@ docs(getting-started): add LM Studio local model path (#125)
 
 ## Changesets
 
-Published packages are versioned with [Changesets](https://github.com/changesets/changesets). The SDK
-packages, every published package except the command line, are one set with one version (`fixed` in
-`.changeset/config.json`, where a new public package is added); the command line and the desktop app have
-versions of their own. Name the packages you changed: the highest bump among them moves the whole set, and
-a removal is a minor. When your pull request changes a published package, add a changeset in the same pull
-request:
+Published packages are versioned independently with [Changesets](https://github.com/changesets/changesets).
+An SDK package, every published package except the command line, names each sibling it needs in
+`dependencies` as `workspace:*`, which publishes as exactly that sibling's version. Name the packages you
+changed; a removal is a minor, and the packages that depend on yours get their patch release by
+themselves. When your pull request changes a published package, add a changeset in the same pull request:
 
 ```bash
 pnpm changeset

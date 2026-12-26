@@ -43,7 +43,7 @@ capability. Each has its own README and a `dev` script (`tsx src/index.ts`).
 Each example is independent — install and run it separately. An example names the exact published version of
 each `@robota-sdk/*` package it uses (`npm:@robota-sdk/<package>@<version>`) and installs it from npm, copied
 out on its own and inside this repository alike; the examples are pnpm workspace members for shared tooling
-only. In your own application, give all of them the same version. The exception is
+only. In your own application, take the versions of one release too. The exception is
 [`capabilities/agent-eval/`](./capabilities/agent-eval/), whose outcome baselines link local packages with
 `workspace:^`, so it installs only inside this repository.
 

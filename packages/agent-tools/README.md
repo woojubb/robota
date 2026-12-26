@@ -28,7 +28,8 @@ and has no host default: absent a port, the capability is absent. What needs a N
 npm install @robota-sdk/agent-tools @robota-sdk/agent-core
 ```
 
-Install both at the same version. Requires Node.js 22.12 or later for the
+The package brings the `@robota-sdk/agent-core` version it was built with; name exactly that version in
+your application, or a second copy is installed. Requires Node.js 22.12 or later for the
 `@robota-sdk/agent-tools/node` and `@robota-sdk/agent-tools/defaults` entries.
 
 ## Quick Start

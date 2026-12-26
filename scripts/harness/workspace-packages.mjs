@@ -16,7 +16,7 @@ export const listManifestPackageDirs = (root) => manifests(root, 'packages');
 export const listWorkspacePackageDirs = (root) => [...listManifestPackageDirs(root), ...manifests(root, 'apps')];
 export const listExamplePackageDirs = (root) => [...manifests(root, 'examples'), ...manifests(root, 'examples/capabilities')];
 
-// The packages one release publishes: `cli` is the command line, `sdk` every other public package, which is one set.
+// The packages one release publishes: `cli` is the command line, `sdk` every other public package.
 export function releasePackages(root, component) {
   if (component !== 'cli' && component !== 'sdk') throw new Error(`Unknown release component: ${component}`);
   return listManifestPackageDirs(root)

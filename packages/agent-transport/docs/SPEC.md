@@ -75,7 +75,7 @@ subpaths so that importing one never loads another.
 - A carrier subpath imports the substrate and its own library and nothing from another carrier. Every
   carrier library is an optional peer dependency, so a consumer installs only the libraries of the
   carriers it imports; `agent-remote-pairing` and `agent-keyring`, which `webrtc` and `link` build on,
-  are regular dependencies, because every SDK package comes at this package's own version. Every carrier subpath is Node only and maps `browser: null`, except `http`, which reaches no Node
+  are regular dependencies, because a peer's version would not be held to the one this package was built with. Every carrier subpath is Node only and maps `browser: null`, except `http`, which reaches no Node
   built-in.
 - Does not forward another workspace package.
 

@@ -110,11 +110,12 @@ External workflow library
 
 The main package-level edges are drawn in [`diagrams/robota-architecture.mmd`](diagrams/robota-architecture.mmd).
 
-The published SDK packages, every public package except the command line, are one set: they carry one
-version, and each names every sibling it needs as a regular dependency at exactly that version, never
-as a peer or a range. Installing one of them therefore brings the set built and tested at one commit;
-several of them in one application belong together only when their versions are equal. Standalone
-examples pin exact published SDK versions, as the products do.
+The published SDK packages, every public package except the command line, each keep their own version and
+name every sibling they need as a regular dependency at exactly the version they were built and tested
+with, never as a peer or a range. Installing one of them therefore brings the siblings it was tested
+with, and a release of a package releases its dependents too. An application that names several of them
+takes the versions of one release; mixed versions install second copies. Standalone examples pin exact
+published SDK versions, as the products do.
 A released product contains only released SDK code: the CLI, the desktop app and the private packages
 they bundle (their product modules, whatever row those sit in) consume exact published SDK versions,
 resolved to one version of each SDK package; their product-to-product links remain local. A product
@@ -175,10 +176,10 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 - **Platform-neutral libraries** — A library's main entry runs wherever its consumer runs; host
   code sits behind a Node-only subpath and is injected (see Runtime platforms).
 - **Releases are consistent with themselves** — A change deletes what it replaces: no deprecated
-  alias, shim or staged removal, and no release is held to the exports of the one before it. The SDK
-  packages ship as one set, checked from its packed files and published by one run, so a removal and
-  every sibling that used it change under one version, and a minor may remove something. An artifact a
-  product pins from outside the workspace meets the removal when it moves its own SDK version.
+  alias, shim or staged removal, and no release is held to the exports of the one before it. One
+  run checks the packed SDK packages together and publishes them. A minor may remove something: a sibling
+  published with an exact version keeps that version, so it does not meet the removal, and an artifact a
+  product pins from outside the workspace meets it when it moves its own SDK version.
 
 ## Runtime platforms
 

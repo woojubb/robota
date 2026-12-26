@@ -18,7 +18,7 @@ npm install @robota-sdk/agent-transport @robota-sdk/agent-keyring
 ```
 
 Requires Node.js 22.12 or later; it also runs on Bun. The package brings `@robota-sdk/agent-keyring`
-itself; name it too, at the same version, because the code below imports from it.
+itself; name it too, at exactly the version the package brings, because the code below imports from it.
 
 ## Usage
 

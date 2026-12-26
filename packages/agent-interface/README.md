@@ -13,9 +13,9 @@ types. The one family that carries behavior, `session-mobility`, does no I/O.
 npm install @robota-sdk/agent-interface
 ```
 
-It brings `@robota-sdk/agent-core` at its own version: the `session`, `command`, `execution` and
-`transport` contracts name its types, and `session-mobility` names them through `session`. The
-`analytics` and `tui` subpaths import nothing.
+It brings `@robota-sdk/agent-core` at exactly the version it was built with: the `session`, `command`,
+`execution` and `transport` contracts name its types, and `session-mobility` names them through
+`session`. The `analytics` and `tui` subpaths import nothing.
 
 ## Subpaths
 

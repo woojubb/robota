@@ -104,7 +104,8 @@ npm install @robota-sdk/agent-mcp @robota-sdk/agent-core
 ```
 
 Requires Node.js 22.12 or later for the `@robota-sdk/agent-mcp/node` adapters.
-Install both packages at the same version.
+The package brings the `@robota-sdk/agent-core` version it was built with; name exactly that version in
+your application, or a second copy is installed.
 
 ## Usage
 
