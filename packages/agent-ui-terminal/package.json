@@ -56,6 +56,14 @@
     "react": "^19.2.0",
     "string-width": "^8.2.2"
   },
+  "peerDependencies": {
+    "@types/react": "^19.2.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@homebridge/node-pty-prebuilt-multiarch": "^0.14.1",
     "@robota-sdk/agent-os": "workspace:^",

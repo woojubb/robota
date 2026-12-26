@@ -75,7 +75,13 @@
     "remark-gfm": "^4.0.1"
   },
   "peerDependencies": {
+    "@types/react": ">=18",
     "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@testing-library/react": "^16.1.0",
