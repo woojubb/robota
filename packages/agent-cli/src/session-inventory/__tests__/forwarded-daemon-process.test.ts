@@ -179,10 +179,8 @@ secureIt.for([false, true])('forwards the pair with project-local provider overr
   const rows = await listSupervisedSessions(supervisedRoot, undefined, { includeGeneration: true, deadline: signal });
   const row = rows.find((candidate) => candidate.id === reply.id);
   if (!row?.generation) throw new Error('Forwarded runtime is missing');
-  // This link has ten seconds to open, whatever the test allows: the `agent-transport` release that
-  // `agent-local-host` is pinned to takes no limit. Once the pin takes one, `openRegisteredSpawnerLink` must
-  // pass it on, `serve-mode.ts` must take one for the runtime's side of the handshake, and the test must give
-  // its own.
+  // This link has ten seconds to open, whatever the test allows: `openRegisteredSpawnerLink` gives
+  // `agent-transport` no limit.
   const link = await openRegisteredSpawnerLink({ root: supervisedRoot, id: reply.id, generation: row.generation, ...pair });
   expect(link.standing).toBe('spawner');
   await link.control({ command: 'attach', fields: { mode: 'drive' } });

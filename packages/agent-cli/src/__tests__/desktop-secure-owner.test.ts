@@ -70,10 +70,8 @@ it.skipIf(process.platform === 'win32').each([
     restricted: true,
     restrictedHold: retained.hold,
     signal: new AbortController().signal,
-    // A link opened inside these calls still has ten seconds to be admitted. That limit goes with the next
-    // release of the transport the host package pins, whose opening takes a `timeoutMs`;
-    // `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass this deadline on then, and
-    // `serve-mode.ts` must take a limit for the runtime's side of the handshake.
+    // A link opened inside these calls still has ten seconds to be admitted: `openRegisteredOwnerLink` and
+    // `openRegisteredSpawnerLink` do not pass this deadline on to its handshake.
     deadline: noStartDeadline(),
     environment,
     command: { executable: launchCommand.executable, execArgs: [], entryArgs: launchCommand.args },

@@ -22,10 +22,8 @@ afterEach(async () => {
   for (const remove of removals.splice(0)) remove();
 });
 
-// Each opening below that reaches the runtime has ten seconds, whatever the test allows: the `agent-transport`
-// release that `agent-local-host` is pinned to takes no limit. Once the pin takes one,
-// `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass it on and the cases must give the longest
-// there is, as the first gives the serving side.
+// Each opening below that reaches the runtime has ten seconds, whatever the test allows:
+// `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` give `agent-transport` no limit.
 it('opens a spawner and then its certified owner only for the selected runtime registration', async () => {
   const { root, remove } = createSupervisedTestRoot();
   removals.push(remove);

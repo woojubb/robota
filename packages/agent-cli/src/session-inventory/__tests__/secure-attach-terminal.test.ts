@@ -119,10 +119,8 @@ it.skipIf(process.platform === 'win32')(
       passphrase: FIXTURE_PASSPHRASE,
     });
     // Every link the launch and the attach open has ten seconds to open, whatever the test
-    // allows: the `agent-transport` release that `agent-local-host` is pinned to takes no limit.
-    // Once the pin takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must
-    // pass it on, `serve-mode.ts` must take one for the runtime's side of the handshake, and the
-    // test must give its own.
+    // allows: `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` give `agent-transport`
+    // no limit.
     daemon = await launchCertifiedRuntime(home, {
       onSpawn: (spawned) => {
         child = spawned;
