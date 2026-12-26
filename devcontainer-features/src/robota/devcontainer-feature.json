@@ -1,13 +1,13 @@
 {
   "id": "robota",
-  "version": "1.0.40",
+  "version": "1.0.41",
   "name": "Robota",
   "description": "Install the CLI with private state that survives ordinary container rebuilds.",
   "installsAfter": ["ghcr.io/devcontainers/features/node"],
   "options": {
     "version": {
       "type": "string",
-      "default": "4.4.0",
+      "default": "4.5.0",
       "description": "Exact CLI release version."
     },
     "installMethod": {

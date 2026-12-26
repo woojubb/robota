@@ -1,5 +1,11 @@
 # @robota-sdk/agent-app
 
+## 3.0.19
+### Patch Changes
+
+- 2596039: When the desktop app connects to a remote runtime, opening the session may take five seconds in all. The limit used to start again with every byte that arrived, so a gateway that answered a little at a time could keep the app waiting; the app now says that the connection was refused, and you can reconnect. A connection that opens in time is not cut by this limit.
+- ab89bab: When the desktop app asks whether to trust a folder, it names the folder as the CLI writes it out for a person. A character in the path that hides or moves text, such as a right-to-left override, now shows as `<U+202E>`. The question that a secure conversation asks about a folder that no trust can cover, and that offers only Restricted, names it the same way. The approval, or the choice of Restricted, still goes to the exact path.
+
 ## 3.0.18
 ### Patch Changes
 
