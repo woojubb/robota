@@ -7,8 +7,8 @@ description: Upgrade from the Robota SDK 2.x packages, earlier 3.0 betas and the
 
 The SDK packages are one set with one version, so give every `@robota-sdk` SDK package in your
 application the same number and save it exactly (`npm install --save-exact`): a minor may remove
-something. Versions below 5.0.0 were numbered per package. [Architecture](./architecture.md) lists the
-current packages.
+something. Only the versions after 3.2.1 and below 5.0.0 were numbered per package.
+[Architecture](./architecture.md) lists the current packages.
 
 This guide has three parts: moving from the 2.x packages, changes since the 3.0 betas, and the packages
 that are now subpaths of merged ones.
