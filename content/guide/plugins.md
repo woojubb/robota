@@ -307,8 +307,8 @@ one:
 }
 ```
 
-`<version>` stands for the exact SDK version you built and tested the plugin with, the same on both
-lines. When you have tested another version, add it to the peer range
+`<version>` stands for the exact `agent-core` version you built and tested the plugin with, the same on
+both lines. When you have tested another version, add it to the peer range
 (`"<version> || <other version>"`). Do not use a caret range: it also accepts later versions you have
 not tested, and a minor may remove something your plugin uses.
 
