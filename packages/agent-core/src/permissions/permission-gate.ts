@@ -27,7 +27,13 @@
  * - `github__*`     — a glob in the tool-name position (allow only after a literal `<server>__`)
  */
 
-import { globToRegex, matchCommand, matchPath, matchUrl, matchWebFetchUrl } from './argument-matchers.js';
+import {
+  globToRegex,
+  matchCommand,
+  matchPath,
+  matchUrl,
+  matchWebFetchUrl,
+} from './argument-matchers.js';
 import { RISK_CLASS_POLICY, UNCLASSIFIED_TOOL_FALLBACK } from './permission-mode.js';
 import { isProtectedPath, removesCriticalPath } from './permission-safeguards.js';
 import { isReadOnlyCommandLine } from './read-only-commands.js';
@@ -171,8 +177,22 @@ export interface IToolPermissionProfile {
   notInPeerTurn?: boolean;
 }
 
-/** Profiles contributed by the packages that own the tools. */
-const toolProfiles = new Map<string, IToolPermissionProfile>();
+/**
+ * Profiles contributed by the packages that own the tools.
+ *
+ * They live on `globalThis` so two loaded copies of this module agree: the package that defines a
+ * tool may load one copy and the session that judges its calls another. With a map in each, the
+ * judging copy would know nothing of the tool, and a consequential call would lose its prompt.
+ */
+const TOOL_PROFILES = Symbol.for('@robota-sdk/agent-core:tool-permission-profiles@1');
+
+type TToolProfilesHolder = { [TOOL_PROFILES]?: Map<string, IToolPermissionProfile> };
+
+function toolProfiles(): Map<string, IToolPermissionProfile> {
+  const holder = globalThis as TToolProfilesHolder;
+  holder[TOOL_PROFILES] ??= new Map();
+  return holder[TOOL_PROFILES];
+}
 
 /**
  * Declare how a tool is treated by the permission system.
@@ -188,17 +208,17 @@ export function registerToolPermissionProfile(
   toolName: string,
   profile: IToolPermissionProfile,
 ): void {
-  toolProfiles.set(toolName, { ...toolProfiles.get(toolName), ...profile });
+  toolProfiles().set(toolName, { ...toolProfiles().get(toolName), ...profile });
 }
 
 /** Forget registered profiles. For tests and for hosts that rebuild a registry. */
 export function clearRegisteredToolProfiles(): void {
-  toolProfiles.clear();
+  toolProfiles().clear();
 }
 
 /** What has been declared about a tool, or an empty profile when nobody has said anything. */
 export function getToolPermissionProfile(toolName: string): IToolPermissionProfile {
-  return toolProfiles.get(toolName) ?? {};
+  return toolProfiles().get(toolName) ?? {};
 }
 
 /**
@@ -206,7 +226,7 @@ export function getToolPermissionProfile(toolName: string): IToolPermissionProfi
  * tool's own name or any alias it declared.
  */
 export function toolNameMatches(patternName: string, toolName: string): boolean {
-  const names = [toolName, ...(toolProfiles.get(toolName)?.aliases ?? [])];
+  const names = [toolName, ...(toolProfiles().get(toolName)?.aliases ?? [])];
   if (!patternName.includes('*')) return names.includes(patternName);
   const glob = globToRegex(patternName);
   return names.some((name) => glob.test(name));
@@ -230,7 +250,7 @@ export function parseParameterRule(
   const match = /^([A-Za-z_]\w*):([\s\S]*)$/.exec(argPattern);
   if (match === null) return undefined;
   const name = match[1]!;
-  const profile = toolProfiles.get(toolName);
+  const profile = toolProfiles().get(toolName);
   if (profile?.argument?.key === name) return 'primary';
   if (profile?.parameters?.includes(name) !== true) return undefined;
   return { name, value: match[2]! };
@@ -262,7 +282,7 @@ export function isToolDeniedOutright(toolName: string, deny: readonly string[]):
 
 /** Which argument a pattern is matched against, or `undefined` when nobody has said. */
 function argumentKeyFor(toolName: string): string | undefined {
-  return toolProfiles.get(toolName)?.argument?.key;
+  return toolProfiles().get(toolName)?.argument?.key;
 }
 
 function primaryArg(toolName: string, args: TToolArgs): string | undefined {
@@ -346,7 +366,7 @@ function evaluateArgumentPattern(
   }
 
   // Nobody declared which argument this pattern is about
-  const argument = toolProfiles.get(toolName)?.argument;
+  const argument = toolProfiles().get(toolName)?.argument;
   if (argument === undefined) {
     return 'unevaluable';
   }
@@ -382,14 +402,15 @@ function isNeverAutoApproved(
   toolArgs: TToolArgs,
   context: ICriticalPathContext,
 ): boolean {
-  const profile = toolProfiles.get(toolName);
+  const profile = toolProfiles().get(toolName);
   if (profile?.consequential === true) return true;
   const argument = profile?.argument;
   if (argument === undefined) return false;
   const value = toolArgs[argument.key];
   if (typeof value !== 'string') return false;
   if (argument.kind === 'command') return removesCriticalPath(value, context);
-  if (argument.kind === 'path' && profile?.riskClass === 'modify') return isProtectedPath(value, context);
+  if (argument.kind === 'path' && profile?.riskClass === 'modify')
+    return isProtectedPath(value, context);
   return false;
 }
 
@@ -437,7 +458,7 @@ function effectiveRiskClass(
   toolArgs: TToolArgs,
   context: IPermissionEvaluationContext,
 ): TToolRiskClass | undefined {
-  const profile = toolProfiles.get(toolName);
+  const profile = toolProfiles().get(toolName);
   if (profile?.riskClass !== 'execute' || profile.argument?.kind !== 'command') {
     return profile?.riskClass;
   }
@@ -475,7 +496,7 @@ export function evaluatePermission(
   // a refusal there, and only an inspect-class call without a consequential effect may still reach
   // a person.
   const changesSomething =
-    riskClass !== 'inspect' || toolProfiles.get(toolName)?.consequential === true;
+    riskClass !== 'inspect' || toolProfiles().get(toolName)?.consequential === true;
   const askDecision: TPermissionDecision = mode === 'plan' && changesSomething ? 'deny' : 'approve';
 
   // 1. A matching deny blocks immediately.
@@ -492,10 +513,10 @@ export function evaluatePermission(
   // 2b. The reply belongs to a turn a peer's message started; outside one there is nobody to
   //     answer. Inside one, the steps below decide it like any call that sends something off this
   //     machine. A peer turn changes nothing else: its calls are decided like the session's own.
-  if (toolProfiles.get(toolName)?.repliesToPeer === true && context.peerTurn !== true) {
+  if (toolProfiles().get(toolName)?.repliesToPeer === true && context.peerTurn !== true) {
     return 'deny';
   }
-  if (toolProfiles.get(toolName)?.notInPeerTurn === true && context.peerTurn === true) {
+  if (toolProfiles().get(toolName)?.notInPeerTurn === true && context.peerTurn === true) {
     return 'deny';
   }
 
