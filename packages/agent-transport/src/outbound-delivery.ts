@@ -99,18 +99,9 @@ export const ATTACHED_SURFACE_MAX_PENDING_BYTES = BYTES_PER_MIB;
 /**
  * Is this carrier holding more than the budget allows?
  *
- * Exported because a WebSocket carries TWO kinds of outbound frame over one socket — the text
- * protocol and the payload channels — and only one of them goes through
- * {@link createOutboundDelivery}. A budget the binary path re-implemented would be a second opinion
- * about one socket's backpressure; a budget it skipped would leave the same non-reading peer
- * unbounded on the other half of the connection.
- *
  * `undefined` is unknown, not zero: a carrier that cannot report backpressure is never over budget.
  */
-export function isOverPendingBudget(
-  pending: number | undefined,
-  limit: number = DEFAULT_MAX_PENDING_BYTES,
-): boolean {
+function isOverPendingBudget(pending: number | undefined, limit: number): boolean {
   return pending !== undefined && pending > limit;
 }
 
@@ -169,8 +160,10 @@ export function createPendingStallClock(
  * Judge one reading against both budgets: the error that says which of them is spent, or `undefined`
  * while the peer may be sent more.
  *
- * {@link createOutboundDelivery} asks it before each `TServerMessage`; a connection that carries other
- * frames, and has to say why it ended, asks it itself.
+ * {@link createOutboundDelivery} asks it before each `TServerMessage`. A connection that carries other
+ * frames asks it itself, with the clock its `TServerMessage`s are judged by if it carries those too:
+ * a rule of its own would be a second opinion about one carrier's backpressure, and no rule would let
+ * a peer that stopped reading pile up those frames without bound.
  */
 export function spentBudget(
   pending: number | undefined,

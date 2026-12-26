@@ -131,26 +131,36 @@ describe('WsSessionDelivery + the outbound boundary', () => {
 });
 
 describe('one drain clock governs both halves of the socket', () => {
-  it('a peer under the byte budget that never drains is closed, from either half', () => {
-    vi.useFakeTimers();
-    try {
-      const { socket, setBuffered } = createControllableSocket();
-      const delivery = new WsSessionDelivery(socket);
+  const binary = (delivery: WsSessionDelivery): void => delivery.deliverBinary(new Uint8Array([1]));
+  const text = (delivery: WsSessionDelivery): void =>
+    delivery.deliver({ type: 'protocol_error', message: 'a text frame' });
 
-      setBuffered(1_048_576); // 1 MiB: far under 8 MiB, and it never reaches zero
-      delivery.deliverBinary(new Uint8Array([1])); // the clock starts on the binary half
-      expect(socket.send).toHaveBeenCalledTimes(1);
+  it.each([
+    ['binary', 'text', binary, text],
+    ['text', 'binary', text, binary],
+  ])(
+    'a peer that never drains from a %s frame on is closed at a %s frame',
+    (_first, _last, starts, judges) => {
+      vi.useFakeTimers();
+      try {
+        const { socket, setBuffered } = createControllableSocket();
+        const delivery = new WsSessionDelivery(socket);
 
-      vi.advanceTimersByTime(DEFAULT_MAX_PENDING_MS + 1);
-      setBuffered(1_048_000);
-      delivery.deliver({ type: 'protocol_error', message: 'judged on the text half' });
+        setBuffered(1_048_576); // 1 MiB: far under 8 MiB, and it never reaches zero
+        starts(delivery);
+        expect(socket.send).toHaveBeenCalledTimes(1);
 
-      expect(socket.send).toHaveBeenCalledTimes(1); // not sent
-      expect(socket.close).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+        vi.advanceTimersByTime(DEFAULT_MAX_PENDING_MS + 1);
+        setBuffered(1_048_000);
+        judges(delivery);
+
+        expect(socket.send).toHaveBeenCalledTimes(1); // not sent
+        expect(socket.close).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 });
 
 describe("payload frames share the text protocol's budget", () => {
