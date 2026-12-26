@@ -56,9 +56,9 @@ export interface IStartCliOptions {
   linkHandshakeTimeoutMs?: number;
   /**
    * The timer that ends each wait of a mode that is leaving: for a session to shut down that `acp`,
-   * `mcp serve` or the session pool of `--serve` leaves, and for the client of the first two to take
-   * what was written for it. The system's without it. Host-owned, never chosen by settings or
-   * arguments.
+   * `mcp serve` or the session pool of `--serve` leaves, for the client of the first two to take what
+   * was written for it, and for whoever started a run that fails to take the reason. The system's
+   * without it. Host-owned, never chosen by settings or arguments.
    */
   leaveTimer?: TSessionShutdownTimer;
   /** Host-owned product configuration resolved once per invocation. */

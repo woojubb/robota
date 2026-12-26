@@ -1,8 +1,20 @@
+import { createLogger, setGlobalLoggerSink } from '@robota-sdk/agent-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { exitProtocolMode, reserveMcpStdout } from '../mcp-stdio-output.js';
+import {
+  exitProtocolMode,
+  leaveFailedProtocolMode,
+  reserveMcpStdout,
+} from '../mcp-stdio-output.js';
+import { leaveUnreadPipesAtExit, writeWithoutWaiting } from '../unread-pipe.js';
 
 import type { IProtocolOutput } from '../mcp-stdio-output.js';
+
+// On Windows the real one would end the test process at its own exit.
+vi.mock(import('../unread-pipe.js'), () => ({
+  writeWithoutWaiting: vi.fn(),
+  leaveUnreadPipesAtExit: vi.fn(),
+}));
 
 type TWritten = (error?: Error | null) => void;
 
@@ -34,6 +46,9 @@ beforeEach(() => {
 afterEach(() => {
   output.restore();
   vi.restoreAllMocks();
+  vi.mocked(leaveUnreadPipesAtExit).mockClear();
+  vi.mocked(writeWithoutWaiting).mockReset();
+  setGlobalLoggerSink(undefined);
 });
 
 const failed = (code: string): Error => Object.assign(new Error(`${code}: write failed`), { code });
@@ -43,6 +58,44 @@ function heldTimer() {
   const startTimer = vi.fn((_pass: () => void, _delayMs: number) => cancel);
   return { cancel, startTimer, pass: () => startTimer.mock.calls[0]![0]() };
 }
+
+describe('a mode that speaks a protocol on stdout', () => {
+  // In Bun the write that is answered is all there is: the stream itself is left as it was.
+  it('writes, once it serves, with the write that does not wait for the client', () => {
+    const taken: string[] = [];
+    vi.mocked(writeWithoutWaiting).mockImplementation((stream) => {
+      const name = stream === process.stdout ? 'stdout' : 'stderr';
+      return ((chunk: unknown, _encoding: unknown, written?: TWritten) => {
+        taken.push(`${name}: ${String(chunk)}`);
+        written?.();
+        return true;
+      }) as typeof stream.write;
+    });
+    const printed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+    output.protocol.write('an early frame');
+    process.stdout.write('an early notice');
+    expect(takeFrame).toBeDefined();
+    expect(said).toEqual(['an early notice']);
+    expect(taken).toEqual([]);
+    takeFrame!();
+
+    output.startServing('cedar');
+    output.protocol.write('a frame');
+    process.stdout.write('a notice');
+    process.stderr.write('a refusal');
+    createLogger('probe').warn('a diagnostic');
+
+    expect(taken).toEqual([
+      'stdout: a frame',
+      'stderr: a notice',
+      'stderr: a refusal',
+      expect.stringMatching(/^stderr: \[cedar\] .*a diagnostic\n$/u),
+    ]);
+    expect(said).toEqual(['an early notice']);
+    expect(printed).not.toHaveBeenCalled();
+  });
+});
 
 describe('the exit of a mode that speaks a protocol on stdout', () => {
   it('is 0 and silent once the client has taken everything', async () => {
@@ -69,9 +122,25 @@ describe('the exit of a mode that speaks a protocol on stdout', () => {
 
     expect(exit).toHaveBeenCalledExactlyOnceWith(0);
     expect(said).toEqual(['ACP: left output its client had not read after 5 seconds.\n']);
+    expect(leaveUnreadPipesAtExit).toHaveBeenCalledBefore(exit);
   });
 
-  it.each(['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_DESTROYED'])(
+  it('comes, for a mode that failed, after the client has taken what it is owed', async () => {
+    const timer = heldTimer();
+    output.protocol.write('an answer');
+    const done = leaveFailedProtocolMode(output, 'MCP', timer.startTimer);
+    expect(leaveUnreadPipesAtExit).not.toHaveBeenCalled();
+
+    takeFrame!();
+    await done;
+
+    expect(timer.cancel).toHaveBeenCalledOnce();
+    expect(leaveUnreadPipesAtExit).toHaveBeenCalledOnce();
+    expect(exit).not.toHaveBeenCalled();
+    expect(said).toEqual([]);
+  });
+
+  it.each(['EPIPE', 'ECONNRESET', 'EOF', 'EAGAIN', 'ERR_STREAM_DESTROYED'])(
     'is 0 and silent when the client closed its end (%s)',
     async (code) => {
       output.protocol.write('an answer');

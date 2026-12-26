@@ -98,4 +98,13 @@ describe('an exit that gives its reader a limit', () => {
     expect(limit.startTimer).not.toHaveBeenCalled();
     expect(exit).toHaveBeenCalledExactlyOnceWith(0);
   });
+
+  it('starts none for a stream that failed, which never answers a later write', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    const limit = heldLimit();
+    const failed = Object.assign(stream(9000), { errored: new Error('The reader is gone.') });
+    await exitAfterFlush(0, [failed as never], limit);
+    expect(limit.startTimer).not.toHaveBeenCalled();
+    expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+  });
 });
