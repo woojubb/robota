@@ -203,9 +203,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     const { code } = await secure(['enable'], 'y', { interactive: false });
 
     expect(code, `${out()}\n${err()}`).toBe(0);
-    expect(
-      resolveRuntimeAgain(runtime).conversationMode,
-    ).toBe('secure');
+    expect(resolveRuntimeAgain(runtime).conversationMode).toBe('secure');
     for (const id of ['plain_one', 'plain_two']) {
       const source = readFileSync(join(runtime.layout.userPaths.sessions, `${id}.json`));
       const archive = readFileSync(
@@ -227,9 +225,7 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
     const first = await secure(['enable'], 'y', { interactive: false });
 
     expect(first.code).toBe(5);
-    expect(
-      resolveRuntimeAgain(runtime).conversationMode,
-    ).toBe('preparing');
+    expect(resolveRuntimeAgain(runtime).conversationMode).toBe('preparing');
     expect(readFileSync(target, 'utf8')).toBe('different existing bytes');
     expect(
       readFileSync(join(runtime.layout.userPaths.sessions, 'plain_one.json'), 'utf8'),
@@ -461,7 +457,10 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
 
   it.each([
     ['migrate', /$/u],
-    ['enable', / Secure conversations are not on, and no session starts until they are: run `test-product secure enable` again/u],
+    [
+      'enable',
+      / Secure conversations are not on, and no session starts until they are: run `test-product secure enable` again/u,
+    ],
   ] as const)(
     'are said to be sealed when the answer at the end of `secure %s` cannot be read',
     async (action, holds) => {
@@ -470,15 +469,12 @@ describeMigration('the sessions a migration sealed from plaintext', () => {
 
       const { code } = await atTheTerminal(action, [
         [FIRST, yes],
-        [
-          acceptMigratedQuestion(2),
-          (terminal) => terminal.input.destroy(new TypeError('The terminal is gone.')),
-        ],
+        [acceptMigratedQuestion(2), (terminal) => terminal.input.destroy(new Error('read EIO'))],
       ]);
 
       expect(code).toBe(1);
       expect(err()).toMatch(
-        /^The answer could not be read \(TypeError\)\. The migration is done, but the 2 migrated sessions are not marked as yours;/u,
+        /^The answer could not be read \(read EIO\)\. The migration is done, but the 2 migrated sessions are not marked as yours;/u,
       );
       expect(err()).toMatch(holds);
       expect(resolveRuntimeAgain(runtime).conversationMode).not.toBe('secure');
