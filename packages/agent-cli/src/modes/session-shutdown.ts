@@ -72,8 +72,8 @@ function sayFailed(surface: string, what: string, error: unknown): void {
 }
 
 /**
- * Shut down a session the caller is leaving and go on whatever becomes of that: it serves another
- * one, or has a failure of its own to report. A shutdown that fails is said on stderr instead.
+ * Shut down a session the caller is leaving and go on whatever becomes of that. A shutdown that
+ * fails is said on stderr instead of rejecting.
  */
 export async function leaveSession(
   session: IShutdownSession,
