@@ -59,7 +59,8 @@ try {
         cwd: lockRoot,
         stdio: ['inherit', 'inherit', 'pipe'],
         encoding: 'utf8',
-        timeout: 60_000,
+        // Resolving the whole SDK set from an empty cache was measured at 34 s.
+        timeout: 120_000,
       });
       // The captured stderr stays in the job log: it is what the failure kind is recognised from.
       if (result.stderr) process.stderr.write(result.stderr);
