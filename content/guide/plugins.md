@@ -283,8 +283,9 @@ describe('RunLoggerPlugin', () => {
 
 ### Publishing a runtime plugin
 
-A plugin package needs only `@robota-sdk/agent-core`. Declare it as a peer dependency so your plugin
-uses the application's copy:
+A plugin package needs only `@robota-sdk/agent-core`. The plugin runs inside the application's process and
+has to use the application's copy, so declare `agent-core` as a peer dependency, never as a regular
+one:
 
 ```json
 {
@@ -298,13 +299,18 @@ uses the application's copy:
     }
   },
   "peerDependencies": {
-    "@robota-sdk/agent-core": "^3.3.0"
+    "@robota-sdk/agent-core": "<version>"
   },
   "devDependencies": {
-    "@robota-sdk/agent-core": "^3.3.0"
+    "@robota-sdk/agent-core": "<version>"
   }
 }
 ```
+
+`<version>` stands for the exact SDK version you built and tested the plugin with, the same on both
+lines. When you have tested another version, add it to the peer range
+(`"<version> || <other version>"`). Do not use a caret range: it also accepts later versions you have
+not tested, and a minor may remove something your plugin uses.
 
 ---
 

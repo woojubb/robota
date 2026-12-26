@@ -140,8 +140,9 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 > The transport family builds on `agent-core`, `agent-interface`, `agent-remote-pairing`
 > (`webrtc`) and `agent-keyring` (`link`), not on `agent-framework`;
 > `agent-ui-terminal` depends on `agent-transport` and `agent-framework`. `agent-subagent-runner` sits above the
-> framework because it assembles child sessions through it. `agent-mcp` depends only on
-> `agent-core`; the CLI connects it to the session. `agent-framework`'s `runGroupChat` is a facade
+> framework because it assembles child sessions through it. Of the `@robota-sdk` packages,
+> `agent-mcp` depends on `agent-core` and, from its `./node` entry alone, on `agent-os`; the CLI connects
+> it to the session. `agent-framework`'s `runGroupChat` is a facade
 > over the `agent-roundtable` leaf's `Roundtable` (Assembly → Leaves, a downward edge): the core owns
 > the only turn loop, and the framework never depends on `agent-roundtable-robota`, which sits in
 > Runtime for the product's own Session/Robota participants.
