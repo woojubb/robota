@@ -337,7 +337,7 @@ function runDesktopStep(job, name, env) {
 it.each([
   { tag: 'app-v4.5.6', accepted: true },
   { tag: 'app-v4.5.7', accepted: false },
-  { tag: 'sdk-agent-core-v4.5.6', accepted: false },
+  { tag: 'sdk-0123456789ab', accepted: false },
 ])('binds an independent app tag to its desktop version: $tag', ({ tag, accepted }) => {
   const { status, stderr } = runDesktopStep('desktop', 'Validate configured release tag', {
     TAG: tag,
