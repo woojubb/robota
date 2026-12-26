@@ -131,16 +131,56 @@ describe('a question nobody answers', () => {
     expect(await answer).toBe('yes');
     expect(terminal.shown('stdout')).toBe(shown);
     expect(terminal.followed()).toEqual([]);
+    // What fails on a stream after an answer is again for whoever deals with it in the rest of the run.
+    expect(process.stdout.listenerCount('error')).toBe(0);
+    expect(process.stderr.listenerCount('error')).toBe(0);
   });
 
-  it('is told apart from an input that cannot be read, whose reason comes through', async () => {
-    const terminal = new HeldTerminal();
-    const failure = new Error('The terminal is gone.');
-    const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
-    terminal.input.destroy(failure);
-    await expect(answer).rejects.toBe(failure);
-    expect(terminal.followed()).toEqual([]);
-  });
+  it.each(['while it stands', 'before it'])(
+    'says why when the input cannot be read, which fails %s',
+    async (when) => {
+      const terminal = new HeldTerminal();
+      const failure = new Error('read EIO');
+      if (when === 'before it') {
+        const failed = once(terminal.input, 'error');
+        terminal.input.destroy(failure);
+        await failed;
+      }
+      const answer = askOnTerminal('Delete it? [y/N] ', { unanswered });
+      if (when === 'while it stands') terminal.input.destroy(failure);
+
+      const reason: unknown = await answer.catch((error: unknown) => error);
+      expect(reason).toBeInstanceOf(QuestionNotAnsweredError);
+      expect(reason).toMatchObject({
+        message: 'The answer could not be read (read EIO). Nothing was deleted.',
+        cause: failure,
+      });
+      expect(terminal.followed()).toEqual([]);
+    },
+  );
+
+  it.each(['stdout', 'stderr'] as const)(
+    'is not waited for when the reader of the question on %s had gone, and that is no crash',
+    async (on) => {
+      const terminal = new HeldTerminal();
+      terminal.losesReaders([on]);
+      const answer = askOnTerminal('Delete it? [y/N] ', { unanswered, on });
+      const ended = expect(answer).rejects.toThrow(
+        /^The question was not answered\. Nothing was deleted\.$/u,
+      );
+
+      expect(await terminal.failsWrites()).toEqual({ [on]: 'EPIPE' });
+      // Nobody can answer any more: this line only ends the wait where it still goes on.
+      terminal.types('yes\n');
+      await ended;
+      expect(terminal.followed()).toEqual([]);
+
+      // The stream is closed by now, which the next question finds before it waits.
+      const next = askOnTerminal('And this? [y/N] ', { unanswered, on });
+      terminal.types('yes\n');
+      await expect(next).rejects.toBeInstanceOf(QuestionNotAnsweredError);
+    },
+  );
 
   it.each(['stdout', 'stderr'] as const)(
     'is no crash on either stream when their readers went with the same Ctrl-C, asked on %s',

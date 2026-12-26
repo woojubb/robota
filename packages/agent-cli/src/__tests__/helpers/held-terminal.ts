@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { PassThrough, Writable } from 'node:stream';
 import { stripVTControlCharacters } from 'node:util';
 
@@ -37,8 +38,10 @@ export class HeldTerminal {
   readonly input: PassThrough;
   private readonly outputs: Readonly<Record<TOutput, Writable>>;
   private readonly written = { stdout: '', stderr: '' };
-  /** Once the readers are gone: for each stream, what fails the write that waits for `failsWrites`. */
-  private refusals: Map<TOutput, (reason: Error) => void> | undefined;
+  /** The streams whose reader is gone. */
+  private unread: readonly TOutput[] = [];
+  /** For each of them that was written to since, what fails the write that waits for `failsWrites`. */
+  private readonly refusals = new Map<TOutput, (reason: Error) => void>();
   private readonly watchers = new Set<() => void>();
   /** Keeps a signal that no question listens for from the listeners that would end this process. */
   private readonly guard = (): void => undefined;
@@ -53,7 +56,7 @@ export class HeldTerminal {
         new Writable({
           decodeStrings: false,
           write: (text: string, _encoding, taken) => {
-            if (this.refusals !== undefined) return void this.refusals.set(name, taken);
+            if (this.unread.includes(name)) return void this.refusals.set(name, taken);
             this.written[name] += text;
             for (const watcher of [...this.watchers]) watcher();
             taken();
@@ -111,9 +114,19 @@ export class HeldTerminal {
     process.emit('SIGINT');
   }
 
+  /** The readers of `streams` go: what is written there from now on waits for `failsWrites`. */
+  losesReaders(streams: readonly TOutput[]): void {
+    this.unread = streams;
+  }
+
+  /** Settles once `run` reads the input, for a question that stands where nobody sees it. */
+  async isRead(run: Promise<unknown>): Promise<void> {
+    await unlessEnded(once(this.input, 'resume'), run);
+  }
+
   /** The same Ctrl-C in a pipeline: it ends the readers of stdout and stderr too. */
   interruptsThePipeline(): void {
-    this.refusals = new Map();
+    this.losesReaders(['stdout', 'stderr']);
     this.interrupts();
   }
 
@@ -128,7 +141,7 @@ export class HeldTerminal {
       await new Promise<void>((resolve, reject) => {
         uncaught = reject;
         process.on('uncaughtException', uncaught);
-        const closed = [...(this.refusals ?? [])].map(async ([name, refuse]) => {
+        const closed = [...this.refusals].map(async ([name, refuse]) => {
           const stream = this.outputs[name];
           refuse(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));
           await new Promise((close) => stream.once('close', close));

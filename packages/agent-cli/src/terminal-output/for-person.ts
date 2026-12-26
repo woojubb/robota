@@ -122,15 +122,24 @@ export interface IQuestionOptions {
   readonly plain?: boolean;
 }
 
-/** Nobody answered a question. The message says so, and then what holds, in the words of who asked. */
+/**
+ * Nobody answered a question, or the answer could not be read, and then `cause` is why. The message says
+ * which of the two it was, and then what holds, in the words of who asked.
+ */
 export class QuestionNotAnsweredError extends Error {
-  constructor(unanswered: string) {
-    super(`The question was not answered. ${unanswered}`);
+  constructor(unanswered: string, cause?: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(
+      cause === undefined
+        ? `The question was not answered. ${unanswered}`
+        : `The answer could not be read (${reason}). ${unanswered}`,
+      { cause },
+    );
     this.name = 'QuestionNotAnsweredError';
   }
 }
 
-/** For a stream whose reader the same Ctrl-C ended: what is still said on it is lost, not a crash. */
+/** For a stream whose reader is gone: what is still said on it is lost, not a crash. */
 const readerGone = (): void => undefined;
 
 /**
@@ -138,11 +147,23 @@ const readerGone = (): void => undefined;
  *
  * Rejects with {@link QuestionNotAnsweredError} when no such line comes: the input ends, had ended or
  * closes, or the person leaves with Ctrl-C. What was typed without Enter is no answer then. An input
- * that cannot be read rejects with its own reason, which is how a terminal that went away can show.
+ * that cannot be read is no answer either, and the error carries its reason; a terminal that went away
+ * can show that way. Nor is a question answered once its own stream says that a write to it failed, as
+ * a pipe does whose reader is gone: nobody can see it, so nobody is waited for.
+ *
+ * While the question stands, and after one that nobody answered, a failed write to stdout or stderr is
+ * no crash, so the command can still say on the other stream what holds, and end. An answer gives such
+ * a failure back to whoever deals with it for the rest of the run.
  *
  * Ctrl-C arrives as a key where the line can be edited, and as a signal where it cannot, as with
  * stdout in a pipe. What happens is decided here and not left to readline: its `question` rejects on
  * one runtime and never settles on another, and it hands on an unfinished line when the input ends.
+ * What ends a line is left to it: it also ends one at a pasted U+2028 or U+2029, so such a paste can
+ * count as Enter.
+ *
+ * Another signal, such as the hang-up of a closed terminal, ends the process as it does anywhere, with
+ * nothing said. Where the hang-up signal is ignored, a terminal that goes away may be noticed only at
+ * the next write.
  *
  * Not every question is asked here. `promptInput` in `cli-input.ts` follows another rule on purpose:
  * Ctrl-C there is a person leaving a setup, and ends the CLI with exit code 0 where the caller does not
@@ -161,28 +182,35 @@ export async function askOnTerminal(
     prompt: forTerminal(question),
     ...(plain ? { terminal: false, historySize: 0 } : {}),
   });
+  // On both streams, whichever one the question stands on: the command can still write to the other.
+  const streams = [process.stdout, process.stderr];
+  for (const stream of streams) stream.off('error', readerGone).on('error', readerGone);
   let leave = (): void => undefined;
   try {
-    return await new Promise<string>((answer, reject) => {
+    const answered = await new Promise<string>((answer, reject) => {
       leave = () => reject(new QuestionNotAnsweredError(unanswered));
       prompt.once('line', answer).once('close', leave).once('error', reject);
       // In front of the listener of readline, which passes an unfinished line on as a line.
       input.prependListener('end', leave).on('close', leave);
       process.on('SIGINT', leave);
+      output.once('error', leave);
       prompt.prompt();
-      if (input.readableEnded || input.destroyed) leave();
+      if (input.errored) reject(input.errored);
+      if (input.readableEnded || input.destroyed || output.destroyed) leave();
     });
+    for (const stream of streams) stream.off('error', readerGone);
+    return answered;
   } catch (error) {
     // Out of raw mode first; then what is said next starts on a line of its own.
     prompt.close();
-    // On both streams, whichever one the question stood on: the command can still write to the other.
-    for (const stream of [process.stdout, process.stderr])
-      stream.off('error', readerGone).on('error', readerGone);
     output.write('\n');
-    throw error;
+    throw error instanceof QuestionNotAnsweredError
+      ? error
+      : new QuestionNotAnsweredError(unanswered, error);
   } finally {
     process.off('SIGINT', leave);
     input.off('end', leave).off('close', leave);
+    output.off('error', leave);
     prompt.close();
   }
 }
