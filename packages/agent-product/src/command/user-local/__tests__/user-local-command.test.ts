@@ -145,7 +145,7 @@ describe('user-local command', () => {
       'text',
     ],
   ] as const)(
-    'reports the format it answered in, given %s',
+    'reports the format its arguments ask for, given %s',
     async (_given, argv, format, expected) => {
       const workspace = await createTempRoot('agent-test-user-local-format-');
 
@@ -187,6 +187,36 @@ describe('user-local command', () => {
       success: false,
       message: 'Unsupported user-local output format: yaml',
       format: 'text',
+    });
+  });
+
+  it('reports the format asked for when a changed memory item is answered with a sentence', async () => {
+    const workspace = await createTempRoot('agent-test-user-local-sentence-format-');
+    const run = (argv: readonly string[]) =>
+      executeUserLocalDirectCommand({
+        cwd: path.join(workspace, 'repo'),
+        fsAsync,
+        storageRoot: path.join(workspace, '.fixture-state'),
+        argv: ['memory', ...argv, '--format=json'],
+        summary: 'Prefers compact output',
+        source: 'user',
+      });
+    const item = ['view-preference', 'density'];
+
+    expect(await run(['set', ...item, 'compact'])).toMatchObject({
+      success: true,
+      message: expect.stringMatching(/^Stored user-local memory item view-preference\/density at /),
+      format: 'json',
+    });
+    expect(await run(['disable', ...item])).toMatchObject({
+      success: true,
+      message: 'Disabled user-local memory item view-preference/density',
+      format: 'json',
+    });
+    expect(await run(['delete', ...item])).toMatchObject({
+      success: true,
+      message: 'Deleted user-local memory item view-preference/density',
+      format: 'json',
     });
   });
 

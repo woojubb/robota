@@ -40,7 +40,8 @@ export interface IUserLocalDirectCommandResult extends ICommandResult {
   /**
    * The format the command read from `argv` and the `format` option, so that a caller which treats
    * JSON differently need not read the arguments again. `text` when they ask for a format the
-   * command does not have. The message of a run that fails is a sentence in either format.
+   * command does not have. It is what was asked for, not what `message` holds: a run that fails, and
+   * one that sets, disables or deletes a memory item, answers with a sentence in either format.
    */
   readonly format: TUserLocalOutputFormat;
 }
