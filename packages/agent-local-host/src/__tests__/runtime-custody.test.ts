@@ -75,6 +75,18 @@ beforeAll(async () => {
 });
 afterAll(() => owner.dispose());
 
+it.each([0, -1, 1.5, NaN, Infinity, 2 ** 31])(
+  'rejects a link timer of %d ms before subscribing to its holder',
+  (ms) => {
+    const holder = new KeyHolder({ store: createMemoryKeyringStore(keyring) });
+    const subscribed = vi.spyOn(holder, 'onLock');
+    const options = { identity: createRuntimeIdentity(), holder, attachTarget: { session: {} as never } };
+    expect(() => new RuntimeCustody({ ...options, handshakeTimeoutMs: ms })).toThrow('handshakeTimeoutMs');
+    expect(() => new RuntimeCustody({ ...options, closeFlushTimeoutMs: ms })).toThrow('closeFlushTimeoutMs');
+    expect(subscribed).not.toHaveBeenCalled();
+  },
+);
+
 /** Timers the test advances by hand, so the idle lock needs no waiting. */
 function manualTimers(): IKeyHolderTimers & { advance(ms: number): void } {
   let now = 1_000_000;

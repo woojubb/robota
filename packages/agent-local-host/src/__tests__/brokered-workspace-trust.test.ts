@@ -56,6 +56,17 @@ afterEach(async () => {
 });
 
 describe('brokered CLI workspace trust', () => {
+  it('rejects an invalid request limit before starting the broker', async () => {
+    const ensureBroker = vi.fn(async () => 'unused');
+    await expect(BrokeredWorkspaceTrustService.create({
+      projectStateDirectories: testProductState('unused').projectStateDirectories,
+      ensureBroker,
+      staleBrokerMessage,
+      requestTimeoutMs: NaN,
+    })).rejects.toThrow('requestTimeoutMs');
+    expect(ensureBroker).not.toHaveBeenCalled();
+  });
+
   it('retains approval across clients, refuses a swapped root, and forgets live trust on restart', async () => {
     const parent = mkdtempSync(join(tmpdir(), 'brokered-cli-trust-'));
     const home = join(parent, 'home');

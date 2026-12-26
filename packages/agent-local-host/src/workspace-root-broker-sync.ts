@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads';
 
-import { REQUEST_TIMEOUT_MS } from './workspace-root-broker.js';
+import { REQUEST_TIMEOUT_MS, checkBrokerTimeout } from './workspace-root-broker.js';
 
 import type {
   IWorkspaceRootBrokerRequestOptions,
@@ -88,6 +88,7 @@ export class SyncWorkspaceRootBrokerClient {
   #dead = false;
 
   constructor(endpoint: string, { timeoutMs = REQUEST_TIMEOUT_MS }: IWorkspaceRootBrokerRequestOptions = {}) {
+    checkBrokerTimeout('timeoutMs', timeoutMs);
     this.#endpoint = endpoint;
     this.#timeoutMs = timeoutMs;
   }

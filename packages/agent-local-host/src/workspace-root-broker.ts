@@ -3,6 +3,7 @@ import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, statSy
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { dirname, isAbsolute } from 'node:path';
 
+import { requireTimerLimit, type IProcessMarkerHandle } from '@robota-sdk/agent-core';
 import {
   assertSameStableRoot,
   assertSameStablePosixRootDescriptor,
@@ -23,7 +24,6 @@ import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
 import { BROKER_LOCK_NAME, removeBrokerNamespaceDirectory } from './workspace-root-broker-directory.js';
 import { WindowsControlPipeServer, type IControlChannel } from './windows-control-pipe.js';
 
-import type { IProcessMarkerHandle } from '@robota-sdk/agent-core';
 import type { IWorkspaceIdentity, IWorkspaceIdentityResolver } from '@robota-sdk/agent-framework';
 
 const PROTOCOL_VERSION = 1;
@@ -81,6 +81,11 @@ export interface IWorkspaceRootBrokerOptions {
 export interface IWorkspaceRootBrokerRequestOptions {
   /** How long the broker may stay silent before the request fails: ten seconds, or without end at 0. */
   readonly timeoutMs?: number;
+}
+
+// Unlike a launch timer, the broker's limit on silence can be turned off.
+export function checkBrokerTimeout(name: 'requestTimeoutMs' | 'timeoutMs', ms: number | undefined): void {
+  if (ms !== undefined && ms !== 0) requireTimerLimit(name, ms);
 }
 
 export interface IWorkspaceRootBroker {
@@ -393,6 +398,7 @@ export async function startWorkspaceRootBroker(
   historyFile?: string,
   { timers = NODE_TIMERS, requestTimeoutMs = REQUEST_TIMEOUT_MS }: IWorkspaceRootBrokerOptions = {},
 ): Promise<IWorkspaceRootBroker> {
+  checkBrokerTimeout('requestTimeoutMs', requestTimeoutMs);
   privateEndpoint(endpoint, false);
   const lock = createProcessOperationLock(lockDirectory).tryAcquire(BROKER_LOCK_NAME);
   if (lock === undefined) throw new Error('A root broker already owns this namespace.');
@@ -1005,6 +1011,7 @@ export async function requestWorkspaceRootBroker(
   version = PROTOCOL_VERSION,
   { timeoutMs = REQUEST_TIMEOUT_MS }: IWorkspaceRootBrokerRequestOptions = {},
 ): Promise<TResponse> {
+  checkBrokerTimeout('timeoutMs', timeoutMs);
   privateEndpoint(endpoint, true);
   return new Promise<TResponse>((resolve, reject) => {
     const socket = createConnection(endpoint);

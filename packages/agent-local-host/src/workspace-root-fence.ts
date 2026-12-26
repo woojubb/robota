@@ -35,9 +35,9 @@ export class SecureWorkspaceRootFence {
     if (process.platform !== 'darwin' && process.platform !== 'linux') {
       throw new Error('Secure workspace identity is unavailable on this platform.');
     }
+    const broker = new SyncWorkspaceRootBrokerClient(brokerEndpoint, requests);
     const reader = createStableRootedFileReader(root);
     let descriptor: number | undefined;
-    const broker = new SyncWorkspaceRootBrokerClient(brokerEndpoint, requests);
     try {
       descriptor = openSync(root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
       assertSameStablePosixRootDescriptor(reader, descriptor);

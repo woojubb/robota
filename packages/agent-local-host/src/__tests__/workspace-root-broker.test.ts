@@ -104,6 +104,17 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+it.each([-1, 1.5, NaN, Infinity, 2 ** 31])(
+  'refuses a silence limit of %d ms before looking for a socket or starting a broker',
+  async (ms) => {
+    const invalidEndpoint = '';
+    await expect(requestWithin(invalidEndpoint, { op: 'ping' }, undefined, { timeoutMs: ms }))
+      .rejects.toThrow('timeoutMs');
+    await expect(startWithin(invalidEndpoint, undefined, undefined, { requestTimeoutMs: ms }))
+      .rejects.toThrow('requestTimeoutMs');
+  },
+);
+
 describe('root broker custody', () => {
   it('serves an approved root only while the current name still opens that same object', async () => {
     const f = fixture();

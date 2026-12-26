@@ -15,6 +15,7 @@
  * The socket, the request line and the commands answered from the runtime's own state belong to the
  * control endpoint; they meet here through `IRuntimeAdmission` and nowhere else.
  */
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import {
   LinkRefusedError,
   type IReadKeys,
@@ -60,7 +61,9 @@ export interface IRuntimeCustodyOptions {
   readonly workspaceFence?: SecureWorkspaceRootFence;
   /** It runs without the project's own configuration. */
   readonly restricted?: boolean;
+  /** How long to wait for a handshake, in whole milliseconds from 1 to 2147483647. */
   readonly handshakeTimeoutMs?: number;
+  /** How long to wait for the final reply to drain, in whole milliseconds from 1 to 2147483647. */
   readonly closeFlushTimeoutMs?: number;
 }
 
@@ -90,6 +93,9 @@ export class RuntimeCustody implements IRuntimeAdmission {
   #lockRequester: IAdmittedRuntimeLink | undefined;
 
   constructor(options: IRuntimeCustodyOptions) {
+    const { handshakeTimeoutMs, closeFlushTimeoutMs } = options;
+    if (handshakeTimeoutMs !== undefined) requireTimerLimit('handshakeTimeoutMs', handshakeTimeoutMs);
+    if (closeFlushTimeoutMs !== undefined) requireTimerLimit('closeFlushTimeoutMs', closeFlushTimeoutMs);
     this.#options = options;
     // Every change of what the keys can do is told to every link, whoever caused it.
     options.holder.onLock(() => {
