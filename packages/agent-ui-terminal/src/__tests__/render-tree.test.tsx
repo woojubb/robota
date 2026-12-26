@@ -102,7 +102,7 @@ describe('an error thrown while rendering', () => {
     ['a string', 'failed'],
   ])('ends the app as Ink itself would when it is %s', async (_kind, thrown) => {
     const Fails = (): ReactElement => throws(thrown);
-    const end = (instance: Ink.Instance): Promise<unknown> =>
+    const end = (instance: Pick<Ink.Instance, 'waitUntilExit'>): Promise<unknown> =>
       instance.waitUntilExit().then(
         (value) => ({ resolved: value }),
         (reason: unknown) => ({ rejected: reason }),
@@ -135,4 +135,11 @@ describe('an error thrown while rendering', () => {
     expect(stdout.stream()).toContain('at draw (beforeclickafter:1:2)');
     expect(stdout.stream()).not.toContain('evil.example');
   });
+});
+
+it('gives the caller no way to replace the tree together with its boundary', async () => {
+  const mounted = renderTree(<Ink.Text>shown</Ink.Text>, {});
+  mounted.unmount();
+  await mounted.waitUntilExit();
+  expect(mounted).not.toHaveProperty('rerender');
 });
