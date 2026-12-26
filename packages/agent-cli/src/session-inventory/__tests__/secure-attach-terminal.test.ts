@@ -118,9 +118,6 @@ it.skipIf(process.platform === 'win32')(
       type: 'passphrase',
       passphrase: FIXTURE_PASSPHRASE,
     });
-    // Every link the launch and the attach open has ten seconds to open, whatever the test
-    // allows: `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` give `agent-transport`
-    // no limit.
     daemon = await launchCertifiedRuntime(home, {
       onSpawn: (spawned) => {
         child = spawned;

@@ -30,6 +30,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
+import { LONGEST_TIMER_MS, type IArtifactContext } from '@robota-sdk/agent-core';
 import {
   KeyringError,
   checkSealingPublicKey,
@@ -48,8 +49,6 @@ import {
 } from '@robota-sdk/agent-keyring';
 
 import { KeyringStoreError, type IKeyringStore } from './keyring-store.js';
-
-import type { IArtifactContext } from '@robota-sdk/agent-core';
 
 export type TLockReason = 'explicit' | 'idle' | 'last-client-detached' | 'screen-lock' | 'suspend' | 'fault';
 
@@ -95,8 +94,6 @@ export interface IOpenBlobOptions {
 }
 
 export const DEFAULT_IDLE_LOCK_MS = 15 * 60 * 1000;
-/** The longest delay a timer honours; a longer one fires at once, which would re-arm in a loop. */
-const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 /**
  * Writer epochs whose opened keys are kept, a few MB at most. A year of terminal sessions is a couple
@@ -264,9 +261,9 @@ export class KeyHolder {
 
   constructor(options: IKeyHolderOptions) {
     const idleMs = options.policy?.idleMs ?? DEFAULT_IDLE_LOCK_MS;
-    if (!Number.isSafeInteger(idleMs) || idleMs < 0 || idleMs > MAX_TIMER_DELAY_MS) {
+    if (!Number.isSafeInteger(idleMs) || idleMs < 0 || idleMs > LONGEST_TIMER_MS) {
       throw new RangeError(
-        `idleMs must be a whole number of milliseconds from 0 to ${MAX_TIMER_DELAY_MS}.`,
+        `idleMs must be a whole number of milliseconds from 0 to ${LONGEST_TIMER_MS}.`,
       );
     }
     this.#store = options.store;

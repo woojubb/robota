@@ -325,6 +325,27 @@ describe.skipIf(process.platform === 'win32')(
 );
 
 describe('a start runs the launcher the composition root supplies', () => {
+  it('rejects an invalid ping limit before a missed ping can trigger a launch or removal', async () => {
+    const { sharedDirectory, sweeps, start } = startInOwnDirectory();
+    vi.mocked(requestWorkspaceRootBroker).mockClear();
+    const requestTimeoutMs = Infinity;
+    await expect(ensureWorkspaceRootBroker({ ...start, requestTimeoutMs }, neverLaunch))
+      .rejects.toThrow('requestTimeoutMs');
+    await expect(removeStaleBrokerDirectories({ parent: sharedDirectory, requestTimeoutMs }))
+      .rejects.toThrow('requestTimeoutMs');
+    expect(sweeps).toEqual([]);
+    expect(limitsOfPings()).toEqual([]);
+  });
+
+  it('checks the launcher timer before spawning a broker', async () => {
+    const { start, sweeps } = startInOwnDirectory();
+    vi.mocked(spawn).mockClear();
+    await expect(ensureWorkspaceRootBroker(start, (serve) => ({ ...fixtureBrokerLauncher(serve), startMs: 0 })))
+      .rejects.toThrow('startMs');
+    expect(spawn).not.toHaveBeenCalled();
+    await Promise.all(sweeps);
+  });
+
   it('launches one broker with the values it names and attaches to it afterwards', async () => {
     const { sharedDirectory, directory, sweeps, start } = startInOwnDirectory();
     const endpoint = workspaceRootBrokerEndpoint(start.userRoot, sharedDirectory);

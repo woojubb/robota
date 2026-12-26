@@ -39,8 +39,6 @@ it('requires an owner before taking a start lock', async () => {
 });
 
 // Secure conversations are unavailable on Windows: the runtime refuses to start there.
-// Every link the launch and the owner's commands open has ten seconds to open, whatever the test allows:
-// `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` give `agent-transport` no limit.
 it.skipIf(process.platform === 'win32')('certifies a new background runtime, which its owner alone controls', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sb-')));
   const env = createTestBinaryEnvironment(home, { PRODUCT_TELEMETRY_ENABLED: '0' });

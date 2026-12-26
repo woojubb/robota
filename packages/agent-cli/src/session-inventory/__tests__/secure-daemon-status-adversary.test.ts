@@ -35,8 +35,6 @@ async function takeSocket(relay: Server, publicSocket: string, realSocket: strin
   await new Promise<void>((resolve) => relay.listen(publicSocket, resolve));
 }
 
-// Every link the launches, the proofs and the attaches of both cases open has ten seconds to open, whatever the
-// test allows: `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` give `agent-transport` no limit.
 
 secureIt('refuses forged daemon status relayed to either real runtime', async ({ signal }) => {
   const home = realpathSync(mkdtempSync(join(realpathSync('/tmp'), 'sd-')));

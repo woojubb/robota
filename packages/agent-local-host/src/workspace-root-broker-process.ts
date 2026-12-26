@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync } from 'node:fs';
 import { join, parse } from 'node:path';
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { createProcessOperationLock } from '@robota-sdk/agent-session/node';
 
 import {
@@ -14,7 +15,7 @@ import {
   removeBrokerNamespaceDirectory,
   userRootNamespace,
 } from './workspace-root-broker-directory.js';
-import { requestWorkspaceRootBroker } from './workspace-root-broker.js';
+import { checkBrokerTimeout, requestWorkspaceRootBroker } from './workspace-root-broker.js';
 
 /** What a start needs to know about the product state a broker serves. */
 export interface IWorkspaceRootBrokerStart {
@@ -45,6 +46,7 @@ export interface IWorkspaceRootBrokerServe {
 export interface IWorkspaceRootBrokerLaunch {
   readonly executable: string;
   readonly args: readonly string[];
+  /** Whole milliseconds from 1 to 2147483647. */
   readonly startMs: number;
 }
 
@@ -115,6 +117,7 @@ export async function removeStaleBrokerDirectories(options: {
   /** See `IWorkspaceRootBrokerStart`. */
   readonly requestTimeoutMs?: number;
 } = {}): Promise<number> {
+  checkBrokerTimeout('requestTimeoutMs', options.requestTimeoutMs);
   const owner = options.owner ?? process.getuid?.();
   if (process.platform === 'win32' || owner === undefined) return 0;
   const parent = options.parent ?? SHARED_DIRECTORY;
@@ -169,6 +172,7 @@ export async function ensureWorkspaceRootBroker(
   start: IWorkspaceRootBrokerStart,
   launcher: TWorkspaceRootBrokerLauncher,
 ): Promise<string> {
+  checkBrokerTimeout('requestTimeoutMs', start.requestTimeoutMs);
   // Claiming the directory comes first: it is what keeps a sweep from reading a leftover as a broker that is gone.
   const serve = claimWorkspaceRootBroker(start);
   const { endpoint } = serve;
@@ -182,6 +186,7 @@ export async function ensureWorkspaceRootBroker(
   void sweep.catch(() => undefined);
   start.onSweep?.(sweep);
   const launch = launcher(serve);
+  const startMs = requireTimerLimit('startMs', launch.startMs);
   // A persistent child must not pin a disposable workspace or user-state tree as its cwd on Windows.
   const child = spawn(launch.executable, [...launch.args], {
     cwd: parse(launch.executable).root,
@@ -197,7 +202,7 @@ export async function ensureWorkspaceRootBroker(
     outcome = await new Promise<'ready' | 'exit'>((settle, reject) => {
       const timer = setTimeout(
         () => reject(new Error('The workspace broker did not start.')),
-        launch.startMs,
+        startMs,
       );
       const finish = (value: 'ready' | 'exit') => { clearTimeout(timer); settle(value); };
       child.once('message', (message) => finish(message === 'ready' ? 'ready' : 'exit'));

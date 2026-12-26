@@ -26,6 +26,7 @@ import { createNodeWorkspaceIdentityResolver } from '@robota-sdk/agent-framework
 
 import { SyncWorkspaceRootBrokerClient } from './workspace-root-broker-sync.js';
 import {
+  checkBrokerTimeout,
   isRemovalBudget,
   requestWorkspaceRootBroker,
   type TWorkspaceRootBrokerMutation,
@@ -375,6 +376,7 @@ export class BrokeredWorkspaceTrustService {
   }
 
   static async create(options: IBrokeredWorkspaceTrustOptions): Promise<BrokeredWorkspaceTrustService> {
+    checkBrokerTimeout('requestTimeoutMs', options.requestTimeoutMs);
     return new BrokeredWorkspaceTrustService(options, await options.ensureBroker());
   }
 

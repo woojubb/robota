@@ -22,9 +22,7 @@ afterEach(async () => {
   for (const remove of removals.splice(0)) remove();
 });
 
-// Each opening below that reaches the runtime has ten seconds, whatever the test allows:
-// `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` give `agent-transport` no limit.
-it('opens a spawner and then its certified owner only for the selected runtime registration', async () => {
+it('opens a spawner and then its certified owner only for the selected runtime registration', async ({ signal }) => {
   const { root, remove } = createSupervisedTestRoot();
   removals.push(remove);
   const { keyring } = await fixtureKeyring();
@@ -38,7 +36,7 @@ it('opens a spawner and then its certified owner only for the selected runtime r
     controls.push(await startSupervisedControl({ id: ID, root, onStop: () => {}, admission: custody.admission }));
     const file = join(root, ID, 'state.json');
     const registration = JSON.parse(readFileSync(file, 'utf8'));
-    const expected = { root, id: ID, generation: registration.generation };
+    const expected = { root, id: ID, generation: registration.generation, deadline: signal };
 
     // A stale displayed row never reaches the runtime.
     await expect(openRegisteredSpawnerLink({ ...expected, generation: 'A'.repeat(22), spawnerKey, instancePublicKey })).rejects.toThrow(/changed/i);
@@ -75,7 +73,7 @@ it('opens a spawner and then its certified owner only for the selected runtime r
   }
 });
 
-it('cancels a stalled handshake and closes its socket', async () => {
+it('cancels a stalled handshake and closes its socket', async ({ signal }) => {
   const { root, remove } = createSupervisedTestRoot();
   removals.push(remove);
   ensurePrivateDirectory(root);
@@ -94,7 +92,7 @@ it('cancels a stalled handshake and closes its socket', async () => {
     },
   });
   try {
-    await expect(openRegisteredOwnerLink({ root, id: ID, generation: endpoint.generation, handover: owner, signal: aborter.signal })).rejects.toThrow();
+    await expect(openRegisteredOwnerLink({ root, id: ID, generation: endpoint.generation, handover: owner, deadline: signal, signal: aborter.signal })).rejects.toThrow();
     expect(closed).toBeDefined();
     await closed;
   } finally {
