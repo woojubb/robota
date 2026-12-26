@@ -190,28 +190,52 @@ jobs:
 
       - name: Sign the bundled macOS runtime with Bun's entitlements
         if: runner.os == 'macOS'
+        timeout-minutes: 5
         env:
           BINARY: ${{ env.PRODUCT_WORKSPACE }}/packages/agent-cli/dist-bun/${{ steps.product.outputs.artifact_prefix }}-${{ matrix.bun_target }}
-        run: |
-          node .release-tools/scripts/release/macos-signing.mjs sign-runtime "$BINARY"
+        run: node .release-tools/scripts/release/macos-signing.mjs sign-runtime "$BINARY"
 
-      - name: Package the desktop app (bundles the runtime)
+      - name: Build and sign the macOS app
+        if: runner.os == 'macOS'
+        working-directory: ${{ env.PRODUCT_WORKSPACE }}
+        timeout-minutes: 10
+        run: pnpm --filter './apps/agent-app' dist:app --dir --config.forceCodeSigning=true --config.mac.notarize=false
+
+      - name: Notarize and staple the signed macOS app
+        if: runner.os == 'macOS'
+        timeout-minutes: 35
+        env: &macos-app
+          APP: ${{ env.PRODUCT_WORKSPACE }}/apps/agent-app/release/mac-arm64/${{ env.PRODUCT_CLI_NAME }}-desktop.app
+        run: node .release-tools/scripts/release/macos-signing.mjs notarize "$APP"
+
+      - name: Package the notarized app as a disk image and ZIP
+        if: runner.os == 'macOS'
+        working-directory: ${{ env.PRODUCT_WORKSPACE }}/apps/agent-app
+        env: *macos-app
+        run: pnpm exec electron-builder --config dist/electron/electron-builder.yml --prepackaged "$APP" --publish never
+
+      - name: Package the Windows or Linux app
+        if: runner.os != 'macOS'
         working-directory: ${{ env.PRODUCT_WORKSPACE }}
         shell: bash
         env:
           LINUX_PACKAGE_MAINTAINER: ${{ vars.PRODUCT_LINUX_MAINTAINER }}
         run: |
           args=()
-          if [ "$RUNNER_OS" = macOS ]; then
-            args+=(--config.forceCodeSigning=true)
-          elif [ "$RUNNER_OS" = Linux ] && [ -n "$LINUX_PACKAGE_MAINTAINER" ]; then
+          if [ "$RUNNER_OS" = Linux ] && [ -n "$LINUX_PACKAGE_MAINTAINER" ]; then
             args+=("--config.linux.maintainer=$LINUX_PACKAGE_MAINTAINER")
           fi
           pnpm --filter './apps/agent-app' dist:app "${args[@]}"
 
-      - name: Sign, notarize and staple the macOS disk image
+      - name: Sign and verify the macOS disk image
         if: runner.os == 'macOS'
-        run: node .release-tools/scripts/release/macos-signing.mjs notarize-dmgs "${{ env.PRODUCT_WORKSPACE }}/apps/agent-app/release"
+        timeout-minutes: 5
+        run: node .release-tools/scripts/release/macos-signing.mjs sign-dmgs "$PRODUCT_WORKSPACE/apps/agent-app/release"
+
+      - name: Notarize and staple the signed macOS disk image
+        if: runner.os == 'macOS'
+        timeout-minutes: 35
+        run: node .release-tools/scripts/release/macos-signing.mjs notarize-dmgs "$PRODUCT_WORKSPACE/apps/agent-app/release"
 
       - name: Exercise the packaged runtime
         working-directory: ${{ env.PRODUCT_WORKSPACE }}
