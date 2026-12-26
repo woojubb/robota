@@ -1,5 +1,68 @@
 # @robota-sdk/agent-subagent-runner
 
+## 3.4.0
+### Minor Changes
+
+- 2b4fc6c: `requireTimerLimit(option, ms)` says whether a limit may be handed to a timer: a whole number of milliseconds from 1 to `LONGEST_TIMER_MS` (2147483647). It returns the limit unchanged, or throws a `ConfigurationError` that names the option and the value. A timer fires at once for zero, a negative number, `NaN`, `Infinity` and a number above the longest.
+  
+  `ChildProcessSubagentRunner` refuses such a `handshakeBudgetMs` when it is made. Zero, a negative number and `NaN` used to stand for thirty seconds, and `Infinity` or a number above the longest gave a worker one millisecond. Leave the option out for thirty seconds.
+- 46eb80b: A subagent in a process of its own leaves once the hooks of its session have ended, a `Stop` hook for example. They ended with the process as soon as the answer was sent, or went on with nobody to report their failure. The answer still arrives as soon as there is one, and a cancelled subagent now ends its session, `SessionEnd` hooks included, before it leaves.
+  
+  A job refused once its process exists, such as one for an unknown agent type, is a handle whose result rejects at once instead of a throw from `start`, and `released` says when the process is gone. After a stop it also waits for what the process had started, and a job that fails on a message it cannot accept now stops its process instead of leaving it running.
+- 835be53: The handle of a child-process job has `released`, so a caller that continues a finished fork can wait until its record has no writer instead of asking again and again. It settles once the child has exited and its channel has closed, or never started, and the record lease and the sandbox and sealing-key watches are let go.
+  
+  These watches now end where the lease ends. An error of a child that still runs, such as a signal that could not be sent, no longer ends them, so that child keeps following the parent's sandbox and sealing key.
+- df2398d: `ChildProcessSubagentRunner` refuses a `killGraceMs` that is not a whole number of milliseconds from 1 to 2147483647, with a `ConfigurationError`, when it is made. Zero, a negative number, `NaN`, `Infinity` and a number above the longest used to leave a cancelled worker no time to end by itself. Leave the option out for 2000.
+  
+  A job whose `timeoutMs` is no such number is refused by `preflight` and `start`, before a worktree or a worker exists for it. `Infinity`, a negative number and a number above the longest used to end the job as timed out at once, and `NaN` was read as no limit. Zero is still no limit.
+
+### Patch Changes
+
+- 807de28: A subagent worker that dies before its result is reported once its stderr has been read to the end, so the message carries the line that says why. The parent used to read that text when it was told of the exit, which can come first. It waits as long as it already waited for the worker's channel to close, and no longer: a process the worker left behind that keeps stderr open delays the report by at most five seconds.
+- 391d531: `Session.shutdown()` and `whenBackgroundHooksSettled()` wait for every hook fired for the session without being awaited, whichever package fires it: `SubagentStart`, `SubagentStop`, `WorktreeCreate`, `WorktreeRemove`, and the hooks of a subagent or fork that runs in the same process. Before, they knew only the hooks the session fired itself, and the others could still run after the shutdown. `agent-core` exports the owner, `BackgroundHooks`, and `Session` accepts one as `backgroundHooks`. The options of `createWorktreeSubagentRunner` state `trackBackgroundHook`, which hands its hooks to that owner.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [2d76a9d]
+- Updated dependencies [3708047]
+- Updated dependencies [525acc4]
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [47d27e1]
+- Updated dependencies [713468b]
+- Updated dependencies [d744106]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [46eb80b]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [208cd1c]
+- Updated dependencies [d1fe4c6]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [e4ddeeb]
+- Updated dependencies [f25d66a]
+- Updated dependencies [4dbef87]
+- Updated dependencies [391d531]
+- Updated dependencies [f1ac334]
+- Updated dependencies [b6d55d0]
+- Updated dependencies [e0b52c8]
+- Updated dependencies [450a64f]
+- Updated dependencies [dbebc3e]
+- Updated dependencies [496b355]
+- Updated dependencies [d9612e0]
+- Updated dependencies [835be53]
+- Updated dependencies [1f88133]
+- Updated dependencies [33cff77]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-executor@3.3.0
+  - @robota-sdk/agent-framework@3.8.0
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-os@3.5.0
+  - @robota-sdk/agent-interface@3.7.0
+
 ## 3.3.0
 ### Minor Changes
 

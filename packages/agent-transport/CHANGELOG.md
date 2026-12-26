@@ -1,5 +1,65 @@
 # @robota-sdk/agent-transport
 
+## 4.3.0
+### Minor Changes
+
+- da3b943: A device that stays connected and stops reading loses its link. Messages between two of a user's devices had a limit each and none on what waits, so `IDeviceMeshLink.send` to a device that stopped reading made this side hold messages without bound. The link now has the budgets of a session's connection: above 8 MiB unwritten, or when a message finds the channel not drained for two minutes, it ends.
+  
+  `IDeviceMeshLink.closeCause` says why a link ended, a `MeshLinkEndedError`, from the moment the `onClose` handlers run. `TMeshLinkEnd` has a new value for such a peer, `stalled`.
+  
+  A backpressure reading that throws is reported to the error handler given to `createOutboundDelivery`, as a send that throws is, and no longer leaves the call that sent the message.
+- 49f7182: A peer paired over WebRTC that stays connected and stops reading is disconnected, as it already was without pairing and over a WebSocket. `WebRtcTransport` handed the pairing gate a channel without its `bufferedAmount`, so nothing sent to a paired peer had a backpressure budget and the host held frames without bound. Above 8 MiB unwritten, or two minutes without draining, the host now gets `onDeliveryError` and then `onDropped`. A peer allowed to reconnect gets the frames still kept for it, or a `resume_gap` when it is further behind than that and has to load the history again.
+  
+  `ResumeBuffer` counts its default 4 MiB in bytes, not in characters, so replaying a full buffer stays within that budget for text in any language.
+- 886f961: `createWsTransport` takes a required `pendingBytes`, which returns the `bufferedAmount` of the socket its caller owns. The adapter had no way to see what that socket still held, so a client that stayed connected and stopped reading had no backpressure budget. Above 8 MiB unwritten, or when a message finds the socket not drained for two minutes, the adapter now stops sending and calls `onDeliveryError` once, where the caller closes the socket. Add `pendingBytes: () => socket.bufferedAmount` to each call.
+- 64f67f0: The device mesh reports why a connection failed. A direct connection that found a path to the peer and then failed on it is refused with the `MeshLinkEndedError` that says so, no longer with a `MeshRelayNeededError` that asks for a relay; `IRtcPeerDiagnostics.pathFound` tells the two apart. `DeviceMeshNode.connect(deviceId)` without a `timeoutMs` rejects with the reason of the attempt under way instead of "peer device did not connect in time": it waits for that attempt to end, for at most one attempt's time more. A `timeoutMs` you pass is kept as it is.
+- 97f1efc: `MeshDht.latestLists` returns what has been read from the peers so far, each one's newest lists. A list was lost when another store or peer had not answered before the lookup ended, or when a later lookup found nothing.
+- 439d26e: An owner link the runtime ends on a socket now stays open until its client closes it, or the flush grace passes, instead of being destroyed as soon as the queue is written. A client that was writing at that moment could have the connection reset, lose the last answer and never see the link end. The desk still hears `closed` once the queue is written, and whatever arrives after the runtime ended the link is dropped.
+- 4469a52: `openSelectedOwnerLink` and `openSelectedSpawnerLink` take `timeoutMs`, the time the runtime has to admit the client; until now it was ten seconds whatever the caller allowed.
+  
+  `answerSpawnerPair` takes its descriptor and its operations in an options object, together with `onFailure`: a runtime that cannot do the exchange is told why while the spawner still holds the pair. The spawner may end the runtime as soon as the pair closes, so a reason written after that could be lost. A reason has to be written synchronously. A caller that passes only the identity sees no change.
+- 5f2281b: `isOverPendingBudget` is no longer exported. It was exported for the binary frames of this package's own WebSocket carrier, which are now judged by the same shared check as its text frames, with the same limits: 8 MiB unwritten, or two minutes without draining. A host gives a connection its limits with `createOutboundDelivery`.
+- a0bb377: `DiscoveringMeshRelay.close()`, and so the relay `startLanMeshRelay` returns, gives a promise that settles once this device's signaling endpoint has closed and its port is free. A caller that does not wait sees no change. Closing also ends connections that never became a WebSocket, so a host that connects and says nothing cannot hold it up.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- 66c8897: A time limit that no timer can hold is refused where it is given, with a `ConfigurationError` that names the option. A limit is a whole number of milliseconds from 1 to 2147483647; pass the longest for "no limit of mine", or leave the option out for its default. Zero, a negative number, `NaN`, `Infinity` and a number above the longest used to end the wait at once; for the lookups of the device mesh, some of them and a fraction threw once a lookup began.
+  
+  - On an owner link: `timeoutMs` of `openOwnerLink`, `openSpawnerLink`, `openSelectedOwnerLink`, `openSelectedSpawnerLink` and `completeSpawnerPair`; `handshakeTimeoutMs` and `closeFlushTimeoutMs` of `serveRuntimeLink`.
+  - On a file transfer: `idleMs` and `decisionMs`. A refused limit rejects; it is not an outcome of the transfer.
+  - On the device mesh: `connectTimeoutMs` and `handshakeTimeoutMs` of `DeviceMeshNode` and the `timeoutMs` of its `connect`; `connectTimeoutMs` of an enrollment; `probeTimeoutMs`, `sourceTimeoutMs`, `admissionTimeoutMs` and a source's own `timeoutMs` in `DiscoveringMeshRelay`; `lookupTimeoutMs` of `MeshDht` and `MeshMdns`, and `answerGraceMs`.
+  - `maxPublishJitterMs` of `MeshDht` and `minAnswerIntervalMs` of `MeshMdns` are delays: zero still means none.
+  
+  `createOutboundDelivery` and `createPendingStallClock` refuse a budget that is `NaN` or below zero. `NaN` used to leave a connection without that budget. `Infinity` is still no budget.
+- 8d7e5d9: A client of `TurnServer` can no longer end the process that runs it. Data for port 0 of a peer, in a Send indication or on a channel bound to it, threw out of the socket's event handler; so did a datagram of more than 65,488 bytes from a permitted address. A ChannelBind to port 0 is now answered 400, a Send indication to port 0 is dropped as `malformed`, and data from a peer that would not fit in one UDP datagram once framed for the client is dropped as `too-large`, on a channel too.
+- 705df9c: `TurnServer` tells what became of each datagram. The new `onDatagram` option is called once per datagram with `answered`, `relayed` or the reason it was dropped, such as `no-permission`, `byte-quota` or `source-rate`, so a relay that carries nothing can be told from one that nothing reaches. An observer that throws is reported to `onError` and stops nothing.
+
+### Patch Changes
+
+- be3718c: An editor that starts the agent over ACP may name the directory with a Windows 8.3 short name: `session/new` is accepted whichever spelling of the directory it carries.
+- f198ea8: `WsTransport.stop()` settles although a connection to it never became a WebSocket: once every client has closed, or was cut at the deadline, what is left is cut too. Before, one that connected and said nothing held it up without end. Attached clients are closed as before.
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [55a0e9a]
+- Updated dependencies [391d531]
+- Updated dependencies [e9b5474]
+- Updated dependencies [97f1efc]
+- Updated dependencies [496b355]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-interface@3.7.0
+  - @robota-sdk/agent-remote-pairing@3.4.0
+  - @robota-sdk/agent-keyring@3.3.0
+
 ## 4.2.0
 ### Minor Changes
 

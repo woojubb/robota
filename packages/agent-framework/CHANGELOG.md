@@ -1,5 +1,79 @@
 # @robota-sdk/agent-framework
 
+## 3.8.0
+### Minor Changes
+
+- 525acc4: A session that is shut down while an agent job works in a worktree of its own saves the worktree that is kept with the job's task, so a resumed session can say where the work is. The record was saved before the job had left its worktree, and only a warning in the log named it.
+  
+  `InteractiveSession.shutdown()` saves the record as before and once more when every such job has let go of its worktree and one is kept. A host that gives up on the shutdown between the two saves loses the name of the worktree and nothing else of the record. One that gives up before the first loses that save too, and with it the end of a turn that was still running can be missing.
+- 47d27e1: A forked skill that a command runs stops with the session. `abort()` and `shutdown()` stop it as they stop a turn: it ends as interrupted, with an `interrupted` event, and a shutdown is over only once it has ended. Before, neither reached it, and it went on running tools and writing to the conversation after the session was shut down.
+- 208cd1c: - Edit checkpoints kept in a directory of their own refuse a link anywhere under it, on every platform. Before, a linked directory was followed when a file behind it was read, written, replaced or listed, and on Windows a linked file was followed too.
+  - The permission classifier no longer loses the git remotes of a repository when git takes more than two seconds. The host's `readGitRemotes` is given the cancellation of the call being judged and has no time limit of its own; a read that was cancelled is not remembered as "no remotes". A command the model runs is told of the cancellation of its tool call, so the check of a `/monitor` command stops with the turn.
+  - `scriptedSession` leaves no temporary workspace behind when it refuses its options or cannot start.
+- d1fe4c6: An edit checkpoint store given a clock (`now`) also bounds the reclamation of abandoned turn directories by it, where only the dates of its checkpoints followed it before. A store without one behaves as it did.
+- e4ddeeb: Four limits of this package are refused where they are given when a timer cannot hold them: each takes a whole number of milliseconds from 1 to 2147483647. `Infinity` or a longer number used to end the wait after one millisecond.
+  
+  - `idleGraceMs` of `SessionPool`, and `pool.idleGraceMs` of `startRuntimeHost`, which refuses it before it builds a session. Zero is refused too.
+  - `timeoutMs` of a `createGitProcess` run. The run rejects before git is started. Zero, a negative number and `NaN` used to run git without a limit; leave the option out for two minutes.
+  - `toolCallHandoff.thresholdMs`, when the session is built. For no handoff, give no policy.
+  - `timeout` of the `BackgroundProcess` tool, which answers with an error that names it. Zero still sets no limit, and the tool's description says so now.
+- f25d66a: `resolveGitBranchFromNodeHost` takes an optional `{ ceiling }`: moving up from the working directory, the search for a repository looks neither in that directory nor above it, as git treats `GIT_CEILING_DIRECTORIES`.
+- 4dbef87: A git run of `createGitProcess` that is stopped by its timeout, an abort or the output cap settles only after git has exited, so whoever goes by the outcome finds no git that still writes or holds the repository. What git started, such as a hook, ends with it on Windows and in secure mode. A git that ignores the signal is killed after the grace, and an executable the system refuses at once is reported as `not-found` instead of thrown.
+- 391d531: `Session.shutdown()` and `whenBackgroundHooksSettled()` wait for every hook fired for the session without being awaited, whichever package fires it: `SubagentStart`, `SubagentStop`, `WorktreeCreate`, `WorktreeRemove`, and the hooks of a subagent or fork that runs in the same process. Before, they knew only the hooks the session fired itself, and the others could still run after the shutdown. `agent-core` exports the owner, `BackgroundHooks`, and `Session` accepts one as `backgroundHooks`. The options of `createWorktreeSubagentRunner` state `trackBackgroundHook`, which hands its hooks to that owner.
+- b6d55d0: Leaving a session has one bound and an outcome. `shutdownSessionBounded(session, message, { reason, startTimer })` is exported with its one limit, `RUNTIME_SHUTDOWN_TIMEOUT_MS`. It waits for the session's shutdown, ends the session's claim on its record in every case, and resolves with `finished`, `left` (the bound ended first) or `failed` (with the error) for the caller to say; before, a session left behind or a shutdown that failed was dropped without a word.
+  
+  `startRuntimeHost` accepts `shutdown`, which shuts down the host's own session and every session of its pool, so a host can say what became of each.
+  
+  `SessionSlot.replace`, the options of the `SessionSlot` constructor and `ISessionSlotOptions` are removed. Use `moveTo(next)` and then `shutdownSessionBounded` on the session it left.
+- e0b52c8: The identity of a workspace takes one git process instead of two, and on Windows that process opens no console window. A session asks for it about a hundred times while it starts. A background session has no console on Windows, so there each git opened one: a start in a trusted repository could run out of its time. A worktree in a folder whose name ends in a space no longer gets the identity, and so the trust, of a worktree of the same repository beside it that is named the same without the space; a separate repository there no longer gets that folder as its root. A folder whose path contains a line break has no identity, since git does not tell where such a path ends.
+- d9612e0: `InteractiveSession.shutdown()` resolves only once the running turn has ended with everything that finalizes it, so the saved record holds the whole turn and nothing of it writes to the workspace any more. A submission that is still being admitted when the shutdown begins is refused. A listener that throws while a turn is finalized no longer leaves the session held: the turn's handle rejects and the session goes on.
+  
+  `abort()` and `shutdown()` stop a turn in any part of it: one stopped while its prompt is prepared ends as interrupted without a model call instead of failing, and one stopped after its model run no longer starts its goal's checks.
+  
+  `ScriptedSessionHarness.submit()` and `submitPeer()` answer with the turn they submitted, not with the next turn that ends.
+- 33cff77: A workspace trust grant given right after `git init` is kept. The key a grant is stored under took the repository's birth time only once its `.git` directory had changed in a later tick of the file system's clock, so on a file system with coarse times (ext4) an early grant was recorded under another key and dropped by the next change. The key now has one form for the life of the directory. A grant recorded under the other form asks for trust once more.
+
+### Patch Changes
+
+- dbebc3e: The memory events of a candidate the policy refuses hold nothing made from its text. Before, `memory_candidate_extracted` could carry the first word of a text refused as a secret as its topic, and both events an id made by hashing that text. They now name only the candidate type and the reason.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [2d76a9d]
+- Updated dependencies [3708047]
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [713468b]
+- Updated dependencies [d744106]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [46eb80b]
+- Updated dependencies [a9002fa]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [98ed250]
+- Updated dependencies [914af60]
+- Updated dependencies [f66e8de]
+- Updated dependencies [391d531]
+- Updated dependencies [f1ac334]
+- Updated dependencies [450a64f]
+- Updated dependencies [496b355]
+- Updated dependencies [7ba880d]
+- Updated dependencies [f1c6efb]
+- Updated dependencies [835be53]
+- Updated dependencies [1f88133]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-executor@3.3.0
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-os@3.5.0
+  - @robota-sdk/agent-session@3.7.0
+  - @robota-sdk/agent-interface@3.7.0
+  - @robota-sdk/agent-tools@3.4.0
+
 ## 3.7.0
 ### Minor Changes
 

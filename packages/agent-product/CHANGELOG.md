@@ -1,5 +1,65 @@
 # @robota-sdk/agent-product
 
+## 4.1.0
+### Minor Changes
+
+- 2dc21a2: `executeEditorCommand` and `createEditorCommandModule` take the editor to open as an optional last argument (`IResolvedEditor`, a program and its arguments), so a host can name a program whose path holds a space. Without it `/editor` opens the one `$VISUAL` or `$EDITOR` names, as before.
+- 41657c7: `createScheduleCommandModule` and `executeLoopCommand` take an optional clock, `now?: () => number`, from which `/loop` counts the first allowed fire and the expiry of a new fixed-interval loop. The default is `Date.now`.
+- d4346b2: `/permissions remove <scope> <allow|deny|ask> <rule>` deletes one permission rule from the settings file that declares it, for sessions that start afterwards. A rule could so far be deleted only by a surface of its own accord or by editing the file, so nothing that refuses a command, such as an organization's `blockedCommands`, applied to it. The command stays user-only: the model cannot run it.
+- 7ba880d: `createDefaultTools` and `createCodingPack` take `grepDeadlineMs`, how many milliseconds one `Grep` search may spend reading and matching files before it fails with a timeout. It is the `deadlineMs` of `createGrepTool`, which a host that lets either of them build its tools could not set. Without it a search has two seconds as before. A value that is no whole number from 1 to 2147483647 is refused by that name when the tools are made, also when a sandbox withholds `Grep`.
+- f473177: `executeUserLocalDirectCommand` returns the output format it read from its arguments together with its result, as `format` (`IUserLocalDirectCommandResult`). A caller that writes JSON out differently from text, as a command line does for a program, had to read `--format` from the arguments a second time. It is the format asked for, not a promise that `message` is JSON: a run that fails, and one that sets, disables or deletes a memory item, answers with a sentence in either format.
+
+### Patch Changes
+
+- 10e84b0: `/context` and `/compact` write their figures with the same separators on every machine (`5,000 / 200,000 tokens`), as `/cost` does, and no longer in the language the process runs in.
+- 3ca7602: Four inputs that failed are read:
+  
+  - `/schedule in <N><unit>` with a duration past the last date there is answers with the usage instead of throwing a `RangeError`.
+  - An output style file with CRLF line endings loads as the same file with LF does.
+  - An output style file with the key `constructor` is refused for an unknown field, not for a duplicate one.
+  - `/context list` no longer throws when the conversation holds a tool call without arguments.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- Updated dependencies [525acc4]
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [47d27e1]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [a9002fa]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [208cd1c]
+- Updated dependencies [d1fe4c6]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [e4ddeeb]
+- Updated dependencies [f25d66a]
+- Updated dependencies [4dbef87]
+- Updated dependencies [98ed250]
+- Updated dependencies [914af60]
+- Updated dependencies [f66e8de]
+- Updated dependencies [391d531]
+- Updated dependencies [b6d55d0]
+- Updated dependencies [e0b52c8]
+- Updated dependencies [dbebc3e]
+- Updated dependencies [496b355]
+- Updated dependencies [7ba880d]
+- Updated dependencies [f1c6efb]
+- Updated dependencies [d9612e0]
+- Updated dependencies [1f88133]
+- Updated dependencies [33cff77]
+- Updated dependencies [2fa3f94]
+  - @robota-sdk/agent-framework@3.8.0
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-session@3.7.0
+  - @robota-sdk/agent-interface@3.7.0
+  - @robota-sdk/agent-tools@3.4.0
+  - @robota-sdk/agent-session-analytics@3.3.1
+
 ## 4.0.1
 ### Patch Changes
 

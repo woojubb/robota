@@ -1,5 +1,41 @@
 # @robota-sdk/agent-core
 
+## 3.7.0
+### Minor Changes
+
+- 2b4fc6c: `requireTimerLimit(option, ms)` says whether a limit may be handed to a timer: a whole number of milliseconds from 1 to `LONGEST_TIMER_MS` (2147483647). It returns the limit unchanged, or throws a `ConfigurationError` that names the option and the value. A timer fires at once for zero, a negative number, `NaN`, `Infinity` and a number above the longest.
+  
+  `ChildProcessSubagentRunner` refuses such a `handshakeBudgetMs` when it is made. Zero, a negative number and `NaN` used to stand for thirty seconds, and `Infinity` or a number above the longest gave a worker one millisecond. Leave the option out for thirty seconds.
+- b8621df: A provider `timeout` setting means one thing for the idle bound of a model call and for a provider that `createProviderFromConfig` builds, which may hand it to the timer of its own client:
+  
+  - A number that is not positive, `NaN` or `Infinity` sets no bound. The provider is built without a `timeout`, so its client keeps its own default. Zero or a negative number used to end every request at once where the provider handed it to its client.
+  - A number above 2147483647 is read as the longest a timer holds, about 24 days. It used to end every model call after one millisecond.
+  - A fraction is rounded up to the next millisecond.
+  
+  A provider that a host constructs itself gets the number it is given.
+  
+  An HTTP hook whose `timeout` in seconds did not multiply to a whole number, such as 2.01, no longer fails before its request is sent on Node.js. The time is rounded up to the next millisecond.
+- a2bbe73: A command hook that times out reports it once its process has ended or been sent `SIGKILL`, instead of at once. A process that left as soon as its hooks had settled, such as a subagent's, never sent the `SIGKILL` that follows two seconds after the `SIGTERM`, so a hook that ignores `SIGTERM` went on running, also in a worktree that was then removed.
+- e68a562: `readBootId` takes an optional second argument that runs `sysctl` on macOS, as `readDarwinStartTime` already takes one for `ps`. Left out, it reads as before, with the same one second bound.
+- 71498bc: `@robota-sdk/agent-core/testing` exports `openChildBeacon`: a test learns from a process it did not start itself when that process started, that it still runs, and when it is gone.
+- 1d1cc45: A limit that no timer holds is refused where it is taken, by the name of its option: anything but a whole number of milliseconds from 1 to 2147483647. A timer fires at once for zero, a negative number, `NaN`, `Infinity` and a number above that, so a very long limit was no time at all; a fraction is refused too. Among the options:
+  
+  - `timeout` and `retryDelay` of `LocalExecutor`, when it is made. A `retryDelay` of 0 is no delay. A `timeout` given as `undefined` is its default, where it used to be one millisecond.
+  - `timeoutMs` of `fetchWithEgressPolicy` and `postWithEgressPolicy`, before the host is looked up.
+  - `timeout` of `execFileInChildSession`, before the program starts, whether or not children have their own session. A `timeout` of 0 is no limit, as for `execFile`.
+  - `intervalMs` of `startPeriodicTask`, and `buffer.flushInterval` of `EventEmitterPlugin`, where 0 used to run the task every millisecond.
+  
+  A command or HTTP hook whose `timeout` in seconds comes to such a number is not started. It reached no verdict, so `PreToolUse` refuses the call as before, and the reason now names the `timeout`. A fraction of a millisecond is rounded up.
+  
+  A pending provider charge whose `withinMs` is `Infinity` or longer than a timer holds is waited for as long as a timer holds, about 24 days, instead of being given up at once.
+- 391d531: `Session.shutdown()` and `whenBackgroundHooksSettled()` wait for every hook fired for the session without being awaited, whichever package fires it: `SubagentStart`, `SubagentStop`, `WorktreeCreate`, `WorktreeRemove`, and the hooks of a subagent or fork that runs in the same process. Before, they knew only the hooks the session fired itself, and the others could still run after the shutdown. `agent-core` exports the owner, `BackgroundHooks`, and `Session` accepts one as `backgroundHooks`. The options of `createWorktreeSubagentRunner` state `trackBackgroundHook`, which hands its hooks to that owner.
+
+### Patch Changes
+
+- cee8b0a: On Windows a path is recognised as inside its root when one of them is written with an 8.3 short name. `Write` and `Edit` accept a file whose path names the working directory another way, through a link or by a short name, as `Read` does; links below the working directory are refused as before.
+- 1f88133: What a package declares about a tool with `registerToolPermissionProfile` holds in every copy of `agent-core` loaded in the process. When the tools and the session loaded different copies, the session's copy knew nothing of the tools: a call that cannot be taken back ran without asking under `bypassPermissions`, and a deny rule scoped to an argument asked instead of refusing. A copy of an earlier version still keeps its declarations to itself.
+- 2fa3f94: What is over now ends. `Grep` returns its timeout, cancellation or limit even while the system does not answer a file read. `MCPConnectionSupervisor.shutdown()` waits for an idle close in flight and shares its failure, and a session that opens after its start timed out is closed. A command hook that ignores SIGTERM at its timeout is ended with SIGKILL two seconds later.
+
 ## 3.6.0
 ### Minor Changes
 

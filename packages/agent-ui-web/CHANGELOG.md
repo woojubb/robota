@@ -1,5 +1,46 @@
 # @robota-sdk/agent-ui-web
 
+## 3.5.3
+### Patch Changes
+
+- 9697de2: The empty conversation says "Session connected. Send a message to start" only while the session is connected. It said so before the connection was up, and while it was lost.
+- 6392cc8: The React types that the declarations of these packages import are named as an optional peer, `@types/react`. An application that checks declaration files (without `skipLibCheck`) installs `@types/react` beside the package, and the package finds that copy also where a package manager keeps each package in a directory of its own.
+- 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+  
+  None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
+  
+  An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+- 524ac30: The status row writes the used token count with English grouping (`24,000 tokens`), like the rest of its copy, instead of the grouping of the browser's default locale.
+- Updated dependencies [da3b943]
+- Updated dependencies [2b4fc6c]
+- Updated dependencies [b8621df]
+- Updated dependencies [49f7182]
+- Updated dependencies [a2bbe73]
+- Updated dependencies [be3718c]
+- Updated dependencies [886f961]
+- Updated dependencies [e68a562]
+- Updated dependencies [0cd8c5a]
+- Updated dependencies [71498bc]
+- Updated dependencies [cee8b0a]
+- Updated dependencies [1d1cc45]
+- Updated dependencies [64f67f0]
+- Updated dependencies [97f1efc]
+- Updated dependencies [391d531]
+- Updated dependencies [439d26e]
+- Updated dependencies [4469a52]
+- Updated dependencies [5f2281b]
+- Updated dependencies [a0bb377]
+- Updated dependencies [496b355]
+- Updated dependencies [1f88133]
+- Updated dependencies [66c8897]
+- Updated dependencies [8d7e5d9]
+- Updated dependencies [705df9c]
+- Updated dependencies [2fa3f94]
+- Updated dependencies [f198ea8]
+  - @robota-sdk/agent-transport@4.3.0
+  - @robota-sdk/agent-core@3.7.0
+  - @robota-sdk/agent-interface@3.7.0
+
 ## 3.5.2
 ### Patch Changes
 

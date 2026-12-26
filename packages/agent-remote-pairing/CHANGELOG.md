@@ -1,5 +1,11 @@
 # @robota-sdk/agent-remote-pairing
 
+## 3.4.0
+### Minor Changes
+
+- 55a0e9a: The controller `startDeviceHandshake` returns has `idle()`: a promise that resolves once every frame fed so far has been handled to its end. `result` can settle, on a timeout or a malformed frame, while an earlier frame is still being worked on; `idle()` says when that work is over.
+- 97f1efc: A device handshake takes what `fetchLatestLists` answers its abort with. The lookup was aborted at its time limit and given up in the same step, so lists it had already read were ignored and a peer they revoke could be admitted.
+
 ## 3.3.0
 ### Minor Changes
 
