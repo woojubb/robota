@@ -133,6 +133,8 @@ describe('text for the terminal', () => {
     ['a joiner between Arabic letters', '\u0645\u06cc|\u200d|\u062e'],
     ['a second non-joiner', '\u0645\u06cc|\u200c\u200c|\u062e'],
     ['a non-joiner at the end', '\u0645\u06cc|\u200c|'],
+    ['a mark that shows as nothing before a non-joiner', '\u0645|\u034f\u200c|\u062e'],
+    ['selectors before a non-joiner', '\u0645\u0651|\ufe0f\u{e0101}\u{e0148}\u200c|\u062e'],
     ['a second joiner after a virama', '\u0915\u094d\u200d|\u200d|\u0937'],
     ['a selector after a letter', 'a|\ufe0f|b'],
     ['a selector after a digit that is no keycap', 'v1|\ufe0f|'],

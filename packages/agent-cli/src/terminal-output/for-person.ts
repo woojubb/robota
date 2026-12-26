@@ -38,6 +38,8 @@ export function forTerminal(text: string): string {
 const PICTURE = String.raw`(?=\p{Emoji})\p{Extended_Pictographic}(?:[\ufe0e\ufe0f]|\p{Emoji_Modifier})?`;
 /** A letter of the Arabic script, which Persian and Urdu are written in too. */
 const ARABIC_LETTER = String.raw`(?=\p{L})\p{Script=Arabic}`;
+/** A mark on a letter, without those that show as nothing, the variation selectors among them. */
+const SEEN_MARK = String.raw`(?:(?!\p{Default_Ignorable_Code_Point})\p{Mn})`;
 
 /**
  * Where a character that has no shape of its own is seen by what it does to the ones beside it. The
@@ -48,7 +50,7 @@ const SHAPES_WHAT_IS_BESIDE_IT = new RegExp(
   `(${[
     String.raw`${PICTURE}(?:\u200d${PICTURE})*`,
     String.raw`[0-9#*]\ufe0f\u20e3`,
-    String.raw`${ARABIC_LETTER}\p{Mn}*\u200c(?=${ARABIC_LETTER})`,
+    String.raw`${ARABIC_LETTER}${SEEN_MARK}*\u200c(?=${ARABIC_LETTER})`,
     String.raw`[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca][\u200c\u200d]`,
     String.raw`\u09b0\u200d(?=\u09cd)|\u0cb0\u200d(?=\u0ccd)`,
   ].join('|')})`,
