@@ -146,13 +146,15 @@ name it: `-r <id|name>`; `-c` continues the most recent one.
 
 Exit codes:
 
-| Code | Meaning                                                                                                                                                        |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success, or you ended a session, or left `init` or the provider setup with Ctrl+C, other than while a start connects a provider (never an unfinished `--goal`) |
-| 1    | Error: bad arguments, a provider failure, a failed command or `--goal-pr` step, a question left unanswered                                                     |
-| 2    | `--goal` only: ended or was interrupted without reaching its goal                                                                                              |
-| 3    | Provider configuration error at print-mode start (fix the settings, do not retry)                                                                              |
-| 130  | Ctrl+C during a print run, or a second Ctrl+C while the terminal UI shuts down                                                                                 |
+| Code | Meaning                                                                                                                                                                                                              |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success, or you ended a session or a served runtime, or left `init`, the offer of a web search server or the provider setup with Ctrl+C, other than while a start connects a provider (never an unfinished `--goal`) |
+| 1    | Error: bad arguments, a provider failure, a failed command or `--goal-pr` step, a question left unanswered                                                                                                           |
+| 2    | `--goal` ended or was interrupted without reaching its goal; a `secure` command repaired a swapped sealing key and finished                                                                                          |
+| 3    | Provider configuration error at print-mode start (fix the settings, do not retry)                                                                                                                                    |
+| 4    | A `secure` command found a swapped sealing key and could not repair it, or did not finish after the repair                                                                                                           |
+| 5    | `secure enable`, `migrate` or `compact` ended incomplete, or `secure migrate --dry-run` found that a migration would: see in the output what is left, and run it again once that is dealt with                       |
+| 130  | Ctrl+C during a print run, or a second Ctrl+C while the terminal UI shuts down                                                                                                                                       |
 
 ### Autonomous goals
 

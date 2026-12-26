@@ -1,8 +1,8 @@
 ---
-'@robota-sdk/agent-cli': patch
+'@robota-sdk/agent-cli': minor
 ---
 
-Each write that the CLI's own source makes to stdout or stderr now leaves through one of two files, or on a stream that one of them hands out for a named use. A test holds that, as far as the names in the source show it.
+Each write that the CLI's own source makes to stdout or stderr now leaves through one of two files, or on a stream that one of them hands out for a named use. A test refuses the ways around them that it knows by the names in the source.
 
 The first file is for what a person reads, and removes the control sequences of what the text quotes. Among what goes through it are the error with which the terminal interface ends the CLI, the questions before a start, and the text that `daemon`, `usage` and `session list` print, also when it goes to a pipe or a file. A link whose words hide its target, or a sequence that rewrites the line above, comes out as plain text there. The words stay, unless a sequence among them is never closed: then the rest of its line goes with it. A tab between words becomes a space. Characters that change the direction of text stay.
 
@@ -12,7 +12,9 @@ Some names are shown whole, for example the folder and the sources of a trust de
 
 This says nothing of what other code prints in the same process: a library, Node itself for a warning of the process or a crash, the launcher when the CLI does not load, or the check of the Node version in front of the bundle.
 
-A question that nobody answers, because of Ctrl-C, Ctrl-D or an input that ends, now ends `doctor --repair`, `--reset`, `trust grant`, a start that asks about trust, a resume that asks about a session, `secure disable`, `secure enable` and `secure migrate` with exit code 1, whether the question stands on a terminal or in a pipe. One line on stderr says that the question was not answered, what was done and what was not. The exit code is 4 where `secure enable` or `secure migrate` had repaired a swapped sealing key before the question, as for a no. `session release --force` ends at its question as well; before, it took that for a no and went on to the marker of the other store.
+A question that nobody answers, because of Ctrl-C, Ctrl-D or an input that ends, now ends `doctor --repair`, `--reset`, `trust grant`, a start that asks about trust, a resume that asks about a session, `secure disable`, `secure enable` and `secure migrate` with exit code 1. That holds whether the question stands on a terminal or in a pipe, and also when the same Ctrl-C ends the rest of a pipeline. One line on stderr says that the question was not answered, what was done and what was not. The exit code is 4 where `secure enable` or `secure migrate` had repaired a swapped sealing key before the question. `session release --force` ends at its question too when Ctrl-C or Ctrl-D leaves it; before, it took that for a no and went on to the marker of the other store.
+
+An answer to one of these questions is a line that Enter ended. What was typed without Enter is no answer when the input ends or the terminal goes away, and was none before.
 
 Before, a question on a terminal ended `doctor --repair` with 0 and no word, and the other commands with 1 and the name or the message of the runtime's own error. With the question in a pipe, those of them that ask there ended with 0 and no word at Ctrl-D, and by the signal at Ctrl-C.
 
