@@ -8,7 +8,8 @@ import { SignIn } from '../site/app/SignIn';
 import { createWords, WordsContext } from '../words';
 
 const EMAIL = 'mina@example.com';
-const MINUTE = 60_000;
+const SECOND = 1_000;
+const MINUTE = 60 * SECOND;
 const refusal = (code: string) => Response.json({ error: { code, message: '' } }, { status: 401 });
 
 interface IOpened {
@@ -47,6 +48,25 @@ const askFor = (email: string) => {
   fireEvent.click(screen.getByRole('button', { name: en.signIn.sendCode }));
 };
 const codeBox = () => screen.findByLabelText(en.signIn.code);
+/**
+ * Resolves when the page starts to count the seconds; to be called before what makes it count. React
+ * starts the timer only after it has put the seconds on the page, in a task of its own, so the page can
+ * show them while the clock that moves would not reach it yet.
+ */
+function counting(): Promise<void> {
+  const start = globalThis.setInterval;
+  return new Promise((resolve) => {
+    const starts = vi.spyOn(globalThis, 'setInterval').mockImplementation((...given) => {
+      const timer = start(...given);
+      // The waits of the testing library start timers as well, with a shorter period.
+      if (given[1] === SECOND) {
+        starts.mockRestore();
+        resolve();
+      }
+      return timer;
+    });
+  });
+}
 const enterCode = async () => fireEvent.change(await codeBox(), { target: { value: '123456' } });
 /** Requests of so long ago each, named `old-0`, `old-1` and so on. */
 const keep = (...ago: number[]) =>
@@ -76,6 +96,7 @@ describe('SignIn', () => {
   });
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -118,7 +139,7 @@ describe('SignIn', () => {
     keep(MINUTE / 2);
     show();
     await codeBox();
-    expect(screen.getByText(/another code in (?:30|29) s/u)).toBeTruthy();
+    expect(screen.getByText(/another code in 30 s/u)).toBeTruthy();
     await enterCode();
     await waitFor(() => expect(tried(opened)).toEqual(['old-0']));
     expect(asked).toEqual([]);
@@ -135,11 +156,13 @@ describe('SignIn', () => {
   it('counts down to the next code and then offers it', async () => {
     server();
     show();
+    const counts = counting();
     askFor(EMAIL);
     await codeBox();
+    await counts;
     expect(screen.getByText(/another code in 60 s/u)).toBeTruthy();
     expect(screen.queryByRole('button', { name: en.signIn.resend })).toBeNull();
-    const pass = (seconds: number) => act(() => void vi.advanceTimersByTime(seconds * 1_000));
+    const pass = (seconds: number) => act(() => void vi.advanceTimersByTime(seconds * SECOND));
     pass(1);
     expect(screen.getByText(/another code in 59 s/u)).toBeTruthy();
     pass(58);
