@@ -27,7 +27,6 @@ const remote: IMCPResolvedEntry = {
     url: 'https://api.example/mcp',
     headers: { Authorization: 'Bearer super-secret', 'X-Tenant': 'acme' },
     env: { API_KEY: 'sk-live-1234567890' },
-    timeout: 5000,
     unsetVariables: [{ variable: 'MISSING', field: 'url', literal: '${MISSING}' }],
   },
   shadowed: [{ name: 'alpha', source: 'user', origin: 'user.json' }],
@@ -36,7 +35,10 @@ const remote: IMCPResolvedEntry = {
 describe('projectEntry', () => {
   it('makes explicit protocol selection visible without exposing credentials', () => {
     const definition = { ...remote.definition!, protocolVersion: '2026-07-28' as const };
-    expect(projectEntry({ ...remote, definition })).toMatchObject({ protocolVersion: '2026-07-28', headers: { Authorization: REDACTED, 'X-Tenant': REDACTED } });
+    expect(projectEntry({ ...remote, definition })).toMatchObject({
+      protocolVersion: '2026-07-28',
+      headers: { Authorization: REDACTED, 'X-Tenant': REDACTED },
+    });
   });
 
   it('projects stdio command, arguments and cwd readable, with the credential masked', () => {

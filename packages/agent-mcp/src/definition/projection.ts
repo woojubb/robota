@@ -42,7 +42,6 @@ export interface IMCPDefinitionProjection {
   readonly url?: string;
   /** Every value is `[REDACTED]`; the keys are the information. */
   readonly headers?: Readonly<Record<string, string>>;
-  readonly timeout?: number;
   readonly protocolVersion?: '2026-07-28';
   readonly skills?: boolean;
   /** OAuth sign-in settings; none of them is a secret. */
@@ -100,7 +99,6 @@ export function projectEntry(entry: IMCPResolvedEntry): IMCPDefinitionProjection
     if (definition.url !== undefined)
       projection.url = displayValue(definition, 'url', definition.url);
     if (definition.headers !== undefined) projection.headers = redactValues(definition.headers);
-    if (definition.timeout !== undefined) projection.timeout = definition.timeout;
     if (definition.protocolVersion !== undefined)
       projection.protocolVersion = definition.protocolVersion;
     if (definition.skills !== undefined) projection.skills = definition.skills;
