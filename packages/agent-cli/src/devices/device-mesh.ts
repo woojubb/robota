@@ -32,6 +32,7 @@ import {
   localInterfaceAddresses,
   startLanMeshRelay,
   startMainlineDhtStore,
+  type DiscoveringMeshRelay,
   type IDeviceMeshNodeOptions,
   type IDeviceMeshRelayOptions,
   type IIceServer,
@@ -156,10 +157,20 @@ function relayEndpoints(
     .map((address) => ({ host: address, port }));
 }
 
-function closeInternet(parts: IInternetParts): void {
-  parts.dht?.close();
-  parts.nostr?.close();
-  void parts.turn?.close();
+/**
+ * Close what a failed open had started, and wait for every close that says when it is done, so that
+ * whoever is told of the failure can open again. A close that fails too never replaces that failure.
+ */
+async function closeStarted(...closes: readonly (() => void | Promise<void>)[]): Promise<void> {
+  await Promise.allSettled(closes.map(async (close) => close()));
+}
+
+function closeInternet(parts: IInternetParts): Promise<void> {
+  return closeStarted(
+    () => parts.dht?.close(),
+    () => parts.nostr?.close(),
+    () => parts.turn?.close(),
+  );
 }
 
 async function recordStores(internet: IDeviceMeshInternetOptions): Promise<IRendezvousItemStore[]> {
@@ -224,7 +235,7 @@ async function startInternet(
   try {
     stores = await recordStores(internet);
   } catch (error) {
-    void turn?.close();
+    await closeInternet(turn !== undefined ? { turn } : {});
     throw error;
   }
   const dht =
@@ -263,7 +274,7 @@ async function startInternet(
       ...(turn !== undefined ? { turn } : {}),
     };
   } catch (error) {
-    closeInternet({
+    await closeInternet({
       ...(dht !== undefined ? { dht } : {}),
       ...(turn !== undefined ? { turn } : {}),
     });
@@ -402,27 +413,31 @@ export async function openDeviceMesh(
         ? {}
         : undefined);
   const direct: IDeviceMeshLanOptions = lan ?? {};
+  /** The relay started here, and so closed here; one the caller gave is the caller's to close. */
+  let started: DiscoveringMeshRelay | undefined;
   let relay: IMeshRelay;
-  try {
-    relay =
-      lan === undefined && options.relay !== undefined
-        ? options.relay
-        : await startLanMeshRelay({
-            ...(options.relay !== undefined ? { relay: options.relay } : {}),
-            cache: createFileMeshAddressCache(directory, { withinRoot: options.root, now }),
-            ...(direct.host !== undefined ? { host: direct.host } : {}),
-            ...(direct.mdns !== undefined ? { mdns: direct.mdns } : {}),
-            ...((direct.onError ?? options.onError) !== undefined
-              ? { onError: direct.onError ?? options.onError }
-              : {}),
-            internet: {
-              ...(internet.dht !== undefined ? { dht: internet.dht } : {}),
-              ...(internet.nostr !== undefined ? { signaling: [internet.nostr] } : {}),
-            },
-          });
-  } catch (error) {
-    closeInternet(internet);
-    throw error;
+  if (lan === undefined && options.relay !== undefined) {
+    relay = options.relay;
+  } else {
+    try {
+      started = await startLanMeshRelay({
+        ...(options.relay !== undefined ? { relay: options.relay } : {}),
+        cache: createFileMeshAddressCache(directory, { withinRoot: options.root, now }),
+        ...(direct.host !== undefined ? { host: direct.host } : {}),
+        ...(direct.mdns !== undefined ? { mdns: direct.mdns } : {}),
+        ...((direct.onError ?? options.onError) !== undefined
+          ? { onError: direct.onError ?? options.onError }
+          : {}),
+        internet: {
+          ...(internet.dht !== undefined ? { dht: internet.dht } : {}),
+          ...(internet.nostr !== undefined ? { signaling: [internet.nostr] } : {}),
+        },
+      });
+    } catch (error) {
+      await closeInternet(internet);
+      throw error;
+    }
+    relay = started;
   }
   const dht = internet.dht;
   const settings = options.internet?.settings;
@@ -465,16 +480,23 @@ export async function openDeviceMesh(
       ...(options.loadDataChannel !== undefined
         ? { loadDataChannel: options.loadDataChannel }
         : {}),
-      ...(options.connectTimeoutMs !== undefined ? { connectTimeoutMs: options.connectTimeoutMs } : {}),
-      ...(options.handshakeTimeoutMs !== undefined ? { handshakeTimeoutMs: options.handshakeTimeoutMs } : {}),
+      ...(options.connectTimeoutMs !== undefined
+        ? { connectTimeoutMs: options.connectTimeoutMs }
+        : {}),
+      ...(options.handshakeTimeoutMs !== undefined
+        ? { handshakeTimeoutMs: options.handshakeTimeoutMs }
+        : {}),
       now,
     });
     await node.start();
   } catch (error) {
-    node?.stop();
-    if (relay !== options.relay) relay.close();
-    internet.nostr?.close();
-    void internet.turn?.close();
+    await closeStarted(
+      () => node?.stop(),
+      // Closes the DHT records source with it.
+      () => started?.close(),
+      () => internet.nostr?.close(),
+      () => internet.turn?.close(),
+    );
     throw error;
   }
 
@@ -500,7 +522,7 @@ export async function openDeviceMesh(
       clearInterval(timer);
       node.stop();
       // Closes the DHT records source with it.
-      if (relay !== options.relay) relay.close();
+      started?.close();
       internet.nostr?.close();
       void internet.turn?.close();
     },
