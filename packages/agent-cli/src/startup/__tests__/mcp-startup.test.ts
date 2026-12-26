@@ -1,4 +1,5 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { holdProductTimers } from '../../__tests__/helpers/held-timers.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 /**
@@ -19,7 +20,7 @@ import {
   getWorkspaceProjectReader,
 } from '@robota-sdk/agent-framework';
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFileMcpApprovalStore } from '../mcp-approval-file-store.js';
 import { composeMcpClientForStartup } from '../mcp-startup.js';
@@ -119,6 +120,7 @@ describe('composeMcpClientForStartup', () => {
       mode: 'interactive',
       inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
       reportDiagnostic,
+      startupMs: NO_TIMEOUT.timeoutMs,
       stdioAuthorities: {
         local: {
           allowedRoot: cwd,
@@ -189,6 +191,7 @@ describe('composeMcpClientForStartup', () => {
         ...(askSurface === undefined ? {} : { askSurface }),
         inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
         reportDiagnostic: () => undefined,
+        startupMs: NO_TIMEOUT.timeoutMs,
         stdioAuthorities: {
           local: {
             allowedRoot: cwd,
@@ -251,6 +254,7 @@ describe('composeMcpClientForStartup', () => {
         ...(appSurface === undefined ? {} : { appSurface }),
         inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
         reportDiagnostic: () => undefined,
+        startupMs: NO_TIMEOUT.timeoutMs,
         stdioAuthorities: {
           local: {
             allowedRoot: cwd,
@@ -307,6 +311,7 @@ describe('composeMcpClientForStartup', () => {
           mode,
           inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
           reportDiagnostic: () => undefined,
+          startupMs: NO_TIMEOUT.timeoutMs,
           stdioAuthorities: {
             local: {
               allowedRoot: cwd,
@@ -372,6 +377,7 @@ describe('composeMcpClientForStartup', () => {
         mode: 'interactive',
         inspectTrust: async () => snapshot,
         reportDiagnostic: () => undefined,
+        startupMs: NO_TIMEOUT.timeoutMs,
         stdioAuthorities: {
           local: {
             allowedRoot: cwd,
@@ -425,6 +431,7 @@ describe('composeMcpClientForStartup', () => {
         inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
         reportDiagnostic: () => undefined,
         approvalStore: createFileMcpApprovalStore(approvalsPath),
+        startupMs: NO_TIMEOUT.timeoutMs,
         stdioAuthorities: {
           local: {
             allowedRoot: cwd,
@@ -477,6 +484,7 @@ describe('composeMcpClientForStartup', () => {
       mode: 'interactive',
       inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
       reportDiagnostic,
+      startupMs: NO_TIMEOUT.timeoutMs,
       stdioAuthorities: {
         weather: {
           allowedRoot: cwd,
@@ -491,6 +499,58 @@ describe('composeMcpClientForStartup', () => {
     expect(messages.join('\n')).not.toContain('host authority');
     expect(messages.join('\n')).not.toContain('--unapproved-argument');
     await mcp.shutdown();
+  });
+
+  it('ends a pending initialization at the limit the host supplied', async () => {
+    const cwd = tempRoot('test-product-mcp-startup-limit-');
+    const runtime = createTestProductRuntime('test-product', { HOME: cwd });
+    mkdirSync(join(cwd, '.test-product'), { recursive: true });
+    writeFileSync(
+      join(cwd, '.test-product', 'settings.json'),
+      JSON.stringify({
+        mcpServers: { weather: { type: 'http', url: 'https://mcp.example.com/weather' } },
+      }),
+    );
+    const { messages, reportDiagnostic } = diagnosticsSink();
+    let requested!: (signal: AbortSignal) => void;
+    const started = new Promise<AbortSignal>((resolve) => { requested = resolve; });
+    const mcp = await composeMcpClientForStartup({
+      productRuntime: runtime,
+      settingsSources: createProductUserSettingsSources(runtime),
+      projectAccess: createRestrictedWorkspaceProjectAccess('untrusted', cwd),
+      cwd,
+      env: {},
+      mode: 'print',
+      startupMs: 47,
+      httpTransportDeps: {
+        lookup: async () => ['203.0.113.9'],
+        fetch: async (_url, init) => {
+          const signal = init?.signal;
+          if (!signal) throw new Error('Initialization must be cancellable');
+          requested(signal);
+          return new Promise<Response>((_, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          });
+        },
+      },
+      reportDiagnostic,
+    });
+    try {
+      await mcp.activationAdapter.approve('weather');
+      const connected = mcp.connect();
+      const signal = await Promise.race([
+        started,
+        connected.then(() => { throw new Error(messages.join('\n')); }),
+      ]);
+      await vi.advanceTimersByTimeAsync(46);
+      expect(signal.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(signal.aborted).toBe(true);
+      expect(await connected).toEqual([]);
+      expect(messages.join('\n')).toContain('weather');
+    } finally {
+      await mcp.shutdown();
+    }
   });
 
   it('lists a resolved http definition sourced from a fake settings source, given trusted access', async () => {
@@ -927,6 +987,7 @@ it.each([false, true])(
       mode: 'interactive',
       reportDiagnostic,
       inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
+      startupMs: NO_TIMEOUT.timeoutMs,
       stdioAuthorities: {
         'fixture:observe': {
           allowedRoot: source,
@@ -993,6 +1054,7 @@ it.each(['disable', 'uninstall', 'update'] as const)(
         approvalStore: createFileMcpApprovalStore(
           join(runtime.layout.userRoot, 'mcp-approvals.json'),
         ),
+        startupMs: NO_TIMEOUT.timeoutMs,
         stdioAuthorities: {
           'fixture:observe': {
             allowedRoot: source,

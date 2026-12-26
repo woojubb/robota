@@ -16,6 +16,7 @@ import { WorkspaceTrustService } from '@robota-sdk/agent-framework';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
+import { NO_TIMEOUT } from '../../__tests__/helpers/start-deadline.js';
 import { holdProductTimers } from '../../__tests__/helpers/held-timers.js';
 import { makeCanonicalTempDir } from '../../__tests__/helpers/temporary-directory.js';
 import { overrideProductSecureMode, useProductKeyHolder } from '../../product/session-sealing.js';
@@ -110,6 +111,7 @@ async function spillOneResult(
     mode: 'interactive',
     inspectTrust: async () => ({ state: 'trusted', generation: 1 }),
     reportDiagnostic: () => undefined,
+    startupMs: NO_TIMEOUT.timeoutMs,
     stdioAuthorities: {
       local: {
         allowedRoot: cwd,

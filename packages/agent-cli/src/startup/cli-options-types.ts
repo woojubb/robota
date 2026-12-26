@@ -57,6 +57,11 @@ export interface IStartCliOptions {
    */
   linkHandshakeTimeoutMs?: number;
   /**
+   * How long each MCP session may take to start, in whole milliseconds from 1 to 2^31-1.
+   * Defaults to ten seconds. A stdio authority can impose a shorter limit.
+   */
+  mcpStartupTimeoutMs?: number;
+  /**
    * The timer that ends each wait of a mode that is leaving: for a session to shut down that `acp`,
    * `mcp serve` or the session pool of `--serve` leaves, for the client of the first two to take what
    * was written for it, and for whoever started a run that fails to take the reason. The system's

@@ -77,6 +77,7 @@ export interface ICliHostLimits {
   readonly brokerTimeoutMs?: number;
   readonly subagentReadyTimeoutMs?: number;
   readonly linkHandshakeTimeoutMs?: number;
+  readonly mcpStartupTimeoutMs?: number;
 }
 
 /**
@@ -85,13 +86,16 @@ export interface ICliHostLimits {
  * for each client.
  */
 export function hostLimitsOf(host: ICliHostLimits): ICliHostLimits {
-  const { brokerTimeoutMs, subagentReadyTimeoutMs, linkHandshakeTimeoutMs } = host;
+  const { brokerTimeoutMs, subagentReadyTimeoutMs, linkHandshakeTimeoutMs, mcpStartupTimeoutMs } = host;
   return {
     ...(brokerTimeoutMs === undefined ? {} : {
       brokerTimeoutMs: brokerTimeoutMs === 0 ? 0 : requireTimerLimit('brokerTimeoutMs', brokerTimeoutMs),
     }),
     ...(subagentReadyTimeoutMs === undefined ? {} : {
       subagentReadyTimeoutMs: requireTimerLimit('subagentReadyTimeoutMs', subagentReadyTimeoutMs),
+    }),
+    ...(mcpStartupTimeoutMs === undefined ? {} : {
+      mcpStartupTimeoutMs: requireTimerLimit('mcpStartupTimeoutMs', mcpStartupTimeoutMs),
     }),
     ...(linkHandshakeTimeoutMs === undefined ? {} : {
       linkHandshakeTimeoutMs: requireTimerLimit('linkHandshakeTimeoutMs', linkHandshakeTimeoutMs),

@@ -116,7 +116,6 @@ async function withSession<T>(
       environment: env,
       allowedEnvironmentKeys: process.platform === 'win32'
         ? [...service.environment, 'SystemRoot'] : service.environment,
-      startupMs: limits.startupMs,
       cleanupMs: limits.cleanupMs,
     },
   });
