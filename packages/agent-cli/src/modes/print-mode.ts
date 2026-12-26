@@ -27,6 +27,8 @@ import { presetSessionFields } from '../startup/preset-session-fields.js';
 import { describeRefusal } from '../startup/refusal-remedy.js';
 import { writeErrorLine, writeErrorText } from '../terminal-output/for-person.js';
 import { streamsFor, writeForProgram } from '../terminal-output/for-program.js';
+import { endsInTime } from './session-shutdown.js';
+import type { TSessionShutdownTimer } from './session-shutdown.js';
 import type { IGoalState } from '@robota-sdk/agent-interface/session';
 import type { IBackgroundTaskRunner } from '@robota-sdk/agent-executor';
 import type { createChildProcessSubagentRunnerFactory } from '@robota-sdk/agent-subagent-runner';
@@ -296,26 +298,40 @@ function savedGoal(
   return outcome?.status === 'valid' ? outcome.record.goal : undefined;
 }
 
+/** The limit a mode sets for its client to take what was written; a mode without one waits for it. */
+export interface IFlushLimit {
+  /** The timer of the limit; the system's without it. */
+  readonly startTimer?: TSessionShutdownTimer;
+  /** Hears that the limit passed first, before the process exits. */
+  readonly onLeft: () => void;
+}
+
 /**
  * Exit once everything written to stdout and stderr has been handed to the OS. On macOS a piped
  * stdout is asynchronous in Node, so `process.exit` right after the result is written drops its
  * tail (a JSON result over the pipe buffer arrives cut). An empty write's callback runs after every
  * write queued before it; a stream with nothing queued exits at once.
+ *
+ * Without `limit` this waits for as long as the reader takes: a pager may rightly read a print run's
+ * answer minutes later. `code` is asked for after the wait when only the end of it says which it is.
  */
 export async function exitAfterFlush(
-  code: number,
+  code: number | (() => number),
   streams: readonly NodeJS.WritableStream[] = Object.values(streamsFor('flush')),
+  limit?: IFlushLimit,
 ): Promise<never> {
-  await Promise.all(
-    streams.map(
+  const unwritten = streams.filter((stream) => (stream as NodeJS.WriteStream).writableLength !== 0);
+  const flushed = Promise.all(
+    unwritten.map(
       (stream) =>
         new Promise<void>((resolve) => {
-          if ((stream as NodeJS.WriteStream).writableLength === 0) return resolve();
           // A reader that closed early (EPIPE) must not turn the run's exit code into a crash.
           stream.once('error', () => resolve());
           stream.write('', () => resolve());
         }),
     ),
   );
-  process.exit(code);
+  if (limit === undefined || unwritten.length === 0) await flushed;
+  else if (!(await endsInTime(flushed, limit.startTimer))) limit.onLeft();
+  process.exit(typeof code === 'number' ? code : code());
 }

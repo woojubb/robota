@@ -55,11 +55,12 @@ export interface IStartCliOptions {
    */
   linkHandshakeTimeoutMs?: number;
   /**
-   * The timer that ends the wait for a session to shut down that `acp`, `mcp serve` or the session
-   * pool of `--serve` leaves; the system's without it. Host-owned, never chosen by settings or
+   * The timer that ends each wait of a mode that is leaving: for a session to shut down that `acp`,
+   * `mcp serve` or the session pool of `--serve` leaves, and for the client of the first two to take
+   * what was written for it. The system's without it. Host-owned, never chosen by settings or
    * arguments.
    */
-  sessionShutdownTimer?: TSessionShutdownTimer;
+  leaveTimer?: TSessionShutdownTimer;
   /** Host-owned product configuration resolved once per invocation. */
   productConfig?: IProductConfig;
   /** Explicit source/development environment snapshot; never retained across invocations. */

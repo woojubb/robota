@@ -1,34 +1,86 @@
 import { Writable } from 'node:stream';
 
+import { writeErrorText } from '../terminal-output/for-person.js';
 import { streamsFor } from '../terminal-output/for-program.js';
+import { exitAfterFlush } from './print-mode.js';
+import { LEAVE_TIMEOUT_TEXT, reported } from './session-shutdown.js';
+
+import type { TSessionShutdownTimer } from './session-shutdown.js';
+
+/**
+ * How a write fails whose reader has closed its end. Which one comes depends on the platform, on the
+ * kind of pipe and on whether the reader left something unread.
+ */
+const READER_GONE = new Set(['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_DESTROYED']);
+
+/** The output of a mode whose client speaks a protocol with it over stdout. */
+export interface IProtocolOutput {
+  readonly protocol: Writable;
+  /** Why the protocol's output was lost, when that was not the client closing its end. */
+  failure(): Error | undefined;
+  restore(): void;
+}
 
 /**
  * Reserve process stdout for MCP before normal CLI startup can emit a notice.
  *
- * A client that stops reading fails the write, which the carrier that made it hears on the protocol
- * stream while it serves. Nobody else needs to: the same error on stdout, on either once the
- * carrier has stopped, or on stderr for a notice nobody takes, does not end the process, which still
- * has what the run holds to close.
+ * A write that fails is heard on the protocol stream by the carrier that made it, while it serves.
+ * Once the carrier has stopped, `failure` says so to the exit of the mode. Nobody else needs to hear
+ * it: the same error on stdout, on the protocol stream then, or on stderr for a notice nobody takes,
+ * does not end the process, which still has what the run holds to close.
  */
-export function reserveMcpStdout(): { protocol: Writable; restore(): void } {
+export function reserveMcpStdout(): IProtocolOutput {
   const { stdout, stderr } = streamsFor('protocol');
   const originalWrite = stdout.write;
+  let first: NodeJS.ErrnoException | undefined;
   const protocol = new Writable({
     write(chunk, encoding, callback) {
-      originalWrite.call(stdout, chunk, encoding, callback);
+      originalWrite.call(stdout, chunk, encoding, (error) => {
+        first ??= error ?? undefined;
+        callback(error);
+      });
     },
   });
-  const clientIsGone = (): void => undefined;
-  protocol.on('error', clientIsGone);
-  stdout.on('error', clientIsGone);
-  stderr.on('error', clientIsGone);
+  const heardElsewhere = (): void => undefined;
+  protocol.on('error', heardElsewhere);
+  stdout.on('error', heardElsewhere);
+  stderr.on('error', heardElsewhere);
   stdout.write = stderr.write.bind(stderr) as typeof stdout.write;
   return {
     protocol,
+    failure: () => (first === undefined || READER_GONE.has(first.code ?? '') ? undefined : first),
     restore() {
       stdout.write = originalWrite;
-      stdout.off('error', clientIsGone);
-      stderr.off('error', clientIsGone);
+      stdout.off('error', heardElsewhere);
+      stderr.off('error', heardElsewhere);
     },
   };
+}
+
+/**
+ * Exit a protocol mode whose carrier closed normally, whatever a session it left still runs: a hook's
+ * process would otherwise keep this one until it ends. The client gets a while to take what was
+ * written for it. Not taking it is the client's choice and no failure; output that was lost for
+ * another reason is one.
+ */
+export function exitProtocolMode(
+  output: IProtocolOutput,
+  surface: string,
+  startTimer?: TSessionShutdownTimer,
+): Promise<never> {
+  const exitCode = (): number => {
+    const failure = output.failure();
+    if (failure === undefined) return 0;
+    writeErrorText(
+      `${surface}: could not hand over its last output: ${reported(failure.message)}\n`,
+    );
+    return 1;
+  };
+  return exitAfterFlush(exitCode, [output.protocol, streamsFor('flush').stderr], {
+    startTimer,
+    onLeft: () =>
+      void writeErrorText(
+        `${surface}: left output its client had not read after ${LEAVE_TIMEOUT_TEXT}.\n`,
+      ),
+  });
 }
