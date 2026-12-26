@@ -178,7 +178,10 @@ export interface IAskedTrust {
 
 /** The CLI's trust status. In every state it carries both names of the folder, so a question can be made of it. */
 export interface ITrustStatus extends IAskedTrust {
-  /** Whether a person can be asked to trust the folder. When not, only Restricted can be offered. */
+  /**
+   * Whether a person can be asked to trust the folder. When not, the folder is trusted already or no
+   * grant can cover it.
+   */
   readonly askable: boolean;
 }
 
