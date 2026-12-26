@@ -6,7 +6,7 @@ import {
 } from '../interfaces/provider-definition.js';
 import { ENV_REFERENCE_PREFIX, isEnvReference, resolveEnvReference } from '../utils/env-ref.js';
 import type { TEnvResolver } from '../utils/env-resolver.js';
-import { LONGEST_TIMER_MS } from '../utils/timer-limit.js';
+import { readProviderTimeout } from './provider-timeout.js';
 
 import type {
   TProviderDefinition,
@@ -121,7 +121,7 @@ export function createProviderFromConfig<D extends TProviderDefinition>(
       `Provider ${settings.name} requires a credential reference; use $ENV:VARIABLE_NAME or a host credential reference, not the secret itself`,
     );
   }
-  const provider = definition.createProvider(withTimeoutATimerHolds(settings));
+  const provider = definition.createProvider(withReadTimeout(settings));
   const declaredKind = definition.executionKind ?? 'model-step';
   const builtKind = isManagedRunProvider(provider) ? 'managed-run' : 'model-step';
   if (declaredKind !== builtKind) {
@@ -133,12 +133,15 @@ export function createProviderFromConfig<D extends TProviderDefinition>(
 }
 
 /**
- * A provider hands its `timeout` to its client's own timer, which ends a request at once when the
- * number is longer than a timer holds. It is read as the longest, as the idle bound of a call is.
+ * The settings a definition builds from, their `timeout` read as the idle bound of a call reads it. A
+ * provider hands the number to its client's own timer, which ends a request at once when the number is
+ * not positive or longer than a timer holds. A `timeout` that sets no bound is left out, so the client
+ * keeps its default, as when the setting is not written.
  */
-function withTimeoutATimerHolds(settings: IProviderDefinitionConfig): IProviderDefinitionConfig {
-  if (settings.timeout === undefined || settings.timeout <= LONGEST_TIMER_MS) return settings;
-  return { ...settings, timeout: LONGEST_TIMER_MS };
+function withReadTimeout(settings: IProviderDefinitionConfig): IProviderDefinitionConfig {
+  const { timeout: written, ...rest } = settings;
+  const timeout = readProviderTimeout(written);
+  return { ...rest, ...(timeout !== undefined && { timeout }) };
 }
 
 /** Whether `settings` satisfies at least one of the credential fields the requirement allows. */

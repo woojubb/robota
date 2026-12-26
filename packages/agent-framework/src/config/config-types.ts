@@ -25,8 +25,9 @@ const CredentialReferenceSchema = z
 
 /**
  * A provider's `timeout`, in milliseconds. Every number is taken here on purpose, because agent-core
- * decides what it means: as the idle bound of a model call, one that is not positive sets none, and one
- * longer than a timer holds, 2147483647, is read as that longest.
+ * decides what it means, for the idle bound of a model call and for the client of the provider alike:
+ * one that is not positive sets none, so the client keeps its own default, and one longer than a timer
+ * holds, 2147483647, is read as that longest.
  */
 const ProviderTimeoutSchema = z.number().optional();
 
