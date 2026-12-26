@@ -83,8 +83,8 @@ export type TDeliveryErrorHandler = (error: Error, event: TServerMessage['type']
  *
  * A carrier that cannot report `pendingBytes` is not subject to it: `undefined` is unknown, not zero,
  * so no threshold applies to it. That is deliberate and it is a gap — a carrier with no backpressure
- * reading has no budget — recorded rather than hidden behind a default of `0`, which would refuse
- * every frame on such a carrier.
+ * reading has no budget — recorded rather than hidden behind a default of `0`, which would claim that
+ * the peer has read everything.
  */
 const BYTES_PER_MIB = Number('1024') * Number('1024');
 export const DEFAULT_MAX_PENDING_BYTES = Number('8') * BYTES_PER_MIB;
@@ -99,8 +99,9 @@ export const DEFAULT_MAX_PENDING_BYTES = Number('8') * BYTES_PER_MIB;
 export const ATTACHED_SURFACE_MAX_PENDING_BYTES = BYTES_PER_MIB;
 
 /**
- * Refuses a budget that says nothing about a peer. No reading is ever above `NaN`, so a peer that stopped
- * reading would have no budget and nobody would be told; below zero, a peer that reads everything is over it.
+ * Refuses a budget that says nothing about a peer. No reading is ever above `NaN`, so it would switch off
+ * the budget it is given for without anybody being told; below zero, no reading is within the budget, or
+ * none but that of an empty carrier.
  */
 function requireBudget(option: string, budget: number): void {
   if (!(budget >= 0)) {

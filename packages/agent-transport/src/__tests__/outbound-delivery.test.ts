@@ -474,14 +474,14 @@ describe('the byte budget the boundary enforces itself', () => {
   });
 
   it('applies no budget to a carrier that cannot report backpressure', () => {
-    // `undefined` is unknown, not zero. A default of 0 would refuse every frame on such a carrier —
-    // turning "cannot measure" into "always over budget".
+    // A reading of `undefined` is unknown, and unknown is not over even the tightest budget: "cannot
+    // measure" must not turn into "always over budget".
     const sent: TServerMessage[] = [];
     const deliver = createOutboundDelivery(
       (message) => sent.push(message),
       () => {},
       () => undefined,
-      // The tightest budget there is: any reading above nothing is over it.
+      // The tightest budget there is: any reading above zero is over it.
       0,
     );
 
