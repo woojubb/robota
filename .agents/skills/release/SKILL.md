@@ -19,8 +19,8 @@ npm environment. Use one PR per release; do not create a separate version-bump P
    every pending changeset, so for an SDK release move every changeset that names a package outside the SDK component
    aside while it runs, and put them back; one that names both sides is split on develop first. The component is
    what `releasePackages(root, 'sdk')` in `scripts/harness/workspace-packages.mjs` returns: the CLI, every private
-   package and the apps are outside it. Raise a package to minor when the contract of an exported port changes, also
-   when only its doc comment states the change.
+   package and the apps are outside it. Check each package's level against the rule in `CONTRIBUTING.md` ("Changesets")
+   before that command runs, because a published version cannot be corrected.
    Reuse recorded source checks; run only checks needed by changed source. For a CLI release, the installed-CLI
    acceptance is `pnpm --filter ./packages/agent-cli run test:bin react-identity` on the built CLI, and the
    installed CLI's normal prompt and its `/cost` result, recorded with disposable HOME/product state.

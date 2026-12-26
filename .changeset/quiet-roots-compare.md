@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-os': patch
+'@robota-sdk/agent-os': minor
 ---
 
 `IFileAuthorityTestHooks` takes an optional `isRootFileSystemSupported`, so a test of root comparison
