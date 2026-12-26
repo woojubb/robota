@@ -331,6 +331,38 @@ describe('a charge that is still on its way', () => {
     ]);
   });
 
+  it.each([Infinity, 2 ** 31])('waits for a charge whose bound is %d', async (withinMs) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const charge = deferred<TProviderCallCost>();
+    const observed: unknown[] = [];
+
+    const result = await callProvider(
+      {
+        source: { kind: 'side', purpose: 'test' },
+        route: () => ({ providerId: 'p', modelId: 'm' }),
+        emit: (event, data) => {
+          if (event === PROVIDER_CALL_EVENTS.COMPLETED)
+            observed.push(readProviderCallObservation(data));
+        },
+      },
+      (call) =>
+        call.invoke(
+          async (_messages, options) => {
+            options.onSettlement?.({ usage: counts, cost: { pending: charge.promise, withinMs } });
+            return assistant('answer');
+          },
+          [],
+          { model: 'm' },
+        ),
+    );
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(observed).toEqual([]);
+
+    charge.resolve({ status: 'billed', amountMicroUsd: 7 });
+    await result.settled;
+    expect(observed).toMatchObject([{ cost: { status: 'billed', amountMicroUsd: 7 } }]);
+  });
+
   it('makes a malformed or failed charge unknown too', async () => {
     for (const pending of [
       Promise.resolve({ status: 'billed', amountMicroUsd: -1 } as TProviderCallCost),
