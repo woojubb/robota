@@ -1,5 +1,6 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { endWithProcess, withChildSession } from '@robota-sdk/agent-core/node';
 import { DEFAULT_KILL_GRACE_MS, killProcessTree } from '@robota-sdk/agent-os/process';
 
@@ -32,6 +33,10 @@ const DEFAULT_OUTPUT_LIMIT_BYTES = 30_000;
 const SPAWN_DETACHED = process.platform !== 'win32';
 
 export interface IManagedShellProcessRunnerOptions {
+  /**
+   * Milliseconds a process tree gets to end by itself before it is killed, from 1 to 2147483647; the
+   * runner is not made with any other value. Default: 2000.
+   */
   killGraceMs?: number;
   shellExecutable?: string;
 }
@@ -81,7 +86,10 @@ function sendInput(child: ChildProcessWithoutNullStreams, input: string): Promis
 export function createManagedShellProcessRunner(
   options: IManagedShellProcessRunnerOptions = {},
 ): IBackgroundTaskRunner<'process'> {
-  const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS;
+  const killGraceMs = requireTimerLimit(
+    'killGraceMs',
+    options.killGraceMs ?? DEFAULT_KILL_GRACE_MS,
+  );
 
   return {
     kind: 'process',
