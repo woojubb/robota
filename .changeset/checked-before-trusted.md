@@ -1,5 +1,5 @@
 ---
-'@robota-sdk/agent-framework': patch
+'@robota-sdk/agent-framework': minor
 ---
 
 - Edit checkpoints kept in a directory of their own refuse a link anywhere under it, on every platform. Before, a linked directory was followed when a file behind it was read, written, replaced or listed, and on Windows a linked file was followed too.
