@@ -146,15 +146,15 @@ name it: `-r <id|name>`; `-c` continues the most recent one.
 
 Exit codes:
 
-| Code | Meaning                                                                                                                                                                                                             |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success, or you left a session, a served runtime or a question of a setup with Ctrl+C, unless a start goes on from that question and finds no provider configured; never a `--goal` run whose goal is not satisfied |
-| 1    | Any other failure that is reported: the command was refused, failed, or asked a question that was left without an answer                                                                                            |
-| 2    | `--goal` ended or was interrupted without reaching its goal; a `secure` command repaired a swapped sealing key and finished                                                                                         |
-| 3    | Provider configuration error at print-mode start (fix the settings, do not retry)                                                                                                                                   |
-| 4    | A `secure` command found a swapped sealing key and could not repair it, or did not finish after the repair                                                                                                          |
-| 5    | `secure enable`, `migrate` or `compact` ended incomplete, or `secure migrate --dry-run` found that a migration would: see in the output what is left, and run it again once that is dealt with                      |
-| 130  | Ctrl+C during a print run, or a second Ctrl+C while the terminal UI shuts down                                                                                                                                      |
+| Code | Meaning                                                                                                                                                                                                                                             |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success, or you left a session, a served runtime or a question of a project, provider or web search setup with Ctrl+C, unless a start goes on from that question and finds no provider configured; never a `--goal` run whose goal is not satisfied |
+| 1    | Any other failure that is reported: the command was refused, failed, or asked a question that was left without an answer                                                                                                                            |
+| 2    | `--goal` ended or was interrupted without reaching its goal; a `secure` command repaired a swapped sealing key and finished                                                                                                                         |
+| 3    | Provider configuration error at print-mode start (fix the settings, do not retry)                                                                                                                                                                   |
+| 4    | A `secure` command found a swapped sealing key and could not repair it, or did not finish after the repair                                                                                                                                          |
+| 5    | `secure enable`, `migrate` or `compact` ended incomplete, or `secure migrate --dry-run` found that a migration would: see in the output what is left, and run it again once that is dealt with                                                      |
+| 130  | Ctrl+C during a print run, or a second Ctrl+C while the terminal UI shuts down                                                                                                                                                                      |
 
 ### Autonomous goals
 

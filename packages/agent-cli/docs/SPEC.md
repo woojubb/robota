@@ -880,15 +880,15 @@ overwrites existing files even with `--yes`.
 
 ### Exit codes
 
-| Code | Meaning                                                                                                                                                                                                                       |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success, or a person leaving a session, a served runtime or a question of a setup with Ctrl+C, unless a start goes on from that question and finds no provider configured; never a `--goal` run whose goal is not satisfied   |
-| 1    | Any other failure that the command line reports: the command was refused, failed, or asked a question that was left without an answer (a line without Enter is none), after which it changes nothing more and says what holds |
-| 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that repaired a swapped sealing key and finished                                |
-| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                                                                                          |
-| 4    | `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that found a swapped sealing key and could not repair it, or did not finish after the repair                                                          |
-| 5    | `secure enable`, `migrate` and `compact` that ended incomplete: the output says what is left, and the command can run again once that is dealt with; `secure migrate --dry-run` that found a migration would end so           |
-| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress; what a shell reports of a print run (`-p`) that Ctrl+C ends                                                                     |
+| Code | Meaning                                                                                                                                                                                                                                                     |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success, or a person leaving a session, a served runtime or a question of a project, provider or web search setup with Ctrl+C, unless a start goes on from that question and finds no provider configured; never a `--goal` run whose goal is not satisfied |
+| 1    | Any other failure that the command line reports: the command was refused, failed, or asked a question that was left without an answer (a line without Enter is none), after which it changes nothing more and says what holds                               |
+| 2    | A `--goal` run that ends or is interrupted without reaching its goal; `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that repaired a swapped sealing key and finished                                                              |
+| 3    | Provider configuration error at print-mode session start — reconfigure, do not retry                                                                                                                                                                        |
+| 4    | `secure verify`, `change-passphrase`, `enable`, `migrate` and `compact` that found a swapped sealing key and could not repair it, or did not finish after the repair                                                                                        |
+| 5    | `secure enable`, `migrate` and `compact` that ended incomplete: the output says what is left, and the command can run again once that is dealt with; `secure migrate --dry-run` that found a migration would end so                                         |
+| 130  | Interactive TUI force-quit — a second Ctrl+C/signal while a graceful shutdown is in progress; what a shell reports of a print run (`-p`) that Ctrl+C ends                                                                                                   |
 
 A provider API failure during a model call must never exit 0. The default `/loop` prompt resolves
 from trusted project content before the user's own file and finally a built-in default; project
