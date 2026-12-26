@@ -9,11 +9,19 @@ provider package itself. The platform it runs on is passed in as `host`: on Node
 `createDefaultTools` from `@robota-sdk/agent-tools/defaults`; `{}` is a host that lends nothing.
 
 Each SDK package has its own version and installs the others it needs at exactly the versions it was built
-and tested with. When your application names several of them itself, take the versions of one release: each
-package you install names the versions of the others that belong with it
-(`npm view @robota-sdk/agent-framework@<version> dependencies`). Save them exactly
-(`npm install --save-exact`), because a minor may remove something. Mixed versions install a second copy of
-a package, which `npm ls` shows, and one copy may not recognize the other's objects.
+and tested with. When your application names several of them itself, their versions belong together when they
+agree on every SDK package they share, `agent-core` above all. The latest versions of all of them, taken at the
+same time, do: a release of a package also releases the packages that depend on it. So install and update them
+in one command, and save them exactly, because a minor may remove something:
+
+```bash
+npm install --save-exact @robota-sdk/agent-framework@latest @robota-sdk/agent-provider@latest @robota-sdk/agent-tools@latest
+```
+
+To check other versions, compare the `@robota-sdk` versions each package names
+(`npm view @robota-sdk/agent-provider@<version> dependencies`) with each other and with the ones you install
+yourself. Mixed versions install a second copy of a package, which `npm ls` shows, and one copy may not
+recognize the other's objects.
 
 ## Choosing an entry point
 

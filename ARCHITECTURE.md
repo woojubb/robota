@@ -114,8 +114,8 @@ The published SDK packages, every public package except the command line, each k
 name every sibling they need as a regular dependency at exactly the version they were built and tested
 with, never as a peer or a range. Installing one of them therefore brings the siblings it was tested
 with, and a release of a package releases its dependents too. An application that names several of them
-takes the versions of one release; mixed versions install second copies. Standalone examples pin exact
-published SDK versions, as the products do.
+takes versions that agree on every sibling they share, as the latest of all of them do; mixed versions
+install second copies. Standalone examples pin exact published SDK versions, as the products do.
 A released product contains only released SDK code: the CLI, the desktop app and the private packages
 they bundle (their product modules, whatever row those sit in) consume exact published SDK versions,
 resolved to one version of each SDK package; their product-to-product links remain local. A product

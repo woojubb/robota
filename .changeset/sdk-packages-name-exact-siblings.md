@@ -22,4 +22,4 @@ An SDK package installs the other `@robota-sdk` packages it needs at exactly the
 
 None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.
 
-An application that names several SDK packages itself takes the versions that were released together and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
+An application that names several SDK packages itself takes versions that agree on every SDK package they share, as the latest versions of all of them do, and saves them exactly. When the versions are mixed, a second copy of a package is installed, which `npm ls` shows.
