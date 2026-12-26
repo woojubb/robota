@@ -447,6 +447,24 @@ describe('createScheduledTaskRunner', () => {
     ]);
   });
 
+  it('sets a fire no limit when timeoutMs is zero, as for a process task', async () => {
+    holdClock();
+    vi.mocked(spawnMock).mockClear();
+    const { emit } = recordEvents();
+    const command = nodeCommand("process.stdout.write('at work\\n'); setInterval(() => {}, 1000);");
+    const handle = createScheduledTaskRunner().start(
+      makeScheduledTask('0 0 * * * *', command, emit, { timeoutMs: 0 }),
+    );
+    endAfterTest(handle);
+
+    vi.advanceTimersByTime(3_600_000);
+    const child = vi.mocked(spawnMock).mock.results[0]?.value as ReturnType<typeof spawnMock>;
+    await once(child.stdout!, 'data');
+    vi.advanceTimersByTime(3_599_999);
+
+    expect((await logLines(handle)).join('\n')).not.toContain('timed out');
+  });
+
   // A paused schedule does not fire, and resumes correctly with the same task id.
   it('does not fire while paused (croner .pause(), not .stop()) and fires again after resume', async () => {
     vi.useFakeTimers();
