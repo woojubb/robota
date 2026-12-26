@@ -17,6 +17,7 @@ export interface IDesktopCliResult {
   readonly stderr: string;
 }
 export interface IDesktopTrustQuestion {
+  /** The folder as a person is to read it, with what would hide or move text written out; no path to open. */
   readonly folder: string;
   readonly loads: readonly string[];
 }
@@ -38,8 +39,8 @@ export interface IDesktopCliControllerOptions {
   readonly execute: (args: readonly string[], environment: Readonly<Record<string, string>>) => Promise<IDesktopCliResult>;
   /** Main process displays a native trust prompt; no daemon starts until it resolves. */
   readonly chooseTrust: (question: IDesktopTrustQuestion) => Promise<TDesktopTrustChoice>;
-  /** A host-owned approval action; by default the Electron main process calls the live broker. */
-  readonly approveTrust?: (folder: string, candidate: string) => Promise<boolean>;
+  /** A host-owned approval action, given the exact path of the folder; by default the Electron main process calls the live broker. */
+  readonly approveTrust?: (workspace: string, candidate: string) => Promise<boolean>;
   /** How long the live broker may stay silent on that approval: ten seconds without it, no limit at 0. */
   readonly brokerTimeoutMs?: number;
 }
@@ -66,6 +67,8 @@ function singleJsonLine(stdout: string): Record<string, unknown> | undefined {
 export function parseDesktopTrustStatus(stdout: string): {
   readonly trusted: boolean;
   readonly question?: IDesktopTrustQuestion;
+  /** The exact path the question is about; there with `question`. */
+  readonly workspace?: string;
   readonly candidate?: string;
   readonly providerEnvRefs: readonly string[];
 } | undefined {
@@ -78,9 +81,11 @@ export function parseDesktopTrustStatus(stdout: string): {
     if (value.askable !== false) return undefined;
     return { trusted: true, providerEnvRefs: Object.freeze([...(new Set((refs ?? []) as string[]))]) };
   }
-  if (value.askable === true && typeof value.workspace === 'string' && value.workspace.trim() !== '') {
+  if (value.askable === true && typeof value.workspace === 'string' && value.workspace.trim() !== '' &&
+    typeof value.folder === 'string' && value.folder.trim() !== '') {
     const loads = Array.isArray(value.loads) ? value.loads.filter((row): row is string => typeof row === 'string') : [];
-    return { trusted: false, question: { folder: value.workspace, loads: loads.slice(0, 64) },
+    return { trusted: false, question: { folder: value.folder, loads: loads.slice(0, 64) },
+      workspace: value.workspace,
       ...(typeof value.candidate === 'string' ? { candidate: value.candidate } : {}),
       providerEnvRefs: [] };
   }
@@ -132,7 +137,7 @@ export function createDesktopCliController(options: IDesktopCliControllerOptions
       ? undefined
       : await options.execute(['trust', 'status', '--json'], childEnvironment());
     const trust = status?.exitCode === 0 ? parseDesktopTrustStatus(status.stdout) : undefined;
-    if (!restricted && trust?.question !== undefined) {
+    if (!restricted && trust?.question !== undefined && trust.workspace !== undefined) {
       const choice = await options.chooseTrust(trust.question);
       if (choice !== 'trust' && choice !== 'restricted' && choice !== 'quit')
         return { ok: false, detail: 'Desktop trust answer was invalid.' };
@@ -141,10 +146,10 @@ export function createDesktopCliController(options: IDesktopCliControllerOptions
       if (choice === 'trust') {
         if (trust.candidate === undefined) return { ok: false, detail: 'The prepared workspace approval is unavailable.' };
         const approved = options.approveTrust === undefined
-          ? await approvePreparedCandidate(config.storage.userRoot, trust.question.folder, trust.candidate, {
+          ? await approvePreparedCandidate(config.storage.userRoot, trust.workspace, trust.candidate, {
               timeoutMs: runtime.brokerTimeoutMs,
             })
-          : await options.approveTrust(trust.question.folder, trust.candidate);
+          : await options.approveTrust(trust.workspace, trust.candidate);
         if (!approved) return { ok: false, detail: 'Workspace trust grant failed.' };
         const renewed = await options.execute(['trust', 'status', '--json'], childEnvironment());
         const renewedTrust = renewed.exitCode === 0 ? parseDesktopTrustStatus(renewed.stdout) : undefined;

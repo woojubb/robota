@@ -34,25 +34,63 @@ export function forTerminal(text: string): string {
     .join('\n');
 }
 
+/** An emoji, with the selector or the skin tone that belongs to it. */
+const PICTURE = String.raw`(?=\p{Emoji})\p{Extended_Pictographic}(?:[\ufe0e\ufe0f]|\p{Emoji_Modifier})?`;
+/** A letter of the Arabic script, which Persian and Urdu are written in too. */
+const ARABIC_LETTER = String.raw`(?=\p{L})\p{Script=Arabic}`;
+/** A mark on a letter, without those that show as nothing, the variation selectors among them. */
+const SEEN_MARK = String.raw`(?:(?!\p{Default_Ignorable_Code_Point})\p{Mn})`;
+
 /**
- * `name` with these characters written out, as in `<U+009D>`, by the properties that Unicode gives them:
- * control characters, format characters, every separator but the plain space, and those a display is to
- * ignore by default; and the empty Braille pattern. A terminal obeys some of them, and the others mostly
- * show as nothing or as a space. The class is wide on purpose, so it writes out a few that ordinary
- * names hold, such as the variation selector of an emoji; and it is not every blank there is, since a
- * letter or a symbol can be drawn as one. Letters and the marks on them stay, in every script.
+ * Where a character that has no shape of its own is seen by what it does to the ones beside it. The
+ * fourth line begins with viramas, the signs that suppress a vowel in the scripts of India and Sri Lanka.
+ * They are listed by hand, since JavaScript has no property for them. What this misses is written out.
+ */
+const SHAPES_WHAT_IS_BESIDE_IT = new RegExp(
+  `(${[
+    String.raw`${PICTURE}(?:\u200d${PICTURE})*`,
+    String.raw`[0-9#*]\ufe0f\u20e3`,
+    String.raw`${ARABIC_LETTER}${SEEN_MARK}*\u200c(?=${ARABIC_LETTER})`,
+    String.raw`[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca][\u200c\u200d]`,
+    String.raw`\u09b0\u200d(?=\u09cd)|\u0cb0\u200d(?=\u0ccd)`,
+  ].join('|')})`,
+  'u',
+);
+
+/** Unicode counts the empty Braille pattern, the last of these, as a symbol and not as a space. */
+const HIDES_OR_MOVES =
+  /<(?=U\+)|[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
+/**
+ * `name` with what a terminal obeys or does not show written out, as in `<U+009D>`: control characters,
+ * format characters, among them those that change the direction of text, line separators, half of a
+ * surrogate pair, what Unicode has a display ignore by default, and the empty Braille pattern.
+ *
+ * A joiner, a non-joiner or a variation selector stays where it shapes what is beside it: in an emoji,
+ * between Arabic letters, or beside a virama. Anywhere else it is written out, in a few ordinary names
+ * too, such as one with the flag of England, which is spelled with hidden tags, or with a joiner in
+ * Khmer. Letters, the marks on them, and every space that has a width stay.
+ *
+ * The promise is that nothing in a name is hidden or moved, and not that two different names look
+ * different. A no-break space looks like a plain one, a Cyrillic letter like a Latin one, and a joiner
+ * that stays shows nothing where the terminal does not shape the script.
  *
  * The `<` of a `<U+` that the name itself holds is written out too, so what reads as a written-out
  * character always is one. For a name in a question or a refusal: a person reads all of it, on one line,
  * and it takes nothing of the sentence around it away.
  */
 export function nameForTerminal(name: string): string {
-  return name.replace(
-    // Unicode counts the empty Braille pattern, the last of these, as a symbol and not as a space.
-    /<(?=U\+)|(?! )[\p{Cc}\p{Cf}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu,
-    (character) =>
-      `<U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`,
-  );
+  // Two steps and not one expression with lookarounds: a release of Bun matched such a one wrongly and let
+  // a hidden character pass. Here a place that the first step misses is written out. The odd parts are
+  // the places it found.
+  return name
+    .split(SHAPES_WHAT_IS_BESIDE_IT)
+    .map((part, index) => (index % 2 === 1 ? part : part.replace(HIDES_OR_MOVES, spelledOut)))
+    .join('');
+}
+
+function spelledOut(character: string): string {
+  return `<U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`;
 }
 
 /** Writes `text` to stdout: a report, a list, help, or what a command says it did. */

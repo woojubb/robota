@@ -167,7 +167,9 @@ provenance attestation. Packages are published under `latest` only.
 
 A package's first publish cannot use trusted publishing, so the workflow refuses a release that contains a
 package npm has never seen. The owner publishes that package locally without provenance and then registers
-the workflow as its trusted publisher, so later releases use the workflow again:
+the workflow as its trusted publisher, so later releases use the workflow again. Run these commands in an
+installed [generated product workspace](../../packages/product-config/README.md#product-builds-and-release-workflows):
+the package manifests of the source checkout name no repository, so the publish check refuses them there.
 
 ```bash
 RELEASE_PACKAGE=agent-core pnpm publish:beta --dry-run

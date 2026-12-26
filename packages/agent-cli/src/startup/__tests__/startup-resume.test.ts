@@ -33,6 +33,7 @@ import {
   unverifiedNameMessage,
   type IStartupResumeInput,
 } from '../startup-resume.js';
+import { forTerminal } from '../../terminal-output/for-person.js';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
 
 import type { IArtifactSealerDouble } from '@robota-sdk/agent-core/testing';
@@ -534,6 +535,20 @@ describe('a store that never seals', () => {
     });
     expect([...continued.written, ...named.written, ...continued.questions]).toEqual([]);
     expect(continueQuestion).toBeTypeOf('function');
+  });
+
+  it('names the session to continue on the one line of its question, whatever the title holds', () => {
+    const mine = {
+      ...record('sess_mine', '2026-11-01T01:00:00.000Z'),
+      title: 'a\nb\u202ec\u001b]0;d',
+      messageCount: 1,
+      preview: '',
+    };
+    // As it is written: a sequence never closed would take the rest of the question with it.
+    expect(forTerminal(continueQuestion(mine, ['sess_planted']))).toBe(
+      'Continue sess_mine (a<U+000A>b<U+202E>c<U+001B>]0;d, 2026-11-01T01:00:00.000Z)? Newer ' +
+        'unverified sessions: sess_planted — resume one by its id to review it. [y/N] ',
+    );
   });
 
   it('takes an exact id before a name, and says the record does not read rather than that it is not yours', async () => {
