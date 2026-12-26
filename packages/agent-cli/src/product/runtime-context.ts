@@ -1,6 +1,7 @@
 import { isAbsolute, join } from 'node:path';
 
 
+import { requireTimerLimit } from '@robota-sdk/agent-core';
 import { createIdentityContext } from '@robota-sdk/agent-remote-pairing';
 
 import type { IPathProtectionPolicy } from '@robota-sdk/agent-core';
@@ -78,13 +79,23 @@ export interface ICliHostLimits {
   readonly linkHandshakeTimeoutMs?: number;
 }
 
-/** The limits a host gave, without those it leaves to the product. */
+/**
+ * The limits a host gave, without those it leaves to the product. One that no timer holds is refused
+ * here by the host's own name for it: what takes it later knows it by another name, or takes it once
+ * for each client.
+ */
 export function hostLimitsOf(host: ICliHostLimits): ICliHostLimits {
   const { brokerTimeoutMs, subagentReadyTimeoutMs, linkHandshakeTimeoutMs } = host;
   return {
-    ...(brokerTimeoutMs === undefined ? {} : { brokerTimeoutMs }),
-    ...(subagentReadyTimeoutMs === undefined ? {} : { subagentReadyTimeoutMs }),
-    ...(linkHandshakeTimeoutMs === undefined ? {} : { linkHandshakeTimeoutMs }),
+    ...(brokerTimeoutMs === undefined ? {} : {
+      brokerTimeoutMs: brokerTimeoutMs === 0 ? 0 : requireTimerLimit('brokerTimeoutMs', brokerTimeoutMs),
+    }),
+    ...(subagentReadyTimeoutMs === undefined ? {} : {
+      subagentReadyTimeoutMs: requireTimerLimit('subagentReadyTimeoutMs', subagentReadyTimeoutMs),
+    }),
+    ...(linkHandshakeTimeoutMs === undefined ? {} : {
+      linkHandshakeTimeoutMs: requireTimerLimit('linkHandshakeTimeoutMs', linkHandshakeTimeoutMs),
+    }),
   };
 }
 

@@ -41,7 +41,10 @@ export interface IDesktopCliControllerOptions {
   readonly chooseTrust: (question: IDesktopTrustQuestion) => Promise<TDesktopTrustChoice>;
   /** A host-owned approval action, given the exact path of the folder; by default the Electron main process calls the live broker. */
   readonly approveTrust?: (workspace: string, candidate: string) => Promise<boolean>;
-  /** How long the live broker may stay silent on that approval: ten seconds without it, no limit at 0. */
+  /**
+   * How long the live broker may stay silent on that approval: a whole number of milliseconds from 1 to
+   * 2^31-1, no limit at 0, ten seconds without it.
+   */
   readonly brokerTimeoutMs?: number;
 }
 

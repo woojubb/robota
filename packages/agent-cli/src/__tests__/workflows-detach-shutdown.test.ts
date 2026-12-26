@@ -14,7 +14,7 @@ import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
  *   2. Shutting the served host down goes through the SAME path `the product --serve` uses —
  *      `startRuntimeHost` → `IRuntimeHostHandle.shutdown()` → `InteractiveSession.shutdown()` → every
  *      command module's `shutdown(host)` — which races the session shutdown against a hard
- *      `RUNTIME_SHUTDOWN_TIMEOUT_MS` (5000ms, `agent-framework`'s `runtime-host.ts`) so a wedged
+ *      `RUNTIME_SHUTDOWN_TIMEOUT_MS` (5000ms, `agent-framework`'s `runtime/session-shutdown.ts`) so a wedged
  *      subsystem cannot block process exit. This test holds that timer still, so `shutdown()` can
  *      only return by having aborted AND joined the detached run's provider.
  *

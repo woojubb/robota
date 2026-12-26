@@ -25,9 +25,8 @@ const isWindows = process.platform === 'win32';
 const secureIt = it.skipIf(isWindows);
 
 // Every link the secure cases open, themselves or through the launch, the commands and the proof, has ten
-// seconds to open, whatever the test allows: the `agent-transport` release that `agent-local-host` is pinned to
-// takes no limit. Once the pin takes one, `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` must pass
-// it on, `serve-mode.ts` must take one for the runtime's side of the handshake, and the test must give its own.
+// seconds to open, whatever the test allows: `openRegisteredOwnerLink` and `openRegisteredSpawnerLink` give
+// `agent-transport` no limit.
 
 /** `daemon start` in secure mode, as the person types it, with the runtime started from source in `workspace`. */
 async function startSecureDaemon(deadline: AbortSignal, workspace?: string) {
