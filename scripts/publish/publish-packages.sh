@@ -6,11 +6,12 @@
 # Usage, in a generated product workspace:
 #   pnpm release:check                              # install, build, pack and check; publishes nothing
 #   publish-packages.sh --pack-dir <dir>            # the same, keeping the checked tarballs in an empty <dir>
-#   publish-packages.sh --trusted --pack-dir <dir>  # upload exactly those tarballs (publish.yml only)
+#   publish-packages.sh --trusted --pack-dir <dir>  # upload exactly those tarballs (for publish.yml)
 #
-# Upload uses the workflow's OIDC identity, so it needs no code and cannot run elsewhere. A retry skips versions
-# already on the registry with the same bytes. Packages are published under `latest` only: trusted publishing cannot
-# move dist-tags.
+# `--trusted` is meant for publish.yml, where npm uses the workflow's OIDC identity and the approval environment
+# guards the job. Nothing here checks that: elsewhere npm would publish with whatever login it finds. A retry skips
+# versions already on the registry with the same bytes. Packages are published under `latest` only: trusted
+# publishing cannot move dist-tags.
 #
 set -euo pipefail
 

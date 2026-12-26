@@ -89,9 +89,9 @@ The apps:
 
 | App                | What it is                                                                                                 |
 | ------------------ | ---------------------------------------------------------------------------------------------------------- |
-| `docs`             | The docs site, docs.**PROJECT_WEBSITE_HOST** (Next.js static export)                                       |
-| `www`              | The marketing site, **PROJECT_WEBSITE_HOST**                                                               |
-| `blog`             | The blog, blog.**PROJECT_WEBSITE_HOST** (Astro)                                                            |
+| `docs`             | The docs site, docs.__PROJECT_WEBSITE_HOST__ (Next.js static export)                                       |
+| `www`              | The marketing site, __PROJECT_WEBSITE_HOST__                                                               |
+| `blog`             | The blog, blog.__PROJECT_WEBSITE_HOST__ (Astro)                                                            |
 | `agent-app`        | The Electron desktop app: starts or reuses the workspace's `__PRODUCT_CLI_NAME__` daemon and loads the GUI |
 | `agent-web`        | Next.js host for the browser remote-control client (`/remote`)                                             |
 | `remote-signaling` | WebRTC signaling relay for remote control                                                                  |
@@ -115,7 +115,7 @@ The apps:
 
 Where each kind of doc lives:
 
-- `content/**` — guides, examples and these pages. The docs site at docs.**PROJECT_WEBSITE_HOST** serves them at
+- `content/**` — guides, examples and these pages. The docs site at docs.__PROJECT_WEBSITE_HOST__ serves them at
   `/{en,ko}/<path without .md>/` (a `README.md` is its folder's page). A Korean page comes from
   `content/ko/` when that file exists; otherwise the English page is shown.
 - `packages/<pkg>/docs/*.md` — the package's pages on the site, at `/{en,ko}/packages/<pkg>/` (English
@@ -146,10 +146,10 @@ pnpm docs:build   # static export to apps/docs/out, then the Pagefind search ind
 ```
 
 The docs site deploys itself: its Cloudflare Pages project is connected to the GitHub repository, a
-push to `main` updates docs.**PROJECT_WEBSITE_HOST**. Other branches get no usable preview, so check a docs change
+push to `main` updates docs.__PROJECT_WEBSITE_HOST__. Other branches get no usable preview, so check a docs change
 locally with `pnpm docs:dev` (see [apps/docs/docs/README.md](../../apps/docs/docs/README.md) for
-serving a production build). The marketing site (`apps/www`, **PROJECT_WEBSITE_HOST**) and the blog
-(`apps/blog`, blog.**PROJECT_WEBSITE_HOST**) deploy the same way from their own projects. See
+serving a production build). The marketing site (`apps/www`, __PROJECT_WEBSITE_HOST__) and the blog
+(`apps/blog`, blog.__PROJECT_WEBSITE_HOST__) deploy the same way from their own projects. See
 [apps/docs/docs/README.md](../../apps/docs/docs/README.md) for the details.
 
 ## Publishing
