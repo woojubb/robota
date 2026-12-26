@@ -223,9 +223,10 @@ export interface IPreparedRestoredSchedules {
 
 export interface IBackgroundTaskManager {
   /**
-   * Takes a task on. A time limit of the request (`timeoutMs`, and for an agent task `idleTimeoutMs` and
-   * `maxRuntimeMs`) is a whole number of milliseconds from 1 to 2147483647, or 0 for no limit, whatever
-   * the kind of the task; any other value is rejected as invalid before the task exists.
+   * Takes a task on. `timeoutMs` of an agent, process or scheduled request, and `idleTimeoutMs` and
+   * `maxRuntimeMs` of an agent request, are a whole number of milliseconds from 1 to 2147483647, or 0
+   * for no limit; any other value is rejected as invalid before the task exists. The limits of a
+   * `tool-invocation` request are not checked: whoever made the call enforces its limit.
    */
   spawn(request: TBackgroundTaskRequest): Promise<IBackgroundTaskState>;
   wait(taskId: string): Promise<IBackgroundTaskResult>;
