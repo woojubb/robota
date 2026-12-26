@@ -20,7 +20,8 @@ npm install --save-exact @robota-sdk/agent-framework@latest @robota-sdk/agent-pr
 
 To check other versions, compare the `@robota-sdk` versions each package names
 (`npm view @robota-sdk/agent-provider@<version> dependencies`) with each other and with the ones you install
-yourself. Mixed versions install a second copy of a package, which `npm ls` shows, and one copy may not
+yourself. That does not work for older versions, whose dependencies are ranges: some of them name a sibling
+only as a peer, which this command does not show. Mixed versions install a second copy of a package, which `npm ls` shows, and one copy may not
 recognize the other's objects.
 
 ## Choosing an entry point

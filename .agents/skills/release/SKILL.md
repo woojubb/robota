@@ -16,9 +16,11 @@ npm environment. Use one PR per release; do not create a separate version-bump P
    does not touch the `@robota-sdk/workflows` artifact the CLI bundles: qualify one against exactly the SDK versions
    being pinned (`vendor/robota-workflows/README.md`), and when the pinned one fails, move it in that PR. Until that
    move keep the product's exact npm aliases, also when Changesets warns about them. The version command applies
-   every pending changeset, so for an SDK release move those of the CLI and of the private packages it bundles
-   aside while it runs, and put them back; a changeset that names both sides is split on develop first. Raise a
-   package to minor when the contract of an exported port changes, also when only its doc comment states the change.
+   every pending changeset, so for an SDK release move every changeset that names a package outside the SDK component
+   aside while it runs, and put them back; one that names both sides is split on develop first. The component is
+   what `releasePackages(root, 'sdk')` in `scripts/harness/workspace-packages.mjs` returns: the CLI, every private
+   package and the apps are outside it. Raise a package to minor when the contract of an exported port changes, also
+   when only its doc comment states the change.
    Reuse recorded source checks; run only checks needed by changed source. For a CLI release, the installed-CLI
    acceptance is `pnpm --filter ./packages/agent-cli run test:bin react-identity` on the built CLI, and the
    installed CLI's normal prompt and its `/cost` result, recorded with disposable HOME/product state.
@@ -60,12 +62,29 @@ Use short timeouts based on observed work with a small margin. A missing prerequ
 pending state, never an unbounded runner wait.
 
 Before tagging, check every prerequisite that could force a second pass: that every package is on npm and trusts
-`publish.yml` (`npm view <package> _npmUser` names GitHub Actions), the version plan read from `pnpm run version`,
-and on the release branch head `pnpm release:check` in a generated product workspace for an SDK release or
-installed-CLI acceptance for a CLI release. From the tag until the publish run ends, and for a CLI release until
-the `resolve` job of `release-image.yml` has passed, main is frozen: no promotion or merge to main, because `publish.yml` requires the tag,
-the workflow SHA and main to be one commit and that job requires the published commit to be main; tell every session
-when the tags are pushed.
+`publish.yml`, the version plan read from `pnpm run version`, and on the release branch head the release check below
+for an SDK release or installed-CLI acceptance for a CLI release. `npm view <package> _npmUser` names who uploaded
+the latest version: GitHub Actions means the package trusts the workflow, a person leaves it open. Then the owner,
+signed in to npm, runs `bash scripts/publish/configure-trusted-publishers.sh <package>` with the variables the
+release check takes: it registers the workflow, or fails and names the command that shows what is registered.
+
+The release check needs the root dependencies installed and publishes nothing; `$DIR/tarballs` then holds the
+tarballs that would be uploaded:
+
+```bash
+DIR=$(mktemp -d)
+gh variable get PRODUCT_BUILD_ENV > "$DIR/product.env" # the configuration publish.yml uses
+pnpm exec tsx scripts/product/generate-workspace.mjs --env "$DIR/product.env" --out "$DIR/workspace" --github-env "$DIR/workflow.env"
+cd "$DIR/workspace"
+# A shell cannot source workflow.env: its values are not quoted. These are the ones the check reads.
+env $(grep -E '^(PRODUCT_PACKAGE_SCOPE|PROJECT_(REPOSITORY_URL|NPM_REGISTRY_URL|PACKAGE_ACCESS))=' "$DIR/workflow.env") \
+  pnpm release:check --pack-dir "$DIR/tarballs"
+```
+
+From the tag until the publish run ends, and for a CLI release until the `resolve` job of `release-image.yml` has
+passed, main is frozen: no promotion or merge to main, because `publish.yml` requires the tag, the workflow SHA and
+main to be one commit and that job requires the published commit to be main; tell every session when the tags are
+pushed.
 
 Never overwrite published versions or tags. A package new to npm needs the owner's placeholder and trusted
 publisher (`content/development/README.md`, "Publishing") before the first release that contains it; do not guess or retain credentials. Source changes made after a tag belong to a new release.

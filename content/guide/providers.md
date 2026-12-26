@@ -52,8 +52,11 @@ The providers that take a `timeout` when you construct them take a whole number 
 to 2147483647, about 24 days, and throw a `ConfigurationError` for anything else. Leave the option out
 to keep the default of the provider's client.
 
-A `timeout` in the settings of a provider is not refused. One that is not positive sets no timeout, one
-above 2147483647 is read as 2147483647, and a fraction is rounded up to a whole millisecond.
+A `timeout` in the settings of a provider bounds how long a call to its model may be silent, 120 seconds
+when it is not written. It is also the request timeout of the provider's client, except for Gemini, whose
+client is given none. No number is refused there: one that is not positive sets no bound on silence and
+leaves the client its default request timeout, one above 2147483647 is read as 2147483647, and a fraction
+is rounded up to a whole millisecond.
 
 ---
 
