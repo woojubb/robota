@@ -204,16 +204,18 @@ jobs:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: node .release-tools/scripts/release/setup-macos-signing.mjs setup
 
-      - name: Sign and notarize the macOS executable
-        working-directory: ${{ env.PRODUCT_WORKSPACE }}
+      - name: Sign and verify the macOS executable
         if: github.event_name != 'pull_request' && runner.os == 'macOS'
-        shell: bash
-        env:
-          BINARY: ${{ env.PRODUCT_WORKSPACE }}/packages/agent-cli/dist-bun/${{ steps.product.outputs.artifact_prefix }}-${{ matrix.target }}${{ runner.os == 'Windows' && '.exe' || '' }}
-        run: |
-          set -euo pipefail
-          node "$GITHUB_WORKSPACE/.release-tools/scripts/release/macos-signing.mjs" sign-runtime "$BINARY"
-          node "$GITHUB_WORKSPACE/.release-tools/scripts/release/macos-signing.mjs" notarize-cli "$BINARY"
+        timeout-minutes: 5
+        env: &macos-binary
+          BINARY: ${{ env.PRODUCT_WORKSPACE }}/packages/agent-cli/dist-bun/${{ steps.product.outputs.artifact_prefix }}-${{ matrix.target }}
+        run: node .release-tools/scripts/release/macos-signing.mjs sign-runtime "$BINARY"
+
+      - name: Notarize the signed macOS executable
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        timeout-minutes: 35
+        env: *macos-binary
+        run: node .release-tools/scripts/release/macos-signing.mjs notarize "$BINARY"
 
       - name: Execute the exact signed native target
         timeout-minutes: 10

@@ -34,45 +34,24 @@ export function selectIdentity(output, teamId) {
   return matches[0][1];
 }
 
-// Reads the entitlements off the signed bytes, not off the plist that was handed to codesign.
-export function verifySignedEntitlements(binary, { run = runCommand } = {}) {
-  assertEntitlementPolicy(
-    run('codesign', ['--display', '--entitlements', '-', '--xml', binary]),
-    'The signed macOS runtime',
-  );
-}
-
-export function signRuntime(binary, { env = process.env, run = runCommand } = {}) {
-  const identity = required(env, 'MACOS_SIGNING_IDENTITY');
-  const args = [
-    '--force',
-    '--sign',
-    identity,
-    '--timestamp',
-    '--options',
-    'runtime',
-    '--entitlements',
-    join(here, 'bun-entitlements.plist'),
-  ];
+export function signArtifact(artifact, { env = process.env, run = runCommand } = {}) {
+  const runtime = extname(artifact) !== '.dmg';
+  const args = ['--force', '--sign', required(env, 'MACOS_SIGNING_IDENTITY'), '--timestamp'];
+  if (runtime)
+    args.push('--options', 'runtime', '--entitlements', join(here, 'bun-entitlements.plist'));
   if (env.CSC_KEYCHAIN) args.push('--keychain', env.CSC_KEYCHAIN);
-  run('codesign', [...args, binary]);
-  run('codesign', ['--verify', '--strict', '--verbose=2', binary]);
-  verifySignedEntitlements(binary, { run });
+  run('codesign', [...args, artifact]);
+  run('codesign', ['--verify', '--strict', '--verbose=2', artifact]);
+  if (runtime) {
+    const signed = run('codesign', ['--display', '--entitlements', '-', '--xml', artifact]);
+    assertEntitlementPolicy(signed, 'The signed macOS runtime');
+  }
 }
 
-export function notarizeArtifact(artifact, { env = process.env, run = runCommand } = {}) {
-  const args = [
-    'notarytool',
-    'submit',
-    artifact,
-    '--keychain-profile',
-    required(env, 'APPLE_KEYCHAIN_PROFILE'),
-    '--wait',
-    '--timeout',
-    '30m',
-    '--output-format',
-    'json',
-  ];
+function submit(artifact, env, run) {
+  const profile = required(env, 'APPLE_KEYCHAIN_PROFILE');
+  const args = ['notarytool', 'submit', artifact, '--keychain-profile', profile];
+  args.push('--wait', '--timeout', '30m', '--output-format', 'json');
   if (env.APPLE_KEYCHAIN) args.push('--keychain', env.APPLE_KEYCHAIN);
   const result = JSON.parse(run('xcrun', args));
   if (result.status !== 'Accepted' || !result.id) {
@@ -80,21 +59,23 @@ export function notarizeArtifact(artifact, { env = process.env, run = runCommand
       `Apple notarization was ${result.status ?? 'unknown'} (${result.id ?? 'no submission ID'}); refusing publication.`,
     );
   }
-  if (extname(artifact) === '.dmg') {
-    run('xcrun', ['stapler', 'staple', artifact]);
-    run('xcrun', ['stapler', 'validate', artifact]);
-  }
   return result.id;
 }
 
-function notarizeCli(binary) {
-  const scratch = mkdtempSync(join(tmpdir(), 'agent-notarize-'));
+export function notarizeArtifact(artifact, { env = process.env, run = runCommand } = {}) {
+  const extension = extname(artifact);
+  const scratch = extension === '.dmg' ? undefined : mkdtempSync(join(tmpdir(), 'agent-notarize-'));
   try {
-    const archive = join(scratch, 'artifact.zip');
-    runCommand('ditto', ['-c', '-k', '--keepParent', binary, archive]);
-    console.log(`Apple accepted CLI submission: ${notarizeArtifact(archive)}`);
+    const submission = scratch ? join(scratch, 'artifact.zip') : artifact;
+    if (scratch) run('ditto', ['-c', '-k', '--keepParent', artifact, submission]);
+    const id = submit(submission, env, run);
+    if (extension === '.dmg' || extension === '.app') {
+      run('xcrun', ['stapler', 'staple', artifact]);
+      run('xcrun', ['stapler', 'validate', artifact]);
+    }
+    return id;
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    if (scratch) rmSync(scratch, { recursive: true, force: true });
   }
 }
 
@@ -103,27 +84,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (process.platform !== 'darwin')
       throw new Error('macOS release signing requires a macOS host.');
     const [operation, input] = process.argv.slice(2);
-    if (!input)
-      throw new Error('Usage: macos-signing.mjs <sign-runtime|notarize-cli|notarize-dmgs> <path>');
-    if (operation === 'sign-runtime') signRuntime(resolve(input));
-    else if (operation === 'notarize-cli') notarizeCli(resolve(input));
-    else if (operation === 'notarize-dmgs') {
-      const dmgs = readdirSync(input).filter((name) => name.endsWith('.dmg'));
-      if (!dmgs.length) throw new Error('No desktop DMG was produced; refusing publication.');
-      for (const name of dmgs) {
-        const artifact = resolve(input, name);
-        const args = [
-          '--force',
-          '--sign',
-          required(process.env, 'MACOS_SIGNING_IDENTITY'),
-          '--timestamp',
-        ];
-        if (process.env.CSC_KEYCHAIN) args.push('--keychain', process.env.CSC_KEYCHAIN);
-        runCommand('codesign', [...args, artifact]);
-        runCommand('codesign', ['--verify', '--strict', '--verbose=2', artifact]);
-        console.log(`Apple accepted DMG submission: ${notarizeArtifact(artifact)}`);
-      }
-    } else throw new Error(`Unknown macOS signing operation: ${operation}`);
+    if (!input) throw new Error('A macOS release artifact path is required.');
+    const files = operation.endsWith('-dmgs')
+      ? readdirSync(input)
+          .filter((name) => name.endsWith('.dmg'))
+          .map((name) => resolve(input, name))
+      : [resolve(input)];
+    if (!files.length) throw new Error('No desktop DMG was produced, refusing publication.');
+    for (const file of files) {
+      if (operation === 'sign-runtime' || operation === 'sign-dmgs') signArtifact(file);
+      else if (operation === 'notarize' || operation === 'notarize-dmgs')
+        console.log('Apple accepted submission:', notarizeArtifact(file));
+      else throw new Error(`Unknown macOS signing operation: ${operation}`);
+    }
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
