@@ -7,7 +7,10 @@ import { streamsFor } from '../terminal-output/for-program.js';
 
 const DEFAULT_MAX_LENGTH = 4096;
 
-/** The prompt was cancelled: Ctrl-C at the terminal, or the signal aborted. */
+/**
+ * The prompt was cancelled: Ctrl-C at the terminal, the signal aborted, or the terminal that
+ * {@link IHiddenPromptOptions.requireTty} asks for went away.
+ */
 export class HiddenPromptCancelledError extends Error {
   constructor() {
     super('Cancelled.');
@@ -107,7 +110,8 @@ export function promptHiddenLine(
 
 /**
  * One line through the secret terminal's own reader: escape sequences and control characters are
- * dropped, ctrl-C and ctrl-D cancel, and a character split across two reads is joined.
+ * dropped, ctrl-C, ctrl-D and a terminal that goes away cancel, and a character split across two reads
+ * is joined.
  */
 async function readTerminalLine(
   prompt: string,
@@ -117,19 +121,18 @@ async function readTerminalLine(
 ): Promise<string> {
   const reader = new SecretLineReader({ write: (text) => output.write(text) });
   output.write(prompt);
-  input.setRawMode?.(true);
-  input.on('data', reader.onData);
-  input.resume();
+  const stopListening = reader.listen(input);
   try {
+    input.setRawMode?.(true);
+    input.resume();
     const line = await reader.read(echo, signal);
     if (line.length > maxLength) throw new HiddenPromptTooLongError();
     return line;
   } catch (error) {
     throw error instanceof SecretInputCancelled ? new HiddenPromptCancelledError() : error;
   } finally {
-    input.removeListener('data', reader.onData);
-    reader.discard();
     input.setRawMode?.(false);
     input.pause();
+    stopListening();
   }
 }

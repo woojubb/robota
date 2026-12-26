@@ -36,7 +36,7 @@ const BACKSPACE = '\x7f';
 const CTRL_H = '\b';
 const ESCAPE = '\x1b';
 
-/** The operator cancelled at the terminal. */
+/** The operator cancelled at the terminal, or the terminal went away with nothing entered. */
 export class SecretInputCancelled extends Error {
   constructor() {
     super('cancelled at the terminal');
@@ -50,8 +50,8 @@ export interface ISecretTerminal {
   /** Wipe the screen and its scrollback — what was shown is gone from the terminal. */
   clearScreen(): void;
   /**
-   * Read one line. Nothing typed is echoed unless `echo` is true. Rejects on ctrl-C / ctrl-D, and
-   * when `signal` aborts — the question was withdrawn.
+   * Read one line. Nothing typed is echoed unless `echo` is true. Rejects on ctrl-C / ctrl-D,
+   * when the terminal goes away, and when `signal` aborts — the question was withdrawn.
    */
   readLine(
     prompt: string,
@@ -64,13 +64,24 @@ export interface ISecretTerminalSession {
   run<T>(work: (terminal: ISecretTerminal) => Promise<T>): Promise<T>;
 }
 
+/** How an input says that nothing more is typed at it. Which one a lost terminal gives differs by system. */
+const INPUT_GONE_EVENTS = ['end', 'close', 'error'] as const;
+type TInputGoneEvent = (typeof INPUT_GONE_EVENTS)[number];
+
+/** For a stream whose terminal is gone: what it still reports is no crash. */
+const terminalGone = (): void => undefined;
+
 /** The input side of the controlling terminal. */
 export interface ISecretTerminalInput {
   readonly isTTY?: boolean;
   readonly isRaw?: boolean;
   setRawMode?(mode: boolean): unknown;
   on(event: 'data', listener: (chunk: Buffer | string) => void): unknown;
+  on(event: TInputGoneEvent, listener: () => void): unknown;
   off(event: 'data', listener: (chunk: Buffer | string) => void): unknown;
+  off(event: TInputGoneEvent, listener: () => void): unknown;
+  readonly readableEnded?: boolean;
+  readonly destroyed?: boolean;
   resume(): unknown;
   pause(): unknown;
   isPaused(): boolean;
@@ -80,6 +91,7 @@ export interface ISecretTerminalInput {
 export interface ISecretTerminalOutput {
   readonly isTTY?: boolean;
   write(chunk: string): unknown;
+  on(event: 'error', listener: () => void): unknown;
 }
 
 /** The controlling terminal, opened for this path alone. */
@@ -108,7 +120,7 @@ type TEscapeState = 'none' | 'escape' | 'sequence';
 
 /**
  * Turns raw key bytes into lines; keeps what was typed ahead for the next read. Escape sequences and
- * control characters are dropped, ctrl-C and ctrl-D cancel. The console prompt on Windows reads its
+ * control characters are dropped, ctrl-C and ctrl-D cancel, and so does the end of the input. The console prompt on Windows reads its
  * secrets through this same class, so the same keystrokes give the same secret on every platform.
  */
 export class SecretLineReader {
@@ -119,9 +131,36 @@ export class SecretLineReader {
   // A multi-byte character split across two chunks is joined, not mangled.
   private readonly decoder = new StringDecoder('utf8');
 
-  constructor(private readonly output: ISecretTerminalOutput) {}
+  constructor(private readonly output: Pick<ISecretTerminalOutput, 'write'>) {}
 
-  readonly onData = (chunk: Buffer | string): void => {
+  /**
+   * Hear `input` until the returned function is called. An input that ends, closes or fails, or had
+   * before, cancels the read that waits and refuses later ones: a line without Enter is no line.
+   */
+  listen(
+    input: Pick<ISecretTerminalInput, 'on' | 'off' | 'readableEnded' | 'destroyed'>,
+  ): () => void {
+    let gone = false;
+    const onGone = (): void => {
+      gone = true;
+      this.cancel();
+    };
+    input.on('data', this.onData);
+    for (const event of INPUT_GONE_EVENTS) input.on(event, onGone);
+    if (input.readableEnded === true || input.destroyed === true) onGone();
+    return () => {
+      input.off('data', this.onData);
+      for (const event of INPUT_GONE_EVENTS) input.off(event, onGone);
+      if (gone) {
+        // An input can end first and report its error after that, when nobody reads here any more.
+        input.off('error', terminalGone);
+        input.on('error', terminalGone);
+      }
+      this.discard();
+    };
+  }
+
+  private readonly onData = (chunk: Buffer | string): void => {
     this.queue += typeof chunk === 'string' ? chunk : this.decoder.write(chunk);
     this.drain();
   };
@@ -157,10 +196,21 @@ export class SecretLineReader {
   }
 
   /** Forget anything typed ahead, so a secret never outlives the session in memory we hold. */
-  discard(): void {
+  private discard(): void {
     this.queue = '';
     this.decoder.end();
     if (this.pending !== undefined) this.pending.buffer = '';
+  }
+
+  /** End the read that waits, and refuse every later one. */
+  private cancel(): void {
+    this.cancelled = true;
+    this.queue = '';
+    const read = this.pending;
+    if (read === undefined) return;
+    this.pending = undefined;
+    read.buffer = '';
+    read.reject(new SecretInputCancelled());
   }
 
   private drain(): void {
@@ -208,12 +258,8 @@ export class SecretLineReader {
       return;
     }
     if (ch === CTRL_C || ch === CTRL_D) {
-      this.cancelled = true;
-      this.pending = undefined;
-      read.buffer = '';
-      this.queue = '';
       this.output.write('\r\n');
-      read.reject(new SecretInputCancelled());
+      this.cancel();
       return;
     }
     if (ch === BACKSPACE || ch === CTRL_H) {
@@ -302,6 +348,9 @@ export function openSecretTerminal(
       const wasRaw = input.isRaw === true;
       const wasPaused = input.isPaused();
       const reader = new SecretLineReader(output);
+      // The work may still write when the terminal is gone, and nobody is left to read it.
+      output.on('error', terminalGone);
+      const stopListening = reader.listen(input);
       const terminal: ISecretTerminal = {
         write: (text) => {
           output.write(text);
@@ -317,14 +366,12 @@ export function openSecretTerminal(
       try {
         output.write(`${ENTER_ALT_SCREEN}${BLANK}`);
         input.setRawMode?.(true);
-        input.on('data', reader.onData);
         input.resume();
         return await work(terminal);
       } finally {
-        input.off('data', reader.onData);
-        reader.discard();
         input.setRawMode?.(wasRaw);
         if (wasPaused) input.pause();
+        stopListening();
         output.write(`${BLANK}${LEAVE_ALT_SCREEN}`);
         tty.close();
       }
