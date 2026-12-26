@@ -281,7 +281,8 @@ function refusedModule(specifier: string, names: readonly string[]): string | un
   const module = specifier.replace(/^node:/u, '');
   if (names.length === 0) return undefined;
   if (module === 'process' || module === 'console') return `takes ${module} from a module`;
-  if (module === 'tty' && names.some((name) => name === 'WriteStream' || name === '*'))
+  // The `default` of a built-in module is the whole of it.
+  if (module === 'tty' && names.some((name) => ['WriteStream', '*', 'default'].includes(name)))
     return 'takes what makes a stream on a terminal';
   return undefined;
 }
@@ -318,7 +319,14 @@ function waysAround(file: string, source: string): string[] {
     node: ts.ImportSpecifier | ts.ExportSpecifier | ts.BindingElement,
   ): void => {
     const taken = node.propertyName;
-    if (taken === undefined || !(ts.isIdentifier(taken) || ts.isStringLiteralLike(taken))) return;
+    if (taken === undefined) return;
+    if (ts.isComputedPropertyName(taken)) {
+      const name = taken.expression;
+      if (ts.isStringLiteralLike(name) && DESCRIPTOR_WRITES.has(name.text))
+        report(node, `takes ${name.text} of node:fs by a computed name`);
+      return;
+    }
+    if (!(ts.isIdentifier(taken) || ts.isStringLiteralLike(taken))) return;
     if (DESCRIPTOR_WRITES.has(taken.text) && node.name.getText(root) !== taken.text)
       report(node, `takes ${taken.text} of node:fs under another name`);
   };
@@ -522,6 +530,11 @@ describe('the product source of this package writes to a terminal stream through
     ],
     ["export { writeSync as put } from 'fs';", 'takes writeSync of node:fs under another name'],
     [
+      "import * as fs from 'node:fs';\nconst { ['writeSync']: put } = fs;",
+      'takes writeSync of node:fs by a computed name',
+      2,
+    ],
+    [
       "import * as fs from 'node:fs';\nconst { writeSync: put } = fs;",
       'takes writeSync of node:fs under another name',
       2,
@@ -561,6 +574,8 @@ describe('the product source of this package writes to a terminal stream through
     ["import { ReadStream, WriteStream as Out } from 'tty';", 'takes what makes a stream'],
     ["import * as tty from 'node:tty';\nnew tty.WriteStream(fd);", 'takes what makes a stream'],
     ["import tty from 'node:tty';", 'takes what makes a stream'],
+    ["import { default as tty } from 'node:tty';", 'takes what makes a stream'],
+    ["export { default } from 'node:tty';", 'takes what makes a stream'],
     ["const { WriteStream } = await import('node:tty');", 'takes what makes a stream'],
   ])(
     'a file that does is named with its line and what to do instead: %s',
