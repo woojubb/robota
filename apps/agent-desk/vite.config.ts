@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
+import { designAssets } from '@robota-sdk/product-design/vite';
 import { staticPages } from '@robota-sdk/service-kit/page-build';
 import react from '@vitejs/plugin-react';
 import * as vite from 'vite';
@@ -67,6 +68,7 @@ export default vite.defineConfig({
   root: web(''),
   publicDir: 'public',
   plugins: [
+    designAssets,
     messageSections(),
     react(),
     embedScript(),
@@ -75,7 +77,7 @@ export default vite.defineConfig({
       vite,
       renderer: 'static/render.tsx',
       shell: 'index.html',
-      plugins: () => [messageSections()],
+      plugins: () => [designAssets, messageSections()],
     }),
     apiStandIn(),
   ],

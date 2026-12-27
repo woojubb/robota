@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
+import { designAssets } from '@robota-sdk/product-design/vite';
 import { staticPages } from '@robota-sdk/service-kit/page-build';
 import react from '@vitejs/plugin-react';
 import * as vite from 'vite';
@@ -31,6 +32,7 @@ export default vite.defineConfig({
   root: web(''),
   publicDir: 'public',
   plugins: [
+    designAssets,
     react(),
     staticPages({
       app,
@@ -38,6 +40,7 @@ export default vite.defineConfig({
       renderer: 'static/render.tsx',
       shell: 'site/site.html',
       shellOnly: true,
+      plugins: () => [designAssets],
       fonts: {
         from: '@fontsource/ibm-plex-sans-kr',
         weights: [400, 500, 600],

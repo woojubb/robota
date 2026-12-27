@@ -1,9 +1,26 @@
+/* Reserve the utility reset's layer before controls, even when the host loads it later. */
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
 @import '@astryxdesign/theme-neutral/fonts.css';
 @import '@astryxdesign/core/reset.css';
 @import '@astryxdesign/core/astryx.css';
 @import '@astryxdesign/theme-neutral/theme.css';
 
 /* The first paint, portal roots and server-rendered pages share the same palette. */
+@layer reset {
+  [data-astryx-theme='neutral'] :where(p, small) {
+    color: inherit;
+    font: inherit;
+  }
+  [data-astryx-theme='neutral'] :where(h1, h2, h3, h4, h5, h6) {
+    color: inherit;
+  }
+}
+
+div[data-astryx-theme='neutral'] {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 :root,
 [data-astryx-theme='neutral'] {
   --pd-canvas: light-dark(#f6f6ef, #101a18);
