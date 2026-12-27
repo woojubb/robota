@@ -459,7 +459,7 @@ export function createPersonalCapabilities(
   const channelSink: IDeliverySink = {
     id: 'channels',
     deliver: async (message) => {
-      if (channels.channels().length === 0) throw new Error('No channel is connected');
+      if (!channels.canNotify()) throw new Error('No channel accepts notifications');
       await channels.notify(message.text);
     },
   };

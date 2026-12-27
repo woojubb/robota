@@ -98,6 +98,7 @@ describe.each(implementations)('channel hub over the %s', (_name, build) => {
       title: 'Concert tickets',
       detail: 'POST https://tickets.example/buy',
     });
+    expect(instance.canNotify()).toBe(true);
     expect(channel.approvalRequests).toEqual([
       {
         conversationId: 'dm-owner',
@@ -135,6 +136,26 @@ describe.each(implementations)('channel hub over the %s', (_name, build) => {
     );
     expect(channel.sent.every((message) => message.text.length <= 40)).toBe(true);
     expect(channel.approvalRequests).toEqual([]);
+    expect(channel.sent.map((message) => message.text).join(' ')).not.toContain('Tickets');
+    expect(channel.sent.map((message) => message.text).join(' ')).not.toContain('https://');
+  });
+
+  it('sends a Feed pointer without enabling goal reports or treating text as approval', async () => {
+    const { instance, answers } = hub();
+    const channel = await make({ capabilities: { actions: false } });
+    await instance.connect({
+      adapter: channel,
+      ownerSenderIds: ['owner'],
+      approvalConversationId: 'owner',
+    });
+    expect(instance.canNotify()).toBe(false);
+    await instance.notify('Private goal report');
+    await instance.announceApproval({ approvalId: 'a', title: 'Private', detail: 'Sensitive' });
+    expect(channel.sent).toEqual([
+      { conversationId: 'owner', text: 'Approval needed. Approve or decline it in your Feed.' },
+    ]);
+    await channel.press('a', true, 'owner');
+    expect(answers).toEqual([]);
   });
 
   it('refuses a channel with no owner identity, a duplicate, or actions it cannot ask with', async () => {
@@ -196,6 +217,12 @@ describe.each(implementations)('channel hub over the %s', (_name, build) => {
 });
 
 describe('splitting for a channel', () => {
+  it('keeps Unicode scalars intact and never sends whitespace-only parts', () => {
+    expect(splitForChannel('xx🚀xxx', 3)).toEqual(['xx🚀', 'xxx']);
+    expect(splitForChannel('🚀🚀', 1)).toEqual(['🚀', '🚀']);
+    expect(splitForChannel('     hello  ', 5)).toEqual(['hello']);
+  });
+
   it('keeps text whole when it fits and cuts at spaces otherwise', () => {
     expect(splitForChannel('short', 10)).toEqual(['short']);
     expect(splitForChannel('one two three four five', 10)).toEqual([

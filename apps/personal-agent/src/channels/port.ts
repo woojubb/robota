@@ -15,7 +15,7 @@ export interface IChannelCapabilities {
   readonly actions: boolean;
   readonly attachments: boolean;
   readonly voice: boolean;
-  /** The longest text one message may carry, when the platform limits it. */
+  /** The longest text a message may carry in Unicode code points, when the platform limits it. */
   readonly maxTextLength?: number;
 }
 
