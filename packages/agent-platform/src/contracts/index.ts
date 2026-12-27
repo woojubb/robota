@@ -323,8 +323,8 @@ export interface ICapabilitiesView {
 }
 
 /**
- * A project's connection to something outside the platform, such as an MCP server: public `config`,
- * and secrets (credentials) that are written but never read back; only their names are shown.
+ * A named project configuration such as a tool server or agent profile. Credentials, when present,
+ * are written but never read back. Only their names are shown.
  */
 export interface IConnectionView {
   name: string;
@@ -342,7 +342,7 @@ export interface IConnectionView {
   updatedAt: string;
 }
 
-/** Creating or replacing a connection. Without `secrets`, the stored ones are kept. */
+/** Creating or replacing a connection. Hosts may require deletion before a change of kind. */
 export interface IPutConnectionBody {
   kind: string;
   config: Record<string, unknown>;
@@ -387,6 +387,8 @@ export interface IConnectionField {
   required?: boolean;
   help?: string;
   choices?: string[];
+  /** Only an operator-owned project can enable this switch. */
+  operatorOnly?: boolean;
 }
 
 export interface IConnectionKindView {
@@ -395,7 +397,7 @@ export interface IConnectionKindView {
   description: string;
   fields: IConnectionField[];
   /** What the secrets are, such as request headers, and an example name for one. */
-  secrets: { label: string; help: string; example: string };
+  secrets: { label: string; help: string; example: string; enabled?: boolean };
 }
 
 /** One entry of the append-only run event log a deployment exports for billing or analytics. */

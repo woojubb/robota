@@ -2,8 +2,8 @@
 import type { IProjectView } from '../../contracts/index.js';
 import { el, field, link } from '../dom.js';
 import { count } from '../format.js';
-import { client, goOn, onSubmit, state } from '../state.js';
-import { connections } from './connections.js';
+import { client, goOn, onSubmit } from '../state.js';
+import { connections, projectKinds } from './connections.js';
 import { keys } from './keys.js';
 import { overview } from './overview.js';
 import { playground } from './playground.js';
@@ -74,6 +74,7 @@ const suspended = (project: IProjectView): HTMLElement | null =>
 const TABS = [
   ['overview', 'Overview'],
   ['playground', 'Playground'],
+  ['tools', 'Agent tools'],
   ['connections', 'Connections'],
   ['webhook', 'Webhook'],
   ['keys', 'API keys'],
@@ -87,12 +88,16 @@ export async function projectPage(
   detail: string | undefined,
 ): Promise<HTMLElement> {
   const project = await client.getProject(id);
+  const tabs = TABS.filter(([key]) =>
+    key === 'tools' || key === 'connections' ? projectKinds(key).length > 0 : true,
+  );
   const current =
-    page === 'runs' ? 'overview' : (TABS.find(([key]) => key === page)?.[0] ?? 'overview');
+    page === 'runs' ? 'overview' : (tabs.find(([key]) => key === page)?.[0] ?? 'overview');
   const bodies: Record<(typeof TABS)[number][0], () => HTMLElement | Promise<HTMLElement>> = {
     overview: () => (page === 'runs' && detail ? runPage(project, detail) : overview(project)),
     playground: () => playground(project, detail),
-    connections: () => connections(project),
+    tools: () => connections(project, 'tools'),
+    connections: () => connections(project, 'connections'),
     webhook: () => webhook(project),
     keys: () => keys(project),
     settings: () => settings(project),
@@ -110,16 +115,15 @@ export async function projectPage(
       el(
         'nav',
         { class: 'tabs', attrs: { 'aria-label': 'Project' } },
-        ...TABS.filter(([key]) => key !== 'connections' || state.connectionKinds.length > 0).map(
-          ([key, label]) =>
-            el(
-              'a',
-              {
-                href: `#/projects/${id}/${key}`,
-                ...(key === current ? { attrs: { 'aria-current': 'page' } } : {}),
-              },
-              label,
-            ),
+        ...tabs.map(([key, label]) =>
+          el(
+            'a',
+            {
+              href: `#/projects/${id}/${key}`,
+              ...(key === current ? { attrs: { 'aria-current': 'page' } } : {}),
+            },
+            label,
+          ),
         ),
       ),
     ),

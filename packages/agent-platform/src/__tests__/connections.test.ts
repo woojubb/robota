@@ -56,6 +56,38 @@ describe('project connections through the gateway', () => {
     ]);
   });
 
+  it('checks restricted switches against project ownership, even for operator writes', async () => {
+    h = await startHarness({
+      connectionKinds: [
+        {
+          kind: 'options',
+          describe: () => ({
+            title: 'Options',
+            description: 'Public configuration only.',
+            fields: [{ key: 'paid', label: 'Paid', type: 'boolean', operatorOnly: true }],
+            secrets: { enabled: false, label: '', help: '', example: '' },
+          }),
+          normalize: (config) => ({ config }),
+        },
+      ],
+    });
+    const { id: owner } = await h.host.accounts.create(
+      'member@example.com',
+      'correct horse battery',
+    );
+    const owned = await h.host.directory.createProject('member', {}, owner);
+    const operated = await h.client.createProject('operated');
+    const options = { kind: 'options', config: { paid: true } };
+    expect(await code(h.client.putConnection(owned.id, 'a', options))).toBe('invalid_request');
+    expect(
+      await code(h.client.putConnection(operated.id, 'a', { ...options, secrets: { k: 'x' } })),
+    ).toBe('invalid_request');
+    expect(await code(h.client.putConnection(operated.id, 'a', options))).toBe('ok');
+    expect(
+      await code(h.client.putConnection(owned.id, 'a', { ...options, config: { paid: false } })),
+    ).toBe('ok');
+  });
+
   it('stores a connection and shows its secrets by name only', async () => {
     const { project, client } = await setup();
     const saved = await client.putConnection(project.id, 'svc', demo);
@@ -71,7 +103,7 @@ describe('project connections through the gateway', () => {
     expect(JSON.stringify(listed)).not.toContain('s3cret');
   });
 
-  it('keeps the secrets when a connection is replaced without them, and drops them for another kind', async () => {
+  it('keeps the secrets when a connection is replaced without them', async () => {
     const { project, client } = await setup();
     await client.putConnection(project.id, 'svc', demo);
     const edited = await client.putConnection(project.id, 'svc', {
@@ -91,6 +123,26 @@ describe('project connections through the gateway', () => {
       kind: 'demo',
       config: { endpoint: 'https://svc2.example' },
       authorization: true,
+    });
+  });
+
+  it('requires explicit deletion to change kind, preserving the service and its credentials', async () => {
+    h = await startHarness({
+      capabilities: [connectionReadBinding()],
+      connectionKinds: [demoConnectionKind, { ...demoConnectionKind, kind: 'other' }],
+      directory: { lockConnectionKinds: true },
+    });
+    const { id } = await h.client.createProject('isolated');
+    const other = { kind: 'other', config: { endpoint: 'https://other.example' } };
+    await h.client.putConnection(id, 'desk', demo);
+    expect(await code(h.client.putConnection(id, 'desk', other))).toBe('invalid_request');
+    expect(await h.client.listConnections(id)).toMatchObject([
+      { name: 'desk', kind: demo.kind, config: demo.config, secretNames: ['authorization'] },
+    ]);
+    await h.client.deleteConnection(id, 'desk');
+    expect(await h.client.putConnection(id, 'desk', other)).toMatchObject({
+      kind: 'other',
+      secretNames: [],
     });
   });
 
@@ -210,6 +262,20 @@ describe.each(STORAGES)('connection rules over %s storage', (_name, make) => {
     expect(await ledger.connection(ref, 'w', 'svc')).toBeUndefined();
   });
 
+  it('admits one kind when two creations race for the same name', async () => {
+    const directory = new Directory(make(), undefined, { lockConnectionKinds: true });
+    const { id } = await directory.createProject('race');
+    const results = await Promise.all(
+      ['first', 'second'].map((kind) =>
+        code(directory.putConnection(id, 'shared', { kind, config: {} })),
+      ),
+    );
+    expect(results.toSorted()).toEqual(['invalid_request', 'ok']);
+    expect(await directory.listConnections(id)).toMatchObject([
+      { name: 'shared', kind: results[0] === 'ok' ? 'first' : 'second' },
+    ]);
+  });
+
   it('caps connections per project and orders them by name', async () => {
     const storage = make();
     const directory = new Directory(storage, undefined, { maxConnectionsPerProject: 2 });
@@ -239,16 +305,24 @@ describe('what a capability knows of the project that asks', () => {
         return binding.capability.normalize(raw, context);
       },
     };
-    const h = await startHarness({ capabilities: [{ ...binding, capability }] });
+    const h = await startHarness({
+      capabilities: [{ ...binding, capability }],
+      connectionKinds: [demoConnectionKind],
+    });
     const { id: owner } = await h.host.accounts.create('ada@example.com', 'correct horse battery');
     const owned = await h.host.directory.createProject('owned', {}, owner);
     const operated = await h.host.directory.createProject('operated');
+    await h.client.putConnection(owned.id, 'public', demo);
     for (const { id } of [owned, operated]) {
       const run = { capability: TEXT_ECHO, request: { text: 'hi' } };
       await h.client.runInProject(id, `run-owner-${id}`, run);
     }
     expect(seen).toEqual([
-      { projectId: owned.id, ownerId: owner, connections: [] },
+      {
+        projectId: owned.id,
+        ownerId: owner,
+        connections: [{ name: 'public', kind: 'demo', config: demo.config }],
+      },
       { projectId: operated.id, connections: [] },
     ]);
     await h.close();

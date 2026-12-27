@@ -152,7 +152,7 @@ export class PlatformClient {
       await this.call<{ connections: IConnectionView[] }>(ROUTES.connectionList, { projectId })
     ).connections;
   }
-  /** Create or replace a connection; without `secrets`, the stored ones are kept. */
+  /** Create or replace a connection. Without `secrets`, the same kind keeps the stored ones. */
   putConnection(
     projectId: string,
     name: string,

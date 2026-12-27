@@ -33,6 +33,7 @@ export class Directory implements IDirectory {
   private readonly memberLimits: ILimits;
   private readonly maxProjectsPerAccount: number;
   private readonly maxConnectionsPerProject: number;
+  private readonly lockConnectionKinds: boolean;
   private readonly newProjectId: () => string;
   private readonly secretBox: ISecretBox | undefined;
   private readonly onProjectRemoved: ((projectId: string) => void) | undefined;
@@ -51,6 +52,7 @@ export class Directory implements IDirectory {
     this.memberLimits = options.memberLimits ?? MEMBER_LIMITS;
     this.maxProjectsPerAccount = options.maxProjectsPerAccount ?? MEMBER_PROJECTS;
     this.maxConnectionsPerProject = options.maxConnectionsPerProject ?? 20;
+    this.lockConnectionKinds = options.lockConnectionKinds ?? false;
     this.newProjectId = options.newProjectId ?? newProjectId;
     this.secretBox = options.secretBox;
     this.onProjectRemoved = options.onProjectRemoved;
@@ -262,6 +264,11 @@ export class Directory implements IDirectory {
       const project = requireProject(await tx.getProject(projectId));
       const existing = await tx.getConnection(projectId, name);
       if (expected && existing?.updatedAt !== expected.version) return undefined;
+      if (this.lockConnectionKinds && existing && existing.kind !== input.kind)
+        throw new DomainError(
+          'invalid_request',
+          'Another kind of connection already uses this name. Choose another name or delete the existing entry first.',
+        );
       if (
         !existing &&
         (await tx.listConnections(projectId)).length >= this.maxConnectionsPerProject
@@ -272,16 +279,7 @@ export class Directory implements IDirectory {
         );
       }
       // Secrets are written, never read back, so a form that does not resend them keeps them.
-      const kept =
-        existing?.kind === input.kind
-          ? {
-              secretNames: existing.secretNames,
-              ...(existing.sealedSecrets !== undefined
-                ? { sealedSecrets: existing.sealedSecrets }
-                : {}),
-            }
-          : { secretNames: [] };
-      const secrets = sealed ?? kept;
+      const secrets = sealed ?? (existing?.kind === input.kind ? existing : { secretNames: [] });
       const connection: IConnection = {
         projectId,
         name,
