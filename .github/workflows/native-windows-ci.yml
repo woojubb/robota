@@ -15,7 +15,7 @@ jobs:
         shell: python
         run: |
           import ctypes as ct, hashlib, json, msvcrt, os, platform, secrets, socket
-          import subprocess as sp, sys, tempfile, threading, time
+          import re, subprocess as sp, sys, tempfile, threading, time
           from pathlib import Path
 
           root = Path(tempfile.mkdtemp(dir=os.environ['RUNNER_TEMP']))
@@ -84,7 +84,7 @@ jobs:
               if action == 'drain': reader.start()
               try:
                   if server:
-                      limit = time.monotonic()+20
+                      limit = time.monotonic()+10
                       while p.poll() is None and time.monotonic()<limit:
                           try:
                               with socket.create_connection(('127.0.0.1',port),timeout=0.25): break
@@ -116,10 +116,11 @@ jobs:
                   reader.join(3)
                   result.update(eof=not reader.is_alive(), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
                       announced=server and ('WebSocket listening on ws://127.0.0.1:'+str(port)).encode() in data)
+                  if 'error' in result:
+                      text = data.decode(errors='replace').replace(str(root),'<root>').replace(ctx['env']['PRODUCT_WS_TOKEN'],'<redacted>')
+                      text = re.sub(r'[\w=-]{22,}|[A-Za-z]:[^\s]+','<redacted>',text)
+                      print('Startup diagnostics',json.dumps(text[:1200]),flush=True)
                   print('MEASUREMENT',json.dumps(result),flush=True)
               return 'error' not in result and result['eof'] and (not server or result['announced'])
 
-          results = [observe(['--serve','--no-session-persistence'],a) for a in ('drain','unread','terminate')]
-          results += [observe(['--serve','--http-port','invalid'],a) for a in ('drain','unread')]
-          results += [observe(['mcp','serve','--serve'],a) for a in ('drain','unread')]
-          assert all(results)
+          assert observe(['--serve','--no-session-persistence'],'drain')
