@@ -18,6 +18,8 @@ import type { IUnsent } from './outbox';
 
 export interface IDesk {
   person: string;
+  /** The latest change seen on this device, including removals outside the loaded page. */
+  rev: number;
   profile: IProfile;
   /** The conversation, the oldest first. */
   items: readonly IItem[];

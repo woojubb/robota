@@ -1,5 +1,21 @@
 {
   "label": "Conversation",
+  "find": {
+    "title": "Find in conversation",
+    "label": "Words to find",
+    "hint": "Search past messages without asking the assistant.",
+    "submit": "Find",
+    "close": "Close",
+    "busy": "Looking for messages…",
+    "failed": "Couldn’t search the conversation. Please try again.",
+    "changed": "The conversation changed. Search again to see current results.",
+    "missing": "This message is no longer available.",
+    "empty": "No matching messages. Try a shorter phrase.",
+    "found": "Matches · {count}",
+    "limit": "Showing the latest {count} matches. Try a longer phrase to narrow the results.",
+    "person": "You",
+    "assistant": "Desk"
+  },
   "mine": "You:",
   "box": {
     "label": "Message",

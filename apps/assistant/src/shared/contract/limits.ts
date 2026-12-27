@@ -1,6 +1,8 @@
 /** Every amount the service keeps to, and the pages state. */
 export const LIMITS = {
   messageChars: 4_000,
+  threadSearchChars: 100,
+  threadMatches: 20,
   messagesPerDay: 100,
   /** Messages that may wait while one is answered. */
   waitingMessages: 10,

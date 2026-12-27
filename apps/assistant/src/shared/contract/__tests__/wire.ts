@@ -7,6 +7,7 @@ export const WIRE: readonly (readonly [route: string, sent: string, body?: objec
   ['GET /start', 'GET /api/me/start'],
   ['GET /changes', 'GET /api/me/changes?after=7&wait=20&looking=1'],
   ['POST /messages', 'POST /api/me/messages', { id: 'm1', text: 'Hi', at: '2026-12-20' }],
+  ['POST /thread/search', 'POST /api/me/thread/search', { text: 'Train to Paris' }],
   ['GET /thread', 'GET /api/me/thread?before=40'],
   ['DELETE /turns/:id/words', 'DELETE /api/me/turns/a_b-1/words', {}],
   ['POST /turns/:id/again', 'POST /api/me/turns/a_b-1/again', {}],

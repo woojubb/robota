@@ -1,0 +1,77 @@
+.thread-search {
+  margin-inline-start: auto;
+}
+.thread-search + nav {
+  margin-inline-start: 0;
+}
+.thread-search > .button {
+  min-width: 2.75rem;
+  padding-inline: 0.5rem;
+}
+.thread-find {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0.375rem;
+  margin-block: 1rem 0.625rem;
+}
+.thread-find-status,
+.thread-matches span {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+.thread-matches {
+  max-height: 48dvh;
+  margin-top: 0.75rem;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+.thread-matches button {
+  display: grid;
+  width: 100%;
+  gap: 0.25rem;
+  padding: 0.75rem 0.5rem;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  color: var(--ink);
+  background: transparent;
+  text-align: start;
+  overflow-wrap: anywhere;
+  outline-offset: -3px;
+  cursor: pointer;
+}
+.thread-matches button:hover,
+.thread-matches button:focus-visible {
+  background: var(--sunk);
+}
+.thread-matches mark {
+  color: inherit;
+  background: transparent;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.17em;
+}
+@media (max-width: 37rem) {
+  .thread-search > .button span {
+    display: none;
+  }
+  .thread-search + nav {
+    margin-inline-start: auto;
+  }
+}
+@media (max-width: 26rem) {
+  .thread-search + nav {
+    flex-wrap: wrap;
+  }
+  .thread-search + nav a {
+    padding-inline: 0.25rem;
+    overflow-wrap: normal;
+  }
+  .thread-find {
+    grid-template-columns: 1fr 1fr;
+  }
+  .thread-find .input {
+    grid-column: 1 / -1;
+  }
+}

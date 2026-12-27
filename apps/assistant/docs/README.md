@@ -4,6 +4,14 @@ A Cloudflare Worker with two kinds of SQLite-backed Durable Objects: one `Direct
 `Person` for everything of each person. Every answer is a run on the hosted Robota platform, reached through
 its public HTTP API with a project key. What the service promises is in [SPEC.md](SPEC.md).
 
+## Finding a past message
+
+In Conversation, choose the magnifying glass **Find in conversation**, enter a phrase and press Enter.
+Choose a result to open and highlight the original message. Escape closes the search.
+Desk searches your account's conversation, including messages outside the loaded page, and shows up to
+20 recent matches. It leaves out removed messages, messages excluded from recall and questions still
+waiting for an answer. The search does not send a prompt to the model or save the query.
+
 ## Locally
 
 ```bash

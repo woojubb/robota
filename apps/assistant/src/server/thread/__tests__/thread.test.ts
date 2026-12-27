@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { IItem } from '../../../shared/contract';
 import { stage, type IStageOptions } from '../../__tests__/stage';
 import type { INewItem, IPorts } from '../../person/ports';
+import korean from './__fixtures__/korean.json';
 
 const DAY = 86_400_000;
 
@@ -259,6 +260,70 @@ describe('what a run or a search reads', () => {
     expect(texts(thread().history(bounds))).toHaveLength(1);
     expect(texts(thread().ofTurns(['t1']))).toHaveLength(3);
     expect(thread().find([], 9)).toEqual([]);
+  });
+});
+
+describe('finding an earlier message', () => {
+  const route = 'POST /thread/search';
+  const search = (s: ReturnType<typeof stage>, text: unknown) =>
+    s.request<{ matches: Pick<IItem, 'pos' | 'who' | 'text' | 'at'>[] }>(route, { body: { text } });
+
+  it('finds a literal phrase outside the loaded page and sends only the words around it', async () => {
+    const { s, add } = setting();
+    const mine = add('Train tickets 50%_off', {
+      who: 'person', cause: 'said', turn: 'one', id: 'internal-identifier',
+    });
+    const reply = add('Train tickets 50%_off are available.', {
+      turn: 'one', sources: [{ title: 'Extra', url: 'https://example.org/private' }],
+    });
+    add('Train tickets 5000 off');
+    add('50%_off on tickets, train details');
+    const old = add('a'.repeat(500) + korean.phrase + 'b'.repeat(500));
+    for (let i = 0; i < 60; i += 1) add('A later message');
+    const before = s.core.revs();
+    const at = new Date(s.world.now).toISOString();
+    const result = await search(s, '  train TICKETS 50%_off ');
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ matches: [
+      { pos: reply, who: 'assistant', at, text: 'Train tickets 50%_off are available.' },
+      { pos: mine, who: 'person', at, text: 'Train tickets 50%_off' },
+    ] });
+    const hit = (await search(s, korean.phrase)).body.matches[0];
+    expect(hit?.pos).toBe(old);
+    expect(hit?.text).toContain(korean.phrase);
+    expect(hit?.text.length).toBeLessThan(256);
+    expect(s.core.revs()).toEqual(before);
+    expect(s.platform.runs.size).toBe(0);
+    expect((await search(stage(), korean.phrase)).body.matches).toEqual([]);
+  });
+
+  it('finds an accented place name literally and keeps its excerpt aligned after dotted capitals', async () => {
+    const { s, add } = setting();
+    const pos = add('Train from Évry');
+    const longer = add('İ'.repeat(80) + 'Train from Évry' + 'x'.repeat(80));
+    const matches = (await search(s, 'Évry')).body.matches;
+    expect(matches.map((hit) => hit.pos)).toEqual([longer, pos]);
+    expect(matches[0]?.text).toContain('Train from Évry');
+    expect((await search(s, 'train FROM Évry')).body.matches).toHaveLength(2);
+  });
+
+  it('excludes removed, hushed, queued and unfinished words', async () => {
+    const { s, add, thread } = setting({ turns: { view: () => ({ id: 'active', state: 'working' }) } });
+    thread().remove([add('private message')]);
+    add('private message', { turn: 'forgotten' });
+    thread().hush(['forgotten']);
+    add('private message', { who: 'person', cause: 'said' });
+    add('private message', { who: 'person', cause: 'said', turn: 'active' });
+    expect((await search(s, 'private message')).body).toEqual({ matches: [] });
+  });
+
+  it('bounds the query and returns only the newest twenty matches', async () => {
+    const { s, add } = setting();
+    for (const invalid of [null, 1, '  ', 'x'.repeat(101), 'a\0b'])
+      expect((await search(s, invalid)).status).toBe(400);
+    const positions = Array.from({ length: 22 }, () => add('another ticket'));
+    expect((await search(s, 'ticket')).body.matches.map(({ pos }) => pos))
+      .toEqual(positions.reverse().slice(0, 20));
   });
 });
 
