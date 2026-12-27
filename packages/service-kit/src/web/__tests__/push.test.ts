@@ -1,9 +1,14 @@
-// @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { browserPush, madeWithPushKey } from '../push.js';
 
-const push = browserPush({ scope: '/alerts/', script: '/worker.js', readyMs: 100 });
+const origin = 'https://alerts.example';
+const push = browserPush({
+  scope: '/alerts/',
+  script: '/worker.js',
+  readyMs: 100,
+  page: () => ({ location: { origin }, navigator }),
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -13,14 +18,14 @@ afterEach(() => {
 
 function browser() {
   const worker = Object.assign(new EventTarget(), {
-    scriptURL: new URL('/worker.js', location.origin).href,
+    scriptURL: new URL('/worker.js', origin).href,
     state: 'installing',
   });
   const subscribe = vi.fn(async ({ applicationServerKey }: { applicationServerKey: Uint8Array }) => ({
     options: { applicationServerKey: applicationServerKey.buffer },
   }));
   const registration = Object.assign(new EventTarget(), {
-    scope: new URL('/alerts/', location.origin).href,
+    scope: new URL('/alerts/', origin).href,
     active: null as typeof worker | null,
     installing: worker,
     pushManager: { getSubscription: async () => null, subscribe },
@@ -87,11 +92,23 @@ it('refuses a different active script even if it replaced the worker during acti
   const { registration, worker, subscribe } = browser();
   const result = push.subscribe(() => 'AQID', () => true);
   await vi.advanceTimersByTimeAsync(0);
-  worker.scriptURL = new URL('/different.js', location.origin).href;
+  worker.scriptURL = new URL('/different.js', origin).href;
   worker.state = 'activated';
   registration.active = worker;
   worker.dispatchEvent(new Event('statechange'));
   await expect(result).rejects.toMatchObject({ reason: 'conflict' });
   expect(subscribe).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('refuses identical paths on another origin even if the registration reports both there', async () => {
+  const { registration, worker, subscribe } = browser();
+  registration.scope = 'https://other.example/alerts/';
+  worker.scriptURL = 'https://other.example/worker.js';
+  worker.state = 'activated';
+  registration.active = worker;
+  await expect(push.subscribe(() => 'AQID', () => true)).rejects.toMatchObject({
+    reason: 'conflict',
+  });
+  expect(subscribe).not.toHaveBeenCalled();
 });

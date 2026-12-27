@@ -3,6 +3,11 @@ interface IPushWorker {
   scope: string;
   script: string;
   readyMs: number;
+  /** Read only when the host uses push, after its browser support check. */
+  page(): {
+    location: Pick<Location, 'origin'>;
+    navigator: Pick<Navigator, 'serviceWorker'>;
+  };
 }
 
 export class PushWorkerError extends Error {
@@ -67,18 +72,18 @@ function activate(
 }
 
 /** No permission prompt or registration on a read. The caller owns consent and account policy. */
-export function browserPush({ scope, script, readyMs }: IPushWorker) {
+export function browserPush({ scope, script, readyMs, page }: IPushWorker) {
   const exact = (entry: ServiceWorkerRegistration) =>
-    entry.scope === new URL(scope, location.href).href;
+    entry.scope === new URL(scope, page().location.origin).href;
 
   function owns(entry: ServiceWorkerRegistration): boolean {
     const all = workers(entry);
-    const url = new URL(script, location.href).href;
+    const url = new URL(script, page().location.origin).href;
     return exact(entry) && all.length > 0 && all.every((worker) => worker.scriptURL === url);
   }
 
   async function registration(): Promise<ServiceWorkerRegistration | undefined> {
-    const entry = await navigator.serviceWorker.getRegistration(scope);
+    const entry = await page().navigator.serviceWorker.getRegistration(scope);
     return entry && owns(entry) ? entry : undefined;
   }
 
@@ -94,9 +99,10 @@ export function browserPush({ scope, script, readyMs }: IPushWorker) {
     readKey: () => string | Promise<string>,
     mayReuse: () => boolean | Promise<boolean>,
   ): Promise<PushSubscription> {
-    const existing = await navigator.serviceWorker.getRegistration(scope);
+    const { serviceWorker } = page().navigator;
+    const existing = await serviceWorker.getRegistration(scope);
     if (existing && exact(existing) && !owns(existing)) throw new PushWorkerError('conflict');
-    const entry = await navigator.serviceWorker.register(script, { scope });
+    const entry = await serviceWorker.register(script, { scope });
     await activate(entry, owns, readyMs);
     const key = keyBytes(await readKey());
     if (!owns(entry)) throw new PushWorkerError('conflict');

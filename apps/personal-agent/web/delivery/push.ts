@@ -15,7 +15,12 @@ import type { IPushStatusView } from '../../src/delivery/contract.js';
 /** A stable registration that does not control the authenticated page or another app's pages. */
 export const PUSH_WORKER = '/push-worker.js';
 export const PUSH_SCOPE = '/__robota_personal_push__/';
-export const personalPush = browserPush({ scope: PUSH_SCOPE, script: PUSH_WORKER, readyMs: 15_000 });
+export const personalPush = browserPush({
+  scope: PUSH_SCOPE,
+  script: PUSH_WORKER,
+  readyMs: 15_000,
+  page: () => window,
+});
 
 /** Whether this browser can take a push: a worker, the push manager and notifications, on a secure page. */
 export function pushSupported(): boolean {

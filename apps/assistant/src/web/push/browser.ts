@@ -7,7 +7,12 @@ import { browserPush, madeWithPushKey } from '@robota-sdk/service-kit/web';
 import type { TCall } from '../app/client';
 import { clearOwner, readOwner, writeOwner } from './owner';
 
-const push = browserPush({ scope: '/app', script: '/worker.js', readyMs: 10_000 });
+const push = browserPush({
+  scope: '/app',
+  script: '/worker.js',
+  readyMs: 10_000,
+  page: () => window,
+});
 const LABEL_CHARS = 80;
 
 export type TStanding = 'impossible' | 'refused' | 'off' | 'on' | 'other';
