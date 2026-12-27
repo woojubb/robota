@@ -21,7 +21,7 @@ import {
 
 const run = promisify(execFile);
 const MODELS = { models: ['a'], defaultModel: 'a' };
-const agentRun = createAgentRunCapability(MODELS);
+const agentRun = createAgentRunCapability({ ...MODELS, forecast: true });
 const agentTurn = createAgentTurnCapability(MODELS);
 const guideOf = (capability: ICapability<never>) =>
   capability.describe().guide as unknown as ICapabilityGuide;
@@ -166,12 +166,26 @@ describe('what the agent capabilities say about themselves', () => {
   });
 
   it('shows requests and answers the capability accepts', () => {
-    const context = { projectId: 'p_test', connections: [{ name: 'catalog', kind: 'mcp' }] };
+    const context = {
+      projectId: 'p_test',
+      connections: [
+        { name: 'catalog', kind: 'mcp' },
+        { name: 'morning', kind: 'agent-profile', config: { weather: true, dailyFortune: true } },
+      ],
+    };
     for (const code of everySample.filter(({ language }) => language === 'json')) {
       const value = JSON.parse(code.source) as { capability?: string; request?: unknown };
       if (value.capability) void agentRun.normalize(value.request, context);
     }
     const codes = codesOf(guide.steps);
+    const saved = JSON.parse(sample(codes, 'Request body for a saved profile')) as {
+      request: unknown;
+    };
+    expect(agentRun.normalize(saved.request, context)).toMatchObject({
+      agentProfile: 'morning',
+      builtins: { weather: true, dailyFortune: true },
+    });
+    expect(() => agentRun.normalize(saved.request, { ...context, connections: [] })).toThrow();
     const asked = JSON.parse(sample(codes, 'What the waiting run asks')) as unknown;
     const { answer } = JSON.parse(sample(codes, 'Your decision, posted to /answer')) as {
       answer: unknown;

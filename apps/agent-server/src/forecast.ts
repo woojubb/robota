@@ -55,7 +55,8 @@ interface IOptions {
 interface IHour {
   at: number;
   degrees: number;
-  detail: string;
+  weather: string;
+  precipitation?: string;
 }
 
 interface IForecast {
@@ -113,8 +114,8 @@ function kmaHours(data: unknown, date: string, time: string): IHour[] {
     if (!validDegrees(degrees)) continue;
     const pop = hour.get('POP') ?? NaN;
     const weather = wet[hour.get('PTY') ?? 0] || sky[hour.get('SKY') ?? 0] || '';
-    const chance = pop >= 0 && pop <= 100 ? ` ${pop}% precipitation probability` : '';
-    hours.push({ at, degrees, detail: weather + chance });
+    const chance = pop >= 0 && pop <= 100 ? `${pop}% precipitation probability` : undefined;
+    hours.push({ at, degrees, weather, precipitation: chance });
   }
   return hours;
 }
@@ -180,9 +181,9 @@ function metHours(properties: IMetData): IHour[] {
     const amount = next?.details.precipitation_amount ?? NaN;
     const rain =
       units.precipitation_amount === 'mm' && Number.isFinite(amount) && amount >= 0 && amount <= 500
-        ? ` ${amount} mm`
-        : '';
-    hours.push({ at, degrees, detail: weather + rain });
+        ? `${amount} mm`
+        : undefined;
+    hours.push({ at, degrees, weather, precipitation: rain });
   }
   return hours;
 }
@@ -209,19 +210,42 @@ async function international(
 
 function summary(forecast: IForecast, city: string, date: string, now: number) {
   if (!validIssue(forecast.issued, now)) throw unavailable();
-  const hours = forecast.hours
-    .filter(({ at }) => at + HOUR > now && local(at).startsWith(date))
-    .sort((a, b) => a.at - b.at);
-  if (!hours.length) throw unavailable();
-  const timeline = hours.map(({ at, degrees, detail }) =>
-    `${local(at).slice(11)} ${degrees}°C ${detail}`.trim(),
-  );
+  const byHour = new Map<number, IHour>();
+  for (const hour of forecast.hours) {
+    if (hour.at + HOUR > now && local(hour.at).startsWith(date)) byHour.set(hour.at, hour);
+  }
+  if (!byHour.size) throw unavailable();
+  const midnight = Date.parse(date + 'T00:00:00+09:00');
+  const missing: string[] = [];
+  const timeline: string[] = [];
+  let precipitationHours = 0;
+  for (let at = midnight; at < midnight + 24 * HOUR; at += HOUR) {
+    const clock = local(at).slice(11);
+    const hour = byHour.get(at);
+    if (!hour) {
+      missing.push(clock);
+      continue;
+    }
+    if (hour.precipitation !== undefined) precipitationHours++;
+    timeline.push(
+      [clock, `${hour.degrees}°C`, hour.weather, hour.precipitation ?? 'precipitation unknown']
+        .filter(Boolean)
+        .join(' '),
+    );
+  }
+  const coverage = missing.length
+    ? `Partial day: ${timeline.length}/24 hours. Missing: ${missing.join(', ')}. Report only listed hours, never a whole-day high or low.`
+    : 'Full day: 24/24 hours.';
   const { source } = forecast;
   const credit = source !== KMA ? ` (${LICENSE})` : '';
   return {
     text: [
       `${city}, South Korea · ${date} KST · forecast only, issued ${local(forecast.issued)} KST.`,
-      'Only the hours listed are covered. Do not infer full-day extremes from partial data.',
+      coverage,
+      `Precipitation data: ${precipitationHours}/24 hours.` +
+        (precipitationHours < 24
+          ? ' Missing data is unknown. Limit rain or snow claims to the covered times.'
+          : ''),
       timeline.join(' | '),
       source.title + credit,
     ].join('\n'),

@@ -159,7 +159,7 @@ export function agentRunGuide(bounds: {
   return {
     title: 'Run an agent',
     intro:
-      'The model reads your question, calls tools, reads what they return and goes on until it answers. You can give it functions of your own, the tools of remote MCP servers, or none.',
+      'The model reads your question, calls tools, reads what they return and goes on until it answers. You can select a saved tool profile, give it your own functions, connect remote MCP servers or run without tools.',
     steps: [
       {
         title: 'Ask a question',
@@ -190,6 +190,23 @@ export function agentRunGuide(bounds: {
         ],
       },
       {
+        title: 'Use a saved agent profile',
+        text: 'Open Agent tools in your project, choose Add agent profile and name it `morning`. Enable Weather forecast and Daily fortune and save. Select `morning` in the Playground or send its name as `agentProfile` with a new run. Each new run uses the settings saved in that project at submission. A run waiting for an answer keeps its original selection.\n\n`weather_forecast` covers today and tomorrow in supported Korean cities where the host offers forecasts. It uses the city area and reports the available hours in Korean time. `daily_fortune` generates a playful reading locally using the profile time zone (default `Asia/Seoul`). Web search and page reading require an eligible operator project. A profile cannot grant that access.\n\nUse a profile on its own without `builtins` or `web`. You can still supply your own functions under distinct names. Built-in tools run on the server and need no tool results from your program.',
+        code: [
+          {
+            title: 'Request body for a saved profile',
+            language: 'json',
+            source: `{
+  "capability": "agent.run@1",
+  "request": {
+    "agentProfile": "morning",
+    "input": "Will it rain in Seoul today? Add a playful daily fortune."
+  }
+}`,
+          },
+        ],
+      },
+      {
         title: 'Give the agent your tool',
         text: 'A tool is a name, a description and a JSON Schema for its arguments. The function itself stays in your program. When the agent wants it, the run stops as `requires_action` and lists the calls; your program runs them and posts one result for each, and the agent goes on. The arguments you get fit your schema, because a call that does not is answered on the platform and the agent puts it right.\n\nThis is a whole program. Save it, set `ROBOTA_API_KEY` to a project key, and run it with `node agent.mjs` (Node 22) or `python3 agent.py`. Then replace `find_order` with a function of yours.',
         code: [
@@ -199,7 +216,7 @@ export function agentRunGuide(bounds: {
       },
       {
         title: 'Continue the conversation',
-        text: 'Name a run that succeeded as `previousRunId` and the new run starts from its conversation. Keep one id for each conversation: the last run in it.\n\nThe messages carry over. `instructions`, `tools` and `connections` belong to one run, so send them again when the next one needs them.',
+        text: 'Name a run that succeeded as `previousRunId` and the new run starts from its conversation. Keep one id for each conversation: the last run in it.\n\nThe messages carry over. `instructions`, `agentProfile`, `tools` and `connections` belong to one run, so send them again when the next one needs them.',
         code: [
           {
             title: 'A follow-up question',
