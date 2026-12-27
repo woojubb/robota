@@ -318,6 +318,7 @@ export {
   addCommandContextReference,
   buildProviderProfile,
   buildProviderSetupPatch,
+  getProviderProfileCredentialMismatch,
   checkSettingsDocument,
   applyProviderConfiguration,
   applyProviderSwitch,

@@ -1,6 +1,7 @@
 import {
   findProviderDefinition,
-  isEnvReference,
+  getIncompatibleCredentialMessage,
+  getProviderCredentialRequirement,
   resolveEnvReference,
   normalizeProviderConfig,
 } from '@robota-sdk/agent-core';
@@ -26,14 +27,21 @@ export async function testProviderProfileCommand(
   if (!profile) {
     return { message: `Provider profile "${profileName}" was not found.`, success: false };
   }
+  const definition = profile.type
+    ? findProviderDefinition(options.providerDefinitions, profile.type)
+    : undefined;
+  const requirement = getProviderCredentialRequirement(definition);
   try {
     validateProviderProfile(profileName, profile, {
       providerDefinitions: options.providerDefinitions,
       ...(options.env === undefined ? {} : { env: options.env }),
     });
   } catch (error) {
+    if (error instanceof Error && error.message === requirement?.incompatible?.message) {
+      return { message: error.message, success: false };
+    }
     const referenceHint =
-      profile.apiKey !== undefined && isEnvReference(profile.apiKey)
+      profile.apiKey !== undefined && /^\$ENV:[A-Za-z_][A-Za-z0-9_]*$/u.test(profile.apiKey)
         ? ` Check ${profile.apiKey} in the host environment.`
         : '';
     return {
@@ -41,9 +49,6 @@ export async function testProviderProfileCommand(
       success: false,
     };
   }
-  const definition = profile.type
-    ? findProviderDefinition(options.providerDefinitions, profile.type)
-    : undefined;
   const probe = definition?.probeProfile ?? probeProviderProfile;
   const resolveEnvironment = resolveProviderEnvironment(options.env);
   const apiKey =
@@ -78,6 +83,8 @@ export async function testProviderProfileCommand(
       };
     }
   }
+  const mismatch = getIncompatibleCredentialMessage(requirement, resolvedProfile.apiKey);
+  if (mismatch !== undefined) return { message: mismatch, success: false };
   const result = await probe(resolvedProfile);
   return {
     message: result.ok

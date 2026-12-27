@@ -1,20 +1,15 @@
 import {
   credentialMustBeReference,
   findProviderDefinition,
-  getProviderCredentialRequirement,
   hasUsableSecretReference,
-  type IProviderCredentialRequirement,
   type TProviderDefinition,
   type TEnvResolver,
-  type TProviderCredentialField,
   type TProviderCredentialReference,
 } from '@robota-sdk/agent-core';
 
 import { isApiKeyPlaintext } from '../org-policy/org-policy-format.js';
-import { resolveProviderEnvironment } from './provider-environment.js';
-
-import type { TProviderEnvironment } from './provider-environment.js';
-import type { TProviderSettingsDocument } from './provider-settings.js';
+import { resolveProviderEnvironment, type TProviderEnvironment } from './provider-environment.js';
+import { providerCredentialIssue, type TProviderSettingsDocument } from './provider-settings.js';
 
 export type TSettingsCheck = 'missing' | 'valid' | 'corrupt' | 'incomplete';
 
@@ -67,26 +62,5 @@ function isUsableProviderProfile(
       !!profile.apiKeyRef.service?.trim() &&
       !!profile.apiKeyRef.account?.trim()
     );
-  const credentialRequirement = getProviderCredentialRequirement(definition);
-  if (credentialRequirement === undefined) return true;
-  return hasUsableRequiredProviderCredential(profile, definition, credentialRequirement, resolve);
-}
-
-function hasUsableRequiredProviderCredential(
-  profile: { apiKey?: string },
-  definition: TProviderDefinition,
-  requirement: IProviderCredentialRequirement,
-  resolve: TEnvResolver,
-): boolean {
-  return requirement.anyOf.some((field) =>
-    hasUsableSecretReference(resolveProviderCredentialValue(field, profile, definition), resolve),
-  );
-}
-
-function resolveProviderCredentialValue(
-  field: TProviderCredentialField,
-  profile: { apiKey?: string },
-  definition: TProviderDefinition,
-): string | undefined {
-  return profile[field] ?? definition.defaults?.[field];
+  return providerCredentialIssue(profile, definition, resolve) === undefined;
 }

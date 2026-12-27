@@ -3,10 +3,9 @@ import {
   findProviderDefinition,
   formatSupportedProviderTypes,
   getProviderCredentialRequirement,
-} from '@robota-sdk/agent-core';
-import {
+  getIncompatibleCredentialMessage,
+  ENV_REFERENCE_PREFIX,
   formatEnvReference,
-  hasUsableSecretReference,
   isEnvReference,
   resolveEnvReference,
 } from '@robota-sdk/agent-core';
@@ -19,7 +18,7 @@ import type {
   TProviderDefinition,
   IProviderCredentialRequirement,
   IProviderProfileConfig,
-  TProviderCredentialField,
+  TEnvResolver,
   TUniversalValue,
   TProviderCredentialReference,
 } from '@robota-sdk/agent-core';
@@ -161,7 +160,13 @@ export function validateProviderProfile(
   if (!profile.model) {
     throw new Error(`Provider profile "${profileName}" is missing model`);
   }
-  assertCredentialHeldAsReference(profile.type, profile.apiKey, definitions);
+  const issue = providerCredentialIssue(
+    profile,
+    definition,
+    resolveProviderEnvironment(options.env),
+  );
+  if (issue && issue !== 'missing') throw new Error(issue.message);
+  assertCredentialHeldAsReference(profile.type, profile.apiKey, definition);
   if (
     definition?.requiresApiKey === false &&
     profile.apiKey !== undefined &&
@@ -172,19 +177,9 @@ export function validateProviderProfile(
       `Provider profile "${profileName}" is missing apiKey: its configured environment reference is unset or invalid`,
     );
   }
-  const credentialRequirement = getProviderCredentialRequirement(definition);
-  if (
-    profile.apiKeyRef === undefined &&
-    credentialRequirement !== undefined &&
-    !hasUsableRequiredProviderCredential(
-      profile,
-      definition?.defaults,
-      credentialRequirement,
-      options.env,
-    )
-  ) {
+  if (issue === 'missing') {
     throw new Error(
-      `Provider profile "${profileName}" is missing ${formatCredentialRequirement(credentialRequirement)}`,
+      `Provider profile "${profileName}" is missing ${getProviderCredentialRequirement(definition)?.anyOf.join(' or ')}`,
     );
   }
 }
@@ -213,33 +208,39 @@ export function buildProviderProfile(
   ) {
     throw new Error('Provider setup has conflicting credential origins');
   }
-  const defaults = getProviderDefaults(input.type, options.providerDefinitions ?? []);
-  if (input.apiKeyEnv === undefined) {
-    assertCredentialHeldAsReference(input.type, input.apiKey, options.providerDefinitions ?? []);
-  }
-  if (input.apiKey !== undefined && input.apiKeyEnv === undefined) {
-    // eslint-disable-next-line no-console -- security warning surfaced to CLI user at setup time; no logger injected in this pure-function context
-    console.warn(
-      'API key stored as plain text in settings. Use --api-key-env for better security.',
-    ); // allow-console: security warning at setup time
-  }
-  if (input.apiKeyEnv !== undefined) {
-    // The referenced variable must exist when configuring — failing at
-    // first run with a generic missing-apiKey message diagnoses the wrong cause.
-    const envValue = resolveProviderEnvironment(options.env)(input.apiKeyEnv);
-    if (envValue === undefined || envValue.length === 0) {
-      throw new Error(
-        `Environment variable ${input.apiKeyEnv} is not set — set it before configuring ` +
-          `(the profile will reference $ENV:${input.apiKeyEnv})`,
-      );
-    }
-  }
+  const definition = findProviderDefinition(options.providerDefinitions ?? [], input.type);
+  const defaults = definition?.defaults ?? {};
   const apiKey =
     input.apiKeyEnv !== undefined
       ? formatEnvReference(input.apiKeyEnv)
       : input.apiKeyRef === undefined
         ? (input.apiKey ?? defaults.apiKey)
         : undefined;
+  if (input.apiKeyEnv !== undefined) {
+    const issue = apiKeyIssue(
+      apiKey,
+      getProviderCredentialRequirement(definition),
+      resolveProviderEnvironment(options.env),
+    );
+    if (issue === 'missing') {
+      throw new Error(
+        `Environment variable ${input.apiKeyEnv} is not set — set it before configuring ` +
+          `(the profile will reference $ENV:${input.apiKeyEnv})`,
+      );
+    }
+    if (issue) throw new Error(issue.message);
+  } else if (isApiKeyPlaintext(input.apiKey)) {
+    const message = getIncompatibleCredentialMessage(
+      getProviderCredentialRequirement(definition),
+      input.apiKey,
+    );
+    if (message !== undefined) throw new Error(message);
+    assertCredentialHeldAsReference(input.type, input.apiKey, definition);
+    // eslint-disable-next-line no-console -- security warning surfaced to CLI user at setup time; no logger injected in this pure-function context
+    console.warn(
+      'API key stored as plain text in settings. Use --api-key-env for better security.',
+    ); // allow-console: security warning at setup time
+  }
   const baseURL = input.baseURL ?? defaults.baseURL;
 
   return {
@@ -270,47 +271,68 @@ export function mergeProviderPatch(
 function assertCredentialHeldAsReference(
   type: string,
   apiKey: string | undefined,
-  providerDefinitions: readonly TProviderDefinition[],
+  definition: TProviderDefinition | undefined,
 ): void {
-  if (
-    isApiKeyPlaintext(apiKey) &&
-    credentialMustBeReference(findProviderDefinition(providerDefinitions, type))
-  ) {
+  if (isApiKeyPlaintext(apiKey) && credentialMustBeReference(definition)) {
     throw new Error(
       `Provider ${type} requires a credential reference ($ENV:VARIABLE_NAME or a host credential reference), not the secret itself`,
     );
   }
 }
 
-function getProviderDefaults(
-  type: string,
+type TCredentialIssue = 'missing' | { message: string };
+
+function apiKeyIssue(
+  value: string | undefined,
+  requirement: IProviderCredentialRequirement | undefined,
+  resolve: TEnvResolver,
+): TCredentialIssue | undefined {
+  if (typeof value !== 'string' || !value) return 'missing';
+  if (isEnvReference(value)) {
+    const name = value.slice(ENV_REFERENCE_PREFIX.length).trim();
+    const message = getIncompatibleCredentialMessage(requirement, undefined, name);
+    if (message !== undefined) return { message };
+  }
+  const key = resolveEnvReference(value, resolve);
+  if (!key) return 'missing';
+  const message = getIncompatibleCredentialMessage(requirement, key);
+  return message === undefined ? undefined : { message };
+}
+
+/** A host-held reference is checked at use. Never include a resolved value in a diagnostic. */
+export function providerCredentialIssue(
+  profile: Pick<IProviderProfileSettings, 'apiKey' | 'apiKeyRef'>,
+  definition: TProviderDefinition | undefined,
+  resolve: TEnvResolver,
+): TCredentialIssue | undefined {
+  const requirement = getProviderCredentialRequirement(definition);
+  if (profile.apiKeyRef !== undefined || !requirement) return undefined;
+  for (const field of requirement.anyOf) {
+    const issue = apiKeyIssue(
+      profile[field] ?? definition?.defaults?.[field],
+      requirement,
+      resolve,
+    );
+    if (issue !== 'missing') return issue;
+  }
+  return 'missing';
+}
+
+/** Return only the provider's recovery message, leaving missing credentials to ordinary setup. */
+export function getProviderProfileCredentialMismatch(
+  profile: Pick<IProviderProfileSettings, 'type' | 'apiKey' | 'apiKeyRef'> | undefined,
   providerDefinitions: readonly TProviderDefinition[],
-): { model?: string; apiKey?: string; baseURL?: string } {
-  return findProviderDefinition(providerDefinitions, type)?.defaults ?? {};
-}
-
-function hasUsableRequiredProviderCredential(
-  profile: IProviderProfileSettings,
-  defaults: TProviderDefinition['defaults'],
-  requirement: IProviderCredentialRequirement,
-  env: TProviderEnvironment | undefined,
-): boolean {
-  const resolve = resolveProviderEnvironment(env);
-  return requirement.anyOf.some((field) =>
-    hasUsableSecretReference(resolveProviderCredentialValue(field, profile, defaults), resolve),
-  );
-}
-
-function resolveProviderCredentialValue(
-  field: TProviderCredentialField,
-  profile: IProviderProfileSettings,
-  defaults: TProviderDefinition['defaults'],
+  environment?: TProviderEnvironment,
 ): string | undefined {
-  return profile[field] ?? defaults?.[field];
-}
-
-function formatCredentialRequirement(requirement: IProviderCredentialRequirement): string {
-  return requirement.anyOf.join(' or ');
+  if (!profile?.type) return undefined;
+  const definition = findProviderDefinition(providerDefinitions, profile.type);
+  if (!getProviderCredentialRequirement(definition)?.incompatible) return undefined;
+  const issue = providerCredentialIssue(
+    profile,
+    definition,
+    resolveProviderEnvironment(environment),
+  );
+  return issue === 'missing' ? undefined : issue?.message;
 }
 
 function isNonEmptyString(value: string | undefined): value is string {
