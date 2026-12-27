@@ -59,7 +59,7 @@ export type TServeDirectorySession = Pick<
   'getSession' | 'isExecuting' | 'getPendingPrompt' | 'getPendingCount' | 'listBackgroundTasks'
 > & {
   /** `needs-input` while a permission or ask prompt waits for an answer. */
-  getLocalActivityStatus(): 'working' | 'needs-input' | 'idle' | undefined;
+  getLocalActivityStatus(): ISessionListingEntry['activity'];
   listSelfPacedLoops?(): readonly ISessionLoopState[];
 };
 
@@ -161,13 +161,22 @@ export function createServeSessionDirectory<
   const listFor = (
     target: IServeSessionDirectoryHost<TSession, TSlot>,
     current: TSession,
+    role: TSessionBindingRole,
   ): ISessionListing => {
-    const live = new Map(target.pool.listLive().map((row) => [row.sessionId, row.clients]));
+    const live = new Map(target.pool.listLive().map((row) => [row.sessionId, row]));
     const resumable = listResumableSessions(target.store, target.cwd);
     const unopened = resumable.locked + resumable.noKeys;
     const sessions: ISessionListingEntry[] = resumable.sessions.map((summary) => {
-      const clients = live.get(summary.id);
-      return { ...summary, live: clients !== undefined, clients: clients ?? 0 };
+      const row = live.get(summary.id);
+      const activity = role === 'drive' && summary.authorship !== 'unverified'
+        ? row?.session.getLocalActivityStatus()
+        : undefined;
+      return {
+        ...summary,
+        live: row !== undefined,
+        clients: row?.clients ?? 0,
+        ...(activity !== undefined ? { activity } : {}),
+      };
     });
     return {
       currentSessionId: current.getSession().getSessionId(),
@@ -313,7 +322,7 @@ export function createServeSessionDirectory<
     };
 
     const directory: ISessionDirectory = {
-      listSessions: () => listFor(target, binding.slot.current),
+      listSessions: () => listFor(target, binding.slot.current, role),
       getCurrentSessionId: () => binding.slot.current.getSession().getSessionId(),
       async switchSession(sessionId) {
         invalidate();
@@ -540,7 +549,7 @@ export function createServeSessionDirectory<
     },
     listSessions(): ISessionListing {
       const target = attached();
-      return listFor(target, target.primary);
+      return listFor(target, target.primary, 'drive');
     },
   };
 }
