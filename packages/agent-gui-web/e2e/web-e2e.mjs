@@ -465,7 +465,7 @@ try {
     },
   );
 
-  await scenario('on a phone a long permission request and draft keep activity and answers reachable', async () => {
+  await scenario('phone commands, approval and draft stay usable with activity open', async () => {
     const original = page.viewportSize();
     const hide = page.getByRole('button', { name: 'Hide sessions', exact: true });
     const hadSidebar = await hide.isVisible();
@@ -477,11 +477,17 @@ try {
       await activity.focus();
       await activity.press('Enter');
       await schedule.waitFor();
+      const composer = page.getByLabel('message');
+      await composer.press('/');
+      const commands = page.getByRole('listbox', { name: 'commands' });
+      await expectUncovered(commands.getByRole('option').first(), 'First command');
+      await expectUncovered(composer, 'Command input');
+      await composer.press('Escape');
+      await commands.waitFor({ state: 'hidden' });
       await send('long permission');
       const prompt = page.getByRole('dialog', { name: 'pending question' });
       await prompt.waitFor();
       const draft = 'Keep this line in the draft.\n'.repeat(18);
-      const composer = page.getByLabel('message');
       await composer.fill(draft);
       const pause = page.getByRole('button', { name: 'Pause', exact: true });
       await pause.scrollIntoViewIfNeeded();

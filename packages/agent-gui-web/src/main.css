@@ -227,6 +227,12 @@
     overflow-y: auto;
     overscroll-behavior-y: contain;
   }
+  /* Keep commands in the scrollable column. An absolute list above the
+     composer can extend past the top edge, where scrolling cannot reach it. */
+  .conversation-layout:has(aside[aria-label='Agents']) [role='listbox'][aria-label='commands'] {
+    position: static;
+    max-height: min(320px, 30dvh);
+  }
   .conversation-layout aside[aria-label='Agents'] {
     width: 100%;
     height: min(28dvh, 255px);
