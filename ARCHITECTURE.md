@@ -76,7 +76,7 @@ SDK packages (@robota-sdk/*)
                         agent-provider-native-runtime (private: runs a pinned local native agent
                         runtime as a managed-run provider under the host journal; never published)
   Building blocks       agent-tools (its ./defaults entry is the default tool set, Node only) ·
-                        agent-plugin · agent-mcp · agent-session-analytics ·
+                        agent-plugin · agent-mcp · agent-a2a · agent-session-analytics ·
                         agent-telemetry-otel ·
                         agent-provider (one subpath per vendor; vendor SDKs are optional peers) ·
                         knowledge-wiki (private: what an agent remembers about one person, as pages of
@@ -143,7 +143,10 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 > `agent-ui-terminal` depends on `agent-transport` and `agent-framework`. `agent-subagent-runner` sits above the
 > framework because it assembles child sessions through it. Of the `@robota-sdk` packages,
 > `agent-mcp` depends on `agent-core` and, from its `./node` entry alone, on `agent-os`; the CLI connects
-> it to the session. `agent-framework`'s `runGroupChat` is a facade
+> it to the session. [`agent-a2a`](packages/agent-a2a/README.md) connects independent agents.
+> Its client has no Robota dependency. Only its tool adapter uses `agent-core`, and only the
+> server router uses Express. The host supplies an agent callback and authenticates each caller.
+> `agent-framework`'s `runGroupChat` is a facade
 > over the `agent-roundtable` leaf's `Roundtable` (Assembly → Leaves, a downward edge): the core owns
 > the only turn loop, and the framework never depends on `agent-roundtable-robota`, which sits in
 > Runtime for the product's own Session/Robota participants.
@@ -211,7 +214,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-remote-pairing`, `agent-roundtable`, `agent-roundtable-robota`, `agent-session-analytics`,
   `agent-telemetry-otel`, `agent-provider`, `agent-transport`,
   `product-config`,
-  `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`,
+  `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`, `agent-a2a`,
   `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
   `service-kit`, `knowledge-wiki`
 - **Browser (DOM)**: `agent-ui-web`, `agent-gui-web` — free of Node

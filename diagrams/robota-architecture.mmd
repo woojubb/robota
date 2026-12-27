@@ -26,6 +26,7 @@ graph TD
   subgraph Blocks["Building blocks"]
     TOOLS[agent-tools<br/>+ ./defaults default tool set]
     PLUG[agent-plugin]
+    A2A[agent-a2a<br/>client · ./tool · ./express]
     MCP[agent-mcp<br/>MCP client]
     PROV[agent-provider<br/>one subpath per vendor + builtin]
     SA[agent-session-analytics]
@@ -79,6 +80,7 @@ graph TD
   CORE --> IF
 
   %% Building blocks
+  CORE -. ./tool .-> A2A
   CORE --> TOOLS & PLUG & MCP & PROV & SA
   OS --> TOOLS
   IF --> SA
