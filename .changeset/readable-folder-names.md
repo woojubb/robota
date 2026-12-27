@@ -1,4 +1,5 @@
 ---
+'@robota-sdk/agent-app': patch
 '@robota-sdk/agent-local-host': minor
 '@robota-sdk/agent-cli': patch
 ---
