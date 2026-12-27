@@ -3,13 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { staticPages } from '@robota-sdk/service-kit/page-build';
 import react from '@vitejs/plugin-react';
-import {
-  build,
-  defaultClientConditions,
-  defineConfig,
-  transformWithEsbuild,
-  type Plugin,
-} from 'vite';
+import * as vite from 'vite';
 
 import { fillEmbedOrigins } from './src/shared/embed-script';
 import { readEmbedScript } from './src/web/embed/build';
@@ -25,7 +19,7 @@ const SECTIONS: Record<string, (section: string) => boolean> = {
   site: (section) => !(NOT_SITE_SECTIONS as readonly string[]).includes(section),
 };
 
-function messageSections(): Plugin {
+function messageSections(): vite.Plugin {
   return {
     name: 'desk:message-sections',
     enforce: 'pre',
@@ -46,7 +40,7 @@ function messageSections(): Plugin {
  * `/embed.js`, at a fixed address because other people's websites name it, with its words filled in. The
  * address it was answered at is filled in by whoever answers.
  */
-function embedScript(): Plugin {
+function embedScript(): vite.Plugin {
   return {
     name: 'desk:embed-script',
     configureServer(server) {
@@ -58,7 +52,7 @@ function embedScript(): Plugin {
       });
     },
     async generateBundle() {
-      const { code } = await transformWithEsbuild(await readEmbedScript(), 'embed.js', {
+      const { code } = await vite.transformWithEsbuild(await readEmbedScript(), 'embed.js', {
         minify: true,
         target: 'es2020',
         charset: 'utf8',
@@ -69,8 +63,7 @@ function embedScript(): Plugin {
 }
 
 /** Two pages from one build: the site and owner's desk, and the chat a visitor opens or a site embeds. */
-export default defineConfig({
-  resolve: { conditions: ['source', ...defaultClientConditions] },
+export default vite.defineConfig({
   root: web(''),
   publicDir: 'public',
   plugins: [
@@ -79,7 +72,7 @@ export default defineConfig({
     embedScript(),
     staticPages({
       app,
-      build,
+      vite,
       renderer: 'static/render.tsx',
       shell: 'index.html',
       plugins: () => [messageSections()],
