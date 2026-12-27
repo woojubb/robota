@@ -321,6 +321,27 @@ folder in `<user-state>` (and in `<project-state>` on Linux) in place of these p
 | `Session <id> is open in another process (pid …)`                                             | One session has one writer: close it in the process named, or wait for its subagent job to end. Once that process has ended, however it ended, the session opens again.                                                                       |
 | `Session <id> may be open on another machine (…)`                                             | Its writer marker is one this machine cannot check: another machine left it in a store both share, or an earlier version wrote it. Close the session there; if it is not open there, run `__PRODUCT_CLI_NAME__ session release <id> --force`. |
 
+## Recovering a lock left by an older build
+
+A paused writer still owns its lock. If the owner is on another machine or the marker is
+unreadable, even an old file may belong to a live writer. Check every machine that shares the
+store and stop all writers, including background sessions and daemons, before moving anything.
+
+For a session claim, run `__PRODUCT_CLI_NAME__ session release <session-id>` from the trusted
+project. Use `--force` only after checking the other machine. The terminal asks before releasing
+an unknown claim. The command cannot release a live local writer.
+
+For a project writer, checkpoint writer, OAuth refresh or process presence, there is no general
+force command. These stores have different owners and may be on different machines. After
+stopping the writers, back up the state and move aside only the identified marker or presence
+folder. Leave conversation records, checkpoints and credential files in place. The same rule
+applies to an earlier build's `.lock` file or empty lock directory. If you cannot identify the
+marker or confirm every writer has stopped, leave it where it is.
+
+When switching between builds that use different marker formats, check for incompatible
+leftovers while all writers are stopped. Repeat that check if an upgrade or rollback starts
+the previous build again.
+
 ## Related
 
 - [CLI reference](./cli.md) — flags, slash commands, resuming and forking sessions

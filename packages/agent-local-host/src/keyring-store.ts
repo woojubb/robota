@@ -240,7 +240,10 @@ export interface IMachineIdentity {
 
 let currentMachine: IMachineIdentity | undefined;
 
-/** This machine, read once: none of it changes while the process runs. */
+/**
+ * The keyring compares boots and PID namespaces before probing a process or comparing monotonic
+ * times. It needs the raw boot ID from agent-core independently of the held markers in agent-os.
+ */
 function readCurrentMachine(): IMachineIdentity {
   if (currentMachine !== undefined) return currentMachine;
   const bootId = readBootId();
