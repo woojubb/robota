@@ -336,6 +336,7 @@ describe('SessionSurface read-only presentation', () => {
       status: 'completed',
       state: 'completed',
       preview: 'Build a small index',
+      currentAction: 'A previous tool failed',
       deniedToolCalls: 1,
       controls: ['select'],
     });
@@ -365,6 +366,7 @@ describe('SessionSurface read-only presentation', () => {
     const { rerender } = render(show(group.id, all));
     const comparison = () => within(screen.getByRole('region', { name: 'Compare results' }));
     expect(comparison().getByText('Needs permission')).toBeTruthy();
+    expect(comparison().getByText('Build a small index')).toBeTruthy();
     expect(comparison().getByText('Missing file')).toBeTruthy();
     expect(comparison().queryByText('Other plan')).toBeNull();
     fireEvent.click(comparison().getByRole('button', { name: /Plan/u }));

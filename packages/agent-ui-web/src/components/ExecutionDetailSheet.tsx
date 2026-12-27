@@ -15,6 +15,10 @@ const STATUS_TAG_TONE: Record<string, string> = {
   muted: 'bg-subtle/15 text-subtle',
 };
 
+function hasEnded(entry: IExecutionWorkspaceEntry): boolean {
+  return entry.status === 'completed' || entry.status === 'failed' || entry.status === 'cancelled';
+}
+
 const FOLLOW_BOTTOM_MARGIN_PX = 32;
 
 const RECORD_KIND_LABEL: Record<IExecutionDetailRecord['kind'], string> = {
@@ -98,8 +102,7 @@ export function ExecutionDetailSheet({
   if (!entry) return null;
   const described = describeExecutionEntryStatus(entry);
   const canStop = onStop !== undefined && entry.controls.includes('cancel');
-  const ended =
-    entry.status === 'completed' || entry.status === 'failed' || entry.status === 'cancelled';
+  const ended = hasEnded(entry);
   const group =
     entry.kind === 'background_task'
       ? entries.find(
@@ -239,7 +242,9 @@ export function ExecutionDetailSheet({
                       </span>
                     )}
                     <bdi className="w-full whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted-foreground">
-                      {member.currentAction || member.preview || member.headline?.text}
+                      {hasEnded(member)
+                        ? member.preview || member.headline?.text
+                        : member.currentAction || member.preview || member.headline?.text}
                     </bdi>
                   </button>
                 );
