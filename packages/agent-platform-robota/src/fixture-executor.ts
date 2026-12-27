@@ -10,6 +10,8 @@ import {
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
 import {
   AGENT_RUN,
+  WEATHER_FORECAST,
+  DAILY_FORTUNE,
   READ_PAGE,
   WEB_SEARCH,
   type IAgentRunResult,
@@ -115,7 +117,18 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
           : `echo: ${last?.content ?? ''}`;
       return { content: reply, toolCalls: [], usage: usage(reply) };
     };
-    return runAgentSegment(request, context, callModel, signal, undefined, fixtureWeb);
+    return runAgentSegment(
+      request,
+      context,
+      callModel,
+      signal,
+      undefined,
+      fixtureWeb,
+      async (city, day) => ({
+        text: 'Fixture forecast for ' + city + ' ' + day + ', 17 C.',
+        source: { title: 'Fixture weather', url: 'https://example.com/forecast' },
+      }),
+    );
   }
 }
 
@@ -128,7 +141,12 @@ function nextTool(
   const called = messages
     .slice(messages.findLastIndex((message) => message.role === 'user'))
     .flatMap((message) => (message.role === 'assistant' ? (message.toolCalls ?? []) : []));
-  return [...(input.includes(SEARCHES) ? [WEB_SEARCH, READ_PAGE] : []), own?.name].find(
+  return [
+    ...(input.includes('[fixture:weather]') ? [WEATHER_FORECAST] : []),
+    ...(input.includes('[fixture:fortune]') ? [DAILY_FORTUNE] : []),
+    ...(input.includes(SEARCHES) ? [WEB_SEARCH, READ_PAGE] : []),
+    own?.name,
+  ].find(
     (name) =>
       offered.some((tool) => tool.name === name) && !called.some((call) => call.name === name),
   );

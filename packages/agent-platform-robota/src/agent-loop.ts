@@ -23,7 +23,7 @@ import { modelFailure } from './model-failure.js';
 import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
-import type { IWebAccess, IWebSource } from './web-access.js';
+import type { IWebAccess, IWebSource, TForecast } from './web-access.js';
 import { createWebTools, type IWebTools, type IWebUse } from './web-tools.js';
 import {
   DEFAULT_OUTPUT_TOKENS,
@@ -116,16 +116,23 @@ export async function runAgentSegment(
   signal: AbortSignal,
   hosted?: IHostedTools,
   webAccess?: IWebAccess,
+  forecast?: TForecast,
 ): Promise<TExecutionOutcome<IAgentRunResult>> {
   const saved = context.state as IAgentRunState | undefined;
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
   /** What the calls stated, and an estimate where one stated nothing: both count. */
   let usage: IUsage | undefined;
   const web =
-    request.web && webAccess
-      ? createWebTools(webAccess, {
-          bounds: request.web,
-          withhold: request.web.withhold ?? [],
+    (request.web && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune
+      ? createWebTools(request.web ? webAccess : undefined, {
+          bounds: request.web ?? { searches: request.builtins?.weather ? 2 : 0, pages: 0 },
+          // A page-only profile can independently enable city forecasts without enabling free-form search.
+          forecastOnly: !!request.agentProfile && request.web?.searches === 0,
+          withhold: request.web?.withhold ?? [],
+          forecast: request.builtins?.weather ? forecast : undefined,
+          fortuneZone: request.builtins?.dailyFortune
+            ? (request.builtins.timeZone ?? 'Asia/Seoul')
+            : undefined,
           said: () =>
             messages.flatMap((message) => (message.role === 'user' ? [message.content] : [])),
           use: saved?.web,
@@ -360,8 +367,13 @@ async function resultsInCallOrder(
     const matches = calls.filter(({ id }) => id === result.toolCallId);
     const offer = matches.length === 1 ? offers.get(matches[0].name) : undefined;
     const binding = saved?.mcpBindings?.find(({ id }) => id === result.toolCallId);
-    if (!binding?.destination || offer?.kind !== 'mcp' || offer.server !== binding.server ||
-        offer.toolName !== binding.toolName || offer.destination !== binding.destination)
+    if (
+      !binding?.destination ||
+      offer?.kind !== 'mcp' ||
+      offer.server !== binding.server ||
+      offer.toolName !== binding.toolName ||
+      offer.destination !== binding.destination
+    )
       throw new ExecutionError('failed', 'Cannot verify the original approved MCP tool', {
         reason: 'agent.run/mcp-refused',
       });

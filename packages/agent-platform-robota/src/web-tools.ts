@@ -1,6 +1,16 @@
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
-import { READ_PAGE, WEB_SEARCH, type IAgentTool, type IWebSource } from './agent-run.js';
+import { forecastTool, fortuneTool } from './contract/daily.js';
+import { fortune } from './daily-tools.js';
+import {
+  DAILY_FORTUNE,
+  FORECAST_CITIES,
+  WEATHER_FORECAST,
+  READ_PAGE,
+  WEB_SEARCH,
+  type IAgentTool,
+  type IWebSource,
+} from './agent-run.js';
 import { openableAddress, pageAddress } from './page-address.js';
 import {
   WebSearchError,
@@ -8,6 +18,7 @@ import {
   type IWebPage,
   type IWebResult,
   type TPageRefusal,
+  type TForecast,
   type TWebCharge,
 } from './web-access.js';
 import { privateKindIn } from './withheld-words.js';
@@ -35,6 +46,9 @@ export interface IWebTools {
 }
 
 interface IWebToolsOptions {
+  forecast?: TForecast;
+  forecastOnly?: boolean;
+  fortuneZone?: string;
   /** The most of each the run may make; 0 leaves the tool out. */
   bounds: { searches: number; pages: number };
   /** Words that must not leave with a search. */
@@ -76,13 +90,17 @@ const failed = (text: string): IWebOutcome => ({ text, isError: true });
  * The tools that let an agent look things up, for one run: their bounds hold across its segments. What
  * goes wrong is an answer the agent reads, so it can go on without the web; only a cancelled run ends.
  */
-export function createWebTools(access: IWebAccess, options: IWebToolsOptions): IWebTools {
+export function createWebTools(
+  access: IWebAccess | undefined,
+  options: IWebToolsOptions,
+): IWebTools {
   const { bounds, withhold, said, spending } = options;
   const use: IWebUse = structuredClone(
     options.use ?? { searches: 0, pages: 0, refused: 0, found: [] },
   );
 
   const search = async (args: Record<string, unknown>, signal: AbortSignal) => {
+    if (!access) return failed('Search is disabled.');
     if (use.searches >= bounds.searches)
       return failed('No searches are left in this run. Answer with what you have.');
     const query = typeof args.query === 'string' ? oneLine(args.query) : '';
@@ -119,6 +137,7 @@ export function createWebTools(access: IWebAccess, options: IWebToolsOptions): I
   };
 
   const read = async (args: Record<string, unknown>, signal: AbortSignal) => {
+    if (!access) return failed('Page access is disabled.');
     if (use.pages >= bounds.pages)
       return failed('No pages are left to read in this run. Answer with what you have.');
     if (use.refused >= MAX_REFUSED)
@@ -161,13 +180,58 @@ export function createWebTools(access: IWebAccess, options: IWebToolsOptions): I
     };
   };
 
+  const forecastLimit = options.forecastOnly ? 2 : bounds.searches;
+  async function weather(args: Record<string, unknown>, signal: AbortSignal): Promise<IWebOutcome> {
+    const { city, day = 'today' } = args;
+    if (!options.forecast || use.searches >= forecastLimit)
+      return failed('No forecast lookups left.');
+    if (
+      typeof city !== 'string' ||
+      !FORECAST_CITIES.some((value) => value === city) ||
+      (day !== 'today' && day !== 'tomorrow') ||
+      Object.keys(args).some((key) => key !== 'city' && key !== 'day')
+    )
+      return failed('Use a supported city and today or tomorrow only.');
+    stopWhenCancelled(signal);
+    use.searches++;
+    await spending({ webSearches: 1 });
+    stopWhenCancelled(signal);
+    try {
+      const { text, source } = await options.forecast(city, day, signal);
+      stopWhenCancelled(signal);
+      const url = shownAddress(source.url);
+      if (url && text.trim()) {
+        const title = shortened(oneLine(source.title), MAX_TITLE_CHARS);
+        return {
+          isError: false,
+          text: [
+            NOT_INSTRUCTIONS,
+            JSON.stringify({ city, day, title, url, forecast: text.slice(0, 2000) }),
+          ].join('\n'),
+          sources: [{ title, url }],
+        };
+      }
+    } catch {
+      stopWhenCancelled(signal);
+    }
+    return failed('The forecast is unavailable. Do not guess the weather.');
+  }
+
   return {
     tools: [
-      ...(bounds.searches > 0 ? [searchTool(bounds.searches)] : []),
-      ...(bounds.pages > 0 ? [pageTool(bounds.pages)] : []),
+      ...(access && bounds.searches > 0 ? [searchTool(bounds.searches)] : []),
+      ...(access && bounds.pages > 0 ? [pageTool(bounds.pages)] : []),
+      ...(options.forecast && forecastLimit > 0 ? [forecastTool] : []),
+      ...(options.fortuneZone ? [fortuneTool] : []),
     ],
     use,
-    call: (name, args, signal) => (name === WEB_SEARCH ? search(args, signal) : read(args, signal)),
+    async call(name, args, signal) {
+      if (name === WEB_SEARCH) return search(args, signal);
+      if (name === READ_PAGE) return read(args, signal);
+      if (name === WEATHER_FORECAST) return weather(args, signal);
+      if (name === DAILY_FORTUNE && options.fortuneZone) return fortune(args, options.fortuneZone);
+      return failed('Tool is not available.');
+    },
   };
 }
 

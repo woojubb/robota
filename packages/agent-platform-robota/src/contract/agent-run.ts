@@ -33,6 +33,46 @@ export const MAX_DECLINE_REASON_CHARS = 500;
 /** The web tools' names, as the agent calls them and the steps show them. */
 export const WEB_SEARCH = 'web_search';
 export const READ_PAGE = 'read_page';
+export const WEATHER_FORECAST = 'weather_forecast';
+export const DAILY_FORTUNE = 'daily_fortune';
+export const AGENT_PROFILE_KIND = 'agent-profile';
+
+/** Fixed public areas. No address, precise position or free text reaches a weather service. */
+export const FORECAST_CITIES = [
+  'seoul',
+  'busan',
+  'incheon',
+  'daegu',
+  'daejeon',
+  'gwangju',
+  'ulsan',
+  'sejong',
+  'suwon',
+  'jeju',
+  'gangneung',
+  'chuncheon',
+  'cheongju',
+  'jeonju',
+  'pohang',
+  'changwon',
+  'goyang',
+  'seongnam',
+  'yongin',
+  'cheonan',
+  'yeosu',
+  'mokpo',
+  'gyeongju',
+  'sokcho',
+] as const;
+
+export interface IAgentBuiltins {
+  /** A Korean city forecast. Shares the search limit when web is also selected. */
+  weather?: boolean;
+  /** A local reading for entertainment. No personal details or network access. */
+  dailyFortune?: boolean;
+  /** IANA time zone for today's reading. Defaults to Asia/Seoul. */
+  timeZone?: string;
+}
 
 export interface IAgentTool {
   name: string;
@@ -102,6 +142,9 @@ export interface IAgentRunRequest {
   /** The project's `mcp` connections this run may use, by name; their credentials stay in the project. */
   connections?: string[];
   web?: IAgentRunWeb;
+  /** Inline tool selection or the name of a saved project profile, never both. */
+  builtins?: IAgentBuiltins;
+  agentProfile?: string;
   model?: string;
   /** The most model calls this run may make; each answer to a tool call costs one more. */
   maxModelCalls?: number;

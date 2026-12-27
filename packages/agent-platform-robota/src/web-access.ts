@@ -4,6 +4,7 @@
  * stops when its signal aborts, and may throw; a failure is told to the agent and never ends its run.
  */
 
+import type { IWebSource } from './contract/agent-run.js';
 export type { IWebSource } from './contract/agent-run.js';
 
 export interface IWebResult {
@@ -57,6 +58,12 @@ export type TWebPageReader = (
   url: URL,
   options: { maxChars: number; signal: AbortSignal },
 ) => Promise<IWebPage | { refused: TPageRefusal }>;
+
+export type TForecast = (
+  city: string,
+  day: 'today' | 'tomorrow',
+  signal: AbortSignal,
+) => Promise<{ text: string; source: IWebSource }>;
 
 export interface IWebAccess {
   search: TWebSearch;
