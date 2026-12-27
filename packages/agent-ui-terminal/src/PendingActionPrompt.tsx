@@ -32,7 +32,15 @@ interface IPendingActionPromptProps {
  */
 const FREE_TEXT_OPTION: IActionOption = { value: '', label: 'Type a custom answer…' };
 
-export default function PendingActionPrompt({
+export default function PendingActionPrompt(props: IPendingActionPromptProps): React.ReactElement {
+  // The queue presents a fresh object for each question, even when a command reuses the same id.
+  // Remount its controls together so no ticks, cursor, typed digits or secret text carry over.
+  const [active, setActive] = useState({ request: props.request, key: 0 });
+  if (active.request !== props.request) setActive({ request: props.request, key: active.key + 1 });
+  return <ActionControls key={active.key} {...props} />;
+}
+
+function ActionControls({
   request,
   onAnswer,
 }: IPendingActionPromptProps): React.ReactElement {
