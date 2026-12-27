@@ -1,5 +1,12 @@
 # @robota-sdk/agent-ui-web
 
+## 3.6.2
+### Patch Changes
+
+- 6c1eb62: Desktop conversations now focus on the current task while a chat opens. The welcome, title bar and controls leave routine connection management to the app.
+- Updated dependencies [54fb0da]
+  - @robota-sdk/agent-transport@4.4.2
+
 ## 3.6.1
 ### Patch Changes
 
