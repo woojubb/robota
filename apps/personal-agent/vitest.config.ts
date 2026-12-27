@@ -1,24 +1,22 @@
+import { createIdResolver } from 'vite';
 import { defineConfig, mergeConfig } from 'vitest/config';
 
 import { fromSource } from '../../vitest.shared';
 
-// The app runs on the workspace SDK sources (the `source` export condition), so tests need no
-// prior build of every SDK package. A product module such as `agent-local-host` pins published
-// copies of core, framework, session, interface and transport; most ship a build but no sources for
-// that condition to name, so the app's workspace copies answer their imports and one copy runs (the
-// bin's source-first resolver instead lets such a pin run from its shipped build).
+// Match the launcher. Imported pins and their dependencies run their shipped builds.
+let installed: ReturnType<typeof createIdResolver>;
 export default mergeConfig(
   fromSource,
   defineConfig({
-    resolve: {
-      dedupe: [
-        '@robota-sdk/agent-core',
-        '@robota-sdk/agent-framework',
-        '@robota-sdk/agent-interface',
-        '@robota-sdk/agent-session',
-        '@robota-sdk/agent-transport',
-      ],
-    },
+    plugins: [{
+      name: 'local-host-sdk-pins',
+      enforce: 'pre',
+      resolveId(id, importer) {
+        if (!id.startsWith('@robota-sdk/') || !importer?.match(/\/(packages\/agent-local-host|node_modules)\//u)) return;
+        installed ??= createIdResolver(this.environment.getTopLevelConfig(), { conditions: ['node'] });
+        return installed(this.environment, id, importer);
+      },
+    }],
     test: {
       globals: true,
       environment: 'node',
