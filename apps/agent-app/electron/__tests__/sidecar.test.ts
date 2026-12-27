@@ -367,7 +367,7 @@ describe('ordinary desktop workspace recovery', () => {
       daemon, now, restricted, isPlain, forgetProviderReferences: forget, askTrust: trust,
       inFolderOrder: (work) => work(),
     });
-    const page = { current: vi.fn(() => true), reload: vi.fn() };
+    const page = { current: vi.fn(() => true), reload: vi.fn(), explain: vi.fn() };
     const document = recovery.open();
     const recover = () => recovery.request(page, document);
     return { recovery, page, recover, launch, trust, forget, restricted, isPlain, now };
@@ -377,6 +377,7 @@ describe('ordinary desktop workspace recovery', () => {
     const { recovery, page, recover, launch, now } = await fixture(failed);
     launch.mockResolvedValueOnce(failed);
     expect(await recover()).toBe('retry');
+    expect(page.explain).toHaveBeenCalledWith('Could not start');
     expect(page.reload).not.toHaveBeenCalled();
     now.mockReturnValue(5000);
     expect(await recover()).toBe('reloading');
@@ -391,6 +392,7 @@ describe('ordinary desktop workspace recovery', () => {
     const { recovery, page, recover, launch } = await fixture();
     launch.mockResolvedValue(running);
     expect(await recover()).toBe('retry');
+    expect(page.explain).not.toHaveBeenCalled();
     expect(page.reload).not.toHaveBeenCalled();
     expect(await recovery.request(page)).toBe('reloading');
     expect(page.reload).toHaveBeenCalledTimes(1);

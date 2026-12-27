@@ -33,8 +33,18 @@ function WsSessionView({ url, host }: { url: string; host: IGuiHost }): React.Re
 
 function WorkspaceSessionView({ url, host }: { url: string; host: IGuiHost }): React.ReactElement {
   const state = useWorkspaceSession(url, host.recoverRuntime);
-  if (state.connectionLost) return <WorkspaceAccess />;
-  return <SessionView state={state} host={host} localWorkspace />;
+  const [detail, setDetail] = useState<string>();
+  useEffect(() => {
+    if (state.sessionReady) {
+      setDetail(undefined);
+      return;
+    }
+    return host.onState((phase, message) => {
+      if (phase === 'starting') setDetail(message);
+    });
+  }, [host, state.sessionReady]);
+  if (state.connectionLost) return <WorkspaceAccess detail={detail} />;
+  return <SessionView state={state} host={host} localWorkspace recoveryDetail={state.sessionReady ? undefined : detail} />;
 }
 
 function PortSessionView({ makeClient, host }: { makeClient: TMakeSessionClient; host: IGuiHost }): React.ReactElement {
@@ -49,10 +59,12 @@ function SessionView({
   state,
   host,
   localWorkspace = false,
+  recoveryDetail,
 }: {
   state: IWsSessionState;
   host: IGuiHost;
   localWorkspace?: boolean;
+  recoveryDetail?: string;
 }): React.ReactElement {
   const { storage } = useProductIdentity();
   useEffect(() => {
@@ -77,6 +89,11 @@ function SessionView({
   const [showActivity, setShowActivity] = useState(false);
   return (
     <div className="conversation-layout" data-activity={showActivity ? 'open' : 'closed'}>
+      {recoveryDetail ? (
+        <div role="status" className="max-h-40 overflow-auto whitespace-pre-wrap break-words px-5 py-3 text-[14px]">
+          {recoveryDetail}
+        </div>
+      ) : null}
       <SessionSurface
         state={state}
         surface={host.kind === 'desktop' ? 'app' : 'CLI · Local'}

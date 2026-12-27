@@ -279,9 +279,22 @@ try {
   try {
     const page = await interrupted.firstWindow();
     await connected(page);
-    writeFileSync(failFile, 'once');
-    const pid = await interrupt(page);
+    const draft = page.getByLabel('message');
+    await draft.fill('Finish this after access returns.');
+    writeFileSync(failFile, 'needs action');
+    const pid = readDaemonPid();
+    process.kill(pid, 'SIGTERM');
+    const instructions = page.getByText(new RegExp(`${productFixture.identity.identity.cliName} trust`));
+    await instructions.waitFor({ timeout: 20_000 });
+    check('a workspace needing action keeps the draft and explains what to do',
+      await draft.inputValue() === 'Finish this after access returns.' && !await draft.isEditable());
+    const loaded = page.waitForEvent('load', { timeout: 20_000 });
+    rmSync(failFile);
+    await loaded;
     await connected(page);
+    check('restored access clears the instructions and releases the correct draft',
+      !await instructions.isVisible() && await draft.isEditable() &&
+      await draft.inputValue() === 'Finish this after access returns.');
     check('a failed restart recovers without opening a second window or resending a turn',
       !existsSync(failFile) && pid !== readDaemonPid() && interrupted.windows().length === 1 &&
       await page.getByText('Hello from the scripted agent.').count() === 0);

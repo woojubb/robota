@@ -94,6 +94,28 @@ export function useWorkspaceSession(url: string, recover: TRecover | undefined):
   const recovery = useWorkspaceRecovery(disconnected ? recover : undefined, () => {
     if (socket.current?.status() === 'disconnected') socket.current.connect();
   });
+  // An initial list failure leaves the socket open but the composer unbound. Reopen the same
+  // socket to re-arm the SDK's saved selection. Never restart the runtime for a listing error.
+  const lastFailure = useRef<IWsSessionState['sessionsError']>(null);
+  const delay = useRef(INITIAL_DELAY_MS);
+  const { sessionsError, boundSessionId } = state;
+  useEffect(() => {
+    if (boundSessionId) {
+      delay.current = INITIAL_DELAY_MS;
+      lastFailure.current = null;
+      return;
+    }
+    if (disconnected || !sessionsError || lastFailure.current === sessionsError) return;
+    const timer = setTimeout(() => {
+      const client = socket.current;
+      if (client?.status() !== 'connected') return;
+      lastFailure.current = sessionsError;
+      delay.current = Math.min(MAX_DELAY_MS, delay.current * 2);
+      client.disconnect();
+      client.connect();
+    }, delay.current);
+    return () => clearTimeout(timer);
+  }, [boundSessionId, disconnected, sessionsError]);
   const ready = !disconnected && !switchingTo && id !== undefined && state.isBoundToSession(id);
   const unavailable = disconnected && recovery === 'unavailable';
   return { ...state, sessionReady: ready, openingChat: !ready && !unavailable, connectionLost: unavailable };

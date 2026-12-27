@@ -234,3 +234,65 @@ it('offers a folder action when a local page loses admission, without manual pro
   expect(screen.queryByText(/connect|stopped/iu)).toBeNull();
   expect(host.restartRuntime).not.toHaveBeenCalled();
 });
+
+it('shows a failed restart reason beside the draft until automatic recovery succeeds', async () => {
+  const listeners = new Set<Parameters<IGuiHost['onState']>[0]>();
+  const recoverRuntime = vi.fn(async () => {
+    for (const listener of listeners) listener('starting', 'Allow access to this folder.');
+    return 'retry' as const;
+  });
+  await openWorkspace({
+    recoverRuntime,
+    onState(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  });
+  const first = sockets[0]!;
+  act(() => { first.open(); first.status('original'); first.list('original'); });
+  fireEvent.change(editor(), { target: { value: 'unsent notes' } });
+  act(() => first.close());
+  await advance(1000);
+  expect(screen.getByText('Allow access to this folder.')).toBeTruthy();
+  expect(editor().value).toBe('unsent notes');
+  expect(editor().readOnly).toBe(true);
+  const next = sockets.at(-1)!;
+  act(() => { next.open(); next.status('original'); next.list('original'); });
+  expect(screen.queryByText('Allow access to this folder.')).toBeNull();
+  expect(editor().value).toBe('unsent notes');
+  expect(editor().readOnly).toBe(false);
+});
+
+it('automatically restores the original chat after a failed session listing', async () => {
+  const { host } = await openWorkspace();
+  const first = sockets[0]!;
+  act(() => { first.open(); first.status('original'); first.list('original'); });
+  fireEvent.change(editor(), { target: { value: 'not for primary' } });
+  act(() => first.close());
+  await advance(1000);
+  const second = sockets.at(-1)!;
+  act(() => {
+    second.open();
+    second.status('primary');
+    second.receive({
+      type: 'sessions_error', code: 'list_failed', message: 'Temporarily unavailable.',
+      requestId: second.sent.filter((frame) => frame.type === 'list-sessions').at(-1)?.requestId,
+    });
+  });
+  enter();
+  expect(editor().readOnly).toBe(true);
+  await advance(1000);
+  const third = sockets.at(-1)!;
+  expect(third).not.toBe(second);
+  act(() => { third.open(); third.status('primary'); third.list('primary'); });
+  expect(third.sent).toContainEqual(expect.objectContaining({ type: 'switch-session', sessionId: 'original' }));
+  expect(editor().readOnly).toBe(true);
+  act(() => {
+    third.receive({ type: 'session_switched', event: { sessionId: 'original' } });
+    third.status('original');
+  });
+  expect(editor().value).toBe('not for primary');
+  expect(editor().readOnly).toBe(false);
+  expect(sockets.flatMap((socket) => socket.sent).some((frame) => frame.type === 'submit')).toBe(false);
+  expect(host.recoverRuntime).toHaveBeenCalledOnce();
+});

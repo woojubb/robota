@@ -52,7 +52,7 @@ const api = {
       ? Promise.resolve({ error: 'External editors are unavailable for secure conversations.' })
       : ipcRenderer.invoke('agent-gui:open-path', path),
   /** Subscribe to lifecycle state (`starting`/`ready`/`fatal`). Returns an unsubscribe fn. */
-  /** `detail` accompanies `fatal`: what the CLI said when the daemon could not be started. */
+  /** A failed recovery carries instructions on `starting` without replacing the active chat. */
   onState: (cb: (state: TSidecarState, detail?: string) => void): (() => void) => {
     const listener = (_e: IpcRendererEvent, state: TSidecarState, detail?: string): void =>
       cb(state, detail);

@@ -1151,6 +1151,7 @@ function reconnectWorkspace(event: IpcMainInvokeEvent, document?: number): Promi
     current: () => !sender.isDestroyed() && sender === liveWindow()?.webContents &&
       !!senderFrame && !senderFrame.detached && sender.mainFrame === senderFrame &&
       workspaceFolder === folder && (ordinaryWorkspace() || (document === undefined && remoteMode)),
+    explain: (detail) => sender.send('agent-gui:state', 'starting', detail),
     reload: () => sender.reload(),
   }, document);
 }

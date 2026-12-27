@@ -419,6 +419,7 @@ interface IWorkspaceRecovery {
 }
 
 interface IRecoveryPage {
+  explain(detail: string): void;
   current(): boolean;
   reload(): void;
 }
@@ -466,8 +467,13 @@ export function createWorkspaceRecovery(host: IWorkspaceRecovery) {
           const started = await host.daemon.start(current);
           if (!current()) return 'unavailable';
           // Do not replace the visible conversation for a failed attempt or a transient socket loss.
-          if (automatic && (!started.ok ||
-            (previous?.ok && previous.endpoint.url === started.endpoint.url))) return 'retry';
+          if (automatic) {
+            if (!started.ok) {
+              page.explain(started.detail);
+              return 'retry';
+            }
+            if (previous?.ok && previous.endpoint.url === started.endpoint.url) return 'retry';
+          }
         }
         // A new port needs a new document's CSP. A trust prompt must have no socket at all.
         invalidate();
