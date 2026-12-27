@@ -137,7 +137,7 @@ describe('an exit past an unread pipe', () => {
     const on = vi.spyOn(process, 'on').mockReturnValue(process);
     const once = vi.spyOn(process, 'once').mockReturnValue(process);
     const off = vi.spyOn(process, 'off').mockReturnValue(process);
-    onTestFinished(() => vi.restoreAllMocks());
+    onTestFinished(() => { vi.restoreAllMocks(); });
     leaveServePipesWhenIdle(['--serve'], 'linux');
     leaveServePipesWhenIdle(['-p', '--', '--serve'], 'win32');
     leaveServePipesWhenIdle(['--goal', '--serve'], 'win32');
