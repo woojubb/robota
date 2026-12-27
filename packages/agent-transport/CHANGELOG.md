@@ -1,5 +1,10 @@
 # @robota-sdk/agent-transport
 
+## 4.4.2
+### Patch Changes
+
+- 54fb0da: A secure workspace can now confirm a lock when conversation data was already on its way. The closed view never receives that data.
+
 ## 4.4.1
 ### Patch Changes
 
