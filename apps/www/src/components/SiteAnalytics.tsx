@@ -2,6 +2,7 @@
 
 import Script from 'next/script';
 import { usePathname } from 'next/navigation';
+import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import en from '../messages/analytics/en.json';
 import ko from '../messages/analytics/ko.json';
@@ -76,17 +77,21 @@ export function SiteAnalytics({ measurementId, locale }: { measurementId?: strin
     setSettingsOpen(false);
   }
 
-  return <>
-    {choice === 'accepted' && <Script id="site-google-analytics" src={`https://www.googletagmanager.com/gtag/js?id=${validId}`} strategy="afterInteractive" onReady={() => setReady(true)} />}
-    <div className="analytics-settings">
-      <button type="button" onClick={() => setSettingsOpen(true)}>{copy.settings}</button>
-    </div>
-    {(choice === null || settingsOpen) && <section className="analytics-choice" aria-label={copy.label}>
+  const slot = settingsOpen ? null : document.getElementById('site-notice');
+  const notice = (
+    <section className="analytics-choice" aria-label={copy.label}>
       <p>{copy.description}</p>
       <div>
         <button type="button" onClick={() => choose('rejected')}>{copy.reject}</button>
         <button type="button" onClick={() => choose('accepted')}>{copy.accept}</button>
       </div>
-    </section>}
+    </section>
+  );
+  return <>
+    {choice === 'accepted' && <Script id="site-google-analytics" src={`https://www.googletagmanager.com/gtag/js?id=${validId}`} strategy="afterInteractive" onReady={() => setReady(true)} />}
+    <div className="analytics-settings">
+      <button type="button" onClick={() => setSettingsOpen(true)}>{copy.settings}</button>
+    </div>
+    {choice === null || settingsOpen ? (slot ? createPortal(notice, slot) : notice) : null}
   </>;
 }

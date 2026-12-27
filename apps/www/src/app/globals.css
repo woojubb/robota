@@ -302,8 +302,8 @@ main a.rounded-lg { display: inline-flex; align-items: center; justify-content: 
 
 .analytics-settings { padding: 0.75rem 1.5rem; text-align: center; font-size: 0.8rem; }
 .analytics-settings button { text-decoration: underline; text-underline-offset: 3px; }
-.analytics-choice { position: fixed; bottom: .8rem; right: .8rem; z-index: 50; width: min(100% - 1.6rem, 25rem); max-height: 50dvh; overflow: auto; padding: 1rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--card); color: var(--foreground); box-shadow: 0 8px 32px #0002; font-size: 0.9rem; }
-.analytics-choice p { margin: 0 0 0.75rem; line-height: 1.5; }
-.analytics-choice > div { display: flex; justify-content: flex-end; gap: 0.75rem; }
-.analytics-choice button { min-height: 44px; padding: 0.5rem 1rem; border: 1px solid var(--border); border-radius: 4px; }
+.analytics-choice { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .75rem 1.5rem; padding: .65rem max(1rem, (100% - 72rem) / 2); background: var(--muted); color: var(--foreground); font-size: .88rem; }
+.analytics-choice p { flex: 1 1 29rem; margin: 0; line-height: 1.45; }
+.analytics-choice > div { margin-left: auto; display: flex; justify-content: flex-end; gap: 0.75rem; }
+.analytics-choice button { min-height: 44px; padding: 0.5rem 1rem; border: 1px solid var(--primary); border-radius: .5rem; cursor: pointer; }
 .analytics-choice button:focus-visible, .analytics-settings button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }

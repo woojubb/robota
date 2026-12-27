@@ -54,12 +54,13 @@ export function MarketingDocument({ locale, children }: { locale: MarketingLocal
     <html lang={locale} className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}>
       <body>
         <ProductTheme>
-        <NextIntlClientProvider locale={locale} messages={{ common: messages.common }}>
+          <NextIntlClientProvider locale={locale} messages={{ common: messages.common }}>
           <Header />
+          <div id="site-notice" />
           <main id="main-content">{children}</main>
           <Footer />
           <SiteAnalytics measurementId={productPublicConfig.services?.analyticsMeasurementId} locale={locale} />
-        </NextIntlClientProvider>
+          </NextIntlClientProvider>
         </ProductTheme>
       </body>
     </html>

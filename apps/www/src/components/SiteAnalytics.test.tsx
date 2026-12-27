@@ -78,3 +78,16 @@ it('omits all analytics UI and scripts without a valid configured stream', async
   await render(''); expect(document.body.textContent).toBe('');
   await render('bad-id'); expect(document.querySelector('script')).toBeNull();
 });
+
+it('offers the first choice in the page flow and keeps later changes by the settings button', async () => {
+  const notice = document.createElement('div');
+  notice.id = 'site-notice';
+  document.body.prepend(notice);
+  await render();
+  expect(notice.textContent).toContain('Reject');
+  await click('Reject');
+  expect(notice.textContent).toBe('');
+  await click('Analytics cookie settings');
+  expect(document.getElementById('root')?.textContent).toContain('Accept');
+  expect(document.querySelector('script')).toBeNull();
+});
