@@ -23,15 +23,15 @@ export type TQuiesceAnswer = 'idle' | 'busy' | 'conflict';
 export type TStopStep =
   'lease' | 'ingress' | 'browser' | 'processes' | 'checkpoint' | 'state' | 'idle';
 
-export interface IStopFailure {
-  readonly step: TStopStep;
+export interface IStopFailure<Step extends TStopStep> {
+  readonly step: Step;
   readonly message: string;
 }
 
 /** The stop was turned down and nothing was touched: the unit goes on as it was. */
 export type TStopConflict = {
   readonly status: 'conflict';
-  readonly failure: IStopFailure;
+  readonly failure: IStopFailure<'lease'>;
 };
 
 /**
@@ -40,7 +40,7 @@ export type TStopConflict = {
  */
 export type TStopFailed = {
   readonly status: 'failed';
-  readonly failure: IStopFailure;
+  readonly failure: IStopFailure<Exclude<TStopStep, 'lease'>>;
 };
 
 export type TStopOutcome =
