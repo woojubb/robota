@@ -1,4 +1,5 @@
-import { credentialMustBeReference } from '@robota-sdk/agent-core';
+import { credentialMustBeReference, ProviderError } from '@robota-sdk/agent-core';
+import { ANTHROPIC_API_KEY_REQUIREMENT } from '@robota-sdk/agent-provider/anthropic/credentials';
 import { describe, expect, it, vi } from 'vitest';
 
 import { NativeRuntimeProvider } from '../native-runtime-provider.js';
@@ -36,19 +37,41 @@ describe('the native-runtime provider definition', () => {
     expect(built.continuation.mode).toBe('live');
   });
 
-  it('refuses a subscription token before it can launch a model request', () => {
+  it.each([
+    ['an OAuth reference', { apiKeyEnv: 'CLAUDE_CODE_OAUTH_TOKEN' }],
+    ['a refresh reference', { apiKeyEnv: 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN' }],
+    ['a subscription token', { apiKey: ['sk', 'ant', 'oat01', 'fixture'].join('-') }],
+    [
+      'a padded token resolved from a host key reference',
+      {
+        apiKey: ['  SK', 'ANT', 'OAT01', 'fixture  '].join('-'),
+        apiKeyEnv: undefined,
+        apiKeyRef: { service: 'store', account: 'account' },
+      },
+    ],
+  ] as const)('refuses %s with only the public recovery message', (_case, credentials) => {
     const definition = createNativeRuntimeProviderDefinition({
       ...options,
       nativeRoot: '/owner/root',
     });
     expect(() =>
-      onHost('darwin', () =>
-        definition.createProvider({
-          ...PROFILE,
-          apiKey: ['sk', 'ant', 'oat01', 'fixture'].join('-'),
-        }),
-      ),
-    ).toThrow('configure a model API key instead of a subscription token');
+      onHost('darwin', () => definition.createProvider({ ...PROFILE, ...credentials })),
+    ).toThrow(new ProviderError(ANTHROPIC_API_KEY_REQUIREMENT.incompatible.message, PROFILE.name));
+  });
+
+  it('treats a host account name as distinct from an environment variable', () => {
+    const definition = createNativeRuntimeProviderDefinition({
+      ...options,
+      nativeRoot: '/owner/root',
+    });
+    const built = onHost('darwin', () =>
+      definition.createProvider({
+        ...PROFILE,
+        apiKeyEnv: undefined,
+        apiKeyRef: { service: 'store', account: 'CLAUDE_CODE_OAUTH_TOKEN' },
+      }),
+    );
+    expect((built as NativeRuntimeProvider).validateConfig()).toBe(true);
   });
 
   it('declares its execution kind and that its credential is held as a reference', () => {
@@ -57,7 +80,11 @@ describe('the native-runtime provider definition', () => {
       nativeRoot: '/owner/root',
     });
     expect(definition.executionKind).toBe('managed-run');
-    expect(definition.credentialRequirement).toEqual({ anyOf: ['apiKey'], held: 'reference' });
+    expect(definition.credentialRequirement).toMatchObject({
+      anyOf: ['apiKey'],
+      held: 'reference',
+      incompatible: { message: expect.stringMatching(/Console API key.*Claude Code/u) },
+    });
     expect(credentialMustBeReference(definition)).toBe(true);
   });
 

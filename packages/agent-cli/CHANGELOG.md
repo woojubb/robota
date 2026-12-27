@@ -1,5 +1,11 @@
 # @robota-sdk/agent-cli
 
+## 4.7.0
+### Minor Changes
+
+- 3c8f572: Show the required API key reference for the native runtime. Setup and profile selection report incompatible subscription credentials before changing your current profile. Sign in directly with Claude Code to use your subscription, or configure a Console API key for Robota.
+- 3b0de0b: The CLI and the desktop app's bundled runtime now check for incompatible provider credentials during setup. A saved profile that needs a different credential explains how to recover before connecting.
+
 ## 4.6.0
 ### Minor Changes
 

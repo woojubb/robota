@@ -1,8 +1,13 @@
-import { formatSupportedProviderTypes, type TProviderDefinition } from '@robota-sdk/agent-core';
+import {
+  formatSupportedProviderTypes,
+  getProviderCredentialRequirement,
+  type TProviderDefinition,
+} from '@robota-sdk/agent-core';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
 import {
   applyProviderConfiguration,
   applyProviderSwitch,
+  getProviderProfileCredentialMismatch,
   readMergedProviderSettings,
   readProviderSettings,
   resolveProviderSettingsWriteTarget,
@@ -146,9 +151,14 @@ export async function handleProviderConfigurationArgs(
     return providerConfigurationFinishesStartup(args);
   }
   if (args.provider && args.setCurrent) {
-    applyProviderSwitch(settingsStore, args.provider, {
-      knownProviders: readMergedProviderSettings(settingsSources).providers,
-    });
+    const knownProviders = readMergedProviderSettings(settingsSources).providers;
+    const mismatch = getProviderProfileCredentialMismatch(
+      knownProviders?.[args.provider],
+      providerDefinitions,
+      access.env,
+    );
+    if (mismatch !== undefined) throw new Error(mismatch);
+    applyProviderSwitch(settingsStore, args.provider, { knownProviders });
     terminal.writeLine(`Current provider set to ${args.provider}`);
     return providerConfigurationFinishesStartup(args);
   }
@@ -251,7 +261,9 @@ function formatConfigureProviderExample(definition: TProviderDefinition, cliName
     `--type ${definition.type}`,
     ...(definition.defaults?.baseURL !== undefined ? ['--base-url <url>'] : []),
     '--model <model>',
-    ...(definition.requiresApiKey === true ? ['--api-key-env <ENV_NAME>'] : []),
+    ...(getProviderCredentialRequirement(definition)?.anyOf.includes('apiKey')
+      ? ['--api-key-env <ENV_NAME>']
+      : []),
     '--set-current',
   ];
   return `  ${flags.join(' ')}`;

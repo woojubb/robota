@@ -259,6 +259,60 @@ describe('provider startup', () => {
     rmSync(TMP_BASE, { recursive: true, force: true });
   });
 
+  it('shows the required credential reference in the native setup example', () => {
+    const productRuntime = createTestProductRuntime('test-product', {
+      HOME: join(TMP_BASE, 'native-example'),
+      NATIVE_RUNTIME_ROOT: '/owner/runtime',
+    });
+    const definitions = startProviderDefinitions(
+      { providerAdditions: nativeRuntimeProviderAdditions },
+      productRuntime,
+    );
+    expect(formatMissingProviderConfigMessage(definitions, 'test-product')).toContain(
+      '--configure-provider native-runtime --type native-runtime --model <model> --api-key-env <ENV_NAME> --set-current',
+    );
+  });
+
+  it.each(['native-runtime', 'anthropic'])(
+    'keeps the current account when %s setup or selection uses a subscription credential',
+    async (type) => {
+      const home = join(TMP_BASE, 'invalid-' + type);
+      const token = 'sk-ant-oat01-synthetic-private';
+      const productRuntime = createTestProductRuntime('test-product', {
+        HOME: home,
+        NATIVE_RUNTIME_ROOT: '/owner/runtime',
+        CUSTOM_KEY: token,
+        CLAUDE_CODE_OAUTH_TOKEN: 'opaque',
+      });
+      const path = productRuntime.layout.userPaths.settings;
+      writeJson(path, {
+        currentProvider: 'existing',
+        providers: {
+          existing: { type: 'openai', model: 'test', apiKey: '$ENV:OTHER_KEY' },
+          saved: { type, model: 'test', apiKey: '$ENV:CUSTOM_KEY' },
+        },
+      });
+      const before = readFileSync(path, 'utf8');
+      const setup = ['--configure-provider', 'new', '--type', type, '--model', 'test'];
+      for (const flags of [
+        [...setup, '--api-key-env', 'CLAUDE_CODE_OAUTH_TOKEN'],
+        [...setup, '--api-key-env', 'CUSTOM_KEY'],
+        [...setup, '--api-key-env', token],
+        ['--provider', 'saved'],
+      ]) {
+        const result = runProjectSetupWithoutStores({
+          cwd: home,
+          args: parseCliArgs([...flags, '--set-current']),
+          startOptions: { productRuntime, providerAdditions: nativeRuntimeProviderAdditions },
+          terminal: NOOP_TERMINAL,
+        });
+        await expect(result).rejects.toThrow(/Console API key.*Claude Code/);
+        await expect(result).rejects.not.toThrow(token);
+        expect(readFileSync(path, 'utf8')).toBe(before);
+      }
+    },
+  );
+
   it('keeps settings untouched when the standalone provider setup receives a literal native credential', async () => {
     const home = join(TMP_BASE, 'native-flags');
     const productRuntime = createTestProductRuntime('test-product', {

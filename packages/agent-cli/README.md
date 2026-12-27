@@ -98,12 +98,22 @@ cd my-project
 robota
 ```
 
+### Choose how to use Claude
+
+For a subscription, sign in directly with [Claude Code](https://code.claude.com/docs/en/authentication).
+Run `claude auth login` there. If you use `claude setup-token`, keep
+`CLAUDE_CODE_OAUTH_TOKEN` in that program's environment. Never paste the token into Robota.
+
+Robota's Anthropic and native runtime providers use a [Console API key](https://platform.claude.com/settings/keys)
+billed to your API account. To switch a saved profile to API billing, set
+`ANTHROPIC_API_KEY` securely, configure the profile again and start a new conversation.
+Robota leaves your selected profile unchanged when it detects a subscription credential.
+
 To set up without prompts (for example on a server), create the profile and trust the workspace
 with flags. The profile stores a reference to the environment variable, not the key itself, and the
 variable must be set when you run the command:
 
 ```bash
-export ANTHROPIC_API_KEY=sk-ant-...
 robota --configure-provider anthropic --type anthropic --model claude-sonnet-4-6 \
   --api-key-env ANTHROPIC_API_KEY --set-current
 robota trust --yes

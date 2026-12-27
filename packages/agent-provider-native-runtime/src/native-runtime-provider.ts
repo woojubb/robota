@@ -1,3 +1,4 @@
+import { getIncompatibleCredentialMessage } from '@robota-sdk/agent-core';
 import type {
   IManagedRunProvider,
   IManagedTurnHost,
@@ -7,6 +8,7 @@ import type {
   TManagedTurnOutcome,
   TUniversalMessage,
 } from '@robota-sdk/agent-core';
+import { ANTHROPIC_API_KEY_REQUIREMENT } from '@robota-sdk/agent-provider/anthropic/credentials';
 
 import { PINNED_NATIVE_RUNTIME } from './native-executable.js';
 import { leadingSystem, NativeConnection, sendsTextOnly } from './native-connection.js';
@@ -147,8 +149,13 @@ export class NativeRuntimeProvider implements IManagedRunProvider {
     options: INativeRuntimeProviderOptions,
     dependencies: Partial<INativeRuntimeDependencies> = {},
   ) {
-    if (/^sk-ant-oat/iu.test(options.credential ?? ''))
-      throw refusal(options.name, 'configure a model API key instead of a subscription token');
+    const reference = options.credentialReference;
+    const mismatch = getIncompatibleCredentialMessage(
+      ANTHROPIC_API_KEY_REQUIREMENT,
+      options.credential,
+      reference?.[0] === 'environment-reference' ? reference[1] : undefined,
+    );
+    if (mismatch) throw refusal(options.name, mismatch);
     this.name = options.name;
     this.#options = options;
     this.#dependencies = { ...DEFAULT_DEPENDENCIES, ...dependencies };
