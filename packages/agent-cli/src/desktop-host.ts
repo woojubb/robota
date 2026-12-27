@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { approvePreparedCandidate } from '@robota-sdk/agent-local-host';
 import { embeddedProductIdentity, productConfigEntries, scopeProductEnvironment } from '@robota-sdk/product-config';
 
-import { createProductCliHost } from './product-host.js';
+import { bindProductArtifact } from './product/consumer-artifact.js';
 
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
 import type { IProductCliArtifact } from './product/artifact.js';
@@ -115,7 +115,10 @@ export function desktopContentSecurityPolicy(port: number | undefined): string {
 /** One attachment owner for initial launch and reconnect. The CLI daemon outlives this controller. */
 export function createDesktopCliController(options: IDesktopCliControllerOptions) {
   const environment = Object.freeze({ ...options.environment });
-  const runtime = createProductCliHost(options.artifact).resolveRuntime({ environment, brokerTimeoutMs: options.brokerTimeoutMs });
+  const runtime = bindProductArtifact(options.artifact).resolveRuntime({
+    environment,
+    brokerTimeoutMs: options.brokerTimeoutMs,
+  });
   const config = runtime.config;
   const scoped = scopeProductEnvironment(environment, embeddedProductIdentity(config));
   let latest: Promise<TDesktopAttachment> | null = null;

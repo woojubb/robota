@@ -1112,6 +1112,10 @@ try {
     }
   });
 
+  await scenario('the local browser view identifies the CLI that serves it', async () => {
+    await sidebar.getByText('CLI · Local', { exact: true }).waitFor();
+  });
+
   await scenario('the session rail follows the system theme and keeps the selected row distinct', async () => {
     try {
       for (const colorScheme of ['dark', 'light']) {

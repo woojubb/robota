@@ -213,6 +213,7 @@ describe('a tab with unsaved text', () => {
     const api = open('/app/agents/a1/knowledge', answers);
     const text = await screen.findByLabelText(en.knowledge.entryText);
     fireEvent.change(text, { target: { value: 'Behind the house.' } });
+    await screen.findByRole('button', { name: en.knowledge.discard });
     expect(drafts()).toContain('Behind the house.');
     return api;
   };
@@ -265,6 +266,9 @@ describe('a tab with unsaved text', () => {
     api.answers['POST /agents/a1/knowledge'] = () => refusal('signed_out', 401);
     fireEvent.change(screen.getByLabelText(en.knowledge.entryTitle), { target: { value: 'P' } });
     await press(en.knowledge.add);
+    expect(api.sent('POST', '/agents/a1/knowledge')).toEqual([
+      { title: 'P', text: 'Behind the house.' },
+    ]);
     await screen.findByText(en.signIn.ended);
     await signInAs('dana@example.com');
     // Not at the first person's agent, and not asked about the first person's text.

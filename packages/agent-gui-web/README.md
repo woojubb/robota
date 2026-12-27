@@ -1,9 +1,9 @@
-# agent runtime GUI (web app)
+# Local workspace renderers
 
-Private Vite application: the GUI as a web page. The desktop app (`apps/agent-app`) loads its
-build, the configured CLI serves it with `--serve --open`, and `pnpm gui:dev` runs it in a browser against the CLI with
-hot reload. It finds its sidecar through one host seam — the desktop bridge, or the address in the page. This
-package has no public import API and is not published to npm.
+The private package builds two clients over the same React workspace. The desktop app loads
+`dist/desktop` with its native bridge. The npm CLI serves `dist/cli-browser` on demand with
+`--serve --open`. Use `pnpm app:dev` for Electron or `pnpm gui:dev` for the local browser.
+Each client packages only its own output. Hosted products have separate entry points.
 
 ## Develop
 

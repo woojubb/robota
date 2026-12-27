@@ -1,12 +1,12 @@
 {
   "name": "@robota-sdk/agent-app",
-  "version": "3.1.1",
+  "version": "3.1.2",
   "private": true,
   "description": "agent-app — the Electron shell of the robota desktop app: starts or reuses the workspace's `robota` daemon, hands its loopback address to the page, and loads the GUI web app @robota-sdk/agent-gui-web.",
   "author": "Robota",
   "main": "dist/electron/start.mjs",
   "scripts": {
-    "build:renderer": "node scripts/copy-renderer.mjs",
+    "build:renderer": "node ../../packages/agent-gui-web/scripts/package-client.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "build": "pnpm build:renderer && pnpm build:electron",
     "start": "electron dist/electron/main.js",

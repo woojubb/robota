@@ -179,6 +179,7 @@ import {
   createWorkspaceMoveAdapter,
 } from './startup/workspace-move-adapter.js';
 import { runPrintMode } from './modes/print-mode.js';
+import { requireLocalBrowserTerminal } from './modes/serve-monitor-ui.js';
 import { buildServeSessionOptions, runServeMode } from './modes/serve-mode.js';
 import { runAcpMode } from './modes/acp-mode.js';
 import { runMcpServeMode } from './modes/mcp-serve-mode.js';
@@ -584,9 +585,7 @@ async function runCliCore(
     return;
   }
 
-  if (args.serve && args.open && !process.stdout.isTTY) {
-    throw new Error('Opening the monitor requires an interactive terminal for its access code.');
-  }
+  if (args.serve && args.open) requireLocalBrowserTerminal();
 
   // A person at a terminal starting a new TUI session: asked about trust, and about web search.
   const interactiveStart =

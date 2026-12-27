@@ -2,7 +2,7 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import { resolveGuiHost } from '../gui-host.js';
+import { resolveDesktopHost } from '../gui-host.js';
 import { App } from '../App.js';
 import { testProduct } from './product-fixture.js';
 
@@ -29,7 +29,7 @@ it('renders session history on the real conversation surface from an admitted de
     pickFiles: async () => [],
     getPathForFile: () => '',
   };
-  const host = resolveGuiHost({ document, location, bridge: preload, desktopSession: bridge });
+  const host = resolveDesktopHost({ document, location, bridge: preload, desktopSession: bridge });
   const view = render(<App host={host} product={testProduct} />);
   await waitFor(() => expect(preload.signalReady).toHaveBeenCalled());
   expect(sent).toContain('{"type":"get-messages"}');
@@ -37,6 +37,7 @@ it('renders session history on the real conversation surface from an admitted de
     { type: 'text', role: 'assistant', content: 'Secure session history' },
   ] })));
   expect(await screen.findByText('Secure session history')).toBeTruthy();
+  expect(screen.getByText('app')).toBeTruthy();
   expect(preload.getEndpoint).not.toHaveBeenCalled();
   view.unmount();
   expect(bridge.close).toHaveBeenCalledOnce();

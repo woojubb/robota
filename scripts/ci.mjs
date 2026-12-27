@@ -10,6 +10,7 @@ import {
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { localClients } from '../products/distributions.mjs';
 import { listWorkspacePackageDirs } from './harness/workspace-packages.mjs';
 
 const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm';
@@ -48,10 +49,7 @@ export function workspaces(cwd, selectors = []) {
 
 const FULL_PLAN_DOCUMENT = 'ARCHITECTURE.md';
 const REPOSITORY_METADATA = /^\.(?:agent|agents|claude)\/(?:skills\/[^/]+\/SKILL\.md|(?:agents|commands)\/[^/]+\.md)$/u;
-const NATIVE_WORKSPACES = new Set([
-  'apps/agent-app',
-  'packages/agent-cli',
-]);
+const NATIVE_WORKSPACES = new Set(Object.keys(localClients));
 // The source launcher exercises the workspace copy of every SDK package the CLI pins by npm alias.
 export function cliSourceWorkspaces(root) {
   const read = (dir) => JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8'));

@@ -23,14 +23,18 @@ You can also build your own agent with the TypeScript SDK.
 
 ### Choose a client for your codebase
 
-- **Desktop and terminal.** Open a folder in the [desktop app](./content/guide/gui.md#the-desktop-app).
-  The app bundles the CLI. The folder's daemon keeps running when you close the window.
-  With the [CLI installed](#use-the-cli-coding-assistant), run `robota --attach` in that folder to join the same session.
-- **Browser on this machine.** Run [`robota --serve --open`](./content/guide/gui.md#in-a-browser)
-  and enter the code printed in the terminal. This starts a separate session that stops with the command.
-- **Browser on another device.** [Set up a remote page and signaling relay](./content/guide/devices-and-remote.md#prerequisites)
-  you control. Run `/remote-control` in the interactive CLI, open the pairing link, and approve the connection
-  at the host terminal. The agent keeps running on that computer.
+- **Robota CLI.** [Run the CLI](#use-the-cli-coding-assistant) in your project folder to work in the terminal.
+  The npm CLI also offers an optional [local browser view](./content/guide/gui.md#in-a-browser).
+  Run `npx @robota-sdk/agent-cli --serve --open` and enter the code printed in the terminal.
+  This separate session runs on your computer until you stop the command.
+- **Robota desktop app.** [Download the installer](https://github.com/woojubb/robota/releases/latest)
+  and [open a folder](./content/guide/gui.md#the-desktop-app). The app includes its own runtime and needs
+  no separate CLI installation. Its workspace daemon keeps running after you close the window.
+  If you also use the CLI, run `robota --attach` in that folder to join the same session.
+
+To follow an interactive CLI session on another device, [set up a remote page and signaling relay](./content/guide/devices-and-remote.md#prerequisites)
+you control. Run `/remote-control` in the CLI, open the pairing link, and approve the connection
+at the host terminal. The agent keeps running on that computer.
 
 To add an agent to your app, [start with the SDK](#quick-start-embed-an-agent).
 For a one-off task in CI, [run the CLI in print mode](./content/integrations/github-action.md).

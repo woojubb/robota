@@ -2,19 +2,15 @@
 
 ## Purpose
 
-The GUI as a web app: a Vite + React single-page app over the shared GUI core
-(`@robota-sdk/agent-ui-web`). It is the one frontend for every host — the desktop app loads its
-build, the configured CLI serves it with `--serve --open`, and `gui:dev` runs it in a browser against the
-repo CLI with hot reload.
-
-It is a **`private` product-shell package**: a product UI assembled from the shared libraries, not an
-importable library.
+The private shell composes a shared workspace over `@robota-sdk/agent-ui-web` for the
+desktop application and the CLI's optional local browser. Each client has a distinct build.
 
 ## Contract
 
-- **One seam to the host.** The client runtime host chooses the endpoint and available desktop
-  actions. A host-supplied address takes precedence over the page URL. A secure window accepts
-  only its admitted session port and leaves folder trust to the native host.
+- **Host selection.** A desktop window requires the native bridge and its product identity
+  comes from the installed build. A secure window accepts only its admitted session port
+  and leaves folder trust to the native host. The CLI browser takes its configuration from
+  the page and ignores desktop globals. An injected endpoint takes precedence over the URL.
 - **Presentation only.** All session, command and permission logic lives in the sidecar; the app is a
   thin client over the selected transport and holds no domain logic of its own.
 - **Loopback only.** The built page limits session connections to loopback WebSockets and hosts MCP apps
@@ -22,8 +18,8 @@ importable library.
   only when the browser enforces native network isolation, in addition to its separate content
   policy and opaque origin. Unsupported hosts retain the text result without executing the app;
   the sidecar address carries the launch token.
-- Consumers take the complete built output through a copied-artifact build edge, never through an
-  import.
+- Each consumer packages only its own renderer, assets and sandbox. A mismatched build must
+  fail before replacing the client.
 
 ## Non-goals
 
@@ -34,9 +30,8 @@ importable library.
 
 ## Design decisions
 
-- The GUI is a web app first and the desktop app is a shell around it, so design work and the user
-  scenarios run in a plain browser (fast reload, headless Chromium e2e) while the desktop app keeps
-  only what is truly desktop: the process, the token, the window.
+- Sharing presentation keeps interactions consistent. Choosing the entry during packaging
+  prevents page properties or a missing preload from switching the client to another host.
 - The dev server runs without the content-security policy, because Vite injects an inline preamble
   for hot reload that the policy would block; the built page always carries it.
 - The Project panel shows nothing for checkpoints/rewind, on every host, including Linux. This is not

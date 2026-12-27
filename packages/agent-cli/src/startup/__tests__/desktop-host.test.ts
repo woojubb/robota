@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { workspaceRootBrokerEndpoint } from '@robota-sdk/agent-local-host';
 import { TEST_BROKER_TIMEOUT_MS, startTestWorkspaceRootBroker } from '@robota-sdk/agent-local-host/testing';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
-import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import {
   createDesktopCliController,
@@ -17,6 +17,11 @@ import { stopTestWorkspaceBroker } from '../../__tests__/helpers/approve-test-wo
 import { createTestProductEnvironment } from '../../__tests__/helpers/product-runtime.js';
 import { askTestBroker } from '../../__tests__/helpers/test-workspace-root-broker.js';
 import { launchCliBroker } from '../workspace-root-broker-composition.js';
+
+// App startup and reconnect must work in a process without the terminal entry.
+vi.mock('../../cli-entry.js', () => {
+  throw new Error('Desktop attachment loaded the terminal entry.');
+});
 
 const home = mkdtempSync(join(tmpdir(), 'desktop-consumer-'));
 afterAll(() => rmSync(home, { recursive: true, force: true }));

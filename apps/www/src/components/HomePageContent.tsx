@@ -1,4 +1,4 @@
-import { Bell, MessagesSquare, PanelsTopLeft, Server } from 'lucide-react';
+import { Bell, MessagesSquare, MonitorDown, Server } from 'lucide-react';
 import { productPublicConfig } from '@/lib/product-config.generated';
 import { marketingPath, type MarketingLocale } from '@/lib/marketing';
 import { Assembly } from './Assembly';
@@ -80,12 +80,15 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
   const cliFlows = cliFlowCommands(cli);
   const jumpTargets = ['features', 'cli', 'safety', 'architecture', 'install'] as const;
   const website = identity.websiteUrl?.replace(/\/+$/u, '');
-  const choices = website === 'https://robota.io' && repoUrl === 'https://github.com/woojubb/robota' && docsUrl
+  const desktopUrl = website === 'https://robota.io' && repoUrl === 'https://github.com/woojubb/robota'
+    ? `${repoUrl}/releases/latest`
+    : undefined;
+  const choices = desktopUrl && docsUrl
     ? [
         { ...t.products.desk, icon: Bell, href: `https://desk.robota.io/${locale}`, language: locale },
         { ...t.products.frontDesk, icon: MessagesSquare, href: `https://frontdesk.robota.io/${locale}`, language: locale },
         { ...t.products.selfHosted, icon: Server, href: guideUrl('guide/personal-agent'), language: 'en' },
-        { ...t.products.workspace, icon: PanelsTopLeft, href: guideUrl('guide/gui'), language: 'en' },
+        { ...t.products.desktop, icon: MonitorDown, href: desktopUrl, language: 'en' },
       ]
     : undefined;
 
@@ -264,6 +267,10 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
         <div className="home-container">
           <div className="home-section-heading"><p className="home-kicker">07 / {t.installEyebrow}</p><h2 id="install-title">{t.installTitle}</h2><p>{t.installLead}</p></div>
           <div className="home-flow-grid">
+            {desktopUrl && <article className="home-flow">
+              <h3>{t.installOptions.desktop.title}</h3><p>{t.installOptions.desktop.body}</p>
+              <a className="home-text-link" href={desktopUrl} hrefLang="en">{t.products.desktop.title} <Arrow /></a>
+            </article>}
             <article className="home-flow">
               <h3>{t.installOptions.npx.title}</h3><p>{t.installOptions.npx.body}</p>
               <CodeBlock code={cliCode} label={t.installOptions.npx.title} {...codeLabels} />

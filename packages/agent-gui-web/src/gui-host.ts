@@ -32,11 +32,16 @@ interface IGuiHostEnvironment extends Omit<IClientRuntimeEnvironment, 'bridge'> 
   readonly desktopSession?: IDesktopSessionBridge;
 }
 
-export function resolveGuiHost(environment: IGuiHostEnvironment): IGuiHost {
+export function resolveBrowserHost({ document, location }: Pick<IClientRuntimeEnvironment, 'document' | 'location'>): IGuiHost {
+  return resolveClientRuntimeHost({ document, location });
+}
+
+export function resolveDesktopHost(environment: IGuiHostEnvironment): IGuiHost {
   const { bridge, desktopSession, document, location } = environment;
-  if (bridge?.runtimeMode !== 'secure') {
+  if (!bridge) throw new Error('Desktop bridge is missing.');
+  if (bridge.runtimeMode !== 'secure') {
     const host = resolveClientRuntimeHost({ bridge, document, location });
-    return bridge?.runtimeMode === 'local' && bridge.invalidateSelection
+    return bridge.runtimeMode === 'local' && bridge.invalidateSelection
       ? { ...host, invalidateSelection: () => bridge.invalidateSelection?.() }
       : host;
   }
