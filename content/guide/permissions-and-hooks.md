@@ -119,13 +119,20 @@ every process it starts. Linux and WSL2 use [bubblewrap](https://github.com/cont
 
 Inside the sandbox:
 
-- the whole filesystem is readable, except the paths in `filesystem.denyRead`;
-- writes are allowed only in the working directory, the temporary folders (`/tmp` and the folder
-  `TMPDIR` names, or `TMP` then `TEMP` when `TMPDIR` is unset) and `filesystem.allowWrite`.
-  Everything in the temporary folders is writable, whoever put it there. When the working directory
-  is itself in one of them, only its own entries in the next bullet stay read-only. On macOS,
-  `filesystem.denyRead` only hides a path from reading, so a hidden path inside a writable folder
-  can still be written;
+- confined shell commands and goal checks can write in the working directory, a private
+  temporary folder shared by that session's commands, and the paths in `filesystem.allowWrite`.
+  Use `"$TMPDIR"` for temporary files. The session removes its folder when it shuts down.
+  A shared temporary folder can still be a workspace or an explicit write grant. Granting it
+  makes other people's projects and tools there writable too, so prefer a narrower path.
+- On Linux and WSL2, a program that writes directly to `/tmp` gets a private mount for that
+  command. Those files disappear when the command exits. A workspace or an allowed folder under
+  `/tmp` still refers to its host files. Granting `/tmp` itself exposes the shared folder.
+  On macOS, programs that hard-code a shared temporary folder can fail. Configure them to use
+  `"$TMPDIR"` or a folder inside the workspace.
+- Paths in `filesystem.denyRead` stay hidden even inside a writable folder. Confined commands
+  cannot read, write, move or replace them, or reveal them by moving a parent. On Linux and
+  WSL2 a missing name or a symbolic link has no mount point of its own, so the nearest existing
+  parent can also become read-only. Other host files outside the private mount remain readable.
 - inside the working directory, `.git`, `<project-state>`, `.claude`, `.agents`, `.mcp.json` and shell or
   npm config files stay read-only (isolated worktrees under `<project-state>/worktrees` stay writable).
   `.git` is read-only as a whole, so git commands that write — `commit`, `checkout`, `fetch` —
@@ -141,7 +148,7 @@ Inside the sandbox:
   `<project-state>` directory), and a symlink it replaced is restored, with a note in its output.
   Until that command exits the entry is on disk, so a session started meanwhile could read it. If an
   entry cannot be moved, commands ask until it is gone. While one of these entries is a symlink into
-  a writable place (the working directory, a temporary folder, `allowWrite`) or points nowhere,
+  a writable place (the working directory, the session temporary folder, `allowWrite`) or points nowhere,
   commands are confined but never approved automatically;
 - everything else in the working directory is the command's to change, just as it is the file
   tools'. A nested repository, a `package.json` script or a `Makefile` it writes is project content:

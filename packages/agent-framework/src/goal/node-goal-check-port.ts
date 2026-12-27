@@ -221,6 +221,7 @@ export function createNodeGoalCheckPort(
       const parameters = { command, timeout: GOAL_CHECK_TIMEOUT_MS };
       const { data } = await shell.execute(parameters, {
         toolName: shell.schema.name,
+        sessionId: context.sessionId,
         parameters,
         signal,
       });

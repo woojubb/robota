@@ -197,12 +197,11 @@ Replace the entry before the next run, and remove it when you are done. A later 
 sets `sandbox.filesystem`, such as a trusted project's, replaces the whole object, `allowWrite` and
 `denyRead` included.
 
-With the OS sandbox on, confined commands can also write in the temporary folders: `/tmp` and the
-folder `TMPDIR` names (or `TMP`, then `TEMP`, when `TMPDIR` is unset). Anything in them is writable,
-whoever put it there, except what the sandbox keeps read-only. Keep other clones and
-worktrees, your home folder and the programs this run uses out of those folders, or run the goal in
-a container of its own. On macOS, `filesystem.denyRead` does not stop writes there (see
-[permissions and hooks](./permissions-and-hooks.md#os-sandbox)).
+Confined commands and goal checks share a private `"$TMPDIR"` until the session shuts down.
+By default, Linux and WSL2 give each command its own `/tmp` mount, and macOS refuses writes
+to shared temporary folders. Keep `filesystem.allowWrite` narrow. Granting a shared folder
+makes other projects in it writable too. Paths in `filesystem.denyRead` stay hidden even
+inside a write grant. See [OS sandbox](./permissions-and-hooks.md#os-sandbox).
 
 A git command that runs outside the sandbox, from `excludedCommands` or with the sandbox off, can
 read any file you can read, run any command through a git alias or `-c`, and change any repository
