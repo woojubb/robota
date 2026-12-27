@@ -55,6 +55,7 @@ graph TD
 
   subgraph Presentation["Presentation"]
     A2UI[agent-a2ui<br/>surface messages · optional React]
+    UI[agent-ui<br/>selection · message composition]
     TTUI[agent-ui-terminal<br/>React + Ink]
     UIW[agent-ui-web<br/>browser session surface]
     GUI[agent-gui-web<br/>private · GUI web app]
@@ -72,6 +73,7 @@ graph TD
     CLI[packages/agent-cli<br/>robota · self-contained bundle]
     APP[apps/agent-app<br/>Electron desktop app]
     WEB[apps/agent-web<br/>browser remote client]
+    CHATS[apps/assistant · apps/agent-desk<br/>hosted chat editors]
     STARTER[apps/starter-nextjs]
     SIG[apps/remote-signaling<br/>content-blind relay]
     ACTION[apps/action]
@@ -110,6 +112,7 @@ graph TD
   PAIR --> TWEBRTC
 
   %% Presentation
+  UI --> TTUI & UIW & CHATS
   FW & TCORE & IF --> TTUI
   CORE & IF & TCORE --> UIW
   UIW --> GUI

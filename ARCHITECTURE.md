@@ -58,7 +58,8 @@ SDK packages (@robota-sdk/*)
                         agent-platform-robota (private until released: Robota capabilities for the
                         hosting kit, starting with agent.turn@1 on a Robota session; its ./contract
                         entry is agent.run@1 for its callers, without the SDK)
-  Presentation          agent-a2ui (A2UI messages and optional React surfaces, independent of transport)
+  Presentation          agent-ui (shared selection and message input, optional React binding)
+                        agent-a2ui (A2UI messages and optional React surfaces, independent of transport)
                         agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
                         agent-gui-web (private GUI web app)
@@ -129,6 +130,13 @@ running what it checks; sources that still start stay checked as they are. A pro
 been released (the personal agent) builds on the workspace SDK until its first release pins it; the
 product modules it shares with the CLI keep their own published pins.
 Coordinated changes can be checked against packed SDK artifacts in an isolated workspace.
+
+**What a renderer owns.** Terminal and workspace web clients share selection through `agent-ui`.
+The desktop, local browser and paired clients render the same workspace surface. A served page and a
+native window resolve capabilities through the web runtime host. Secure windows require their admitted
+channel. The hosted assistant and visitor chat use the message composer without depending on the
+workspace runtime. Which data may be kept, which operation is allowed and when a message is accepted
+belong to the caller. A user-interface decision cannot authorize a tool.
 
 **Where product code lives.** Product code means something only inside one product: its domain rules,
 screens, HTTP contract and stores. It lives in the folder of the composition root that uses it. When a
@@ -218,7 +226,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`, `agent-a2a`,
   `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
   `service-kit`, `knowledge-wiki`
-- **Browser (DOM)**: `agent-a2ui` (only its React adapter needs a DOM), `agent-ui-web`, `agent-gui-web` — free of Node
+- **Browser (DOM)**: `agent-ui` and `agent-a2ui` (only their React bindings need a DOM), `agent-ui-web`, `agent-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,
   `agent-organization-host`, `agent-subagent-runner`,

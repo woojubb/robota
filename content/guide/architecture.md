@@ -28,7 +28,7 @@ list the exact members.
 
 ```mermaid
 flowchart TB
-    SURF["**Surfaces**\nagent-cli · agent-ui-terminal · agent-ui-web · agent-gui-web"]
+    SURF["**Surfaces**\nagent-cli · agent-ui · agent-ui-terminal · agent-ui-web · agent-gui-web"]
     TRANS["**Transports**\nagent-transport (ws, http, mcp, acp, webrtc, link)"]
     COMP["**Composition**\nagent-product (command, preset, coding, capability-pack)\nagent-provider/builtin · agent-tools/defaults"]
     FW["**Assembly**\nagent-framework"]
@@ -193,6 +193,7 @@ together. See [Deployment](./deployment.md).
 | Package                    | What it is                                                                                      |
 | -------------------------- | ----------------------------------------------------------------------------------------------- |
 | [`agent-a2ui`](../../packages/agent-a2ui/docs/README.md) | A2UI surface messages and actions with an optional React renderer |
+| [`agent-ui`](../../packages/agent-ui/README.md) | Share selection and input rules across renderers. Use the optional [React composer](../../packages/agent-ui/docs/README.md) without a workspace connection. |
 | `agent-ui-terminal`        | The terminal UI (React + Ink), including `renderApp` and `TuiInteractionChannel`                |
 | `agent-cli`                | The `__PRODUCT_CLI_NAME__` command — a maintained agent interface built from the packages above |
 | `agent-ui-web`             | GUI components, a session reducer over the transport wire protocol and a WebSocket client       |
