@@ -8,6 +8,7 @@
  * viewport is a follow-up if long multi-select lists appear.
  */
 
+import { createActionSelection, type IActionSelection } from '@robota-sdk/agent-ui';
 import { Box } from 'ink';
 import React, { useState } from 'react';
 
@@ -86,7 +87,7 @@ export interface IMultiSelectListProps {
   minSelect: number;
   maxSelect: number;
   defaultValues?: readonly string[];
-  onConfirm: (values: string[]) => void;
+  onConfirm: (values: readonly string[]) => void;
   onCancel: () => void;
 }
 
@@ -154,14 +155,12 @@ function ChecklistView(props: {
   description?: string;
   options: readonly IActionOption[];
   cursor: number;
-  selected: ReadonlySet<string>;
+  selection: IActionSelection;
   screenReader: boolean;
-  canConfirm: boolean;
-  minSelect: number;
   numbered: { buffer: string; invalid: boolean };
 }): React.ReactElement {
   const palette = usePalette();
-  const { title, description, options, cursor, selected, screenReader, numbered } = props;
+  const { title, description, options, cursor, selection, screenReader, numbered } = props;
   return (
     <Box
       flexDirection="column"
@@ -180,7 +179,7 @@ function ChecklistView(props: {
           label={option.label}
           index={index}
           isCursor={index === cursor}
-          isChecked={selected.has(option.value)}
+          isChecked={selection.has(option.value)}
           screenReader={screenReader}
         />
       ))}
@@ -188,49 +187,11 @@ function ChecklistView(props: {
         screenReader={screenReader}
         itemCount={options.length}
         numbered={numbered}
-        canConfirm={props.canConfirm}
-        minSelect={props.minSelect}
+        canConfirm={selection.canSubmit}
+        minSelect={selection.min}
       />
     </Box>
   );
-}
-
-/** The checklist's own state: which row the cursor is on, what is ticked, and how it commits. */
-function useChecklistSelection(inputs: {
-  options: readonly IActionOption[];
-  minSelect: number;
-  maxSelect: number;
-  defaultValues?: readonly string[];
-  onConfirm: (values: string[]) => void;
-}): {
-  cursor: number;
-  setCursor: React.Dispatch<React.SetStateAction<number>>;
-  selected: ReadonlySet<string>;
-  toggleAt: (index: number) => void;
-  confirmIfAllowed: () => void;
-} {
-  const { options, minSelect, maxSelect, defaultValues, onConfirm } = inputs;
-  const [cursor, setCursor] = useState(0);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(defaultValues ?? []));
-
-  const toggleAt = (index: number): void => {
-    const option = options[index];
-    if (option === undefined) return;
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(option.value)) {
-        next.delete(option.value);
-      } else if (next.size < maxSelect) {
-        next.add(option.value);
-      }
-      return next;
-    });
-  };
-  const confirmIfAllowed = (): void => {
-    if (selected.size >= minSelect) onConfirm([...selected]);
-  };
-
-  return { cursor, setCursor, selected, toggleAt, confirmIfAllowed };
 }
 
 export default function MultiSelectList({
@@ -243,16 +204,18 @@ export default function MultiSelectList({
   onConfirm,
   onCancel,
 }: IMultiSelectListProps): React.ReactElement {
-  // The checklist keeps its own reducer (Space toggles, Enter confirms) — what the mode
-  // changes is the ROW: a spoken number replaces the `> ` cursor, and typing that number toggles it.
   const screenReader = useScreenReader();
-  const { cursor, setCursor, selected, toggleAt, confirmIfAllowed } = useChecklistSelection({
-    options,
-    minSelect,
-    maxSelect,
-    defaultValues,
-    onConfirm,
-  });
+  const [cursor, setCursor] = useState(0);
+  const [selection, setSelection] = useState(() =>
+    createActionSelection({ options, minSelect, maxSelect, default: { values: defaultValues } }),
+  );
+  const toggleAt = (index: number): void => {
+    const option = options[index];
+    if (option) setSelection((current) => current.toggle(option.value));
+  };
+  const confirmIfAllowed = (): void => {
+    if (selection.canSubmit) onConfirm(selection.values);
+  };
 
   // The checklist answers by number in the mode, through the SAME reducer every other
   // numbered menu uses — `multi` is what keeps it open after a toggle and makes an empty Enter the
@@ -276,18 +239,14 @@ export default function MultiSelectList({
     onCancel,
   });
 
-  const canConfirm = selected.size >= minSelect;
-
   return (
     <ChecklistView
       title={title}
       {...(description !== undefined ? { description } : {})}
       options={options}
       cursor={cursor}
-      selected={selected}
+      selection={selection}
       screenReader={screenReader}
-      canConfirm={canConfirm}
-      minSelect={minSelect}
       numbered={numbered}
     />
   );

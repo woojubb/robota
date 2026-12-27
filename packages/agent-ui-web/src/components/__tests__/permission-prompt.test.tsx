@@ -446,6 +446,7 @@ describe("the ask prompt's free-text field", () => {
     fireEvent.change(field, { target: { value: korean.hangulWord } });
     // The IME's own Enter, confirming the composed text — not the person submitting the answer.
     fireEvent.keyDown(field, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(field, { key: 'Enter', keyCode: 229 });
     expect(onAnswerAsk).not.toHaveBeenCalled();
 
     // A plain Enter afterwards (composition already finished) submits normally.
@@ -1265,6 +1266,30 @@ describe("the ask prompt's multi-select", () => {
     expect(pressed('Bash')).toBe('true');
     click(submitButton());
     expect(onAnswerAsk).toHaveBeenCalledWith('m2', { type: 'answer', values: ['bash'] });
+  });
+
+  it('uses a replacement request’s own defaults even when its id is reused', () => {
+    const onAnswerAsk = vi.fn();
+    const { rerender } = render(
+      <Surface prompts={[multiAsk('m1')]} onAnswerPermission={vi.fn()} onAnswerAsk={onAnswerAsk} />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(PROMPT_ARM_DELAY_MS);
+    });
+    click(option('Write'));
+    expect(pressed('Write')).toBe('true');
+    rerender(
+      <Surface
+        prompts={[multiAsk('m1', { minSelect: 0 })]}
+        onAnswerPermission={vi.fn()}
+        onAnswerAsk={onAnswerAsk}
+      />,
+    );
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'pending question' }), { key: '1' });
+    expect(pressed('Write')).toBe('false');
+    expect(pressed('Read')).toBe('false');
+    click(submitButton());
+    expect(onAnswerAsk).toHaveBeenCalledExactlyOnceWith('m1', { type: 'answer', values: [] });
   });
 
   it('in the dock a digit toggles instead of answering, and Enter submits once the prompt is armed', () => {

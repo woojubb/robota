@@ -1,6 +1,6 @@
 /** The box to write in. It stands at "now" on the line of time, and keeps what was begun. */
-import { isComposing } from '@robota-sdk/service-kit/web';
-import { useId, useLayoutEffect, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useMessageComposer } from '@robota-sdk/agent-ui/react';
+import { useId, useState, type RefObject } from 'react';
 
 import { LIMITS } from '../../shared/contract';
 import { useNow } from '../app/browser';
@@ -49,61 +49,41 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
   const [text, setText] = useState(() => kept.read().draft);
   const id = useId();
   const room = useRoom([...text.trim()].length);
-  const empty = text.trim() === '';
-
-  useLayoutEffect(() => {
-    const grow = () => {
-      const element = box.current;
-      if (!element) return;
-      element.style.height = 'auto';
-      element.style.height = `${element.scrollHeight}px`;
-    };
-    grow();
-    addEventListener('resize', grow);
-    return () => removeEventListener('resize', grow);
-  }, [text, box]);
-
-  const write = (next: string) => {
-    setText(next);
-    kept.change((now) => ({ ...now, draft: next }));
-  };
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'PageUp' || event.key === 'PageDown') {
-      event.preventDefault();
-      onPage(event.key === 'PageUp' ? -1 : 1);
-    }
-    if (event.key !== 'Enter' || event.shiftKey || isComposing(event)) return;
-    event.preventDefault();
-    send();
-  };
-  const send = () => {
-    if (empty || room.full) return;
-    say(text.trim());
-    write('');
-    onSent();
-  };
+  const composer = useMessageComposer({
+    box,
+    text,
+    blocked: room.full,
+    write(next) {
+      setText(next);
+      kept.change((now) => ({ ...now, draft: next }));
+    },
+    send(message) {
+      say(message.trim());
+      return true;
+    },
+    onSent,
+  });
 
   return (
-    <form
-      className="box"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-        box.current?.focus();
-      }}
-    >
+    <form className="box" onSubmit={composer.onSubmit}>
       <div className="writing">
         <textarea
           ref={box}
           id="say"
           rows={1}
-          value={text}
+          {...composer.field}
           aria-label={t.label}
           aria-describedby={room.text ? id : undefined}
           placeholder={t.placeholder}
           autoComplete="off"
-          onChange={(event) => write(event.target.value)}
-          onKeyDown={onKeyDown}
+          onKeyDown={(event) => {
+            if (event.key === 'PageUp' || event.key === 'PageDown') {
+              event.preventDefault();
+              onPage(event.key === 'PageUp' ? -1 : 1);
+              return;
+            }
+            composer.field.onKeyDown(event);
+          }}
         />
         <button type="submit" aria-label={t.send} disabled={room.full}>
           <Icon name="send" />
