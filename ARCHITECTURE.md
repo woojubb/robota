@@ -168,11 +168,11 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 
 - **Strict one-way dependency direction** — No bidirectional production dependencies. A package owns
   its public surface instead of forwarding another package's (see `RE-EXPORT`).
-- **Products stand on Robota** — An app uses what Robota has and never implements it a second time,
-  in the app or beside it; where Robota cannot carry a product yet, it is refactored until it can. A
-  second copy learns what the first one lacks, and neither is ever whole. A customer of the hosted
-  server stays outside it all the same: the client of the public HTTP API is the interface, and
-  nothing of the server runs in the product.
+- **Products stand on Robota** — Never implement the same behavior twice. Reuse or extend the package
+  that owns it. When callers need the same guarantees and no package fits, extract the smallest neutral
+  package that serves those callers. Migrate all callers and delete the copies in the same change.
+  Keep distinct trust, ownership and host policies in adapters. Design for actual consumers.
+  Products use the hosted server only through its public HTTP client and run none of its server code.
 - **Ports and adapters** — Core packages define port interfaces. Adapters implement them. No direct infrastructure coupling.
 - **SPEC as contract** — Each package's `docs/SPEC.md` records its purpose, contract, invariants and
   design decisions; a change to a contract rewrites the matching SPEC sentence.
