@@ -1,3 +1,4 @@
+import { ProductTheme } from '@robota-sdk/product-design';
 import type { ReactNode } from 'react';
 import localFont from 'next/font/local';
 import { NextIntlClientProvider } from 'next-intl';
@@ -52,12 +53,14 @@ export function MarketingDocument({ locale, children }: { locale: MarketingLocal
   return (
     <html lang={locale} className={`${ibmPlexSans.variable} ${ibmPlexMono.variable}`}>
       <body>
+        <ProductTheme>
         <NextIntlClientProvider locale={locale} messages={{ common: messages.common }}>
           <Header />
           <main id="main-content">{children}</main>
           <Footer />
           <SiteAnalytics measurementId={productPublicConfig.services?.analyticsMeasurementId} locale={locale} />
         </NextIntlClientProvider>
+        </ProductTheme>
       </body>
     </html>
   );

@@ -1,6 +1,7 @@
 import { Bell, MessagesSquare, PanelsTopLeft, Server } from 'lucide-react';
 import { productPublicConfig } from '@/lib/product-config.generated';
 import { marketingPath, type MarketingLocale } from '@/lib/marketing';
+import { Assembly } from './Assembly';
 import { CodeBlock } from './CodeBlock';
 import { architectureLayers, featureCatalog, packageGroups, packageScope, permissionModes } from './homeCatalog';
 import { homeCopy } from './homeCopy';
@@ -92,16 +93,18 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
     <div className="homepage">
       <section className="home-hero" aria-labelledby="home-title">
         <div className="home-container home-hero-inner">
-          <div>
+          <div className="home-intro">
             <div className="home-eyebrow"><span className="home-status-dot" />{t.beta}<span className="home-eyebrow-divider" />{t.eyebrow}</div>
             <h1 id="home-title">{t.title}</h1>
+          </div>
+          <Assembly />
+          <div className="home-detail">
             <p className="home-hero-lead">{t.lead.replaceAll('{name}', identity.displayName)}</p>
             <div className="home-actions">
               <a className="home-button home-button-primary" href={sdkGuideUrl}>{t.sdkAction}<Arrow /></a>
               <a className="home-button home-button-secondary" href={cliGuideUrl}>{t.cliAction}<Arrow /></a>
             </div>
             <p className="home-hero-note">{t.heroNote}</p>
-            <p className="home-hero-vision">{t.heroVision}</p>
           </div>
           {choices && <nav className="home-products" aria-labelledby="products-title">
             <h2 id="products-title">{t.products.title}</h2>
@@ -113,10 +116,10 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
               </a>
             ))}
           </nav>}
+          <p className="home-hero-vision">{t.heroVision}</p>
           <nav className="home-jump" aria-label={t.jumpLabel}>
             {jumpTargets.map((target) => <a key={target} href={`#${target}`}>{t.jumpLinks[target]}</a>)}
           </nav>
-          {!choices && <div className="home-hero-mark" aria-hidden="true"><span>01 / SDK</span><span>→</span><span>02 / CLI</span></div>}
         </div>
       </section>
 
