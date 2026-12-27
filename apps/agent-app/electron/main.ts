@@ -30,6 +30,7 @@ import {
   type MenuItemConstructorOptions,
   type WebContents,
 } from 'electron';
+import { requestComputerUse } from './computer-use.js';
 import { registerDesktopSessionAdmission } from './desktop-session-admission.js';
 import { approveAskedTrust, selectedFolderWithinTrustRoot } from './desktop-trust-root.js';
 import { openSecretWindow } from './secret-window.js';
@@ -430,7 +431,7 @@ function installCsp(sandboxPath: string): void {
           url: details.url,
           resourceType: details.resourceType,
           sandboxPath,
-          port: conversationMode === 'plain' ? daemon.port() : undefined,
+          port: conversationMode === 'plain' ? computerUse?.port ?? daemon.port() : undefined,
         }),
       },
     });
@@ -607,6 +608,106 @@ function reviewSecureMenuItem(): MenuItemConstructorOptions {
   };
 }
 
+let computerOwner: AbortController | undefined;
+let computerUse: {
+  readonly win: BrowserWindow;
+  readonly label: string;
+  readonly port: number;
+  readonly url: string;
+  readonly closed: Promise<void>;
+} | undefined;
+
+async function disconnectComputerUse(): Promise<boolean> {
+  const active = computerUse;
+  if (!active) return true;
+  if (!active.win.isDestroyed()) {
+    const answer = await dialog.showMessageBox(active.win, {
+      type: 'question',
+      message: 'Disconnect Computer Use?',
+      detail: 'The temporary chat will end without saving. Copy anything you need before disconnecting.',
+      buttons: ['Cancel', 'Disconnect'],
+      defaultId: 0, cancelId: 0, noLink: true,
+    });
+    if (answer.response !== 1) return false;
+  }
+  computerOwner?.abort();
+  await active.closed;
+  return true;
+}
+
+async function toggleComputerUse(win: BrowserWindow): Promise<void> {
+  if (remoteMode || conversationMode !== 'plain' || win.isDestroyed()) return;
+  if (computerUse) {
+    if (await disconnectComputerUse() && !win.isDestroyed()) win.webContents.reload();
+    return;
+  }
+  const owner = new AbortController();
+  computerOwner = owner;
+  try {
+    const { prepareDesktopComputerUse, startDesktopComputerUse } = await import('@robota-sdk/agent-cli/desktop-host');
+    const trusted = !restricted && !pendingTrust && secureTrustReady && await readConversationMode() === 'plain';
+    const choice = await requestComputerUse({
+      ask: async (options) => (await dialog.showMessageBox(win, options)).response,
+      choose: async () => {
+        const file = await dialog.showOpenDialog(win, {
+          title: 'Choose the installed agent-desktop executable',
+          properties: ['openFile'],
+        });
+        return file.canceled ? undefined : file.filePaths[0];
+      },
+      guide: () => shell.openExternal('https://agent-browser.dev/desktop/installation'),
+      prepare: prepareDesktopComputerUse,
+    }, trusted);
+    if (!choice || !workspaceFolder || owner.signal.aborted || win.isDestroyed()) return;
+    const runtime = await startDesktopComputerUse({
+      command: productCli(),
+      args: choice.args,
+      owner: owner.signal,
+      cwd: workspaceFolder,
+      env: desktopDaemonEnvironment(productConfig, hostEnvironment, {
+        restricted: false, providerEnvironmentReferences: admittedProviderEnvironmentReferences,
+      }),
+    });
+    const active = { ...runtime, win, label: choice.label };
+    computerUse = active;
+    void runtime.closed.then(() => {
+      if (computerUse !== active) return;
+      computerUse = undefined;
+      computerOwner = undefined;
+      if (win.isDestroyed()) return;
+      win.setTitle(windowTitle(app.name, workspaceFolder));
+      refreshMenu();
+      if (!owner.signal.aborted) reportFatal(win.webContents, 'Computer Use ended. Reconnect to return to your workspace.');
+    });
+    if (owner.signal.aborted || win.isDestroyed()) return;
+    win.setTitle(`Computer Use (${choice.label}) — ${windowTitle(app.name, workspaceFolder)}`);
+    refreshMenu();
+    win.webContents.reload();
+  } catch {
+    if (!owner.signal.aborted && !win.isDestroyed()) await dialog.showMessageBox(win, {
+      type: 'warning',
+      message: 'Computer Use could not connect.',
+      detail: 'Check folder trust, the installed agent-desktop version and its system permissions. ' +
+        'Use a matching app and CLI, and make sure no MCP server is already named computer-use.',
+    });
+  } finally {
+    if (!computerUse) computerOwner = undefined;
+  }
+}
+
+function computerUseMenuItem(): MenuItemConstructorOptions {
+  const current = computerUse;
+  return {
+    id: 'computer-use',
+    label: current ? `Disconnect Computer Use (${current.label})…` : 'Computer Use…',
+    click: () => {
+      const win = liveWindow();
+      if (!win) return;
+      void inFolderOrder(() => current === computerUse ? toggleComputerUse(win) : Promise.resolve());
+    },
+  };
+}
+
 /** The File menu's folder items; a remote task has no local folder to open. */
 function folderMenuItems(): MenuItemConstructorOptions[] {
   return remoteMode
@@ -614,6 +715,7 @@ function folderMenuItems(): MenuItemConstructorOptions[] {
     : [
         openFolderMenuItem(),
         openRecentMenuItem(),
+        ...(conversationMode === 'plain' ? [{ type: 'separator' } as const, computerUseMenuItem()] : []),
         ...(conversationMode === 'secure'
           ? [{ type: 'separator' } as const, unlockSecureMenuItem(), reviewSecureMenuItem()]
           : []),
@@ -743,6 +845,7 @@ async function openFolder(folder: string): Promise<void> {
       await (win ? dialog.showMessageBox(win, message) : dialog.showMessageBox(message));
       return false;
     }
+    if (!(await disconnectComputerUse())) return false;
     await releasePendingTrustCandidate();
     pendingTrust = undefined;
     secureTrustReady = false;
@@ -815,6 +918,8 @@ async function createWindow(): Promise<void> {
   win.on('page-title-updated', (event) => event.preventDefault());
   win.setTitle(windowTitle(app.name, remoteMode ? undefined : workspaceFolder));
   win.once('ready-to-show', () => win.show());
+  win.once('closed', () => computerOwner?.abort());
+  win.webContents.on('render-process-gone', () => computerOwner?.abort());
   win.on('close', (event) => {
     if (conversationMode !== 'secure') return;
     if (secureLockUnconfirmed || secureLockPending) {
@@ -952,6 +1057,11 @@ ipcMain.handle('agent-gui:endpoint', async (event): Promise<string | null> => {
     return null;
   }
   if (pendingTrust !== undefined) return null;
+  if (computerUse) {
+    if (event.sender !== computerUse.win.webContents || event.senderFrame !== event.sender.mainFrame ||
+      computerOwner?.signal.aborted) return null;
+    return computerUse.url;
+  }
   const current = daemon.current();
   const started = current ? await current : null;
   if (started?.ok) return started.endpoint.url;
@@ -967,6 +1077,10 @@ ipcMain.handle('agent-gui:endpoint', async (event): Promise<string | null> => {
 ipcMain.handle('agent-gui:restart', (event): Promise<void> =>
   inFolderOrder(async () => {
     if (conversationMode === 'secure') return;
+    if (computerUse) {
+      reportFatal(event.sender, 'Use File → Disconnect Computer Use to return to the workspace.');
+      return;
+    }
     // Nothing starts before the trust question is answered.
     if (pendingTrust !== undefined) return;
     if (restricted) {
@@ -1084,6 +1198,7 @@ function reportFatal(sender: WebContents, detail: string | undefined): void {
 function installSecurePowerEvents(): void {
   const revoke = (reason: 'screen-lock' | 'suspend'): void => {
     securePowerEpoch += 1;
+    computerOwner?.abort();
     if (conversationMode !== 'secure') return;
     const win = liveWindow();
     if (win && !win.isDestroyed()) win.hide();
@@ -1110,7 +1225,7 @@ function installSecurePowerEvents(): void {
       },
     );
   };
-  if (secureDesktopSupported) powerMonitor.on('lock-screen', () => revoke('screen-lock'));
+  if (process.platform !== 'linux') powerMonitor.on('lock-screen', () => revoke('screen-lock'));
   powerMonitor.on('suspend', () => revoke('suspend'));
 }
 

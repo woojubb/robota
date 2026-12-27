@@ -3,16 +3,18 @@
 ## Purpose
 
 The Electron desktop host is a thin desktop application (macOS / Linux / Windows) that drives a live
-Robota session graphically. It is a shell only: it attaches to the workspace's runtime CLI daemon, a
-natively unlocked secure session or an owner-authorized remote task, owns the window, and loads the GUI
-web app (`@robota-sdk/agent-gui-web`), which it reaches only through that package's build output.
+Robota session graphically. It attaches to the workspace's CLI daemon, a window-owned Computer Use
+session, a natively unlocked secure session or an owner-authorized remote task. The shell owns the
+window and loads the GUI web app (`@robota-sdk/agent-gui-web`) only through its build output.
 
 ## Contract
 
-- All session/command/permission logic lives below the wire, in the workspace's runtime CLI daemon
-  reached through an authenticated host connection. The GUI never imports `@robota-sdk/agent-framework` or
-  `agent-core`, and does not own the wire protocol or session contract (owned by `agent-transport`
-  / `agent-interface/transport`).
+- All session/command/permission logic lives below the wire, in the CLI runtime reached through an
+  authenticated host connection. Only native consent in a trusted local workspace can authorize a
+  separately installed Computer Use server for a temporary session. The window owns this session so
+  its authority never passes to the shared daemon or survives disconnection. The GUI never imports
+  `@robota-sdk/agent-framework` or `agent-core`. The wire protocol and session contract belong to
+  `agent-transport` and `agent-interface/transport`.
 - The renderer receives only a loopback endpoint with a local nonce, and in a secure conversation no endpoint at all. Remote issuer and operator credentials stay in the main process, bound to the owner-selected HTTPS task and session; remote task paths never confer access to the local filesystem. Remote permission approval requires a native owner decision and a separate scoped operator credential, never a renderer response or model text. Invalid remote configuration refuses startup rather than selecting a local runtime.
 - The transport closes any connection that does not present the correct token (constant-time compare)
   before emitting any session data, closing the otherwise-unauthenticated loopback port against a

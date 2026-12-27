@@ -14,6 +14,25 @@ The loopback connection is authenticated by a token. The CLI creates it with the
 the address the shell hands to the page. The WebSocket transport rejects a connection without the token
 before emitting session data.
 
+## Computer Use
+
+In a trusted local folder, choose **File → Computer Use…**. [Install agent-desktop separately](https://agent-browser.dev/desktop/installation)
+and choose its native executable outside the workspace. Keep any platform helpers beside it. The app never
+installs or downloads it. Confirm the resolved path and only grant system permissions you understand.
+
+- **Observe Only** runs `agent-desktop mcp --read-only`. The model may receive screenshots, window contents
+  and clipboard data. Close sensitive windows and clear the clipboard first.
+- **Allow Actions** needs a second confirmation. It runs `agent-desktop mcp` and can operate controls and
+  send data through other apps. Commands that require [headed input](https://agent-browser.dev/desktop/guides/mcp)
+  are unavailable. Existing tool permission checks still apply.
+
+Copy unsent drafts before connecting. The window switches to a temporary chat and shows the selected
+access in its title. Check **Settings → MCP Servers** for `computer-use` and its tools. Try asking “Which windows
+are open?” If access fails, check the installed version and your system’s accessibility and screen capture
+permissions. **File → Disconnect Computer Use** ends the temporary chat and returns to your workspace.
+Closing the window or switching folders also ends access. The app keeps the workspace daemon running.
+Restricted, secure, browser and remote sessions cannot enable this connection.
+
 ## Secure conversations
 
 When secure conversations are on for the product (`__PRODUCT_CLI_NAME__ secure enable`, see

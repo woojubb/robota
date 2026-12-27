@@ -8,6 +8,7 @@ import { createProductCliHost } from './product-host.js';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
 import type { IProductCliArtifact } from './product/artifact.js';
 
+export { prepareDesktopComputerUse } from './desktop-computer-use.js';
 export { resolveDesktopSecureLayout } from './desktop-secure-layout.js';
 export type { IDesktopSecureLayout } from './desktop-secure-layout.js';
 
@@ -196,3 +197,5 @@ export function createDesktopCliController(options: IDesktopCliControllerOptions
     csp: (): string => desktopContentSecurityPolicy(settledPort),
   });
 }
+
+export { startDesktopComputerUse, type IDesktopComputerRuntime } from './desktop-computer-use-runtime.js';
