@@ -1,6 +1,6 @@
 ---
 title: Devices, Peers and Remote Control
-description: Message and send files between your Robota sessions, link your own computers into a device mesh, hand a conversation to another session or machine, and co-drive a session from a browser.
+description: Link your devices, send messages and files between Robota sessions, hand off a conversation, or follow a session and answer requests in a browser.
 ---
 
 # Devices, Peers and Remote Control
@@ -8,14 +8,14 @@ description: Message and send files between your Robota sessions, link your own 
 Robota sessions can reach each other. Sessions of yours running on the same machine find each other
 automatically; with the **device mesh** turned on, sessions on your other computers join them. From a
 session you can then message another one, send it a file, or hand the whole conversation over to it.
-Separately, **remote control** pairs a browser page with one session so you can co-drive it from
-another device, such as a phone.
+With **remote control**, you can follow one session on your phone and respond when the agent
+asks a question or requests permission.
 
 | Feature        | What connects                                                          | Commands                         | Needs                                                             |
 | -------------- | ---------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------- |
 | Local peers    | Your live Robota sessions on this machine                              | `/peers`, `/handoff`             | Nothing to set up; not available on Windows                       |
 | Device mesh    | Robota on your other computers, linked by one device identity of yours | `/devices`, `/peers`, `/handoff` | A device identity on each computer, and `transports.mesh.enabled` |
-| Remote control | A browser page co-driving one session                                  | `/remote-control`                | A signaling relay and a hosted browser page, both run by you      |
+| Remote control | A browser that shows one session and lets you answer requests          | `/remote-control`                | A signaling relay and a hosted browser page, both run by you      |
 
 The device mesh links only **your own** devices: one identity, created once, certifies each computer
 you enrol. It is not a way to share a session with another person.
@@ -128,7 +128,7 @@ with `__PRODUCT_CLI_NAME__ --resume <id>`. This session ends once the destinatio
 until then the session stays here. If the confirmation is lost, running `/handoff` to the same
 target again resends the same transfer, which is not saved twice.
 
-## Co-drive a session from a browser
+## Follow a session and answer requests in a browser
 
 Set both settings in `<user-state>/settings.json`:
 
@@ -154,11 +154,15 @@ Then, in the session:
 /remote-control
 ```
 
-It prints a scannable QR code and a pairing link. Open the link on the other device. The browser
-waits until you approve the connection on the host terminal; every connection is put to you there,
-including one from a device that paired before, and without an interactive terminal it is refused.
-Once approved, the browser sends prompts and answers the session's questions alongside the host
-terminal.
+1. Scan the QR code or open the pairing link on your other device.
+2. Approve the connection in the host terminal only if you opened the link.
+   Every connection needs approval, even on a device you paired before.
+3. Keep the session open on your computer. If the browser shows **Ready to follow along**,
+   enter a task in the host terminal.
+4. Follow the agent's replies and tool activity in the browser. When a question or permission
+   request appears, use the controls on the page to respond.
+
+Enter new prompts and slash commands on the computer. The paired page shows only the session you paired.
 
 A paired browser is remembered in `<user-state>/remote-trusted-devices.json` so it can reconnect
 without a new pairing link (still with your approval each time). List and remove them with
@@ -187,9 +191,9 @@ remote control.
 | `/remote-control revoke <device-id>`          | Remove a trusted browser; it must pair again.                                                                |
 | `/remote-control stop`                        | Stop remote control.                                                                                         |
 
-A connected browser may run `/remote-control status` and `stop`; `enable` and `revoke` are refused
-from it, and its status never shows the pairing link. `/devices` refuses anything but the host
-terminal.
+The host requires an interactive terminal for pairing. Only the host operator can enable remote
+control, see the pairing link, revoke a device, or run `/devices`. A custom remote client that
+supports commands can check the status or stop remote control.
 
 The model has two related tools: `peer_reply`, offered only in a turn a peer's message started, and
 `peer_send_file`, which asks you on every call (no permission mode, rule or remembered answer

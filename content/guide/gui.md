@@ -20,8 +20,10 @@ terminal UI.
 | `__PRODUCT_CLI_NAME__ --serve --open` | A runtime of its own, for as long as the command runs                         | The `__PRODUCT_CLI_NAME__` CLI ([Getting Started](../getting-started/README.md)) |
 | The desktop app                       | The folder's workspace daemon, which keeps running after you close the window | The app; it bundles its own `__PRODUCT_CLI_NAME__`                               |
 
-Both show the same page on your computer. To use a browser on another device, set up
-[remote control](./devices-and-remote.md#prerequisites) and pair it with an interactive CLI session.
+Both show the same page on your computer. To follow a session on another device, set up
+[remote control](./devices-and-remote.md#prerequisites) and pair a browser with an interactive CLI session.
+The paired page shows that conversation and lets you answer questions and permission requests.
+Enter new prompts in the terminal.
 
 ### In a browser
 
@@ -265,4 +267,4 @@ A `__PRODUCT_CLI_NAME__ --serve --open` runtime is separate from the daemon, so 
 - [Sessions, Background Sessions and the Daemon](./sessions-and-daemon.md) — the daemon, attaching and workspace trust
 - [CLI Reference](./cli.md) — the same commands in the terminal
 - [Permissions and Hooks](./permissions-and-hooks.md) — permission modes and rules
-- [Devices, Peers and Remote Control](./devices-and-remote.md) — co-driving a session from a browser on another device
+- [Devices, Peers and Remote Control](./devices-and-remote.md) covers how to pair a browser and answer requests.

@@ -22,7 +22,7 @@ your configured paths. `<daemon-namespace>` refers to `PRODUCT_DAEMON_NAMESPACE`
 - [Building a Service on Robota Platform](./hosted-platform.md) — Agents behind one HTTP API: a first run, your own tools, conversations, and what your service decides
 - [Embedding agent-framework](./embedding.md) — HTTP servers, bots, serverless functions and batch pipelines
 - [Permissions and Hooks](./permissions-and-hooks.md) — Permission modes and rules, the OS sandbox, and lifecycle hooks
-- [Devices, Peers and Remote Control](./devices-and-remote.md) — Messaging other sessions, linking your devices, handoff, co-driving from a browser
+- [Devices, Peers and Remote Control](./devices-and-remote.md) covers messages, device links, handoff, and browser pairing.
 - [Context Management](./context-management.md) — Token tracking, compaction, and streaming
 - [Error Handling](./error-handling.md) — The typed error hierarchy and how to handle provider failures
 - [Plugins](./plugins.md) — Runtime plugins for the `ConversationAgent` class and CLI plugins for `__PRODUCT_CLI_NAME__`
