@@ -2,10 +2,7 @@
 /**
  * Every screen `App` can show before (or instead of) `SessionView` renders exactly
  * one `main` landmark: nothing above `App` (agent-gui-web's `main.tsx`, or the desktop app) supplies
- * one. `CenteredChrome` (`@robota-sdk/agent-ui-web`) owns it for the starting, fatal and trust
- * screens — a `main` inside `CenteredChrome`'s content area, never inside the `role="alert"` /
- * `role="dialog"` wrappers `App`/`TrustQuestion` add around it (neither is itself a landmark, so
- * nesting a `main` in one is not the same class of bug as nesting `main` in `main`).
+ * one. Starting and fatal screens use the shared chrome. The folder decision owns its landmark.
  */
 
 import { testProduct } from './product-fixture.js';

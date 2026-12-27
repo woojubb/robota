@@ -63,12 +63,14 @@ describe('the fatal screen', () => {
 
     const button = screen.getByRole('button', { name: 'Try again' });
     fireEvent.click(button);
-    expect(screen.getByRole('button', { name: 'Trying again…' }).hasAttribute('disabled')).toBe(true);
+    const pending = screen.getByRole('button', { name: 'Trying again…' });
+    expect(pending.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(pending);
     expect(restartRuntime).toHaveBeenCalledTimes(1);
 
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toContain('the daemon refused to start'),
     );
-    expect(screen.getByRole('button', { name: 'Try again' }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Try again' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 });

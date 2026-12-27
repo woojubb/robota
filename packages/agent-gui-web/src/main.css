@@ -11,3 +11,335 @@
  */
 @source '../../agent-ui-web/src';
 @source './';
+
+.workspace {
+  height: 100dvh;
+  background: var(--pd-canvas);
+  color: var(--pd-ink);
+  overflow: hidden;
+  font-family: var(--pd-font);
+}
+.conversation-layout {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.conversation-layout > .agent-ui {
+  min-height: 0;
+  flex: 1;
+}
+.workspace .agent-ui {
+  font-family: var(--pd-font);
+}
+.workspace .agent-gui-status {
+  min-height: 64px;
+  padding-inline: clamp(16px, 2.2vw, 36px);
+  border-bottom: 1px solid var(--pd-rule);
+  background: var(--pd-panel);
+}
+.workspace .agent-gui-status h1 {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.workspace .agent-gui-status > span[title] {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--pd-rule);
+}
+.workspace nav[aria-label='Primary'] {
+  gap: 2px;
+  padding: 0;
+  background: none;
+}
+.workspace nav[aria-label='Primary'] button {
+  font-size: 14px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  box-shadow: none;
+}
+.workspace nav[aria-label='Primary'] button[aria-pressed='true'] {
+  color: var(--pd-on-accent);
+  background: var(--pd-accent);
+}
+.workspace .conversation-layout > .agent-ui > div:has(> button[aria-label='Show sessions']),
+.workspace aside[aria-label='Sessions'] {
+  --foreground: #f5fbf6;
+  --muted-foreground: #c1d6cc;
+  --subtle: #afcbc0;
+  --sidebar: light-dark(#103a32, #0a2924);
+  --raised: #28564a;
+  --hover: #204b41;
+  --border: #476b61;
+  --accent: #a3e3c0;
+  --accent-foreground: #103a32;
+  --pd-accent: #b9efcc;
+  --pd-muted: #b9efcc;
+  --card: #224d42;
+  --input: #54766a;
+  --background: #103a32;
+  border-radius: 0;
+  padding-inline: 4px;
+}
+.workspace aside[aria-label='Sessions'] > div:first-child {
+  height: 64px;
+}
+.workspace aside[aria-label='Sessions'] > div:first-child span > span:first-of-type {
+  font-size: 19px;
+}
+.workspace aside[aria-label='Sessions'] > div:nth-child(2) > button:first-child {
+  background: #d6f4d8;
+  color: #11392e;
+  padding-block: 12px;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+.workspace aside[aria-label='Sessions'] > div:nth-child(2) > button:first-child svg {
+  color: currentColor;
+}
+.workspace aside[aria-label='Sessions'] > div:nth-child(2) > button:first-child:enabled:hover {
+  background: #effde9;
+}
+.workspace aside[aria-label='Sessions'] h2 {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.workspace aside[aria-label='Sessions'] button[aria-current='true'] {
+  box-shadow: inset 3px 0 var(--pd-highlight);
+}
+.workspace aside[aria-label='Sessions'] li > button:first-child {
+  padding-block: 11px;
+}
+.workspace aside[aria-label='Sessions'] summary {
+  font-size: 13px;
+}
+.workspace aside[aria-label='Agents'] {
+  width: clamp(256px, 21vw, 330px);
+  border-inline-start: 1px solid var(--pd-rule);
+}
+.workspace aside[aria-label='Agents'] > .agent-ui > div:first-child {
+  padding-inline: 20px;
+  height: 60px;
+}
+.workspace aside[aria-label='Agents'] > .agent-ui > div:first-child > span {
+  font-size: 18px;
+  font-weight: 650;
+}
+.workspace aside[aria-label='Agents'] .bg-card {
+  background: var(--pd-canvas);
+  border-radius: 0;
+  border-inline-start: 3px solid var(--pd-highlight);
+}
+.workspace main[aria-label='Conversation'] {
+  scroll-padding-block: 20px;
+}
+.workspace main[aria-label='Conversation']:has(> .gui-rise) {
+  overflow: auto;
+  align-items: safe center;
+}
+.workspace main[aria-label='Conversation'] > .gui-rise {
+  width: min(100%, 650px);
+  max-width: none;
+  align-items: flex-start;
+  text-align: start;
+  padding: 24px clamp(18px, 4vw, 56px);
+}
+.workspace main[aria-label='Conversation'] > .gui-rise h2 {
+  max-width: 13em;
+  font-size: clamp(30px, 3.4vw, 54px);
+  line-height: 1.05;
+  font-weight: 660;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
+}
+.workspace main[aria-label='Conversation'] > .gui-rise p {
+  max-width: 42ch;
+  font-size: 16px;
+}
+.workspace main[aria-label='Conversation'] .gui-prose {
+  line-height: 1.7;
+}
+.workspace form:has(textarea[aria-label='message']) {
+  background: var(--pd-panel);
+  border: 1px solid var(--pd-rule);
+  border-radius: 18px;
+  box-shadow: 0 4px 12px #092d2110;
+  padding: 14px;
+}
+.workspace form:has(textarea[aria-label='message']:focus) {
+  border-color: var(--pd-accent);
+  box-shadow: 0 0 0 2px var(--pd-soft);
+}
+.workspace form textarea[aria-label='message'] {
+  font-size: 16px;
+  outline: none;
+}
+.workspace form:has(textarea[aria-label='message']) button[type='submit'] {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.workspace .activity-toggle {
+  display: none;
+}
+
+/* Keep task controls reachable without taking the conversation's reading width. */
+@media (max-width: 68rem) {
+  .conversation-layout:has(aside[aria-label='Agents']) > .activity-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 10px 20px calc(10px + env(safe-area-inset-bottom));
+    background: var(--pd-panel);
+    color: var(--pd-accent);
+    border-top: 1px solid var(--pd-rule);
+    font-size: 14px;
+    font-weight: 650;
+    outline-offset: -4px;
+  }
+  .activity-toggle[aria-expanded='true'] svg:last-child {
+    transform: rotate(180deg);
+  }
+  .conversation-layout div:has(> aside[aria-label='Agents']) {
+    flex-direction: column;
+  }
+  .conversation-layout div:has(> aside[aria-label='Agents']) > div {
+    min-height: 0;
+  }
+  .conversation-layout aside[aria-label='Agents'] {
+    width: 100%;
+    height: min(28dvh, 255px);
+    border-top: 1px solid var(--pd-rule);
+    border-inline: none;
+  }
+  .conversation-layout[data-activity='closed'] aside[aria-label='Agents'] {
+    display: none;
+  }
+}
+@media (max-width: 47.99rem) {
+  .workspace .agent-gui-status {
+    height: auto;
+    min-height: 56px;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .workspace .agent-gui-status span[title]:not(:has(> span)) {
+    display: none;
+  }
+  .workspace .agent-gui-status > div:has(nav) {
+    width: 100%;
+    gap: 4px;
+    justify-content: space-between;
+  }
+  .workspace .agent-gui-status:has(h1) > span:first-child,
+  .workspace .agent-gui-status div:has(> h1) > span:first-child {
+    display: none;
+  }
+  .workspace .agent-gui-status > h1 {
+    width: 100%;
+  }
+  .workspace .agent-gui-status h1 {
+    font-size: 15px;
+  }
+  .workspace nav[aria-label='Primary'] button {
+    padding: 8px;
+    font-size: 13px;
+  }
+  .workspace form:has(textarea[aria-label='message']) {
+    padding: 9px;
+  }
+  .workspace div:has(> div > form textarea[aria-label='message']) {
+    padding-inline: 12px;
+  }
+}
+
+.folder-access {
+  height: 100%;
+  display: grid;
+  place-items: safe center;
+  overflow: auto;
+  padding: clamp(24px, 5vw, 72px);
+}
+.folder-access main {
+  width: min(100%, 520px);
+  min-width: 0;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.access-brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  font-size: 20px;
+  margin-bottom: clamp(24px, 6vh, 56px);
+}
+.folder-access h1 {
+  font-weight: 670;
+  font-size: clamp(31px, 4vw, 42px);
+  line-height: 1.09;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+.access-folder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 14px/1.45 var(--pd-mono);
+  margin-block: 24px;
+  background: var(--pd-soft);
+  padding: 14px 16px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.access-folder svg {
+  flex-shrink: 0;
+}
+.folder-access p + p {
+  margin-top: 8px;
+}
+.folder-access details {
+  margin-top: 18px;
+}
+.folder-access summary {
+  color: var(--pd-accent);
+  font-weight: 650;
+  cursor: pointer;
+}
+.folder-access pre {
+  padding: 14px;
+  max-height: 28vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.5 var(--pd-mono);
+  background: var(--pd-panel);
+}
+.folder-access [role='alert'] {
+  margin-top: 16px;
+  color: var(--destructive);
+}
+.access-choices {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--pd-rule);
+  padding-top: 22px;
+  margin-top: 24px;
+}
+.access-choices button {
+  min-height: 44px;
+}
+@media (max-width: 30rem) {
+  .access-choices {
+    flex-direction: column;
+  }
+  .access-choices button {
+    width: 100%;
+  }
+}

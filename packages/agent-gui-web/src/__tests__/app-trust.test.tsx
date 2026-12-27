@@ -67,9 +67,11 @@ describe('the trust question', () => {
     fireEvent.click(screen.getByRole('button', { name: label }));
     expect(host.answerTrust).toHaveBeenCalledWith(choice);
     // One answer at a time: the host reloads the page once it has one.
-    expect(
-      (screen.getByRole('button', { name: 'Start Restricted' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
+    for (const button of screen.getAllByRole('button')) {
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(button);
+    }
+    expect(host.answerTrust).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the question up with the reason when the grant is refused', async () => {
@@ -82,9 +84,7 @@ describe('the trust question', () => {
       fireEvent.click(trust);
     });
     expect(screen.getByRole('alert').textContent).toBe('Workspace trust store is unavailable.');
-    expect(
-      (screen.getByRole('button', { name: 'Start Restricted' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
+    expect(screen.getByRole('button', { name: 'Start Restricted' }).getAttribute('aria-disabled')).not.toBe('true');
   });
 
   it('asks nothing and connects when the host has no question', async () => {

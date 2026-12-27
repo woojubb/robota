@@ -14,6 +14,8 @@ import {
 } from '@robota-sdk/agent-ui-web/client';
 import { useEffect, useMemo, useState } from 'react';
 
+import { Action, ProductMark } from '@robota-sdk/product-design';
+
 import type { IGuiHost } from './gui-host.js';
 
 /**
@@ -58,23 +60,37 @@ function SessionView({ state, host }: { state: IWsSessionState; host: IGuiHost }
         await restart();
       }
     : undefined;
+  const [showActivity, setShowActivity] = useState(false);
   return (
-    <SessionSurface
-      state={state}
-      surface={host.kind === 'desktop' ? 'app' : 'web'}
-      personalUsageEnabled
-      draftMode={host.secureMode ? 'volatile' : 'persistent'}
-      onReconnect={onReconnect}
-      pickFiles={host.pickFiles}
-      getPathForFile={host.getPathForFile}
-      onOpenMemoryInEditor={host.openMemoryInEditor}
-      appViewSandboxUrl={host.secureMode ? undefined : new URL('app-sandbox.html', document.baseURI).href}
-    />
+    <div className="conversation-layout" data-activity={showActivity ? 'open' : 'closed'}>
+      <SessionSurface
+        state={state}
+        surface={host.kind === 'desktop' ? 'app' : 'web'}
+        personalUsageEnabled
+        draftMode={host.secureMode ? 'volatile' : 'persistent'}
+        onReconnect={onReconnect}
+        pickFiles={host.pickFiles}
+        getPathForFile={host.getPathForFile}
+        onOpenMemoryInEditor={host.openMemoryInEditor}
+        appViewSandboxUrl={host.secureMode ? undefined : new URL('app-sandbox.html', document.baseURI).href}
+      />
+      <button
+        type="button"
+        className="activity-toggle"
+        aria-expanded={showActivity}
+        onClick={() => setShowActivity((value) => !value)}
+      >
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <path d="M1 10h4l3-7 4 14 3-7h4" strokeLinejoin="round" />
+        </svg>
+        Agent activity
+        <svg aria-hidden="true" viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6">
+          <path d="M5 13l5-5 5 5" />
+        </svg>
+      </button>
+    </div>
   );
 }
-
-const TRUST_BUTTON =
-  'rounded-lg px-4 py-2 text-[14px] font-medium disabled:opacity-60 focus-visible:outline focus-visible:outline-2';
 
 /**
  * The runtime never started (or stopped for good before a session was ever live) — the reason the
@@ -113,14 +129,11 @@ function FatalDetail({
       )}
       {retry ? (
         <div className="mt-4">
-          <button
-            type="button"
+          <Action
+            label={retrying ? 'Trying again…' : 'Try again'}
+            isDisabled={retrying}
             onClick={tryAgain}
-            disabled={retrying}
-            className="rounded-lg bg-primary px-4 py-2 text-[14px] font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
-          >
-            {retrying ? 'Trying again…' : 'Try again'}
-          </button>
+          />
         </div>
       ) : (
         <p className="mt-3">Restart the app to reconnect.</p>
@@ -162,63 +175,33 @@ function TrustQuestion({
     );
   };
   return (
-    <div role="dialog" aria-labelledby="trust-title" className="flex h-full flex-col">
-      <CenteredChrome tone="muted">
-        <h1 id="trust-title" className="text-[16px] font-medium text-foreground">
-          Do you trust this folder?
-        </h1>
-        <p className="mt-2 break-all font-mono text-[13px] text-foreground">{question.folder}</p>
-        <p className="mt-3">
-          Trusting this folder lets {identity.displayName} use the project&apos;s own settings, hooks, skills and MCP
-          servers. Restricted starts without them.
+    <div role="dialog" aria-labelledby="trust-title" className="folder-access">
+      <main>
+        <div className="access-brand"><ProductMark size={32} /> {identity.displayName}</div>
+        <h1 id="trust-title">Do you trust this folder?</h1>
+        <p className="access-folder">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <path d="M2.5 6a2 2 0 0 1 2-2h5l2.5 3h7.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z"/>
+          </svg>
+          <bdi>{question.folder}</bdi>
         </p>
-        {/* A row appears only when its state is known (never "[unavailable]" noise), and
-            the list is closed by default — the sentence above is the answer for most people. */}
+        <p>
+          Trusting this folder lets {identity.displayName} use the project&apos;s own settings, hooks, skills and MCP servers.
+        </p>
+        <p>If you’re unsure, start Restricted to work without them.</p>
         {question.loads.length > 0 ? (
-          <details className="mt-4 text-left">
-            <summary className="cursor-pointer text-[13px] text-muted-foreground hover:text-foreground">
-              Details
-            </summary>
-            <pre
-              aria-label="What trust would load"
-              className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-card p-4 font-mono text-[12px] leading-relaxed text-muted-foreground"
-            >
-              {question.loads.join('\n')}
-            </pre>
+          <details>
+            <summary>Details</summary>
+            <pre aria-label="What trust would load">{question.loads.join('\n')}</pre>
           </details>
         ) : null}
-        <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => choose('trust')}
-            disabled={answering}
-            className={`${TRUST_BUTTON} bg-primary text-primary-foreground hover:opacity-90`}
-          >
-            Trust folder
-          </button>
-          <button
-            type="button"
-            onClick={() => choose('restricted')}
-            disabled={answering}
-            className={`${TRUST_BUTTON} bg-card text-foreground hover:opacity-90`}
-          >
-            Start Restricted
-          </button>
-          <button
-            type="button"
-            onClick={() => choose('quit')}
-            disabled={answering}
-            className={`${TRUST_BUTTON} text-muted-foreground hover:text-foreground`}
-          >
-            Quit
-          </button>
+        {failed ? <p role="alert">{failed}</p> : null}
+        <div className="access-choices">
+          <Action label="Start Restricted" variant="primary" onClick={() => choose('restricted')} isDisabled={answering} size="lg" />
+          <Action label="Trust folder" onClick={() => choose('trust')} isDisabled={answering} variant="secondary" size="lg" />
+          <Action label="Quit" onClick={() => choose('quit')} isDisabled={answering} variant="ghost" size="lg" />
         </div>
-        {failed ? (
-          <p role="alert" className="mt-3 whitespace-pre-wrap text-[13px] text-destructive">
-            {failed}
-          </p>
-        ) : null}
-      </CenteredChrome>
+      </main>
     </div>
   );
 }
