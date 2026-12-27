@@ -131,10 +131,9 @@ nor process arguments, and the default settings hide `/run/secrets` from confine
 `--env-file` also works, but the values are then part of the container's configuration and visible
 to anyone who can run `docker inspect`.
 
-Commands the agent runs receive the CLI's environment, so a credential the CLI reads through
-`$ENV:NAME` is visible to them, even inside the OS sandbox (which blocks their network, not their
-environment). Scope the key to this deployment and treat command output and anything pushed from
-the workspace as able to carry it.
+The CLI withholds configured provider credential variables from commands by default.
+Host settings can expose a variable through `commandEnvAllow`. Keep credentials out of that
+list, scope keys to this deployment and treat unrelated environment variables as visible.
 
 Without a desktop keychain, credentials the CLI stores itself fall back to its owner-only file
 store under the state volume.

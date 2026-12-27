@@ -82,8 +82,8 @@ docker network create --internal "$ID" >/dev/null
 docker volume create "$ID-state" >/dev/null
 # The command the fixture asks the agent to run; the image runs it inside the OS sandbox.
 FIXTURE_COMMAND='echo "pid 1: $(cat /proc/1/comm)"
-cat /run/secrets/OPENAI_API_KEY 2>&1 || true
-if [ -n "${OPENAI_API_KEY:-}" ]; then echo "OPENAI_API_KEY: visible to commands"; else echo "OPENAI_API_KEY: not in the command environment"; fi
+node -e "require(\"node:fs\").readFile(process.argv[1], err => console.log(\"secret read:\", err?.code))" /run/secrets/OPENAI_API_KEY
+if [ -z "${OPENAI_API_KEY+x}" ]; then echo "provider variable withheld"; fi
 touch /home/node/outside-workspace 2>&1 || true
 getent hosts fixture || echo "fixture: unreachable"
 touch inside-workspace && echo "workspace: writable"'
@@ -152,7 +152,8 @@ success() { grep -F -- "$1" "$WORK/batch.out" | grep -q '"subtype":"success"'; }
 check "prompt answered by the fixture" success '"result":"SMOKE_OK'
 check "/help answered" success '(/help)'
 check "confined command: own PID namespace" grep -q 'pid 1: bwrap' "$WORK/batch.out"
-check "confined command: /run/secrets hidden" grep -q 'cat: /run/secrets/OPENAI_API_KEY: No such file or directory' "$WORK/batch.out"
+check "confined command: secret file unreadable" grep -Eq 'secret read: (EACCES|ENOENT)' "$WORK/batch.out"
+check "confined command: provider variable withheld" grep -q 'provider variable withheld' "$WORK/batch.out"
 check "confined command: write outside the workspace refused" grep -q "touch: cannot touch '/home/node/outside-workspace': Read-only file system" "$WORK/batch.out"
 check "confined command: network unreachable" grep -q 'fixture: unreachable' "$WORK/batch.out"
 check "confined command: workspace writable" grep -q 'workspace: writable' "$WORK/batch.out"
@@ -172,10 +173,4 @@ check "server: token and provider key absent from the server log" \
   bash -c '! grep -qF -e "$1" -e "$2" "$3"' _ "$TOKEN" "$KEY" "$WORK/server.out"
 check "credential absent from outputs, container configuration, image history and fixture log" \
   bash -c '! grep -rqF -- "$1" "$2"/*.out "$2"/*.inspect "$2"/history "$2"/fixture.log' _ "$KEY" "$WORK"
-# Known gap, reported rather than counted: the shell tool hands confined commands the CLI's own
-# environment, so a credential the CLI reads through `$ENV:NAME` is visible to them (README,
-# "Credentials").
-if grep -q 'OPENAI_API_KEY: visible to commands' "$WORK/batch.out"; then
-  echo "GAP   confined command: the provider credential is in its environment"
-fi
 exit "$FAILED"
