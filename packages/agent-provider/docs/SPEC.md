@@ -38,7 +38,9 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
 
 ### Overview
 
-Anthropic Claude provider implementation, built on the `@anthropic-ai/sdk`.
+The Anthropic provider builds a client with a Console API key. Hosts can apply its credential
+requirement without the optional SDK, so setup and direct use reject subscription tokens alike.
+An injected client or executor owns its own authentication.
 
 ### Diagnostic endpoint
 

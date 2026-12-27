@@ -187,6 +187,7 @@ export type {
 export {
   findProviderDefinition,
   formatSupportedProviderTypes,
+  getIncompatibleCredentialMessage,
   getProviderCredentialRequirement,
   credentialMustBeReference,
 } from './provider-definition';

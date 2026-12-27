@@ -156,6 +156,7 @@ export type {
 export {
   buildProviderProfile,
   buildProviderSetupPatch,
+  getProviderProfileCredentialMismatch,
   deleteProviderProfile,
   mergeProviderPatch,
   setCurrentProvider,

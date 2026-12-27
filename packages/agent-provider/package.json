@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-provider",
-  "version": "3.6.0",
+  "version": "3.7.0",
   "description": "AI provider implementations for the Robota SDK: Anthropic, OpenAI, Gemini, DeepSeek, Qwen, Gemma, ByteDance and the OpenAI-compatible protocol base, one subpath per vendor",
   "type": "module",
   "sideEffects": false,
@@ -14,6 +14,17 @@
       "require": {
         "types": "./dist/anthropic/index.d.cts",
         "default": "./dist/anthropic/index.cjs"
+      }
+    },
+    "./anthropic/credentials": {
+      "source": "./src/anthropic/api-key-requirement.ts",
+      "import": {
+        "types": "./dist/anthropic/credentials.d.ts",
+        "default": "./dist/anthropic/credentials.js"
+      },
+      "require": {
+        "types": "./dist/anthropic/credentials.d.cts",
+        "default": "./dist/anthropic/credentials.cjs"
       }
     },
     "./bytedance": {

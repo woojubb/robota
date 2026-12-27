@@ -1,5 +1,6 @@
-import { buildProviderSetupPatch, mergeProviderPatch } from '@robota-sdk/agent-framework';
+import { mergeProviderPatch } from '@robota-sdk/agent-framework';
 
+import { buildProviderCommandPatch } from './provider-connection-validation.js';
 import { createProviderSetupFlow } from './provider-setup-flow.js';
 import { runProviderSetupAsk } from './provider-setup-ask.js';
 import {
@@ -55,10 +56,8 @@ function completeProviderSetup(
   isSetupRequired: boolean,
 ): ICommandResult {
   const target = options.settings.readTargetSettings();
-  const patch = buildProviderSetupPatch(input, {
-    providerDefinitions: options.providerDefinitions,
-    ...(options.env === undefined ? {} : { env: options.env }),
-  });
+  const patch = buildProviderCommandPatch(input, options);
+  if ('success' in patch) return patch;
   options.settings.writeTargetSettings(mergeProviderPatch(target, patch));
   // The session's own live setup-mode state (never settings — an ordinary env-default
   // session also has no persisted `currentProvider`, and restarts like any other session). Only a

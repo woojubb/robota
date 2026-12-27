@@ -1,7 +1,7 @@
 /**
  * The Settings screen's "Providers & Models" list: every configured provider profile,
- * with its provider's plain label, its model's label, whether it is the one in use, and a plain
- * connection state when one is known (only "Key missing" today).
+ * with its provider's plain label, its model's label, whether it is the one in use, and any known
+ * credential problem.
  *
  * Reads the SAME merged settings and provider definitions `buildModelListSnapshot`
  * (`provider-model-catalog.ts`) does, so the two can never disagree about which profiles are
@@ -10,17 +10,11 @@
  * (with `model` absent) and offer fixing it via Edit.
  */
 
-import {
-  findProviderDefinition,
-  getProviderCredentialRequirement,
-  hasUsableSecretReference,
-} from '@robota-sdk/agent-core';
+import { findProviderDefinition } from '@robota-sdk/agent-core';
 
-import { resolveProviderEnvironment } from './provider-environment.js';
-
-import type { TProviderEnvironment } from './provider-environment.js';
-import type { IProviderProfileSettings } from './provider-settings.js';
-import type { TProviderDefinition, TProviderCredentialField } from '@robota-sdk/agent-core';
+import { resolveProviderEnvironment, type TProviderEnvironment } from './provider-environment.js';
+import { providerCredentialIssue, type IProviderProfileSettings } from './provider-settings.js';
+import type { TProviderDefinition } from '@robota-sdk/agent-core';
 import type {
   ISettingsProviderProfile,
   ISettingsProvidersSection,
@@ -39,36 +33,6 @@ function modelLabel(modelId: string, definition: TProviderDefinition | undefined
   return definition?.modelCatalog?.find((entry) => entry.id === modelId)?.displayName ?? modelId;
 }
 
-function credentialValue(
-  profile: IProviderProfileSettings,
-  definition: TProviderDefinition | undefined,
-  field: TProviderCredentialField,
-): string | undefined {
-  const raw = profile[field] ?? definition?.defaults?.[field];
-  return typeof raw === 'string' ? raw : undefined;
-}
-
-/**
- * "Key missing" when the provider needs a credential (`getProviderCredentialRequirement`) and none
- * of the fields it accepts resolves to a usable value — a plaintext key, or an `$ENV:` reference
- * whose variable is actually set. Absent (never a guess) when the provider needs no credential.
- */
-function connectionState(
-  profile: IProviderProfileSettings,
-  definition: TProviderDefinition | undefined,
-  environment: TProviderEnvironment | undefined,
-): string | undefined {
-  // A stored reference is resolved by the host, not diagnosed as an absent manually entered key.
-  if (profile.apiKeyRef !== undefined) return undefined;
-  const requirement = getProviderCredentialRequirement(definition);
-  if (requirement === undefined) return undefined;
-  const resolve = resolveProviderEnvironment(environment);
-  const hasCredential = requirement.anyOf.some((field) =>
-    hasUsableSecretReference(credentialValue(profile, definition, field), resolve),
-  );
-  return hasCredential ? undefined : 'Key missing';
-}
-
 /**
  * Every configured profile, in settings order (the Settings screen marks the current one with
  * `current` rather than reordering around it — unlike the model list's current-first order, which
@@ -85,6 +49,7 @@ export function buildProviderProfilesSnapshot(
   environment?: TProviderEnvironment,
 ): ISettingsProvidersSection {
   const all = providers ?? {};
+  const resolve = resolveProviderEnvironment(environment);
   const profiles: ISettingsProviderProfile[] = [];
   for (const name of Object.keys(all)) {
     if (allowedProviders !== undefined && !allowedProviders.includes(name)) continue;
@@ -94,7 +59,7 @@ export function buildProviderProfilesSnapshot(
       typeof profile.type === 'string'
         ? findProviderDefinition(providerDefinitions, profile.type)
         : undefined;
-    const state = connectionState(profile, definition, environment);
+    const issue = providerCredentialIssue(profile, definition, resolve);
     profiles.push({
       name,
       providerLabel: providerLabel(definition, profile),
@@ -102,7 +67,7 @@ export function buildProviderProfilesSnapshot(
         ? { model: { id: profile.model, label: modelLabel(profile.model, definition) } }
         : {}),
       current: name === currentProfileName,
-      ...(state !== undefined ? { connectionState: state } : {}),
+      ...(issue && { connectionState: issue === 'missing' ? 'Key missing' : 'Key incompatible' }),
     });
   }
   return { profiles };

@@ -12,6 +12,7 @@ const outExtensions = ({ format }: { format: string }) => ({
 export default defineConfig({
   entry: {
     'anthropic/index': 'src/anthropic/index.ts',
+    'anthropic/credentials': 'src/anthropic/api-key-requirement.ts',
     'bytedance/index': 'src/bytedance/index.ts',
     'gemini/index': 'src/gemini/index.ts',
     'google/index': 'src/google/index.ts',

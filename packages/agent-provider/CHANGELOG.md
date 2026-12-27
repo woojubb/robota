@@ -1,5 +1,15 @@
 # @robota-sdk/agent-provider
 
+## 3.7.0
+### Minor Changes
+
+- 09e9f69: The Anthropic provider rejects subscription tokens supplied as API keys before sending a request. Use a Console API key for the provider or sign in directly with Claude Code for subscription use. Hosts can check the same credential requirement through `@robota-sdk/agent-provider/anthropic/credentials` without loading the optional vendor SDK.
+
+### Patch Changes
+
+- Updated dependencies [de81413]
+  - @robota-sdk/agent-core@3.8.0
+
 ## 3.6.0
 ### Minor Changes
 
