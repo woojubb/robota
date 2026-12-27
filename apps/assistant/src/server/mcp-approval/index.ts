@@ -7,6 +7,7 @@ import type {
 import { numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
 import type { IMcpApprovalView } from '../../shared/contract/mcp-approval';
+import { canListIssues } from '../connections/assigned-issues';
 import { personalCalls, personalName } from '../connections/personal';
 import { words } from '../messages/thread';
 import type { ICore } from '../person/core';
@@ -168,7 +169,8 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
           `${server}__${name}`.replace(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64) === call.name,
       )?.name ?? '';
       const permitted = connection?.authentication === (local ? 'token' : 'none') &&
-        connection.enabledTools.includes(tool);
+        connection.enabledTools.includes(tool) &&
+        (connection.method !== 'github-issues' || canListIssues(tool, call.arguments));
       const waiting = numberOf(
         sql.all("SELECT COUNT(*) AS n FROM mcp_approvals WHERE state = 'waiting'")[0] ?? {},
         'n',

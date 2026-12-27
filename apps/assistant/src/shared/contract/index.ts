@@ -98,7 +98,10 @@ export const ROUTES = {
   'POST /connections': post(
     '/connections',
     answers<{ connection: IConnectionView }>(),
-    takes<{ name: string; url: string; token?: string }>(),
+    takes<
+      | { name: string; url: string; token?: string }
+      | { name: string; method: 'github-issues'; token: string }
+    >(),
   ),
   'PUT /connections/:id/token': put(
     '/connections/:id/token',

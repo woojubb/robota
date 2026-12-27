@@ -10,6 +10,7 @@ import type { IConnectionView } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IConnections, IPorts } from '../person/ports';
+import { ASSIGNED_ISSUES, checkAccount } from './assigned-issues';
 import { checkedSchema } from './tool-schema';
 import { discoverMcp, McpDiscoveryFailure, validateMcpUrl } from './discovery';
 
@@ -34,6 +35,7 @@ export const CONNECTION_TABLES = [
       approval TEXT PRIMARY KEY, run TEXT NOT NULL, server TEXT NOT NULL, url TEXT NOT NULL,
       state TEXT NOT NULL CHECK (state IN ('sending','done','unknown')), output TEXT) WITHOUT ROWID`,
   ],
+  ["ALTER TABLE connections ADD COLUMN method TEXT NOT NULL DEFAULT 'mcp'"],
 ] as const;
 
 type TDiscover = typeof discoverMcp;
@@ -65,7 +67,7 @@ function viewOf(row: TRow): IConnectionView {
     name: textOf(row, 'name'),
     url: textOf(row, 'url'),
     server: textOf(row, 'server'),
-    method: 'mcp',
+    method: textOf(row, 'method') as IConnectionView['method'],
     authentication: textOf(row, 'authentication') as IConnectionView['authentication'],
     state: used === null ? 'discovered' : 'responded',
     tools: JSON.parse(textOf(row, 'tools')) as IConnectionView['tools'],
@@ -136,8 +138,9 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
   const views = (): IConnectionView[] =>
     core.sql.all('SELECT * FROM connections ORDER BY name').map(viewOf);
 
-  const probe = async (name: string, url: string, token?: string) => {
+  const probe = async (name: string, url: string, method: IConnectionView['method'], token?: string) => {
     if (token && (name.includes(token) || url.includes(token))) refuse('invalid');
+    if (method === 'github-issues') return checkAccount(token ?? refuse('invalid'));
     let found: Awaited<ReturnType<TDiscover>>;
     try {
       found = await discover(url, undefined, token, () => !leaving);
@@ -209,9 +212,12 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
       'GET /connections': () => ({ connections: views() }),
       'POST /connections': async ({ body }) => {
         const name = checkedName(body['name']);
-        const url = checkedUrl(body['url']);
-        if (ports.companions.byAlias(name)) refuse('conflict');
+        const method = body['method'] === undefined ? 'mcp' : body['method'];
+        if (method !== 'mcp' && method !== 'github-issues') refuse('invalid');
         const token = checkedToken(body['token']);
+        if (method === 'github-issues' && (!token || body['url'] !== undefined)) refuse('invalid');
+        const url = method === 'github-issues' ? ASSIGNED_ISSUES : checkedUrl(body['url']);
+        if (ports.companions.byAlias(name)) refuse('conflict');
         const known = byName(name);
         if (known) {
           if (known.url !== url || token !== undefined || known.authentication !== 'none') refuse('conflict');
@@ -219,7 +225,7 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         }
         if (byUrl(url)) refuse('conflict');
         if (views().length >= MAX_MCP_SERVERS) refuse('full');
-        const { server, tools } = await probe(name, url, token);
+        const { server, tools } = await probe(name, url, method, token);
         return core.change(() => {
           if (leaving) refuse('signed_out');
           if (ports.companions.byAlias(name)) refuse('conflict');
@@ -232,9 +238,9 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
           if (views().length >= MAX_MCP_SERVERS) refuse('full');
           const id = core.newId();
           core.sql.run(
-            `INSERT INTO connections (id, name, url, server, tools, enabled_tools, checked_at, authentication)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-            id, name, url, server, JSON.stringify(tools), '[]', core.now(), token ? 'token' : 'none',
+            `INSERT INTO connections (id, name, url, server, tools, enabled_tools, checked_at, authentication, method)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, name, url, server, JSON.stringify(tools), '[]', core.now(), token ? 'token' : 'none', method,
           );
           if (token) core.sql.run(
             'INSERT INTO connection_credentials (connection_id, token) VALUES (?, ?)', id, token,
@@ -246,7 +252,7 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         const token = checkedToken(body['token']) ?? refuse('invalid');
         const before = byId(id) ?? refuse('not_found');
         if (before.authentication !== 'token') refuse('invalid');
-        const { server, tools } = await probe(before.name, before.url, token);
+        const { server, tools } = await probe(before.name, before.url, before.method, token);
         const next = core.change(() => {
           if (leaving) refuse('signed_out');
           const current = byId(id);

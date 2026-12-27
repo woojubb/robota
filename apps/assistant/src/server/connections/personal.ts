@@ -5,6 +5,7 @@ import { textOf } from '@robota-sdk/service-kit';
 import type { IConnectionView } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import type { IPorts } from '../person/ports';
+import { listAssignedIssues } from './assigned-issues';
 import { callPersonalTool } from './discovery';
 
 export const personalName = (alias: string, index: number): string => `personal_${alias}_${index}`;
@@ -51,9 +52,12 @@ export function personalCalls(core: ICore, ports: IPorts) {
         'SELECT token FROM connection_credentials WHERE connection_id = ?', row.connectionId,
       )[0];
       if (!credential) return;
-      const output = await callPersonalTool(
-        row.url, textOf(credential, 'token'), row.tool, row.arguments, () => current(row),
-      ).catch(() => undefined);
+      const token = textOf(credential, 'token');
+      const issues = ports.connections.byName(row.server)?.method === 'github-issues';
+      const request = issues
+        ? listAssignedIssues(token)
+        : callPersonalTool(row.url, token, row.tool, row.arguments, () => current(row));
+      const output = await request.catch(() => undefined);
       if (!current(row)) return;
       core.change(() => {
         sql.run(

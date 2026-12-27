@@ -81,11 +81,13 @@ interface IWire {
   version?: string;
 }
 
-/** Read one JSON-RPC answer from JSON or SSE without waiting for an open stream to end. */
-async function responseOf(response: Response, id: number, signal: AbortSignal): Promise<unknown> {
+/** Read one JSON document or the matching JSON-RPC event from SSE without waiting for an open stream to end. */
+export async function boundedJson(response: Response, signal: AbortSignal, rpcId?: number): Promise<unknown> {
   if (signal.aborted) unavailable();
   const kind = response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase();
-  if (kind !== 'application/json' && kind !== 'text/event-stream') {
+  const json = kind === 'application/json' ||
+    (rpcId === undefined && kind?.startsWith('application/') && kind.endsWith('+json'));
+  if (!json && (rpcId === undefined || kind !== 'text/event-stream')) {
     await response.body?.cancel().catch(() => undefined);
     unavailable();
   }
@@ -125,12 +127,12 @@ async function responseOf(response: Response, id: number, signal: AbortSignal): 
         if (data !== '') {
           let parsed: unknown;
           try { parsed = JSON.parse(data); } catch { unavailable(); }
-          if (object(parsed) && parsed['id'] === id) return parsed;
+          if (object(parsed) && parsed['id'] === rpcId) return parsed;
         }
         boundary = body.indexOf('\n\n');
       }
     }
-    if (kind !== 'application/json') unavailable();
+    if (!json) unavailable();
     try { return JSON.parse(body + decoder.decode()); } catch { return unavailable(); }
   } finally {
     signal.removeEventListener('abort', abort);
@@ -174,7 +176,7 @@ async function post(wire: IWire, message: Record<string, unknown>): Promise<Resp
 async function rpc(wire: IWire, id: number, method: string, params: Record<string, unknown>) {
   const response = await post(wire, { id, method, params });
   const signal = AbortSignal.any([wire.signal, AbortSignal.timeout(REQUEST_MS)]);
-  const message = await responseOf(response, id, signal);
+  const message = await boundedJson(response, signal, id);
   if (!object(message)) throw new McpDiscoveryFailure('unavailable');
   const result = message['result'];
   if (message['jsonrpc'] !== '2.0' || message['id'] !== id || !object(result))
