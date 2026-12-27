@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
@@ -59,6 +60,20 @@ it('refuses a competing writer without restoring withdrawn consent', () => {
   writeFileSync(`${path}.lock`, '', { flag: 'wx' });
   expect(() => store.put(approval)).toThrow(/another writer/);
   expect(readFileSync(path, 'utf8')).toBe(before);
+});
+
+it('keeps a skill approval withdrawn during contention and resumes after writer death', () => {
+  const path = join(root(), 'approvals.json');
+  const store = createFileMcpSkillApprovalStore(path);
+  const holder = holdProcessMarker(`${path}.lock`, 'writer');
+  try {
+    expect(() => store.put(approval)).toThrow(/another writer/);
+    expect(store.list()).toEqual([]);
+  } finally {
+    holder.abandon();
+  }
+  store.put(approval);
+  expect(store.list()).toEqual([approval]);
 });
 
 it('uses the selected product state and does not share consent between products', () => {

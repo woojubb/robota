@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
+import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { startTestBrokerProcess } from '../testing.js';
@@ -29,10 +31,16 @@ import {
 } from '../workspace-root-broker.js';
 
 import type { Socket } from 'node:net';
-import type { IWorkspaceRootBrokerOptions } from '../workspace-root-broker.js';
+import type {
+  IWorkspaceRootBrokerOptions,
+  TWorkspaceRootBrokerResponse,
+} from '../workspace-root-broker.js';
 
-/** Above the highest pid Linux hands out, so no process has it. */
-const NEVER_A_PID = 2 ** 22 + 1;
+vi.mock('@robota-sdk/agent-framework/node', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@robota-sdk/agent-framework/node')>();
+  return { ...actual, createNodeWorkspaceProjectFiles: vi.fn(actual.createNodeWorkspaceProjectFiles) };
+});
+
 /** The longest a timer runs. */
 const LONGEST_LIMIT_MS = 2 ** 31 - 1;
 
@@ -98,6 +106,16 @@ async function serve(f: ReturnType<typeof fixture>, options?: IWorkspaceRootBrok
   return server;
 }
 
+async function approveRoot(f: ReturnType<typeof fixture>) {
+  const pending = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
+  if (pending.status !== 'prepared') throw new Error('expected a prepared root');
+  const approved = await requestWorkspaceRootBroker(f.endpoint, {
+    op: 'approve', candidate: pending.candidate, root: f.first,
+  });
+  if (approved.status !== 'trusted') throw new Error('expected a trusted root');
+  return approved.lease;
+}
+
 afterEach(async () => {
   await Promise.all(children.splice(0).map((child) => stopChild(child, 'SIGKILL')));
   await Promise.all(servers.splice(0).map((server) => server.close()));
@@ -115,7 +133,72 @@ it.each([-1, 1.5, NaN, Infinity, 2 ** 31])(
   },
 );
 
+// A writer keeps its original connection open. The ordinary request helper closes after one answer.
+async function connectedRequest(endpoint: string, request: object) {
+  const socket = createConnection(endpoint);
+  socket.on('error', () => socket.destroy());
+  const reply = await new Promise<TWorkspaceRootBrokerResponse>((resolve, reject) => {
+    let line = '';
+    socket.once('connect', () => socket.write(`${JSON.stringify({ version: 1, ...request })}\n`));
+    socket.on('data', (chunk: Buffer) => {
+      line += chunk.toString('utf8');
+      if (line.endsWith('\n')) resolve(JSON.parse(line) as TWorkspaceRootBrokerResponse);
+    });
+    socket.once('error', reject);
+    socket.once('close', () => reject(new Error('The broker closed before answering.')));
+  });
+  return { ...reply, socket };
+}
+
 describe('root broker custody', () => {
+  it('refuses PID-based ownership and recognizes a connection-owned writer', async () => {
+    const f = fixture();
+    await serve(f);
+    const fields = { lease: randomUUID(), relativePath: 'session_1/.writer' };
+    const old = await connectedRequest(f.endpoint, { op: 'acquireWriter', owner: process.pid, ...fields });
+    expect(old).toMatchObject({ status: 'refused', reason: 'malformed' });
+    const current = await connectedRequest(f.endpoint, { op: 'holdWriter', ...fields });
+    expect(current).toMatchObject({ status: 'refused', reason: 'unknown-lease' });
+  });
+
+  it('drops a live marker when the synchronous client exits without releasing it', async () => {
+    const f = fixture();
+    const released = Promise.withResolvers<void>();
+    // The real project writer is Linux-only. Substitute just the target for its marker so every
+    // platform exercises the same broker, bridge, held marker and abrupt client exit.
+    const files = createNodeWorkspaceProjectFiles();
+    const markers = createProcessMarkers(f.first);
+    vi.mocked(createNodeWorkspaceProjectFiles).mockReturnValueOnce({
+      ...files,
+      createMutationBoundary: (...args) => ({
+        ...files.createMutationBoundary(...args),
+        acquireWriter() {
+          const marker = markers.acquire('writer');
+          if (marker.status !== 'acquired') return undefined;
+          return {
+            ...marker.handle,
+            release() { marker.handle.release(); released.resolve(); },
+          };
+        },
+      }),
+    });
+    await serve(f);
+    const lease = await approveRoot(f);
+    const clientPath = fileURLToPath(new URL('./fixtures/sync-broker-client.mjs', import.meta.url));
+    const child = spawn(process.execPath, ['--import', tsx, clientPath, f.endpoint, '0', lease], {
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    });
+    children.push(child);
+    const [answer] = await once(child, 'message');
+    expect(answer).toMatchObject({ status: 'writerLease' });
+    expect(markers.inspect('writer')).toMatchObject({ status: 'held', holder: { self: true } });
+    await stopChild(child, 'SIGKILL');
+    await released.promise;
+    const next = markers.acquire('writer');
+    expect(next.status).toBe('acquired');
+    if (next.status === 'acquired') next.handle.release();
+  });
+
   it('serves an approved root only while the current name still opens that same object', async () => {
     const f = fixture();
     writeFileSync(join(f.first, 'approved.txt'), 'A');
@@ -291,22 +374,15 @@ describe('root broker custody', () => {
 describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer leases', () => {
   async function approvedRoot() {
     const f = fixture();
-    const { timers, tick } = manualTimers();
-    await serve(f, { timers });
-    const pending = await requestWorkspaceRootBroker(f.endpoint, { op: 'prepare', root: f.first });
-    if (pending.status !== 'prepared') throw new Error('expected a prepared root');
-    const approved = await requestWorkspaceRootBroker(f.endpoint, {
-      op: 'approve', candidate: pending.candidate, root: f.first,
-    });
-    if (approved.status !== 'trusted') throw new Error('expected a trusted root');
-    return { ...f, lease: approved.lease, tick };
+    await serve(f);
+    return { ...f, lease: await approveRoot(f) };
   }
   const claim = (f: { endpoint: string; lease: string }, relativePath: string) =>
     requestWorkspaceRootBroker(f.endpoint, {
       op: 'mutate', lease: f.lease, operationId: randomUUID(), method: 'claimDirectory', relativePath,
     });
-  const acquire = (f: { endpoint: string; lease: string }, relativePath: string, owner = process.pid) =>
-    requestWorkspaceRootBroker(f.endpoint, { op: 'acquireWriter', lease: f.lease, relativePath, owner });
+  const acquire = (f: { endpoint: string; lease: string }, relativePath: string) =>
+    connectedRequest(f.endpoint, { op: 'holdWriter', lease: f.lease, relativePath });
   const holds = (f: { endpoint: string }, writerLease: string) =>
     requestWorkspaceRootBroker(f.endpoint, { op: 'writerLeaseHolds', writerLease });
   const release = (f: { endpoint: string }, writerLease: string) =>
@@ -479,14 +555,16 @@ describe.skipIf(process.platform !== 'linux')('root broker checkpoint writer lea
     expect(readFileSync(join(f.first, 'logs', 'run.jsonl'), 'utf8')).toBe('one\ntwo\n');
   });
 
-  it('releases the lease of a client process that is gone, and keeps one whose client runs', async () => {
+  it('releases only the writer whose connection ended, even when both came from the same process', async () => {
     const f = await approvedRoot();
-    const orphaned = await acquire(f, 'session_1/.writer', NEVER_A_PID);
+    const orphaned = await acquire(f, 'session_1/.writer');
     const running = await acquire(f, 'session_2/.writer');
     if (orphaned.status !== 'writerLease' || running.status !== 'writerLease') {
       throw new Error('expected two leases');
     }
-    f.tick();
+    const closed = once(orphaned.socket, 'close');
+    orphaned.socket.end();
+    await closed;
     expect(await holds(f, orphaned.writerLease)).toMatchObject({ status: 'mutation', value: false });
     expect(await holds(f, running.writerLease)).toMatchObject({ status: 'mutation', value: true });
     expect(await acquire(f, 'session_1/.writer')).toMatchObject({ status: 'writerLease' });

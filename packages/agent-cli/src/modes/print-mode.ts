@@ -328,9 +328,10 @@ export interface IFlushLimit {
 export async function exitAfterFlush(
   code: number,
   streams: readonly NodeJS.WritableStream[] = Object.values(streamsFor('flush')),
-  limit?: IFlushLimit,
+  limit?: IFlushLimit & { readonly beforeExit?: () => void },
 ): Promise<never> {
   await flushed(streams, limit);
+  limit?.beforeExit?.();
   process.exit(code);
 }
 

@@ -17,6 +17,7 @@ import {
   chooseInitialWorkspace,
   createDaemonAttachment,
   describeDaemonStartFailure,
+  folderLabel,
   isTrustChoice,
   OUTPUT_TAIL_LIMIT,
   parseDaemonStartOutput,
@@ -24,6 +25,7 @@ import {
   parseTrustStatusOutput,
   parseTrustedProviderEnvironmentReferences,
   RECENT_FOLDER_LIMIT,
+  recentFolderItem,
   rememberRecentFolder,
   resolveOpenPathTarget,
   resolveSidecarCommand,
@@ -487,6 +489,23 @@ describe('which folder the app works on', () => {
     expect(parseRecentFolders('not json')).toEqual([]);
     expect(parseRecentFolders('{"folders":[]}')).toEqual([]);
     expect(parseRecentFolders('["/a", 3, "rel", "/b"]')).toEqual(['/a', '/b']);
+  });
+
+  it('shows invisible characters in folder labels and keeps the chosen path for actions', () => {
+    const folder = '/work/a\u202eb\n<U+000A>\u200b';
+    const label = 'a<U+202E>b<U+000A><U+003C>U+000A><U+200B>';
+    const stored = rememberRecentFolder([], folder);
+    expect(windowTitle('Robota', folder)).toBe(`${label} — Robota`);
+    expect(windowTitle('Robota', '/work/\u{1f469}\u200d\u{1f4bb}')).toBe(
+      '\u{1f469}\u200d\u{1f4bb} — Robota',
+    );
+    const [recent] = parseRecentFolders(JSON.stringify(stored));
+    const opened: string[] = [];
+    const item = recentFolderItem(recent!, (path) => opened.push(path));
+    expect(item.label).toBe(`/work/${label}`);
+    expect(folderLabel(folder)).toBe(item.label);
+    item.click();
+    expect(opened).toEqual([folder]);
   });
 
   it('names the open folder in the window title', () => {

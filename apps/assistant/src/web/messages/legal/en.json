@@ -82,6 +82,7 @@
           "The conversation: what you wrote, the answers and their sources, so that it can go on.",
           "Memories: what came up in the conversation and what you wrote down yourself. What the memory page shows is all there is.",
           "The agenda: reminders, appointments, things to do, and their times.",
+          "Connections you add, their tool permissions and the service tokens you provide or authorize through browser sign-in. Desk keeps a token until you replace it, disconnect the service or delete your account. Desk requests remote revocation on disconnect when the service supports it. Check or revoke access directly at the service if needed.",
           "Mails that came before you for approval: recipient, subject, text, and what became of them.",
           "Browsers with notifications turned on: the address and keys to send them to, and the browser’s name.",
           "Your settings and the day’s count: what to call you, language, time zone, tone, quiet hours, and the numbers that measure the daily amounts."
@@ -92,7 +93,8 @@
         "heading": "Who can see it",
         "paragraphs": [
           "Only you, signed in. We have not built ourselves a page to look at conversations. Because we manage the storage we could technically open it, but we do so only to repair a fault or when the law requires it, and only as far as needed.",
-          "Nobody trains an AI with what we keep: not we, and not the companies named below."
+          "Nobody trains an AI with what we keep: not we, and not the companies named below.",
+          "If you connect a service, Desk contacts it to check access and uses your token there if you supplied one. The service receives the tool arguments you approve and handles them under its own policies."
         ]
       },
       {
@@ -102,7 +104,7 @@
         ],
         "items": [
           "Cloudflare stores everything and delivers sign-in digits, reminders and the mails you approve.",
-          "Robota Platform, a service we run as well, is where the AI that writes the answers works. It gets only the parts of the conversation, memories and agenda that one answer needs.",
+          "Robota Platform, a service we run as well, is where the AI that writes the answers works. It receives conversation, memory and agenda context for an answer, as well as the available tool descriptions, requests and results. Desk keeps your service tokens out of the model request.",
           "Vercel (AI Gateway) and, behind it, the model company Anthropic process the same parts to write the answer. We send them with the setting that they are not kept afterwards.",
           "Parallel or Perplexity get the words to look for, through the same gateway, when something is looked up on the web. Your email address and the names Desk knows are left out.",
           "The maker of your browser, which is Google, Mozilla, Microsoft or Apple, delivers the notifications. We encrypt the text, so they cannot read it."
@@ -129,7 +131,7 @@
       {
         "heading": "See, correct, delete",
         "paragraphs": [
-          "You can see and delete the conversation, the memories and the agenda on their pages, and correct memories and agenda entries. In the settings you can download everything as a file, turn off notifications and reminder mails, and delete your account with everything in it.",
+          "You can see and delete the conversation, the memories and the agenda on their pages, and correct memories and agenda entries. In the settings you can download your data, including connection details but excluding access tokens, turn off notifications and reminder mails, and delete your account with everything in it.",
           "You can also write to contact@robota.io for a copy, a correction or a deletion, or to have us stop processing. If we learn that we hold data of somebody under 14, we delete it."
         ]
       },

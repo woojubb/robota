@@ -46,7 +46,14 @@ describe('personal connections', () => {
     });
     await screen.findByText('No external services have been added.');
 
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use a service access token' }));
+    const token = screen.getByLabelText<HTMLInputElement>('Access token');
+    fireEvent.change(token, { target: { value: 'private-test-credential' } });
+    fireEvent.change(screen.getByLabelText('MCP server URL'), { target: { value: discovered.url } });
+    expect(token.value).toBe('');
+    fireEvent.change(token, { target: { value: 'private-test-credential' } });
     fireEvent.click(screen.getByRole('button', { name: 'Fill in DeepWiki' }));
+    expect(screen.queryByLabelText('Access token')).toBeNull();
     expect((screen.getByLabelText('Connection name') as HTMLInputElement).value).toBe('deepwiki');
     expect((screen.getByLabelText('MCP server URL') as HTMLInputElement).value).toBe(
       'https://mcp.deepwiki.com/mcp',
@@ -160,6 +167,94 @@ describe('personal connections', () => {
     expect((screen.getByRole('checkbox', { name: /current_weather/u }) as HTMLInputElement).checked)
       .toBe(true);
     expect((save as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('keeps a personal token write-only and requires an explicit tool selection', async () => {
+    const token = 'private-service-access-token';
+    const next = 'replacement-access-token';
+    const privateConnection = { ...discovered, authentication: 'token' as const };
+    const { calls } = renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+      'POST /connections': () => ({ connection: privateConnection }),
+      'PUT /connections/:id/token': () => ({ connection: { ...privateConnection, id: 'c2' } }),
+    });
+    await screen.findByText('No external services have been added.');
+    fireEvent.change(screen.getByLabelText('Connection name'), { target: { value: 'weather' } });
+    fireEvent.change(screen.getByLabelText('MCP server URL'), { target: { value: discovered.url } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Use a service access token' }));
+    const input = screen.getByLabelText<HTMLInputElement>('Access token');
+    expect(input.type).toBe('password');
+    fireEvent.change(input, { target: { value: token } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }));
+    expect(await screen.findByText('MCP · personal access token')).toBeTruthy();
+    expect(calls.find(({ route }) => route === 'POST /connections')).toEqual({
+      route: 'POST /connections', body: { name: 'weather', url: discovered.url, token },
+    });
+    expect(input.value).toBe('');
+    expect(screen.getByRole('checkbox', { name: /current_weather/u })).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Save available tools' }).disabled).toBe(true);
+    expect(screen.queryByText('@weather Tell me what this service can help me find.')).toBeNull();
+    const replacement = screen.getByLabelText<HTMLInputElement>('Replace access token');
+    fireEvent.change(replacement, { target: { value: next } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check and replace token' }));
+    await vi.waitFor(() => expect(calls.some(({ route }) => route === 'PUT /connections/:id/token')).toBe(true));
+    expect(calls.find(({ route }) => route === 'PUT /connections/:id/token')).toEqual({
+      route: 'PUT /connections/:id/token', params: ['c1'], body: { token: next },
+    });
+    expect(screen.queryByText(token)).toBeNull();
+    expect(screen.queryByText(next)).toBeNull();
+  });
+
+  it('offers replacement or disconnect for a rejected token instead of the previous success and tools', async () => {
+    const saved = { ...discovered, authentication: 'token' as const };
+    renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [{
+        ...saved, state: 'responded', needsSignIn: true, enabledTools: ['current_weather'],
+      }] }),
+      'PUT /connections/:id/token': () => ({ connection: { ...saved, id: 'c2' } }),
+    });
+    await screen.findByRole('article', { name: 'weather' });
+    expect(screen.queryByRole('alert')?.textContent).toMatch(/rejected.*replace.*disconnect/iu);
+    expect(screen.queryByText('A tool on this server returned a result.')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /current_weather/u })).toBeNull();
+    expect(screen.queryByText(/@weather/u)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Disconnect' }).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText('Replace access token'), { target: { value: 'next-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check and replace token' }));
+    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /current_weather/u })).checked).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('offers a fixed direct issue read and clears credentials when switching methods', async () => {
+    const token = 'example-personal-access';
+    const { calls } = renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+      'POST /connections': () => ({ connection: {
+        ...discovered, method: 'github-issues', name: 'issues', authentication: 'token',
+        server: 'GitHub · person', url: 'https://api.github.com/issues',
+        tools: [{ name: 'list_assigned_issues', description: 'Read issues', readOnly: true }],
+      } }),
+    });
+    await screen.findByText('No external services have been added.');
+    const choose = () => fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub Issues without MCP' }));
+    choose();
+    expect(screen.queryByLabelText('MCP server URL')).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('Connection name').value).toBe('issues');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Check GitHub account' }).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Access token'), { target: { value: token } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use an MCP server instead' }));
+    expect(screen.queryByLabelText('Access token')).toBeNull();
+    choose();
+    expect(screen.getByLabelText<HTMLInputElement>('Access token').value).toBe('');
+    fireEvent.change(screen.getByLabelText('Access token'), { target: { value: token } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check GitHub account' }));
+    expect(await screen.findByText('GitHub Issues · direct API · personal access token')).toBeTruthy();
+    expect(calls.find((call) => call.route === 'POST /connections')).toEqual({
+      route: 'POST /connections', body: { name: 'issues', method: 'github-issues', token },
+    });
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /list_assigned_issues Read only/u }).checked)
+      .toBe(false);
+    expect(screen.getByText('Tools were found. No tool has returned a result yet.')).toBeTruthy();
   });
 
   it('refuses credential-bearing URLs in the page before contacting a service', async () => {

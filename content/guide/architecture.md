@@ -192,6 +192,7 @@ together. See [Deployment](./deployment.md).
 
 | Package                    | What it is                                                                                      |
 | -------------------------- | ----------------------------------------------------------------------------------------------- |
+| [`agent-a2ui`](../../packages/agent-a2ui/docs/README.md) | A2UI surface messages and actions with an optional React renderer |
 | `agent-ui-terminal`        | The terminal UI (React + Ink), including `renderApp` and `TuiInteractionChannel`                |
 | `agent-cli`                | The `__PRODUCT_CLI_NAME__` command — a maintained agent interface built from the packages above |
 | `agent-ui-web`             | GUI components, a session reducer over the transport wire protocol and a WebSocket client       |
@@ -202,9 +203,7 @@ install the SDK packages separately. The desktop app (`apps/agent-app`) is an El
 starts or reuses the workspace's `__PRODUCT_CLI_NAME__` daemon, connects to it over loopback, and loads
 `agent-gui-web`.
 
-React and Ink appear only in these surface packages: Ink in `agent-ui-terminal` (and `agent-cli`,
-which bundles it), React in the terminal and web UI packages. Every other package is plain
-TypeScript.
+The terminal uses React with Ink. The web UI and the optional `agent-a2ui/react` renderer use React in a browser. The `agent-a2ui` entry handles messages independently of the renderer and transport.
 
 ### Internal packages
 

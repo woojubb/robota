@@ -6,12 +6,10 @@ import {
   fstatSync,
   fsyncSync,
   lstatSync,
-  mkdirSync,
   openSync,
   readFileSync,
   realpathSync,
   renameSync,
-  rmdirSync,
   writeFileSync,
   unlinkSync,
 } from 'node:fs';
@@ -20,6 +18,7 @@ import type {
   IOrganizationLedgerAnchor,
   IOrganizationLedgerHead,
 } from '@robota-sdk/agent-organization-host';
+import { tryHoldStoreLock } from '../../product/store-lock.js';
 import { DesktopRefused } from './authorization.js';
 
 interface IConnection {
@@ -119,11 +118,12 @@ export class HostedDesktopAuthorityStore {
     }
   }
   private locked<T>(work: () => T): T {
-    mkdirSync(this.lock, { mode: 0o700 });
+    const lock = tryHoldStoreLock(this.lock);
+    if (lock === undefined) throw new DesktopRefused('store-unavailable');
     try {
       return work();
     } finally {
-      rmdirSync(this.lock);
+      lock.release();
     }
   }
   private write(expected: IState | undefined, state: IState): void {

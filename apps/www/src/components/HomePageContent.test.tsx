@@ -1,15 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const identity = vi.hoisted(() => ({
+  displayName: 'Example Product',
+  cliName: 'example-cli',
+  docsUrl: 'https://docs.example.test',
+  repositoryUrl: 'https://github.com/example/product',
+  websiteUrl: 'https://example.test',
+}));
 vi.mock('@/lib/product-config.generated', () => ({
-  productPublicConfig: {
-    identity: {
-      displayName: 'Example Product',
-      cliName: 'example-cli',
-      docsUrl: 'https://docs.example.test',
-      repositoryUrl: 'https://github.com/example/product',
-    },
-  },
+  productPublicConfig: { identity },
 }));
 
 // The approved copy is pinned here as data, not read back from the catalog under test.
@@ -25,6 +25,39 @@ function escapeHtml(text: string): string {
 function sectionById(html: string, id: string): string {
   return html.split(`id="${id}"`)[1]?.split('</section>')[0] ?? '';
 }
+
+describe('product choices in the hero', () => {
+  const original = { ...identity };
+  const official = {
+    websiteUrl: 'https://robota.io/',
+    repositoryUrl: 'https://github.com/woojubb/robota/',
+    docsUrl: 'https://docs.robota.io/',
+  };
+  afterEach(() => { Object.assign(identity, original); });
+
+  for (const locale of ['en', 'ko'] as const) {
+    it(`links to localized services and the two English setup guides in ${locale}`, () => {
+      Object.assign(identity, official);
+      const hero = renderToStaticMarkup(<HomePageContent locale={locale} />).split('</section>')[0];
+      const choices = hero.split('aria-labelledby="products-title"')[1]?.split('</nav>')[0] ?? '';
+      expect(choices).toContain('id="products-title"');
+      expect(choices).toContain(`href="https://desk.robota.io/${locale}"`);
+      expect(choices).toContain(`href="https://frontdesk.robota.io/${locale}"`);
+      for (const guide of ['gui', 'personal-agent']) {
+        expect(choices).toContain(`href="https://docs.robota.io/en/guide/${guide}/"`);
+      }
+      expect(choices.match(/<a /gu)).toHaveLength(4);
+      expect(choices.match(/hreflang="en"/giu)).toHaveLength(locale === 'en' ? 4 : 2);
+    });
+  }
+
+  it.each(['websiteUrl', 'repositoryUrl'] as const)('does not route a different %s to hosted services', (key) => {
+    Object.assign(identity, official, { [key]: original[key] });
+    const html = renderToStaticMarkup(<HomePageContent locale="en" />);
+    expect(html).not.toContain('desk.robota.io');
+    expect(html).not.toContain('products-title');
+  });
+});
 
 describe('homepage feature coverage', () => {
   for (const locale of ['en', 'ko'] as const) {

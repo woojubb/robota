@@ -157,14 +157,14 @@ function describeSandboxState(sandbox: IProductSandbox): string[] {
       'Shell commands run unconfined.',
     ];
   }
+  // Report exactly the confinement this installed SDK describes to the shell tools.
+  const description = sandbox.client?.describeConfinement();
   return [
-    `Shell commands run under ${availability.backend}: writes limited to the workspace and temp directories, network ${settings.network ? 'allowed' : 'blocked'}.`,
+    `Shell commands run under ${availability.backend}.`,
+    ...(description?.split('\n') ?? []),
     settings.autoAllowBashIfSandboxed
       ? 'Confined commands run without a prompt; deny and ask rules still apply.'
       : 'Confined commands still go through the permission prompts.',
-    ...(settings.excludedCommands.length > 0
-      ? [`Run unconfined: ${settings.excludedCommands.join(', ')}.`]
-      : []),
   ];
 }
 

@@ -2,13 +2,15 @@
  * What an OS-level sandbox lets a command touch, written once per backend.
  *
  * The same policy becomes bubblewrap arguments on Linux and a Seatbelt profile on macOS:
- * - the whole filesystem is readable except the `denyRead` paths;
- * - writes are allowed only inside the workspace, the temporary directories and `allowWrite`;
+ * - hidden paths are inaccessible even when a parent is writable;
+ * - writes are allowed only inside the workspace, the session’s private temporary directory and `allowWrite`;
  * - inside the workspace, the files that configure git, the agent, MCP servers and shells stay
  *   read-only, so a confined command cannot change what the next session trusts;
  * - the network is either reachable or not. There is no per-domain allowlist: that needs a proxy
  *   process the OS cannot enforce, and a boundary here is only worth what the OS enforces.
  */
+
+import { dirname } from 'node:path/posix';
 
 import { PROTECTED_DIRECTORY_NAMES, PROTECTED_FILE_NAMES, type IPathProtectionPolicy } from '@robota-sdk/agent-core';
 
@@ -16,12 +18,16 @@ export interface IOsSandboxPolicy {
   readonly pathProtection?: IPathProtectionPolicy;
   /** The workspace root, real path. Writable. */
   readonly root: string;
-  /** Temporary directories, real paths. Writable. */
+  /** The session’s private temporary directory, once allocated. Never a shared temporary root. */
   readonly tempDirectories: readonly string[];
   /** Further writable paths, absolute. */
   readonly allowWrite: readonly string[];
   /** Paths hidden from the command, absolute, with whether each is a directory. */
-  readonly denyRead: readonly { readonly path: string; readonly directory: boolean }[];
+  readonly denyRead: readonly {
+    readonly path: string;
+    readonly links?: readonly string[];
+    readonly directory: boolean;
+  }[];
   readonly network: boolean;
 }
 
@@ -63,11 +69,46 @@ export interface IBubblewrapInput {
   readonly seccompDescriptor?: number;
 }
 
+function parents(path: string): string[] {
+  const result: string[] = [];
+  for (let next = dirname(path); next !== '/' && next !== '.'; next = dirname(next)) {
+    result.push(next);
+  }
+  return result;
+}
+
+function contains(root: string, path: string): boolean {
+  return root === '/' || root === path || path.startsWith(`${root}/`);
+}
+
 /** The `bwrap` argument vector that runs `command args` under the policy. */
 export function bubblewrapArguments(input: IBubblewrapInput): string[] {
   const { policy } = input;
   const args = ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc'];
-  for (const path of [policy.root, ...policy.tempDirectories, ...policy.allowWrite]) {
+  const grants = [policy.root, ...policy.tempDirectories, ...policy.allowWrite];
+  const writable = new Set(grants);
+  // A private mount keeps literal /tmp writes working. Explicit grants and workspaces below
+  // /tmp are bound back from the host, with broader mounts first so they never cover a child.
+  if (!writable.has('/tmp') && !writable.has('/')) args.push('--perms', '1777', '--tmpfs', '/tmp');
+  const temporary = policy.tempDirectories[0];
+  if (temporary !== undefined) args.push('--setenv', 'TMPDIR', temporary);
+  const frozen = new Set<string>();
+  const fixed = [
+    ...policy.tempDirectories,
+    ...policy.denyRead.flatMap(({ path, links = [] }) => [path, ...links]),
+  ];
+  for (const name of fixed) {
+    // A mount point cannot be renamed. Pin every writable ancestor before applying the
+    // read-only rules below, so this can never reopen a protected directory.
+    const ancestors = parents(name).filter(
+      (parent) => grants.some((area) => contains(area, parent)) && input.exists(parent),
+    );
+    for (const parent of ancestors) writable.add(parent);
+    // There is nothing to mount over a missing name or a link itself. Keep its nearest
+    // writable parent read-only rather than creating a placeholder on the host.
+    if (!input.exists(name) && ancestors[0] !== undefined) frozen.add(ancestors[0]);
+  }
+  for (const path of [...writable].sort((a, b) => a.length - b.length)) {
     args.push('--bind-try', path, path);
   }
   // A bind over a path that does not exist would create it on the host, so only existing entries
@@ -89,10 +130,17 @@ export function bubblewrapArguments(input: IBubblewrapInput): string[] {
   for (const path of policy.pathProtection?.protectedPaths ?? []) {
     if (input.exists(path)) args.push('--ro-bind', path, path);
   }
-  for (const hidden of policy.denyRead) {
-    if (!input.exists(hidden.path)) continue;
-    if (hidden.directory) args.push('--tmpfs', hidden.path);
-    else args.push('--ro-bind', '/dev/null', hidden.path);
+  for (const path of frozen) args.push('--remount-ro', path);
+  const masked = new Set<string>();
+  for (const hidden of [...policy.denyRead].sort((a, b) => a.path.length - b.path.length)) {
+    if (!input.exists(hidden.path) || [...masked].some((area) => contains(area, hidden.path)))
+      continue;
+    if (hidden.directory) {
+      args.push('--perms', '000', '--tmpfs', hidden.path, '--remount-ro', hidden.path);
+    } else {
+      args.push('--ro-bind', '/dev/null', hidden.path);
+    }
+    masked.add(hidden.path);
   }
   if (!policy.network) {
     if (input.seccompDescriptor === undefined) {
@@ -149,11 +197,22 @@ export function seatbeltProfile(policy: IOsSandboxPolicy): string {
     ...((policy.pathProtection?.protectedPaths.length ?? 0) > 0 ? [`(deny file-write* ${policy.pathProtection!.protectedPaths.map((path) => `(subpath ${quote(path)})`).join(' ')})`] : []),
   ];
   if (policy.denyRead.length > 0) {
-    const hidden = policy.denyRead.map((entry) =>
-      entry.directory ? `(subpath ${quote(entry.path)})` : `(literal ${quote(entry.path)})`,
-    );
-    lines.push(`(deny file-read* ${hidden.join(' ')})`);
+    const hidden = policy.denyRead.map(({ path }) => `(subpath ${quote(path)})`);
+    lines.push(`(deny file-read* file-write* ${hidden.join(' ')})`);
   }
+  // A path filter follows the name. Keep every ancestor at that name while siblings
+  // remain writable, or renaming a parent would place its contents outside the filter.
+  // The temporary folder must stay at its name for the session to remove it.
+  const fixed = [
+    ...policy.tempDirectories.flatMap((path) => [path, ...parents(path)]),
+    ...policy.denyRead.flatMap(({ path, links = [] }) => [
+      ...parents(path),
+      ...links,
+      ...links.flatMap(parents),
+    ]),
+  ];
+  const ancestors = [...new Set(fixed)].map((path) => `(literal ${quote(path)})`);
+  if (ancestors.length > 0) lines.push(`(deny file-write-unlink ${ancestors.join(' ')})`);
   if (!policy.network) lines.push('(deny network*)');
   return lines.join('\n');
 }

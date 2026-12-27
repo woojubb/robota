@@ -9,6 +9,7 @@
 
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nameForDisplay } from '@robota-sdk/agent-local-host/display-name';
 import type { IEmbeddedProductIdentity } from '@robota-sdk/product-config';
 
 /** Inputs for resolving the sidecar command — injected (not read from electron) so this stays unit-testable. */
@@ -156,9 +157,16 @@ export function parseRecentFolders(text: string | undefined): string[] {
   }
 }
 
+export { nameForDisplay as folderLabel };
+
+/** A recent folder is opened by the original path, including characters written out in its label. */
+export function recentFolderItem(folder: string, open: (path: string) => void) {
+  return { label: nameForDisplay(folder), click: () => open(folder) };
+}
+
 /** The window title names the open folder, so a person switching folders can see which one this is. */
 export function windowTitle(appName: string, folder: string | undefined): string {
-  return folder === undefined ? appName : `${basename(folder) || folder} — ${appName}`;
+  return folder === undefined ? appName : `${nameForDisplay(basename(folder) || folder)} — ${appName}`;
 }
 
 /** What the window asks before a daemon starts in a folder not trusted yet. */

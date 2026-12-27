@@ -1,6 +1,7 @@
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tightenExistingFile, writeOwnerOnlyFile } from '@robota-sdk/agent-core/node';
+import { tryHoldStoreLock } from '../product/store-lock.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import type { IMcpSkillApproval, IMcpSkillApprovalStore } from './mcp-skill-registry.js';
 
@@ -40,10 +41,8 @@ export function createFileMcpSkillApprovalStore(filePath: string): IMcpSkillAppr
   function update(change: (records: IMcpSkillApproval[]) => IMcpSkillApproval[]): void {
     mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
     const lockPath = `${filePath}.lock`;
-    let lock: number;
-    try {
-      lock = openSync(lockPath, 'wx', 0o600);
-    } catch {
+    const lock = tryHoldStoreLock(lockPath);
+    if (lock === undefined) {
       throw new Error('Refusing to write MCP skill approval store: another writer holds its lock.');
     }
     try {
@@ -52,8 +51,7 @@ export function createFileMcpSkillApprovalStore(filePath: string): IMcpSkillAppr
         `${JSON.stringify({ version: 1, records: change(read(true)) }, null, 2)}\n`,
       );
     } finally {
-      closeSync(lock);
-      unlinkSync(lockPath);
+      lock.release();
     }
   }
   return {

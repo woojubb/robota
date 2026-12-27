@@ -151,6 +151,7 @@ async function runShell(
   shell: IPlatformShell,
   signal?: AbortSignal,
   traceEnv?: ISubprocessTraceEnv,
+  sessionId?: string,
 ): Promise<string> {
   const { command, timeout: rawTimeout = DEFAULT_TIMEOUT_MS, workingDirectory } = args;
   const timeout = Math.min(rawTimeout, 600_000);
@@ -184,6 +185,7 @@ async function runShell(
     command: shell.command,
     args: shell.commandArgs(command),
     cwd: effectiveCwd,
+    ...(sessionId !== undefined ? { sessionId } : {}),
   };
   const invocation =
     options.sandboxClient?.wrapCommand?.(hostInvocation, command) ?? hostInvocation;
@@ -382,7 +384,7 @@ function createHostShellTool(name: string, options: IShellToolOptions): Function
     options.description ?? buildShellToolDescription(shell, options.availableTools),
     ShellSchema,
     async (params, context) => {
-      return runShell(params, options, shell, context?.signal, context?.shellTraceEnv);
+      return runShell(params, options, shell, context?.signal, context?.shellTraceEnv, context?.sessionId);
     },
     { resultMode: 'invocation-json' },
   );

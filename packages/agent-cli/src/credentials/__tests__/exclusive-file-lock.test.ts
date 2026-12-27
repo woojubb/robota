@@ -4,13 +4,13 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
-  unlinkSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { holdProcessMarker, leaveProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { holdExclusiveFileLock, withExclusiveFileLock } from '../exclusive-file-lock.js';
@@ -21,8 +21,6 @@ let lockPath: string;
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'exclusive-lock-')));
   lockPath = join(dir, 'x.lock');
-  // The clock and the timers of the heartbeat and the poll, from the current time on: they run in
-  // the order the test advances them, against the file times the lock writes from the same clock.
   vi.useFakeTimers({
     toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
   });
@@ -65,70 +63,58 @@ describe('withExclusiveFileLock', () => {
     expect(existsSync(lockPath)).toBe(false);
   });
 
-  it('takes over a lock left by a holder that died', async () => {
-    writeFileSync(lockPath, 'dead-holder');
-    const past = new Date(Date.now() - 120_000);
+  it('takes the marker as soon as a killed process stops holding it', async () => {
+    const held = holdProcessMarker(lockPath, 'writer');
+    try {
+      const past = new Date(0);
+      utimesSync(held.path, past, past);
+      await expect(holdExclusiveFileLock(lockPath, { timeoutMs: 0 })).rejects.toThrow(/timed out/);
+    } finally {
+      held.abandon();
+    }
+    await expect(withExclusiveFileLock(lockPath, async () => 'ran')).resolves.toBe('ran');
+    expect(existsSync(lockPath)).toBe(false);
+  });
+
+  it('never takes over an old or foreign marker by age', async () => {
+    const marker = leaveProcessMarker(lockPath, 'writer', { device: 'another-mount' });
+    const past = new Date(0);
+    utimesSync(marker, past, past);
+    await expect(holdExclusiveFileLock(lockPath, { timeoutMs: 0 })).rejects.toThrow(/timed out/);
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  it('never reclaims a lock file of an earlier build without evidence', async () => {
+    writeFileSync(lockPath, 'legacy');
+    const past = new Date(0);
     utimesSync(lockPath, past, past);
-    const ran = withExclusiveFileLock(lockPath, async () => 'ran');
-    await vi.advanceTimersByTimeAsync(25);
-    await expect(ran).resolves.toBe('ran');
+    await expect(holdExclusiveFileLock(lockPath, { timeoutMs: 0 })).rejects.toThrow(/timed out/);
+    expect(readFileSync(lockPath, 'utf8')).toBe('legacy');
   });
 
-  it('a live holder slower than the stale window keeps its lock', async () => {
-    const order: string[] = [];
-    const slow = section(order, 'slow');
-    const options = { staleMs: 150, pollMs: 10 };
-    const holding = withExclusiveFileLock(lockPath, slow.critical, options);
-    const next = withExclusiveFileLock(lockPath, async () => void order.push('next:in'), options);
-    // Many stale windows, the other holder polling all along.
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(order).toEqual(['slow:in']);
-    slow.release();
-    await holding;
-    await vi.advanceTimersByTimeAsync(10);
-    await next;
-    expect(order).toEqual(['slow:in', 'slow:out', 'next:in']);
-  });
-
-  it('gives up on a live lock after the timeout instead of waiting forever', async () => {
-    writeFileSync(lockPath, 'live-holder');
-    const refused = expect(
-      withExclusiveFileLock(lockPath, async () => 'ran', { timeoutMs: 60, pollMs: 10 }),
-    ).rejects.toThrow(/timed out/);
-    await vi.advanceTimersByTimeAsync(60);
-    await refused;
-    expect(existsSync(lockPath)).toBe(true);
+  it('ends only the wait for a live lock when the timeout expires', async () => {
+    const held = await holdExclusiveFileLock(lockPath);
+    try {
+      const refused = expect(
+        withExclusiveFileLock(lockPath, async () => 'ran', { timeoutMs: 60, pollMs: 10 }),
+      ).rejects.toThrow(/timed out/);
+      await vi.advanceTimersByTimeAsync(60);
+      await refused;
+      expect(existsSync(lockPath)).toBe(true);
+    } finally {
+      held.release();
+    }
   });
 });
 
-describe('holdExclusiveFileLock — a holder that lost its lock', () => {
-  it('is told once when another holder took the lock over, and leaves that lock alone', async () => {
-    const lost = vi.fn();
-    const lock = await holdExclusiveFileLock(lockPath, { staleMs: 150, onLost: lost });
-    // What a takeover leaves after this holder stalled past the stale window (e.g. a sleeping machine).
-    writeFileSync(lockPath, 'the-holder-that-took-over');
-    await vi.advanceTimersByTimeAsync(50);
-    expect(lost).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1_000);
-    expect(lost).toHaveBeenCalledTimes(1);
-    lock.release();
-    expect(readFileSync(lockPath, 'utf8')).toBe('the-holder-that-took-over');
-  });
-
-  it('is told when its lock is gone', async () => {
-    const lost = vi.fn();
-    const lock = await holdExclusiveFileLock(lockPath, { staleMs: 150, onLost: lost });
-    unlinkSync(lockPath);
-    await vi.advanceTimersByTimeAsync(50);
-    expect(lost).toHaveBeenCalledTimes(1);
-    lock.release();
-  });
-
-  it('is not told anything while it keeps its lock, however long it holds it', async () => {
-    const lost = vi.fn();
-    const lock = await holdExclusiveFileLock(lockPath, { staleMs: 150, onLost: lost });
-    await vi.advanceTimersByTimeAsync(1_000);
-    lock.release();
-    expect(lost).not.toHaveBeenCalled();
-  });
+it('reports removal once, leaving a replacement intact', async () => {
+  const lost = vi.fn();
+  const lock = await holdExclusiveFileLock(lockPath, { onLost: lost });
+  rmSync(lockPath, { recursive: true });
+  writeFileSync(lockPath, 'replacement');
+  await vi.advanceTimersToNextTimerAsync();
+  expect(lost).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
+  lock.release();
+  expect(readFileSync(lockPath, 'utf8')).toBe('replacement');
 });

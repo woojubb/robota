@@ -46,14 +46,14 @@ const ANSWER = 'CROSS_FIDELITY_OK';
 const PROMPT = 'PROMPT-CANARY-secure-terminal-run-9f3a';
 const BANNER = /Debugger listening on ws:\/\//u;
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-tty-')));
-const home = path.join(scratch, 'home');
-const repo = path.join(scratch, 'repo');
-const state = path.join(home, '.robota');
-const sessions = path.join(state, 'secure-v1', 'sessions');
-const releaseEntry = path.join(scratch, 'release-entry');
-const parkBeforeEntry = path.join(scratch, 'park-before-entry.mjs');
-const reportHeldSignal = path.join(scratch, 'report-held-signal.mjs');
+let scratch: string;
+let home: string;
+let repo: string;
+let state: string;
+let sessions: string;
+let releaseEntry: string;
+let parkBeforeEntry: string;
+let reportHeldSignal: string;
 /**
  * Preloaded before the entry, it says when a SIGUSR1 reaches the process's own listener. It adds its
  * listener only once the process has one: added first, it would itself hold the signal.
@@ -74,14 +74,23 @@ const REPORT_HELD_SIGNAL = `process.on('newListener', function watch(name) {
  * test needs a signal to land in it. It looks for the release file again and again, with no bound of
  * its own: reading the terminal would consume what is typed, and the test ends a process still parked.
  */
-const PARK_BEFORE_ENTRY = `import { existsSync } from 'node:fs';
+const parkUntilReleased = (path: string) => `import { existsSync } from 'node:fs';
 process.stdout.write('PARKED-BEFORE-ENTRY\\n');
-while (!existsSync(${JSON.stringify(releaseEntry)})) await new Promise((resolve) => setTimeout(resolve, 5));
+while (!existsSync(${JSON.stringify(path)})) await new Promise((resolve) => setTimeout(resolve, 5));
 `;
 
 let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
 
 beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-tty-')));
+  home = path.join(scratch, 'home');
+  repo = path.join(scratch, 'repo');
+  state = path.join(home, '.robota');
+  sessions = path.join(state, 'secure-v1', 'sessions');
+  releaseEntry = path.join(scratch, 'release-entry');
+  parkBeforeEntry = path.join(scratch, 'park-before-entry.mjs');
+  reportHeldSignal = path.join(scratch, 'report-held-signal.mjs');
+
   mkdirSync(state, { recursive: true });
   writeFileSync(
     path.join(state, 'settings.json'),
@@ -99,7 +108,7 @@ beforeAll(async () => {
   // The commands ask the workspace broker of this state: this one, in place of a start that has a limit.
   broker = await startTestRuntimeBroker(createBuiltInBinaryRuntime(home));
   await enableSecureConversations(createBuiltInBinaryRuntime(home));
-  writeFileSync(parkBeforeEntry, PARK_BEFORE_ENTRY);
+  writeFileSync(parkBeforeEntry, parkUntilReleased(releaseEntry));
   writeFileSync(reportHeldSignal, REPORT_HELD_SIGNAL);
 });
 

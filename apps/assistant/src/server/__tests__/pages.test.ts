@@ -119,3 +119,19 @@ describe('the headers of every page', () => {
     expect(headers.get('cache-control')).toBe('no-cache');
   });
 });
+
+it('publishes a public OAuth client only on the configured origin', async () => {
+  const env = { ASSETS: assets(files), PUBLIC_URL: 'https://assistant.test' };
+  const openClient = (origin: string) => {
+    const url = new URL('/oauth-client.json', origin);
+    return servePage(new Request(url), env, url);
+  };
+  const response = await openClient(env.PUBLIC_URL);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    client_id: 'https://assistant.test/oauth-client.json', client_name: 'Robota Desk',
+    redirect_uris: ['https://assistant.test/app/settings'],
+    token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'],
+  });
+  expect((await openClient('https://preview.example')).status).toBe(404);
+});

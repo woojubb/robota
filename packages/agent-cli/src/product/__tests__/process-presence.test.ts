@@ -110,17 +110,12 @@ function leavePresence(
   );
 }
 
-/** Stops the clock the owner marker window is judged by, so no pause ages a folder. */
-function freezeClock(): void {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.now());
-}
-
-/** A presence (or marker) as a crash between creating it and publishing its marker left it, `ageMs` ago. */
-function leaveOwnerless(prefix: string, suffix: string, ageMs: number): string {
+/** An old folder with no readable marker cannot prove the owner gone. */
+function leaveOwnerless(prefix: string, suffix: string): string {
   const directory = join(presenceDirectory(), `${prefix}4194305-${suffix}`);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const at = new Date(Date.now() - ageMs);
-  utimesSync(directory, at, at);
+  const past = new Date(0);
+  utimesSync(directory, past, past);
   return directory;
 }
 
@@ -286,17 +281,21 @@ describe('presence at store construction', () => {
     expect(entries('process-')).toHaveLength(1);
   });
 
-  it('passes, and the startup sweep removes, a marker folder its marker never reached once its creation is long past', () => {
-    freezeClock();
-    const crashed = leaveOwnerless('migration-', 'CrAsh1', 10 * 60 * 1000);
-    const creating = leaveOwnerless('migration-', 'N0wN0w', 0);
-
-    expect(() => createProductUserSessionStore(runtime)).toThrow(creating);
-    rmSync(creating, { recursive: true, force: true });
-    expect(() => createProductUserSessionStore(runtime)).not.toThrow();
-
+  it('never infers that a migration without a marker ended by the age of its folder', () => {
+    const unknown = leaveOwnerless('migration-', 'CrAsh1');
     sweepStaleEphemeralState(runtime);
-    expect(existsSync(crashed)).toBe(false);
+    expect(() => createProductUserSessionStore(runtime)).toThrow(unknown);
+    expect(existsSync(unknown)).toBe(true);
+  });
+
+  it('ignores unpublished folders and sweeps only those with a provably gone owner', () => {
+    const pending = holdPresence('.pending-');
+    const gone = leavePresence('.pending-');
+    const unknown = leaveOwnerless('.pending-', 'N0wN0w');
+    sweepStaleEphemeralState(runtime);
+    expect([pending, gone, unknown].map((path) => existsSync(path))).toEqual([true, false, true]);
+    expect(listProductPresence(runtime, { sweep: true })).toEqual([]);
+    expect(() => createProductUserSessionStore(runtime)).not.toThrow();
   });
 
   it('is never swept while its process runs, at startup or by a migration, whatever its marker names', () => {
@@ -368,7 +367,7 @@ describe('a migration marker', () => {
     const elsewhere = leavePresence('process-', undefined, { ...ANOTHER_MACHINE, pid: 4343 });
     // This kernel, reached through another mount: the marker says where its lock is, and it is not here.
     const otherMount = leavePresence('process-', undefined, { device: 'another-device' });
-    const unreadable = leaveOwnerless('process-', 'N0rec0', 0);
+    const unreadable = leaveOwnerless('process-', 'N0rec0');
     writeFileSync(join(unreadable, OWNER_MARKER), JSON.stringify({ pid: 4444, startTime: 'then' }));
 
     const marker = writeProductMigrationMarker(runtime);
@@ -414,21 +413,21 @@ describe('a migration marker', () => {
     marker.release();
   });
 
-  it('passes over, and sweeps, a presence folder its marker never reached once its creation is long past', () => {
-    freezeClock();
-    const crashed = leaveOwnerless('process-', 'CrAsh2', 10 * 60 * 1000);
-    const creating = leaveOwnerless('process-', 'N0wN0w', 0);
+  it('keeps a presence with no marker even after a long time', () => {
+    const unknown = leaveOwnerless('process-', 'CrAsh2');
     const marker = writeProductMigrationMarker(runtime);
-
-    expect(marker.others()).toEqual([
-      expect.objectContaining({
-        path: creating,
-        liveness: 'unknown',
-        unknownBecause: 'no-owner-record',
-      }),
-    ]);
-    expect(existsSync(crashed)).toBe(false);
-    marker.release();
+    try {
+      expect(marker.others()).toEqual([
+        expect.objectContaining({
+          path: unknown,
+          liveness: 'unknown',
+          unknownBecause: 'no-owner-record',
+        }),
+      ]);
+      expect(existsSync(unknown)).toBe(true);
+    } finally {
+      marker.release();
+    }
   });
 
   it('is never listed among the others by the process that wrote it, and a read-only listing sweeps nothing', () => {

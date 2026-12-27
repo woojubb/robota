@@ -82,7 +82,8 @@ describe('test-product execution containment', () => {
     });
     const check = checkExecutionContainment(sandbox);
     expect(check.cause).toBe('sandbox-shared');
-    expect(check.detail?.join(' ')).toContain('network allowed');
+    expect(check.detail?.join('\n')).toContain(sandbox.client?.describeConfinement());
+    expect(check.detail?.join(' ')).toContain('Commands have network access.');
   });
 
   it('warns when enabled but unavailable, and refuses when told to', () => {

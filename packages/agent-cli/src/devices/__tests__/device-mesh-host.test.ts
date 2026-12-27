@@ -328,7 +328,7 @@ describe('opening the mesh at startup', () => {
     expect(third.open).toHaveBeenCalledTimes(1);
   });
 
-  it('closes its mesh, and says why, once another session took the mesh over after a stall', async () => {
+  it('closes its mesh, and says why, if its marker is replaced', async () => {
     await withIdentity();
     const { open, close } = fakeOpen();
     const said: string[] = [];
@@ -337,17 +337,18 @@ describe('opening the mesh at startup', () => {
     await mesh.start({ operatorApprover: APPROVER });
     expect(mesh.status().state).toBe('on');
 
-    // Another session found this one's lock stale (this machine slept) and took it over.
+    // Someone removed the marker by hand.
     const lock = join(root, 'devices', 'mesh.lock');
+    rmSync(lock, { recursive: true });
     writeFileSync(lock, 'another-session');
 
-    // It learns of it when it next refreshes its lock.
+    // The mesh checks that its own marker still stands.
     vi.advanceTimersToNextTimer();
     expect(close).toHaveBeenCalledTimes(1);
     expect(mesh.status().state).toBe('failed');
-    expect(mesh.status().reason).toMatch(/another session on this device took it over/);
+    expect(mesh.status().reason).toMatch(/ownership marker was removed or replaced/);
     expect(mesh.ownDeviceId()).toBeUndefined();
-    expect(said.join('\n')).toMatch(/took it over/);
+    expect(said.join('\n')).toMatch(/ownership marker was removed or replaced/);
     // The session that took it over keeps its lock, and this one does not reopen on its own.
     mesh.close();
     expect(readFileSync(lock, 'utf8')).toBe('another-session');

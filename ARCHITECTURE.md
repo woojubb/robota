@@ -58,7 +58,8 @@ SDK packages (@robota-sdk/*)
                         agent-platform-robota (private until released: Robota capabilities for the
                         hosting kit, starting with agent.turn@1 on a Robota session; its ./contract
                         entry is agent.run@1 for its callers, without the SDK)
-  Presentation          agent-ui-terminal (React + Ink)
+  Presentation          agent-a2ui (A2UI messages and optional React surfaces, independent of transport)
+                        agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
                         agent-gui-web (private GUI web app)
   Assembly              agent-framework: InteractiveSession, createQuery, createAgentRuntime,
@@ -217,7 +218,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`, `agent-a2a`,
   `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
   `service-kit`, `knowledge-wiki`
-- **Browser (DOM)**: `agent-ui-web`, `agent-gui-web` — free of Node
+- **Browser (DOM)**: `agent-a2ui` (only its React adapter needs a DOM), `agent-ui-web`, `agent-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,
   `agent-organization-host`, `agent-subagent-runner`,

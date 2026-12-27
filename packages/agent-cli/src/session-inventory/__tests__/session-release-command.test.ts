@@ -87,6 +87,32 @@ describe('session release', () => {
     expect(existsSync(marker)).toBe(false);
   });
 
+  it.each([false, true])('preserves a replacement from another machine after the initial look (force %s)', async (force) => {
+    const [project, user] = [claimsDirectory(), claimsDirectory()];
+    leaveProcessMarker(project, 'sess_both');
+    const replacement = leaveProcessMarker(user, 'sess_both');
+    const confirm = vi.fn(async () => true);
+    const result = await release(force ? ['sess_both', '--force'] : ['sess_both'], project, {
+      locations: [
+        { label: "this project's session store", directory: project },
+        { label: 'your session store', directory: user },
+      ],
+      isTTY: true,
+      confirm,
+      write: (line) => {
+        // Both locations were inspected before the first release was reported.
+        if (!line.includes("this project's session store")) return;
+        rmSync(replacement);
+        leaveProcessMarker(user, 'sess_both', ANOTHER_MACHINE);
+      },
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('may be open on another machine (another-host)');
+    expect(result.stderr).toContain('robota session release sess_both --force');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(existsSync(replacement)).toBe(true);
+  });
+
   it('keeps a marker whose holder runs on this machine, naming the process to stop', async () => {
     const directory = claimsDirectory();
     const marker = holdAsAnotherProcess(directory, 'sess_open');

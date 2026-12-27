@@ -30,6 +30,8 @@ export interface ICommandSandboxApproval {
    * proceed without a prompt. Only a tool the sandbox actually wraps may answer yes.
    */
   autoApproves(toolName: string, shellCommand: string): boolean;
+  /** Drop only this session's command resources. Other sessions can share the sandbox. */
+  releaseSession?(sessionId: string): void;
 }
 
 /**

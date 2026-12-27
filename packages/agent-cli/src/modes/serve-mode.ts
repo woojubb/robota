@@ -558,6 +558,9 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     else pendingSignal ??= signal;
   };
   // Transports can expose the session before startRuntimeHost settles; its owner already owns stop.
+  // The native window owns this private runtime. Losing its pipe also covers an app crash.
+  const ownerGone = () => onSignal('SIGTERM');
+  if (args.computerUse) process.stdin.once('end', ownerGone).resume();
   process.once('SIGTERM', onSignal);
   process.once('SIGINT', onSignal);
   // A detached launcher's stderr pipe eventually closes when its short-lived parent exits.
@@ -639,7 +642,11 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     // its launcher shows whatever it wrote to stderr as the reason of a start that failed.
     const webSocketPort = /^ws:\/\/127\.0\.0\.1:(\d+)/u.exec(opts.getMonitorWsUrl?.() ?? '')?.[1];
     if (webSocketPort !== undefined && args.supervisedSessionId === undefined) {
-      writeForProgram('launcher-log', `${webSocketListeningLine(Number(webSocketPort))}\n`);
+      // An older CLI's ordinary listening line cannot attest desktop tool discovery.
+      const line = args.computerUse
+        ? `Computer Use ready on port ${webSocketPort}`
+        : webSocketListeningLine(Number(webSocketPort));
+      writeForProgram('launcher-log', `${line}\n`);
     }
     const observerPort = opts.observer?.boundPort();
     if (observerPort !== undefined) {
@@ -971,6 +978,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     await lifetime;
   } finally {
     secureWorkspaceFence?.close();
+    if (args.computerUse) process.stdin.off('end', ownerGone).pause();
     process.off('SIGTERM', onSignal);
     process.off('SIGINT', onSignal);
     if (args.supervisedSessionId !== undefined) process.stderr.off('error', onStderrError);

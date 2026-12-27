@@ -1,7 +1,7 @@
 import { createPublicKey, type KeyObject, verify } from 'node:crypto';
 
 import { MAINTENANCE_SIGNING_DOMAIN, type MaintenanceAction } from '../maintenance.js';
-import type { MaintenanceOutcome } from './port.js';
+import type { MaintenanceOutcome, StopStep } from './port.js';
 
 /** What a unit's channel says back, as the maintenance protocol defines it. */
 export type FakeAnswer =
@@ -14,7 +14,7 @@ export interface IFakeUnitControl {
   /** Admitted work that has not settled; the unit is busy while it is above zero. */
   work: number;
   /** A stop it takes cannot finish after its listeners closed: it answers `failed` and ends. */
-  stopFails: boolean;
+  stopFails: boolean | StopStep;
   /** After it answers `stopping` or `failed` the container exits (as the real unit does) or stays up. */
   afterStop: 'exits' | 'lingers';
   /** The unit acts on these requests but its answer never reaches the host. */
@@ -176,7 +176,7 @@ export class FakeUnitChannel {
     const exits = (answer === 'stopping' || answer === 'failed') && control.afterStop === 'exits';
     const lost = request !== undefined && control.loseAnswersTo.includes(request.action);
     return {
-      outcome: lost ? 'unknown' : outcomeOf(answer),
+      outcome: lost ? 'unknown' : outcomeOf(answer, control.stopFails),
       exits,
       ...(request && {
         call: {
@@ -191,9 +191,11 @@ export class FakeUnitChannel {
 }
 
 /** The helper's exit status, as the contract maps an answer. */
-export function outcomeOf(answer: FakeAnswer): MaintenanceOutcome {
+export function outcomeOf(answer: FakeAnswer, failure?: boolean | StopStep): MaintenanceOutcome {
   if (answer === 'busy') return 'busy';
-  if (answer === 'failed') return 'failed';
+  if (answer === 'failed') {
+    return typeof failure === 'string' ? { status: 'failed', failedAt: failure } : 'failed';
+  }
   if (answer === 'conflict' || answer === 'unsupported' || answer === 'denied') return answer;
   return 'ok';
 }
