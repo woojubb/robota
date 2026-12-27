@@ -220,8 +220,12 @@
   .conversation-layout div:has(> aside[aria-label='Agents']) {
     flex-direction: column;
   }
+  /* A pending question and a multiline draft can exceed the remaining height.
+     Keep them scrollable inside the conversation, clear of activity controls. */
   .conversation-layout div:has(> aside[aria-label='Agents']) > div {
     min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
   }
   .conversation-layout aside[aria-label='Agents'] {
     width: 100%;

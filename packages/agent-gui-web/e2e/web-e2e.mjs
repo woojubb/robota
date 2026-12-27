@@ -137,22 +137,19 @@ const waitForSwitchChecked = async (locator, checked, timeoutMs = 5000) => {
   throw new Error(`switch never reached aria-checked="${checked}"`);
 };
 
-/**
- * The composer's own center point must resolve to the composer itself, not the narrow
- * session sheet (or its backdrop) sitting over it. `CAPTURE_OUT`, when set, gets a screenshot per
- * label for the PR to point at.
- */
+/** The center must receive the tap even when another surface is expanded. */
+const expectUncovered = async (control, label) => {
+  await control.waitFor();
+  const uncovered = await control.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const target = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+    return element.contains(target);
+  });
+  if (!uncovered) throw new Error(`${label} is covered at its own center point`);
+};
+
 const expectComposerUncovered = async (label) => {
-  const composer = page.getByLabel('message');
-  await composer.waitFor();
-  const box = await composer.boundingBox();
-  if (!box) throw new Error(`${label}: the composer has no bounding box`);
-  const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
-  const covered = await page.evaluate(({ x, y }) => {
-    const el = document.elementFromPoint(x, y);
-    return !el || !el.closest('[aria-label="message"]');
-  }, point);
-  if (covered) throw new Error(`${label}: the composer is covered at its own center point`);
+  await expectUncovered(page.getByLabel('message'), `${label}: the composer`);
   if (process.env.CAPTURE_OUT) {
     await page.screenshot({ path: join(process.env.CAPTURE_OUT, `composer-${label}.png`) });
   }
@@ -468,7 +465,7 @@ try {
     },
   );
 
-  await scenario('on a phone the activity panel leaves room for the conversation', async () => {
+  await scenario('on a phone a long permission request and draft keep activity and answers reachable', async () => {
     const original = page.viewportSize();
     const hide = page.getByRole('button', { name: 'Hide sessions', exact: true });
     const hadSidebar = await hide.isVisible();
@@ -480,11 +477,23 @@ try {
       await activity.focus();
       await activity.press('Enter');
       await schedule.waitFor();
-      const buttonVisible = await activity.evaluate((button) => {
-        const bounds = button.getBoundingClientRect();
-        return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
-      });
-      if (!buttonVisible) throw new Error('The activity panel covered its close button');
+      await send('long permission');
+      const prompt = page.getByRole('dialog', { name: 'pending question' });
+      await prompt.waitFor();
+      const draft = 'Keep this line in the draft.\n'.repeat(18);
+      const composer = page.getByLabel('message');
+      await composer.fill(draft);
+      const pause = page.getByRole('button', { name: 'Pause', exact: true });
+      await pause.scrollIntoViewIfNeeded();
+      await expectUncovered(pause, 'Pause');
+      await expectUncovered(activity, 'Close activity');
+      const deny = prompt.getByRole('button', { name: 'Deny', exact: true });
+      await deny.scrollIntoViewIfNeeded();
+      await expectUncovered(deny, 'Deny');
+      await deny.click();
+      await prompt.waitFor({ state: 'detached' });
+      if ((await composer.inputValue()) !== draft) throw new Error('Deny discarded the draft');
+      await composer.fill('');
       await activity.press('Space');
       await schedule.waitFor({ state: 'hidden' });
       const project = await page.getByRole('button', { name: 'Project', exact: true }).boundingBox();

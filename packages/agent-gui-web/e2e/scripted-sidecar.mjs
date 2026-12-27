@@ -621,7 +621,9 @@ class ScriptedSession extends EventEmitter {
       this.emit('permission_request', {
         id: 'perm-1',
         toolName: 'write_file',
-        toolArgs: { path: 'x' },
+        toolArgs: lower.includes('long permission')
+          ? { path: 'review.md', content: 'Review the proposed changes.\n'.repeat(20) }
+          : { path: 'x' },
       });
       return;
     }
