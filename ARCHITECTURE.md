@@ -226,7 +226,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`, `agent-a2a`,
   `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
   `service-kit`, `knowledge-wiki`
-- **Browser (DOM)**: `agent-ui` and `agent-a2ui` (only their React bindings need a DOM), `agent-ui-web`, `agent-gui-web` — free of Node
+- **Browser (DOM)**: `agent-ui` and `agent-a2ui` (only their React bindings need a DOM), `agent-ui-web`, `agent-gui-web`, `product-design` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,
   `agent-organization-host`, `agent-subagent-runner`,

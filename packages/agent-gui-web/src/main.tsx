@@ -1,6 +1,5 @@
 import React from 'react';
 import { ProductTheme } from '@robota-sdk/product-design';
-import '@robota-sdk/product-design/styles.css';
 import ReactDOM from 'react-dom/client';
 
 import type { IWebProductIdentity } from '@robota-sdk/agent-ui-web/client';

@@ -12,7 +12,10 @@
       "source": "./src/index.tsx",
       "default": "./src/index.tsx"
     },
-    "./vite": "./vite.mjs",
+    "./vite": {
+      "browser": null,
+      "default": "./vite.mjs"
+    },
     "./styles.css": "./src/styles.css",
     "./package.json": "./package.json"
   },
