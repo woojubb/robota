@@ -485,7 +485,14 @@ given, waits for all of them and returns a combined summary. Each job is `LABEL:
 ```
 /agent parallel contract=Plan:"Review the API contract" risks=Explore:"Inspect implementation risks"
 /agent parallel --compare Plan Explore -- Identify the main risks in the API change.
+/agent parallel --detach --isolation worktree code:"Fix the parser" tests:"Cover x=y"
+/agent status
+/agent status group_1
 ```
+
+Use the group ID printed at launch. The status view joins results to the session's task snapshots
+in launch order. A host can provide `listBackgroundJobGroups` and `getBackgroundTask` through its
+agent job capability to support nonblocking review and retained worktree details.
 
 For lower-level control, `createSubagentSession(options: ISubagentOptions)` builds a child `Session`
 directly from the parent's config, loaded instructions, tools and provider. Child-process subagents

@@ -1,3 +1,4 @@
+export { formatBackgroundWorktree } from './worktree-metadata.js';
 export {
   BackgroundJobOrchestrator,
   summarizeBackgroundJobGroup,

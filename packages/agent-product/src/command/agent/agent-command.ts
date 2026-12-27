@@ -1,4 +1,4 @@
-import { summarizeBackgroundJobGroup } from '@robota-sdk/agent-framework';
+import { formatBackgroundWorktree, summarizeBackgroundJobGroup } from '@robota-sdk/agent-framework';
 
 import {
   parseComparison,
@@ -11,7 +11,11 @@ import { formatBackgroundLogPage } from '../background/log-page-text.js';
 import type { IAgentRunRequest } from './agent-command-parser.js';
 import type { IAgentJobHostContext } from '@robota-sdk/agent-framework';
 import type { ICommandResult } from '@robota-sdk/agent-interface/command';
-import type { ISubagentJobState } from '@robota-sdk/agent-interface/execution';
+import type {
+  IBackgroundJobGroupState,
+  IBackgroundJobGroupSummary,
+  ISubagentJobState,
+} from '@robota-sdk/agent-interface/execution';
 
 function formatError<TError>(error: TError): string {
   return error instanceof Error ? error.message : String(error);
@@ -86,11 +90,7 @@ async function executeList(session: IAgentJobHostContext): Promise<ICommandResul
 }
 
 function formatAgentJobLine(job: ISubagentJobState): string {
-  const worktree = [
-    job.worktreePath ? `worktree=${job.worktreePath}` : undefined,
-    job.branchName ? `branch=${job.branchName}` : undefined,
-  ].filter((segment): segment is string => segment !== undefined);
-  const metadata = worktree.length > 0 ? ` ${worktree.join(' ')}` : '';
+  const metadata = formatBackgroundWorktree(job);
   return `${job.id} [${job.status}${metadata}] ${job.label} - ${job.promptPreview}`;
 }
 
@@ -138,7 +138,7 @@ async function executeParallel(
     return {
       message: comparison
         ? 'Usage: agent parallel --compare [--wait|--detach] AGENT AGENT ... -- PROMPT'
-        : 'Usage: agent parallel [--wait|--detach] LABEL:"PROMPT" [LABEL=AGENT_NAME:"PROMPT"]',
+        : 'Usage: agent parallel [--wait|--detach] [--isolation worktree] LABEL:"PROMPT" [LABEL=AGENT_NAME:"PROMPT"]',
       success: false,
     };
   }
@@ -155,40 +155,87 @@ async function executeParallel(
     if (attempt.status === 'fulfilled') states.push(attempt.value);
     else failures.push(jobs[index].label + ': ' + formatError(attempt.reason));
   }
-  if (failures.length) {
-    return {
-      message: [
-        ...failures,
-        ...states.map((state) => 'Started ' + state.label + ' — /agent read ' + state.id),
-      ].join('\n'),
-      success: false,
-      data: { agentIds: states.map((state) => state.id) },
-    };
+  const agentIds = states.map((state) => state.id);
+  let groupId: string | undefined;
+  try {
+    if (agentIds.length) {
+      const group = session.createBackgroundJobGroup({
+        waitPolicy: 'wait_all',
+        taskIds: agentIds,
+        label: comparison ? 'agent comparison' : 'agent parallel',
+      });
+      groupId = group.id;
+      if (wait && !failures.length) {
+        return reviewGroup(session, await session.waitBackgroundJobGroup(group.id));
+      }
+    }
+  } catch (error) {
+    // Registration or collection can fail after a worker has started writing.
+    failures.push(formatError(error));
   }
-  const group = session.createBackgroundJobGroup({
-    waitPolicy: 'wait_all',
-    taskIds: states.map((state) => state.id),
-    label: comparison ? 'agent comparison' : 'agent parallel',
-  });
-
-  if (wait) {
-    const completed = await session.waitBackgroundJobGroup(group.id);
-    const summary = summarizeBackgroundJobGroup(completed);
-    return {
-      message: formatGroupSummary(summary),
-      success: true,
-      data: { agentIds: states.map((state) => state.id), groupId: group.id, summary },
-    };
-  }
-
   return {
     message: [
-      'Started agent jobs:',
-      ...states.map((state) => `${state.label}: ${state.id}`),
-      '/agent wait ' + group.id,
+      ...failures,
+      ...(agentIds.length ? ['Started agent jobs:'] : []),
+      ...states.map((state) => state.label + ': ' + state.id + ' — /agent read ' + state.id),
+      ...(groupId ? ['/agent status ' + groupId, '/agent wait ' + groupId] : []),
     ].join('\n'),
+    success: failures.length === 0,
+    data: { agentIds, ...(groupId && { groupId }) },
+  };
+}
+
+function groupHeader(summary: IBackgroundJobGroupSummary): string {
+  return `Background job group ${summary.groupId}: ${summary.status} (${summary.completed}/${summary.total} completed, ${summary.failed} failed, ${summary.cancelled} cancelled, ${summary.pending} pending)`;
+}
+
+function reviewGroup(
+  session: IAgentJobHostContext,
+  group: IBackgroundJobGroupState,
+): ICommandResult {
+  const summary = summarizeBackgroundJobGroup(group, session.getBackgroundTask?.bind(session));
+  // Restored terminal tasks are read-only. Offer log reads only for jobs still
+  // held by the live manager, while retaining their saved results in the summary.
+  const live = new Set(
+    session
+      .listAgentJobs()
+      .filter((job) => job.parentSessionId === group.parentSessionId)
+      .map((job) => job.id),
+  );
+  const reads = group.taskIds.filter((id) => live.has(id)).map((id) => '/agent read ' + id);
+  return {
+    message: [groupHeader(summary), ...summary.lines, ...reads].join('\n'),
     success: true,
-    data: { agentIds: states.map((state) => state.id), groupId: group.id },
+    data: { groupId: group.id, agentIds: group.taskIds, summary },
+  };
+}
+
+function executeStatus(session: IAgentJobHostContext, tokens: readonly string[]): ICommandResult {
+  if (tokens.length > 1) return { message: 'Usage: agent status [GROUP_ID]', success: false };
+  const groups = session.listBackgroundJobGroups?.();
+  if (!groups)
+    return { message: 'This host has no group directory. Use /agent list.', success: false };
+  const [id] = tokens;
+  if (id) {
+    const group = groups.find((item) => item.id === id);
+    if (!group)
+      return { message: 'Unknown group. Use /agent status to list groups.', success: false };
+    return reviewGroup(session, group);
+  }
+  return {
+    message: groups.length
+      ? groups
+          .map((group) =>
+            [
+              group.label ?? group.id,
+              groupHeader(summarizeBackgroundJobGroup(group)),
+              '/agent status ' + group.id,
+            ].join(' — '),
+          )
+          .join('\n')
+      : 'No groups yet. Use /agent parallel to start one.',
+    success: true,
+    data: { groupIds: groups.map((group) => group.id) },
   };
 }
 
@@ -198,13 +245,7 @@ async function executeWait(
 ): Promise<ICommandResult> {
   const [groupId] = tokens;
   if (!groupId) return { message: 'Usage: agent wait GROUP_ID', success: false };
-  const completed = await session.waitBackgroundJobGroup(groupId);
-  const summary = summarizeBackgroundJobGroup(completed);
-  return {
-    message: formatGroupSummary(summary),
-    success: true,
-    data: { groupId, summary },
-  };
+  return reviewGroup(session, await session.waitBackgroundJobGroup(groupId));
 }
 
 async function executeRead(
@@ -278,7 +319,8 @@ export async function executeAgentCommand(
     if (action === 'list' && tokens.length === 0) return executeList(session);
     if (action === 'run') return await executeRun(session, tokens);
     if (action === 'parallel') return await executeParallel(session, tokens, trimmed);
-    if (action === 'wait') return executeWait(session, tokens);
+    if (action === 'status') return executeStatus(session, tokens);
+    if (action === 'wait') return await executeWait(session, tokens);
     if (action === 'read' || action === 'open') {
       return executeRead(session, tokens, options.unlockCommand);
     }
@@ -294,9 +336,4 @@ export async function executeAgentCommand(
   } catch (error) {
     return { message: formatError(error), success: false };
   }
-}
-
-function formatGroupSummary(summary: ReturnType<typeof summarizeBackgroundJobGroup>): string {
-  const header = `Background job group ${summary.groupId}: ${summary.status} (${summary.completed}/${summary.total} completed, ${summary.failed} failed, ${summary.cancelled} cancelled, ${summary.pending} pending)`;
-  return [header, ...summary.lines].join('\n');
 }

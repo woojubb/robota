@@ -611,7 +611,7 @@ export class SessionBackgroundTaskTracker {
   readGroupDetail(entryId: string, groupId: string, sessionId: string): IExecutionDetailPage {
     const group = this.getOrchestratorOrThrow(sessionId).getGroup(groupId);
     if (!group) throw new Error(`Unknown background job group: ${groupId}`);
-    const summary = summarizeBackgroundJobGroup(group);
+    const summary = summarizeBackgroundJobGroup(group, (id) => this.getTask(id));
     return createLineDetailPage({ entryId, lines: summary.lines, kind: 'group_summary' });
   }
 

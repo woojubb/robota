@@ -16,7 +16,11 @@ import type {
   ISubagentJobState,
   TBackgroundTaskIsolation,
 } from '@robota-sdk/agent-interface/execution';
-import type { ISessionLoopState } from '@robota-sdk/agent-interface/session';
+import type {
+  ISessionBackgroundGroups,
+  ISessionBackgroundTasks,
+  ISessionLoopState,
+} from '@robota-sdk/agent-interface/session';
 
 /** Starting, steering and ending subagent jobs. */
 export interface IAgentJobDispatch {
@@ -51,8 +55,14 @@ export interface IAgentJobDispatch {
   closeAgentJob(taskId: string): Promise<void>;
 }
 
-/** Fanning jobs out as a group and waiting on it. */
-export interface IAgentJobGroups {
+/**
+ * Inspect group and task snapshots when the host keeps a directory. Dispatch-only
+ * hosts still support launching and collecting a group without keeping history.
+ */
+export interface IAgentJobGroups
+  extends
+    Partial<Pick<ISessionBackgroundGroups, 'listBackgroundJobGroups'>>,
+    Partial<Pick<ISessionBackgroundTasks, 'getBackgroundTask'>> {
   createBackgroundJobGroup(
     input: Omit<IBackgroundJobGroupCreateRequest, 'parentSessionId'>,
   ): IBackgroundJobGroupState;

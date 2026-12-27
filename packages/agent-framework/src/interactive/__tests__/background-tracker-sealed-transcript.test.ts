@@ -25,7 +25,16 @@ function sealedRunner(): IBackgroundTaskRunner<'agent'> {
         taskId: task.taskId,
         transcriptPath: `/logs/${SESSION_ID}/subagents/${task.taskId}.jsonl`,
         transcriptSealed: true,
-        result: Promise.resolve({ taskId: task.taskId, kind: 'agent', output: 'the answer' }),
+        result: Promise.resolve({
+          taskId: task.taskId,
+          kind: 'agent',
+          output: 'the answer',
+          metadata: {
+            worktreePath: '/work/kept',
+            branchName: 'worker/research',
+            worktreeStatus: '?? notes.txt',
+          },
+        }),
         cancel: () => Promise.resolve(),
       };
     },
@@ -72,5 +81,8 @@ describe('a sealed subagent transcript across a save and a resume', () => {
     const line = page.records.map((record) => record.text).join('\n');
     expect(line).toContain(`read it with /agent read ${task.id}`);
     expect(line).not.toContain('.jsonl');
+    expect(line).toContain('worktree=/work/kept');
+    expect(line).toContain('branch=worker/research');
+    expect(line).toContain('notes.txt');
   });
 });

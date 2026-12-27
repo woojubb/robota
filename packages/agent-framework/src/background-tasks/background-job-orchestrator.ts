@@ -6,6 +6,8 @@ import {
   type TObserverFailureReporter,
 } from '@robota-sdk/agent-executor';
 
+import { formatBackgroundWorktree } from './worktree-metadata.js';
+
 import type { IFrameworkHost } from '../host/framework-host.js';
 
 // Background job-group contracts SSOT relocated to @robota-sdk/agent-interface/execution.
@@ -239,7 +241,22 @@ function summarizeOutput(output: string): string {
 
 export function summarizeBackgroundJobGroup(
   group: IBackgroundJobGroupState,
+  getTask?: (taskId: string) => IBackgroundTaskState | undefined,
 ): IBackgroundJobGroupSummary {
+  // Results arrive in completion order. Keep a stable row for each requested job
+  // while its siblings are finishing, even if its own task has since disappeared.
+  const results = new Map(group.results.map((result) => [result.taskId, result]));
+  const lines = group.taskIds.flatMap((id) => {
+    const result = results.get(id);
+    const snapshot = getTask?.(id);
+    const task = snapshot?.parentSessionId === group.parentSessionId ? snapshot : undefined;
+    const worktree = task?.kind === 'agent' ? formatBackgroundWorktree(task) : '';
+    if (result) return [formatResultLine(result) + worktree];
+    if (!getTask) return [];
+    if (!task) return ['[unavailable] ' + id];
+    const detail = task.currentAction ? ': ' + task.currentAction : '';
+    return ['[' + task.status + '] ' + task.label + ' ' + id + detail + worktree];
+  });
   const completed = countResults(group, 'completed');
   const failed = countResults(group, 'failed');
   const cancelled = countResults(group, 'cancelled');
@@ -251,7 +268,7 @@ export function summarizeBackgroundJobGroup(
     failed,
     cancelled,
     pending: Math.max(group.taskIds.length - group.results.length, 0),
-    lines: group.results.map(formatResultLine),
+    lines,
   };
 }
 
