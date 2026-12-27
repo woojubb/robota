@@ -23,9 +23,8 @@ import {
 } from 'vite';
 
 /**
- * The GUI web app build. One static entry for every host: the desktop app loads `dist/` from disk
- * (`base: './'` so a `file://` load resolves assets), and `agent-cli` copies `dist/` into its own
- * `dist/web` and serves it over localhost HTTP.
+ * Clients share the UI, build identity and sandbox policy. Each receives its own entry and
+ * relative assets so a desktop file load never needs the CLI's loopback page.
  *
  * The built page carries a strict CSP: it may reach only a loopback WebSocket (its sidecar). The dev
  * server goes without it, because Vite injects an inline HMR preamble the policy would block. The
@@ -92,7 +91,8 @@ export function guiWebConfig(
   product: IPublicProductConfig,
   { command, mode }: Pick<ConfigEnv, 'command' | 'mode'>,
 ): UserConfig {
-  const useWorkspaceSdk = mode === 'workspace-sdk';
+  const useWorkspaceSdk = mode === 'workspace-sdk' || mode === 'desktop-workspace-sdk';
+  const entry = mode === 'desktop' || mode === 'desktop-workspace-sdk' ? 'desktop' : 'cli-browser';
   return {
     define: { __PRODUCT_PUBLIC_CONFIG__: JSON.stringify(product) },
     base: './',
@@ -105,6 +105,15 @@ export function guiWebConfig(
         command === 'serve' ? ['product-source', ...defaultClientConditions] : [...defaultClientConditions],
     },
     plugins: [
+      {
+        name: 'workspace-entry',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: (html) => html
+            .replace('<html ', `<html data-agent-host="${entry}" `)
+            .replace('./src/cli-browser.ts', `./src/${entry}.ts`),
+        },
+      },
       {
         name: 'app-sandbox-network-policy',
         configureServer: installAppSandboxNetworkPolicy,
@@ -133,7 +142,7 @@ export function guiWebConfig(
       },
     ],
     build: {
-      outDir: 'dist',
+      outDir: `dist/${entry}`,
       emptyOutDir: true,
       // Recent browsers and Electron's bundled Chromium only — no legacy down-transpile.
       target: 'esnext',

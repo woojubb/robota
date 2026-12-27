@@ -7,11 +7,11 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { resolveGuiHost } from '../gui-host.js';
+import { resolveBrowserHost, resolveDesktopHost } from '../gui-host.js';
 
 function page(
   options: { meta?: string; search?: string; host?: string; protocol?: string } = {},
-): Parameters<typeof resolveGuiHost>[0] {
+): Parameters<typeof resolveDesktopHost>[0] {
   const pageDocument = document.implementation.createHTMLDocument();
   if (options.meta !== undefined) {
     const meta = pageDocument.createElement('meta');
@@ -44,10 +44,10 @@ function desktopBridge() {
   };
 }
 
-describe('resolveGuiHost', () => {
+describe('resolveDesktopHost', () => {
   it('uses the desktop bridge when the Electron preload provides one', async () => {
     const bridge = desktopBridge();
-    const host = resolveGuiHost({ ...page(), bridge });
+    const host = resolveDesktopHost({ ...page(), bridge });
     expect(host.kind).toBe('desktop');
     await expect(host.getEndpoint()).resolves.toBe('ws://127.0.0.1:1?token=t');
     host.signalReady();
@@ -76,7 +76,7 @@ describe('resolveGuiHost', () => {
 
   it('keeps remote task paths outside the local desktop filesystem', () => {
     const bridge = { ...desktopBridge(), runtimeMode: 'remote' as const };
-    const host = resolveGuiHost({ ...page(), bridge });
+    const host = resolveDesktopHost({ ...page(), bridge });
     expect(host.pickFiles).toBeUndefined();
     expect(host.getPathForFile).toBeUndefined();
     expect(host.openMemoryInEditor).toBeUndefined();
@@ -90,7 +90,7 @@ describe('resolveGuiHost', () => {
     const session = {
       subscribe: vi.fn(() => () => {}), send: vi.fn(() => true), close: vi.fn(),
     };
-    const host = resolveGuiHost({
+    const host = resolveDesktopHost({
       ...page({ meta: 'ws://localhost:8765', search: '?ws=ws://localhost:6543' }),
       bridge,
       desktopSession: session,
@@ -116,11 +116,25 @@ describe('resolveGuiHost', () => {
 
   it('refuses a secure desktop window without its admitted session bridge', () => {
     const bridge = { ...desktopBridge(), runtimeMode: 'secure' as const };
-    expect(() => resolveGuiHost({ ...page(), bridge })).toThrow('Secure desktop session bridge is missing.');
+    expect(() => resolveDesktopHost({ ...page(), bridge })).toThrow('Secure desktop session bridge is missing.');
+  });
+
+  it('never uses a browser URL as a substitute for the desktop preload', () => {
+    expect(() => resolveDesktopHost(page({ search: '?ws=ws://localhost:7890' }))).toThrow('Desktop bridge is missing');
+  });
+});
+
+describe('resolveBrowserHost', () => {
+  it('ignores desktop properties supplied by a web page', async () => {
+    const environment = { ...page({ meta: 'ws://localhost:7070' }), bridge: desktopBridge() };
+    const host = resolveBrowserHost(environment);
+    expect(host.kind).toBe('browser');
+    await expect(host.getEndpoint()).resolves.toBe('ws://localhost:7070');
+    expect(host.pickFiles).toBeUndefined();
   });
 
   it('in a browser, prefers the address the CLI injected into the page', async () => {
-    const host = resolveGuiHost(
+    const host = resolveBrowserHost(
       page({ protocol: 'https:', meta: '  wss://127.0.0.1:4321?token=a  ', search: '?ws=ws%3A%2F%2Fother' }),
     );
     expect(host.kind).toBe('browser');
@@ -139,22 +153,22 @@ describe('resolveGuiHost', () => {
 
   it('in a browser without an injected address, takes ?ws= from the page URL', async () => {
     const url = 'ws://127.0.0.1:7070?token=dev';
-    const host = resolveGuiHost(page({ search: `?ws=${encodeURIComponent(url)}` }));
+    const host = resolveBrowserHost(page({ search: `?ws=${encodeURIComponent(url)}` }));
     await expect(host.getEndpoint()).resolves.toBe(url);
   });
 
   it('falls back to the page host, where HTTP and WS share a port', async () => {
-    const host = resolveGuiHost(page({ host: '127.0.0.1:9000' }));
+    const host = resolveBrowserHost(page({ host: '127.0.0.1:9000' }));
     await expect(host.getEndpoint()).resolves.toBe('ws://127.0.0.1:9000');
   });
 
   it('uses TLS on HTTPS pages with no usable address override', async () => {
-    const host = resolveGuiHost(page({ protocol: 'https:', meta: ' ', search: '?ws=%20' }));
+    const host = resolveBrowserHost(page({ protocol: 'https:', meta: ' ', search: '?ws=%20' }));
     await expect(host.getEndpoint()).resolves.toBe('wss://localhost:5173');
   });
 
   it('a browser host has no process to supervise: ready is a no-op and no state ever arrives', () => {
-    const host = resolveGuiHost(page());
+    const host = resolveBrowserHost(page());
     const listener = vi.fn();
     const off = host.onState(listener);
     host.signalReady();
@@ -163,7 +177,7 @@ describe('resolveGuiHost', () => {
   });
 
   it('a browser host has no menu: onOpenSettings is a harmless no-op', () => {
-    const host = resolveGuiHost(page());
+    const host = resolveBrowserHost(page());
     const listener = vi.fn();
     const off = host.onOpenSettings(listener);
     off();

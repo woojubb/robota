@@ -19,7 +19,7 @@ for the model providers. To build your own agent rather than use this one, start
 
 ## Install
 
-Requires Node.js 22.12.0 or later.
+The npm CLI requires Node.js 22.12.0 or later.
 
 ```bash
 npm install -g @robota-sdk/agent-cli   # installs the `robota` command
@@ -416,10 +416,15 @@ See the [CLI guide](../../content/guide/cli.md) for skill frontmatter and plugin
 
 ### Use the graphical interface
 
-`robota --serve --open` starts a headless runtime for the current workspace, serves the configured GUI
-on `127.0.0.1` and opens it in your browser. The Electron desktop app in this repository
-([`apps/agent-app`](../../apps/agent-app/docs/README.md)) shows the same GUI over the workspace
-daemon; it is not published to npm. See [The GUI and the Desktop App](../../content/guide/gui.md).
+The npm CLI includes an optional local browser view. In your project folder, run
+`robota --serve --open` or use `npx @robota-sdk/agent-cli --serve --open`. Enter the
+`Browser access code` printed in your terminal. The CLI serves the page on `127.0.0.1`
+and stops the session when you stop the command. The standalone CLI binary omits the browser files.
+
+You can also [download the desktop app](https://github.com/woojubb/robota/releases/latest).
+It bundles its own runtime and works without a CLI installation. See
+[The GUI and the Desktop App](../../content/guide/gui.md) for setup and
+[the desktop project](../../apps/agent-app/docs/README.md) for build instructions.
 
 ### Let other apps and services use the agent
 

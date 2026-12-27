@@ -39,7 +39,7 @@ if (useWorkspaceSdk) {
     'vite',
     'build',
     '--mode',
-    'workspace-sdk',
+    'desktop-workspace-sdk',
     '--outDir',
     join(development, 'renderer'),
   ]);

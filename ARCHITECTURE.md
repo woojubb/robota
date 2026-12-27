@@ -8,6 +8,24 @@ claiming that autonomous self-development is already achieved.
 This document describes which packages exist, how they depend on each other, and which apps are
 built from them.
 
+## Product boundaries
+
+Choose a product by who runs the session and what the user installs. The
+[distribution map](products/distributions.mjs) connects the local packages to their renderers
+and the hosted services to their deployment roots.
+
+| Product | Distribution | Session owner |
+| --- | --- | --- |
+| Robota CLI | Terminal executable or npm package. Only the npm package includes the optional local browser view. | The local CLI starts the session and serves that view on demand. |
+| Robota desktop app | Standalone installer with a desktop renderer and an embedded runtime. | The app starts or attaches to a local runtime, or connects to an authorized remote task. |
+| Desk and Front Desk | Independently deployed hosted applications. | The hosted platform serves each application through its API. |
+| Personal Agent | Self-hosted assistant with its own web UI and API. | The operator runs the assistant. |
+| Paired viewer | Companion web client in `apps/agent-web`. | A paired host retains the session. |
+
+`agent-ui-web` supplies reusable session components. The private `agent-gui-web` package
+composes them for two local clients. Each distribution selects its host at build time.
+The hosted applications have their own delivery roots and never route users through a CLI listener.
+
 ## System Overview
 
 Libraries sit below, composition roots on top. Rows are ordered by dependency: a package's production
@@ -21,7 +39,7 @@ roots, and product code lives with the root that uses it (below).
 Composition roots
   packages/agent-cli        robota: terminal UI, print mode, --serve host, workspace daemon,
                             background sessions, mcp serve (published as a self-contained bundle)
-  apps/agent-app            Electron desktop app: loads agent-gui-web and attaches to the
+  apps/agent-app            Electron desktop app: loads the desktop renderer and attaches to the
                             workspace daemon, starting one if none is running
   apps/agent-web            Next.js host for the browser remote client
   apps/personal-agent       Personal agent: its chats and background goals served to its own web
@@ -62,7 +80,7 @@ SDK packages (@robota-sdk/*)
                         agent-a2ui (A2UI messages and optional React surfaces, independent of transport)
                         agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
-                        agent-gui-web (private GUI web app)
+                        agent-gui-web (private desktop and CLI browser renderers)
   Assembly              agent-framework: InteractiveSession, createQuery, createAgentRuntime,
                         runtime host (buildRuntimeSession / startRuntimeHost behind robota --serve)
   Transports            agent-transport (wire protocol, delivery) and the carriers built on it, one

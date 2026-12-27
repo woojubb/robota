@@ -4,6 +4,7 @@
 ### Patch Changes
 
 - d3ce97c: The browser and desktop workspaces now follow the system appearance with a neutral palette. A shaded row and heavier title mark the current session so it stays easy to find without a bright accent.
+- The desktop app ships its own renderer and platform runtime. It runs without a separate CLI installation. The npm CLI includes an optional local browser view for `--serve --open`. The standalone terminal executable now explains when the view is unavailable before starting a server.
 
 ## 4.7.0
 ### Minor Changes

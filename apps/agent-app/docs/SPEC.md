@@ -5,7 +5,8 @@
 The Electron desktop host is a thin desktop application (macOS / Linux / Windows) that drives a live
 Robota session graphically. It attaches to the workspace's CLI daemon, a window-owned Computer Use
 session, a natively unlocked secure session or an owner-authorized remote task. The shell owns the
-window and loads the GUI web app (`@robota-sdk/agent-gui-web`) only through its build output.
+window and loads the desktop build of `@robota-sdk/agent-gui-web` through its native bridge.
+The installer includes exactly the selected platform runtime and needs no external CLI installation.
 
 ## Contract
 

@@ -1,44 +1,48 @@
 ---
 title: The GUI and the Desktop App
-description: Use Robota in a window instead of a terminal — in a browser with __PRODUCT_CLI_NAME__ --serve --open or in the desktop app. First run, sessions, prompts, settings, and what the GUI cannot do yet.
+description: Install the desktop app or open the npm CLI’s optional local browser view. Learn how to start a session, answer prompts and change settings.
 ---
 
 # The GUI and the Desktop App
 
-The Robota GUI shows a `__PRODUCT_CLI_NAME__` session in a window: the conversation, the questions it asks you,
-its settings and the work it runs in the background. Like the CLI, the GUI and the desktop app are
-maintained interfaces built from the Robota libraries — the page is `agent-gui-web` over the
-`agent-ui-web` presentation library, and the desktop app (`apps/agent-app`) is an Electron shell
-around that page. They hold no agent runtime of their own: every turn, command and permission check
-runs in a `__PRODUCT_CLI_NAME__` runtime on your machine, and the window is one more client of it, beside the
-terminal UI.
+The desktop app and the CLI’s optional local browser view share a graphical interface (GUI).
+Both show the conversation, requests for permission, settings and background tasks.
+The agent runs on your computer in both cases.
 
 ## Two ways in
 
-| Way in                                | What runs                                                                     | What you need                                                                    |
-| ------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `__PRODUCT_CLI_NAME__ --serve --open` | A runtime of its own, for as long as the command runs                         | The `__PRODUCT_CLI_NAME__` CLI ([Getting Started](../getting-started/README.md)) |
-| The desktop app                       | The folder's workspace daemon, which keeps running after you close the window | The app; it bundles its own `__PRODUCT_CLI_NAME__`                               |
+| Client | What you need | How long the session runs |
+| --- | --- | --- |
+| [Desktop app](#the-desktop-app) | The app includes the runtime and needs no separate CLI installation. | The folder’s workspace daemon keeps running after you close the window. |
+| [CLI local browser view](#in-a-browser) | The [npm CLI](../getting-started/README.md) and an interactive terminal. | The session ends when you stop `__PRODUCT_CLI_NAME__ --serve --open`. |
 
-Both show the same page on your computer. To follow a session on another device, set up
+To follow a session on another device, set up
 [remote control](./devices-and-remote.md#prerequisites) and pair a browser with an interactive CLI session.
 The paired page shows that conversation and lets you answer questions and permission requests.
 Enter new prompts in the terminal.
 
 ### In a browser
 
-Run this in your project folder:
+The npm CLI includes the browser files. The standalone CLI binary omits them.
+In your project folder, run `__PRODUCT_CLI_NAME__ --serve --open` with the npm CLI installed.
+To try it without a global install, run this command in the same folder.
 
 ```bash
-__PRODUCT_CLI_NAME__ --serve --open
+npx @robota-sdk/agent-cli --serve --open
 ```
 
-It starts a runtime, serves the GUI on `http://127.0.0.1:<port>` and opens it in your default
-browser. The command needs an interactive terminal: it prints `Monitor access code: …`, and the
-browser shows a form that asks for that code before it serves the page. The page then connects to the
-runtime over a loopback WebSocket with a token the CLI puts in the page, so another page in your
-browser cannot connect to it. The runtime stops when you stop the command (Ctrl+C). It is not the
-workspace daemon: `__PRODUCT_CLI_NAME__ --attach` and the desktop app do not see it.
+The CLI opens your default browser and prints two lines in the terminal.
+
+```text
+Local browser view for __PRODUCT_DISPLAY_NAME__ CLI is open at http://127.0.0.1:<port>
+Browser access code: …
+```
+
+Enter the code in the browser and choose **Open local session**. Look for **CLI · Local** beside
+the product name. The CLI supplies a token for the page’s loopback WebSocket so other pages
+in the browser cannot use that connection.
+Press Ctrl+C in the terminal to stop the session. The desktop app and
+`__PRODUCT_CLI_NAME__ --attach` use the workspace daemon and cannot join this session.
 
 In a folder you have not decided about, `__PRODUCT_CLI_NAME__ --serve --open` asks in the terminal before it
 starts: `y` trusts the folder, `r` starts Restricted, and anything else quits. Plain `--serve` refuses
@@ -47,10 +51,9 @@ instead, and so does `--serve --open` when its terminal cannot answer; both name
 
 ### The desktop app
 
-The desktop app is released as installers on
-[GitHub Releases](__PROJECT_REPOSITORY_URL__/releases), named
-`__PRODUCT_ARTIFACT_PREFIX__-desktop-<version>-<arch>`: a `.dmg` or `.zip` for macOS, an `.exe` for Windows, and an
-`.AppImage` or `.deb` for Linux. It is not published to npm.
+[Download the desktop app](__PROJECT_REPOSITORY_URL__/releases/latest) for your operating system.
+Look for `__PRODUCT_ARTIFACT_PREFIX__-desktop-<version>-<arch>` with the extension `.dmg` or `.zip`
+for macOS, `.exe` for Windows, or `.AppImage` or `.deb` for Linux.
 
 The macOS disk image is signed and notarized. The Windows and Linux installers are **not
 code-signed**, so the operating system can warn on the first launch:
@@ -258,8 +261,8 @@ A `__PRODUCT_CLI_NAME__ --serve --open` runtime is separate from the daemon, so 
 | Message or symptom                                                                 | What to do                                                                                                                                                       |
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Workspace trust is required before headless startup (state: …)`                   | Plain `--serve`, or `--serve --open` whose terminal cannot ask, in an untrusted folder. Run `__PRODUCT_CLI_NAME__ trust --yes`, or add `--restricted-workspace`. |
-| `Opening the monitor requires an interactive terminal for its access code.`        | `--serve --open` ran without a terminal. Run it at a terminal, or use the desktop app.                                                                           |
-| `__PRODUCT_DISPLAY_NAME__ web assets not found (dist/web) — run a full CLI build.` | A source checkout without the GUI build. Run `pnpm build` at the repository root.                                                                                |
+| `Opening the local browser view requires an interactive terminal for its access code.`        | `--serve --open` ran without a terminal. Run it at a terminal, or use the desktop app.                                                                           |
+| `__PRODUCT_DISPLAY_NAME__ CLI has no local browser files (dist/web). Use the npm CLI or the desktop app.` | With the standalone CLI binary, switch to [the npm CLI](#in-a-browser). From source, run `pnpm build` at the repository root. |
 | **The agent process stopped:** …                                                   | Follow the message, then choose **Try again**.                                                                                                                   |
 
 ## Related
