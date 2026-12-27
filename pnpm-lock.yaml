@@ -207,11 +207,11 @@ importers:
         specifier: npm:@robota-sdk/agent-session@3.8.1
         version: 3.8.1
       '@robota-sdk/agent-transport':
-        specifier: npm:@robota-sdk/agent-transport@4.4.1
-        version: 4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-transport@4.4.2
+        version: 4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/agent-ui-web':
-        specifier: npm:@robota-sdk/agent-ui-web@3.6.1
-        version: 3.6.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-ui-web@3.6.2
+        version: 3.6.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/product-config':
         specifier: npm:@robota-sdk/product-config@3.2.3
         version: 3.2.3
@@ -1043,8 +1043,8 @@ importers:
         specifier: npm:@robota-sdk/agent-tools@3.5.1
         version: 3.5.1
       '@robota-sdk/agent-transport':
-        specifier: npm:@robota-sdk/agent-transport@4.4.1
-        version: 4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-transport@4.4.2
+        version: 4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       hono:
         specifier: '>=4.13.16 <5.0.0'
         version: 4.13.19
@@ -1674,11 +1674,11 @@ importers:
         specifier: npm:@robota-sdk/agent-tools@3.5.1
         version: 3.5.1
       '@robota-sdk/agent-transport':
-        specifier: npm:@robota-sdk/agent-transport@4.4.1
-        version: 4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-transport@4.4.2
+        version: 4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/agent-ui-terminal':
-        specifier: npm:@robota-sdk/agent-ui-terminal@3.5.2
-        version: 3.5.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-ui-terminal@3.5.3
+        version: 3.5.3(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/product-config':
         specifier: npm:@robota-sdk/product-config@3.2.3
         version: 3.2.3
@@ -1885,8 +1885,8 @@ importers:
   packages/agent-gui-web:
     dependencies:
       '@robota-sdk/agent-ui-web':
-        specifier: npm:@robota-sdk/agent-ui-web@3.6.1
-        version: 3.6.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-ui-web@3.6.2
+        version: 3.6.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/product-design':
         specifier: workspace:^
         version: link:../product-design
@@ -1904,8 +1904,8 @@ importers:
         specifier: npm:@robota-sdk/agent-framework@3.10.0
         version: 3.10.0
       '@robota-sdk/agent-transport':
-        specifier: npm:@robota-sdk/agent-transport@4.4.1
-        version: 4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-transport@4.4.2
+        version: 4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/product-config':
         specifier: npm:@robota-sdk/product-config@3.2.3
         version: 3.2.3
@@ -2010,8 +2010,8 @@ importers:
         specifier: npm:@robota-sdk/agent-session@3.8.1
         version: 3.8.1
       '@robota-sdk/agent-transport':
-        specifier: npm:@robota-sdk/agent-transport@4.4.1
-        version: 4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+        specifier: npm:@robota-sdk/agent-transport@4.4.2
+        version: 4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       koffi:
         specifier: 3.3.1
         version: 3.3.1
@@ -5810,8 +5810,8 @@ packages:
     resolution: {integrity: sha512-vfMThHReUb4URbCMdVNVevOBqJ3tsFAxXlbBaez7b5Bl3f8KAmUEF1wsGdngeehf5A9kN4PXhm0gIlNyYvKSbQ==}
     engines: {node: '>=22.12.0'}
 
-  '@robota-sdk/agent-transport@4.4.1':
-    resolution: {integrity: sha512-S6I4KsugWs9IfZsK8T5YytOyEMVUdeISbAR03qG/Z000q1aS6JcD2N29/2ig5NapYYhcKGeHyKO/lnckG8Qwlg==}
+  '@robota-sdk/agent-transport@4.4.2':
+    resolution: {integrity: sha512-Y9EKhZ+DZt0wi9yGuCEY10Twtn10BbDO1EZeXkYokZ62R8+5eJiA9eGhlsdhQqdG8CKYqhYIKw3IRR63IaRktg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@agentclientprotocol/sdk': 1.9.0
@@ -5846,8 +5846,8 @@ packages:
       zod:
         optional: true
 
-  '@robota-sdk/agent-ui-terminal@3.5.2':
-    resolution: {integrity: sha512-oHf+p6PeXjrng1Y3/289J5bY0oIYZuoAd4m6F4E47z13WfC66h9NV1BtS74w5R7UB8eNxGIbAbE04m7x4d+C1Q==}
+  '@robota-sdk/agent-ui-terminal@3.5.3':
+    resolution: {integrity: sha512-RMyMrd9gx9XTSdWOb1Y9Yy42xN1NAo3nldJYjPtuoETzgZex41yEpkTs3VyJop5VExD/D57pwdIhXC6WmWBO0Q==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@types/react': ^19.2.0
@@ -5855,8 +5855,8 @@ packages:
       '@types/react':
         optional: true
 
-  '@robota-sdk/agent-ui-web@3.6.1':
-    resolution: {integrity: sha512-kdpVXl7cUqLpREjEKGpYzcoXcEMUR1RUIdI+WuBjLJgUXFcVjWkGn+4oSTIW2j2D/HQKhOzFrgf9p5YRq6lb5Q==}
+  '@robota-sdk/agent-ui-web@3.6.2':
+    resolution: {integrity: sha512-4LoHSyFBoma/w73HyLrbbzjvch4Aahoh0Z1B6XMWoD4RqHhRWELQ5k+OwHY0gQG5VGCD9OP31OdcAQrJgp6kXA==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
       '@types/react': '>=18'
@@ -8841,6 +8841,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -10876,6 +10877,7 @@ packages:
   marked-terminal@7.3.0:
     resolution: {integrity: sha512-t4rBvPsHc57uE/2nJOLmMbZCQ4tgAccAED3ngXQqW6g+TxA488JzJ+FK3lQkzBQOI1mRV/r/Kq+1ZlJ4D0owQw==}
     engines: {node: '>=16.0.0'}
+    deprecated: Contains a bug, please upgrade to 7.3.1
     peerDependencies:
       marked: '>=1 <16'
 
@@ -11770,6 +11772,7 @@ packages:
 
   po-parser@2.1.1:
     resolution: {integrity: sha512-ECF4zHLbUItpUgE3OTtLKlPjeBN+fKEczj2zYjDfCGOzicNs0GK3Vg2IoAYwx7LH/XYw43fZQP6xnZ4TkNxSLQ==}
+    deprecated: Moved to @eloqnt/po-parser, which continues from 2.2.1 with the same API
 
   points-on-curve@0.2.0:
     resolution: {integrity: sha512-0mYKnYYe9ZcqMCWhUjItv/oHjvgEsfKvnUTg8sAtnHr3GVy7rGkXCb6d5cSyqrWqL4k81b9CPg3urd+T7aop3A==}
@@ -12944,6 +12947,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -13661,12 +13665,15 @@ packages:
 
   yuku-ast@0.8.0:
     resolution: {integrity: sha512-trBzFsSa6k32vzNUCH6pFhAoTzWD/NifSYOIQ/6v14vXKh7TRhd2vDNIwRguGdXvcyfBNEEGcsfxFHrnJbS+FQ==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-codegen@0.8.0:
     resolution: {integrity: sha512-f82SDo8moLRymtdYN7/cz2yRbWE6Pmbmph+mLj24QkIR8ASG/c2nETdHzBhV/3rR/r8K+qmy7+JqQV3thHAm8g==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   yuku-parser@0.8.0:
     resolution: {integrity: sha512-obrazyE8Cyh79xTQS9wv44khnhvkXG1CDSSy0bg+Pjjla+iXkKXK2b6+LTYXSN3qvVfQxc0MN5qhNKYr9sl3Zw==}
+    deprecated: 'Yuku is now one package with one core. Use "yuku" instead: https://yuku.fyi/javascript/. Existing installs keep working but get no more fixes.'
 
   zod-to-json-schema@3.25.2:
     resolution: {integrity: sha512-O/PgfnpT1xKSDeQYSCfRI5Gy3hPf91mKVDuYLUHZJMiDFptvP41MSnWofm8dnCm0256ZNfZIM7DSzuSMAFnjHA==}
@@ -16722,7 +16729,7 @@ snapshots:
       p-limit: 7.3.3
       zod: 4.6.7
 
-  '@robota-sdk/agent-transport@4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
+  '@robota-sdk/agent-transport@4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
     dependencies:
       '@robota-sdk/agent-core': 3.8.0
       '@robota-sdk/agent-interface': 3.8.1
@@ -16741,12 +16748,12 @@ snapshots:
       ws: 8.21.1
       zod: 4.6.7
 
-  '@robota-sdk/agent-ui-terminal@3.5.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
+  '@robota-sdk/agent-ui-terminal@3.5.3(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)':
     dependencies:
       '@robota-sdk/agent-core': 3.8.0
       '@robota-sdk/agent-framework': 3.10.0
       '@robota-sdk/agent-interface': 3.8.1
-      '@robota-sdk/agent-transport': 4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+      '@robota-sdk/agent-transport': 4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/agent-ui': 0.1.0(@types/react@19.2.17)(react@19.2.8)
       chalk: 5.6.2
       ink: 7.1.1(@types/react@19.2.17)(react@19.2.8)
@@ -16771,11 +16778,11 @@ snapshots:
       - ws
       - zod
 
-  '@robota-sdk/agent-ui-web@3.6.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)':
+  '@robota-sdk/agent-ui-web@3.6.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(@types/react@19.2.17)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(react@19.2.8)(ws@8.21.1)(zod@4.6.7)':
     dependencies:
       '@robota-sdk/agent-core': 3.8.0
       '@robota-sdk/agent-interface': 3.8.1
-      '@robota-sdk/agent-transport': 4.4.1(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
+      '@robota-sdk/agent-transport': 4.4.2(@agentclientprotocol/sdk@1.9.0(zod@4.6.7))(@modelcontextprotocol/node@2.1.2(@modelcontextprotocol/server@2.4.0))(@modelcontextprotocol/server@2.4.0)(bittorrent-dht@11.0.12)(hono@4.13.19)(multicast-dns@7.2.5)(node-datachannel@0.33.6)(nostr-tools@2.25.2(patch_hash=08596088a94f1cd27ea03c299bc0baaece49dd21d796e6ebb1d40909ba66ea4a)(typescript@6.0.3))(ws@8.21.1)(zod@4.6.7)
       '@robota-sdk/agent-ui': 0.1.0(@types/react@19.2.17)(react@19.2.8)
       lucide-react: 1.96.0(@types/react@19.2.17)(react@19.2.8)
       pretendard: 1.3.9
@@ -20221,7 +20228,7 @@ snapshots:
       eslint: 9.39.4(jiti@2.7.0)
       eslint-import-resolver-node: 0.3.10
       eslint-import-resolver-typescript: 3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
-      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0))
       eslint-plugin-jsx-a11y: 6.10.2(eslint@9.39.4(jiti@2.7.0))
       eslint-plugin-react: 7.37.5(eslint@9.39.4(jiti@2.7.0))
       eslint-plugin-react-hooks: 5.2.0(eslint@9.39.4(jiti@2.7.0))
@@ -20252,7 +20259,7 @@ snapshots:
       tinyglobby: 0.2.17
       unrs-resolver: 1.12.2
     optionalDependencies:
-      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0))
+      eslint-plugin-import: 2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0))
     transitivePeerDependencies:
       - supports-color
 
@@ -20273,7 +20280,7 @@ snapshots:
       eslint: 8.57.1
       ignore: 5.3.2
 
-  eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-typescript@3.10.1(eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)))(eslint@9.39.4(jiti@2.7.0)):
+  eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.73.0(eslint@9.39.4(jiti@2.7.0))(typescript@6.0.3))(eslint-import-resolver-typescript@3.10.1)(eslint@9.39.4(jiti@2.7.0)):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.1.9
