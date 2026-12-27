@@ -11,6 +11,7 @@ import {
   SquareCheck,
   SquarePen,
   SquarePlus,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
@@ -69,13 +70,12 @@ export function moveTab(order: readonly TTab[], from: number, to: number): TTab[
   return next;
 }
 
-/**
- * The menu: the person's tabs (fixed menus and spaces, in their order, which they can drag or move
- * with Alt+Up/Down), "Create space", the side chats, and a bottom bar with settings, search and a new
- * chat.
- */
+/** Keep the same tab order and controls in the desktop rail and the phone drawer. */
 export function Menu({
   order,
+  query,
+  onQuery,
+  onClose,
   waiting,
   loading,
   spaces,
@@ -94,6 +94,9 @@ export function Menu({
 }: {
   readonly order: readonly TTab[];
   readonly waiting: number;
+  readonly query: string;
+  readonly onQuery: (value: string) => void;
+  readonly onClose?: () => void;
   /** The saved order is still on its way, so this one is a guess that cannot be changed yet. */
   readonly loading: boolean;
   readonly spaces: readonly ISpaceView[];
@@ -111,7 +114,6 @@ export function Menu({
   readonly settingsOpen: boolean;
 }): React.ReactElement {
   const [dragging, setDragging] = useState<number | undefined>(undefined);
-  const [query, setQuery] = useState('');
   // A tab moved with the keyboard keeps focus: moving its element in the list can drop focus.
   const buttons = useRef(new Map<TTab, HTMLButtonElement>());
   const [refocus, setRefocus] = useState<TTab | undefined>(undefined);
@@ -130,6 +132,16 @@ export function Menu({
     <nav aria-label="Menu" className="personal-nav">
       <div className="personal-mast">
         <ProductMark size={34} /> Personal agent
+        {onClose && (
+          <button
+            type="button"
+            aria-label="Close menu"
+            className="ml-auto grid size-10 shrink-0 place-items-center rounded-lg hover:bg-hover"
+            onClick={onClose}
+          >
+            <X aria-hidden size={20} />
+          </button>
+        )}
       </div>
       <div className="personal-shortcuts">
         <Action
@@ -151,7 +163,7 @@ export function Menu({
             aria-label="Search"
             placeholder="Search"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => onQuery(event.target.value)}
             className="personal-search"
           />
         </form>

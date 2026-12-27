@@ -5,6 +5,7 @@ import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 
 import type { ReactElement, ReactNode } from 'react';
 
+export { Drawer } from '@astryxdesign/core/Drawer';
 export { Button as Action } from '@astryxdesign/core/Button';
 
 interface IProductThemeProps {

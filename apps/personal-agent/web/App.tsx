@@ -3,6 +3,7 @@ import {
   SessionSurface,
   useWsSession,
 } from '@robota-sdk/agent-ui-web/client';
+import { Drawer } from '@robota-sdk/product-design';
 import { Globe, MessageCircle, Menu as MenuIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -96,22 +97,12 @@ function Shell({
   const [drawerOpen, setDrawerOpen] = useState(false);
   // The suggestion the Feed sent the person to; it opens in Browse until they go elsewhere.
   const [focusOffer, setFocusOffer] = useState<string | undefined>(undefined);
-  // On a narrow screen the closed drawer is off screen: it leaves the focus order and the
-  // accessibility tree until it opens.
-  const trigger = useRef<HTMLButtonElement>(null);
-  const drawer = useRef<HTMLDivElement>(null);
+  const [menuQuery, setMenuQuery] = useState('');
   const narrow = useNarrowScreen();
   useEffect(() => {
-    const element = drawer.current;
-    if (element === null) return;
-    element.inert = narrow && !drawerOpen;
-    if (narrow && drawerOpen)
-      element.querySelector<HTMLElement>('[aria-current="page"],button')?.focus();
-  }, [narrow, drawerOpen]);
-  const closeDrawer = (): void => {
-    setDrawerOpen(false);
-    trigger.current?.focus();
-  };
+    if (!narrow) setDrawerOpen(false);
+  }, [narrow]);
+  const closeDrawer = (): void => setDrawerOpen(false);
   const show = (next: TView): void => {
     setView(next);
     if (drawerOpen) closeDrawer();
@@ -334,60 +325,62 @@ function Shell({
     (items: readonly IFeedItemView[]) => setWaiting(openQuestionCount(items)),
     [setWaiting],
   );
+  const menu = (
+    <Menu
+      query={menuQuery}
+      onQuery={setMenuQuery}
+      onClose={narrow ? closeDrawer : undefined}
+      waiting={waiting}
+      order={order}
+      loading={orderPending}
+      spaces={spaces}
+      current={view}
+      sideChats={sideChats}
+      openSideChatId={side?.resumeId}
+      onOpen={show}
+      onReorder={reorder}
+      onCreateSpace={() => show('create-space')}
+      onOpenSideChat={(id) => openSide(id)}
+      onRemoveSideChat={(id) => void api.removeSideChat(id).then(reloadSideChats, () => undefined)}
+      onSettings={() => show('settings')}
+      settingsOpen={view === 'settings'}
+      onSearch={(text) => {
+        setSearchQuery({ text, at: Date.now() });
+        show('search');
+      }}
+      onNewChat={() => {
+        show('chat');
+        chat.newSession?.();
+      }}
+    />
+  );
   return (
     <div className="personal-shell relative flex h-full w-full overflow-hidden bg-background text-foreground">
-      {drawerOpen && (
-        <button
-          type="button"
-          aria-label="Close menu"
-          onClick={closeDrawer}
-          className="fixed inset-0 z-30 bg-black/40 md:hidden"
-        />
+      {narrow ? (
+        <Drawer
+          isOpen={drawerOpen}
+          onOpenChange={setDrawerOpen}
+          label="Menu"
+          side="start"
+          width={280}
+          padding={0}
+        >
+          {menu}
+        </Drawer>
+      ) : (
+        menu
       )}
-      <div
-        id="personal-navigation"
-        ref={drawer}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape' && !event.nativeEvent.isComposing) closeDrawer();
-        }}
-        className={`fixed inset-y-0 left-0 z-40 border-r border-border transition-transform md:static md:translate-x-0 ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}
-      >
-        <Menu
-          waiting={waiting}
-          order={order}
-          loading={orderPending}
-          spaces={spaces}
-          current={view}
-          sideChats={sideChats}
-          openSideChatId={side?.resumeId}
-          onOpen={show}
-          onReorder={reorder}
-          onCreateSpace={() => show('create-space')}
-          onOpenSideChat={(id) => openSide(id)}
-          onRemoveSideChat={(id) =>
-            void api.removeSideChat(id).then(reloadSideChats, () => undefined)
-          }
-          onSettings={() => show('settings')}
-          settingsOpen={view === 'settings'}
-          onSearch={(text) => {
-            setSearchQuery({ text, at: Date.now() });
-            show('search');
-          }}
-          onNewChat={() => {
-            show('chat');
-            chat.newSession?.();
-          }}
-        />
-      </div>
       <main className="relative flex min-w-0 flex-1 flex-col">
         <header className="personal-tools" data-chat={view === 'chat'}>
           <button
-            ref={trigger}
             type="button"
             aria-label="Open menu"
-            aria-controls="personal-navigation"
+            aria-haspopup="dialog"
             aria-expanded={drawerOpen}
-            onClick={() => setDrawerOpen(true)}
+            onClick={(event) => {
+              event.currentTarget.focus();
+              setDrawerOpen(true);
+            }}
             className="md:hidden"
           >
             <MenuIcon aria-hidden size={20} />
@@ -417,7 +410,7 @@ function Shell({
             </>
           )}
         </header>
-        <div className="relative min-h-0 flex-1" inert={narrow && drawerOpen}>
+        <div className="relative min-h-0 flex-1">
           <div className={view === 'chat' ? 'relative flex h-full min-h-0' : 'hidden'}>
             <div className="relative min-w-0 flex-1">
               <SessionSurface

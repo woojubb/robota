@@ -9,6 +9,7 @@ export const designAssets = {
     resolve: {
       alias: {
         '@astryxdesign/core/theme': resolve('@astryxdesign/core/theme'),
+        '@astryxdesign/core/Drawer': resolve('@astryxdesign/core/Drawer'),
         '@astryxdesign/core/Button': resolve('@astryxdesign/core/Button'),
       },
     },

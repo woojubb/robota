@@ -56,7 +56,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
           'Browse',
         ]);
         await menu.getByText('Side chats you start appear here.').waitFor();
-        await menu.getByText(/drag the tabs above to reorder them/u).waitFor();
+        await menu.getByText(/Drag tabs or use Alt/u).waitFor();
 
         await menu.getByRole('button', { name: 'Create space' }).click();
         const form = page.getByRole('form', { name: 'New space' });
@@ -572,30 +572,27 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const { page, close } = await open(harness, { width: 390, height: 844 });
       try {
         const menu = page.getByRole('navigation', { name: 'Menu' });
-        const overlay = page.getByRole('button', { name: 'Close menu' });
-        // On screen when its right edge is past the page's left edge, once its slide is over. The page
-        // behind the drawer is covered exactly while it is open.
-        const shown = async (open: boolean) => {
-          await overlay.waitFor({ state: open ? 'attached' : 'detached' });
-          await menu.evaluate(async (element) => {
-            const slides = element.parentElement!.getAnimations();
-            await Promise.all(slides.map((slide) => slide.finished));
-          });
-          const box = await menu.boundingBox();
-          return box !== null && box.x + box.width > 1;
+        const trigger = page.getByRole('button', { name: 'Open menu' });
+        const closed = async () => {
+          await menu.waitFor({ state: 'hidden' });
+          await trigger.waitFor();
+          expect(await trigger.evaluate((button) => button === document.activeElement)).toBe(true);
         };
-        expect(await shown(false)).toBe(false);
-        await page.getByRole('button', { name: 'Open menu' }).click();
-        expect(await shown(true)).toBe(true);
+        await trigger.click();
+        await menu.getByRole('button', { name: 'Settings' }).focus();
+        await page.keyboard.press('Tab');
+        expect(await menu.evaluate((nav) => nav.contains(document.activeElement))).toBe(true);
+        await menu.getByRole('searchbox').fill('A draft');
+        await page.keyboard.press('Escape');
+        await closed();
+        await trigger.click();
+        expect(await menu.getByRole('searchbox').inputValue()).toBe('A draft');
         await menu.getByRole('button', { name: 'Feed' }).click();
         await page.getByRole('heading', { name: 'Feed', level: 1 }).waitFor();
-        // Choosing a tab closes the drawer, and so does Escape.
-        expect(await shown(false)).toBe(false);
-        await page.getByRole('button', { name: 'Open menu' }).click();
-        expect(await shown(true)).toBe(true);
-        await menu.getByRole('button', { name: 'Feed' }).focus();
-        await page.keyboard.press('Escape');
-        expect(await shown(false)).toBe(false);
+        await closed();
+        await trigger.click();
+        await menu.getByRole('button', { name: 'Close menu' }).click();
+        await closed();
       } finally {
         await close();
       }
