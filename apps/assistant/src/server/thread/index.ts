@@ -2,7 +2,7 @@
 import { cut, numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
 import { LIMITS, type IChanges, type IItem } from '../../shared/contract';
-import { excerpt, searchPhrase } from '../../shared/thread-search';
+import { excerpt, foldAscii, searchPhrase } from '../../shared/thread-search';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, IThread } from '../person/ports';
@@ -207,7 +207,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
     },
 
     find(words, limit) {
-      const sought = words.slice(0, FIND_WORDS).map((word) => word.toLowerCase());
+      const sought = words.slice(0, FIND_WORDS).map(foldAscii);
       if (sought.length === 0) return [];
       return sql
         .all(

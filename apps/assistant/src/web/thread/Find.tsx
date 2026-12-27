@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { LIMITS, type IThreadMatch } from '../../shared/contract';
+import { phraseIndex } from '../../shared/thread-search';
 import { addressOf, go } from '../app/address';
 import { useDesk } from '../app/desk';
 import { fill, useLocale, useWords } from '../app/words';
@@ -11,7 +12,7 @@ import './find.css';
 type TResults = { rev: number; answer: 'busy' | 'failed' | IThreadMatch[] };
 
 function Match({ text, query }: { text: string; query: string }) {
-  const at = text.toLowerCase().indexOf(query.toLowerCase());
+  const at = phraseIndex(text, query);
   if (at < 0) return <bdi>{text}</bdi>;
   const end = at + query.length;
   return <bdi>{text.slice(0, at)}<mark>{text.slice(at, end)}</mark>{text.slice(end)}</bdi>;

@@ -297,6 +297,16 @@ describe('finding an earlier message', () => {
     expect((await search(stage(), korean.phrase)).body.matches).toEqual([]);
   });
 
+  it('finds an accented place name literally and keeps its excerpt aligned after dotted capitals', async () => {
+    const { s, add } = setting();
+    const pos = add('Train from Évry');
+    const longer = add('İ'.repeat(80) + 'Train from Évry' + 'x'.repeat(80));
+    const matches = (await search(s, 'Évry')).body.matches;
+    expect(matches.map((hit) => hit.pos)).toEqual([longer, pos]);
+    expect(matches[0]?.text).toContain('Train from Évry');
+    expect((await search(s, 'train FROM Évry')).body.matches).toHaveLength(2);
+  });
+
   it('excludes removed, hushed, queued and unfinished words', async () => {
     const { s, add, thread } = setting({ turns: { view: () => ({ id: 'active', state: 'working' }) } });
     thread().remove([add('private message')]);

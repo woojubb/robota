@@ -123,6 +123,16 @@ it('drops an obsolete answer on edit, deletion and cancellation, even if the ser
   expect(screen.queryByRole('button', { name: /train tickets/u })).toBeNull();
 });
 
+it('highlights the exact accented place name after a dotted capital', async () => {
+  renderOnDesk(<Shell />, {}, {
+    [route]: () => ({ matches: [{ ...match, text: 'İzmir or Évry?' }] }),
+  });
+  open();
+  type('Évry');
+  await search();
+  expect(button(/İzmir/u).querySelector('mark')?.textContent).toBe('Évry');
+});
+
 it('shows the newest results in Korean as plain text and explains the limit', async () => {
   const t = words.ko.find;
   const matches = Array.from({ length: 20 }, (_, index) => ({

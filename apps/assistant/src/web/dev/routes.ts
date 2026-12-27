@@ -1,6 +1,6 @@
 /** Every route of a signed-in person, answered from the world in memory. */
 import { LIMITS, type IEntryView, type IRoutes, type TRouteName } from '../../shared/contract';
-import { excerpt, searchPhrase } from '../../shared/thread-search';
+import { excerpt, phraseIndex, searchPhrase } from '../../shared/thread-search';
 import { TEXTS } from './scenes';
 import { before, change, changesAfter, entry, put, Refused, startOf, type IWorld } from './world';
 
@@ -91,7 +91,7 @@ export const HANDLERS: THandlers = {
     const phrase = searchPhrase(body.text);
     if (!phrase) throw new Refused('invalid');
     const matches = world.items.toReversed().flatMap(({ who, text, pos, at, turn }) =>
-      who === 'gone' || (who === 'person' && (!turn || turn === world.turn?.id)) || !text.toLowerCase().includes(phrase)
+      who === 'gone' || (who === 'person' && (!turn || turn === world.turn?.id)) || phraseIndex(text, phrase) < 0
         ? [] : [{ pos, who, text: excerpt(text, phrase), at }],
     );
     return { matches: matches.slice(0, LIMITS.threadMatches) };
