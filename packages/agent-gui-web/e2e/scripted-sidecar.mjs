@@ -1001,7 +1001,11 @@ class ScriptedSession extends EventEmitter {
   listCommands() {
     return [
       { name: 'help', description: 'Show available commands', modelInvocable: false, runner: 'runtime' },
-      { name: 'mode', description: 'Show or change the permission mode', modelInvocable: false, runner: 'runtime' },
+      {
+        name: 'mode', description: 'Show or change the permission mode', modelInvocable: false, runner: 'runtime',
+        // The control is offered only when the runtime advertises the choice it implements.
+        subcommands: [{ name: 'acceptEdits', description: 'Auto-approve file edits' }],
+      },
       { name: 'settings', description: 'Open settings', modelInvocable: false, runner: 'runtime' },
       { name: 'plugin', description: 'Manage plugins', modelInvocable: false, runner: 'runtime' },
       { name: 'resume', description: 'Resume another session', modelInvocable: false, runner: 'runtime' },
@@ -1389,13 +1393,13 @@ const settingsReporter = {
   },
 };
 
+const estimatedCost = { status: 'estimated', amountMicroUsd: 4200 };
 const usageBySource = {
   sessionId: 'usage-e2e-session',
   totalTokens: 42,
   promptTokens: 30,
   completionTokens: 12,
-  costUsd: 0.0042,
-  costExact: false,
+  cost: estimatedCost,
   bySource: [],
   timeline: [
     { turnIndex: 0, source: { scope: 'main' }, label: 'main', spans: [], totalDurationMs: 0 },
@@ -1425,8 +1429,7 @@ const transport = new WsTransport({
         promptTokens: 30,
         completionTokens: 12,
         totalTokens: 42,
-        costUsd: 0.0042,
-        costStatus: 'estimated',
+        cost: estimatedCost,
       },
       daily: [
         {
@@ -1439,8 +1442,7 @@ const transport = new WsTransport({
             promptTokens: 30,
             completionTokens: 12,
             totalTokens: 42,
-            costUsd: 0.0042,
-            costStatus: 'estimated',
+            cost: estimatedCost,
           },
         },
       ],
@@ -1452,8 +1454,7 @@ const transport = new WsTransport({
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 0.0042,
-          costStatus: 'estimated',
+          cost: estimatedCost,
           sessionIds: ['usage-e2e-session'],
         },
       ],
@@ -1465,8 +1466,7 @@ const transport = new WsTransport({
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 0.0042,
-          costStatus: 'estimated',
+          cost: estimatedCost,
           sessionIds: ['usage-e2e-session'],
         },
       ],
@@ -1478,8 +1478,7 @@ const transport = new WsTransport({
           promptTokens: 30,
           completionTokens: 12,
           totalTokens: 42,
-          costUsd: 0.0042,
-          costStatus: 'estimated',
+          cost: estimatedCost,
           sessionIds: ['usage-e2e-session'],
         },
       ],

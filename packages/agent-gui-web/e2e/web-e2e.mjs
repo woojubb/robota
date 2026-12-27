@@ -468,6 +468,34 @@ try {
     },
   );
 
+  await scenario('on a phone the activity panel leaves room for the conversation', async () => {
+    const original = page.viewportSize();
+    const hide = page.getByRole('button', { name: 'Hide sessions', exact: true });
+    const hadSidebar = await hide.isVisible();
+    if (hadSidebar) await hide.click();
+    try {
+      await page.setViewportSize({ width: 320, height: 680 });
+      const activity = page.getByRole('button', { name: 'Agent activity' });
+      const schedule = page.getByText('check the nightly build');
+      await activity.focus();
+      await activity.press('Enter');
+      await schedule.waitFor();
+      const buttonVisible = await activity.evaluate((button) => {
+        const bounds = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+      });
+      if (!buttonVisible) throw new Error('The activity panel covered its close button');
+      await activity.press('Space');
+      await schedule.waitFor({ state: 'hidden' });
+      const project = await page.getByRole('button', { name: 'Project', exact: true }).boundingBox();
+      if (!project || project.x + project.width > 320) throw new Error('Project navigation overflowed');
+      await page.getByLabel('message').click();
+    } finally {
+      await page.setViewportSize(original);
+      if (hadSidebar) await page.getByRole('button', { name: 'Show sessions', exact: true }).click();
+    }
+  });
+
   await scenario(
     'the Agents panel shows one schedule, and Delete (confirmed) removes it',
     async () => {

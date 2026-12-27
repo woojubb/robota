@@ -160,6 +160,20 @@
 .workspace main[aria-label='Conversation'] .gui-prose {
   line-height: 1.7;
 }
+.workspace [aria-label='pending question'][data-armed] {
+  max-height: 55dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The instruction changes on focus. Reserve its width and two lines on phones
+   so the dock cannot move Allow or Deny between pointerdown and pointerup. */
+.workspace [aria-label='pending question'][data-armed] .flex-wrap > p.ml-auto {
+  flex-basis: 25em;
+  min-height: 2lh;
+  display: grid;
+  align-items: center;
+}
 .workspace form:has(textarea[aria-label='message']) {
   background: var(--pd-panel);
   border: 1px solid var(--pd-rule);
