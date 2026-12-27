@@ -129,6 +129,12 @@ switch to it. A row's **⋯** menu (or a right-click) offers **Rename** and
 opens the same sidebar. A session file this version cannot read is listed as one collapsed line
 instead of disappearing.
 
+Use **Search sessions** to match a name, first request title, recent reply preview or ID. The
+sidebar searches the summaries in this folder. It never needs to load all the transcripts.
+Choose **Waiting** for live sessions that need input or **Working** for active work. Press the
+down arrow from the search field to reach a result, then Enter to open it. **Reset filters**
+returns to the full list. The bell still counts waiting sessions outside the filter.
+
 When the host reports activity, live conversations show **Working**, **Idle** or **Needs input**.
 Otherwise a dot marks a live session. The bell counts sessions waiting for a decision, including
 the current one. Tab to **Go to next** or the bell on the collapsed sidebar and press Enter to
@@ -202,6 +208,10 @@ sections, and every change applies at once — there is no Save button:
 - **Project** shows the folder's Git changes (click a file for its diff) and the project memory.
 - The **Agents** panel lists background agents and tasks, scheduled tasks and the current `/goal`,
   with Stop, Pause and Resume where they apply. Selecting an entry opens its transcript and result.
+  For a parallel run, select its group to **Compare results**. Read the status and preview for
+  each attempt, then select one to inspect its output. **Back to group** returns to the comparison.
+  A finished task marked **Needs permission** had a tool refused. Check its output before using it.
+  For retained Git worktrees, run `/agent status` and follow the group's review instructions.
 - **Usage** shows your token use and cost for the current session and for the last 7 or 30 days, by
   model. It is shown in the desktop app and in `__PRODUCT_CLI_NAME__ --serve --open`, not in the browser remote
   client.

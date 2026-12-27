@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, X } from 'lucide-react';
 import React from 'react';
 
 import { describeExecutionEntryStatus } from '../execution-entry-status.js';
@@ -14,6 +14,10 @@ const STATUS_TAG_TONE: Record<string, string> = {
   destructive: 'bg-destructive/12 text-destructive',
   muted: 'bg-subtle/15 text-subtle',
 };
+
+function hasEnded(entry: IExecutionWorkspaceEntry): boolean {
+  return entry.status === 'completed' || entry.status === 'failed' || entry.status === 'cancelled';
+}
 
 const FOLLOW_BOTTOM_MARGIN_PX = 32;
 
@@ -34,6 +38,8 @@ const RECORD_KIND_LABEL: Record<IExecutionDetailRecord['kind'], string> = {
  */
 export function ExecutionDetailSheet({
   entry,
+  entries = [],
+  onSelect,
   status,
   records,
   error,
@@ -50,6 +56,8 @@ export function ExecutionDetailSheet({
   onShowLive,
 }: {
   entry: IExecutionWorkspaceEntry | null;
+  entries?: readonly IExecutionWorkspaceEntry[];
+  onSelect?: (id: string) => void;
   status: TExecutionDetailStatus;
   records: readonly IExecutionDetailRecord[];
   error: string | null;
@@ -94,8 +102,19 @@ export function ExecutionDetailSheet({
   if (!entry) return null;
   const described = describeExecutionEntryStatus(entry);
   const canStop = onStop !== undefined && entry.controls.includes('cancel');
-  const ended =
-    entry.status === 'completed' || entry.status === 'failed' || entry.status === 'cancelled';
+  const ended = hasEnded(entry);
+  const group =
+    entry.kind === 'background_task'
+      ? entries.find(
+          (candidate) => candidate.kind === 'background_group' && candidate.id === entry.groupId,
+        )
+      : undefined;
+  const members =
+    entry.kind === 'background_group'
+      ? entries.filter(
+          (candidate) => candidate.kind === 'background_task' && candidate.groupId === entry.id,
+        )
+      : [];
   const askedLine = entry.headline?.text ?? entry.preview;
 
   return (
@@ -108,9 +127,23 @@ export function ExecutionDetailSheet({
           onClose();
         }
       }}
-      className="agent-ui absolute inset-y-0 right-0 z-30 flex w-96 flex-col overflow-hidden border-l border-subtle/20 bg-background shadow-2xl shadow-black/40"
+      className={`agent-ui absolute inset-y-0 right-0 z-30 flex max-w-full flex-col overflow-hidden border-l border-subtle/20 bg-background shadow-2xl shadow-black/40 ${
+        members.length > 0 ? 'w-[42rem]' : 'w-96'
+      }`}
     >
       <div className="flex flex-shrink-0 items-center gap-2 border-b border-subtle/15 px-4 py-3">
+        {group && group.controls.includes('select') && onSelect && (
+          <button
+            type="button"
+            aria-label="Back to group"
+            title="Back to group"
+            disabled={prompt.length > 0}
+            onClick={() => onSelect(group.id)}
+            className="rounded-md p-1 text-muted-foreground hover:bg-card disabled:opacity-50"
+          >
+            <ArrowLeft size={16} aria-hidden="true" />
+          </button>
+        )}
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-foreground">
           {entry.title}
         </span>
@@ -182,6 +215,43 @@ export function ExecutionDetailSheet({
         }}
         className="flex-1 space-y-2 overflow-y-auto px-4 py-3"
       >
+        {members.length > 0 && onSelect && (
+          <section aria-label="Compare results" className="space-y-2 pb-2">
+            <h3 className="text-[13px] font-medium text-muted-foreground">Compare results</h3>
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(15rem,100%),1fr))] gap-2">
+              {members.map((member) => {
+                const label = describeExecutionEntryStatus(member);
+                const selectable = member.controls.includes('select');
+                return (
+                  <button
+                    key={member.id}
+                    type="button"
+                    disabled={!selectable}
+                    onClick={() => onSelect(member.id)}
+                    className="flex min-w-0 flex-col items-start gap-2 rounded-xl border border-subtle/20 bg-card p-3 text-left enabled:hover:border-accent focus-visible:outline-accent"
+                  >
+                    <span className="flex w-full items-start gap-2 text-sm font-medium text-foreground">
+                      <bdi className="min-w-0 flex-1 break-words">{member.title}</bdi>
+                      {selectable && <ArrowUpRight size={16} aria-hidden="true" />}
+                    </span>
+                    {label && (
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-xs ${STATUS_TAG_TONE[label.tone]}`}
+                      >
+                        {label.label}
+                      </span>
+                    )}
+                    <bdi className="w-full whitespace-pre-wrap break-words text-[13px] leading-relaxed text-muted-foreground">
+                      {hasEnded(member)
+                        ? member.preview || member.headline?.text
+                        : member.currentAction || member.preview || member.headline?.text}
+                    </bdi>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
         {records.map((record) => (
           <div key={record.id} className="text-[13px] leading-relaxed text-foreground">
             {RECORD_KIND_LABEL[record.kind] && (

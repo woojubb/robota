@@ -59,6 +59,25 @@ afterEach(() => {
 });
 
 describe('writing an entry', () => {
+  it('preserves the end of a long request and requires an edit before scheduling a repeated lookup', async () => {
+    const title = '🚆'.repeat(LIMITS.titleChars) + ' next week';
+    const { calls } = open({ kind: 'remind', title });
+    expect(at('What is it?').value).toBe(title);
+    expect(wrongAt('What is it?')).toContain(String(LIMITS.titleChars));
+    fireEvent.submit(at('What is it?').closest('form')!);
+    expect(calls).toEqual([]);
+    write('What is it?', 'Check train tickets');
+    pick('Look it up for me');
+    write('Repeat', 'weekday');
+    press('Save');
+    await closed();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      route: 'POST /agenda',
+      body: { kind: 'look', title: 'Check train tickets', repeat: { every: 'weekday' } },
+    });
+  });
+
   it('needs little: a title, at the next full hour today', async () => {
     const { calls } = open({});
     write('What is it?', '  Call mother ');

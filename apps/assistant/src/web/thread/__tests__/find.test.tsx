@@ -67,6 +67,31 @@ it('opens an unloaded message at its position without putting the query into the
   expect(JSON.stringify(localStorage)).not.toContain('train tickets');
 });
 
+it('turns a found request into an editable reminder using the whole message only after loading it', async () => {
+  const editEntry = vi.fn();
+  const say = vi.fn();
+  const { update, made } = renderOnDesk(
+    <Shell />,
+    { items: [item(80)], from: 80, more: true, editEntry, say, loadOlder: vi.fn() },
+    { [route]: () => ({ matches: [{ ...match, text: '…train tickets…' }] }) },
+  );
+  open();
+  type('train');
+  await search();
+  fireEvent.click(button(/train tickets/u));
+  expect(editEntry).not.toHaveBeenCalled();
+  const text = 'Check  train tickets\n' + '🚆'.repeat(130);
+  update({ items: [item(3, { ...match, text }), item(80)], more: false, from: 0 });
+  expect(screen.getAllByRole('button', { name: /^Schedule /u })).toHaveLength(1);
+  fireEvent.click(button(/^Schedule /u));
+  expect(editEntry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'remind', title: 'Check train tickets ' + '🚆'.repeat(130),
+  });
+  expect(say).not.toHaveBeenCalled();
+  expect(made('POST /agenda')).toEqual([]);
+  expect(JSON.stringify(localStorage)).not.toContain('train tickets');
+});
+
 it('never marks a different message when the original disappears before its page loads', async () => {
   const { update } = renderOnDesk(
     <Shell />,

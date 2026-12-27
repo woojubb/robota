@@ -1,3 +1,4 @@
+import { sessionActivity } from '@robota-sdk/agent-ui';
 import { Bell, ChevronRight } from 'lucide-react';
 import { useEffect } from 'react';
 
@@ -5,7 +6,7 @@ import type { IWsSessionState, TSessionListing } from '../hooks/session-client-t
 
 type TRow = TSessionListing['sessions'][number];
 
-function currentListing(state: IWsSessionState): TSessionListing | null {
+export function currentListing(state: IWsSessionState): TSessionListing | null {
   const listing = state.sessionListing;
   if (
     !listing ||
@@ -18,22 +19,10 @@ function currentListing(state: IWsSessionState): TSessionListing | null {
   return state.isBoundToSession?.(listing.currentSessionId) === false ? null : listing;
 }
 
-function liveActivity(row: TRow): TRow['activity'] {
-  if (row.live !== true || row.authorship === 'unverified') return undefined;
-  switch (row.activity) {
-    case 'needs-input':
-    case 'working':
-    case 'idle':
-      return row.activity;
-    default:
-      return undefined;
-  }
-}
-
 const labels = { 'needs-input': 'Needs input', working: 'Working', idle: 'Idle' };
 
 export function activityLabel(state: IWsSessionState, row: TRow): string | null {
-  const activity = currentListing(state) && liveActivity(row);
+  const activity = currentListing(state) && sessionActivity(row);
   return activity ? labels[activity] : null;
 }
 
@@ -52,7 +41,7 @@ export function SessionAttention({
   const { requestSessions } = state;
   const busy = state.isThinking || state.pendingPrompts?.length > 0;
   useEffect(() => {
-    if (!listing?.sessions.some(liveActivity)) return;
+    if (!listing?.sessions.some(sessionActivity)) return;
     const refresh = () => {
       if (!document.hidden) requestSessions();
     };
@@ -72,10 +61,10 @@ export function SessionAttention({
   if (!listing) return null;
   const { sessions, currentSessionId } = listing;
   const current = sessions.findIndex((row) => row.id === currentSessionId);
-  const waiting = sessions.filter((row) => liveActivity(row) === 'needs-input');
+  const waiting = sessions.filter((row) => sessionActivity(row) === 'needs-input');
   if (waiting.length === 0) return null;
   const next =
-    sessions.find((row, index) => index > current && liveActivity(row) === 'needs-input') ??
+    sessions.find((row, index) => index > current && sessionActivity(row) === 'needs-input') ??
     waiting.find((row) => row.id !== currentSessionId);
   const count = `${waiting.length} waiting`;
   const label = next ? `Go to next waiting session, ${count}` : 'Waiting for your input here';

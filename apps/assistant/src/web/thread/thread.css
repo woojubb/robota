@@ -126,15 +126,16 @@
   white-space: pre-wrap;
 }
 /* Left of one's own words, for who points at them or comes by with the keyboard. */
-.at:has(> .take-back) {
+.at:has(> .schedule-message) {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 0.25rem;
 }
-.at:has(> .take-back) > .mine {
+.at:has(> .schedule-message) > .mine {
   margin-left: 0;
 }
+.schedule-message,
 .take-back {
   flex: none;
   min-height: 2rem;
@@ -145,6 +146,19 @@
   color: var(--ink-soft);
   font-size: var(--text-note);
   cursor: pointer;
+}
+.schedule-message {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.schedule-message:hover,
+.schedule-message:focus-visible {
+  background: var(--sunk);
+  color: var(--ink);
+}
+.take-back {
   opacity: 0;
   transition: opacity 120ms var(--ease);
 }

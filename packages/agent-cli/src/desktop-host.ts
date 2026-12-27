@@ -8,6 +8,7 @@ import { createProductCliHost } from './product-host.js';
 import type { TConfigEnvironment } from '@robota-sdk/product-config';
 import type { IProductCliArtifact } from './product/artifact.js';
 
+export { saveDesktopPersonalSkill } from './desktop-personal-skill.js';
 export { prepareDesktopComputerUse } from './desktop-computer-use.js';
 export { resolveDesktopSecureLayout } from './desktop-secure-layout.js';
 export type { IDesktopSecureLayout } from './desktop-secure-layout.js';

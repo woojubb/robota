@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 
-import { BrowserWindow, ipcMain, type IpcMainEvent } from 'electron';
+import { ipcMain, type BrowserWindow, type IpcMainEvent } from 'electron';
+
+import { createIsolatedPrompt } from './isolated-prompt.js';
 
 /** The credential a person enters in the product's isolated secret window. */
 export type TDesktopSecret =
@@ -63,28 +65,9 @@ export async function openSecretWindow(parent: BrowserWindow, signal?: AbortSign
       if (isOwnFrame(event)) finish(undefined);
     };
     try {
-      window = new BrowserWindow({
-        parent,
-        modal: true,
-        show: false,
-        width: 460,
-        height: 280,
-        resizable: false,
-        minimizable: false,
-        maximizable: false,
-        webPreferences: {
-          preload: join(__dirname, 'secret-preload.js'),
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-          devTools: false,
-        },
-      });
+      window = createIsolatedPrompt(parent, 'secret', { width: 460, height: 280 });
       const prompt = window;
       if (prompt.isDestroyed() || signal?.aborted || parent.isDestroyed()) { finish(undefined); return; }
-      prompt.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-      prompt.webContents.on('will-navigate', (event) => event.preventDefault());
-      prompt.webContents.on('will-redirect', (event) => event.preventDefault());
       prompt.once('ready-to-show', () => { if (!prompt.isDestroyed()) prompt.show(); });
       prompt.once('closed', () => finish(undefined));
       parent.once('closed', onParentClosed);
