@@ -300,7 +300,7 @@ export interface IMcpApprovals {
   personalResult(run: string, action: string, call: IAgentToolCall): ICarriedOut & {
     changed: false; refused: boolean; external: boolean;
   };
-  decision(run: string, action: string, call: string): IAgentToolDecision;
+  decision(run: string, action: string, call: IAgentToolCall): IAgentToolDecision;
   cancelRun(run: string): void;
   finishRun(run: string): void;
   revoke(server: string): void;

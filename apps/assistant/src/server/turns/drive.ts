@@ -217,7 +217,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
           if (call.server === undefined && ports.companions.handles(turn.run, call.name))
             return ports.companions.result(turn.run, run.action?.id ?? '', call);
           if (call.server !== undefined) {
-            const decision = ports.mcpApprovals.decision(turn.run, run.action?.id ?? '', call.id);
+            const decision = ports.mcpApprovals.decision(turn.run, run.action?.id ?? '', call);
             return {
               ...decision,
               changed: false,

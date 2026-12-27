@@ -105,13 +105,17 @@ describe('remote MCP services of one person', () => {
     expect(s.ports.connections.forRun()).toEqual([]);
   });
 
-  it('does not grant two tools that would become the same public model tool', async () => {
+  it.each([
+    ['a.b', 'a_b'],
+    ['a\u{1f4c5}b', 'a__b'],
+    ['a'.repeat(64) + 'x', 'a'.repeat(64) + 'y'],
+  ])('does not grant two tools that would become the same model tool as %s', async (a, b) => {
     const { s, input } = setting();
     const colliding = createConnections(s.core, s.ports, async () => ({
       server: 'Ambiguous',
       tools: [
-        { name: 'a.b', description: 'First' },
-        { name: 'a_b', description: 'Second' },
+        { name: a, description: 'First' },
+        { name: b, description: 'Second' },
       ],
     }));
     await expect(colliding.feature.routes['POST /connections'](
@@ -138,6 +142,33 @@ describe('remote MCP services of one person', () => {
     await remove(first.id);
     expect(s.sql.all("SELECT state FROM mcp_approvals WHERE call = 'call-b'")[0]?.['state'])
       .toBe('declined');
+  });
+
+  it('keeps a saved decision bound to its original service, tool and arguments', async () => {
+    const { s, add, change } = setting();
+    const { id } = await add();
+    await change(id, ['list_events', 'create_event']);
+    const servers = s.ports.connections.forRun();
+    s.ports.mcpApprovals.snapshot('run', servers);
+    const call = {
+      id: 'requested', name: 'calendar__list_events', server: 'calendar', arguments: { day: 'Friday' },
+    };
+    const deadline = new Date(s.world.now + 60_000).toISOString();
+    expect(s.ports.mcpApprovals.ensure('run', 'action', deadline, call)).toBe(false);
+    s.sql.run("UPDATE mcp_approvals SET state = 'approved' WHERE call = ?", call.id);
+    const approved = (patch: Partial<typeof call> = {}) =>
+      s.ports.mcpApprovals.decision('run', 'action', { ...call, ...patch }).approve;
+    expect(approved()).toBe(true);
+    expect(approved({ server: 'other' })).toBe(false);
+    expect(approved({ name: 'calendar__create_event' })).toBe(false);
+    expect(approved({ arguments: { day: 'Sunday' } })).toBe(false);
+
+    const tools = ['list_events', 'list.events'].map((name) => ({ name, description: 'List' }));
+    s.sql.run('UPDATE connections SET tools = ? WHERE id = ?', JSON.stringify(tools), id);
+    expect(approved()).toBe(false);
+    expect(s.ports.mcpApprovals.current('run', servers)).toBe(false);
+    await expect(change(id, ['list_events'])).rejects.toMatchObject({ code: 'unavailable' });
+    expect((await change(id, [])).enabledTools).toEqual([]);
   });
 
   it('stops a prepared request with old grants and tells the person why', async () => {

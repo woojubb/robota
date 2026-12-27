@@ -1,6 +1,7 @@
 /** Person-owned remote MCP services. Protocol discovery happens before a record can be saved. */
 import {
   MAX_MCP_SERVERS,
+  mcpToolIndex,
   stepsOf,
   type IAgentMcpServer,
 } from '@robota-sdk/agent-platform-robota/contract';
@@ -111,15 +112,9 @@ function checkedTools(value: unknown): string[] {
 function catalogOf(name: string, found: Awaited<ReturnType<TDiscover>>): IConnectionView['tools'] {
   if (!Array.isArray(found.tools) || found.tools.length === 0 || found.tools.length > MAX_TOOL_NAMES)
     refuse('unavailable');
-  const names = new Set<string>();
-  const offered = new Set<string>();
-  return found.tools.map((tool) => {
+  const tools = found.tools.map((tool) => {
     if (typeof tool.name !== 'string' || tool.name.length === 0 || tool.name.length > 128 ||
-        oneLine(visible(tool.name)) !== tool.name || names.has(tool.name)) refuse('unavailable');
-    const offeredName = `${name}__${tool.name}`.replace(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64);
-    if (offered.has(offeredName)) refuse('unavailable');
-    names.add(tool.name);
-    offered.add(offeredName);
+        oneLine(visible(tool.name)) !== tool.name) refuse('unavailable');
     return {
       name: tool.name,
       ...(tool.readOnly === true ? { readOnly: true } : {}),
@@ -129,6 +124,8 @@ function catalogOf(name: string, found: Awaited<ReturnType<TDiscover>>): IConnec
         : '',
     };
   });
+  if (!mcpToolIndex(name, tools)) refuse('unavailable');
+  return tools;
 }
 
 export function createConnections(core: ICore, ports: IPorts, discover: TDiscover = discoverMcp, publicUrl = '') {
@@ -213,8 +210,8 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
     rejected: oauth.rejected,
     personal: () => views().filter((service) =>
       service.authentication !== 'none' && !service.needsSignIn && service.enabledTools.length > 0),
-    forRun: () => views().flatMap(({ name, url, enabledTools, authentication }) =>
-      authentication === 'none' && enabledTools.length > 0
+    forRun: () => views().flatMap(({ name, url, enabledTools, authentication, tools }) =>
+      authentication === 'none' && enabledTools.length > 0 && mcpToolIndex(name, tools)
         ? [{ name, url, allowedTools: enabledTools, requireApproval: 'always' as const }]
         : [],
     ),
@@ -238,9 +235,7 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
           run.id, result.server,
         )[0];
         if (pinned?.['connection_id'] !== current.id || pinned['url'] !== current.url) continue;
-        const tool = current.tools.find(({ name }) =>
-          `${result.server}__${name}`.replace(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64) === result.name,
-        )?.name;
+        const tool = mcpToolIndex(result.server, current.tools)?.get(result.name)?.name;
         if (!tool || !descriptor.allowedTools?.includes(tool) ||
             !current.enabledTools.includes(tool)) continue;
         const approvals = core.sql.all(
@@ -311,6 +306,9 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         let changedName: string | undefined;
         const result = core.change(() => {
           const current = byId(id) ?? refuse('not_found');
+          // Keep older records readable and revocable even when the platform sees a collision.
+          if (selected.length && current.authentication === 'none' &&
+              !mcpToolIndex(current.name, current.tools)) refuse('unavailable');
           const allowed = new Set(current.tools.map(({ name }) => name));
           if (selected.some((name) => !allowed.has(name))) refuse('invalid');
           const enabled = current.tools.map(({ name }) => name).filter((name) => selected.includes(name));
