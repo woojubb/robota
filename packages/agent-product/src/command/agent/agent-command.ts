@@ -122,7 +122,10 @@ async function executeParallel(
   tokens: readonly string[],
   args: string,
 ): Promise<ICommandResult> {
-  const comparison = tokens.includes('--compare') ? parseComparison(args) : undefined;
+  const comparison = tokens[0] === '--compare' ? parseComparison(args) : undefined;
+  if (!comparison && tokens.includes('--wait') && tokens.includes('--detach')) {
+    return { message: 'Choose either --wait or --detach.', success: false };
+  }
   const wait = comparison?.wait ?? (tokens.includes('--wait') || !tokens.includes('--detach'));
   const jobs =
     comparison?.jobs ??
@@ -260,11 +263,21 @@ export async function executeAgentCommand(
   options: { readonly unlockCommand?: string } = {},
 ): Promise<ICommandResult> {
   try {
-    if (args.trim() === '') return executeOpenSwitcher();
-    const [action = 'list', ...tokens] = tokenizeArgs(args);
+    const trimmed = args.trim();
+    if (!trimmed) return executeOpenSwitcher();
+    const {
+      tokens: [action = 'list', ...tokens],
+      unclosed,
+    } = tokenizeArgs(trimmed);
+    if (action === 'parallel' && tokens[0] !== '--compare' && unclosed) {
+      return {
+        message: 'Close the quoted assignment before starting parallel jobs.',
+        success: false,
+      };
+    }
     if (action === 'list' && tokens.length === 0) return executeList(session);
-    if (action === 'run') return executeRun(session, tokens);
-    if (action === 'parallel') return executeParallel(session, tokens, args.trim());
+    if (action === 'run') return await executeRun(session, tokens);
+    if (action === 'parallel') return await executeParallel(session, tokens, trimmed);
     if (action === 'wait') return executeWait(session, tokens);
     if (action === 'read' || action === 'open') {
       return executeRead(session, tokens, options.unlockCommand);
@@ -277,7 +290,7 @@ export async function executeAgentCommand(
     if (tokens.length === 0 && getAvailableAgentNames(session).has(action)) {
       return executeSelectDefaultAgent(session, action);
     }
-    return executeRun(session, [action, ...tokens]);
+    return await executeRun(session, [action, ...tokens]);
   } catch (error) {
     return { message: formatError(error), success: false };
   }

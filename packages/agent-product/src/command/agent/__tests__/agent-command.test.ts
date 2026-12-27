@@ -702,3 +702,59 @@ describe('one prompt in parallel worktrees', () => {
     expect(result?.data?.agentIds).toEqual(['b']);
   });
 });
+
+describe('independent parallel assignments', () => {
+  const executor = new SystemCommandExecutor(createAgentCommandModule().systemCommands ?? []);
+
+  it.each([
+    'missing-label',
+    'other:""',
+    'other=Plan:"   "',
+    'other:"unfinished',
+    'other=missing:"draft"',
+    'other:"draft" --isolation unsafe',
+    'other:"draft" --isolation',
+    '--detach --wait other:"draft"',
+    'other:"draft" --unrecognized',
+    'other:"draft" --model',
+    'other:"draft" --agent',
+  ])('rejects the whole batch before the first start for %s', async (suffix) => {
+    const spawnAgentJob = vi.fn().mockResolvedValue({ id: 'a' });
+    const result = await executor.execute(
+      'agent',
+      createMockSession({ spawnAgentJob }),
+      'parallel first:"write code" ' + suffix,
+    );
+    expect(spawnAgentJob).not.toHaveBeenCalled();
+    expect(result?.success).toBe(false);
+  });
+
+  it('keeps assignments, URLs, flag-like text and paths in their own quoted prompts', async () => {
+    const spawnAgentJob = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'a' })
+      .mockResolvedValueOnce({ id: 'b' });
+    const result = await executor.execute(
+      'agent',
+      createMockSession({ spawnAgentJob }),
+      'parallel --isolation worktree code:"Check a=b in C:\\source,  --wait" plan=Plan:"Read https://site.test/?x=y"',
+    );
+    expect(result?.success).toBe(true);
+    expect(spawnAgentJob.mock.calls.map(([request]) => request)).toEqual([
+      {
+        label: 'code',
+        agentType: 'general-purpose',
+        mode: 'background',
+        isolation: 'worktree',
+        prompt: 'Check a=b in C:\\source,  --wait',
+      },
+      {
+        label: 'plan',
+        agentType: 'Plan',
+        mode: 'background',
+        isolation: 'worktree',
+        prompt: 'Read https://site.test/?x=y',
+      },
+    ]);
+  });
+});
