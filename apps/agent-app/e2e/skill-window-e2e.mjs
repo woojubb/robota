@@ -112,6 +112,12 @@ try {
   await Promise.all([cancelled.waitForEvent('close'), cancelled.keyboard.down('Escape')]);
   await chat.keyboard.up('Escape');
   assert.deepEqual((await results()).saves, []);
+  const switched = await open();
+  await Promise.all([
+    switched.waitForEvent('close'),
+    chat.evaluate(() => window.agentGui.invalidateSelection()),
+  ]);
+  assert.deepEqual((await results()).saves, []);
   const draft = await open();
   assert.equal(await chat.evaluate(() => typeof window.skillEditor), 'undefined');
   assert.equal(await draft.evaluate(() => typeof window.require), 'undefined');
@@ -123,6 +129,16 @@ try {
   assert.equal(
     declined.reviews[0].detail,
     'inspect-report\n\nInspect changes\n\nCheck the draft.\nList follow-up work.',
+  );
+  assert.equal(existsSync(file), false);
+  // Only the daemon dies. The frame, folder, successful start result and trust broker all survive.
+  await application.evaluate(() => globalThis.skillWindowFixture.stopDuringReview());
+  const stopped = await open();
+  await edit(stopped);
+  assert.equal(
+    (await save(stopped)).success,
+    false,
+    'must refuse if the daemon stopped during approval',
   );
   assert.equal(existsSync(file), false);
   await application.evaluate(() => globalThis.skillWindowFixture.approve());
@@ -140,8 +156,8 @@ try {
   await chat.reload();
   const navigated = await open();
   await Promise.all([navigated.waitForEvent('close'), chat.reload()]);
-  assert.equal((await results()).reviews.length, 2);
-  assert.equal((await results()).saves.length, 2);
+  assert.equal((await results()).reviews.length, 3);
+  assert.equal((await results()).saves.length, 3);
   await application.close();
   application = await launch();
   chat = await application.firstWindow();
@@ -154,7 +170,7 @@ try {
   assert.deepEqual((await results()).reviews, []);
   assert.equal(readFileSync(file, 'utf8'), stored);
   console.log(
-    'Desktop skill selection, frame isolation, review, cancellation, stale folder, reload and restart passed.',
+    'Desktop skill selection, frame isolation, review, cancellation, session switch, daemon stop, stale folder, reload and restart passed.',
   );
 } finally {
   if (application) await application.close();

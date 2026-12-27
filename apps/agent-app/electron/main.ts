@@ -1048,6 +1048,10 @@ async function createWindow(): Promise<void> {
     cancelSkillReview = registerPersonalSkillMenu(win, renderer, {
       workspace: () => workspaceFolder,
       daemon: () => daemon.current(),
+      status: async () => {
+        const run = await runCli(productCli(), ['daemon', 'status', '--json'], cliEnv());
+        return run.spawned && run.exitCode === 0 ? run.stdout : undefined;
+      },
       access: () => ({
         mode: conversationMode,
         remote: remoteMode,

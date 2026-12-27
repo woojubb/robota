@@ -3,6 +3,7 @@ import { pathToFileURL } from 'node:url';
 
 import { dialog, Menu, type BrowserWindow, type IpcMainEvent } from 'electron';
 
+import { sameRunningDaemon, type TDaemonStart } from './sidecar.js';
 import { createIsolatedPrompt } from './isolated-prompt.js';
 import {
   eligibleSkillSelection,
@@ -15,7 +16,8 @@ import {
 interface ISkillHost {
   access(): ISkillAccess;
   workspace(): string | undefined;
-  daemon(): unknown;
+  daemon(): Promise<TDaemonStart> | null;
+  status(): Promise<string | undefined>;
   isPlain(): Promise<boolean>;
   save(
     options: ISkillDraft & {
@@ -89,7 +91,7 @@ export function registerPersonalSkillMenu(
 ): () => void {
   const contents = win.webContents;
   const file = pathToFileURL(page).href;
-  let documentOwner: { cwd: string; daemon: unknown } | undefined;
+  let documentOwner: { cwd: string; daemon: Promise<TDaemonStart> } | undefined;
   let review: AbortController | undefined;
   let running = false;
   const cancel = (): void => {
@@ -103,6 +105,10 @@ export function registerPersonalSkillMenu(
   win.once('close', detach);
   win.once('closed', detach);
   contents.on('render-process-gone', detach);
+  // The page can discard a selection on a session change. It can never approve one.
+  contents.ipc.on('agent-gui:invalidate-selection', (event) => {
+    if (event.senderFrame === contents.mainFrame) cancel();
+  });
   contents.on('will-navigate', cancel);
   contents.on('did-start-navigation', (event) => {
     if (event.isMainFrame) detach();
@@ -154,13 +160,26 @@ export function registerPersonalSkillMenu(
     const controller = new AbortController();
     review = controller;
     const isCurrent = (): boolean => !controller.signal.aborted && selected() === text;
+    const verifyAttachment = async (): Promise<boolean> => {
+      if (!isCurrent() || !(await host.isPlain()) || !isCurrent()) return false;
+      const live = sameRunningDaemon(await owner.daemon, await host.status());
+      if (!isCurrent()) return false;
+      if (!live) {
+        cancel();
+        await dialog.showMessageBox(win, {
+          type: 'warning',
+          message: 'The connection changed. Reconnect and select the steps again.',
+        });
+      }
+      return live;
+    };
     const start = async (): Promise<void> => {
       if (running || !isCurrent()) return;
       running = true;
       try {
-        if (!(await host.isPlain()) || !isCurrent()) return;
+        if (!(await verifyAttachment()) || !isCurrent()) return;
         const draft = await editSelection(win, text, controller.signal);
-        if (!draft || !isCurrent() || !(await host.isPlain()) || !isCurrent()) return;
+        if (!draft || !(await verifyAttachment()) || !isCurrent()) return;
         let declined = false;
         const saved = await host.save({
           ...draft,
@@ -169,7 +188,7 @@ export function registerPersonalSkillMenu(
           confirm: personalSkillReview(async (options) => {
             const answer = await dialog.showMessageBox(win, options);
             declined = answer.response !== 1;
-            return !declined && (await host.isPlain()) ? 1 : 0;
+            return !declined && (await verifyAttachment()) ? 1 : 0;
           }, isCurrent),
         });
         if (!declined && isCurrent())

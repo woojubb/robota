@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, dialog, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import { saveDesktopPersonalSkill } from '@robota-sdk/agent-cli/desktop-host';
 import { resolveProductConfig } from '@robota-sdk/product-config';
 import skills from '../../dist/electron/skill-window.js';
@@ -7,8 +7,20 @@ import skills from '../../dist/electron/skill-window.js';
 app.setPath('userData', join(process.env.HOME, 'electron-user-data'));
 app.whenReady().then(async () => {
   const page = join(import.meta.dirname, 'skill-window.html');
-  const parent = new BrowserWindow({ webPreferences: { sandbox: true, nodeIntegration: false } });
-  const daemon = {};
+  ipcMain.on('agent-gui:runtime-mode', (event) => {
+    event.returnValue = 'local';
+  });
+  const parent = new BrowserWindow({
+    webPreferences: {
+      sandbox: true,
+      nodeIntegration: false,
+      preload: join(import.meta.dirname, '../../dist/electron/preload.js'),
+    },
+  });
+  const endpoint = { id: 'daemon', url: 'ws://127.0.0.1:1234?token=test', port: 1234 };
+  const daemon = Promise.resolve({ ok: true, endpoint });
+  let live = true;
+  let stopDuringReview = false;
   const results = { menus: 0, reviews: [], saves: [] };
   const environment = { ...process.env };
   const config = resolveProductConfig({ environment });
@@ -25,6 +37,7 @@ app.whenReady().then(async () => {
   dialog.showMessageBox = async (_window, options) => {
     if (options.type === 'question') {
       results.reviews.push(options);
+      if (stopDuringReview) live = false;
       return { response: answer };
     }
     return { response: 0 };
@@ -41,6 +54,7 @@ app.whenReady().then(async () => {
     }),
     workspace: () => folder,
     daemon: () => daemon,
+    status: async () => JSON.stringify(live ? { running: true, ...endpoint } : { running: false }),
     isPlain: async () => true,
     save: async (request) => {
       const saved = await saveDesktopPersonalSkill({
@@ -65,7 +79,13 @@ app.whenReady().then(async () => {
     done() {
       return completion.promise;
     },
+    stopDuringReview() {
+      stopDuringReview = true;
+      answer = 1;
+    },
     approve() {
+      stopDuringReview = false;
+      live = true;
       answer = 1;
     },
     switchFolder() {
