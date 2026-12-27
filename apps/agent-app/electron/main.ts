@@ -41,12 +41,14 @@ import {
   chooseInitialWorkspace,
   createDaemonAttachment,
   describeDaemonStartFailure,
+  folderLabel,
   isTrustChoice,
   parseDaemonStartOutput,
   parseRecentFolders,
   parseTrustCandidate,
   parseTrustStatusOutput,
   parseTrustedProviderEnvironmentReferences,
+  recentFolderItem,
   rememberRecentFolder,
   resolveOpenPathTarget,
   resolveSidecarCommand,
@@ -481,10 +483,9 @@ function openRecentMenuItem(): MenuItemConstructorOptions {
     id: 'open-recent',
     label: 'Open Recent',
     submenu: [
-      ...recent.map((folder) => ({
-        label: folder,
-        click: () => openFolderFromMenu(async () => folder),
-      })),
+      ...recent.map((folder) =>
+        recentFolderItem(folder, (path) => openFolderFromMenu(async () => path)),
+      ),
       ...(recent.length > 0 ? [{ type: 'separator' } as const] : []),
       {
         label: 'Clear Recently Opened',
@@ -736,7 +737,7 @@ async function openFolder(folder: string): Promise<void> {
       const message = {
         type: 'warning' as const,
         message: 'That folder no longer exists.',
-        detail: folder,
+        detail: folderLabel(folder),
       };
       const win = liveWindow();
       await (win ? dialog.showMessageBox(win, message) : dialog.showMessageBox(message));
