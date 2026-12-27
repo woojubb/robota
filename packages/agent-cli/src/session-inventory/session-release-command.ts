@@ -150,6 +150,15 @@ export async function runSessionReleaseCommand(
     );
     exitCode = 1;
   };
+  const unknownOwner = (where: string, holder: IProcessMarkerHolder): string =>
+    `Session ${id} ${where} may be open on another machine${machineText(holder)}, which this one cannot check`;
+  const refuseUnknown = (where: string, holder: IProcessMarkerHolder): void => {
+    writeError(
+      `${unknownOwner(where, holder)}. Close it there; if it is not open there, release it with: ` +
+        `${cliName} session release ${id} --force\n`,
+    );
+    exitCode = 1;
+  };
   for (const { location, markers, holder } of standing) {
     const where = `in ${location.label}`;
     if (holder.liveness === 'alive') {
@@ -157,17 +166,12 @@ export async function runSessionReleaseCommand(
       continue;
     }
     if (holder.liveness === 'unknown') {
-      const may = `Session ${id} ${where} may be open on another machine${machineText(holder)}, which this one cannot check`;
       if (!force) {
-        writeError(
-          `${may}. Close it there; if it is not open there, release it with: ` +
-            `${cliName} session release ${id} --force\n`,
-        );
-        exitCode = 1;
+        refuseUnknown(where, holder);
         continue;
       }
       const question =
-        `${may}.\r\n` +
+        `${unknownOwner(where, holder)}.\r\n` +
         'A writer that still runs there, and child processes it started, go on working after the ' +
         'release. Stop them first; releasing the marker does not stop them.';
       const confirmed = await confirm(question);
@@ -184,7 +188,9 @@ export async function runSessionReleaseCommand(
         continue;
       }
     }
-    const removed = markers.remove(id, { force });
+    // Only an unknown holder passed the question. A replacement for a gone writer has no consent.
+    const confirmedUnknown = holder.liveness === 'unknown';
+    const removed = markers.remove(id, { force: confirmedUnknown });
     if (removed.status !== 'held') {
       write(
         holder.liveness === 'gone'
@@ -194,6 +200,8 @@ export async function runSessionReleaseCommand(
     } else if (removed.holder.liveness === 'alive') {
       // A process took the id between the look and the removal.
       refuseRunning(where, removed.holder);
+    } else if (!confirmedUnknown) {
+      refuseUnknown(where, removed.holder);
     } else {
       writeError(
         `Session ${id} ${where} was not released: what stands at its marker's place in ` +

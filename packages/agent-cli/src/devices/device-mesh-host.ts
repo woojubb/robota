@@ -201,8 +201,7 @@ const HOLD_ATTEMPT_MS = 250;
 
 /**
  * Hold `path` exclusively until the returned function is called — which removes the lock before it
- * returns — or `undefined` when another live holder has it. A holder that died is taken over once
- * its lock goes stale; so is one that stalled that long, which `onLost` then tells.
+ * returns — or `undefined` when another holder has it. A process that died left a free marker.
  */
 async function holdUntilReleased(
   path: string,
@@ -224,9 +223,7 @@ export const NO_IDENTITY_FOR_MESH =
   'shows. Run `/devices init` only for your first device: it creates a separate identity that can ' +
   'never link to your other devices. The mesh opens as soon as this device has an identity.';
 
-const TAKEN_OVER =
-  'another session on this device took it over while this one was stalled (e.g. the machine ' +
-  'slept); your devices link there now';
+const LOST_MARKER = 'its ownership marker was removed or replaced';
 
 function notLinked(deviceId: string): string {
   return `device ${deviceId} is not linked right now. Run /peers to see which are.`;
@@ -346,15 +343,15 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
     letGo();
   };
 
-  /** Another session took this device's mesh over: close it here, and say why. */
+  /** This device lost its mesh marker: close it here, and say why. */
   const lost = (): void => {
     release = undefined;
     if (closed) return;
     const wasOpen = state === 'on';
     shut();
     state = 'failed';
-    reason = TAKEN_OVER;
-    report(`The device mesh ${wasOpen ? 'closed here' : 'did not open here'}: ${TAKEN_OVER}.`);
+    reason = LOST_MARKER;
+    report(`The device mesh ${wasOpen ? 'closed here' : 'did not open here'}: ${LOST_MARKER}.`);
   };
 
   const start = async ({
@@ -394,7 +391,7 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
       return;
     }
     release = held;
-    // Still this session's: not closed, and not taken over while it opened.
+    // Still this session's: not closed, and the marker was not lost while it opened.
     const holding = (): boolean => !closed && release === held;
     if (!holding()) {
       letGo();
