@@ -5,9 +5,13 @@ import {
   type ICapabilityOffer,
 } from '@robota-sdk/agent-platform';
 import { z } from 'zod';
+import { builtinSchema, selectionOf } from './agent-profile.js';
 
 import {
   AGENT_RUN,
+  AGENT_PROFILE_KIND,
+  DAILY_FORTUNE,
+  WEATHER_FORECAST,
   APPROVAL_MODES,
   DEFAULT_MODEL_CALLS,
   DEFAULT_WEB_PAGES,
@@ -147,6 +151,8 @@ const requestSchema: z.ZodType<IAgentRunRequest> = z
       .refine((names) => new Set(names).size === names.length, 'connection names must be unique')
       .optional(),
     web: webSchema.optional(),
+    agentProfile: serverName.optional(),
+    builtins: builtinSchema.optional(),
     model: z.string().min(1).max(120).optional(),
     maxModelCalls: z.number().int().min(1).max(MAX_MODEL_CALLS).optional(),
     maxOutputTokens: z.number().int().min(1).max(MAX_RUN_OUTPUT_TOKENS).optional(),
@@ -196,6 +202,8 @@ export interface IAgentRunOptions {
    * search costs money no unit counts, and its words go to another company.
    */
   web?: 'operator-projects';
+  /** The executor has a city forecast port. */
+  forecast?: boolean;
 }
 
 /** Completes a request's `web`, or refuses it for a project that may not have it. */
@@ -249,10 +257,24 @@ export function createAgentRunCapability(
       if (!options.models.includes(model)) {
         throw new DomainError('invalid_request', `model: ${model} is not offered`);
       }
-      const { web, tools = [], ...rest } = parsed.data;
+      const { tools = [], web: _web, builtins: _builtins, ...rest } = parsed.data;
+      const { web, builtins } = selectionOf(parsed.data, context);
+      if (builtins?.weather && !options.forecast)
+        throw new DomainError('invalid_request', 'Weather forecasts are not offered here');
+      for (const { name } of tools) {
+        if (
+          (builtins?.weather && name === WEATHER_FORECAST) ||
+          (builtins?.dailyFortune && name === DAILY_FORTUNE)
+        )
+          throw new DomainError(
+            'invalid_request',
+            'tools: a name conflicts with a selected built-in',
+          );
+      }
       return {
         ...rest,
         ...webOf(web, tools, options, context),
+        ...(builtins ? { builtins } : {}),
         model,
         tools,
         mcpServers,
@@ -308,6 +330,7 @@ export function createAgentRunCapability(
       maxTools: MAX_TOOLS,
       maxMcpServers: MAX_MCP_SERVERS,
       connectionKinds: [MCP_CONNECTION_KIND],
+      agentProfileKind: AGENT_PROFILE_KIND,
       maxModelCalls: MAX_MODEL_CALLS,
       maxOutputTokens: MAX_RUN_OUTPUT_TOKENS,
       continues: true,

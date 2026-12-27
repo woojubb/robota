@@ -9,6 +9,7 @@ import {
   type IRetireRunView,
   type ISubmitRunBody,
 } from '../contracts/index.js';
+import type { ICapabilityContext } from '../domain/capability.js';
 import type { IProject, IRun } from '../domain/records.js';
 import { parseSubmitRun } from '../contracts/schemas.js';
 import { DomainError } from '../kernel/errors.js';
@@ -24,8 +25,8 @@ import type { IRunIntake } from './services.js';
 
 export interface IRunServiceDeps {
   intake: IRunIntake;
-  /** The project's connections by name and kind, for capabilities that refer to them. */
-  connections?: (projectId: string) => Promise<readonly { name: string; kind: string }[]>;
+  /** Public connection settings that a capability can resolve at admission. */
+  connections?: (projectId: string) => Promise<ICapabilityContext['connections']>;
   capabilities: CapabilityRegistry;
   dispatcher: IRunDispatcher;
   defer?: TDefer;

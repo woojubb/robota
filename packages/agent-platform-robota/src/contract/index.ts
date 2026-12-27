@@ -8,3 +8,4 @@ export * from './mcp-tools.js';
 export * from './read.js';
 export * from './start.js';
 export * from './tokens.js';
+export { forecastTool, fortuneTool } from './daily.js';

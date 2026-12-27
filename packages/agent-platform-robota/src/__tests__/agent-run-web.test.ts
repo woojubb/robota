@@ -699,3 +699,124 @@ describe('web and history on a host with the stand-in agent', () => {
     });
   });
 });
+
+describe('shared daily tools', () => {
+  const options = {
+    models: ['a'],
+    defaultModel: 'a',
+    forecast: true,
+    web: 'operator-projects' as const,
+  };
+  const capability = createAgentRunCapability(options);
+  const profile = { name: 'weather', kind: 'agent-profile', config: { weather: true } };
+  const member = { projectId: 'p_1', ownerId: 'acc_1', connections: [profile] };
+  const raw = { input: 'Is it raining?', agentProfile: profile.name };
+
+  it('resolves a project-local snapshot, including a profile with no tools', async () => {
+    const saved = await capability.normalize(raw, member);
+    const next = await capability.normalize(raw, {
+      ...member,
+      connections: [{ ...profile, config: { dailyFortune: true } }],
+    });
+    expect(saved.builtins).toEqual({ weather: true });
+    expect(next.builtins).toEqual({ dailyFortune: true });
+    expect(saved.web).toBeUndefined();
+    expect(
+      (await capability.normalize(raw, { ...member, connections: [{ ...profile, config: {} }] }))
+        .builtins,
+    ).toEqual({});
+    for (const connections of [
+      [],
+      [{ ...profile, kind: 'mcp' }],
+      [{ ...profile, config: { webSearch: true } }],
+      [{ ...profile, config: { readPage: true } }],
+    ])
+      expect(() => capability.normalize(raw, { ...member, connections })).toThrow();
+  });
+
+  it('refuses conflicting settings, unsupported hosts and invalid zones', () => {
+    for (const extra of [
+      { web: {} },
+      { builtins: {} },
+      { tools: [{ ...mine, name: 'weather_forecast' }] },
+    ])
+      expect(() => capability.normalize({ ...raw, ...extra }, member)).toThrow();
+    expect(() =>
+      capability.normalize({ input: 'x', builtins: { timeZone: 'Invalid/Nowhere' } }, member),
+    ).toThrow();
+    expect(() =>
+      createAgentRunCapability({ ...options, forecast: false }).normalize(raw, member),
+    ).toThrow();
+  });
+
+  it('does not expose search for an operator profile with only pages and weather', async () => {
+    const admitted = await capability.normalize(raw, {
+      projectId: 'p_2',
+      connections: [{ ...profile, config: { weather: true, readPage: true } }],
+    });
+    const model = scripted({});
+    await runAgentSegment(
+      admitted,
+      context().value,
+      model.call,
+      signal,
+      undefined,
+      webAccess().access,
+      vi.fn(),
+    );
+    expect(model.seen[0].offered).toEqual(['read_page', 'weather_forecast']);
+  });
+
+  it('only sends supported cities and only spends once across search and weather', async () => {
+    const model = scripted({
+      calls: [
+        ['invalid', 'weather_forecast', { city: 'seoul', address: 'private' }],
+        ['ok', 'weather_forecast', { city: 'seoul', day: 'tomorrow' }],
+        search('late'),
+      ],
+    });
+    const source = { title: 'City forecast', url: 'https://example.org/forecast' };
+    const forecast = vi.fn(async () => ({ text: 'tomorrow 7 C', source }));
+    const ctx = context();
+    const web = webAccess();
+    await runAgentSegment(
+      request({ web: { searches: 1, pages: 0 }, builtins: { weather: true } }),
+      ctx.value,
+      model.call,
+      signal,
+      undefined,
+      web.access,
+      forecast,
+    );
+    expect(forecast).toHaveBeenCalledExactlyOnceWith('seoul', 'tomorrow', signal);
+    expect(web.asked).toEqual([]);
+    expect(ctx.noted.at(-1)?.detail?.webSearches).toBe(1);
+    expect(ctx.steps).toContainEqual(expect.objectContaining({ id: 'ok', sources: [source] }));
+    expect(model.read(1).late).toMatch(/no searches/i);
+    expect(model.read(1).ok).toContain('tomorrow 7 C');
+  });
+
+  it('does not leak a provider failure or personal details to the next model call', async () => {
+    const model = scripted({
+      calls: [
+        ['fail', 'weather_forecast', { city: 'busan' }],
+        ['bad', 'daily_fortune', { birth: 'private' }],
+      ],
+    });
+    const ctx = context();
+    await runAgentSegment(
+      request({ web: undefined, builtins: { weather: true, dailyFortune: true } }),
+      ctx.value,
+      model.call,
+      signal,
+      undefined,
+      undefined,
+      async () => {
+        throw new Error('secret key');
+      },
+    );
+    expect(model.read(1).fail).toContain('unavailable');
+    expect(model.read(1).bad).toContain('Error');
+    expect(JSON.stringify(model.read(1))).not.toMatch(/private|secret key/);
+  });
+});

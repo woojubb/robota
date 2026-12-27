@@ -12,7 +12,7 @@ import {
   type IProjectView,
 } from '../../contracts/index.js';
 import { confirmButton } from '../confirm.js';
-import { el, field, instant } from '../dom.js';
+import { check, el, field, instant, link } from '../dom.js';
 import { count } from '../format.js';
 import { inline } from '../code.js';
 import { insist } from '../insist.js';
@@ -49,7 +49,18 @@ export function connectionKindsOf(capability: ICapabilityView | undefined): stri
     : [];
 }
 
-const pageOf = (project: IProjectView): string => `#/projects/${project.id}/connections`;
+type TTab = 'connections' | 'tools';
+
+/** An agent profile is a named connection, chosen once per request, apart from remote servers. */
+function isProfile(kind: string): boolean {
+  return state.capabilities.some((entry) => entry.detail.agentProfileKind === kind);
+}
+
+export function projectKinds(tab: TTab): IConnectionKindView[] {
+  return state.connectionKinds.filter((entry) => isProfile(entry.kind) === (tab === 'tools'));
+}
+
+const pageOf = (project: IProjectView, tab: TTab): string => `#/projects/${project.id}/${tab}`;
 
 const summary = (value: unknown): string =>
   Array.isArray(value)
@@ -58,16 +69,11 @@ const summary = (value: unknown): string =>
       ? value
       : JSON.stringify(value);
 
-export async function connections(project: IProjectView): Promise<HTMLElement> {
-  const kinds = state.connectionKinds;
-  if (kinds.length === 0)
-    return el(
-      'div',
-      {},
-      el('h2', {}, 'No connections here'),
-      el('p', { class: 'muted' }, 'This deployment offers no kinds of connection.'),
-    );
-  const list = await client.listConnections(project.id);
+export async function connections(project: IProjectView, tab: TTab): Promise<HTMLElement> {
+  const profiles = tab === 'tools';
+  const kinds = projectKinds(tab);
+  const all = await client.listConnections(project.id);
+  const list = all.filter((entry) => isProfile(entry.kind) === profiles);
   const editor = el('div', {});
   const results = el('div', {});
   const open = (existing?: IConnectionView) => {
@@ -75,12 +81,12 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
       editor.replaceChildren();
       add.hidden = false;
     };
-    editor.replaceChildren(form(project, kinds, existing, close));
+    editor.replaceChildren(form(project, tab, kinds, existing, close, all));
     add.hidden = true;
     editor.scrollIntoView({ block: 'nearest' });
     editor.querySelector('input')?.focus({ preventScroll: true });
   };
-  const add = el('button', { type: 'button' }, 'Add connection');
+  const add = el('button', { type: 'button' }, profiles ? 'Add agent profile' : 'Add connection');
   add.onclick = () => open();
   const kindOf = (kind: string) => kinds.find((entry) => entry.kind === kind);
   const kindTitle = (kind: string) => kindOf(kind)?.title ?? kind;
@@ -88,6 +94,8 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
     kindOf(kind)?.fields.find((entry) => entry.key === key)?.label ?? key;
   const card = (connection: IConnectionView): HTMLElement => {
     const actions = el('div', { class: 'row tight' });
+    const kind = kindOf(connection.kind);
+    const secretless = kind?.secrets.enabled === false;
     for (const tester of testersOf(connection.kind)) {
       const test = el(
         'button',
@@ -122,11 +130,17 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
     const remove = confirmButton({
       label: 'Delete',
       confirmLabel: 'Delete for good',
-      consequence: `Runs can no longer use ${connection.name}, and its credentials are erased.`,
+      consequence: secretless
+        ? `New runs can no longer use ${connection.name}.`
+        : `Runs can no longer use ${connection.name}, and its credentials are erased.`,
       action: () =>
         guard(async () => {
           await client.deleteConnection(project.id, connection.name);
-          goOn(actions, pageOf(project), `Connection ${connection.name} deleted`);
+          goOn(
+            actions,
+            pageOf(project, tab),
+            `${profiles ? 'Profile' : 'Connection'} ${connection.name} deleted`,
+          );
         }),
     });
     actions.append(edit, remove);
@@ -154,16 +168,17 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
         { class: 'facts' },
         ...Object.entries(connection.config).flatMap(([key, value]) => [
           el('dt', {}, labelOf(connection.kind, key)),
-          el('dd', {}, summary(value)),
+          el('dd', {}, typeof value === 'boolean' ? (value ? 'On' : 'Off') : summary(value)),
         ]),
-        el('dt', {}, kindOf(connection.kind)?.secrets.label ?? 'Secrets'),
-        el(
-          'dd',
-          {},
-          connection.secretNames.length > 0
-            ? `${connection.secretNames.join(', ')} (not shown)`
-            : 'None',
-        ),
+        !secretless && el('dt', {}, kind?.secrets.label ?? 'Secrets'),
+        !secretless &&
+          el(
+            'dd',
+            {},
+            connection.secretNames.length > 0
+              ? `${connection.secretNames.join(', ')} (not shown)`
+              : 'None',
+          ),
         ...(connection.attention
           ? [
               el('dt', {}, 'Attention'),
@@ -185,11 +200,21 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
   return el(
     'div',
     {},
-    el(
-      'p',
-      { class: 'intro' },
-      'Define something outside the platform once, and runs refer to it by name. Its credentials are stored sealed and are never shown again.',
-    ),
+    profiles
+      ? el(
+          'p',
+          { class: 'intro' },
+          'Choose the tools each agent can use. Save a profile for each agent and select it in the ',
+          link(`#/projects/${project.id}/playground`, 'playground', 'text-link'),
+          ' or send its name as ',
+          el('code', {}, 'agentProfile'),
+          ' in your request. Changes apply to new runs.',
+        )
+      : el(
+          'p',
+          { class: 'intro' },
+          'Define something outside the platform once, and runs refer to it by name. Its credentials are stored sealed and are never shown again.',
+        ),
     ...kinds.map((kind) =>
       el(
         'p',
@@ -198,12 +223,12 @@ export async function connections(project: IProjectView): Promise<HTMLElement> {
         ...inline(kind.description),
       ),
     ),
+    el('div', { class: 'row' }, add),
     editor,
     results,
     list.length === 0
-      ? el('p', { class: 'muted' }, 'No connections yet.')
+      ? el('p', { class: 'muted' }, profiles ? 'No agent profiles yet.' : 'No connections yet.')
       : el('div', { class: 'connections' }, ...list.map(card)),
-    el('div', { class: 'row' }, add),
   );
 }
 
@@ -248,15 +273,19 @@ function input(
 
 function form(
   project: IProjectView,
+  tab: TTab,
   kinds: IConnectionKindView[],
   existing: IConnectionView | undefined,
   close: () => void,
+  all: IConnectionView[],
 ): HTMLElement {
+  const profiles = tab === 'tools';
+  const label = profiles ? 'profile' : 'connection';
   const name = el('input', {
     required: true,
     pattern: NAME_PATTERN,
     maxLength: 32,
-    placeholder: 'catalog',
+    placeholder: profiles ? 'morning-agent' : 'catalog',
     value: existing?.name ?? '',
     readOnly: existing !== undefined,
     title: 'A lowercase letter, then lowercase letters, digits or -',
@@ -286,20 +315,40 @@ function form(
     drop.onclick = () => row.remove();
     secretRows.append(row);
   };
+  const secretTitle = el('span', {});
+  const credentials = el(
+    'div',
+    { class: 'field secrets' },
+    secretTitle,
+    secretHelp,
+    clearRow,
+    secretRows,
+    addSecret,
+  );
   const kind = () => kinds.find((entry) => entry.kind === kindSelect.value) ?? kinds[0]!;
   const render = () => {
     const current = kind();
     const config = existing && existing.kind === current.kind ? existing.config : {};
-    const controls = current.fields.map((spec) => ({
-      folded: spec.required !== true && spec.type !== 'choice',
-      filled: config[spec.key] !== undefined,
-      label: spec.label.toLowerCase(),
-      node: field(
-        `${spec.label}${spec.required || spec.type === 'choice' ? '' : ' (optional)'}`,
-        input(spec, config[spec.key]),
-        spec.help,
-      ),
-    }));
+    const controls = current.fields.map((spec) => {
+      const control = input(spec, config[spec.key]);
+      const restricted = spec.operatorOnly && project.ownerId !== undefined;
+      if (restricted) control.disabled = true;
+      const help = restricted ? 'Available only to operator projects.' : spec.help;
+      const toggle = spec.type === 'boolean' && control instanceof HTMLInputElement;
+      if (restricted && toggle) control.checked = false;
+      return {
+        folded: !profiles && spec.required !== true && spec.type !== 'choice',
+        filled: config[spec.key] !== undefined,
+        label: spec.label.toLowerCase(),
+        node: toggle
+          ? el('div', {}, check(control, spec.label), help && el('small', { class: 'muted' }, help))
+          : field(
+              `${spec.label}${spec.required || spec.type === 'choice' ? '' : ' (optional)'}`,
+              control,
+              help,
+            ),
+      };
+    });
     const more = controls.filter((control) => control.folded);
     fields.replaceChildren(
       ...controls.filter((control) => !control.folded).map((control) => control.node),
@@ -314,44 +363,39 @@ function form(
           ]
         : []),
     );
+    secretRows.replaceChildren();
+    clear.checked = false;
+    credentials.hidden = current.secrets.enabled === false;
+    if (credentials.hidden) return;
+    secretTitle.textContent = current.secrets.label;
     addSecret.textContent = `Add ${current.secrets.label.toLowerCase().replace(/s$/, '')}`;
     const kept = existing && existing.kind === current.kind ? existing.secretNames : [];
     secretHelp.textContent =
       kept.length > 0
         ? `${current.secrets.help} Stored: ${kept.join(', ')}. They are kept unless you add headers here, which replace all of them.`
         : current.secrets.help;
-    secretRows.replaceChildren();
     clearRow.hidden = kept.length === 0;
-    clear.checked = false;
     if (kept.length === 0) secretRow(current.secrets.example);
   };
   addSecret.onclick = () => secretRow();
   kindSelect.onchange = render;
   render();
-  const save = el('button', { type: 'submit' }, existing ? 'Save connection' : 'Create connection');
+  const save = el('button', { type: 'submit' }, `${existing ? 'Save' : 'Create'} ${label}`);
   const cancel = el('button', { type: 'button', class: 'secondary' }, 'Cancel');
   cancel.onclick = close;
   const error = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const node = el(
     'form',
     { class: 'stack panel' },
-    el('h3', {}, existing ? `Edit ${existing.name}` : 'New connection'),
+    el('h3', {}, existing ? `Edit ${existing.name}` : `New ${label}`),
     el(
       'div',
       { class: 'row' },
-      field('Name', name),
+      field(profiles ? 'Profile name' : 'Name', name),
       kinds.length > 1 && !existing ? field('Kind', kindSelect) : null,
     ),
     fields,
-    el(
-      'div',
-      { class: 'field secrets' },
-      el('span', {}, kind().secrets.label),
-      secretHelp,
-      clearRow,
-      secretRows,
-      addSecret,
-    ),
+    credentials,
     error,
     el('div', { class: 'row' }, save, cancel),
   );
@@ -362,7 +406,7 @@ function form(
       const control = fields.querySelector<
         HTMLInputElement & HTMLTextAreaElement & HTMLSelectElement
       >(`[name="${spec.key}"]`);
-      if (!control) continue;
+      if (!control || control.disabled) continue;
       if (spec.type === 'boolean') config[spec.key] = control.checked;
       else if (spec.type === 'list') {
         const items = control.value
@@ -378,13 +422,20 @@ function form(
       const value = row.querySelector<HTMLInputElement>('.secret-value')!.value;
       if (key !== '' && value !== '') secrets[key] = value;
     }
-    const saved = await client.putConnection(project.id, name.value, {
+    // Connections and profiles share a namespace, even though they have separate tabs.
+    const target = name.value;
+    if (!existing && all.some((entry) => entry.name === target)) {
+      error.textContent =
+        'A connection or agent profile already uses this name. Choose another name.';
+      return;
+    }
+    const saved = await client.putConnection(project.id, target, {
       kind: current.kind,
       config,
       // Rows replace the stored secrets; none keeps them, unless the owner asked to remove them.
       ...(Object.keys(secrets).length > 0 || clear.checked ? { secrets } : {}),
     });
-    goOn(node, pageOf(project), `Connection ${saved.name} saved`);
+    goOn(node, pageOf(project, tab), `${profiles ? 'Profile' : 'Connection'} ${saved.name} saved`);
   });
   return node;
 }

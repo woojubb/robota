@@ -1,6 +1,7 @@
 /** Reads a run as the platform shows it: where it looked, what it is doing, what it used. */
 import {
   READ_PAGE,
+  WEATHER_FORECAST,
   WEB_SEARCH,
   sourcesOf,
   stepsOf,
@@ -20,7 +21,8 @@ const QUERY_CHARS = 200;
 
 type TCall = Exclude<TAgentStep, { type: 'message' }>;
 /** The platform's own tools; a page that was read says more than a list of results. */
-const ofWeb = ({ name }: TCall): boolean => name === WEB_SEARCH || name === READ_PAGE;
+const ofWeb = ({ name }: TCall): boolean =>
+  name === WEB_SEARCH || name === READ_PAGE || name === WEATHER_FORECAST;
 const ofExternal = (
   step: TAgentStep,
 ): step is Extract<TAgentStep, { type: 'tool_result' }> & { server: string } =>
@@ -67,7 +69,8 @@ export function addressesIn(text: string): string[] {
 /** It has read data from a source outside this person's object. */
 export const readsWeb = (run: TAgentRun): boolean =>
   stepsOf(run).some(
-    (step) => (step.type === 'tool_result' && ofWeb(step) && step.isError !== true) ||
+    (step) =>
+      (step.type === 'tool_result' && ofWeb(step) && step.isError !== true) ||
       ofExternal(step) ||
       (step.type === 'tool_result' && /^(companion|personal)_/u.test(step.name)),
   );
@@ -84,7 +87,7 @@ export function doingOf(
   );
   const web = open.find(ofWeb);
   if (open.some(({ name }) => /^(companion|personal)_/u.test(name))) return { doing: 'reading' };
-  if (web?.name === READ_PAGE) return { doing: 'reading' };
+  if (web?.name === READ_PAGE || web?.name === WEATHER_FORECAST) return { doing: 'reading' };
   if (web) {
     const { query } = web.arguments;
     return {

@@ -1,4 +1,4 @@
-import { estimateTokens } from '@robota-sdk/agent-platform-robota/contract';
+import { estimateTokens, type IAgentBuiltins } from '@robota-sdk/agent-platform-robota/contract';
 import { describe, expect, it } from 'vitest';
 
 import type { IEntryView } from '../../../shared/contract';
@@ -31,6 +31,7 @@ interface IRequest {
   history?: { role: string; content: string }[];
   tools: { name: string }[];
   web?: { searches: number; pages: number; withhold: string[] };
+  builtins?: IAgentBuiltins;
   maxModelCalls: number;
   maxOutputTokens: number;
 }
@@ -198,6 +199,26 @@ describe('what a run is told', () => {
     expect(ask({}, 1).request.web?.searches).toBe(1);
   });
 
+  it('shares the search allowance with forecasts and keeps the daily reading on the profile clock', () => {
+    const { agent } = stage({ zone: 'America/Vancouver' }).ports;
+    const request = (searches: number) =>
+      agent.compose({ words: 'Weather and fortune today?', searches }).request;
+    const reading = { dailyFortune: true, timeZone: 'America/Vancouver' };
+    expect(request(1).builtins).toEqual({ ...reading, weather: true });
+    expect(request(1).web?.searches).toBe(1);
+    expect(request(0).builtins).toEqual(reading);
+    expect(request(0).web).toBeUndefined();
+    expect(request(0).instructions).not.toContain('weather_forecast');
+    expect(request(0).instructions).toContain('daily_fortune');
+  });
+
+  it('keeps daily tools out of a turn directed to an external service', () => {
+    const { request } = ask({}, 2, '@calendar check today');
+    expect(request.builtins).toBeUndefined();
+    expect(request.instructions).not.toContain('daily_fortune');
+    expect(request.instructions).not.toContain('weather_forecast');
+  });
+
   it('asks for an unstated reminder time while preserving time-free to-dos', () => {
     const { instructions, tools } = ask().request as unknown as {
       instructions: string;
@@ -309,15 +330,17 @@ describe("the assistant's own runs", () => {
     const request = own('look', { entries: [yoga] });
     expect(request.input).toBe('Compare three insurers');
     expect(request.web).toMatchObject({ searches: 2, pages: 2 });
+    expect(request.builtins).toEqual({ dailyFortune: true, timeZone: 'Asia/Seoul', weather: true });
     expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
     expect(request.instructions).toContain('2026-12-20 Sun 08:00: write as of then');
     for (const name of changing) expect(JSON.stringify(request.tools)).not.toContain(name);
   });
 
   it('say that they could not look when no search is left, and a briefing does not need to', () => {
-    const told = 'Say that you could not look this up today';
+    const told = 'If the task needs the web, say that you could not look this up today';
     expect(own('look', {}, 0).instructions).toContain(told);
     expect(own('look', {}, 0).web).toBeUndefined();
+    expect(own('look', {}, 0).builtins).toEqual({ dailyFortune: true, timeZone: 'Asia/Seoul' });
     expect(own('look').instructions).not.toContain(told);
     expect(own('briefing', {}, 0).instructions).not.toContain('look this up today');
   });
@@ -344,6 +367,7 @@ describe("the assistant's own runs", () => {
       ].join('\n'),
     );
     expect(request.web).toBeUndefined();
+    expect(request.builtins).toBeUndefined();
     expect(request.tools.map(({ name }) => name)).toEqual(['recall']);
     expect(request.instructions).not.toContain('used up');
     expect(own('briefing').input).toContain('Nothing is on the agenda that day.');

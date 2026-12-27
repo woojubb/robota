@@ -24,7 +24,14 @@ import { usageBody } from '../console/samples.js';
 import { MEMBER_LIMITS } from '../contracts/defaults.js';
 import { createStandaloneHost, type IStandaloneHostOptions } from '../hosts/standalone.js';
 import { capturingMailer, linkIn, SESSION_SECRET, startHarness, TEST_KEYRING } from './helpers.js';
-import { CONFIRMED_ADD, TEXT_ECHO, confirmedAddBinding, textEcho, textEchoBinding } from './toy.js';
+import {
+  CONFIRMED_ADD,
+  TEXT_ECHO,
+  confirmedAddBinding,
+  demoConnectionKind,
+  textEcho,
+  textEchoBinding,
+} from './toy.js';
 
 const exec = promisify(execFile);
 const EMAIL = 'mina@example.com';
@@ -356,6 +363,125 @@ describe('an impatient person', () => {
     expect(status()).toMatch(/old secret stops working at once/);
     button('Delete webhook').click();
     expect(status()).toMatch(/no more events/);
+  });
+});
+
+describe('agent profiles', () => {
+  async function setup() {
+    const binding = textEchoBinding();
+    const page = await browser({
+      capabilities: [
+        {
+          ...binding,
+          capability: {
+            ...binding.capability,
+            describe: () => ({
+              required: ['text'],
+              agentProfileKind: 'profile',
+              connectionKinds: ['demo'],
+              example: { text: 'Hello', tools: [{ name: 'example' }] },
+            }),
+          },
+        },
+      ],
+      connectionKinds: [
+        demoConnectionKind,
+        {
+          kind: 'profile',
+          describe: () => ({
+            title: 'Agent profile',
+            description: 'Choose the tools available for a run.',
+            fields: [
+              { key: 'clock', type: 'boolean', label: 'Clock' },
+              { key: 'counter', type: 'boolean', label: 'Counter' },
+              { key: 'timeZone', type: 'text', label: 'Time zone' },
+              { key: 'paid', type: 'boolean', label: 'Paid search', operatorOnly: true },
+            ],
+            secrets: { enabled: false, label: 'Secrets', help: '', example: '' },
+          }),
+          normalize: (config) => ({ config }),
+        },
+      ],
+    });
+    await page.signUp();
+    const { id } = await page.client.createProject('Tools');
+    await page.client.putConnection(id, 'remote', {
+      kind: 'demo',
+      config: { endpoint: 'https://service.example' },
+    });
+    const tools = `#/projects/${id}/tools`;
+    await page.load(tools);
+    await showing('No agent profiles yet.');
+    return { page, id, tools, playground: `#/projects/${id}/playground` };
+  }
+
+  it('stores independent selections across reload and edit without replacing a remote connection', async () => {
+    const { page, id } = await setup();
+    button('Add agent profile').click();
+    expect(document.querySelector('input[type=password]')).toBeNull();
+    expect(control('Paid search').disabled).toBe(true);
+    type('Profile name', 'remote');
+    control('Clock').click();
+    button('Create profile').click();
+    await showing('already uses this name');
+    type('Profile name', 'morning');
+    type('Time zone', '   ');
+    button('Create profile').click();
+    await showing('morning');
+    await page.load();
+    await showing('morning');
+    button('Edit').click();
+    expect(control('Clock').checked).toBe(true);
+    expect((await page.client.listConnections(id))[0]?.config).not.toHaveProperty('timeZone');
+    type('Time zone', 'Asia/Seoul');
+    expect(control('Counter').checked).toBe(false);
+    control('Counter').click();
+    button('Save profile').click();
+    await seen(() =>
+      expect(document.querySelector('.connection .facts')?.textContent).toContain('CounterOn'),
+    );
+    button('Add agent profile').click();
+    type('Profile name', 'evening');
+    control('Counter').click();
+    button('Create profile').click();
+    await showing('evening');
+    expect(await page.client.listConnections(id)).toMatchObject([
+      { name: 'evening', config: { clock: false, counter: true } },
+      { name: 'morning', config: { clock: true, counter: true, timeZone: 'Asia/Seoul' } },
+      { name: 'remote', kind: 'demo', config: { endpoint: 'https://service.example' } },
+    ]);
+    await go(`#/projects/${id}/connections`, 'Add connection');
+    expect(main()).toContain('remote');
+    expect(main()).not.toContain('morning');
+  });
+
+  it('selects one profile separately from remote tools and omits only unmodified sample tools', async () => {
+    const { page, id, playground } = await setup();
+    await page.client.putConnection(id, 'morning', { kind: 'profile', config: { clock: true } });
+    await go(playground, 'Edit as JSON');
+    const select = control<HTMLSelectElement>('Agent profile');
+    expect([...select.options].map((option) => option.value)).toEqual(['', 'morning']);
+    expect(select.options[1]?.textContent).toContain('Clock');
+    const request = () => {
+      control('Edit as JSON').click();
+      const body: unknown = JSON.parse(control('Request (JSON)').value);
+      control('Edit as JSON').click();
+      return body;
+    };
+    expect(request()).toEqual({ text: 'Hello', tools: [{ name: 'example' }] });
+    select.value = 'morning';
+    expect(request()).toEqual({ text: 'Hello', agentProfile: 'morning' });
+    control('remote').click();
+    type('Tools (JSON)', '[{"name":"example"},{"name":"custom"}]');
+    expect(request()).toEqual({
+      text: 'Hello',
+      agentProfile: 'morning',
+      tools: [{ name: 'custom' }],
+      connections: ['remote'],
+    });
+    const other = await page.client.createProject('Other');
+    await go(`#/projects/${other.id}/playground`, 'Create an agent profile');
+    expect(main()).not.toContain('morning');
   });
 });
 

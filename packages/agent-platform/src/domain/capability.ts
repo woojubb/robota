@@ -9,8 +9,8 @@ export interface ICapabilityContext {
   projectId: string;
   /** The account that owns the project; absent for one an operator made. */
   ownerId?: string;
-  /** The project's connections by name and kind, so a request naming one that is missing is refused. */
-  connections: readonly { name: string; kind: string }[];
+  /** Public settings for this project's named connections. No credential or secret metadata. */
+  connections: readonly { name: string; kind: string; config?: Record<string, unknown> }[];
 }
 
 export interface ICapability<TRequest = unknown> {
