@@ -1,5 +1,10 @@
 # @robota-sdk/agent-app
 
+## 3.1.4
+### Patch Changes
+
+- 93815d5: Open workspaces with long profile paths and let the waiting indicator settle so idle windows release graphics memory.
+
 ## 3.1.3
 ### Patch Changes
 

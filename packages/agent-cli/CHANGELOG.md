@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.7.3
+### Patch Changes
+
+- 0fa29ae: Open workspaces even when the profile path is too long for a local socket. On Windows, a served process can exit when its parent has left diagnostics unread.
+
 ## 4.7.2
 ### Patch Changes
 
