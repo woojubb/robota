@@ -4,6 +4,7 @@
  */
 export * from './agent-run.js';
 export * from './answer.js';
+export * from './mcp-tools.js';
 export * from './read.js';
 export * from './start.js';
 export * from './tokens.js';

@@ -123,11 +123,18 @@ the **Agents** panel appears on the right whenever work is running in the backgr
 ### Sessions
 
 The sidebar lists this folder's saved sessions, each with its name (or the start of its first
-message), when it was last updated, and a dot when it is live. **New session** starts one; clicking
-another session switches to it. A row's **⋯** menu (or a right-click) offers **Rename** and
+message) and when it was last updated. **New session** starts one. Click another session to
+switch to it. A row's **⋯** menu (or a right-click) offers **Rename** and
 **Delete…**, which asks first because it removes the conversation from your computer. `/resume`
 opens the same sidebar. A session file this version cannot read is listed as one collapsed line
 instead of disappearing.
+
+When the host reports activity, live conversations show **Working**, **Idle** or **Needs input**.
+Otherwise a dot marks a live session. The bell counts sessions waiting for a decision, including
+the current one. Tab to **Go to next** or the bell on the collapsed sidebar and press Enter to
+visit the next waiting session in list order. Review the request there. Switching never answers
+it. If you are the only person who can answer an open question, handle it before switching.
+Use **Refresh sessions** to check for changes made from another window.
 
 ### Sending, stopping and queuing
 

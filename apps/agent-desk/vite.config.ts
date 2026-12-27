@@ -3,7 +3,13 @@ import { fileURLToPath } from 'node:url';
 
 import { staticPages } from '@robota-sdk/service-kit/page-build';
 import react from '@vitejs/plugin-react';
-import { build, defineConfig, transformWithEsbuild, type Plugin } from 'vite';
+import {
+  build,
+  defaultClientConditions,
+  defineConfig,
+  transformWithEsbuild,
+  type Plugin,
+} from 'vite';
 
 import { fillEmbedOrigins } from './src/shared/embed-script';
 import { readEmbedScript } from './src/web/embed/build';
@@ -64,6 +70,7 @@ function embedScript(): Plugin {
 
 /** Two pages from one build: the site and owner's desk, and the chat a visitor opens or a site embeds. */
 export default defineConfig({
+  resolve: { conditions: ['source', ...defaultClientConditions] },
   root: web(''),
   publicDir: 'public',
   plugins: [

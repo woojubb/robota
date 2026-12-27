@@ -195,6 +195,11 @@ export function useSessionDirectoryState(
     currentIdRef.current = null;
     sideTargetRef.current = null;
     setBoundSessionId(null);
+    // Retain the saved list during reconnect, but no waiting prompt from the old connection.
+    setSessionListing((previous) => previous && ({
+      ...previous,
+      sessions: previous.sessions.map(({ activity: _activity, ...row }) => row),
+    }));
     refuseSelection('The connection closed before the session change was confirmed.');
   }, [refuseSelection]);
   const switchSession = useCallback(

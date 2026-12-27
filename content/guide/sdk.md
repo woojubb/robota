@@ -484,6 +484,7 @@ given, waits for all of them and returns a combined summary. Each job is `LABEL:
 
 ```
 /agent parallel contract=Plan:"Review the API contract" risks=Explore:"Inspect implementation risks"
+/agent parallel --compare Plan Explore -- Identify the main risks in the API change.
 ```
 
 For lower-level control, `createSubagentSession(options: ISubagentOptions)` builds a child `Session`

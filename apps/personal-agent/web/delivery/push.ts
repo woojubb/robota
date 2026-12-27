@@ -5,6 +5,8 @@
  * for a deliberate press. The page hands the browser's subscription to the agent and checks whether
  * it is still kept; it never displays a push address or key.
  */
+import { browserPush, PushWorkerError } from '@robota-sdk/service-kit/web';
+
 import { ApiError } from '../shell/client.js';
 import { requestNotificationPermission } from './page-notifications.js';
 import type { IPersonalApi } from '../shell/client.js';
@@ -13,7 +15,12 @@ import type { IPushStatusView } from '../../src/delivery/contract.js';
 /** A stable registration that does not control the authenticated page or another app's pages. */
 export const PUSH_WORKER = '/push-worker.js';
 export const PUSH_SCOPE = '/__robota_personal_push__/';
-const WORKER_READY_MS = 15_000;
+export const personalPush = browserPush({
+  scope: PUSH_SCOPE,
+  script: PUSH_WORKER,
+  readyMs: 15_000,
+  page: () => window,
+});
 
 /** Whether this browser can take a push: a worker, the push manager and notifications, on a secure page. */
 export function pushSupported(): boolean {
@@ -32,84 +39,24 @@ export function pushSupported(): boolean {
   }
 }
 
-/** The bytes of a URL-safe base64 key. */
-export function keyBytes(key: string): Uint8Array<ArrayBuffer> {
-  const standard = key.replaceAll('-', '+').replaceAll('_', '/');
-  const padded = standard.padEnd(Math.ceil(standard.length / 4) * 4, '=');
-  return Uint8Array.from(atob(padded), (char) => char.charCodeAt(0));
-}
-
-function sameBytes(left: ArrayBuffer | null, right: Uint8Array): boolean {
-  if (left === null) return false;
-  const bytes = new Uint8Array(left);
-  return bytes.length === right.length && bytes.every((value, index) => value === right[index]);
-}
-
-function isOwnRegistration(registration: ServiceWorkerRegistration | undefined): boolean {
-  const own = new URL(PUSH_SCOPE, window.location.origin).href;
-  const script = (registration?.active ?? registration?.waiting ?? registration?.installing)
-    ?.scriptURL;
-  return registration?.scope === own && script === new URL(PUSH_WORKER, own).href;
-}
-
-/** This page's own subscription, if the browser holds one. Asks for nothing. */
-export async function ownSubscription(): Promise<PushSubscription | undefined> {
-  const registration = await navigator.serviceWorker.getRegistration(PUSH_SCOPE);
-  if (!isOwnRegistration(registration)) return undefined;
-  return (await registration?.pushManager.getSubscription()) ?? undefined;
-}
-
-/** The registration, once its worker is running; given up on rather than waited for forever. */
-async function activeRegistration(
-  registration: ServiceWorkerRegistration,
-): Promise<ServiceWorkerRegistration> {
-  if (registration.active?.state === 'activated') return registration;
-  return new Promise((resolve, reject) => {
-    const watched = new Set<ServiceWorker>();
-    let finished = false;
-    const finish = (error?: Error): void => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      registration.removeEventListener('updatefound', watch);
-      for (const worker of watched) worker.removeEventListener('statechange', watch);
-      if (error === undefined) resolve(registration);
-      else reject(error);
-    };
-    const watch = (): void => {
-      for (const worker of [registration.installing, registration.waiting, registration.active]) {
-        if (worker !== null && !watched.has(worker)) {
-          watched.add(worker);
-          worker.addEventListener('statechange', watch);
-        }
-      }
-      if (registration.active?.state === 'activated') finish();
-    };
-    const timer = setTimeout(() => finish(new Error('The worker did not start')), WORKER_READY_MS);
-    registration.addEventListener('updatefound', watch);
-    watch();
-  });
-}
-
 /**
  * Stop this page's push worker. The agent forgets the address it is told of; one that cannot be told
  * is dropped by the agent when its push service answers that it is gone.
  */
-async function forgetPages(api: IPersonalApi): Promise<void> {
-  for (const registration of await navigator.serviceWorker.getRegistrations()) {
-    if (!isOwnRegistration(registration)) continue;
-    try {
-      const subscription = await registration.pushManager.getSubscription();
-      if (subscription !== null) {
-        const { endpoint } = subscription;
-        await subscription.unsubscribe();
-        await api.unsubscribePush(endpoint);
-      }
-    } catch {
-      // allow-fallback: one worker that will not go must not keep the others from it.
+async function forgetPage(api: IPersonalApi): Promise<void> {
+  const registration = await personalPush.registration();
+  if (!registration) return;
+  try {
+    const subscription = await registration.pushManager.getSubscription();
+    if (subscription && personalPush.owns(registration)) {
+      const { endpoint } = subscription;
+      await subscription.unsubscribe();
+      await api.unsubscribePush(endpoint);
     }
-    await registration.unregister().catch(() => undefined);
+  } catch {
+    // allow-fallback: a failed unsubscribe must not keep the worker registered.
   }
+  if (personalPush.owns(registration)) await registration.unregister().catch(() => undefined);
 }
 
 export type TEnabled =
@@ -126,27 +73,19 @@ export type TEnabled =
 export async function enablePush(api: IPersonalApi): Promise<TEnabled> {
   const permission = await requestNotificationPermission();
   if (permission !== 'granted') return { state: permission === 'denied' ? 'blocked' : 'off' };
-  const existing = await navigator.serviceWorker.getRegistration(PUSH_SCOPE);
-  if (
-    existing?.scope === new URL(PUSH_SCOPE, window.location.origin).href &&
-    !isOwnRegistration(existing)
-  ) {
-    throw new Error('Another worker already uses the notification scope');
-  }
-  const registration = await activeRegistration(
-    await navigator.serviceWorker.register(PUSH_WORKER, { scope: PUSH_SCOPE }),
-  );
-  const key = keyBytes((await api.pushKey()).publicKey);
-  let subscription = await registration.pushManager.getSubscription();
-  // A subscription belongs to the key it was made with; one made with another key cannot take a push.
-  if (subscription !== null && !sameBytes(subscription.options.applicationServerKey, key)) {
-    await subscription.unsubscribe();
-    subscription = null;
-  }
-  subscription ??= await registration.pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: key,
-  });
+  const subscription = await personalPush
+    .subscribe(
+      async () => (await api.pushKey()).publicKey,
+      () => true,
+    )
+    .catch((error: unknown) => {
+      if (!(error instanceof PushWorkerError)) throw error;
+      throw new Error(
+        error.reason === 'timeout'
+          ? 'The worker did not start'
+          : 'Another worker already uses the notification scope',
+      );
+    });
   let status: IPushStatusView;
   try {
     status = await api.subscribePush(subscription.toJSON());
@@ -163,12 +102,12 @@ export async function enablePush(api: IPersonalApi): Promise<TEnabled> {
 
 /** Turn push off for this browser; how many browsers remain subscribed. */
 export async function disablePush(api: IPersonalApi): Promise<IPushStatusView> {
-  await forgetPages(api);
+  await forgetPage(api);
   return api.pushStatus();
 }
 
-/** Stop this origin's workers and remove every browser from the agent. */
+/** Stop this agent's worker here and remove every browser from the agent. */
 export async function disableAllPush(api: IPersonalApi): Promise<IPushStatusView> {
-  if (pushSupported()) await forgetPages(api).catch(() => undefined);
+  if (pushSupported()) await forgetPage(api).catch(() => undefined);
   return api.clearPushSubscriptions();
 }

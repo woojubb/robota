@@ -4,7 +4,7 @@
 ### Patch Changes
 
 - 9697de2: The empty conversation says "Session connected. Send a message to start" only while the session is connected. It said so before the connection was up, and while it was lost.
-- 6392cc8: The React types that the declarations of these packages import are named as an optional peer, `@types/react`. An application that checks declaration files (without `skipLibCheck`) installs `@types/react` beside the package, and the package finds that copy also where a package manager keeps each package in a directory of its own.
+- 6392cc8: `@robota-sdk/agent-ui-web` declares `@types/react` as an optional peer because its declarations import React types. If your application checks declaration files, install `@types/react` alongside `@robota-sdk/agent-ui-web` so the types resolve even when the package manager isolates dependencies.
 - 496b355: An SDK package installs the other `@robota-sdk` packages it needs at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
   
   None of them is left to install as a peer: `agent-interface`, `agent-mcp` and `agent-tools` bring `agent-core`, `agent-roundtable-robota` brings `agent-core` and `agent-session`, and `agent-transport` brings `agent-keyring` and `agent-remote-pairing`.

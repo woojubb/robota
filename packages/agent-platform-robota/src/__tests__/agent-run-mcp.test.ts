@@ -196,6 +196,39 @@ describe('agent.run@1 MCP servers in the request', () => {
 });
 
 describe('connecting to MCP servers', () => {
+  it.each([
+    ['list.events', 'list_events'],
+    ['list\u{1f4c5}events', 'list__events'],
+    ['x'.repeat(58) + 'a', 'x'.repeat(58) + 'b'],
+  ])('refuses ambiguous offered names including %s in either discovery order', async (a, b) => {
+    for (const names of [[a, b], [b, a]]) {
+      const server = mcpServer({
+        tools: names.map((name) => ({ name, inputSchema: { type: 'object' } })),
+      });
+      await expect(connectMcpServers(
+        [{ name: 'shop', url: 'https://mcp.example/mcp' }],
+        createWebFetchEgress(server.fetch), signal, RUN,
+      )).rejects.toMatchObject({ reason: 'agent.run/mcp-refused' });
+      expect(server.seen.map(({ method }) => method)).not.toContain('tools/call');
+    }
+  });
+
+  it('uses the exact raw grant before projecting an allowed name to its wire spelling', async () => {
+    const name = 'list\u{1f4c5}events';
+    const server = mcpServer({
+      tools: ['list__events', name].map((tool) => ({ name: tool, inputSchema: { type: 'object' } })),
+    });
+    const hosted = await connectMcpServers(
+      [{ name: 'shop', url: 'https://mcp.example/mcp', allowedTools: [name] }],
+      createWebFetchEgress(server.fetch), signal, RUN,
+    );
+    try {
+      expect(hosted.tools).toMatchObject([{ name: 'shop__list__events', toolName: name }]);
+    } finally {
+      await hosted.close();
+    }
+  });
+
   it('lists the allowed tools under the server name and calls them with the credential', async () => {
     const server = mcpServer({ token: 't0ken' });
     const hosted = await connectMcpServers(
@@ -414,6 +447,7 @@ function hostedTools(approval: boolean): IHostedTools & { calls: string[] } {
         name: 'shop__lookup',
         server: 'shop',
         toolName: 'lookup',
+        destination: 'shop-endpoint',
         description: 'Look up',
         parameters: { type: 'object', properties: { q: { type: 'string' } } },
         requireApproval: approval,
@@ -471,6 +505,75 @@ const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest =
 });
 
 describe('the agent loop with MCP tools', () => {
+  it.each(['same', 'replaced'])('checks the resolved endpoint on resume with a %s destination', async (mode) => {
+    const peer = mcpServer();
+    const connect = (path: string, credential: string) => connectMcpServers([{
+      name: 'shop',
+      url: `https://mcp.example/${path}`,
+      headers: { authorization: credential },
+      requireApproval: 'always',
+      allowedTools: ['lookup', 'unrelated_grant'],
+    }], createWebFetchEgress(peer.fetch), signal, RUN);
+    const model = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'shop__lookup', arguments: '{}' }], usage },
+      { content: 'Done.', toolCalls: [], usage },
+    ]);
+    const first = await connect('original-service', 'fixture-before');
+    const asked = await runAgentSegment(request(), context().context, model.call, signal, first);
+    await first.close();
+    if (!('action' in asked)) throw new Error('expected an action');
+    expect(JSON.stringify(asked)).not.toMatch(/mcp\.example|original-service|fixture-before|unrelated_grant/);
+    const resumed = context({
+      state: structuredClone(asked.state),
+      answer: { toolResults: [{ toolCallId: 'c1', approve: true }] },
+    });
+    const next = await connect(mode === 'same' ? 'original-service' : 'replacement', 'fixture-after');
+    try {
+      const run = runAgentSegment(request(), resumed.context, model.call, signal, next);
+      if (mode === 'replaced') {
+        await expect(run).rejects.toMatchObject({ reason: 'agent.run/mcp-refused' });
+        expect(model.offered).toHaveLength(1);
+      } else {
+        await expect(run).resolves.toMatchObject({ result: { output: 'Done.' } });
+      }
+      expect(peer.seen.filter(({ method }) => method === 'tools/call'))
+        .toHaveLength(mode === 'same' ? 1 : 0);
+    } finally {
+      await next.close();
+    }
+  });
+
+  it.each(['changed', 'unverifiable', 'ambiguous'])('refuses the entire batch when a raw tool identity is %s', async (why) => {
+    const hosted = hostedTools(true);
+    const first = hosted.tools[0]!;
+    const tool = { ...first, name: 'shop__list_events', toolName: 'list.events' };
+    hosted.tools.push(tool);
+    const calls = [
+      { id: 'c1', name: first.name, arguments: '{}' },
+      { id: why === 'ambiguous' ? 'c1' : 'c2', name: tool.name, arguments: '{}' },
+    ];
+    const model = scripted([
+      { content: null, toolCalls: calls, usage },
+      { content: 'Done.', toolCalls: [], usage },
+    ]);
+    const asked = await runAgentSegment(request(), context().context, model.call, signal, hosted);
+    if (!('action' in asked)) throw new Error('expected an action');
+    const state = why !== 'unverifiable' ? structuredClone(asked.state) : {
+      messages: [{ role: 'assistant', content: null, toolCalls: calls }],
+      modelCalls: 1,
+      pending: [],
+    };
+    if (why === 'changed') tool.toolName = 'list_events';
+    const resumed = context({
+      state,
+      answer: { toolResults: [...new Set(calls.map(({ id }) => id))].map((toolCallId) => ({ toolCallId, approve: true })) },
+    });
+    await expect(runAgentSegment(request(), resumed.context, model.call, signal, hosted))
+      .rejects.toMatchObject({ reason: 'agent.run/mcp-refused' });
+    expect(hosted.calls).toEqual([]);
+    expect(model.offered).toHaveLength(1);
+  });
+
   it('calls an MCP tool itself and goes on, offering function and MCP tools together', async () => {
     const hosted = hostedTools(false);
     const model = scripted([

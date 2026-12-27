@@ -58,7 +58,9 @@ SDK packages (@robota-sdk/*)
                         agent-platform-robota (private until released: Robota capabilities for the
                         hosting kit, starting with agent.turn@1 on a Robota session; its ./contract
                         entry is agent.run@1 for its callers, without the SDK)
-  Presentation          agent-ui-terminal (React + Ink)
+  Presentation          agent-ui (shared selection and message input, optional React binding)
+                        agent-a2ui (A2UI messages and optional React surfaces, independent of transport)
+                        agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
                         agent-gui-web (private GUI web app)
   Assembly              agent-framework: InteractiveSession, createQuery, createAgentRuntime,
@@ -76,7 +78,7 @@ SDK packages (@robota-sdk/*)
                         agent-provider-native-runtime (private: runs a pinned local native agent
                         runtime as a managed-run provider under the host journal; never published)
   Building blocks       agent-tools (its ./defaults entry is the default tool set, Node only) ·
-                        agent-plugin · agent-mcp · agent-session-analytics ·
+                        agent-plugin · agent-mcp · agent-a2a · agent-session-analytics ·
                         agent-telemetry-otel ·
                         agent-provider (one subpath per vendor; vendor SDKs are optional peers) ·
                         knowledge-wiki (private: what an agent remembers about one person, as pages of
@@ -129,6 +131,13 @@ been released (the personal agent) builds on the workspace SDK until its first r
 product modules it shares with the CLI keep their own published pins.
 Coordinated changes can be checked against packed SDK artifacts in an isolated workspace.
 
+**What a renderer owns.** Terminal and workspace web clients share selection through `agent-ui`.
+The desktop, local browser and paired clients render the same workspace surface. A served page and a
+native window resolve capabilities through the web runtime host. Secure windows require their admitted
+channel. The hosted assistant and visitor chat use the message composer without depending on the
+workspace runtime. Which data may be kept, which operation is allowed and when a message is accepted
+belong to the caller. A user-interface decision cannot authorize a tool.
+
 **Where product code lives.** Product code means something only inside one product: its domain rules,
 screens, HTTP contract and stores. It lives in the folder of the composition root that uses it. When a
 second root uses it, it moves to a private package in that same change, never earlier. Everything that means
@@ -143,7 +152,10 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 > `agent-ui-terminal` depends on `agent-transport` and `agent-framework`. `agent-subagent-runner` sits above the
 > framework because it assembles child sessions through it. Of the `@robota-sdk` packages,
 > `agent-mcp` depends on `agent-core` and, from its `./node` entry alone, on `agent-os`; the CLI connects
-> it to the session. `agent-framework`'s `runGroupChat` is a facade
+> it to the session. [`agent-a2a`](packages/agent-a2a/README.md) connects independent agents.
+> It pins `agent-core` for the tool adapter. The client does not import it. Only the
+> server router uses Express. The host supplies an agent callback and authenticates each caller.
+> `agent-framework`'s `runGroupChat` is a facade
 > over the `agent-roundtable` leaf's `Roundtable` (Assembly → Leaves, a downward edge): the core owns
 > the only turn loop, and the framework never depends on `agent-roundtable-robota`, which sits in
 > Runtime for the product's own Session/Robota participants.
@@ -164,11 +176,11 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 
 - **Strict one-way dependency direction** — No bidirectional production dependencies. A package owns
   its public surface instead of forwarding another package's (see `RE-EXPORT`).
-- **Products stand on Robota** — An app uses what Robota has and never implements it a second time,
-  in the app or beside it; where Robota cannot carry a product yet, it is refactored until it can. A
-  second copy learns what the first one lacks, and neither is ever whole. A customer of the hosted
-  server stays outside it all the same: the client of the public HTTP API is the interface, and
-  nothing of the server runs in the product.
+- **Products stand on Robota** — Never implement the same behavior twice. Reuse or extend the package
+  that owns it. When callers need the same guarantees and no package fits, extract the smallest neutral
+  package that serves those callers. Migrate all callers and delete the copies in the same change.
+  Keep distinct trust, ownership and host policies in adapters. Design for actual consumers.
+  Products use the hosted server only through its public HTTP client and run none of its server code.
 - **Ports and adapters** — Core packages define port interfaces. Adapters implement them. No direct infrastructure coupling.
 - **SPEC as contract** — Each package's `docs/SPEC.md` records its purpose, contract, invariants and
   design decisions; a change to a contract rewrites the matching SPEC sentence.
@@ -211,10 +223,10 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-remote-pairing`, `agent-roundtable`, `agent-roundtable-robota`, `agent-session-analytics`,
   `agent-telemetry-otel`, `agent-provider`, `agent-transport`,
   `product-config`,
-  `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`,
+  `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`, `agent-a2a`,
   `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
   `service-kit`, `knowledge-wiki`
-- **Browser (DOM)**: `agent-ui-web`, `agent-gui-web` — free of Node
+- **Browser (DOM)**: `agent-ui` and `agent-a2ui` (only their React bindings need a DOM), `agent-ui-web`, `agent-gui-web` — free of Node
   like the neutral packages, and they also need a DOM.
 - **Node host**: `agent-cli`, `agent-ui-terminal`, `agent-os`, `agent-local-host`,
   `agent-organization-host`, `agent-subagent-runner`,

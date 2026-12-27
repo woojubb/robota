@@ -1,24 +1,22 @@
 # AGENTS.md
 
-Robota — a TypeScript agent monorepo. Read [VISION.md](VISION.md) at the start of every development task; use its guiding question when choosing direction or assessing changes.
-Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). `**/docs/SPEC.md` holds only what the code cannot tell: Purpose,
-Contract (the intent of its guarantees), Invariants, Non-goals, Design decisions with reasons. Most changes leave it
-untouched. Never write what code or tests show (listings, inventories, orders, limits, steps), issue numbers, stages
-or dates; when the contract changes, rewrite the existing sentence instead of appending a paragraph.
+Robota is a TypeScript agent monorepo. Start every development task with [VISION.md](VISION.md). Use its guiding question to choose direction and assess changes.
+`**/docs/SPEC.md` covers only what code cannot explain about purpose, contract, invariants, non-goals and design rationale.
+Omit what code or tests show, issue numbers, stages and dates. When the contract changes, rewrite its sentence instead of appending a paragraph.
 
 ## Workflow
 
-Use the pstack plugin for design, implementation and verification. The following rules cover Robota-specific constraints.
+Use the pstack plugin for design, implementation and verification.
 
-- The repository is global: code, tests, docs, commits and GitHub artifacts are English. Korean lives only in the localization
-  data listed in `scripts/harness/check-repository-language.mjs` (`pnpm lint` enforces it); the user's language is for conversation only.
-  Code, tests and messages carry no backlog IDs, issue or PR numbers or stage labels (the same check enforces it): write the reason, not the ticket.
-  Recorded research states the pattern or finding, never another vendor's product name.
+- Use English for code, tests, docs, commits and GitHub artifacts. Use the user's language in conversation. Korean belongs only in the localization data listed in `scripts/harness/check-repository-language.mjs`.
+  Give reasons in code, tests and messages. Omit backlog IDs, issue or PR numbers and stage labels. Record research findings without other vendors' product names.
 - Before proposing or starting work, check open issues, PRs, branches, issue comments and parallel sessions for scope and ownership. For every substantial feature request, including one made in chat, reuse a matching issue or open one before development. Verify the author is repository owner `woojubb`. Stop immediately on any other author. Group related findings from a session in one issue.
-- Start from that issue and freshly fetched `origin/develop`. Before coding, research current behavior, prior decisions and relevant primary sources. Record findings, outcome, acceptance, design and risks in one issue comment.
+- Start from that issue and freshly fetched `origin/develop`. Before coding, research current behavior, prior decisions and primary sources. Record findings, outcome, acceptance, design and risks in one issue comment.
+- Before implementing **every feature**, search package exports and app code for matching behavior and trace the callers. Always assess [refactoring the existing package](ARCHITECTURE.md#key-architectural-decisions), including splitting responsibilities, moving host dependencies behind ports or extracting shared code.
+  Do not code until the issue comment records paths checked, affected callers, the refactoring assessment, decision and verification plan. Prefer reuse or extension. If a refactor or neutral extraction is needed, migrate all callers and delete the copies together. New implementation requires evidence that reuse and refactoring cannot meet the guarantees.
 - Commit and push each meaningful step. Edit that comment in place with branch, PR, progress, remaining work and open decisions. Keep each PR scoped to one issue. Close verified work with PR and commit evidence and track any remainder in one new issue.
-- Merge through a PR with green CI and [`pr-review-reviewer`](.claude/agents/pr-review-reviewer.md) approval of the completed diff, posted on the PR with the head SHA and its `ACTIONABLE FINDINGS` line. Resolve MUST/SHOULD;
-  re-review affected fixes, not approved work without new evidence. Wait for CI in a bounded foreground command (`gh pr checks <n> --watch`) and act on the result in the same turn. Then merge; never push to `develop` or `main` directly.
+- Require green CI and [`pr-review-reviewer`](.claude/agents/pr-review-reviewer.md) approval of the completed PR diff. Post approval with the head SHA and `ACTIONABLE FINDINGS` line on the PR.
+  Resolve MUST/SHOULD. Re-review only affected fixes unless new evidence warrants more. Wait for CI in a bounded foreground command (`gh pr checks <n> --watch`) and act on the result in the same turn. Then merge through the PR. Never push to `develop` or `main` directly.
 - After merging a PR, delete its local and remote head branches without asking (never `develop` or `main`); ask only when a concrete reason to retain the branch needs the owner's decision.
 - A product slash command or skill that is added or changed carries a description written for the model (what it
   does, when to use it, what it returns) and a deliberate, tested choice of model invocation: what the model should

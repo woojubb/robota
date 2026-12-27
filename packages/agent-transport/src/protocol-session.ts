@@ -45,7 +45,10 @@ export interface IProtocolSession
     // reads a finished call's view (`read-app-view`).
     ISessionRuntimeTools,
     ISessionToolAppViews,
-    Partial<ISessionQueueInspection> {}
+    Partial<ISessionQueueInspection> {
+  /** A movable connection slot shares the live prompt owner's identity. Never serialized. */
+  getPromptScope?(): object;
+}
 
 /**
  * A protocol session that ALSO answers the Project panel's reads. `Partial` (not a fourth

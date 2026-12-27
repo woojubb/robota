@@ -51,6 +51,14 @@ export interface IItem {
   undelivered?: true;
 }
 
+/** A short excerpt and the position of its original message. */
+export interface IThreadMatch {
+  pos: number;
+  who: 'person' | 'assistant';
+  text: string;
+  at: string;
+}
+
 export type TDoing = 'thinking' | 'recalling' | 'searching' | 'reading' | 'noting' | 'planning';
 
 /** The message being answered now. */

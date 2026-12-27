@@ -1,11 +1,4 @@
-import { useState, type ChangeEvent, type KeyboardEvent } from 'react';
-
-/** What browsers report for a key that an input method is still using, also right after it finished. */
-const INPUT_METHOD_KEY = 229;
-
-/** An Enter that picks a syllable or a candidate belongs to the input method, not to the page. */
-export const isComposing = ({ nativeEvent, keyCode }: KeyboardEvent): boolean =>
-  nativeEvent.isComposing || keyCode === INPUT_METHOD_KEY;
+import { useState, type ChangeEvent } from 'react';
 
 const plain = (words: string) => words.trim().normalize('NFC').toLowerCase();
 

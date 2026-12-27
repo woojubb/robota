@@ -25,7 +25,7 @@ function service() {
     response_types_supported: ['code'], authorization_response_iss_parameter_supported: true,
     client_id_metadata_document_supported: true,
   };
-  const config = { reject: false, revoke: 200, refresh: true, tools: true, grant: 'events.read', result: 'Friday' };
+  const config = { reject: false, revoke: 200, refresh: true, tools: ['read'], grant: 'events.read', result: 'Friday' };
   const exchanges: URLSearchParams[] = [];
   const revoked: string[] = [];
   const sent: string[] = [];
@@ -55,7 +55,7 @@ function service() {
     const result = method === 'initialize'
       ? { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'Calendar', version: '1' } }
       : method === 'tools/list'
-        ? { tools: config.tools ? [{ name: 'read', inputSchema: { type: 'object' } }] : [] }
+        ? { tools: config.tools.map((name) => ({ name, inputSchema: { type: 'object' } })) }
         : { content: [{ type: 'text', text: config.result }] };
     return Response.json({ jsonrpc: '2.0', id, result });
   });
@@ -128,7 +128,7 @@ it.each(['expired', 'cancelled', 'wrong-issuer', 'session-ended', 'denied', 'sco
     if (failure === 'wrong-issuer') body.issuer = ORIGIN + '/other';
     if (failure === 'denied') config.reject = true;
     if (failure === 'scope') config.grant = 'events.read events.send';
-    if (failure === 'catalog') config.tools = false;
+    if (failure === 'catalog') config.tools = [];
     expect((await s.request(FINISH, { body })).status).not.toBe(200);
     expect(s.sql.all('SELECT * FROM connection_credentials')).toEqual([]);
     expect(s.sql.all('SELECT * FROM connection_logins')).toEqual([]);
@@ -138,6 +138,15 @@ it.each(['expired', 'cancelled', 'wrong-issuer', 'session-ended', 'denied', 'sco
     if (!['denied', 'catalog', 'scope'].includes(failure)) expect(exchanges).toHaveLength(0);
   },
 );
+
+it('keeps distinct OAuth tool names that would coincide on the platform', async () => {
+  const { s, body, config } = await start();
+  config.tools = ['list\u{1f4c5}events', 'list__events'];
+  const result = await s.request<{ connection: IConnectionView }>(FINISH, { body });
+  expect(result.status).toBe(200);
+  expect(result.body.connection.tools.map(({ name }) => name)).toEqual(config.tools);
+  expect(s.ports.connections.forRun()).toEqual([]);
+});
 
 it.each([true, false])('refreshes only for an approved call and reports remote revocation, refresh = %s', async (ok) => {
   const { s, body, config, sent, exchanges, revoked } = await start();

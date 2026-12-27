@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import PendingActionPrompt from '../PendingActionPrompt.js';
 import { formatKeyHints } from '../key-hint-footer.js';
-import { driveClock, mount, press } from './helpers/ink-input.js';
+import { driveClock, mount, press, settle } from './helpers/ink-input.js';
 
 import type { IActionRequest } from '@robota-sdk/agent-core';
 
@@ -82,6 +82,49 @@ describe('PendingActionPrompt (unified action renderer)', () => {
     await press(stdin, ' ');
     await press(stdin, ENTER);
     expect(onAnswer).toHaveBeenCalledWith({ type: 'answer', values: ['a', 'b'] });
+  });
+
+  it('limits defaults to offered values and submits them in option order', async () => {
+    const onAnswer = vi.fn();
+    const request: IActionRequest = {
+      id: 'tags',
+      title: 'Pick tags',
+      options: [
+        { value: 'a', label: 'Alpha' },
+        { value: 'b', label: 'Beta' },
+        { value: 'c', label: 'Gamma' },
+      ],
+      maxSelect: 2,
+      default: { values: ['unknown', 'c', 'b', 'a'] },
+    };
+    const { stdin } = await mount(<PendingActionPrompt request={request} onAnswer={onAnswer} />);
+    await press(stdin, ENTER);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ type: 'answer', values: ['a', 'b'] });
+  });
+
+  it('resets a checklist when another question reuses the request id', async () => {
+    const onAnswer = vi.fn();
+    const request: IActionRequest = {
+      id: 'tags',
+      title: 'Pick tags',
+      options: [
+        { value: 'a', label: 'Alpha' },
+        { value: 'b', label: 'Beta' },
+      ],
+      maxSelect: 2,
+    };
+    const view = await mount(<PendingActionPrompt request={request} onAnswer={onAnswer} />);
+    await press(view.stdin, DOWN);
+    await press(view.stdin, ' ');
+    expect(view.lastFrame()).toContain('[x] Beta');
+
+    const replacement = { ...request, minSelect: 0 };
+    await settle(() =>
+      view.rerender(<PendingActionPrompt request={replacement} onAnswer={onAnswer} />),
+    );
+    expect(view.lastFrame()).toContain('[ ] Beta');
+    await press(view.stdin, ENTER);
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ type: 'answer', values: [] });
   });
 
   it('free-text with masked: hides input and answers with typed text', async () => {

@@ -583,6 +583,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     maySelectSession,
   );
   const { requestSessions, setSessionSidebarOpen } = sessionDirectoryState;
+
   const recheckHostedBinding = useCallback(
     (sessionId: string): void => {
       expectedHostedStatusIdRef.current = sessionId;
@@ -697,8 +698,11 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
       if (handleSchedulesMessage(msg)) return;
       switch (msg.type) {
         case 'surface_role': {
+          const joiningDriver = roleRef.current !== 'drive' && msg.role === 'drive';
           roleRef.current = msg.role;
           setRole(msg.role);
+          // A resumed connection can have no session directory and no new frame for an open prompt.
+          if (!hosted && joiningDriver) send({ type: 'get-prompts' });
           if (hosted && !sessionReadyRef.current) sendSelection({ type: 'get-status' });
           break;
         }
@@ -954,6 +958,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           send({ type: 'get-commands' });
           send({ type: 'get-execution-workspace' });
           send({ type: 'get-pending' });
+          if (roleRef.current === 'drive') send({ type: 'get-prompts' });
           requestSessions();
           requestSchedules();
           break;
@@ -1335,6 +1340,9 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           expectedHostedStatusIdRef.current = undefined;
           setOwnDriverId(null);
           clearSessionActivity();
+        } else {
+          // Only a fresh binding can confirm which questions are still open.
+          setPendingPrompts([]);
         }
         clearBinding();
         roleRef.current = null;

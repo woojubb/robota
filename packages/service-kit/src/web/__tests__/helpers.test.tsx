@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { isComposing, useTyped } from '../typing.js';
+import { useTyped } from '../typing.js';
 import { placeOf, zonesByRegion } from '../zones.js';
 
 describe('the list of time zones', () => {
@@ -41,13 +41,5 @@ describe('what is typed', () => {
     expect(['', 'Caf', 'Cafe Mina'].map(confirmed)).toEqual([false, false, false]);
     expect(['Caf\u00e9 Mina', ' cafe\u0301 MINA '].map(confirmed)).toEqual([true, true]);
     expect([input.autocomplete, input.getAttribute('spellcheck')]).toEqual(['off', 'false']);
-  });
-
-  it('knows an Enter that belongs to the input method and not to the page', () => {
-    const seen = vi.fn();
-    render(<input aria-label="box" onKeyDown={(event) => seen(isComposing(event))} />);
-    for (const key of [{ isComposing: true }, { keyCode: 229 }, { keyCode: 13 }])
-      fireEvent.keyDown(screen.getByLabelText('box'), { key: 'Enter', ...key });
-    expect(seen.mock.calls.flat()).toEqual([true, true, false]);
   });
 });

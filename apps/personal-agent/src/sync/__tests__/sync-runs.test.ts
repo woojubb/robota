@@ -2,7 +2,8 @@
  * How a sync run is told where to start and when it is worth reporting, with the goal book and the
  * library in memory and a service whose state a test sets.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { carriesSecretValue } from '@robota-sdk/knowledge-wiki';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { CaseBook } from '../../cases/book.js';
 import { ConnectorBook, createMemoryConnectorStore } from '../../connectors/book.js';
@@ -12,6 +13,7 @@ import { createMemoryCaseStore } from '../../cases/store.js';
 import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
 import { createMemoryKnowledgeStore } from '../../testing/knowledge-memory-store.js';
 import { createOfferTools } from '../../tasks/offers/tools.js';
+import { connectorReference, originOfConnector } from '../keep.js';
 import { syncRunTools } from '../sync.js';
 
 import { SYNC_OVERLAP_MINUTES, createSyncRuns } from '../runs.js';
@@ -330,14 +332,33 @@ describe('whether a sync run is worth reporting', () => {
     expect(await runs.quiet(goal)).toBe(true);
   });
 
-  it('is reported when it added something to the library', async () => {
-    const { runs, goal, wiki, mail, reads } = await setup();
+  it.each([false, true])('reports a new library fact (also opened a case: %s)', async (opened) => {
+    // The last sixteen digits of this connector UUID pass the card checksum.
+    const uuid = vi
+      .spyOn(crypto, 'randomUUID')
+      .mockReturnValueOnce('aaaaaaaa-aaaa-4aaa-8000-000000000003');
+    onTestFinished(() => {
+      uuid.mockRestore();
+    });
+    const { runs, goal, wiki, cases, mail, reads } = await setup();
+    expect(carriesSecretValue(mail.id)).toBe(true);
     await runs.shape(goal);
     reads.succeeded += 1;
-    await wiki.remember({
+    if (opened) {
+      await cases.open({
+        title: 'New sign-in',
+        noticed: 'A mail says a new sign-in happened at 10:02.',
+        source: 'mail:message-1',
+        connectorId: mail.id,
+      });
+    }
+    await wiki.rememberConnectorFact({
       pageTitle: 'Mina',
       claim: 'Dinner on Friday',
-      source: { origin: 'mail', reference: `connector:${mail.id} Plans` },
+      source: {
+        origin: originOfConnector(mail.kind),
+        reference: connectorReference(mail.id, 'Plans'),
+      },
     });
     expect(await runs.quiet(goal)).toBe(false);
   });
@@ -395,24 +416,6 @@ describe('whether a sync run is worth reporting', () => {
       connectorId: mail.id,
     });
     expect(await runs.quiet(goal)).toBe(true);
-  });
-
-  it('is reported when it opened a case and also added something to the library', async () => {
-    const { runs, goal, cases, wiki, mail, reads } = await setup();
-    await runs.shape(goal);
-    reads.succeeded += 1;
-    await cases.open({
-      title: 'New sign-in',
-      noticed: 'A mail says a new sign-in happened at 10:02.',
-      source: 'mail:message-1',
-      connectorId: mail.id,
-    });
-    await wiki.remember({
-      pageTitle: 'Mina',
-      claim: 'Dinner on Friday',
-      source: { origin: 'mail', reference: `connector:${mail.id} Plans` },
-    });
-    expect(await runs.quiet(goal)).toBe(false);
   });
 
   it('is reported when it opened a case but a read failed, or the connection is gone', async () => {

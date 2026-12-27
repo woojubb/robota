@@ -7,12 +7,14 @@ import {
   rememberSessionForRestore,
   useWsSession,
   useSessionClient,
+  type IClientTrustQuestion,
+  type TClientTrustChoice,
   type IWsSessionState,
   type TMakeSessionClient,
 } from '@robota-sdk/agent-ui-web/client';
 import { useEffect, useMemo, useState } from 'react';
 
-import type { IGuiHost, IGuiTrustQuestion, TGuiTrustChoice } from './gui-host.js';
+import type { IGuiHost } from './gui-host.js';
 
 /**
  * The GUI compose-root: a thin binding over the GUI presentation core (`@robota-sdk/agent-ui-web`). It
@@ -136,13 +138,13 @@ function TrustQuestion({
   question,
   answer,
 }: {
-  question: IGuiTrustQuestion;
-  answer: (choice: TGuiTrustChoice) => Promise<{ error?: string }>;
+  question: IClientTrustQuestion;
+  answer: (choice: TClientTrustChoice) => Promise<{ error?: string }>;
 }): React.ReactElement {
   const { identity } = useProductIdentity();
   const [answering, setAnswering] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const choose = (choice: TGuiTrustChoice): void => {
+  const choose = (choice: TClientTrustChoice): void => {
     setAnswering(true);
     setFailed(null);
     answer(choice).then(
@@ -234,7 +236,7 @@ function AppContent({ host }: { host: IGuiHost }): React.ReactElement {
   // `detail` is what the sidecar said before it stopped — the reason, and often the fix.
   const [fatal, setFatal] = useState<{ generation: object; detail?: string } | null>(null);
   // Asked before the endpoint: in a folder not trusted yet the host starts nothing until the answer.
-  const [trust, setTrust] = useState<{ generation: object; question: IGuiTrustQuestion } | null>(null);
+  const [trust, setTrust] = useState<{ generation: object; question: IClientTrustQuestion } | null>(null);
 
   useEffect(() => {
     let cancelled = false;

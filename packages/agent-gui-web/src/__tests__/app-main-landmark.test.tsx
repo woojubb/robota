@@ -14,12 +14,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../App.js';
 
-import type { IGuiHost, IGuiTrustQuestion, TGuiHostState } from '../gui-host.js';
+import type { IClientTrustQuestion, TClientRuntimeState } from '@robota-sdk/agent-ui-web/client';
+import type { IGuiHost } from '../gui-host.js';
 
 afterEach(cleanup);
 
 function hostThatStops(): { host: IGuiHost; stop: () => void } {
-  let listener: ((state: TGuiHostState, detail?: string) => void) | null = null;
+  let listener: ((state: TClientRuntimeState, detail?: string) => void) | null = null;
   const host: IGuiHost = {
     kind: 'desktop',
     getEndpoint: () => new Promise(() => {}),
@@ -43,7 +44,7 @@ function desktopHostAwaitingEndpoint(): IGuiHost {
   };
 }
 
-const QUESTION: IGuiTrustQuestion = { folder: '/work/repo', loads: [] };
+const QUESTION: IClientTrustQuestion = { folder: '/work/repo', loads: [] };
 
 function desktopHostWithTrustQuestion(): IGuiHost {
   return {

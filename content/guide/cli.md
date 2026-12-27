@@ -553,6 +553,24 @@ Each skill becomes a slash command: `/audit src/index.ts` runs the `audit` skill
 `/skills` lists them. Skills from plugins show their plugin (`/audit (my-plugin) ...`), and plugin
 commands use `plugin:command` (`/my-plugin:audit`).
 
+After a task goes well, write down the procedure you want to reuse. In an interactive local session,
+enter a name, a short description and the steps on one line.
+
+```text
+/skill-save review-patch Review a patch | Read the diff, list risks and suggest a test.
+```
+
+Check the steps and choose **Yes** to save. The default is **No**. The skill contains only the
+name, description and steps you entered. It never copies the conversation. Leave out secrets, shell
+expansions and placeholders. The file is plain text at `<user-state>/skills/<name>/SKILL.md` and
+is available across workspaces that use the same user state. Choose an unused name. Saving never
+overwrites a skill.
+
+Start a new session, check `/skills` and run `/review-patch`. A project skill with the same name
+takes precedence. The model cannot save or invoke a personal skill created this way. Saving is
+unavailable in safe mode, secure conversations, print mode and sessions started with
+`--no-session-persistence`.
+
 The agent activates a skill through the `/skills` command tool (`__PRODUCT_MODEL_TOOL_PREFIX__skills` with
 `args: "<skill-name> [args]"`), guided by the skill descriptions in its system prompt. Mentioning a
 skill in text does not activate it.
@@ -617,6 +635,15 @@ different from the SDK's runtime plugins for the `Robota` class; both are covere
   `send <agent-id> <prompt>`, `stop <agent-id>`, `close <agent-id>`. The agent uses the same command
   to delegate work. Subagents get their own conversation and tools and inherit the session's hooks and
   permissions.
+- **Compare independent attempts.** In a Git project, use
+  `/agent parallel --compare Plan Explore -- Find the cause of the failing test`.
+  Choose two or more agent names from `/agent list`. Repeat a name to get independent attempts.
+  Each job gets the same prompt after `--` and starts in its own Git worktree at the committed
+  revision. Uncommitted edits in the parent stay there. The jobs share the repository and inherit
+  normal permissions. Each can incur model usage. A host without worktree support cannot run this
+  comparison. Add `--detach` directly after `--compare` to keep working, then use the printed
+  `/agent wait` command. Compare the summaries and use `/agent read` with a job ID for details.
+  Use `/agent list` to find retained changes. Review and merge them yourself.
 - **Background tasks.** `/background list | read <task-id> [offset] | cancel <task-id> | close <task-id>`
   covers every background job, including a `/fork`.
 - **Repeat a prompt.** `/loop 5m check the build` repeats on a fixed cadence; `/loop check the build`
@@ -960,6 +987,7 @@ available in the current session.
 | `/user-local [storage\|memory]`                                            | Inspect user-local storage and memory                                 |
 | `/rewind [list\|inspect\|restore\|code\|rollback\|fork\|switch\|branches]` | Edit checkpoints                                                      |
 | **Work**                                                                   |                                                                       |
+| `/skill-save <name> <description> \| <steps>`                              | Review and save a personal skill for future sessions                   |
 | `/skills [list\|<skill> [args]]`                                           | List or run skills                                                    |
 | `/agent ...`                                                               | Background subagent jobs                                              |
 | `/background [list\|read\|cancel\|close]`                                  | Background tasks                                                      |

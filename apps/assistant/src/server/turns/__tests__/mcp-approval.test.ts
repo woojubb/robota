@@ -5,20 +5,20 @@ import type { IItem, IMcpApprovalView } from '../../../shared/contract';
 import { stage } from '../../__tests__/stage';
 import { createConnections } from '../../connections';
 
-const service = async () => ({
+const service = (name = 'list.events') => async () => ({
   server: 'Calendar',
-  tools: [{ name: 'list.events', description: 'Find events' }],
+  tools: [{ name, description: 'Find events' }],
 });
 
-async function connected() {
+async function connected(tool = 'list.events') {
   const s = stage({ locale: 'en' });
-  const connections = createConnections(s.core, s.ports, service);
+  const connections = createConnections(s.core, s.ports, service(tool));
   const added = await connections.feature.routes['POST /connections']({
     params: [], query: {}, body: { name: 'calendar', url: 'https://calendar.example/mcp' },
     session: 'session-1',
   });
   await connections.feature.routes['PATCH /connections/:id']({
-    params: [added.connection.id], query: {}, body: { enabledTools: ['list.events'] },
+    params: [added.connection.id], query: {}, body: { enabledTools: [tool] },
     session: 'session-1',
   });
   const unrelated = await connections.feature.routes['POST /connections']({
@@ -26,17 +26,17 @@ async function connected() {
     session: 'session-1',
   });
   await connections.feature.routes['PATCH /connections/:id']({
-    params: [unrelated.connection.id], query: {}, body: { enabledTools: ['list.events'] },
+    params: [unrelated.connection.id], query: {}, body: { enabledTools: [tool] },
     session: 'session-1',
   });
   return s;
 }
 
-async function ask(s: Awaited<ReturnType<typeof connected>>) {
+async function ask(s: Awaited<ReturnType<typeof connected>>, name = 'calendar__list_events') {
   s.platform.state.script = () => [
     {
       calls: [{
-        name: 'calendar__list_events', server: 'calendar', arguments: { day: 'Friday' },
+        name, server: 'calendar', arguments: { day: 'Friday' },
       }],
     },
     { output: 'Your calendar has an event on Friday.' },
@@ -55,19 +55,22 @@ async function ask(s: Awaited<ReturnType<typeof connected>>) {
   return { run, approval: card.approval };
 }
 
-it('holds an exact remote call, survives restart and answers with the saved approval once', async () => {
-  const s = await connected();
-  const { run, approval } = await ask(s);
+it.each([
+  ['list.events', 'calendar__list_events'],
+  ['list\u{1f4c5}events', 'calendar__list__events'],
+])('holds the exact %s call, survives restart and answers with the saved approval once', async (tool, name) => {
+  const s = await connected(tool);
+  const { run, approval } = await ask(s, name);
   expect(run.status).toBe('requires_action');
   expect(run.answered).toHaveLength(0);
   expect(approval).toMatchObject({
-    service: 'calendar', url: 'https://calendar.example/mcp', tool: 'list.events',
+    service: 'calendar', url: 'https://calendar.example/mcp', tool,
     arguments: { day: 'Friday' }, state: 'waiting',
   } satisfies Partial<IMcpApprovalView>);
   expect(s.ports.connections.byName('calendar')?.state).toBe('discovered');
   expect(Date.parse(approval.expiresAt) - s.world.now).toBe(15 * 60_000);
   expect(run.request.mcpServers).toMatchObject([{
-    name: 'calendar', allowedTools: ['list.events'], requireApproval: 'always',
+    name: 'calendar', allowedTools: [tool], requireApproval: 'always',
   }]);
   expect(run.request.mcpServers).toHaveLength(1);
   expect(run.request.tools?.every(({ name }) => name === 'recall' || name === 'list_entries'))
@@ -97,6 +100,22 @@ it('holds an exact remote call, survives restart and answers with the saved appr
   expect(s.ports.connections.byName('calendar')?.state).toBe('responded');
   expect(s.ports.connections.byName('calendar')?.lastUsedAt).toBeDefined();
   expect(s.ports.connections.byName('notes')?.state).toBe('discovered');
+});
+
+it('refuses an old waiting grant that is ambiguous on the platform, keeping its saved card readable', async () => {
+  const s = await connected('list__events');
+  const { approval } = await ask(s, 'calendar__list__events');
+  const names = ['list__events', 'list\u{1f4c5}events'];
+  s.sql.run("UPDATE connections SET tools = ?, enabled_tools = ? WHERE name = 'calendar'",
+    JSON.stringify(names.map((name) => ({ name, description: 'List' }))), JSON.stringify(names));
+  s.restart();
+  expect(s.ports.connections.byName('calendar')?.enabledTools).toEqual(names);
+  expect(s.ports.mcpApprovals.view(approval.id)?.tool).toBe('list__events');
+  const answer = await s.request<{ approval: IMcpApprovalView }>(
+    `POST /mcp-approvals/${approval.id}`, { body: { approve: true } },
+  );
+  expect(answer.body.approval.state).toBe('declined');
+  expect(s.ports.connections.forRun().some(({ name }) => name === 'calendar')).toBe(false);
 });
 
 it('keeps one decision when the platform accepted it but its reply was lost', async () => {
@@ -141,7 +160,7 @@ it('declines a stale endpoint when an alias is deleted and then reused', async (
   const before = s.ports.connections.byName('calendar');
   if (!before) throw new Error('Connection is missing');
   expect((await s.request(`DELETE /connections/${before.id}`)).status).toBe(200);
-  const replacement = createConnections(s.core, s.ports, service);
+  const replacement = createConnections(s.core, s.ports, service());
   await replacement.feature.routes['POST /connections']({
     params: [], query: {}, body: { name: 'calendar', url: 'https://replacement.example/mcp' },
     session: 'session-1',

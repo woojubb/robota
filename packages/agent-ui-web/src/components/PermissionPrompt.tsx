@@ -1,5 +1,6 @@
 'use client';
 
+import { createActionSelection, messageKey, type IActionSelection } from '@robota-sdk/agent-ui';
 import { MessageCircleQuestion, ShieldAlert, Square, SquareCheck } from 'lucide-react';
 import React, {
   forwardRef,
@@ -83,42 +84,6 @@ function isDestructiveAskOption(requestId: string | undefined, value: string): b
   return requestId === 'provider-profile-action' && value === 'delete';
 }
 
-type TAskRequest = Extract<TPendingPrompt, { kind: 'ask' }>['request'];
-type TAskOption = NonNullable<TAskRequest['options']>[number];
-
-/** What a multi-select ask (`maxSelect` above 1) lets the person tick; see `readMultiSelect`. */
-interface IMultiSelect {
-  min: number;
-  max: number;
-  /** The options that can be ticked, in the order the answer lists them. */
-  options: readonly TAskOption[];
-  /** The ticks a prompt starts with. */
-  defaults: ReadonlySet<string>;
-}
-
-/**
- * The multi-select shape of an ask, or undefined for every other ask (which answers on click). The
- * rules mirror the terminal checklist (`MultiSelectList` in agent-ui-terminal): `minSelect` (default 1)
- * gates the submit, and `maxSelect` caps the ticks — a toggle beyond the cap is ignored, never swapped
- * for the oldest tick. `default.values` pre-select; a default that names no option is dropped, and
- * more defaults than the cap keep the first ones in option order, so the answer never breaks the cap.
- */
-function readMultiSelect(request: TAskRequest): IMultiSelect | undefined {
-  const max = request.maxSelect ?? 1;
-  if (max <= 1) return undefined;
-  const options = (request.options ?? []).filter(
-    (opt) => !isDestructiveAskOption(request.id, opt.value),
-  );
-  const wanted = new Set(request.default?.values ?? []);
-  const defaults = options.filter((opt) => wanted.has(opt.value)).slice(0, max);
-  return {
-    min: request.minSelect ?? 1,
-    max,
-    options,
-    defaults: new Set(defaults.map((opt) => opt.value)),
-  };
-}
-
 export function PermissionPrompt({
   prompts,
   onAnswerPermission,
@@ -129,13 +94,21 @@ export function PermissionPrompt({
   onFocusReturn,
 }: IPermissionPromptProps): React.ReactElement | null {
   const prompt = prompts[0];
-  const promptId = prompt?.id;
+  // Replay retains the current prompt object. A replacement, even with the same wire id, starts
+  // with its own choices, text field and keyboard delay.
+  const [shown, setShown] = useState<{
+    prompt: TPendingPrompt | undefined;
+    key: number;
+    selection?: IActionSelection;
+  }>({ prompt, key: 0 });
+  if (shown.prompt !== prompt) setShown({ prompt, key: shown.key + 1 });
+  const promptKey = prompt ? shown.key : undefined;
   const containerRef = useRef<HTMLDivElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   // A question with a text field: the field is the prompt's primary control, so focus goes
   // there instead of the container wherever this component would otherwise focus the container itself.
   const hasFreeText = prompt?.kind === 'ask' && prompt.request.allowFreeText === true;
-  const [armedId, setArmedId] = useState<string | undefined>(undefined);
+  const [armedKey, setArmedKey] = useState<number>();
   const [hasFocus, setHasFocus] = useState(false);
   // Whether the field itself (not just some part of the prompt) currently holds focus — digits typed
   // there type into the field rather than choosing a numbered option, so the hint must say so. Lifted
@@ -148,21 +121,16 @@ export function PermissionPrompt({
   // Set at the moment of an answer if focus was inside the prompt then; consumed once the prompt list
   // empties (see below) or cleared once a next prompt shows it was not needed after all.
   const pendingFocusReturnRef = useRef(false);
-  // A multi-select ask's ticks, tagged with the prompt they belong to: another prompt (a different
-  // `prompt.id`) reads its own defaults instead, so there is no stale selection to reset.
-  const [selection, setSelection] = useState<
-    { promptId: string; values: ReadonlySet<string> } | undefined
-  >(undefined);
   useEffect(() => {
-    if (promptId === undefined || armDelayMs <= 0) return undefined;
-    const timer = setTimeout(() => setArmedId(promptId), armDelayMs);
+    if (promptKey === undefined || armDelayMs <= 0) return undefined;
+    const timer = setTimeout(() => setArmedKey(promptKey), armDelayMs);
     return () => clearTimeout(timer);
-  }, [promptId, armDelayMs]);
-  const armed = promptId !== undefined && (armDelayMs <= 0 || armedId === promptId);
+  }, [promptKey, armDelayMs]);
+  const armed = promptKey !== undefined && (armDelayMs <= 0 || armedKey === promptKey);
   // Answering one prompt renders the next into the same buttons, so a button focused to answer the
   // last one would take Enter, Space or a held key as an answer to this one. Focus goes back to the
   // prompt itself, whose keys wait for the prompt to arm. A reused button is still there to find this
-  // way — but the free-text field is its own component, remounted (not updated) for the new prompt.id,
+  // way — but the free-text field is its own component, remounted for the new question,
   // and removing a focused DOM node drops focus to <body> as an intrinsic side
   // effect, before this effect ever runs. `pendingFocusReturnRef` (set at answer time, and not yet
   // cleared — the effect that clears it is a passive one, ordered after this layout effect) still
@@ -176,18 +144,18 @@ export function PermissionPrompt({
     if (focusStillInside || focusJustLeftOnRemount) {
       container.focus();
     }
-  }, [promptId]);
+  }, [promptKey]);
   // Once armed the prompt takes focus, so its keys answer it rather than type wherever the person
   // already is — UNLESS that is an editable field, whose keystrokes must never be stolen.
   useEffect(() => {
     if (!armed) return;
     if (isEditableElement(document.activeElement)) return;
     (hasFreeText ? fieldRef.current : containerRef.current)?.focus();
-  }, [armed, promptId, hasFreeText]);
+  }, [armed, promptKey, hasFreeText]);
   // An answer given while focus was inside this prompt sends it back to the composer once no prompt is
   // left to show it — unless another one immediately follows (handled above by keeping focus in place).
   useEffect(() => {
-    if (promptId !== undefined) {
+    if (promptKey !== undefined) {
       pendingFocusReturnRef.current = false;
       return;
     }
@@ -196,7 +164,7 @@ export function PermissionPrompt({
       pendingFocusReturnRef.current = false;
       onFocusReturn?.();
     }
-  }, [promptId, onFocusReturn]);
+  }, [promptKey, onFocusReturn]);
   if (!prompt) return null;
 
   // The provider-delete confirmation (`buildProviderDelete` in agent-product's
@@ -247,22 +215,28 @@ export function PermissionPrompt({
     fieldHandleRef.current?.clear();
     onAnswerAsk(id, response);
   };
-  const multi = prompt.kind === 'ask' ? readMultiSelect(prompt.request) : undefined;
-  const ticks = selection?.promptId === prompt.id ? selection.values : multi?.defaults;
-  const selectedValues =
-    multi && ticks ? multi.options.map((opt) => opt.value).filter((value) => ticks.has(value)) : [];
-  const canSubmit = multi !== undefined && selectedValues.length >= multi.min;
+  const ask = prompt.kind === 'ask' ? prompt.request : undefined;
+  const askOptions = ask?.options ?? [];
+  // Delete sits outside the ordinary options, including their digit shortcuts and defaults.
+  const destructiveAskOption = askOptions.find((opt) => isDestructiveAskOption(ask?.id, opt.value));
+  const primaryAskOptions = destructiveAskOption
+    ? askOptions.filter((opt) => !isDestructiveAskOption(ask?.id, opt.value))
+    : askOptions;
+  const multi = shown.selection ?? (
+    ask && (ask.maxSelect ?? 1) > 1
+      ? createActionSelection({ ...ask, options: primaryAskOptions })
+      : undefined
+  );
   const toggleOption = (value: string): void => {
     if (!multi) return;
-    setSelection((current) => {
-      const next = new Set(current?.promptId === prompt.id ? current.values : multi.defaults);
-      if (next.has(value)) next.delete(value);
-      else if (next.size < multi.max) next.add(value);
-      return { promptId: prompt.id, values: next };
-    });
+    setShown((current) =>
+      current.prompt === prompt
+        ? { ...current, selection: (current.selection ?? multi).toggle(value) }
+        : current,
+    );
   };
   const submitSelection = (): void => {
-    if (canSubmit) answerAsk(prompt.id, { type: 'answer', values: selectedValues });
+    if (multi?.canSubmit) answerAsk(prompt.id, { type: 'answer', values: multi.values });
   };
   /** A click anywhere in the prompt that isn't on a button or the field itself focuses the field. */
   const onContainerClick = (event: React.MouseEvent<HTMLDivElement>): void => {
@@ -301,12 +275,7 @@ export function PermissionPrompt({
       if (index < 2) answerPermission(prompt.id, index === 0);
       return;
     }
-    // A destructive option (Delete) is excluded from the digit-answerable list entirely, so no
-    // stray digit can ever answer it, wherever the menu shows it.
-    const digitOptions = (prompt.request.options ?? []).filter(
-      (opt) => !isDestructiveAskOption(prompt.request.id, opt.value),
-    );
-    const option = digitOptions[index];
+    const option = primaryAskOptions[index];
     if (!option) return;
     // A multi-select's digit ticks the option; it answers only when the ask has a single answer.
     if (multi) toggleOption(option.value);
@@ -319,15 +288,6 @@ export function PermissionPrompt({
       ? prompt.toolArgs['command']
       : undefined;
   const isShellCommand = prompt.kind === 'permission' && prompt.toolName === 'Bash' && shellCommand !== undefined;
-  const askRequestId = prompt.kind === 'ask' ? prompt.request.id : undefined;
-  const askOptions = prompt.kind === 'ask' ? (prompt.request.options ?? []) : [];
-  // Delete (in the provider profile action menu) renders apart from the rest, destructive-
-  // styled and with no digit shortcut — every other ask's options are unaffected (`destructiveAskOption`
-  // stays undefined, so `primaryAskOptions` is just `askOptions`, same order, same shortcuts).
-  const destructiveAskOption = askOptions.find((opt) => isDestructiveAskOption(askRequestId, opt.value));
-  const primaryAskOptions = destructiveAskOption
-    ? askOptions.filter((opt) => opt !== destructiveAskOption)
-    : askOptions;
   // Digits choose an option only while focus is on the prompt itself, not the field — a hint promising
   // "1–9 choose" while the field holds focus would be wrong, since digits type there instead.
   const askArmedHint =
@@ -474,9 +434,9 @@ export function PermissionPrompt({
                       <button
                         type="button"
                         aria-keyshortcuts={dock && index < 9 ? String(index + 1) : undefined}
-                        aria-pressed={multi ? selectedValues.includes(opt.value) : undefined}
+                        aria-pressed={multi?.has(opt.value)}
                         className={
-                          (multi ? selectedValues.includes(opt.value) : index === 0)
+                          (multi ? multi.has(opt.value) : index === 0)
                             ? PRIMARY_BUTTON
                             : SECONDARY_BUTTON
                         }
@@ -487,7 +447,7 @@ export function PermissionPrompt({
                         )}
                       >
                         {multi &&
-                          (selectedValues.includes(opt.value) ? (
+                          (multi.has(opt.value) ? (
                             <SquareCheck size={15} strokeWidth={2} />
                           ) : (
                             <Square size={15} strokeWidth={2} />
@@ -528,7 +488,7 @@ export function PermissionPrompt({
                     // Remounts on every new prompt — no value typed for one question can ever appear
                     // in the DOM for another, masked or not, since this is a fresh component instance
                     // with its own fresh `useState('')`, not a value this component reset in an effect.
-                    key={prompt.id}
+                    key={promptKey}
                     ref={fieldHandleRef}
                     inputRef={fieldRef}
                     masked={prompt.request.masked === true}
@@ -548,10 +508,10 @@ export function PermissionPrompt({
                   <button
                     type="button"
                     className={`${PRIMARY_BUTTON} disabled:opacity-60`}
-                    disabled={!canSubmit}
+                    disabled={!multi.canSubmit}
                     onClick={onButton(submitSelection)}
                   >
-                    {canSubmit ? 'Submit' : `Submit (min ${multi.min})`}
+                    {multi.canSubmit ? 'Submit' : `Submit (min ${multi.min})`}
                   </button>
                 )}
                 <button
@@ -602,7 +562,7 @@ interface IFreeTextFieldProps {
 
 /**
  * The free-text answer to one ask prompt. Its value lives ONLY here, in a component the parent
- * mounts with `key={prompt.id}` — so a cancelled or answered prompt's typed (possibly masked, e.g.
+ * mounts with `key={promptKey}` — so a cancelled or answered prompt's typed (possibly masked, e.g.
  * an API key) text cannot survive into another prompt's render: there is no shared state to carry it,
  * only a fresh `useState('')` on the next prompt's fresh instance. `clear` is exposed via `ref` as a
  * second line of defense, so the parent can wipe the value at the moment ANY answer is given (Cancel,
@@ -635,7 +595,7 @@ const FreeTextField = forwardRef<IFreeTextFieldHandle, IFreeTextFieldProps>(func
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>): void => {
     event.stopPropagation();
     if (event.key === 'Enter') {
-      if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+      if (messageKey(event.nativeEvent) === 'composing') return;
       event.preventDefault();
       submit();
     } else if (event.key === 'Escape') {

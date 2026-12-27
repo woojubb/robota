@@ -103,6 +103,7 @@ apps/docs/.vitepress/dist/
 .netlify
 .wrangler
 .next
+/examples/nextjs/next-env.d.ts
 
 # VitePress temporary directory
 **/.temp

@@ -148,6 +148,8 @@ describe('agent command module', () => {
     expect(agent?.description).toContain('background subagent jobs');
     expect(agent?.description).toContain('parallel');
     expect(agent?.description).toContain('consolidated');
+    expect(agent?.description).toContain('parallel --compare');
+    expect(agent?.argumentHint).toContain('parallel --compare');
     expect(agent?.description).toContain('When the user explicitly asks');
     expect(agent?.description).toContain('start the requested agent command immediately');
     expect(agent?.description).toContain('do not ask a follow-up question');
@@ -631,5 +633,72 @@ describe('agent wait — a sealed transcript in the group summary', () => {
     expect(shown.message).toContain(
       '[completed] agent_2 agent_2: agent_2 summary (output: /logs/session/subagents/agent_2.jsonl)',
     );
+  });
+});
+
+describe('one prompt in parallel worktrees', () => {
+  function dispatch(input: string, start = vi.fn()) {
+    const host = createMockSession({ spawnAgentJob: start });
+    const executor = new SystemCommandExecutor([
+      ...(createAgentCommandModule().systemCommands ?? []),
+    ]);
+    return executor.execute('agent', host, 'parallel ' + input);
+  }
+
+  it('requests isolated attempts with the same literal prompt and a consolidated result', async () => {
+    const start = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'agent_1' })
+      .mockResolvedValueOnce({ id: 'agent_2' });
+    const prompt = 'Explain x="a  b" and --detach in C:\\source.';
+    const result = await dispatch('--compare Plan general-purpose -- ' + prompt, start);
+    expect(start.mock.calls.map(([request]) => request)).toEqual([
+      { agentType: 'Plan', label: 'Plan-1', mode: 'background', isolation: 'worktree', prompt },
+      {
+        agentType: 'general-purpose',
+        label: 'general-purpose-2',
+        mode: 'background',
+        isolation: 'worktree',
+        prompt,
+      },
+    ]);
+    expect(result?.message).toContain('developer summary');
+    expect(result?.message).toContain('designer summary');
+  });
+
+  it('gives repeated agents distinct labels and a visible way to return to the group', async () => {
+    const start = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'a', label: 'Plan-1' })
+      .mockResolvedValueOnce({ id: 'b', label: 'Plan-2' });
+    const result = await dispatch('--compare --detach Plan Plan -- Review this', start);
+    expect(result?.message).toContain('Plan-1: a');
+    expect(result?.message).toContain('Plan-2: b');
+    expect(result?.message).toContain('/agent wait group_1');
+  });
+
+  it.each([
+    '--compare Plan -- check',
+    '--compare Plan missing -- check',
+    '--compare Plan Plan --',
+    '--compare Plan Plan label:do',
+    '--compare --isolation none Plan Plan -- check',
+  ])('starts nothing for %s', async (input) => {
+    const start = vi.fn();
+    const result = await dispatch(input, start);
+    expect(result?.success).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('identifies every job still running after a partial launch', async () => {
+    const start = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Git unavailable'))
+      .mockResolvedValueOnce({ id: 'b', label: 'Plan-2' });
+    const result = await dispatch('--compare Plan Plan -- Review', start);
+    expect(result?.success).toBe(false);
+    expect(result?.message).toContain('Git unavailable');
+    expect(result?.message).toContain('/agent read b');
+    expect(result?.data?.agentIds).toEqual(['b']);
   });
 });

@@ -397,6 +397,38 @@ describe('serve session directory', () => {
     expect(listing.unreadableSessionIds).toEqual(['broken']);
   });
 
+  it('reports current activity only for live sessions this driver can open', async () => {
+    const primary = fakeSession('a');
+    const store = STORED();
+    const { directory } = served(primary, store);
+    const first = directory.bind('drive');
+    const other = directory.bind('drive');
+    const list = () => first.directory.listSessions().sessions;
+    expect(list()[0]).not.toHaveProperty('activity');
+    await other.directory.switchSession('b');
+    primary.activity = 'working';
+    other.session.current.activity = 'needs-input';
+    expect(list()).toMatchObject([
+      { id: 'b', activity: 'needs-input' },
+      { id: 'a', activity: 'working' },
+    ]);
+    expect(first.session.current.id).toBe('a');
+    const observer = directory.bind('observe');
+    expect(observer.directory.listSessions().sessions[0]).not.toHaveProperty('activity');
+    other.session.current.activity = 'idle';
+    primary.activity = undefined;
+    expect(list()[0]).toMatchObject({ id: 'b', activity: 'idle' });
+    expect(list()[1]).not.toHaveProperty('activity');
+    other.session.current.activity = 'needs-input';
+    store.entries[1] = {
+      id: 'b',
+      outcome: { status: 'valid', record: record('b', '2026-09-02T00:00:00Z'), authorship: 'unverified' },
+    };
+    expect(list().find((row) => row.id === 'b')).not.toHaveProperty('activity');
+    store.delete('b');
+    expect(list().map((row) => row.id)).toEqual(['a']);
+  });
+
   it('moves only the client that switched, and each view says which session is its own', async () => {
     const { directory, buildSession } = served(fakeSession('a'), STORED());
     const mover = directory.bind('drive');

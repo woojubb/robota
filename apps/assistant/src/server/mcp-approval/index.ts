@@ -1,8 +1,9 @@
 /** A person's decision on an exact MCP call, kept before the platform may execute it. */
-import type {
-  IAgentMcpServer,
-  IAgentToolCall,
-  IAgentToolDecision,
+import {
+  mcpToolIndex,
+  type IAgentMcpServer,
+  type IAgentToolCall,
+  type IAgentToolDecision,
 } from '@robota-sdk/agent-platform-robota/contract';
 import { numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
@@ -74,10 +75,16 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
   const get = (id: string) => one('id = ?', id);
   const ofCall = (run: string, action: string, call: string) =>
     one('run = ? AND action = ? AND call = ?', run, action, call);
-  const stillEnabled = (row: Pick<IApproval, 'server' | 'connectionId' | 'url' | 'tool'>): boolean => {
+  const stillEnabled = (row: IApproval, call?: IAgentToolCall): boolean => {
     const current = ports.connections.byName(row.server);
-    return current?.id === row.connectionId && current.url === row.url &&
-      current.enabledTools.includes(row.tool);
+    if (current?.id !== row.connectionId || current.url !== row.url ||
+        !current.enabledTools.includes(row.tool)) return false;
+    if (current.authentication !== 'none') return call?.server === undefined;
+    const offered = mcpToolIndex(row.server, current.tools);
+    if (!offered) return false;
+    if (!call) return current.tools.some(({ name }) => name === row.tool);
+    return call.server === row.server && offered.get(call.name)?.name === row.tool &&
+      JSON.stringify(call.arguments) === JSON.stringify(row.arguments);
   };
 
   function set(row: IApproval, state: Exclude<TState, 'waiting'>): void {
@@ -135,7 +142,8 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
           server.name,
         )[0];
         const current = ports.connections.byName(server.name);
-        return pinned?.['connection_id'] === current?.id && pinned?.['url'] === current?.url &&
+        return current !== undefined && mcpToolIndex(server.name, current.tools) !== undefined &&
+          pinned?.['connection_id'] === current.id && pinned?.['url'] === current.url &&
           server.url === current.url && server.requireApproval === 'always' &&
           JSON.stringify(server.allowedTools) === JSON.stringify(current.enabledTools);
       });
@@ -150,8 +158,10 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
       const server = call.server ?? /^personal_([a-z][a-z0-9-]{0,31})_[0-9]+$/u.exec(call.name)?.[1] ?? '';
       const known = ofCall(run, action, call.id);
       if (known) {
-        if (known.state === 'waiting' && (!stillEnabled(known) || known.expiresAt <= core.now()))
-          set(known, stillEnabled(known) ? 'expired' : 'declined');
+        if (known.state === 'waiting') {
+          if (!stillEnabled(known, call)) set(known, 'declined');
+          else if (known.expiresAt <= core.now()) set(known, 'expired');
+        }
         const approved = approvedPersonal(known, call);
         if (approved) return personal.ready(approved);
         return get(known.id)?.state !== 'waiting';
@@ -164,10 +174,10 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
       const current = ports.connections.byName(server);
       const connection = pinned && current?.id === pinned['connection_id'] &&
         current.url === pinned['url'] ? current : undefined;
-      const tool = connection?.tools.find(({ name }, index) =>
-        local ? personalName(server, index) === call.name :
-          `${server}__${name}`.replace(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64) === call.name,
-      )?.name ?? '';
+      const tools = connection?.tools ?? [];
+      const tool = (local
+        ? tools.find((_, index) => personalName(server, index) === call.name)
+        : mcpToolIndex(server, tools)?.get(call.name))?.name ?? '';
       const permitted = connection && (connection.authentication !== 'none') === local &&
         !connection.needsSignIn &&
         connection.enabledTools.includes(tool) &&
@@ -231,11 +241,10 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
       const row = ofCall(run, action, call.id);
       return personal.result(approvedPersonal(row, call), call);
     },
-    decision(run: string, action: string, call: string): IAgentToolDecision {
-      const row = ofCall(run, action, call);
-      const approve = row?.state === 'approved' && stillEnabled(row) &&
-        ports.connections.byName(row.server)?.authentication === 'none';
-      return { toolCallId: call, approve };
+    decision(run: string, action: string, call: IAgentToolCall): IAgentToolDecision {
+      const row = ofCall(run, action, call.id);
+      const approve = call.server !== undefined && row?.state === 'approved' && stillEnabled(row, call);
+      return { toolCallId: call.id, approve };
     },
     cancelRun(run: string): void {
       ports.companions.cancelRun(run);

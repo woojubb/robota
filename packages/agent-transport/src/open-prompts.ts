@@ -25,7 +25,9 @@ interface IOpenPrompts {
   holders: number;
 }
 
-const openPromptsBySession = new WeakMap<IProtocolSession, IOpenPrompts>();
+const openPromptsBySession = new WeakMap<object, IOpenPrompts>();
+
+const scopeOf = (session: IProtocolSession): object => session.getPromptScope?.() ?? session;
 
 /** One connection's hold on its session's open prompts; every holder reports what it forwards. */
 export interface IOpenPromptsHold {
@@ -41,10 +43,11 @@ export interface IOpenPromptsHold {
 
 /** Called by a connection that receives prompts, before it subscribes to them. */
 export function holdOpenPrompts(session: IProtocolSession): IOpenPromptsHold {
-  let open = openPromptsBySession.get(session);
+  const scope = scopeOf(session);
+  let open = openPromptsBySession.get(scope);
   if (open === undefined) {
     open = { frames: new Map(), holders: 0 };
-    openPromptsBySession.set(session, open);
+    openPromptsBySession.set(scope, open);
   }
   const held = open;
   held.holders += 1;
@@ -63,8 +66,8 @@ export function holdOpenPrompts(session: IProtocolSession): IOpenPromptsHold {
       if (released) return;
       released = true;
       held.holders -= 1;
-      if (held.holders === 0 && openPromptsBySession.get(session) === held) {
-        openPromptsBySession.delete(session);
+      if (held.holders === 0 && openPromptsBySession.get(scope) === held) {
+        openPromptsBySession.delete(scope);
       }
     },
   };
@@ -72,5 +75,5 @@ export function holdOpenPrompts(session: IProtocolSession): IOpenPromptsHold {
 
 /** The prompts open now, oldest first; none when no connection that receives prompts is attached. */
 export function listOpenPrompts(session: IProtocolSession): readonly TOpenPromptFrame[] {
-  return [...(openPromptsBySession.get(session)?.frames.values() ?? [])];
+  return [...(openPromptsBySession.get(scopeOf(session))?.frames.values() ?? [])];
 }

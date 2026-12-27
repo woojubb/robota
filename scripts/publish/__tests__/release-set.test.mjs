@@ -190,6 +190,16 @@ describe('loading what is uploaded from the packed files', () => {
     expect(load(reads)).toEqual([]);
   });
 
+  it('prevents entry points from starting a detached child', () => {
+    const problems = load(({ tools: files }) => {
+      files['dist/index.js'] += `
+        import { spawn } from 'node:child_process';
+        spawn(process.execPath, ['-e', 'process.exit(0)'], { detached: true, stdio: 'ignore' }).unref();
+      `;
+    });
+    expect(problems).toEqual([expect.stringContaining('import of @amber/tools fails: Error')]);
+  });
+
   it('refuses a name that the packed sibling does not export', () => {
     const problems = load(
       ({ core: files }) => (files['dist/chunk.js'] = 'export const renamed = 1;'),

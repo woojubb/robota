@@ -1,5 +1,5 @@
-import { isComposing } from '@robota-sdk/service-kit/web';
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useMessageComposer } from '@robota-sdk/agent-ui/react';
+import { useId, useRef, useState } from 'react';
 
 import { LIMITS } from '../../shared/contract';
 import { useChatWords } from '../words';
@@ -22,28 +22,16 @@ export function Composer({ onSend, busy }: IComposerProps) {
   const box = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   const left = LIMITS.messageChars - lengthOf(text);
-  const sendable = !busy && left >= 0 && text.trim() !== '';
-
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element) return;
-    element.style.height = 'auto';
-    element.style.height = `${element.scrollHeight}px`;
-  }, [text]);
-
-  const send = () => {
-    if (sendable && onSend(text)) setText('');
-  };
+  const composer = useMessageComposer({
+    box,
+    text,
+    write: setText,
+    blocked: busy || left < 0,
+    send: onSend,
+  });
 
   return (
-    <form
-      className="composer"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-        box.current?.focus();
-      }}
-    >
+    <form className="composer" onSubmit={composer.onSubmit}>
       <label className="hidden" htmlFor={id}>
         {t('chat.composerLabel')}
       </label>
@@ -51,24 +39,23 @@ export function Composer({ onSend, busy }: IComposerProps) {
         ref={box}
         id={id}
         rows={1}
-        value={text}
+        {...composer.field}
         placeholder={t('chat.composerPlaceholder')}
         enterKeyHint="send"
         autoComplete="off"
         aria-describedby={left <= COUNT_FROM ? `${id}-count` : undefined}
-        onChange={(event) => setText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' || event.shiftKey || isComposing(event)) return;
-          event.preventDefault();
-          send();
-        }}
       />
       {left <= COUNT_FROM && (
         <span id={`${id}-count`} className={left < 0 ? 'count over' : 'count'}>
           {left < 0 ? t('chat.over', { count: -left }) : t('chat.left', { count: left })}
         </span>
       )}
-      <button type="submit" className="send" disabled={!sendable} aria-label={t('chat.send')}>
+      <button
+        type="submit"
+        className="send"
+        disabled={!composer.canSend}
+        aria-label={t('chat.send')}
+      >
         <Icon name="send" />
       </button>
     </form>

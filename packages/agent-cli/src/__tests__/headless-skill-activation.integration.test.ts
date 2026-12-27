@@ -13,9 +13,14 @@ import type {
 import { createHeadlessTransport } from '@robota-sdk/agent-framework';
 import { createNodeWorkspaceProjectFiles } from '@robota-sdk/agent-framework/node';
 import { createTestFrameworkHost } from '@robota-sdk/agent-framework/testing';
+import type { IActionRequest } from '@robota-sdk/agent-core';
 import { createScriptedProvider } from '@robota-sdk/agent-core/testing';
 import { scriptedReplies } from './helpers/scripted-replies.js';
 import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
+import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { createTrustedWorkspaceProjectAccess } from './helpers/trusted-workspace-project-access.js';
+import { buildCommandSetup } from '../startup/command-setup.js';
+import { parseCliArgs } from '../utils/cli-args.js';
 
 const testHost = createTestFrameworkHost();
 
@@ -259,6 +264,86 @@ describe('headless transport skill activation integration', () => {
         reason: 'prompt_input_exit',
         message: 'Headless skill activation test complete',
       });
+    }
+  });
+
+  it('reuses a confirmed personal procedure as a slash skill in another workspace', async () => {
+    cwd = makeCanonicalTempDir('test-product-personal-skill-');
+    const productRuntime = createTestProductRuntime('cedar', {
+      HOME: cwd,
+      PRODUCT_USER_STATE_DIR: join(cwd, 'private'),
+    });
+    const makeSession = async (root: string, observed: IObservedPromptProvider) => {
+      mkdirSync(root);
+      const projectAccess = await createTrustedWorkspaceProjectAccess(root, productRuntime);
+      const setup = buildCommandSetup(
+        root,
+        { ...parseCliArgs([]), disableUpdateCheck: true },
+        { productRuntime, projectAccess },
+        '0.0.0-test',
+      );
+      const { contributionSources, skillRoots } = setup.workspaceComposition;
+      return new InteractiveSession({
+        host: testHost,
+        cwd: root,
+        provider: observed.provider,
+        config: createConfig(),
+        projectAccess,
+        contributionSources,
+        skillRoots,
+        bare: true,
+        commandModules: setup.baseCommandModules.filter(
+          (module) => module.name === 'agent-command-skills',
+        ),
+      });
+    };
+    const user = createPromptObservingProvider('unused');
+    const first = await makeSession(join(cwd, 'first'), user);
+    const procedure = 'Read the diff, list risks and suggest a test.';
+    try {
+      const prompts: IActionRequest[] = [];
+      first.on('ask_request', ({ id, request }) => {
+        prompts.push(request);
+        first.resolveAsk(id, { type: 'answer', values: ['yes'] });
+      });
+      const result = await first.executeCommand(
+        'skill-save',
+        `review-patch Review a patch | ${procedure}`,
+      );
+      expect(result?.success, result?.message).toBe(true);
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]?.description).toContain(procedure);
+      expect(prompts[0]?.default?.values).toEqual(['no']);
+      expect(user.getChatCallCount()).toBe(0);
+    } finally {
+      await first.shutdown({ reason: 'prompt_input_exit', message: 'Skill saved' });
+    }
+    const observed = createPromptObservingProvider('Reviewed');
+    const next = await makeSession(join(cwd, 'second'), observed);
+    const stdout = captureStdout();
+    try {
+      expect(next.listSkills()).toContainEqual(
+        expect.objectContaining({
+          name: 'review-patch',
+          description: 'Review a patch',
+          modelInvocable: false,
+          userInvocable: true,
+        }),
+      );
+      const transport = createHeadlessTransport({
+        output: { stdout: process.stdout, stderr: process.stderr },
+        outputFormat: 'json',
+        prompt: '/review-patch',
+      });
+      next.attachTransport(transport);
+      await transport.start();
+      await transport.waitForCompletion();
+      expect(transport.getExitCode()).toBe(0);
+      expect(observed.getPromptContent()).toContain(procedure);
+      expect(next.getSkillActivationEvents().at(-1)?.status).toBe('completed');
+    } finally {
+      stdout.restore();
+      await next.shutdown({ reason: 'prompt_input_exit', message: 'Skill reused' });
     }
   });
 
