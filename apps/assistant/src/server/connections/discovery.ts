@@ -1,4 +1,4 @@
-/** A bounded, credential-free probe of a public Streamable HTTP MCP endpoint. */
+/** A bounded Streamable HTTP MCP session to a public HTTPS destination. */
 const MAX_URL_CHARS = 2_048;
 const MAX_RESPONSE_BYTES = 512 * 1_024;
 const MAX_TOOLS = 64;
@@ -75,6 +75,8 @@ interface IWire {
   url: string;
   fetchImpl: typeof globalThis.fetch;
   signal: AbortSignal;
+  bearer?: string;
+  current?: () => boolean;
   session?: string;
   version?: string;
 }
@@ -141,6 +143,8 @@ async function post(wire: IWire, message: Record<string, unknown>): Promise<Resp
     accept: 'application/json, text/event-stream',
     'content-type': 'application/json',
   });
+  if (wire.current && !wire.current()) unavailable();
+  if (wire.bearer) headers.set('authorization', 'Bearer ' + wire.bearer);
   if (wire.version) headers.set('mcp-protocol-version', wire.version);
   if (wire.session) headers.set('mcp-session-id', wire.session);
   const signal = AbortSignal.any([wire.signal, AbortSignal.timeout(REQUEST_MS)]);
@@ -175,23 +179,31 @@ async function rpc(wire: IWire, id: number, method: string, params: Record<strin
   const result = message['result'];
   if (message['jsonrpc'] !== '2.0' || message['id'] !== id || !object(result))
     throw new McpDiscoveryFailure('unavailable');
+  if (message['error'] !== undefined || (wire.bearer && JSON.stringify(result).includes(wire.bearer)))
+    return unavailable();
   return { result, response };
 }
 
 export interface IMcpDiscovery {
   server: string;
-  tools: { name: string; description: string }[];
+  tools: {
+    name: string; description: string; inputSchema?: Record<string, unknown>; readOnly?: boolean;
+  }[];
 }
 
-/** Discover is an actual protocol round trip; saving a URL alone is not proof of a connection. */
-export async function discoverMcp(
+async function session<T>(
   raw: string,
-  fetchImpl: typeof globalThis.fetch = outboundFetch,
-): Promise<IMcpDiscovery> {
+  fetchImpl: typeof globalThis.fetch,
+  bearer: string | undefined,
+  use: (wire: IWire, server: string, tools: boolean) => Promise<T>,
+  current?: () => boolean,
+): Promise<T> {
   const url = validateMcpUrl(raw);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_MS);
-  const wire: IWire = { url, fetchImpl, signal: controller.signal };
+  const wire: IWire = {
+    url, fetchImpl, signal: controller.signal, ...(bearer ? { bearer } : {}), ...(current ? { current } : {}),
+  };
   try {
     const opened = await rpc(wire, 1, 'initialize', {
       protocolVersion: '2025-11-25',
@@ -227,7 +239,25 @@ export async function discoverMcp(
     }
     const ready = await post(wire, { method: 'notifications/initialized' });
     await ready.body?.cancel().catch(() => undefined);
-    if (!object(capabilities['tools'])) return { server: shownServer, tools: [] };
+    return await use(wire, shownServer, object(capabilities['tools']));
+  } catch (error) {
+    if (error instanceof McpDiscoveryFailure) throw error;
+    throw new McpDiscoveryFailure('unavailable');
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+/** Discovery alone never calls a tool or proves a service can read data. */
+export function discoverMcp(
+  raw: string,
+  fetchImpl: typeof globalThis.fetch = outboundFetch,
+  bearer?: string,
+  current?: () => boolean,
+): Promise<IMcpDiscovery> {
+  return session<IMcpDiscovery>(raw, fetchImpl, bearer, async (wire, shownServer, available) => {
+    if (!available) return { server: shownServer, tools: [] };
     const tools: IMcpDiscovery['tools'] = [];
     const cursors = new Set<string>();
     let cursor: string | undefined;
@@ -242,6 +272,9 @@ export async function discoverMcp(
           tools.some((tool) => tool.name === item['name'])) unavailable();
         tools.push({
           name: item['name'],
+          ...(bearer ? { inputSchema: item['inputSchema'] as Record<string, unknown> } : {}),
+          ...(object(item['annotations']) && item['annotations']['readOnlyHint'] === true
+            ? { readOnly: true } : {}),
           description: typeof item['description'] === 'string'
             ? item['description'].slice(0, MAX_DESCRIPTION_CHARS) : '',
         });
@@ -255,11 +288,29 @@ export async function discoverMcp(
       cursor = next;
     }
     return unavailable();
-  } catch (error) {
-    if (error instanceof McpDiscoveryFailure) throw error;
-    throw new McpDiscoveryFailure('unavailable');
-  } finally {
-    clearTimeout(timer);
-    controller.abort();
-  }
+  }, current);
+}
+
+/** Send only the approved tool and arguments. The caller has already durably claimed this attempt. */
+export function callPersonalTool(
+  url: string,
+  token: string,
+  tool: string,
+  args: Record<string, unknown>,
+  current: () => boolean,
+  fetchImpl: typeof globalThis.fetch = outboundFetch,
+): Promise<string> {
+  return session(url, fetchImpl, token, async (wire, _server, available) => {
+    if (!available) return unavailable();
+    const { result } = await rpc(wire, 2, 'tools/call', { name: tool, arguments: args });
+    if (result['isError'] !== undefined && result['isError'] !== false) return unavailable();
+    const content = result['content'];
+    if (!Array.isArray(content)) return unavailable();
+    const output = content.flatMap((item: unknown) =>
+      object(item) && item['type'] === 'text' && typeof item['text'] === 'string' ? [item['text']] : [],
+    ).join('\n');
+    if (!output.trim() || output.includes(token) || new TextEncoder().encode(output).length > 16_384)
+      return unavailable();
+    return output;
+  }, current);
 }

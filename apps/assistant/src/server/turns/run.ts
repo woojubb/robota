@@ -69,7 +69,7 @@ export const readsWeb = (run: TAgentRun): boolean =>
   stepsOf(run).some(
     (step) => (step.type === 'tool_result' && ofWeb(step) && step.isError !== true) ||
       ofExternal(step) ||
-      (step.type === 'tool_result' && step.name.startsWith('companion_')),
+      (step.type === 'tool_result' && /^(companion|personal)_/u.test(step.name)),
   );
 
 /** `own` knows what the app's own tools are doing. */
@@ -83,7 +83,7 @@ export function doingOf(
     step.type === 'tool_call' && !answered.has(step.id) ? [step] : [],
   );
   const web = open.find(ofWeb);
-  if (open.some(({ name }) => name.startsWith('companion_'))) return { doing: 'reading' };
+  if (open.some(({ name }) => /^(companion|personal)_/u.test(name))) return { doing: 'reading' };
   if (web?.name === READ_PAGE) return { doing: 'reading' };
   if (web) {
     const { query } = web.arguments;

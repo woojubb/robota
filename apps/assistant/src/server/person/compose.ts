@@ -130,6 +130,10 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     sessionEnded(session) {
       if (isOpened()) delivery.port.sessionEnded(session);
     },
-    leave: () => (isOpened() ? data.leave() : Promise.resolve(true)),
+    leave() {
+      if (!isOpened()) return Promise.resolve(true);
+      connections.leave();
+      return data.leave();
+    },
   };
 }

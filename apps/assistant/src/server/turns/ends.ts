@@ -1,7 +1,7 @@
 /** How a turn ends, each time in one step: its answer, a failure the person learns of, or a stop. */
 import { useOf, type TAgentRun } from '@robota-sdk/agent-platform-robota/contract';
 import { pauseAfter } from '@robota-sdk/agent-platform/caller';
-import { cut } from '@robota-sdk/service-kit';
+import { cut, textOf } from '@robota-sdk/service-kit';
 
 import type { TErrorCode } from '../../shared/contract';
 import { voiceFor, words } from '../messages/thread';
@@ -154,6 +154,8 @@ export function createEnds(
   }
 
   function succeed(turn: ITurn, run: TAgentRun): void {
+    const attempts = core.sql.all('SELECT DISTINCT server, url, state FROM connection_attempts WHERE run = ?', turn.run);
+    if (attempts.some((row) => row['state'] !== 'done')) return fail(turn, 'unavailable');
     const refs = ports.agent.refs(turn.refs);
     const { text, used } = ports.agent.read(answerOf(run), refs, known(turn, run));
     const local = ports.companions.successfulSources(run.id);
@@ -162,7 +164,10 @@ export function createEnds(
       : '';
     const shownText = cut(text, Math.max(0, ANSWER_CHARS - named.length));
     const shown = shownText + named;
-    const sources = shownSources(run, turn.request);
+    const sources = [
+      ...attempts.map((row) => ({ title: textOf(row, 'server'), url: textOf(row, 'url') })),
+      ...shownSources(run, turn.request),
+    ].slice(0, 8);
     if (turn.work) {
       if (shown === '') return fail(turn, 'unavailable');
       store.end(turn, 'done', core.now());

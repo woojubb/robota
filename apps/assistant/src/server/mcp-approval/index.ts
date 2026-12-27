@@ -7,6 +7,7 @@ import type {
 import { numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
 import type { IMcpApprovalView } from '../../shared/contract/mcp-approval';
+import { personalCalls, personalName } from '../connections/personal';
 import { words } from '../messages/thread';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
@@ -16,7 +17,6 @@ const DECISION_MS = 60 * 60_000;
 const WAITING_LIMIT = 8;
 
 type TState = IMcpApprovalView['state'];
-type TCall = IAgentToolCall & { server: string };
 
 interface IApproval {
   id: string;
@@ -67,6 +67,7 @@ const viewOf = (row: IApproval): IMcpApprovalView => ({
 
 export function createMcpApprovals(core: ICore, ports: IPorts) {
   const { sql } = core;
+  const personal = personalCalls(core, ports);
   const one = (where: string, ...values: string[]): IApproval | undefined =>
     sql.all(`SELECT * FROM mcp_approvals WHERE ${where}`, ...values).map(rowOf)[0];
   const get = (id: string) => one('id = ?', id);
@@ -89,9 +90,19 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
     ports.thread.refresh('mcp', row.id);
   }
 
+  const approvedPersonal = (row: IApproval | undefined, call: IAgentToolCall) => {
+    if (!row || row.state !== 'approved' || !stillEnabled(row) || call.server !== undefined)
+      return undefined;
+    const service = ports.connections.byName(row.server);
+    if (service?.authentication !== 'token') return undefined;
+    const index = service.tools.findIndex(({ name }) => name === row.tool);
+    return call.name === personalName(row.server, index) &&
+      JSON.stringify(call.arguments) === JSON.stringify(row.arguments) ? row : undefined;
+  };
+
   const port: IMcpApprovals = {
     /** Pins the exact saved record to the immutable Platform request before it is submitted. */
-    snapshot(run: string, servers: readonly IAgentMcpServer[]): void {
+    snapshot(run, servers) {
       for (const server of servers) {
         const current = ports.connections.byName(server.name);
         if (!current || current.url !== server.url) throw new Error('A connection changed while composing');
@@ -133,25 +144,31 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
       return row ? viewOf(row) : ports.companions.approvalView(id);
     },
     /** An action's calls are checked in one database change before any local effect is performed. */
-    ensure(run: string, action: string, expiresAt: string, call: TCall): boolean {
+    ensure(run: string, action: string, expiresAt: string, call: IAgentToolCall): boolean {
+      const local = call.server === undefined;
+      const server = call.server ?? /^personal_([a-z][a-z0-9-]{0,31})_[0-9]+$/u.exec(call.name)?.[1] ?? '';
       const known = ofCall(run, action, call.id);
       if (known) {
         if (known.state === 'waiting' && (!stillEnabled(known) || known.expiresAt <= core.now()))
           set(known, stillEnabled(known) ? 'expired' : 'declined');
+        const approved = approvedPersonal(known, call);
+        if (approved) return personal.ready(approved);
         return get(known.id)?.state !== 'waiting';
       }
       const pinned = sql.all(
         'SELECT connection_id, service, url FROM mcp_run_connections WHERE run = ? AND server = ?',
         run,
-        call.server,
+        server,
       )[0];
-      const current = ports.connections.byName(call.server);
+      const current = ports.connections.byName(server);
       const connection = pinned && current?.id === pinned['connection_id'] &&
         current.url === pinned['url'] ? current : undefined;
-      const tool = connection?.tools.find(({ name }) =>
-        `${call.server}__${name}`.replace(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64) === call.name,
+      const tool = connection?.tools.find(({ name }, index) =>
+        local ? personalName(server, index) === call.name :
+          `${server}__${name}`.replace(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64) === call.name,
       )?.name ?? '';
-      const permitted = connection?.enabledTools.includes(tool) === true;
+      const permitted = connection?.authentication === (local ? 'token' : 'none') &&
+        connection.enabledTools.includes(tool);
       const waiting = numberOf(
         sql.all("SELECT COUNT(*) AS n FROM mcp_approvals WHERE state = 'waiting'")[0] ?? {},
         'n',
@@ -166,8 +183,8 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
         run,
         action,
         call: call.id,
-        service: typeof pinned?.['service'] === 'string' ? pinned['service'] : call.server,
-        server: call.server,
+        service: typeof pinned?.['service'] === 'string' ? pinned['service'] : server,
+        server,
         connectionId: typeof pinned?.['connection_id'] === 'string' ? pinned['connection_id'] : '',
         url: typeof pinned?.['url'] === 'string' ? pinned['url'] : '',
         tool: tool || call.name,
@@ -207,9 +224,14 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
         });
       return row.state !== 'waiting';
     },
+    personalResult(run, action, call) {
+      const row = ofCall(run, action, call.id);
+      return personal.result(approvedPersonal(row, call), call);
+    },
     decision(run: string, action: string, call: string): IAgentToolDecision {
       const row = ofCall(run, action, call);
-      const approve = row?.state === 'approved' && stillEnabled(row);
+      const approve = row?.state === 'approved' && stillEnabled(row) &&
+        ports.connections.byName(row.server)?.authentication === 'none';
       return { toolCallId: call, approve };
     },
     cancelRun(run: string): void {

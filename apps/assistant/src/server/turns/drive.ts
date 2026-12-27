@@ -101,7 +101,9 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       if (!store.still(turn)) return;
       const composed = input.compose(turn, Math.min(granted.searches, searches));
       if (!composed) return;
-      ports.mcpApprovals.snapshot(turn.run, composed.request.mcpServers ?? []);
+      ports.mcpApprovals.snapshot(turn.run, [
+        ...(composed.request.mcpServers ?? []), ...(composed.personalServices ?? []),
+      ]);
       ports.companions.snapshot(turn.run, composed.companionAliases);
       store.set(turn.id, {
         state: 'ready',
@@ -179,8 +181,8 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
         if (!action) return true;
         const calls = askedOf(run)?.toolCalls ?? [];
         const ready = calls.map((call) =>
-          call.server !== undefined
-            ? ports.mcpApprovals.ensure(turn.run, action.id, action.expiresAt, { ...call, server: call.server })
+          call.server !== undefined || call.name.startsWith('personal_')
+            ? ports.mcpApprovals.ensure(turn.run, action.id, action.expiresAt, call)
             : ports.companions.handles(turn.run, call.name)
               ? ports.companions.ensure(turn.run, action.id, action.expiresAt, call)
               : true,
@@ -193,7 +195,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
         const calls = askedOf(run)?.toolCalls ?? [];
         const refs = ports.agent.refs(turn.refs);
         const local = ports.agent.carryOut(calls.filter((call) =>
-          call.server === undefined && !ports.companions.handles(turn.run, call.name),
+          call.server === undefined && !call.name.startsWith('personal_') && !ports.companions.handles(turn.run, call.name),
         ), {
           run: turn.run,
           turn: turn.id,
@@ -210,6 +212,8 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
           reason: null,
         });
         return calls.map((call) => {
+          if (call.server === undefined && call.name.startsWith('personal_'))
+            return ports.mcpApprovals.personalResult(turn.run, run.action?.id ?? '', call);
           if (call.server === undefined && ports.companions.handles(turn.run, call.name))
             return ports.companions.result(turn.run, run.action?.id ?? '', call);
           if (call.server !== undefined) {

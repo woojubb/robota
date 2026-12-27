@@ -57,6 +57,8 @@ export function Connections() {
   const listUnderWay = useRef(false);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
+  const [useToken, setUseToken] = useState(false);
+  const [token, setToken] = useState('');
   const [wrong, setWrong] = useState<'name' | 'url'>();
   const [notice, setNotice] = useState('');
   const { busy, problem, attempt, forget } = useAttempt();
@@ -103,25 +105,32 @@ export function Connections() {
     if (!NAME.test(named)) return setWrong('name');
     if (!validUrl(address)) return setWrong('url');
     setWrong(undefined);
+    setToken('');
     const found = await attempt(() =>
-      desk.call('POST /connections', { body: { name: named, url: address } }),
+      desk.call('POST /connections', { body: {
+        name: named, url: address, ...(useToken ? { token } : {}),
+      } }),
     );
-    if (!found) return;
+    if (!found) {
+      setRevision((value) => value + 1);
+      return;
+    }
     change((old) => [
       ...(old ?? []).filter((connection) => connection.id !== found.connection.id),
       found.connection,
     ]);
     setName('');
     setUrl('');
+    setUseToken(false);
   }
 
-  function updated(connection: IConnectionView): void {
-    change((old) => old?.map((item) => (item.id === connection.id ? connection : item)));
+  function updated(connection: IConnectionView, previousId = connection.id): void {
+    change((old) => old?.map((item) => (item.id === previousId ? connection : item)));
   }
 
-  function removed(id: string): void {
+  function removed(id: string, personal: boolean): void {
     change((old) => old?.filter((item) => item.id !== id));
-    setNotice(t.removed);
+    setNotice(personal ? t.tokenRemoved : t.removed);
   }
 
   const addProblem = problem
@@ -149,6 +158,8 @@ export function Connections() {
                 kind="quiet"
                 disabled={busy}
                 onClick={() => {
+                  setToken('');
+                  setUseToken(false);
                   setName(server.name);
                   setUrl(server.url);
                   setWrong(undefined);
@@ -182,13 +193,30 @@ export function Connections() {
           autoComplete="off"
           spellCheck={false}
           onChange={(event) => {
+            setToken('');
             setUrl(event.target.value);
             setWrong(undefined);
           }}
           {...(wrong === 'url' ? { wrong: t.invalidUrl } : {})}
         />
+        <label className="connection-tool">
+          <input type="checkbox" checked={useToken} onChange={(event) => {
+            setUseToken(event.target.checked);
+            if (!event.target.checked) setToken('');
+          }} />
+          <span>{t.useToken}</span>
+        </label>
+        {useToken ? <TextField
+          label={t.token}
+          note={t.tokenNote}
+          type="password"
+          value={token}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => setToken(event.target.value)}
+        /> : null}
         <div className="actions">
-          <Button kind="main" type="submit" disabled={busy}>
+          <Button kind="main" type="submit" disabled={busy || (useToken && token.length === 0)}>
             {busy ? t.checking : t.check}
           </Button>
         </div>
@@ -209,6 +237,7 @@ export function Connections() {
               connection={connection}
               onUpdated={updated}
               onRemoved={removed}
+              onRefresh={() => setRevision((value) => value + 1)}
             />
           ))}
         </div>
@@ -221,10 +250,12 @@ function Connection({
   connection,
   onUpdated,
   onRemoved,
+  onRefresh,
 }: {
   connection: IConnectionView;
-  onUpdated: (connection: IConnectionView) => void;
-  onRemoved: (id: string) => void;
+  onUpdated: (connection: IConnectionView, previousId?: string) => void;
+  onRemoved: (id: string, personal: boolean) => void;
+  onRefresh: () => void;
 }) {
   const desk = useDesk();
   const t = useWords(words);
@@ -233,6 +264,7 @@ function Connection({
   /** The selection while it differs from what is saved; the saved list is read from the connection. */
   const [unsaved, setUnsaved] = useState<string[]>();
   const [saved, setSaved] = useState(false);
+  const [replacement, setReplacement] = useState('');
   const enabled = unsaved ?? connection.enabledTools;
 
   const current = new Set(connection.enabledTools);
@@ -258,7 +290,10 @@ function Connection({
         body: { enabledTools: allowed },
       }),
     );
-    if (!answer) return;
+    if (!answer) {
+      onRefresh();
+      return;
+    }
     onUpdated(answer.connection);
     setUnsaved(undefined);
     setSaved(true);
@@ -268,7 +303,21 @@ function Connection({
     const answer = await attempt(() =>
       desk.call('DELETE /connections/:id', { params: [connection.id] }),
     );
-    if (answer) onRemoved(connection.id);
+    if (answer) onRemoved(connection.id,
+      answer.remoteRevocation === 'unsupported' || connection.authentication === 'token');
+    else onRefresh();
+  }
+
+  async function replaceToken(): Promise<void> {
+    setReplacement('');
+    const answer = await attempt(() => desk.call('PUT /connections/:id/token', {
+      params: [connection.id], body: { token: replacement },
+    }));
+    if (!answer) {
+      onRefresh();
+      return;
+    }
+    onUpdated(answer.connection, connection.id);
   }
 
   return (
@@ -276,7 +325,7 @@ function Connection({
       <div className="connection-heading">
         <div>
           <h3>{connection.name}</h3>
-          <p className="connection-method">{t.method}</p>
+          <p className="connection-method">{connection.authentication === 'token' ? t.tokenMethod : t.method}</p>
         </div>
         <span className="connection-state">
           {connection.state === 'responded' ? t.responded : t.discovered}
@@ -298,6 +347,7 @@ function Connection({
             />
             <span>
               <strong>{tool.name}</strong>
+              <small>{tool.readOnly ? t.reportedRead : t.mayWrite}</small>
               {tool.description ? <small>{tool.description}</small> : null}
             </span>
           </label>
@@ -307,6 +357,15 @@ function Connection({
         <p className="connection-note">{t.noneEnabled}</p>
       ) : null}
       <p className="connection-note">{t.approval}</p>
+      {connection.authentication === 'token' ? <div className="connection-replace">
+        <p className="connection-note">{t.tokenScope}</p>
+        <TextField label={t.replaceToken} note={t.replaceNote} type="password"
+          value={replacement} autoComplete="off" spellCheck={false}
+          onChange={(event) => setReplacement(event.target.value)} />
+        <Button disabled={busy || replacement.length === 0} onClick={() => void replaceToken()}>
+          {t.replace}
+        </Button>
+      </div> : null}
       {connection.enabledTools.length > 0 ? (
         <div className="connection-use">
           <p>{t.use}</p>
@@ -322,6 +381,7 @@ function Connection({
           {t.remove}
         </Button>
       </div>
+      {connection.authentication === 'token' ? <p className="connection-note">{t.localTokenRemoval}</p> : null}
       {saved ? <p className="connections-notice" role="status">{t.saved}</p> : null}
       <Problem text={problem ? fill(t.failure, { why: explain(problem) }) : undefined} />
     </article>
