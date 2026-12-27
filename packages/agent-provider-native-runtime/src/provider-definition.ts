@@ -1,4 +1,5 @@
 import type { IManagedRunProvider, IProviderDefinition } from '@robota-sdk/agent-core';
+import { ANTHROPIC_API_KEY_REQUIREMENT } from '@robota-sdk/agent-provider/anthropic/credentials';
 
 import { assertSandboxAvailable, isLoopbackDestination } from './native-process.js';
 import { refusal } from './refusal.js';
@@ -74,7 +75,7 @@ export function createNativeRuntimeProviderDefinition(
     executionKind: 'managed-run',
     // The fixture's credential is held by the private entry, outside the provider environment.
     ...(loopbackFixture === undefined
-      ? { credentialRequirement: { anyOf: ['apiKey'], held: 'reference' } }
+      ? { credentialRequirement: { ...ANTHROPIC_API_KEY_REQUIREMENT, held: 'reference' } }
       : {}),
     connectionMethods: ['api-key'],
     setupSteps: [{ key: 'model', title: 'Native runtime model', required: true }],

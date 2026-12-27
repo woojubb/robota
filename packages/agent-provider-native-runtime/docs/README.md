@@ -25,9 +25,16 @@ for example `"apiKey": "$ENV:ANTHROPIC_API_KEY"`. The key is billed under its ow
 not a Claude subscription. This provider needs the macOS process sandbox; the
 provider refuses a profile without an install root, and the first turn verifies the installed
 runtime. Install the runtime and configure the credential reference before selecting this profile.
-Replace any earlier subscription-token reference with an API key reference and start a new
-conversation. A transcript created with the earlier authentication path cannot be resumed under
-API-key billing.
+For subscription use, sign in directly in [Claude Code](https://code.claude.com/docs/en/authentication).
+Keep its setup-token in that environment. To choose API billing, set `ANTHROPIC_API_KEY` in
+the Node CLI environment and configure a reference under the desired profile name.
+
+```sh
+robota --configure-provider native --type native-runtime --model claude-sonnet-4-6 \
+  --api-key-env ANTHROPIC_API_KEY --set-current
+```
+
+Start a new conversation. A subscription transcript cannot resume under API billing.
 
 The workspace launcher (`scripts/dev/native-runtime-cli.mjs`) starts the CLI from source and adds the
 native-runtime definition bound to the install root; the root flag and the fixture variables are the
