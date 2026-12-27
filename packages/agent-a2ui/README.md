@@ -59,3 +59,38 @@ const view = <A2UISurfaces renderer={renderer} />;
 Keep one renderer per conversation and call `renderer.dispose()` on exit. Pass raw message lists to `apply` or an A2A part to `applyPart`. Both process messages in order and report rejected indices in an `AggregateError` after applying valid siblings. Keep the fallback for rejected content. Replaying the entire list can duplicate successful updates.
 
 The React adapter supports a local subset of the Basic Catalog with Text, Button, Row, Column, Card, Divider, TextField and CheckBox. Use `{ "@path": "/name" }` for bindings. The adapter rejects other widgets, remote catalogs, function calls and automatic model sharing. An allowed event name only reaches the supplied callback. Treat its context as untrusted, validate it and require explicit approval before side effects. The library sends nothing on its own.
+
+## Receive a response from another agent
+
+For an A2A peer that accepts capability metadata, use the existing renderer with `@robota-sdk/agent-a2a` and `@a2a-js/sdk@1.3.0`. Include Node types for the reference SDK's TypeScript declarations. Replace the example origin with your trusted service.
+
+```ts
+import { SendMessageRequest } from '@a2a-js/sdk';
+import { connectA2A } from '@robota-sdk/agent-a2a';
+import { A2UI_MIME_TYPE, a2uiRendererMetadata } from '@robota-sdk/agent-a2ui';
+
+const remote = await connectA2A('https://meet.example');
+const reply = await remote.client.sendMessage(
+  SendMessageRequest.fromJSON({
+    message: {
+      role: 'ROLE_USER',
+      messageId: crypto.randomUUID(),
+      metadata: a2uiRendererMetadata(),
+      parts: [{ text: 'Show meeting times' }],
+    },
+    configuration: { acceptedOutputModes: [A2UI_MIME_TYPE, 'text/plain'] },
+  }),
+);
+const parts = 'parts' in reply ? reply.parts : reply.artifacts.flatMap((item) => item.parts);
+for (const item of parts) {
+  try {
+    if (!renderer.applyPart(item) && item.content?.$case === 'text') {
+      console.log(item.content.value);
+    }
+  } catch {
+    console.warn('Some surface updates were rejected.');
+  }
+}
+```
+
+Send an approved selection as `parts: [toA2UIActionPart(event)]` on the next turn with a fresh message ID, the original context ID and the same renderer metadata. Include the task ID for a task awaiting input. For a running task, follow its updates. The built-in A2A text router advertises plain text. Use a peer that returns structured parts for this flow.
