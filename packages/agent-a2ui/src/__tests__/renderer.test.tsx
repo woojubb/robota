@@ -164,3 +164,26 @@ it('preserves existing data on a missing value and accepts the next valid change
   expect(view.getByText('After')).toBeTruthy();
   await act(async () => renderer.dispose());
 });
+
+it.each(['parent first', 'child first'])(
+  'assembles a streamed component tree with %s',
+  async (order) => {
+    const renderer = createA2UIRenderer({ onAction: vi.fn(), allowedActions: [] });
+    const view = render(<A2UISurfaces renderer={renderer} />);
+    const nodes = [
+      { id: 'root', component: 'Column', children: ['message'] },
+      { id: 'message', component: 'Text', text: 'Assembled' },
+    ];
+    await act(async () => renderer.apply([create]));
+    if (order === 'child first') nodes.reverse();
+    for (const node of nodes) {
+      await act(async () =>
+        renderer.apply([
+          { version: '1.0', updateComponents: { surfaceId: 's', components: [node] } },
+        ]),
+      );
+    }
+    expect(view.getByText('Assembled')).toBeTruthy();
+    await act(async () => renderer.dispose());
+  },
+);

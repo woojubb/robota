@@ -86,7 +86,14 @@ export function createA2UIRenderer(options: IA2UIOptions): IA2UIRenderer {
         options.onAction(ActionMessageSchema.parse({ version: '1.0', action }));
       }
     },
-    { validationConfig: STRICT_VALIDATION },
+    {
+      validationConfig: {
+        ...STRICT_VALIDATION,
+        allowOrphanComponents: true,
+        allowDanglingReferences: true,
+        allowMissingRoot: true,
+      },
+    },
   );
   const listeners = new Set<() => void>();
   let surfaces = [...processor.getSurfaces().values()];
