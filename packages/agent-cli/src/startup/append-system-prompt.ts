@@ -1,3 +1,4 @@
+import { exitDuringStartup } from '../modes/unread-pipe.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { writeTerminalError } from '../terminal-output/for-person.js';
@@ -21,7 +22,7 @@ export function buildAppendSystemPrompt(cwd: string, args: IParsedCliArgs): stri
     } catch (error) {
       // allow-fallback: terminal failure — task file read failure exits process
       writeTerminalError(error);
-      process.exit(1);
+      exitDuringStartup(1);
     }
   }
   // `--json-schema` is NOT prompt text. It is routed as the session's structured

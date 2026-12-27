@@ -11,6 +11,7 @@ import { describeRefusal } from './startup/refusal-remedy.js';
 import { serveInternalRootBroker } from './startup/workspace-root-broker-serve.js';
 import { writeErrorLine } from './terminal-output/for-person.js';
 import { streamsFor } from './terminal-output/for-program.js';
+import { hasServeOption } from './utils/cli-args.js';
 import { optionArgv } from './utils/option-argv.js';
 import type { IStartCliOptions } from './startup/cli-options-types.js';
 
@@ -37,7 +38,7 @@ export async function startCliEntry(options: IStartCliOptions = {}): Promise<voi
       await exitAfterFlush(1, [streamsFor('flush').stderr], {
         startTimer: options.leaveTimer,
         onLeft: () => undefined,
-        ...(protocol === undefined ? {} : { beforeExit: leaveUnreadPipesAtExit }),
+        ...(protocol || hasServeOption(argv) ? { beforeExit: leaveUnreadPipesAtExit } : {}),
       });
     }
   }

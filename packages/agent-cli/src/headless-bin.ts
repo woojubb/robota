@@ -10,6 +10,7 @@ import { createNodeFrameworkHost } from '@robota-sdk/agent-framework/node';
 import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 
 import { installCliDiagnostics } from './bootstrap-diagnostics.js';
+import { leaveServePipesWhenIdle } from './modes/unread-pipe.js';
 import { hardenProductProcess } from './process-hardening.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
 import { startCliCore } from './cli-core.js';
@@ -22,6 +23,7 @@ import { writeForProgram } from './terminal-output/for-program.js';
 
 // Same first step as the CLI executable: this executable is its own entry, and so is its worker child.
 hardenProductProcess();
+leaveServePipesWhenIdle(process.argv.slice(2));
 
 if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
   // The served parent's child re-executes process.execPath; this private route must survive bundling.

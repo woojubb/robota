@@ -2,7 +2,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { randomBytes } from 'node:crypto';
 import {
   lstatSync, mkdirSync,
-  renameSync, rmSync, writeFileSync,
+  renameSync, rmdirSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join } from 'node:path';
@@ -469,8 +469,10 @@ export interface IControlObservation {
 export interface ISupervisedControlOptions {
   /** The runtime's supervised id, the name of its registration and socket. */
   readonly id: string;
-  /** The private directory the registration and socket live in. */
+  /** The private directory the registration lives in. */
   readonly root: string;
+  /** The host chose the root, so it can place an overlong socket in its own private directory. */
+  readonly managed?: boolean;
   /** Called after a stop request has been answered. */
   readonly onStop: () => void;
   /**
@@ -685,7 +687,7 @@ export async function startSupervisedControl(options: ISupervisedControlOptions)
   const directory = sessionDirectory(root, id);
   // A UUID directory is visible to list only after its registration is complete.
   const pendingDirectory = join(root, `.${id}.pending`);
-  const socketPath = controlSocketPath(root, id);
+  const socketPath = controlSocketPath(root, id, options.managed ? 'managed' : 'explicit');
   // One value per process start: a request bound to any other start is refused, never acted on.
   const generation = randomBytes(16).toString('base64url');
   // The request reader leaves a socket paused, so that an owner link or an attach can take it over
@@ -794,10 +796,31 @@ export async function startSupervisedControl(options: ISupervisedControlOptions)
   };
   const server = process.platform === 'win32' ? new WindowsControlPipeServer(onConnection) : createServer(onConnection);
   let bound = false;
+  let privateSocketDirectory: string | undefined;
+  const removeSocket = (): void => {
+    if (!privateSocketDirectory) {
+      if (bound && process.platform !== 'win32') rmSync(socketPath, { force: true });
+      return;
+    }
+    try {
+      verifyExistingDirectory(privateSocketDirectory);
+      const entry = lstatSync(socketPath, { throwIfNoEntry: false });
+      if (bound && entry?.isSocket() && entry.uid === process.getuid?.()) rmSync(socketPath);
+      rmdirSync(privateSocketDirectory);
+    } catch {
+      // A missing or changed temporary directory must not strand the registration or hide a start failure.
+    }
+  };
   try {
     if (process.platform === 'win32') createWindowsPrivateDirectory(pendingDirectory, true);
     else mkdirSync(pendingDirectory, { mode: 0o700 });
     verifyExistingDirectory(pendingDirectory);
+    if (process.platform !== 'win32' && dirname(socketPath) !== dirname(directory)) {
+      // One directory per runtime: never adopt or change a pre-existing entry in shared storage.
+      mkdirSync(dirname(socketPath), { mode: 0o700 });
+      privateSocketDirectory = dirname(socketPath);
+      verifyExistingDirectory(privateSocketDirectory);
+    }
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject);
       server.listen(socketPath, resolve);
@@ -821,7 +844,7 @@ export async function startSupervisedControl(options: ISupervisedControlOptions)
     renameSync(pendingDirectory, directory);
   } catch (error) {
     if (bound) server.close();
-    if (bound && process.platform !== 'win32') rmSync(socketPath, { force: true });
+    removeSocket();
     rmSync(pendingDirectory, { recursive: true, force: true });
     throw error;
   }
@@ -839,7 +862,7 @@ export async function startSupervisedControl(options: ISupervisedControlOptions)
       await new Promise<void>((resolve) => server.close(() => resolve()));
       // The Windows callback waits for the pending accept alone, and an open connection keeps the name.
       await idle();
-      if (process.platform !== 'win32') rmSync(socketPath, { force: true });
+      removeSocket();
       rmSync(directory, { recursive: true, force: true });
     },
   };

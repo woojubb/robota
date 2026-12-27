@@ -50,6 +50,7 @@ import {
 } from './terminal-output/for-person.js';
 import { checkForCliUpdate, formatCliUpdateCheckMessage } from './update-check/update-check.js';
 import { resolveCliUpdateNotice } from './update-check/resolve-cli-update-notice.js';
+import { exitDuringStartup } from './modes/unread-pipe.js';
 import { parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
 import { optionArgv } from './utils/option-argv.js';
 import { isSubcommandName } from './utils/cli-help.js';
@@ -249,7 +250,7 @@ function readHandedOverTransportTokenOrExit(): string | undefined {
   } catch (error) {
     // allow-fallback: a runtime told to expect a token must not start under another — exit is the correct response
     writeTerminalError(error);
-    process.exit(1);
+    exitDuringStartup(1);
   }
 }
 
@@ -405,7 +406,7 @@ async function runCliCore(
   } catch (error) {
     // allow-fallback: argument validation errors are terminal — exit is the correct response
     writeTerminalError(error);
-    process.exit(1);
+    exitDuringStartup(1);
   }
   const version = runtimeVersion(productRuntime);
   const {
@@ -471,7 +472,7 @@ async function runCliCore(
     if (result.status === 'error') {
       // The reason can quote what the registry, or a proxy before it, answered.
       writeErrorLine(message);
-      process.exit(1);
+      exitDuringStartup(1);
     }
     writeText(`${message}\n`);
     return;
@@ -573,7 +574,7 @@ async function runCliCore(
   } catch (error) {
     // allow-fallback: user-local command failure is terminal — exit is the correct response
     terminal.writeError(error instanceof Error ? error.message : String(error));
-    process.exit(1);
+    exitDuringStartup(1);
   }
 
   // Setting up a project or a provider reads no conversation. In secure conversations a command has
@@ -779,7 +780,7 @@ async function runCliCore(
     outputStyle = resolveOutputStyle(outputStyleRegistry, outputStyleId);
   } catch (error) {
     writeTerminalError(error);
-    process.exit(1);
+    exitDuringStartup(1);
   }
   const outputStyleWasSelected =
     args.outputStyle !== undefined || (!safeMode && userSettings.outputStyle !== undefined);
@@ -839,7 +840,7 @@ async function runCliCore(
       );
     } catch (error) {
       writeTerminalError(error, 'grant refused');
-      process.exit(1);
+      exitDuringStartup(1);
     }
     commandHostAdapters.externalEvents = tuiExternalEvents.adapter;
     const grants = tuiExternalEvents;
@@ -863,7 +864,7 @@ async function runCliCore(
       await startListener(SECURE_SURFACES['external-events'], productSecureMode(productRuntime), () => endpoint.start());
     } catch (error) {
       writeTerminalError(error, 'External event endpoint could not start.');
-      process.exit(1);
+      exitDuringStartup(1);
     }
   }
   const externalEvents = tuiExternalEvents;
@@ -948,7 +949,7 @@ async function runCliCore(
     );
   } catch (error) {
     writeTerminalError(error);
-    process.exit(1);
+    exitDuringStartup(1);
   }
   if (safeMode) {
     const notice = `${SAFE_MODE_NOTICE}\n`;
@@ -1075,7 +1076,7 @@ async function runCliCore(
   if (provider === undefined) {
     // Unreachable with the product's profile (it always supplies providerSettings) — surfaced, never silent.
     writeErrorText('No provider could be constructed from the resolved settings.\n');
-    process.exit(1);
+    exitDuringStartup(1);
   }
 
   // The provider is built once per run and shared by every session of the surface, so the sessions
@@ -1242,7 +1243,7 @@ async function runCliCore(
     }),
     (idOrName) => resumeTargetNotFoundMessage(sessionStore, idOrName),
   );
-  if (startupResume.kind === 'exit') process.exit(startupResume.code);
+  if (startupResume.kind === 'exit') exitDuringStartup(startupResume.code);
   const resumeSessionId = startupResume.resumeSessionId;
 
   const screenReader = resolveScreenReaderRenderFields(

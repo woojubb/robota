@@ -3,6 +3,10 @@ import { Writable } from 'node:stream';
 
 import * as koffi from 'koffi';
 
+import { isSubagentWorkerModeArgv } from '@robota-sdk/agent-subagent-runner';
+import { hasServeOption } from '../utils/cli-args.js';
+import { optionArgv } from '../utils/option-argv.js';
+
 type TTerminalStream = NodeJS.WriteStream & { fd: number };
 
 /** What Node keeps on stdout and stderr: internals, so `unread-pipe.test.ts` says when they change. */
@@ -62,6 +66,40 @@ interface IProcessEndKoffi {
   load(path: string): { func(declaration: string): (...args: unknown[]) => unknown };
 }
 
+function endAfterCleanup(code: number, native: IProcessEndKoffi): void {
+  const kernel = native.load('kernel32.dll');
+  const self = kernel.func('intptr_t __stdcall GetCurrentProcess()')();
+  kernel.func('bool __stdcall TerminateProcess(intptr_t process, uint32_t code)')(self, code);
+}
+
+function hasWindowsServePipes(argv: readonly string[], platform: string): boolean {
+  return platform === 'win32' && hasServeOption(argv) && !isSubagentWorkerModeArgv(optionArgv(argv));
+}
+
+/** A startup refusal calls process.exit directly, so the event loop never gets a beforeExit event. */
+export function exitDuringStartup(
+  code: number,
+  argv: readonly string[] = process.argv.slice(2),
+  platform: string = process.platform,
+): never {
+  if (hasWindowsServePipes(argv, platform)) leaveUnreadPipesAtExit(platform);
+  process.exit(code);
+}
+
+/**
+ * Only the executables own a natural exit. A serve host drains its event loop, including pending
+ * writes, without calling process.exit. If another beforeExit listener adds work, put the finalizer
+ * last again when that work drains so that any new exit cleanup still runs.
+ */
+export function leaveServePipesWhenIdle(argv: readonly string[], platform: string = process.platform): void {
+  if (!hasWindowsServePipes(argv, platform)) return;
+  const end = (code: number) => endAfterCleanup(code, koffi);
+  process.on('beforeExit', () => {
+    process.off('exit', end);
+    process.once('exit', end);
+  });
+}
+
 /**
  * Have the coming `process.exit` leave what nobody has read in the pipes of stdout and stderr, where
  * their reader still finds it. Call it last before that exit.
@@ -75,9 +113,5 @@ export function leaveUnreadPipesAtExit(
   native: IProcessEndKoffi = koffi,
 ): void {
   if (platform !== 'win32') return;
-  process.once('exit', (code) => {
-    const kernel = native.load('kernel32.dll');
-    const self = kernel.func('intptr_t __stdcall GetCurrentProcess()')();
-    kernel.func('bool __stdcall TerminateProcess(intptr_t process, uint32_t code)')(self, code);
-  });
+  process.once('exit', (code) => endAfterCleanup(code, native));
 }

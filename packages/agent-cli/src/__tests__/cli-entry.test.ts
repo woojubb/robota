@@ -50,6 +50,9 @@ describe('public complete CLI entry', () => {
   it.each([
     { args: ['mcp', 'serve'], protocol: true },
     { args: ['acp'], protocol: true },
+    { args: ['--serve', '--http-port', 'invalid'], protocol: true },
+    { args: ['mcp', 'serve', '--serve'], protocol: true },
+    { args: ['-p', '--', '--serve'], protocol: false },
     { args: ['doctor'], protocol: false },
   ])('waits for the last error before leaving $args', async ({ args, protocol }) => {
     const argv = process.argv;
@@ -68,8 +71,10 @@ describe('public complete CLI entry', () => {
     release();
     await run;
     expect(exit).toHaveBeenCalledWith(1);
-    if (protocol) expect(leaveUnreadPipesAtExit).toHaveBeenCalledBefore(exit);
-    else expect(leaveUnreadPipesAtExit).not.toHaveBeenCalled();
+    if (protocol) {
+      expect(leaveUnreadPipesAtExit).toHaveBeenCalledOnce();
+      expect(leaveUnreadPipesAtExit).toHaveBeenCalledBefore(exit);
+    } else expect(leaveUnreadPipesAtExit).not.toHaveBeenCalled();
   });
 
   it('formats the interactive crash hint with the configured CLI name', () => {

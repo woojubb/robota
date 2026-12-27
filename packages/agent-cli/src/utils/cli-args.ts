@@ -298,6 +298,12 @@ const PARSE_ARGS_CONFIG = {
   },
 } as const;
 
+/** Read the mode even when validation of another argument will fail. A value or literal prompt is never a flag. */
+export function hasServeOption(argv: readonly string[]): boolean {
+  if (!argv.includes('--serve')) return false;
+  return parseArgs({ ...PARSE_ARGS_CONFIG, args: [...argv], strict: false }).values.serve === true;
+}
+
 /** Every long option name the parser accepts — `--help` is checked against it. */
 export const CLI_OPTION_NAMES: readonly string[] = Object.keys(PARSE_ARGS_CONFIG.options);
 

@@ -582,7 +582,10 @@ try {
   try {
     const page = await refused.firstWindow();
     await page.getByText(new RegExp(`${productFixture.identity.identity.cliName} trust`)).waitFor({ timeout: 20_000 });
-    check('a persistent startup failure explains which action is required', true);
+    check(
+      'a persistent startup failure explains the required action without keeping the window animating',
+      await page.evaluate(() => document.getAnimations().every((animation) => animation.effect?.getTiming().iterations !== Infinity)),
+    );
   } catch (err) {
     check(`fatal-state check threw: ${err?.message ?? err}`, false);
   } finally {

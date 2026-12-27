@@ -1,3 +1,4 @@
+import { exitDuringStartup } from '../modes/unread-pipe.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 /**
  * Preset selection glue — thin shell over `@robota-sdk/agent-product/preset`.
@@ -154,6 +155,6 @@ export function resolveShellPresetOrExit(input: {
   } catch (error) {
     // allow-fallback: unknown preset id is terminal — surface available list, exit
     writeError(error instanceof Error ? error.message : String(error));
-    process.exit(1);
+    exitDuringStartup(1);
   }
 }
