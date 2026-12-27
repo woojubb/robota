@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { IItem } from '../../../shared/contract';
 import { stage, type IStageOptions } from '../../__tests__/stage';
 import type { INewItem, IPorts } from '../../person/ports';
+import korean from './__fixtures__/korean.json';
 
 const DAY = 86_400_000;
 
@@ -277,7 +278,7 @@ describe('finding an earlier message', () => {
     });
     add('Train tickets 5000 off');
     add('50%_off on tickets, train details');
-    const old = add('a'.repeat(500) + '기차표 예약' + 'b'.repeat(500));
+    const old = add('a'.repeat(500) + korean.phrase + 'b'.repeat(500));
     for (let i = 0; i < 60; i += 1) add('A later message');
     const before = s.core.revs();
     const at = new Date(s.world.now).toISOString();
@@ -287,13 +288,13 @@ describe('finding an earlier message', () => {
       { pos: reply, who: 'assistant', at, text: 'Train tickets 50%_off are available.' },
       { pos: mine, who: 'person', at, text: 'Train tickets 50%_off' },
     ] });
-    const hit = (await search(s, '기차표 예약')).body.matches[0];
+    const hit = (await search(s, korean.phrase)).body.matches[0];
     expect(hit?.pos).toBe(old);
-    expect(hit?.text).toContain('기차표 예약');
+    expect(hit?.text).toContain(korean.phrase);
     expect(hit?.text.length).toBeLessThan(256);
     expect(s.core.revs()).toEqual(before);
     expect(s.platform.runs.size).toBe(0);
-    expect((await search(stage(), '기차표 예약')).body.matches).toEqual([]);
+    expect((await search(stage(), korean.phrase)).body.matches).toEqual([]);
   });
 
   it('excludes removed, hushed, queued and unfinished words', async () => {

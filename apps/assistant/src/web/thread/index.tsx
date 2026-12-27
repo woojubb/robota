@@ -113,6 +113,8 @@ function useOpenedAt(toItem: (pos: number) => HTMLElement | undefined) {
   const { items, from, more, older, loadOlder } = useDesk();
   const wanted = useRef<number>(undefined);
   const visited = useRef<unknown>(undefined);
+  const missing = place.at !== undefined && place.at >= from && place.at <= (items.at(-1)?.pos ?? 0) &&
+    !items.some((item) => item.pos === place.at);
   useLayoutEffect(() => {
     if (visited.current !== place) {
       visited.current = place;
@@ -124,6 +126,7 @@ function useOpenedAt(toItem: (pos: number) => HTMLElement | undefined) {
     // A notification can be quicker than the page it opens.
     if ((items.at(-1)?.pos ?? 0) < at) return;
     wanted.current = undefined;
+    if (missing) return;
     const item = toItem(at);
     if (!item) return;
     item.focus({ preventScroll: true });
@@ -132,8 +135,9 @@ function useOpenedAt(toItem: (pos: number) => HTMLElement | undefined) {
     void item.offsetWidth;
     item.dataset['found'] = '';
     item.addEventListener('blur', () => delete item.dataset['found'], { once: true });
-  }, [place, items, from, more, older, loadOlder, toItem]);
-  return useCallback(() => loadOlder(wanted.current), [loadOlder]);
+  }, [place, items, from, more, older, loadOlder, toItem, missing]);
+  const loadAgain = useCallback(() => loadOlder(wanted.current), [loadOlder]);
+  return { loadAgain, missing };
 }
 
 export function Conversation() {
@@ -152,7 +156,7 @@ export function Conversation() {
     }, [older, loadOlder]),
   });
   const { scroller, content, away, fresh, onScroll, toEnd, toItem } = reading;
-  const loadAgain = useOpenedAt(toItem);
+  const { loadAgain, missing } = useOpenedAt(toItem);
   const toBox = useCallback(() => box.current?.focus({ preventScroll: true }), []);
   const down = () => {
     toEnd();
@@ -178,6 +182,7 @@ export function Conversation() {
 
   return (
     <div className="conversation">
+      {missing ? <p className="earlier" role="status">{t.find.missing}</p> : null}
       <div
         className="line"
         ref={scroller}

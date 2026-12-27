@@ -135,6 +135,7 @@ export function sampleDesk(
   }) as TCall;
   const desk: IDesk & IDeskActions = {
     person: 'p1',
+    rev: 1,
     profile: {
       email: 'jiwoo@example.com',
       locale,

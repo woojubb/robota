@@ -6,6 +6,7 @@ import { MemoryPanel, MemoryScreen } from '../memory';
 import { words } from '../messages/app';
 import { SettingsScreen } from '../settings';
 import { Conversation } from '../thread';
+import { FindInConversation } from '../thread/Find';
 import { addressOf, followLink, SCREENS, usePlace, type TScreen } from './address';
 import { Announcer } from './Announcer';
 import './app.css';
@@ -32,6 +33,7 @@ function Head({ screen }: { screen: TScreen }) {
         <i className="mark" aria-hidden="true" />
         {t.name}
       </a>
+      {screen === 'talk' ? <FindInConversation /> : null}
       <nav aria-label={t.nav}>
         {SCREENS.map((name) => (
           <a
