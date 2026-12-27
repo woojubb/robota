@@ -8,12 +8,18 @@
 
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 
-import type { IPickedFile, ITrustQuestion, TSidecarState, TTrustChoice } from './sidecar.js';
+import type { IPickedFile, ITrustQuestion, TRecoveryResult, TSidecarState, TTrustChoice } from './sidecar.js';
 
-const runtimeMode = ipcRenderer.sendSync('agent-gui:runtime-mode') as 'local' | 'remote' | 'secure';
+const launch = ipcRenderer.sendSync('agent-gui:runtime-mode') as
+  | 'local' | 'remote' | 'secure' | { readonly document: number };
+const runtimeMode = typeof launch === 'object' ? 'local' : launch;
 const remoteMode = runtimeMode === 'remote';
 const api = {
   runtimeMode,
+  ...(typeof launch === 'object' && process.isMainFrame && {
+    recoverRuntime: (): Promise<TRecoveryResult> =>
+      ipcRenderer.invoke('agent-gui:recover', launch.document),
+  }),
   /** Resolve the loopback WS URL (with the token) the renderer connects to. */
   getEndpoint: (): Promise<string | null> => runtimeMode === 'secure' ? Promise.resolve(null) : ipcRenderer.invoke('agent-gui:endpoint'),
   /**

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { describe, it, expect, vi } from 'vitest';
 import { embeddedProductIdentity, resolveProductConfig } from '@robota-sdk/product-config';
 import { approveAskedTrust } from '../desktop-trust-root.js';
+import { heldCall } from './held-call.js';
 import { desktopProductEnvironment } from './product-environment.js';
 
 import {
@@ -16,6 +17,7 @@ import {
   buildPickedFiles,
   chooseInitialWorkspace,
   createDaemonAttachment,
+  createWorkspaceRecovery,
   describeDaemonStartFailure,
   folderLabel,
   isTrustChoice,
@@ -314,6 +316,16 @@ describe('createDaemonAttachment', () => {
     await expect(attachment.current()).resolves.toEqual({ ok: false, detail: 'Run: cedar trust --yes' });
   });
 
+  it('allows a new start after the launcher rejects without retaining the previous port', async () => {
+    const run = vi.fn(async () => at(4001));
+    const attachment = createDaemonAttachment(run);
+    await attachment.start();
+    run.mockRejectedValueOnce(new Error('Launcher refused'));
+    await expect(attachment.start()).resolves.toMatchObject({ ok: false });
+    expect(attachment.port()).toBeUndefined();
+    await expect(attachment.start()).resolves.toEqual(at(4001));
+  });
+
   it('a start asked for while one runs joins it instead of running the CLI again', async () => {
     let runs = 0;
     let finish: (value: TDaemonStart) => void = () => {};
@@ -331,6 +343,118 @@ describe('createDaemonAttachment', () => {
     await first;
     void attachment.start();
     expect(runs).toBe(2);
+  });
+});
+
+describe('ordinary desktop workspace recovery', () => {
+  const running: TDaemonStart = {
+    ok: true, endpoint: { id: 'one', port: 4000, url: 'ws://127.0.0.1:4000?token=a' },
+  };
+  const replacement: TDaemonStart = {
+    ok: true, endpoint: { id: 'two', port: 4001, url: 'ws://127.0.0.1:4001?token=b' },
+  };
+  const failed: TDaemonStart = { ok: false, detail: 'Could not start' };
+  async function fixture(initial: TDaemonStart = running) {
+    const launch = vi.fn(async () => replacement).mockResolvedValueOnce(initial);
+    const daemon = createDaemonAttachment(launch);
+    await daemon.start();
+    const trust = vi.fn(async () => false);
+    const forget = vi.fn();
+    const restricted = vi.fn(() => false);
+    const isPlain = vi.fn(async () => true);
+    const now = vi.fn(() => 0);
+    const recovery = createWorkspaceRecovery({
+      daemon, now, restricted, isPlain, forgetProviderReferences: forget, askTrust: trust,
+      inFolderOrder: (work) => work(),
+    });
+    const page = { current: vi.fn(() => true), reload: vi.fn() };
+    const document = recovery.open();
+    const recover = () => recovery.request(page, document);
+    return { recovery, page, recover, launch, trust, forget, restricted, isPlain, now };
+  }
+
+  it('recovers a failed launch, retaining the retry budget across document reloads', async () => {
+    const { recovery, page, recover, launch, now } = await fixture(failed);
+    launch.mockResolvedValueOnce(failed);
+    expect(await recover()).toBe('retry');
+    expect(page.reload).not.toHaveBeenCalled();
+    now.mockReturnValue(5000);
+    expect(await recover()).toBe('reloading');
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    const next = recovery.open();
+    expect(await recovery.request(page, next)).toBe('retry');
+    expect(launch).toHaveBeenCalledTimes(3);
+    expect(await recover()).toBe('unavailable');
+  });
+
+  it('lets the socket retry a live endpoint, while explicit reconnect still reloads', async () => {
+    const { recovery, page, recover, launch } = await fixture();
+    launch.mockResolvedValue(running);
+    expect(await recover()).toBe('retry');
+    expect(page.reload).not.toHaveBeenCalled();
+    expect(await recovery.request(page)).toBe('reloading');
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for revoked trust instead of starting and preserves Restricted on recovery', async () => {
+    const { recover, page, launch, trust } = await fixture();
+    trust.mockResolvedValue(true);
+    expect(await recover()).toBe('reloading');
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+    const other = await fixture();
+    other.restricted.mockReturnValue(true);
+    expect(await other.recover()).toBe('reloading');
+    expect(other.trust).not.toHaveBeenCalled();
+    expect(other.forget).toHaveBeenCalledOnce();
+  });
+
+  it('checks the current conversation mode before a previously plain window can ask for trust', async () => {
+    const { recover, isPlain, trust, launch } = await fixture();
+    isPlain.mockResolvedValue(false);
+    expect(await recover()).toBe('unavailable');
+    expect(trust).not.toHaveBeenCalled();
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts once for two simultaneous losses and retires the document before the new one loads', async () => {
+    const { recover, page, launch, trust } = await fixture();
+    expect(await Promise.all([recover(), recover()])).toEqual(['reloading', 'reloading']);
+    expect(await recover()).toBe('unavailable');
+    expect(trust).toHaveBeenCalledTimes(1);
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect(page.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('coalesces concurrent requests and drops both when switching folders during trust review', async () => {
+    const { recover, recovery, page, launch, trust } = await fixture();
+    const question = heldCall<boolean>();
+    trust.mockImplementation(question.call);
+    const first = recover();
+    const second = recover();
+    await question.made;
+    recovery.invalidate();
+    question.resolve(false);
+    expect(await Promise.all([first, second])).toEqual(['unavailable', 'unavailable']);
+    expect(trust).toHaveBeenCalledTimes(1);
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(page.reload).not.toHaveBeenCalled();
+  });
+
+  it('ignores an ineligible document before trust and a closed window after launch', async () => {
+    const { recover, page, launch, trust } = await fixture();
+    page.current.mockReturnValue(false);
+    expect(await recover()).toBe('unavailable');
+    expect(trust).not.toHaveBeenCalled();
+    page.current.mockReturnValue(true);
+    const start = heldCall<TDaemonStart>();
+    launch.mockImplementation(start.call);
+    const request = recover();
+    await start.made;
+    page.current.mockReturnValue(false);
+    start.resolve(replacement);
+    expect(await request).toBe('unavailable');
+    expect(page.reload).not.toHaveBeenCalled();
   });
 });
 

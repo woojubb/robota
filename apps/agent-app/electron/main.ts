@@ -27,6 +27,7 @@ import {
   powerMonitor,
   session,
   shell,
+  type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
   type WebContents,
 } from 'electron';
@@ -42,6 +43,7 @@ import {
   buildPickedFiles,
   chooseInitialWorkspace,
   createDaemonAttachment,
+  createWorkspaceRecovery,
   describeDaemonStartFailure,
   folderLabel,
   isTrustChoice,
@@ -60,6 +62,7 @@ import {
   type IAskedTrust,
   type ITrustQuestion,
   type TDaemonStart,
+  type TRecoveryResult,
 } from './sidecar.js';
 import {
   desktopCliEnvironment,
@@ -225,7 +228,7 @@ async function releaseRestrictedHold(): Promise<void> {
 }
 
 /** Run the daemon start command and read its answer. */
-async function startDaemon(): Promise<TDaemonStart> {
+async function startDaemon(current?: () => boolean): Promise<TDaemonStart> {
   if (!remoteMode && (await readConversationMode()) !== 'plain') {
     return {
       ok: false,
@@ -257,6 +260,7 @@ async function startDaemon(): Promise<TDaemonStart> {
       return { ok: false, detail: REMOTE_RUNTIME_FAILURE };
     }
   }
+  if (current && !current()) return { ok: false, detail: 'The workspace is no longer open.' };
   const childEnvironment = desktopDaemonEnvironment(productConfig, hostEnvironment, {
     restricted,
     providerEnvironmentReferences: admittedProviderEnvironmentReferences,
@@ -419,6 +423,23 @@ function refreshMenu(): void {
  * endpoint IPC awaits the latest start, so the renderer never races it.
  */
 const daemon = createDaemonAttachment(startDaemon);
+const recovery = createWorkspaceRecovery({
+  daemon,
+  inFolderOrder,
+  now: () => performance.now(),
+  isPlain: async () => await readConversationMode() === 'plain',
+  restricted: () => restricted,
+  forgetProviderReferences: () => { admittedProviderEnvironmentReferences = []; },
+  askTrust: async (current) => {
+    const question = await readTrustQuestion();
+    if (!current()) {
+      await releasePendingTrustCandidate();
+      return false;
+    }
+    pendingTrust = question;
+    return question !== undefined;
+  },
+});
 
 /**
  * Inject a strict CSP pinning the renderer's only reachable socket to the current daemon's loopback port —
@@ -434,7 +455,9 @@ function installCsp(sandboxPath: string): void {
           url: details.url,
           resourceType: details.resourceType,
           sandboxPath,
-          port: conversationMode === 'plain' ? computerUse?.port ?? daemon.port() : undefined,
+          port: conversationMode === 'plain' && !pendingTrust
+            ? computerUse?.port ?? daemon.port()
+            : undefined,
         }),
       },
     });
@@ -834,6 +857,8 @@ function useFolder(folder: string): void {
  */
 async function openFolder(folder: string): Promise<void> {
   if (remoteMode) return;
+  // Revoke requests from the old page before entering the queue a recovery may be holding.
+  if (folder !== workspaceFolder && isDirectory(folder)) recovery.invalidate();
   const openWindow = await inFolderOrder(async () => {
     if (folder === workspaceFolder) return false;
     if (!isDirectory(folder)) {
@@ -922,8 +947,15 @@ async function createWindow(): Promise<void> {
   win.setTitle(windowTitle(app.name, remoteMode ? undefined : workspaceFolder));
   win.once('ready-to-show', () => win.show());
   win.once('closed', () => computerOwner?.abort());
-  win.webContents.on('render-process-gone', () => computerOwner?.abort());
+  win.webContents.on('render-process-gone', () => {
+    recovery.invalidate();
+    computerOwner?.abort();
+  });
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) recovery.invalidate();
+  });
   win.on('close', (event) => {
+    recovery.invalidate();
     if (conversationMode !== 'secure') return;
     if (secureLockUnconfirmed || secureLockPending) {
       event.preventDefault();
@@ -1071,14 +1103,23 @@ async function createWindow(): Promise<void> {
   await win.loadFile(renderer);
 }
 
-/**
- * The renderer asks (via preload) for its endpoint once, after the DOM is ready and after it has
- * subscribed to state. A failed start answers `null` and reports `fatal` with the reason to that page.
- */
+function ordinaryWorkspace(): boolean {
+  return !remoteMode && conversationMode === 'plain' && workspaceFolder !== undefined &&
+    !computerOwner && !computerUse;
+}
+
 ipcMain.on('agent-gui:runtime-mode', (event) => {
+  // Keep the document generation inside the isolated preload. A Computer Use page cannot recover
+  // the shared daemon even after its temporary session has ended.
+  if (ordinaryWorkspace() && !pendingTrust && event.sender === liveWindow()?.webContents &&
+      event.senderFrame === event.sender.mainFrame) {
+    event.returnValue = { document: recovery.open() };
+    return;
+  }
   event.returnValue = remoteMode ? 'remote' : conversationMode === 'secure' ? 'secure' : 'local';
 });
 
+// A failed start answers null and reports the reason to the subscribed page.
 ipcMain.handle('agent-gui:endpoint', async (event): Promise<string | null> => {
   if (conversationMode === 'secure' || (await readConversationMode()) !== 'plain') {
     reportFatal(event.sender, 'Secure conversations do not expose a WebSocket endpoint.');
@@ -1097,29 +1138,29 @@ ipcMain.handle('agent-gui:endpoint', async (event): Promise<string | null> => {
   return null;
 });
 
-/**
- * The page lost its daemon for good (stopped or crashed) and the owner asked to reconnect: ask the CLI
- * again — it starts a daemon or reuses a live one — then reload the page, so the CSP and the endpoint it
- * asks for are the new daemon's. A start that fails reloads too, into the fatal screen with the reason.
- */
-ipcMain.handle('agent-gui:restart', (event): Promise<void> =>
-  inFolderOrder(async () => {
-    if (conversationMode === 'secure') return;
-    if (computerUse) {
-      reportFatal(event.sender, 'Use File → Disconnect Computer Use to return to the workspace.');
-      return;
-    }
-    // Nothing starts before the trust question is answered.
-    if (pendingTrust !== undefined) return;
-    if (restricted) {
-      admittedProviderEnvironmentReferences = [];
-    } else {
-      pendingTrust = await readTrustQuestion();
-    }
-    if (pendingTrust === undefined) await daemon.start();
-    if (!event.sender.isDestroyed()) event.sender.reload();
-  }),
-);
+function reconnectWorkspace(event: IpcMainInvokeEvent, document?: number): Promise<TRecoveryResult> {
+  const { sender, senderFrame } = event;
+  const folder = workspaceFolder;
+  if (conversationMode !== 'plain' || pendingTrust) return Promise.resolve('unavailable');
+  if (computerUse) {
+    if (document === undefined)
+      reportFatal(sender, 'Use File → Disconnect Computer Use to return to the workspace.');
+    return Promise.resolve('unavailable');
+  }
+  return recovery.request({
+    current: () => !sender.isDestroyed() && sender === liveWindow()?.webContents &&
+      !!senderFrame && !senderFrame.detached && sender.mainFrame === senderFrame &&
+      workspaceFolder === folder && (ordinaryWorkspace() || (document === undefined && remoteMode)),
+    reload: () => sender.reload(),
+  }, document);
+}
+
+ipcMain.handle('agent-gui:recover', (event, document: unknown): Promise<TRecoveryResult> =>
+  typeof document === 'number' ? reconnectWorkspace(event, document) : Promise.resolve('unavailable'));
+
+ipcMain.handle('agent-gui:restart', async (event): Promise<void> => {
+  await reconnectWorkspace(event);
+});
 
 /** The question the page shows before anything starts, or `null` when there is none. */
 ipcMain.handle('agent-gui:trust-question', (): ITrustQuestion | null =>
@@ -1211,8 +1252,8 @@ ipcMain.handle(
       pendingTrust = undefined;
       // Trust grant has completed. Re-read the now-admitted settings projection before starting
       // the daemon so only explicitly referenced provider/transport variables cross the boundary.
-      if (choice === 'trust') await readTrustQuestion();
-      if (conversationMode !== 'secure') await daemon.start();
+      if (choice === 'trust') pendingTrust = await readTrustQuestion();
+      if (!pendingTrust && conversationMode !== 'secure') await daemon.start();
       if (!event.sender.isDestroyed()) event.sender.reload();
       return {};
     });
@@ -1274,6 +1315,7 @@ let closingRemote = false;
 let closingSecure = false;
 let closingRestricted = false;
 app.on('before-quit', (event) => {
+  recovery.invalidate();
   if (secureLockUnconfirmed || secureLockPending) {
     event.preventDefault();
     return;

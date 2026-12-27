@@ -46,12 +46,12 @@ The installer includes exactly the selected platform runtime and needs no extern
   folders leaves its daemon running, and reopening the folder reattaches to the same daemon and its
   conversation. In a folder not trusted yet the window
   asks the person before any daemon starts (trust it, start Restricted, or quit), because the daemon has
-  no one to ask and would be refused; whether to ask is the CLI's answer, never the shell's guess. When
-  the daemon cannot be started, the window still opens and shows the CLI's reason (which names the fix)
-  instead of hanging. When the daemon stops while the window is open, the window keeps the conversation
-  visible and says so in a banner above it rather than sitting disconnected or hiding the conversation,
-  and offers to reconnect: the shell asks the CLI again, re-points the page at whatever daemon it
-  answers with, and returns to the session the person was in.
+  no one to ask and would be refused; whether to ask is the CLI's answer, never the shell's guess.
+- An open local workspace recovers from an interrupted launch or lost runtime without user action.
+  Recovery belongs to the active folder and document. It must recheck trust, preserve Restricted
+  mode and bind a new window policy to a changed endpoint. A stale document cannot recover a different
+  workspace. Restoring a conversation never authorizes resending a turn, unlocking a secure session,
+  starting Computer Use or acquiring remote credentials.
 
 ## Non-goals
 
