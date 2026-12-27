@@ -51,8 +51,8 @@ instead, and so does `--serve --open` when its terminal cannot answer; both name
 
 ### The desktop app
 
-[Download the desktop app](__PROJECT_REPOSITORY_URL__/releases/latest) for your operating system.
-Look for `__PRODUCT_ARTIFACT_PREFIX__-desktop-<version>-<arch>` with the extension `.dmg` or `.zip`
+[Download the desktop app](__PROJECT_REPOSITORY_URL__/releases) for your operating system.
+Use the newest release containing `__PRODUCT_ARTIFACT_PREFIX__-desktop-<version>-<arch>` with the extension `.dmg` or `.zip`
 for macOS, `.exe` for Windows, or `.AppImage` or `.deb` for Linux.
 
 The macOS disk image is signed and notarized. The Windows and Linux installers are **not
@@ -66,12 +66,13 @@ it reopens the most recent folder that still exists. **File → Open Folder…**
 switches to another folder and **File → Open Recent** lists the folders opened before. The window
 title names the open folder.
 
-The app starts the workspace daemon for its folder, or connects to the one already running. Switching
-folders attaches to the other folder's daemon and leaves the first one running. Closing the window
-leaves the daemon running and the next launch reconnects to it; on macOS the app stays in the Dock, and
-clicking its icon opens a new window on the same folder. If the daemon stops while the window is open,
-the window offers **Reconnect**. With the CLI installed, `__PRODUCT_CLI_NAME__ daemon stop` in the folder stops it.
-See [the workspace daemon](./sessions-and-daemon.md#walkthrough-the-workspace-daemon).
+Open a folder and type your message. The app prepares your workspace automatically. Switching folders
+or closing the window leaves work running. On macOS, click the Dock icon to reopen the last folder.
+
+If work is interrupted, the app tries to reopen the conversation. Check the last response before
+sending a message again. The app never resends a submitted message on your behalf. If you want to
+[stop the workspace daemon](./sessions-and-daemon.md#walkthrough-the-workspace-daemon), close the
+folder's window first.
 
 Secure conversations are optional. Enable them from an interactive terminal with
 `__PRODUCT_CLI_NAME__ secure setup` and `__PRODUCT_CLI_NAME__ secure enable` after closing Robota sessions.
@@ -115,10 +116,10 @@ appears without a restart. Add more profiles, or change this one, later in
 [Settings → Providers & Models](#settings). The providers and their options are described in
 [Providers](./providers.md).
 
-### When the runtime cannot start
+### When a folder takes time to open
 
-If the runtime stops before the window can connect, the window shows **The agent process stopped:**
-followed by the runtime's own message, which names the fix. **Try again** starts it again.
+The app keeps trying while the window is open. If you see a folder permission request, review
+the folder and choose how to open it. Choosing Restricted keeps project configuration out of the session.
 
 ## Using the GUI
 
@@ -263,7 +264,6 @@ A `__PRODUCT_CLI_NAME__ --serve --open` runtime is separate from the daemon, so 
 | `Workspace trust is required before headless startup (state: …)`                   | Plain `--serve`, or `--serve --open` whose terminal cannot ask, in an untrusted folder. Run `__PRODUCT_CLI_NAME__ trust --yes`, or add `--restricted-workspace`. |
 | `Opening the local browser view requires an interactive terminal for its access code.`        | `--serve --open` ran without a terminal. Run it at a terminal, or use the desktop app.                                                                           |
 | `__PRODUCT_DISPLAY_NAME__ CLI has no local browser files (dist/web). Use the npm CLI or the desktop app.` | With the standalone CLI binary, switch to [the npm CLI](#in-a-browser). From source, run `pnpm build` at the repository root. |
-| **The agent process stopped:** …                                                   | Follow the message, then choose **Try again**.                                                                                                                   |
 
 ## Related
 

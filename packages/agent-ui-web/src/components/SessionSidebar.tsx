@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
+import { chatControlHint } from './chat-controls.js';
 import { ConfirmDialog } from './Dialog.js';
 import { activityLabel, currentListing, SessionAttention } from './SessionAttention.js';
 
@@ -110,9 +111,7 @@ export function SessionSidebar({
   const unreadable = listing?.unreadableSessionIds ?? [];
   const lockedLine = lockedSessionsLine(listing?.lockedSessionCount);
   const failed = state.sessionsError?.code === 'list_failed' ? state.sessionsError.message : null;
-  // Session switching is disabled while disconnected, like the status chips and
-  // the `/` command menu — a switch could not reach the host either.
-  const connected = state.status === 'connected';
+  const disabledHint = chatControlHint(state.status === 'connected', state.openingChat);
 
   const [menu, setMenu] = useState<IMenuAnchor | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -200,8 +199,8 @@ export function SessionSidebar({
       <div className="flex-shrink-0 px-2.5 pt-1">
         <button
           type="button"
-          disabled={!connected}
-          title={connected ? undefined : 'Reconnecting…'}
+          disabled={disabledHint !== undefined}
+          title={disabledHint}
           onClick={() => state.newSession?.()}
           className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-[14px] font-medium text-foreground hover:bg-hover disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
         >
@@ -218,7 +217,7 @@ export function SessionSidebar({
             type="button"
             aria-label="Refresh sessions"
             title="Refresh sessions"
-            disabled={!connected}
+            disabled={state.status !== 'connected'}
             onClick={() => state.requestSessions()}
             className="rounded-md p-1.5 text-muted-foreground hover:bg-hover disabled:opacity-60"
           >
@@ -339,8 +338,8 @@ export function SessionSidebar({
                     aria-label={sessionTitle(session)}
                     aria-describedby={describedBy}
                     // While disconnected, the tooltip says why instead of previewing.
-                    title={connected ? session.preview || session.id : 'Reconnecting…'}
-                    disabled={!connected}
+                    title={disabledHint ?? (session.preview || session.id)}
+                    disabled={disabledHint !== undefined}
                     onClick={() => {
                       if (!isCurrent) state.switchSession?.(session.id);
                     }}
@@ -512,7 +511,7 @@ export function SessionSidebar({
 /** The collapsed sidebar: a narrow rail that opens it again. */
 export function SessionSidebarRail({ state }: { state: IWsSessionState }): React.ReactElement {
   // Starting a session is disabled while disconnected, matching the open sidebar.
-  const connected = state.status === 'connected';
+  const disabledHint = chatControlHint(state.status === 'connected', state.openingChat);
   return (
     <div className="flex w-12 flex-shrink-0 flex-col items-center gap-1 bg-sidebar py-2.5">
       <button
@@ -527,8 +526,8 @@ export function SessionSidebarRail({ state }: { state: IWsSessionState }): React
       <button
         type="button"
         aria-label="New session"
-        title={connected ? 'New session' : 'Reconnecting…'}
-        disabled={!connected}
+        title={disabledHint ?? 'New session'}
+        disabled={disabledHint !== undefined}
         onClick={() => state.newSession?.()}
         className="rounded-md p-1.5 text-muted-foreground hover:bg-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
       >

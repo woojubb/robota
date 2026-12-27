@@ -5,11 +5,9 @@
  * Launches the REAL built app (Playwright `_electron`) with the deterministic scripted sidecar as its
  * configured CLI fixture, and checks: the shell starts the workspace daemon and the page connects with its token;
  * a turn round-trips; closing the window leaves the daemon running, and the next launch reattaches
- * to that same daemon and its conversation; a daemon that stops while the window is open leaves the
- * window saying so, and Reconnect starts a new daemon and attaches to it (or, when the new start fails,
- * shows the CLI's reason); a daemon that cannot start reaches the fatal screen with the CLI's reason
- * instead of hanging, and its Try again button reuses the same restart flow to connect once the cause is
- * gone; and in a folder not trusted yet the window asks first, and starts the daemon
+ * to that same daemon and its conversation. Interruptions recover without a user action. A failed
+ * start preserves the draft, restricted mode stays restricted and revoked trust requires a new answer.
+ * In a folder not trusted yet the window asks first, and starts the daemon
  * Restricted or after the grant, as answered.
  *
  * Run: `pnpm --filter @robota-sdk/agent-app test:e2e` (wraps this in `xvfb-run`; on macOS run it with node).
@@ -74,15 +72,14 @@ const inheritedRuntimeEnvironment = Object.fromEntries(
     .map((key) => [key, process.env[key]]),
 );
 
-/** Stop the attached daemon through its fixture control file, then wait for the window to say so. */
-const stopDaemonAndAwaitReconnect = async (page) => {
+// Subscribe before interrupting the process. The new document pins its own port before it can work.
+async function interrupt(page) {
   const pid = readDaemonPid();
+  const loaded = page.waitForEvent('load', { timeout: 20_000 });
   process.kill(pid, 'SIGTERM');
-  // The page retries before it gives up on the daemon, so the stopped screen takes a while.
-  const reconnect = page.getByRole('alert').getByRole('button', { name: 'Reconnect' });
-  await reconnect.waitFor({ timeout: 60_000 });
-  return { pid, reconnect };
-};
+  await loaded;
+  return pid;
+}
 
 const readDaemon = () => (existsSync(statePath) ? JSON.parse(readFileSync(statePath, 'utf8')) : undefined);
 const readDaemonPid = () => readDaemon()?.pid;
@@ -260,34 +257,51 @@ try {
   try {
     const page = await stopped.firstWindow();
     await connected(page);
-    const { pid: stoppedPid, reconnect } = await stopDaemonAndAwaitReconnect(page);
-    check('a daemon that stops while the window is open leaves the window saying so', !isAlive(stoppedPid));
-    await reconnect.click();
+    const input = page.getByLabel('message');
+    await input.fill('Keep this unsent draft.');
+    const stoppedPid = await interrupt(page);
     await connected(page);
     const restartedPid = readDaemonPid();
-    check(
-      'Reconnect starts a new daemon and the window attaches to it',
-      restartedPid !== stoppedPid && isAlive(restartedPid),
-    );
+    check('an open workspace replaces its stopped runtime without a click',
+      restartedPid !== stoppedPid && isAlive(restartedPid));
+    await page.locator('textarea[aria-label="message"]:not([readonly])').waitFor();
+    check('the unfinished message returns to the same chat', await input.inputValue() === 'Keep this unsent draft.');
+    await input.press('Enter');
+    await page.getByText('Hello from the scripted agent.').waitFor({ timeout: 10_000 });
+    check('a recovered workspace submits once', await page.getByText('Keep this unsent draft.', { exact: true }).count() === 1);
   } catch (err) {
-    check(`reconnect check threw: ${err?.message ?? err}`, false);
+    check(`workspace recovery check threw: ${err?.message ?? err}`, false);
   } finally {
     await closeApplication(stopped);
   }
 
-  const unrestartable = await launch({ PRODUCT_E2E_DAEMON_FAIL_FILE: failFile });
+  const interrupted = await launch({ PRODUCT_E2E_DAEMON_FAIL_FILE: failFile });
   try {
-    const page = await unrestartable.firstWindow();
+    const page = await interrupted.firstWindow();
     await connected(page);
-    const { reconnect } = await stopDaemonAndAwaitReconnect(page);
-    writeFileSync(failFile, '');
-    await reconnect.click();
-    await page.getByRole('alert').getByText(new RegExp(`${productFixture.identity.identity.cliName} trust`)).waitFor({ timeout: 20_000 });
-    check('a Reconnect whose start fails shows the CLI reason', true);
+    const draft = page.getByLabel('message');
+    await draft.fill('Finish this after access returns.');
+    writeFileSync(failFile, 'needs action');
+    const pid = readDaemonPid();
+    process.kill(pid, 'SIGTERM');
+    const instructions = page.getByText(new RegExp(`${productFixture.identity.identity.cliName} trust`));
+    await instructions.waitFor({ timeout: 20_000 });
+    check('a workspace needing action keeps the draft and explains what to do',
+      await draft.inputValue() === 'Finish this after access returns.' && !await draft.isEditable());
+    const loaded = page.waitForEvent('load', { timeout: 20_000 });
+    rmSync(failFile);
+    await loaded;
+    await connected(page);
+    check('restored access clears the instructions and releases the correct draft',
+      !await instructions.isVisible() && await draft.isEditable() &&
+      await draft.inputValue() === 'Finish this after access returns.');
+    check('a failed restart recovers without opening a second window or resending a turn',
+      !existsSync(failFile) && pid !== readDaemonPid() && interrupted.windows().length === 1 &&
+      await page.getByText('Hello from the scripted agent.').count() === 0);
   } catch (err) {
-    check(`failed-reconnect check threw: ${err?.message ?? err}`, false);
+    check(`interruption check threw: ${err?.message ?? err}`, false);
   } finally {
-    await closeApplication(unrestartable);
+    await closeApplication(interrupted);
     rmSync(failFile, { force: true });
   }
 
@@ -318,10 +332,10 @@ try {
       JSON.stringify(readDaemon()?.providerEnvironment) === '{}',
     );
     check('Start Restricted leaves the folder untrusted', !existsSync(trustFile));
-    const { reconnect } = await stopDaemonAndAwaitReconnect(page);
-    await reconnect.click();
+    await interrupt(page);
     await connected(page);
-    check('Reconnect after Start Restricted starts the daemon Restricted again', readDaemon()?.restricted === true);
+    check('automatic recovery stays Restricted without importing provider credentials',
+      readDaemon()?.restricted === true && JSON.stringify(readDaemon()?.providerEnvironment) === '{}');
   } catch (err) {
     check(`restricted-answer check threw: ${err?.message ?? err}`, false);
   } finally {
@@ -354,15 +368,10 @@ try {
         proxy: 'https://proxy.example.test:8443',
       }),
     );
-    const { pid, reconnect } = await stopDaemonAndAwaitReconnect(page);
     rmSync(trustFile, { force: true });
-    rmSync(statePath, { force: true });
-    await reconnect.click();
+    const pid = await interrupt(page);
     await page.getByRole('dialog', { name: 'Do you trust this folder?' }).waitFor({ timeout: 20_000 });
-    check(
-      'reconnect refreshes trust before reusing provider refs and asks again after revocation',
-      !isAlive(pid) && !existsSync(statePath),
-    );
+    check('recovery asks for revoked trust before a new daemon can start', readDaemonPid() === pid);
   } catch (err) {
     const screen = await askedTrust.windows()[0]?.locator('body').innerText().catch(() => 'unavailable');
     check(`trust-answer check threw: ${err?.message ?? err}; screen=${screen?.slice(0, 500)}`, false);
@@ -572,30 +581,24 @@ try {
   const refused = await launch({ PRODUCT_E2E_DAEMON_FAIL: '1' });
   try {
     const page = await refused.firstWindow();
-    await page.getByRole('alert').getByText(new RegExp(`${productFixture.identity.identity.cliName} trust`)).waitFor({ timeout: 20_000 });
-    check('a daemon that cannot start reaches the fatal screen with the CLI reason', true);
+    await page.getByText(new RegExp(`${productFixture.identity.identity.cliName} trust`)).waitFor({ timeout: 20_000 });
+    check('a persistent startup failure explains which action is required', true);
   } catch (err) {
     check(`fatal-state check threw: ${err?.message ?? err}`, false);
   } finally {
     await closeApplication(refused);
   }
 
-  // The fatal screen's Try again reuses the same restart flow as Reconnect — it must connect
-  // once whatever stopped the very first start is gone, not just redraw the same failure.
   stopRecordedDaemon();
-  writeFileSync(failFile, '');
+  writeFileSync(failFile, 'once');
   const neverStarted = await launch({ PRODUCT_E2E_DAEMON_FAIL_FILE: failFile });
   try {
     const page = await neverStarted.firstWindow();
-    await page.getByRole('alert').getByText(new RegExp(`${productFixture.identity.identity.cliName} trust`)).waitFor({ timeout: 20_000 });
-    const tryAgain = page.getByRole('alert').getByRole('button', { name: 'Try again' });
-    await tryAgain.waitFor();
-    rmSync(failFile, { force: true });
-    await tryAgain.click();
     await connected(page);
-    check('Try again on the fatal screen retries and connects once the cause is gone', isAlive(readDaemonPid()));
+    check('the first launch recovers from a transient failure without any user action',
+      !existsSync(failFile) && isAlive(readDaemonPid()));
   } catch (err) {
-    check(`fatal try-again check threw: ${err?.message ?? err}`, false);
+    check(`automatic startup check threw: ${err?.message ?? err}`, false);
   } finally {
     await closeApplication(neverStarted);
     rmSync(failFile, { force: true });

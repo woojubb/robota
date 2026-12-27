@@ -19,6 +19,7 @@ import {
   type IDraftAttachment,
   type IPickedFile,
 } from './composer-attachments.js';
+import { chatControlHint } from './chat-controls.js';
 import { StatusRow } from './StatusControls.js';
 import { useBrowserAttachments, type TBrowserAttachmentDrafts } from './use-browser-attachments.js';
 
@@ -726,14 +727,9 @@ const ComposerInstance = forwardRef<
           <button
             type="button"
             aria-label="Attach files"
-            // The attach button follows the same disconnected rule as the status
-            // chips and the `/` menu — a short "Reconnecting…" tooltip in place of its usual one.
             title={
-              connected
-                ? browserTextAttachments
-                  ? 'Attach UTF-8 text files (64 KB each)'
-                  : 'Attach files'
-                : 'Reconnecting…'
+              chatControlHint(connected, openingChat) ??
+              (browserTextAttachments ? 'Attach UTF-8 text files (64 KB each)' : 'Attach files')
             }
             disabled={
               !connected ||
@@ -753,6 +749,7 @@ const ComposerInstance = forwardRef<
             onManageProviders={onManageProviders}
             onSilentCommand={onSilentCommand}
             connected={connected}
+            openingChat={openingChat}
           />
           <button
             type={running ? 'button' : 'submit'}

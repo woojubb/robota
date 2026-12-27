@@ -155,9 +155,9 @@ It asks for confirmation like `session attach`. It takes no option that shapes a
 permission mode and so on): the daemon's session is shaped by how the daemon started. To change
 one, stop the daemon, change the settings and start it again. Detaching leaves the daemon running.
 
-The desktop app (`apps/agent-app`) attaches to the workspace daemon and starts one only when none is
-running. Closing its window leaves the daemon running; if the daemon stops while the window is open,
-the window offers Reconnect.
+The desktop app starts or reuses the workspace daemon. An open local window tries to restore
+the workspace automatically if its daemon exits. Close that window first when you want the daemon
+to stay stopped. Closing the window alone leaves the daemon running.
 
 Stop the daemon when you no longer need it:
 

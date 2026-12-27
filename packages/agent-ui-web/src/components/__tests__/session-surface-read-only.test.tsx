@@ -49,6 +49,60 @@ it('keeps browser file selections across a composer remount until driving access
   expect(screen.queryByText('retained.txt')).toBeNull();
 });
 
+describe('Desktop workspace', () => {
+  const desktop = (overrides: Partial<IWsSessionState> = {}) => (
+    <SessionSurface surface="app" state={state({ role: 'drive', ...overrides })} />
+  );
+
+  function expectTaskLabels(container: HTMLElement): void {
+    const labels = Array.from(container.querySelectorAll('[title], [aria-label], [aria-description]'))
+      .flatMap((element) =>
+        ['title', 'aria-label', 'aria-description'].map((attribute) => element.getAttribute(attribute)),
+      );
+    expect([container.textContent, ...labels].join(' ')).not.toMatch(/connect|host runtime/iu);
+    expect(screen.getByRole('banner').querySelector('.status-glow')).toBeNull();
+  }
+
+  it('welcomes a first task and keeps transport status out of a working chat', () => {
+    const { container, rerender } = render(desktop({ messages: [] }));
+    expect(screen.getByRole('main').textContent).toContain('Describe a task or ask a question.');
+    expect(screen.getByRole('banner').dataset.status).toBe('connected');
+    expectTaskLabels(container);
+    rerender(desktop({ isThinking: true }));
+    expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
+    expectTaskLabels(container);
+  });
+
+  it.each([true, false])('describes opening the chat with sidebar open = %s', (sessionSidebarOpen) => {
+    const opening = { openingChat: true, sessionReady: false, sessionSidebarOpen };
+    const { container, rerender } = render(desktop({ ...opening, status: 'connecting' }));
+    expectTaskLabels(container);
+    rerender(desktop());
+    rerender(desktop({ ...opening, status: 'disconnected' }));
+    expect(screen.getByText('Opening chat…')).toBeTruthy();
+    expect(screen.getByRole('banner').dataset.status).toBe('disconnected');
+    expectTaskLabels(container);
+    for (const name of ['New session', 'Attach files', 'model: m']) {
+      const button = screen.getByRole<HTMLButtonElement>('button', { name });
+      expect(button.disabled).toBe(true);
+      expect(button.title).toBe('Opening chat…');
+    }
+  });
+
+  it('still offers an explicit recovery action for a host that needs it', () => {
+    const restart = vi.fn(async () => {});
+    render(
+      <SessionSurface
+        surface="app"
+        state={state({ status: 'disconnected', connectionLost: true })}
+        onReconnect={restart}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(restart).toHaveBeenCalledOnce();
+  });
+});
+
 describe('Hosted chat opening', () => {
   afterEach(() => window.localStorage.clear());
 

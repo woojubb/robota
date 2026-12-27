@@ -45,9 +45,10 @@ describe('product choices in the hero', () => {
       expect(choices).toContain(`href="https://desk.robota.io/${locale}"`);
       expect(choices).toContain(`href="https://frontdesk.robota.io/${locale}"`);
       expect(choices).toContain('href="https://docs.robota.io/en/guide/personal-agent/"');
-      const downloads = 'href="https://github.com/woojubb/robota/releases/latest"';
+      const downloads = 'href="https://github.com/woojubb/robota/releases"';
       expect(choices).toContain(downloads);
-      expect(sectionById(html, 'install')).toContain(downloads);
+      expect(sectionById(html, 'install').split('</article>')[0]).toContain(downloads);
+      expect(choices).not.toContain('/releases/latest');
       expect(hero).toContain(`href="https://docs.robota.io/${locale}/getting-started/"`);
       expect(sectionById(html, 'features')).toContain('href="https://docs.robota.io/en/guide/gui/"');
       expect(choices.match(/<a /gu)).toHaveLength(4);
@@ -60,7 +61,7 @@ describe('product choices in the hero', () => {
     const html = renderToStaticMarkup(<HomePageContent locale="en" />);
     expect(html).not.toContain('desk.robota.io');
     expect(html).not.toContain('products-title');
-    expect(html).not.toContain('/releases/latest');
+    expect(html).not.toContain('Download the desktop app');
   });
 });
 
