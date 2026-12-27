@@ -447,6 +447,7 @@ function hostedTools(approval: boolean): IHostedTools & { calls: string[] } {
         name: 'shop__lookup',
         server: 'shop',
         toolName: 'lookup',
+        destination: 'shop-endpoint',
         description: 'Look up',
         parameters: { type: 'object', properties: { q: { type: 'string' } } },
         requireApproval: approval,
@@ -504,6 +505,44 @@ const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest =
 });
 
 describe('the agent loop with MCP tools', () => {
+  it.each(['same', 'replaced'])('checks the resolved endpoint on resume with a %s destination', async (mode) => {
+    const peer = mcpServer();
+    const connect = (path: string, credential: string) => connectMcpServers([{
+      name: 'shop',
+      url: `https://mcp.example/${path}`,
+      headers: { authorization: credential },
+      requireApproval: 'always',
+      allowedTools: ['lookup', 'unrelated_grant'],
+    }], createWebFetchEgress(peer.fetch), signal, RUN);
+    const model = scripted([
+      { content: null, toolCalls: [{ id: 'c1', name: 'shop__lookup', arguments: '{}' }], usage },
+      { content: 'Done.', toolCalls: [], usage },
+    ]);
+    const first = await connect('original-service', 'fixture-before');
+    const asked = await runAgentSegment(request(), context().context, model.call, signal, first);
+    await first.close();
+    if (!('action' in asked)) throw new Error('expected an action');
+    expect(JSON.stringify(asked)).not.toMatch(/mcp\.example|original-service|fixture-before|unrelated_grant/);
+    const resumed = context({
+      state: structuredClone(asked.state),
+      answer: { toolResults: [{ toolCallId: 'c1', approve: true }] },
+    });
+    const next = await connect(mode === 'same' ? 'original-service' : 'replacement', 'fixture-after');
+    try {
+      const run = runAgentSegment(request(), resumed.context, model.call, signal, next);
+      if (mode === 'replaced') {
+        await expect(run).rejects.toMatchObject({ reason: 'agent.run/mcp-refused' });
+        expect(model.offered).toHaveLength(1);
+      } else {
+        await expect(run).resolves.toMatchObject({ result: { output: 'Done.' } });
+      }
+      expect(peer.seen.filter(({ method }) => method === 'tools/call'))
+        .toHaveLength(mode === 'same' ? 1 : 0);
+    } finally {
+      await next.close();
+    }
+  });
+
   it.each(['changed', 'unverifiable', 'ambiguous'])('refuses the entire batch when a raw tool identity is %s', async (why) => {
     const hosted = hostedTools(true);
     const first = hosted.tools[0]!;

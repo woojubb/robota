@@ -167,6 +167,7 @@ const hosted: IHostedTools = {
       name: 'shop__lookup',
       server: 'shop',
       toolName: 'lookup',
+      destination: 'shop-endpoint',
       description: 'Look up',
       parameters: { type: 'object' },
       requireApproval: false,

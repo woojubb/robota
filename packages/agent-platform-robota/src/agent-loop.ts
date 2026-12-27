@@ -18,7 +18,7 @@ import {
   type TAgentStep,
 } from './agent-run.js';
 import { nothingWithinBound } from './length-bound.js';
-import type { IHostedTools } from './mcp-tools.js';
+import type { IHostedTool, IHostedTools } from './mcp-tools.js';
 import { modelFailure } from './model-failure.js';
 import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
@@ -68,8 +68,8 @@ interface IAgentRunState {
   messages: TLoopMessage[];
   modelCalls: number;
   pending?: IPendingResult[];
-  /** Only a pending approval needs the original server and raw tool behind the public name. */
-  mcpBindings?: { id: string; server: string; toolName: string }[];
+  /** Preserve the approved target without persisting a server address, headers or grants. */
+  mcpBindings?: (TMcpTarget & { id: string })[];
   /** What a waiting run used of the web, so its bounds hold for the whole run and no longer. */
   web?: IWebUse;
 }
@@ -81,9 +81,11 @@ interface IPendingResult {
   content: string;
 }
 
+type TMcpTarget = Pick<IHostedTool, 'server' | 'toolName' | 'destination'>;
+
 type TOffer =
   | { kind: 'function'; judge: (given: Record<string, unknown>) => TJudged }
-  | { kind: 'mcp'; server: string; toolName: string; approval: boolean }
+  | ({ kind: 'mcp'; approval: boolean } & TMcpTarget)
   | { kind: 'web' };
 
 /** Stands before a conversation the agent began: not every model takes one that no user opens. */
@@ -139,8 +141,8 @@ export async function runAgentSegment(
         [name, { kind: 'function', judge: argumentsJudge(parameters) }] as const,
     ),
   );
-  for (const { name, server, toolName, requireApproval } of hosted?.tools ?? [])
-    offers.set(name, { kind: 'mcp', server, toolName, approval: requireApproval });
+  for (const { name, server, toolName, destination, requireApproval } of hosted?.tools ?? [])
+    offers.set(name, { kind: 'mcp', server, toolName, destination, approval: requireApproval });
   for (const tool of web?.tools ?? []) offers.set(tool.name, { kind: 'web' });
   const offered: IAgentTool[] = [
     ...request.tools.map((tool) => ({
@@ -263,8 +265,10 @@ export async function runAgentSegment(
         } else if (offer.kind === 'mcp' && !offer.approval) {
           runHere.push({ call, args, server: offer.server });
         } else {
-          if (offer.kind === 'mcp')
-            mcpBindings.push({ id: call.id, server: offer.server, toolName: offer.toolName });
+          if (offer.kind === 'mcp') {
+            const { server, toolName, destination } = offer;
+            mcpBindings.push({ id: call.id, server, toolName, destination });
+          }
           asked.push({
             id: call.id,
             name: call.name,
@@ -356,8 +360,8 @@ async function resultsInCallOrder(
     const matches = calls.filter(({ id }) => id === result.toolCallId);
     const offer = matches.length === 1 ? offers.get(matches[0].name) : undefined;
     const binding = saved?.mcpBindings?.find(({ id }) => id === result.toolCallId);
-    if (!binding || offer?.kind !== 'mcp' || offer.server !== binding.server ||
-        offer.toolName !== binding.toolName)
+    if (!binding?.destination || offer?.kind !== 'mcp' || offer.server !== binding.server ||
+        offer.toolName !== binding.toolName || offer.destination !== binding.destination)
       throw new ExecutionError('failed', 'Cannot verify the original approved MCP tool', {
         reason: 'agent.run/mcp-refused',
       });

@@ -35,6 +35,8 @@ export interface IHostedTool {
   name: string;
   server: string;
   toolName: string;
+  /** Fingerprint of the admitted endpoint, independent of rotating credentials. */
+  destination: string;
   description: string;
   parameters: Record<string, unknown>;
   requireApproval: boolean;
@@ -147,6 +149,10 @@ export async function connectMcpServers(
         throw new ExecutionError('failed', `MCP server "${server.name}" has ambiguous tool names`, {
           reason: 'agent.run/mcp-refused',
         });
+      const digest = await crypto.subtle.digest(
+        'SHA-256', new TextEncoder().encode(admission.admitted.url.href),
+      );
+      const destination = btoa(String.fromCharCode(...new Uint8Array(digest)));
       for (const [name, tool] of index) {
         const { parameters, refused } = serverParameters(
           tool.inputSchema as Record<string, unknown>,
@@ -157,6 +163,7 @@ export async function connectMcpServers(
           name,
           server: server.name,
           toolName: tool.name,
+          destination,
           description: `${description.slice(0, MAX_DESCRIPTION_CHARS - note.length)}${note}`,
           parameters,
           requireApproval: needsApproval(server, tool.name, tool.annotations),
