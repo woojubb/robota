@@ -16,22 +16,19 @@
  *
  * Whichever comes second sees the first, so at least one side always refuses, and two migrations or
  * compactions both do. A presence holds metadata only — its owner's marker and the process's mode —
- * never a prompt, an argument or a path. A folder that never got its owner's marker is a crash's
- * once the moment of its creation is past, since creating one publishes the marker at once; it counts
- * as gone.
+ * never a prompt, an argument or a path. It is published only after the marker is held. A published
+ * folder with no readable marker is always unknown, whatever its age.
  *
- * What it cannot see: a process of a build that records no presence, and one whose presence could not
- * be created (it says so on stderr and keeps working). A same-user program can plant or remove these
+ * What it cannot see: a process of a build that records no presence. A same-user program can remove these
  * directories like any other file of this account: presence keeps cooperating processes apart; it is
  * never a trust anchor.
  */
-import { lstatSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readFileSync, renameSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 import { removeDirectoryOnProcessExit, writeOwnerOnlyFile } from '@robota-sdk/agent-core/node';
 import { readProductConversationMode } from '@robota-sdk/agent-local-host';
 import {
-  PROCESS_OWNER_RECORD_NAME,
   createProcessScopedDirectory,
   inspectProcessScopedDirectories,
   sweepStaleProcessScopedDirectories,
@@ -48,12 +45,7 @@ const MIGRATION_PREFIX = 'migration-';
 const MODE_FILE = 'mode';
 const MAX_MODE_BYTES = 64;
 const UNRECORDED_MODE = 'mode not recorded';
-/**
- * How long a presence or marker folder may stand without its owner's marker: creating one publishes
- * the marker at once, so one still without it after this is a crash's. Generous, since the folder's
- * time is the filesystem's clock and now is this process's.
- */
-const OWNER_MARKER_WINDOW_MS = 60_000;
+const PENDING_PREFIX = '.pending-';
 
 /** What a marker's process runs: a migration, or a compaction of the prompt history alone. */
 export type TProductMigrationMode = 'secure migrate' | 'secure compact';
@@ -106,7 +98,7 @@ export type TPresenceUnknownReason =
    * this process cannot see: another machine, or this one reached through another mount.
    */
   | 'lock-elsewhere'
-  /** It holds no readable marker: a folder being created, or a damaged or older record. */
+  /** It holds no readable marker: a damaged or older record. */
   | 'no-owner-record';
 
 /** Another process's presence or migration marker, as found. */
@@ -144,22 +136,6 @@ function presenceOf(runtime: ICliRuntimeContext): IRuntimePresence {
   return presence;
 }
 
-/**
- * Whether a folder never got the marker its creation publishes at once, and that moment is long
- * past: a crash's, gone like a folder whose owner provably is. There is no lock to ask here.
- */
-function leftWithoutMarker(entry: IProcessScopedDirectoryEntry): boolean {
-  if (entry.holder.owner !== undefined || entry.holder.liveness !== 'unknown') return false;
-  try {
-    const marker = join(entry.path, PROCESS_OWNER_RECORD_NAME);
-    if (lstatSync(marker, { throwIfNoEntry: false }) !== undefined) return false;
-    return Date.now() - lstatSync(entry.path).mtimeMs > OWNER_MARKER_WINDOW_MS;
-  } catch (error) {
-    // allow-fallback: one removed meanwhile is gone; one that cannot be looked at is kept, as unknown.
-    return (error as NodeJS.ErrnoException).code === 'ENOENT';
-  }
-}
-
 function writeMode(directory: string, mode: TProductProcessMode | TProductMigrationMode): void {
   try {
     writeOwnerOnlyFile(join(directory, MODE_FILE), mode);
@@ -184,10 +160,28 @@ function readMode(directory: string, known: ReadonlySet<string>, otherwise: stri
 function createFolder(
   runtime: ICliRuntimeContext,
   prefix: string,
+  mode: TProductProcessMode | TProductMigrationMode,
 ): { readonly folder: IProcessScopedDirectory; readonly cancelRemoval: () => void } {
-  const folder = createProcessScopedDirectory(runtime.layout.userPaths.presence, prefix);
-  // A hangup or interrupt ends the process without reaching the code that removes the folder.
-  return { folder, cancelRemoval: removeDirectoryOnProcessExit(folder.path) };
+  const parent = runtime.layout.userPaths.presence;
+  const pending = createProcessScopedDirectory(parent, PENDING_PREFIX);
+  const path = join(parent, prefix + basename(pending.path).slice(PENDING_PREFIX.length));
+  try {
+    writeMode(pending.path, mode);
+    // Only a fully held presence enters either listing. Renaming keeps the marker's open file.
+    renameSync(pending.path, path);
+  } catch (error) {
+    pending.remove();
+    throw error;
+  }
+  const folder = {
+    path,
+    remove(): void {
+      // Withdraw before releasing the marker, under the name its original handle knows.
+      renameSync(path, pending.path);
+      pending.remove();
+    },
+  };
+  return { folder, cancelRemoval: removeDirectoryOnProcessExit(path) };
 }
 
 function removeFolder(held: {
@@ -200,8 +194,7 @@ function removeFolder(held: {
 
 /**
  * The folders under `prefix` that are another process's and not known to be gone. With `sweep`, those
- * of owners that are gone, and those a crash left without a marker, are removed on the way; one that
- * cannot be removed now is retried by the next sweep.
+ * of owners that are gone are removed on the way. A later sweep retries a failed removal.
  */
 function standing(
   runtime: ICliRuntimeContext,
@@ -213,12 +206,7 @@ function standing(
   if (sweep && found.some((entry) => entry.holder.liveness === 'gone')) {
     sweepStaleProcessScopedDirectories(parent, prefix);
   }
-  return found.filter((entry) => {
-    if (entry.holder.self || entry.holder.liveness === 'gone') return false;
-    if (!leftWithoutMarker(entry)) return true;
-    if (sweep) rmSync(entry.path, { recursive: true, force: true });
-    return false;
-  });
+  return found.filter((entry) => !entry.holder.self && entry.holder.liveness !== 'gone');
 }
 
 function entriesOf(
@@ -274,13 +262,12 @@ function runningMigration(runtime: ICliRuntimeContext): IPresenceEntry | undefin
 
 /**
  * Removes, as a starting process does for its other scratch, the presences and migration markers
- * whose owner is gone, and those a crash left without a marker; never one alive or unknown. Best
- * effort: one that cannot be removed is left for the next start.
+ * whose owner is gone, including a held folder never published. Unknown owners are left alone.
  */
 export function sweepGoneProductPresence(runtime: ICliRuntimeContext): void {
-  for (const prefix of [PROCESS_PREFIX, MIGRATION_PREFIX]) {
+  for (const prefix of [PROCESS_PREFIX, MIGRATION_PREFIX, PENDING_PREFIX]) {
     try {
-      standing(runtime, prefix, true);
+      sweepStaleProcessScopedDirectories(runtime.layout.userPaths.presence, prefix);
     } catch {
       // allow-fallback: what cannot be swept now is retried by the next start.
     }
@@ -323,8 +310,7 @@ export function enterProductStores(
   if (presence.held !== undefined) return;
   if (!presence.failed) {
     try {
-      presence.held = createFolder(runtime, PROCESS_PREFIX);
-      writeMode(presence.held.folder.path, presence.mode);
+      presence.held = createFolder(runtime, PROCESS_PREFIX, presence.mode);
     } catch (error) {
       presence.failed = true;
       const code = (error as NodeJS.ErrnoException).code ?? 'unknown';
@@ -389,9 +375,8 @@ export function writeProductMigrationMarker(
   runtime: ICliRuntimeContext,
   options: IWriteProductMigrationMarkerOptions = {},
 ): IProductMigrationMarker {
-  const held = createFolder(runtime, MIGRATION_PREFIX);
+  const held = createFolder(runtime, MIGRATION_PREFIX, options.mode ?? DEFAULT_MIGRATION_MODE);
   const directory = held.folder.path;
-  writeMode(directory, options.mode ?? DEFAULT_MIGRATION_MODE);
   let writtenAt: number;
   try {
     writtenAt = lstatSync(directory).mtimeMs;

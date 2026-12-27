@@ -135,6 +135,8 @@ export interface IComposed {
   request: IAgentRunRequest;
   /** Paired local services chosen by an explicit alias in this request. */
   companionAliases: string[];
+  /** Pin these destinations locally. Only tool definitions go into the Platform request. */
+  personalServices?: { name: string; url: string }[];
   /** To be kept with the turn: `IAgent.refs` makes them usable again. */
   refs: string;
   /** Rough size, to reserve. */
@@ -258,6 +260,12 @@ export interface IProfiles {
 export interface IConnections {
   /** Only services and exact tool names this person chose; every call still needs approval. */
   forRun(): IAgentMcpServer[];
+  personal(): IConnectionView[];
+  access(id: string): Promise<{
+    token: string;
+    safeResult(value: string | undefined): string | undefined;
+  } | undefined>;
+  rejected(id: string, token: string): void;
   byName(name: string): IConnectionView | undefined;
   /** In the turn's final transaction, records only approved successful results from pinned services. */
   recordResults(run: TAgentRun, submitted: string): void;
@@ -285,10 +293,13 @@ export interface ICompanionServices {
 }
 
 export interface IMcpApprovals {
-  snapshot(run: string, servers: readonly IAgentMcpServer[]): void;
+  snapshot(run: string, servers: readonly { name: string; url: string }[]): void;
   current(run: string, servers: readonly IAgentMcpServer[]): boolean;
   view(id: string): IMcpApprovalView | undefined;
-  ensure(run: string, action: string, expiresAt: string, call: IAgentToolCall & { server: string }): boolean;
+  ensure(run: string, action: string, expiresAt: string, call: IAgentToolCall): boolean;
+  personalResult(run: string, action: string, call: IAgentToolCall): ICarriedOut & {
+    changed: false; refused: boolean; external: boolean;
+  };
   decision(run: string, action: string, call: string): IAgentToolDecision;
   cancelRun(run: string): void;
   finishRun(run: string): void;

@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { holdDiagnostic } from './helpers/held-terminal.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 
 const start = vi.hoisted(() => vi.fn(async () => undefined));
@@ -13,6 +14,11 @@ vi.mock('../process-hardening.js', () => ({
   hardenProductProcess: hardenProduct,
 }));
 
+vi.mock(import('../modes/unread-pipe.js'), () => ({
+  leaveUnreadPipesAtExit: vi.fn(),
+  writeWithoutWaiting: vi.fn(),
+}));
+import { leaveUnreadPipesAtExit } from '../modes/unread-pipe.js';
 import { startCliEntry } from '../cli-entry.js';
 import { formatCliImeHint } from '../cli-crash-policy.js';
 
@@ -39,6 +45,31 @@ describe('public complete CLI entry', () => {
     expect(start).toHaveBeenCalledTimes(1);
     expect(hardenProduct).not.toHaveBeenCalled();
     expect(harden).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { args: ['mcp', 'serve'], protocol: true },
+    { args: ['acp'], protocol: true },
+    { args: ['doctor'], protocol: false },
+  ])('waits for the last error before leaving $args', async ({ args, protocol }) => {
+    const argv = process.argv;
+    process.argv = [...argv.slice(0, 2), ...args];
+    onTestFinished(() => {
+      process.argv = argv;
+      vi.restoreAllMocks();
+    });
+    const pending = holdDiagnostic();
+    const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    start.mockRejectedValueOnce(new Error('refused'));
+    const run = startCliEntry({ productRuntime: createTestProductRuntime('cedar') });
+    const release = await pending;
+    expect(leaveUnreadPipesAtExit).not.toHaveBeenCalled();
+    expect(exit).not.toHaveBeenCalled();
+    release();
+    await run;
+    expect(exit).toHaveBeenCalledWith(1);
+    if (protocol) expect(leaveUnreadPipesAtExit).toHaveBeenCalledBefore(exit);
+    else expect(leaveUnreadPipesAtExit).not.toHaveBeenCalled();
   });
 
   it('formats the interactive crash hint with the configured CLI name', () => {

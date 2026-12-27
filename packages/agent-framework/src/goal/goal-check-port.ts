@@ -39,6 +39,8 @@ export interface IGoalCheckPort {
 
 export interface IGoalCheckPortContext {
   cwd: string;
+  /** A goal check belongs to the same sandbox session as the commands it verifies. */
+  sessionId?: string;
   sandboxClient?: ISandboxClient;
   /** The shell the product selected; absent, the platform's own. */
   shellExecutable?: string;

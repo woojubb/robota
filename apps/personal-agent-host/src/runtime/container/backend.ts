@@ -16,6 +16,7 @@ import {
   type MaintenanceOutcome,
   RuntimePortError,
   type StateArchive,
+  STOP_STEPS,
   type UnitRunState,
 } from '../port.js';
 import { createArchiveHelper, fromEngineArchive, toEngineArchive } from './archive.js';
@@ -24,7 +25,7 @@ import { type EngineClient, isNotFound } from './engine-client.js';
 import { NetworkGuard, type IGuardResult } from './guard.js';
 import { validResolver } from './guard-rules.js';
 import { runHelper } from './helper.js';
-import { MAINTENANCE_HELPER } from './maintenance-helper.js';
+import { FIRST_STOP_STEP_EXIT, MAINTENANCE_HELPER } from './maintenance-helper.js';
 import { conflictingRoute, parseHostRoutes } from './routes.js';
 import {
   ACCESS_CODE_FILE,
@@ -172,7 +173,8 @@ function outcomeOfExit(exitCode: number | null): MaintenanceOutcome {
   if (exitCode === 4) return 'conflict';
   if (exitCode === 5) return 'denied';
   if (exitCode === 6) return 'failed';
-  return 'unknown';
+  const failedAt = exitCode === null ? undefined : STOP_STEPS[exitCode - FIRST_STOP_STEP_EXIT];
+  return failedAt === undefined ? 'unknown' : { status: 'failed', failedAt };
 }
 
 function runState(status: string): UnitRunState {

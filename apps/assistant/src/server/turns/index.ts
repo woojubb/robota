@@ -64,7 +64,8 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
           request?: { mcpServers?: { name: string }[]; tools?: { name: string }[] };
         };
         contains = body.request?.mcpServers?.some((server) => server.name === name) === true ||
-          body.request?.tools?.some((tool) => tool.name.startsWith(`companion_${name}_`)) === true;
+          body.request?.tools?.some((tool) => tool.name.startsWith(`companion_${name}_`) ||
+            tool.name.startsWith(`personal_${name}_`)) === true;
       } catch {
         // An older malformed request cannot be used to grant this connection.
       }

@@ -31,7 +31,7 @@
 //     unit exits; a unit started from an ordinary Node answers `unsupported` (helper status 3, exit 8).
 //  4. Failure rollback: the candidate fails its inference check after the unit stopped; the previous unit
 //     runs again and the receipt says `rolled_back`, once. A stop that fails after the listeners closed
-//     ends the unit (exit 1, the helper exits 6) and the host restarts it from the recorded configuration.
+//     ends the unit (exit 1, the helper exits 44 on a state failure) and the host restarts it from the recorded configuration.
 //  5. Host crash: the host is killed after `running` was recorded, with the previous unit stopped and
 //     the candidate not started; restarted, it converges to `rolled_back` with the previous unit running.
 //  6. Upgrade from the host build just before the drain work (ACCEPTANCE_BASELINE_COMMIT): the new host
@@ -926,6 +926,7 @@ async function liveChangeSection(h) {
       expect(broke.code === 0, `cannot make the unreadable directory: ${broke.stderr.trim()}`);
       try {
         const operation = await prepareAndDrain(h, 'erin', MODELS.four);
+        const auditStart = (await h.stateFile('audit.log')).length;
         const executedAt = Date.now();
         const done = await admin(h, 'POST', `${operation}/execute`, {});
         const answeredAfter = Date.now() - executedAt;
@@ -940,25 +941,26 @@ async function liveChangeSection(h) {
           after.id !== before.id &&
           after.view.runtime.state === 'running' &&
           after.view.runtime.healthy === true;
-        // The unit says in its log which step refused the stop; the old container is still there to ask
-        // only when it was not replaced.
-        const said = restarted
-          ? ''
-          : ((await containerLog(h, before.id))
-              .split('\n')
-              .filter((line) => line.includes('A stop was refused'))
-              .at(-1) ?? 'the unit logged no refused stop');
+        // The container has gone. Only the host's audit should be needed to identify the failure.
+        const recorded = (await h.stateFile('audit.log'))
+          .slice(auditStart)
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+          .some((entry) => entry.account === 'erin' && entry.command === 'unit-stop' &&
+            entry.result === 'failed' && entry.reason === 'Stop failed at state');
+        expect(recorded, 'the host did not record the failed state flush');
         expect(
           restarted,
-          `the unit was not restarted: it is ${after.view.runtime.state}, ${after.view.runtime.healthy === true ? 'healthy' : 'not healthy'}, in ${after.id === before.id ? 'the same container' : 'a new container'}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}; ${said.slice(0, 300)}`,
+          `the unit was not restarted: it is ${after.view.runtime.state}, ${after.view.runtime.healthy === true ? 'healthy' : 'not healthy'}, in ${after.id === before.id ? 'the same container' : 'a new container'}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}`,
         );
         const end = endOf(events);
         expect(end.die?.exitCode === '1', `the unit ended with ${end.die?.exitCode}, not 1`);
         expect(
-          end.helperExits.includes('6'),
-          `no helper exited 6 (failed): ${end.helperExits.join(',')}`,
+          end.helperExits.includes('44'),
+          `no helper exited 44 (state): ${end.helperExits.join(',')}`,
         );
-        return `the stop failed on the state directory, the unit ended with exit 1 (the helper exited 6) and was started again from the recorded configuration: receipt rolled_back, model ${after.model}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}`;
+        return `the stop failed on the state directory, the unit ended with exit 1 (the helper exited 44 and the host recorded the state failure) and was started again from the recorded configuration: receipt rolled_back, model ${after.model}; execute answered after ${answeredAfter} ms; ${timelineOf(events, executedAt)}`;
       } finally {
         const cleaned = await h.ownerOnVolume(
           'erin',

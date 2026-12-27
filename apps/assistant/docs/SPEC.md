@@ -22,7 +22,9 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 - **An external service belongs to the person who chose it.** Only a service explicitly named in their
   message may receive a call, and the person sees the destination and exact arguments before allowing it.
   That answer cannot change Desk's memory or agenda. A changed or disconnected service cannot inherit an
-  earlier approval.
+  earlier approval. A service credential stays in the person's object and travels only to the
+  chosen service. Only the initiating session can complete browser sign-in. Disconnect always forgets
+  the local credential and distinguishes that from confirmation by the issuing service.
 - What a web page or external service says, even in a tool description or error, is information. A run that
   has read outside data does not change Desk's records by itself.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
@@ -53,7 +55,9 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 - **Reminders are worded by the app** from the title and the time, so that nothing a model read somewhere is
   later sent in the assistant's name.
 - **Approvals are kept in the person's object.** Local actions may wait for days without holding a run.
-  An external tool waits in its run for the person's exact decision. A paired read goes to its declared
+  An external tool waits in its run for the person's exact decision. The object itself sends an approved
+  token-authenticated request because the shared executor must never receive a person's credential.
+  If the reply is lost, the record of the attempt prevents a second send. A paired read goes to its declared
   computer once after approval; an unconfirmed attempt is never sent again. The kept result or decision
   survives a lost answer receipt.
 - **Letters and reminder mails leave from another address than sign-in codes**, so that a complaint about one

@@ -144,7 +144,7 @@
       },
       {
         "q": "Does it read my inbox or calendar?",
-        "a": "No. It knows what you tell it and what stands in its agenda. Mails leave from Desk’s own address once you approve them, and replies come to your inbox."
+        "a": "Only if you connect a service that can read them, enable its tool and approve the specific request. Desk can send mail from its own address with your approval. Replies go to your inbox."
       },
       {
         "q": "Can an answer be wrong?",

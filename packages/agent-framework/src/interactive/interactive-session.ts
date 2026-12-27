@@ -3002,6 +3002,7 @@ export class InteractiveSession
     }
     return create({
       cwd: this.getCwd(),
+      sessionId: this.sessionId,
       ...(this.sandboxClient !== undefined ? { sandboxClient: this.sandboxClient } : {}),
       ...(this.commandHookShell !== undefined ? { shellExecutable: this.commandHookShell } : {}),
     });

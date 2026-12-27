@@ -1,19 +1,20 @@
 ---
 title: Sessions, Background Sessions and the Daemon
-description: Keep Robota sessions running after the terminal closes, attach to them from other terminals or the GUI, run one daemon per workspace, and understand workspace trust.
+description: Keep sessions running after you close a terminal, connect the desktop app and a terminal to the same workspace, and manage workspace trust.
 ---
 
 # Sessions, Background Sessions and the Daemon
 
-A `__PRODUCT_CLI_NAME__` session normally lives inside the terminal that started it. The commands in this guide run
-a session as its own process instead, so you can close the terminal, come back to the session from
-another terminal, the browser GUI or the desktop app, and see every running session across your
-projects.
+A `__PRODUCT_CLI_NAME__` session normally runs inside the terminal that started it.
+Choose how you want to return to your work.
 
-- Use a **background session** (`__PRODUCT_CLI_NAME__ session start --background`) for long work you want to check
-  on or steer later.
-- Use the **workspace daemon** (`__PRODUCT_CLI_NAME__ daemon start`) when several clients — the desktop app, the
-  browser GUI, attached terminals — should share one long-lived runtime for a project.
+- For a task you want to check later, start a [background session](#walkthrough-a-background-session)
+  with `__PRODUCT_CLI_NAME__ session start --background`.
+- To share a session between the desktop app and a terminal, open the folder in the app or run
+  `__PRODUCT_CLI_NAME__ daemon start`. In the same folder, run `__PRODUCT_CLI_NAME__ --attach` to join
+  the [workspace daemon](#walkthrough-the-workspace-daemon).
+- For a separate [local browser session](#the-browser-gui), run `__PRODUCT_CLI_NAME__ --serve --open`.
+  Keep that command running for as long as you need the session.
 
 Continuing, resuming, forking and naming saved sessions from the command line (`-c`, `-r`, `--name`,
 `--fork-session`) and in the TUI (`/resume`, `/rename`) are covered in the
@@ -320,6 +321,27 @@ folder in `<user-state>` (and in `<project-state>` on Linux) in place of these p
 | A saved session is listed as `corrupt` or `unsupported`                                       | The file is not a session record, or was written by a build this one does not read. It is kept, not overwritten, and cannot be resumed.                                                                                                       |
 | `Session <id> is open in another process (pid …)`                                             | One session has one writer: close it in the process named, or wait for its subagent job to end. Once that process has ended, however it ended, the session opens again.                                                                       |
 | `Session <id> may be open on another machine (…)`                                             | Its writer marker is one this machine cannot check: another machine left it in a store both share, or an earlier version wrote it. Close the session there; if it is not open there, run `__PRODUCT_CLI_NAME__ session release <id> --force`. |
+
+## Recovering a lock left by an older build
+
+A paused writer still owns its lock. If the owner is on another machine or the marker is
+unreadable, even an old file may belong to a live writer. Check every machine that shares the
+store and stop all writers, including background sessions and daemons, before moving anything.
+
+For a session claim, run `__PRODUCT_CLI_NAME__ session release <session-id>` from the trusted
+project. Use `--force` only after checking the other machine. The terminal asks before releasing
+an unknown claim. The command cannot release a live local writer.
+
+For a project writer, checkpoint writer, OAuth refresh or process presence, there is no general
+force command. These stores have different owners and may be on different machines. After
+stopping the writers, back up the state and move aside only the identified marker or presence
+folder. Leave conversation records, checkpoints and credential files in place. The same rule
+applies to an earlier build's `.lock` file or empty lock directory. If you cannot identify the
+marker or confirm every writer has stopped, leave it where it is.
+
+When switching between builds that use different marker formats, check for incompatible
+leftovers while all writers are stopped. Repeat that check if an upgrade or rollback starts
+the previous build again.
 
 ## Related
 

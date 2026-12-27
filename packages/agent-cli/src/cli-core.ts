@@ -93,6 +93,7 @@ import {
   createChannelReadyHandler,
 } from './product/runtime-plumbing.js';
 import { createSettingsReporter } from './product/settings-reporter.js';
+import { COMPUTER_USE_FLAG, matchesDesktopSelection } from './desktop-computer-use.js';
 import { createRemoteControlController } from './remote-control/index.js';
 import { createDeviceMeshHost, startDeviceListReissue } from './devices/index.js';
 import { createRunScope } from './startup/run-scope.js';
@@ -240,7 +241,8 @@ export interface ICliPresentation {
  * not the parsed arguments: the workspace trust check runs `git` before the arguments are parsed.
  */
 function readHandedOverTransportTokenOrExit(): string | undefined {
-  if (!optionArgv(process.argv).includes(SUPERVISED_TRANSPORT_TOKEN_FLAG)) return undefined;
+  const argv = optionArgv(process.argv);
+  if (!argv.includes(SUPERVISED_TRANSPORT_TOKEN_FLAG) && !argv.includes(COMPUTER_USE_FLAG)) return undefined;
   try {
     return readSupervisedTransportToken();
   } catch (error) {
@@ -669,6 +671,10 @@ async function runCliCore(
     startupOptions,
   ).settingsSources;
   const mcpWillCompose = options.mcpActivationAdapter === undefined && !safeMode;
+  if (args.computerUse && (
+    !mcpWillCompose || supervisedTransportToken === undefined || secureRuntime !== undefined ||
+    projectAccess.status !== 'trusted'
+  )) throw new Error('Computer Use requires a trusted local desktop launch.');
   // Before the definitions are resolved below, so a server chosen here connects in this session.
   if (mcpWillCompose) {
     await offerWebSearchMcpServer({
@@ -698,6 +704,7 @@ async function runCliCore(
         } : {}),
         env: productRuntime.environment,
         mode: mcpStartupMode,
+        ...(args.computerUse ? { computerUse: args.computerUse } : {}),
         askSurface: mcpAskSurface,
         appSurface: mcpAppSurface,
         ...(productRuntime.mcpStartupTimeoutMs === undefined
@@ -878,7 +885,8 @@ async function runCliCore(
     read: () => readSettings(productUserSettingsPath(productRuntime)),
     write: (settings) => writeSettings(productUserSettingsPath(productRuntime), settings),
   });
-  const startPeers = attachHostAdapters(
+  // A private Computer Use session cannot pair devices, accept handoffs or open remote control.
+  const startPeers = args.computerUse ? () => undefined : attachHostAdapters(
     commandHostAdapters,
     remoteControlController,
     terminal,
@@ -1152,6 +1160,10 @@ async function runCliCore(
     projectAccess: workspaceComposition.projectAccess,
   });
   if (mcp !== undefined) toolOptions.additionalTools.push(...(await mcp.connect()));
+  if (args.computerUse && !matchesDesktopSelection(args.computerUse, mcp?.connectedToolProvenance.values() ?? [])) {
+    await scope.close();
+    throw new Error('Computer Use could not confirm the selected desktop tools.');
+  }
   const advisor = composeCliAdvisor({
     flag: args.advisor,
     userSettings,

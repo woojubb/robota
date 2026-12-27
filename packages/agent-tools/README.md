@@ -167,7 +167,10 @@ provider processes that were already running; the execution owner must stop and 
 
 `detectOsSandbox()` (on `/node`) reports whether an OS sandbox backend is available here; `OsSandboxClient` takes
 that result and the sandbox settings (writable and unreadable paths, network access, excluded
-commands). `routesFilesThroughSandbox(client)` tells whether a client has its own file system, in
+commands). Confined commands share a private `TMPDIR` per session. The framework releases it on
+session shutdown. When using this client directly, pass the same `sessionId` to each `run` and call
+`client.releaseSession(sessionId)` once the commands finish. For calls without an ID, use
+`client.releaseSession()`. `routesFilesThroughSandbox(client)` tells whether a client has its own file system, in
 which case file tools go through it instead of the host.
 
 ### Workspace manifests

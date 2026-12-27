@@ -75,6 +75,10 @@ export interface IUnitStatus {
   generation?: string;
 }
 
+/** The ordered names encoded by the maintenance helper. Older units supply no step. */
+export const STOP_STEPS = ['ingress', 'browser', 'processes', 'checkpoint', 'state', 'idle'] as const;
+export type StopStep = (typeof STOP_STEPS)[number];
+
 /**
  * How a unit answered a maintenance request, read from nothing but the exit status of the helper
  * the runtime ran inside it: `ok` (done, idle or released), `busy`, `failed` (a stop could not
@@ -84,7 +88,8 @@ export interface IUnitStatus {
  * to it) or `unknown` (no word from the unit at all).
  */
 export type MaintenanceOutcome =
-  'ok' | 'busy' | 'failed' | 'unsupported' | 'conflict' | 'denied' | 'unknown';
+  | 'ok' | 'busy' | 'failed' | 'unsupported' | 'conflict' | 'denied' | 'unknown'
+  | { readonly status: 'failed'; readonly failedAt: StopStep };
 
 export type GuardState = 'verified' | 'unverified';
 

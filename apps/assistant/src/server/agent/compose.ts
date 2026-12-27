@@ -4,6 +4,7 @@ import {
   MAX_HISTORY_CHARS,
   MAX_HISTORY_MESSAGES,
   MAX_RUN_OUTPUT_TOKENS,
+  MAX_TOOLS,
   estimateTokens,
   type IAgentRunMessage,
   type IAgentRunRequest,
@@ -12,6 +13,7 @@ import {
 import { addDays, cut, wellFormed, zonedParts } from '@robota-sdk/service-kit';
 
 import { LOCALES, type IEntryView } from '../../shared/contract';
+import { personalTools } from '../connections/personal';
 import { words as app } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { ITool } from '../person/feature';
@@ -193,9 +195,11 @@ export function createCompose(
     );
     const mcpServers = own ? [] : ports.connections.forRun().filter(({ name }) => selected.has(name));
     const companionServices = own ? [] : ports.companions.forRun().filter(({ alias }) => selected.has(alias));
+    const personal = own ? [] : ports.connections.personal().filter(({ name }) => selected.has(name));
     const external = !own && selected.size > 0;
     const unavailable = [...selected].filter((name) =>
       !mcpServers.some((server) => server.name === name) &&
+      !personal.some((service) => service.name === name) &&
       !companionServices.some((service) => service.alias === name),
     );
     const all = ports.memory.views();
@@ -233,9 +237,22 @@ export function createCompose(
       maxModelCalls: kind.maxModelCalls,
       maxOutputTokens: kind.maxOutputTokens,
     };
+    // A service is offered as one unit. Do not submit an oversized request or silently omit a grant.
+    const personalServices: { name: string; url: string }[] = [];
+    for (const service of personal) {
+      const withService = [...(request.tools ?? []), ...personalTools(service)];
+      if (withService.length > MAX_TOOLS ||
+          bytesOf({ ...request, tools: withService }) > MAX_BODY_BYTES - ENVELOPE_BYTES) {
+        request.instructions += `\nThe tools for @${service.name} do not fit. Ask the person to select fewer tools or name one service at a time.`;
+        continue;
+      }
+      personalServices.push({ name: service.name, url: service.url });
+      request.tools = withService;
+    }
     const history = newest(timed(said, zone), MAX_BODY_BYTES - ENVELOPE_BYTES - bytesOf(request));
     const whole = { ...request, ...(history.length > 0 ? { history } : {}) };
     return {
+      ...(personalServices.length ? { personalServices } : {}),
       request: whole, companionAliases: companionServices.map(({ alias }) => alias),
       refs: refs.keep(), units: size(whole, kind), searches,
     };

@@ -1167,7 +1167,7 @@ export class ControlPlane {
           await this.deps.secrets.writeAccountKey(id, candidateSecrets.modelApiKey, revision);
         }
         await this.deps.store.enableProviderRevisions();
-        const verified = await this.verifyProviderChange(record, candidate, {
+        const verified = await this.verifyProviderChange(record, candidate, actor, {
           previous: previousSecrets,
           candidate: candidateSecrets,
           probe: probeKey === undefined ? candidateSecrets : { modelApiKey: probeKey },
@@ -1309,7 +1309,7 @@ export class ControlPlane {
         }
       }
       try {
-        return await this.runProviderOperation(operation, record, modelKey, probeKey);
+        return await this.runProviderOperation(operation, record, modelKey, probeKey, actor);
       } finally {
         await this.pruneProviderKeys(actor);
       }
@@ -1405,6 +1405,7 @@ export class ControlPlane {
     previous: IAccountRecord,
     modelKey: string,
     probeKey: string,
+    actor: string,
   ): Promise<IProviderOperation> {
     const { config, runtime, secrets, store } = this.deps;
     const candidate: IAccountRecord = {
@@ -1416,7 +1417,7 @@ export class ControlPlane {
     let reason: TProviderOperationReason = 'runtime_failed';
     let committed: IProviderOperation;
     try {
-      await this.drainAndStop(previous, prepared.operationId, async () => {
+      await this.drainAndStop(previous, prepared.operationId, actor, async () => {
         const running: IProviderOperation = {
           ...prepared,
           status: 'running',
@@ -1545,6 +1546,7 @@ export class ControlPlane {
   private async verifyProviderChange(
     previous: IAccountRecord,
     candidate: IAccountRecord,
+    actor: string,
     credentials: { previous: IUnitSecrets; candidate: IUnitSecrets; probe: IUnitSecrets },
   ): Promise<IAccountRecord> {
     const { id, state } = previous;
@@ -1553,7 +1555,7 @@ export class ControlPlane {
     let stopping = false;
     const operationId = randomUUID();
     try {
-      await this.drainAndStop(previous, operationId, async () => {
+      await this.drainAndStop(previous, operationId, actor, async () => {
         stopping = true;
       });
       await this.applyRoutes();
@@ -2048,6 +2050,7 @@ export class ControlPlane {
   private async drainAndStop(
     record: IAccountRecord,
     operationId: string,
+    actor: string,
     committed: () => Promise<void>,
   ): Promise<void> {
     const drained = await this.maintenance.drain(record.id, operationId);
@@ -2057,7 +2060,17 @@ export class ControlPlane {
     try {
       await committed();
       if (generation !== undefined) {
-        ended = await this.maintenance.stop(record.id, generation, operationId);
+        ended = await this.maintenance.stop(record.id, generation, operationId, (failedAt) =>
+          this.deps.audit
+            .append({
+              actor,
+              command: 'unit-stop',
+              account: record.id,
+              result: 'failed',
+              reason: failedAt === undefined ? 'Stop failed' : `Stop failed at ${failedAt}`,
+            })
+            .catch((error: unknown) => this.noteAuditFailure(error)),
+        );
       }
     } catch (error) {
       await this.maintenance.resume(record.id, operationId, generation);

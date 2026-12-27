@@ -10,6 +10,7 @@ const SANDBOX_WRAPPED_TOOLS: ReadonlySet<string> = new Set(['Bash', 'Shell']);
 
 export function sandboxApprovalFor(client: ISandboxClient): ICommandSandboxApproval {
   return {
+    releaseSession: (sessionId) => client.releaseSession?.(sessionId),
     autoApproves: (toolName, shellCommand) =>
       SANDBOX_WRAPPED_TOOLS.has(toolName) && client.autoApproves?.(shellCommand) === true,
   };

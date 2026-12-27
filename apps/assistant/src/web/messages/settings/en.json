@@ -44,7 +44,7 @@
   "mine": {
     "title": "Your data",
     "download": "Download",
-    "downloadNote": "Conversation, memories and agenda",
+    "downloadNote": "Conversation, memories, agenda and connections. Access tokens are excluded.",
     "downloadAction": "Download",
     "file": "desk-{date}.json",
     "signOut": "Sign out",

@@ -7,6 +7,25 @@
   "cliAction": "CLI 사용하기",
   "heroNote": "공개 패키지 · Node.js 예제 · 모델 엔드포인트 필요",
   "heroVision": "에이전트가 자신을 구성하는 시스템을 안정적으로 개선하는 것이 목표입니다.",
+  "products": {
+    "title": "어떤 일을 하고 싶으세요?",
+    "desk": {
+      "title": "일정 관리하고 알림 받기",
+      "body": "Desk · 설치 없이 이메일로 로그인"
+    },
+    "frontDesk": {
+      "title": "방문자 질문에 자동으로 답하기",
+      "body": "Front Desk · 링크 공유 또는 웹사이트에 삽입"
+    },
+    "selfHosted": {
+      "title": "내 서버에서 개인 비서 운영하기",
+      "body": "개인 에이전트 설치 가이드(영문)"
+    },
+    "workspace": {
+      "title": "터미널 밖에서 코딩하기",
+      "body": "데스크톱 앱과 로컬 브라우저 설정(영문)"
+    }
+  },
   "jumpLabel": "페이지 목차",
   "jumpLinks": {
     "features": "기능",

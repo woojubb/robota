@@ -3,6 +3,7 @@ import { Worker } from 'node:worker_threads';
 import { REQUEST_TIMEOUT_MS, checkBrokerTimeout } from './workspace-root-broker.js';
 
 import type {
+  IHoldWorkspaceWriterRequest,
   IWorkspaceRootBrokerRequestOptions,
   TWorkspaceRootBrokerRequest,
   TWorkspaceRootBrokerResponse,
@@ -19,6 +20,14 @@ const WORKER_SOURCE = String.raw`
   const { createConnection } = require('node:net');
   const { lstatSync } = require('node:fs');
   const { dirname } = require('node:path');
+  // Keep only the connection and lease id, never a request's shared response buffer.
+  const writers = new Map();
+  function keepWriter(socket, id) {
+    writers.set(id, socket);
+    socket.once('error', () => socket.destroy());
+    socket.once('end', () => socket.destroy());
+    socket.once('close', () => writers.delete(id));
+  }
   parentPort.on('message', ({ endpoint, request, shared, timeoutMs }) => {
     const state = new Int32Array(shared, 0, 2);
     const output = new Uint8Array(shared, 8);
@@ -29,8 +38,20 @@ const WORKER_SOURCE = String.raw`
     const finish = (value) => {
       if (settled) return;
       settled = true;
-      socket?.destroy();
       const encoded = Buffer.from(JSON.stringify(value), 'utf8');
+      if (request.op === 'holdWriter' && value?.status === 'writerLease' &&
+          typeof value.writerLease === 'string' && encoded.length <= output.length) {
+        socket.setTimeout(0);
+        socket.off('timeout', timeout);
+        socket.off('error', failed);
+        socket.off('end', ended);
+        socket.off('data', receive);
+        keepWriter(socket, value.writerLease);
+      } else {
+        socket?.destroy();
+      }
+      // End our hold even when the explicit release request failed.
+      if (request.op === 'writerLeaseRelease') writers.get(request.writerLease)?.destroy();
       if (encoded.length > output.length) {
         Atomics.store(state, 0, -1);
       } else {
@@ -39,6 +60,21 @@ const WORKER_SOURCE = String.raw`
         Atomics.store(state, 0, 1);
       }
       Atomics.notify(state, 0);
+    };
+    const timeout = () => finish({ status: 'refused', reason: 'timeout' });
+    const failed = () => finish({ status: 'refused', reason: 'connection' });
+    const ended = () => finish({ status: 'refused', reason: 'closed' });
+    const receive = (chunk) => {
+      length += chunk.length;
+      if (length > output.length) return finish({ status: 'refused', reason: 'frame-size' });
+      chunks.push(chunk);
+      const newline = chunk.indexOf(10);
+      if (newline < 0) return;
+      const frame = Buffer.concat(chunks, length);
+      const end = frame.indexOf(10);
+      if (end !== frame.length - 1) return finish({ status: 'refused', reason: 'malformed' });
+      try { finish(JSON.parse(frame.subarray(0, end).toString('utf8'))); }
+      catch { finish({ status: 'refused', reason: 'malformed' }); }
     };
     try {
       if (process.platform === 'win32') {
@@ -55,22 +91,11 @@ const WORKER_SOURCE = String.raw`
         }
       }
       socket = createConnection(endpoint);
-      socket.setTimeout(timeoutMs, () => finish({ status: 'refused', reason: 'timeout' }));
-      socket.once('error', () => finish({ status: 'refused', reason: 'connection' }));
+      socket.setTimeout(timeoutMs, timeout);
+      socket.once('error', failed);
       socket.once('connect', () => socket.write(JSON.stringify({ version: 1, ...request }) + '\n'));
-      socket.on('data', (chunk) => {
-        length += chunk.length;
-        if (length > output.length) return finish({ status: 'refused', reason: 'frame-size' });
-        chunks.push(chunk);
-        const newline = chunk.indexOf(10);
-        if (newline < 0) return;
-        const frame = Buffer.concat(chunks, length);
-        const end = frame.indexOf(10);
-        if (end !== frame.length - 1) return finish({ status: 'refused', reason: 'malformed' });
-        try { finish(JSON.parse(frame.subarray(0, end).toString('utf8'))); }
-        catch { finish({ status: 'refused', reason: 'malformed' }); }
-      });
-      socket.once('end', () => finish({ status: 'refused', reason: 'closed' }));
+      socket.on('data', receive);
+      socket.once('end', ended);
     } catch {
       finish({ status: 'refused', reason: 'connection' });
     }
@@ -94,7 +119,9 @@ export class SyncWorkspaceRootBrokerClient {
   }
 
   /** `stop` is left out: its answer is over only when the connection ends, which this bridge does not await. */
-  request(request: Exclude<TWorkspaceRootBrokerRequest, { readonly op: 'stop' }>): TWorkspaceRootBrokerResponse {
+  request(
+    request: Exclude<TWorkspaceRootBrokerRequest, { readonly op: 'stop' }> | IHoldWorkspaceWriterRequest,
+  ): TWorkspaceRootBrokerResponse {
     if (this.#dead) throw new Error('The workspace root broker client is unavailable.');
     const worker = this.#worker ?? new Worker(WORKER_SOURCE, { eval: true });
     if (this.#worker === undefined) {

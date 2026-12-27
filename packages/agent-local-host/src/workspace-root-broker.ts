@@ -32,7 +32,7 @@ const MAX_RESPONSE_FRAME_BYTES = 8 * 1_024 * 1_024;
 const MAX_ROOT_BYTES = 2_048;
 const MAX_PREPARED_ROOTS = 32;
 const PREPARED_ROOT_TTL_MS = 5 * 60 * 1_000;
-/** How long either side of a connection may stay silent unless its caller says otherwise. */
+/** How long a broker request may stay silent unless its caller says otherwise. */
 export const REQUEST_TIMEOUT_MS = 10_000;
 const OWNER_CHECK_MS = 1_000;
 const MAX_WRITER_LEASES = 256;
@@ -72,7 +72,7 @@ export interface IWorkspaceRootBrokerTimers {
 export interface IWorkspaceRootBrokerOptions {
   readonly timers?: IWorkspaceRootBrokerTimers;
   /**
-   * How long a connection may stay silent before the broker drops it, and an endpoint left behind may
+   * How long an unanswered connection may stay silent before the broker drops it, and a stale endpoint may
    * take to say whether a broker still serves it: ten seconds, or without end at 0.
    */
   readonly requestTimeoutMs?: number;
@@ -125,7 +125,6 @@ export type TWorkspaceRootBrokerRequest =
       readonly maxEntries?: number;
       readonly maxMs?: number;
     }
-  | { readonly op: 'acquireWriter'; readonly lease: string; readonly relativePath: string; readonly owner: number }
   | { readonly op: 'writerLeaseHolds' | 'writerLeaseRelease'; readonly writerLease: string }
   | { readonly op: 'prepareWriter'; readonly lease: string }
   | { readonly op: 'writerAssert' | 'writerClose'; readonly writer: string }
@@ -156,7 +155,13 @@ export type TWorkspaceRootBrokerResponse =
   | { readonly status: 'stopped' }
   | { readonly status: 'refused'; readonly reason: string };
 
-type TRequest = TWorkspaceRootBrokerRequest;
+// The one-shot request helper cannot own a lease. Only the bridge keeps this connection open.
+export interface IHoldWorkspaceWriterRequest {
+  readonly op: 'holdWriter';
+  readonly lease: string;
+  readonly relativePath: string;
+}
+type TRequest = TWorkspaceRootBrokerRequest | IHoldWorkspaceWriterRequest;
 type TResponse = TWorkspaceRootBrokerResponse;
 
 function refuse(reason: string): TResponse {
@@ -188,16 +193,6 @@ function privateEndpoint(endpoint: string, requireSocket: boolean): void {
 
 function candidate(value: unknown): value is string {
   return typeof value === 'string' && CANDIDATE.test(value);
-}
-
-/** Whether a process id still names a running process; a process another user owns counts as running. */
-function processRunning(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
-  }
 }
 
 function rootPath(value: unknown): value is string {
@@ -279,10 +274,9 @@ function parseRequest(frame: string): { version: number; request: TRequest } | u
       ...(row.maxMs === undefined ? {} : { maxMs: row.maxMs }),
     } };
   }
-  if (row.op === 'acquireWriter' && candidate(row.lease) && relativePath(row.relativePath) &&
-      Number.isSafeInteger(row.owner) && Number(row.owner) > 0 && Number(row.owner) <= 4_294_967_295) {
+  if (row.op === 'holdWriter' && candidate(row.lease) && relativePath(row.relativePath)) {
     return { version: Number(row.version), request: {
-      op: 'acquireWriter', lease: row.lease, relativePath: row.relativePath, owner: Number(row.owner),
+      op: 'holdWriter', lease: row.lease, relativePath: row.relativePath,
     } };
   }
   if ((row.op === 'writerLeaseHolds' || row.op === 'writerLeaseRelease') && candidate(row.writerLease)) {
@@ -426,16 +420,21 @@ export async function startWorkspaceRootBroker(
   let generation = 0;
   const mutationResults = new Map<string, TResponse>();
   const writers = new Map<string, { readonly lease: string; readonly authority: INamedStableRootedFileWriter }>();
-  // A checkpoint writer lease is a marker owned by this broker process, which holds the project root.
-  // The client that asked for it is recorded so a crashed client cannot leave a live-looking lease behind.
+  // The broker holds the project root and its marker. The requesting connection is the client's
+  // half of the lease, including when that client crashes and never sends an explicit release.
   const writerLeases = new Map<string, {
-    readonly lease: string; readonly owner: number; readonly marker: IProcessMarkerHandle;
+    readonly lease: string; readonly socket: Socket | IControlChannel; readonly marker: IProcessMarkerHandle;
   }>();
-  const releaseWriterLeases = (matches: (entry: { readonly lease: string; readonly owner: number }) => boolean): void => {
+  const releaseWriterLease = (id: string): void => {
+    const entry = writerLeases.get(id);
+    if (entry === undefined) return;
+    writerLeases.delete(id);
+    entry.marker.release();
+    entry.socket.destroy();
+  };
+  const releaseWriterLeases = (lease?: string): void => {
     for (const [id, entry] of writerLeases) {
-      if (!matches(entry)) continue;
-      writerLeases.delete(id);
-      entry.marker.release();
+      if (lease === undefined || lease === entry.lease) releaseWriterLease(id);
     }
   };
   const nodeFiles = createNodeWorkspaceProjectFiles();
@@ -453,7 +452,7 @@ export async function startWorkspaceRootBroker(
     };
     return nodeFiles.createMutationBoundary(identity, resolver);
   };
-  const handle = async (frame: string): Promise<TResponse> => {
+  const handle = async (frame: string, socket: Socket | IControlChannel): Promise<TResponse> => {
     if (stopping) return refuse('broker-closing');
     for (const [id, pending] of prepared) {
       if (Date.now() - pending.createdAt < PREPARED_ROOT_TTL_MS) continue;
@@ -616,7 +615,7 @@ export async function startWorkspaceRootBroker(
         historicalIdentity ??= approved.identity;
         revokedPaths.add(approved.root);
         active.delete(lease);
-        releaseWriterLeases((entry) => entry.lease === lease);
+        releaseWriterLeases(lease);
         for (const [writerId, writer] of writers) {
           if (writer.lease !== lease) continue;
           writers.delete(writerId);
@@ -719,7 +718,9 @@ export async function startWorkspaceRootBroker(
       if (mutationResults.size > 1_024) mutationResults.delete(mutationResults.keys().next().value!);
       return result;
     }
-    if (request.op === 'acquireWriter') {
+    if (request.op === 'holdWriter') {
+      // A request may have waited behind a slow operation after its client disconnected.
+      if (socket.destroyed || socket.readableEnded) return refuse('closed');
       const approved = active.get(request.lease);
       if (approved === undefined) return refuse('unknown-lease');
       if (writerLeases.size >= MAX_WRITER_LEASES) return refuse('capacity');
@@ -733,7 +734,10 @@ export async function startWorkspaceRootBroker(
       }
       if (marker === undefined) return { status: 'missing' };
       const id = randomUUID();
-      writerLeases.set(id, { lease: request.lease, owner: request.owner, marker });
+      writerLeases.set(id, { lease: request.lease, socket, marker });
+      socket.setTimeout(0);
+      socket.once('end', () => releaseWriterLease(id));
+      socket.once('close', () => releaseWriterLease(id));
       return { status: 'writerLease', writerLease: id };
     }
     if (request.op === 'writerLeaseHolds' || request.op === 'writerLeaseRelease') {
@@ -741,10 +745,7 @@ export async function startWorkspaceRootBroker(
       if (request.op === 'writerLeaseHolds') {
         return { status: 'mutation', value: entry !== undefined && entry.marker.holds() };
       }
-      if (entry !== undefined) {
-        writerLeases.delete(request.writerLease);
-        entry.marker.release();
-      }
+      releaseWriterLease(request.writerLease);
       return { status: 'released' };
     }
     if (request.op === 'prepareWriter') {
@@ -832,8 +833,8 @@ export async function startWorkspaceRootBroker(
     }
   };
   let tail: Promise<unknown> = Promise.resolve();
-  const dispatch = (frame: string): Promise<TResponse> => {
-    const current = tail.then(() => handle(frame));
+  const dispatch = (frame: string, socket: Socket | IControlChannel): Promise<TResponse> => {
+    const current = tail.then(() => handle(frame, socket));
     tail = current.catch(() => undefined);
     return current;
   };
@@ -862,10 +863,13 @@ export async function startWorkspaceRootBroker(
         socket.end(frameResponse(refuse('malformed')));
         return;
       }
-      void dispatch(frame.subarray(0, newline).toString('utf8')).then(
-        (response) => response.status === 'stopped'
-          ? answerStop(socket, response)
-          : socket.end(frameResponse(response)),
+      chunks.length = 0;
+      void dispatch(frame.subarray(0, newline).toString('utf8'), socket).then(
+        (response) => {
+          if (response.status === 'stopped') answerStop(socket, response);
+          else if (response.status === 'writerLease') socket.write(frameResponse(response));
+          else socket.end(frameResponse(response));
+        },
         () => socket.end(frameResponse(refuse('operation-unavailable'))),
       );
     });
@@ -921,7 +925,6 @@ export async function startWorkspaceRootBroker(
   const release = (): Promise<void> => releasing ??= (async () => {
     stopping = true;
     ownerCheck?.clear();
-    leaseSweep.clear();
     owner?.close();
     await destroyConnections();
     await tail;
@@ -938,7 +941,7 @@ export async function startWorkspaceRootBroker(
     prepared.clear();
     for (const root of restricted.values()) { closeSync(root.descriptor); root.reader.close(); }
     restricted.clear();
-    releaseWriterLeases(() => true);
+    releaseWriterLeases();
     for (const root of active.values()) root.reader.close();
     active.clear();
     for (const writer of writers.values()) writer.authority.close();
@@ -994,20 +997,13 @@ export async function startWorkspaceRootBroker(
     void close().catch(() => undefined);
   }, OWNER_CHECK_MS);
   ownerCheck?.unref();
-  // A client that ended without releasing its checkpoint writer leases must not keep them alive in this
-  // longer-lived process: the marker would still name a running owner, and the next session of the same
-  // project would find its checkpoint directory held.
-  const leaseSweep = timers.setRepeating(() => {
-    releaseWriterLeases((entry) => !processRunning(entry.owner));
-  }, OWNER_CHECK_MS);
-  leaseSweep.unref();
   return { close, closed };
 }
 
 /** One bounded request to a live, owner-private broker endpoint. */
 export async function requestWorkspaceRootBroker(
   endpoint: string,
-  request: TRequest,
+  request: TWorkspaceRootBrokerRequest,
   version = PROTOCOL_VERSION,
   { timeoutMs = REQUEST_TIMEOUT_MS }: IWorkspaceRootBrokerRequestOptions = {},
 ): Promise<TResponse> {

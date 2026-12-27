@@ -1,5 +1,6 @@
+import { tryHoldStoreLock } from '../product/store-lock.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
-import { closeSync, mkdirSync, openSync, readFileSync, unlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { tightenExistingFile, writeOwnerOnlyFile } from '@robota-sdk/agent-core/node';
@@ -106,19 +107,16 @@ export function createFileMcpApprovalStore(filePath: string): IMCPActivationAppr
   function update(change: (store: IPersistedApprovals) => IPersistedApprovals): void {
     mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
     const lockPath = `${filePath}.lock`;
-    let lock: number;
-    try {
-      lock = openSync(lockPath, 'wx', 0o600);
-    } catch {
+    const lock = tryHoldStoreLock(lockPath);
+    if (lock === undefined) {
       throw new Error(
-        `Refusing to write MCP approval store ${filePath}: another writer holds ${lockPath}. Retry after it finishes; remove a stale lock only after that process has stopped.`,
+        `Refusing to write MCP approval store ${filePath}: another writer holds ${lockPath}. Retry after it finishes; move an old lock aside only after all writers have stopped.`,
       );
     }
     try {
       writeOwnerOnlyFile(filePath, `${JSON.stringify(change(read(true)), null, 2)}\n`);
     } finally {
-      closeSync(lock);
-      unlinkSync(lockPath);
+      lock.release();
     }
   }
 

@@ -6,6 +6,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   accessSync,
   constants,
@@ -22,6 +23,12 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
+import { WebSocket } from 'ws';
+import { followFrames } from './helpers/socket-frames.js';
+import { installDesktopFixture } from './helpers/desktop-fixture.js';
+import { prepareDesktopComputerUse } from '../desktop-computer-use.js';
+import { startDesktopComputerUse } from '../desktop-computer-use-runtime.js';
+import { noStartDeadline } from './helpers/start-deadline.js';
 import { respond, type WireRequest } from './helpers/provider-wire-fixture.js';
 import { approveTestWorkspaceCommand } from './helpers/approve-test-workspace.js';
 import { createBuiltInBinaryRuntime } from './helpers/product-runtime.js';
@@ -68,6 +75,53 @@ describe('scripts/dev/agent', () => {
     expect(result.status).toBe(0);
     expect(result.stdout.trim()).toBe(`robota ${version}`);
     expect(result.stderr).toContain(`pid ${run.child.pid}\n`);
+  });
+
+  it('connects a private desktop runtime after trust and ends it when the owner disconnects', async () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'test-product-computer-'));
+    const userHome = path.join(root, 'home');
+    onTestFinished(() => removeTestHome(root, createBuiltInBinaryRuntime(userHome)));
+    const cwd = path.join(root, 'workspace');
+    const env = launcherEnvironment(userHome);
+    mkdirSync(cwd);
+    mkdirSync(userHome);
+    expect(spawnSync('git', ['init', '--quiet'], { cwd, env }).status).toBe(0);
+    const selection = prepareDesktopComputerUse(installDesktopFixture(root));
+    const [command, prefix] = startsByLauncher ? [launcher, []] : [process.execPath, SOURCE_CLI];
+    const owner = new AbortController();
+    onTestFinished(() => owner.abort());
+    const options = {
+      command, prefix, cwd, env, owner: owner.signal, deadline: noStartDeadline(),
+      args: selection.arguments('observe'),
+    };
+    await expect(startDesktopComputerUse({
+      ...options, command: process.execPath,
+      prefix: ['-e', 'console.error("WebSocket listening on ws://127.0.0.1:9876")', '--'],
+    })).rejects.toThrow('could not start');
+    const trust = await approveTestWorkspaceCommand(command, cwd, env, prefix);
+    expect(trust.code, trust.stderr).toBe(0);
+    const runtime = await startDesktopComputerUse(options);
+    expect(runtime.url).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/\?token=[0-9a-f]{64}$/u);
+    const socket = new WebSocket(runtime.url, { origin: 'file://' });
+    try {
+      const frames = followFrames(socket);
+      await once(socket, 'open');
+      socket.send(JSON.stringify({ type: 'get-settings', requestId: 'desktop' }));
+      const answer = await frames.first((frame) => frame.requestId === 'desktop');
+      expect(answer).toMatchObject({
+        type: 'settings',
+        settings: {
+          mcp: { servers: [{ id: 'computer-use', status: 'connected', toolNames: ['computer-use__desktop_snapshot'] }] },
+        },
+      });
+      const disconnected = once(socket, 'close');
+      owner.abort();
+      await disconnected;
+    } finally {
+      owner.abort();
+      socket.terminate();
+      await runtime.closed;
+    }
   });
 
   // On Windows the CLI is started with the command the launcher runs.

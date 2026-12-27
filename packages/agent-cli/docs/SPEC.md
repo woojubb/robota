@@ -364,9 +364,9 @@ removed when the process ends, and nobody's from the moment that process is gone
 whichever comes second sees the first and at least one side refuses, two of them both refuse, and no
 lock file is needed; a compaction holds no store, since writers append to the history by path and it
 catches them up, so only a migration's marker stops a store. A marker whose owner cannot be checked
-counts as running, since a migration that may be running must be treated as one that is; a folder
-that never got the marker its creation publishes at once is a crash's once that moment is past, and
-counts as gone. A presence that cannot be created prevents the store from opening;
+counts as running, including a published folder whose marker is missing. Presence becomes visible
+only with its owner already holding the marker, so age never decides ownership.
+A presence that cannot be created prevents the store from opening;
 otherwise a migration could miss a writer. Builds without presence remain invisible to it.
 `secure migrate` and `secure compact` unlock before writing anything, since before an unlock the
 sealing key is whatever the same-user-writable file holds; they run only in secure mode, at a
@@ -574,11 +574,12 @@ take what was written, each on its own, so that a slow hook leaves a client that
 What is late is left and said on stderr, and the exit stays 0: the client had already ended the
 conversation. Output lost for another reason than the client closing its end is a failure. How long the
 run's other resources take to close is not bounded here, nor is a session load that is still under way.
-A client that keeps its pipes open unread holds none of this, nor the serving before it: the frames,
-the notices and the logged diagnostics never wait for it on the main thread, and the exit leaves what
-the pipes still hold, on Windows too. In the compiled binary for Windows that is not promised for what
-the runtime writes around the process's streams, such as a process warning or a library's own console
-call. No WebSocket or TUI transport starts in this mode.
+While serving, protocol writes, notices and logged diagnostics never wait on the main thread for a
+client to read. A client that continues asking while protocol output needs to drain can lose the
+connection, so waiting answers cannot grow without bound. During a normal close or handled failure
+the process can leave unread pipes behind, including on Windows. This guarantee excludes fatal
+runtime errors and writes outside the process streams, such as a library's own console output in a
+compiled binary. No WebSocket or TUI transport starts in this mode.
 
 The HTTP token-file variant creates the token file exclusively with owner-only permissions, never
 puts the bearer in command arguments or stdout, and removes its own token file during shutdown; it

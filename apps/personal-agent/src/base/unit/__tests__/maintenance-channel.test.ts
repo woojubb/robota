@@ -593,7 +593,7 @@ describe('a stop that fails once the listeners are closed', () => {
   it('answers failed, logs the step, and ends the unit with status 1 once the client has hung up', async () => {
     const unit = await setup({ answers: { stop: failed } });
     const { client, text } = await stopAndKeepOpen(unit, 'failed');
-    expect(JSON.parse(text())).toEqual({ status: 'failed' });
+    expect(JSON.parse(text())).toEqual({ status: 'failed', step: 'checkpoint' });
     expect(text()).not.toContain('disk full');
     expect(unit.logs.join('\n')).toMatch(/"checkpoint": disk full.*ends/u);
     expect(unit.exit).not.toHaveBeenCalled();
@@ -655,7 +655,7 @@ describe('a stop that fails once the listeners are closed', () => {
       ['ingress', { closeIngress: () => Promise.reject(new Error('still open')) }],
       ['browser', { closeBrowser: () => Promise.reject(new Error('would not close')) }],
       [
-        'process clearing',
+        'processes',
         {
           clearProcesses: async (): Promise<TClearOutcome> => ({ status: 'survivors', pids: [4] }),
         },
@@ -668,10 +668,11 @@ describe('a stop that fails once the listeners are closed', () => {
           },
         },
       ],
-      ['state flush', { syncState: () => Promise.reject(new Error('flush failed')) }],
-    ])('a failing %s answers failed and ends the unit with status 1', async (_step, effects) => {
+      ['state', { syncState: () => Promise.reject(new Error('flush failed')) }],
+    ])('a failing %s answers failed and ends the unit with status 1', async (step, effects) => {
       const unit = await serving(effects);
-      const { client } = await stopAndKeepOpen(unit, 'failed');
+      const { client, text } = await stopAndKeepOpen(unit, 'failed');
+      expect(JSON.parse(text())).toEqual({ status: 'failed', step });
       expect(unit.exit).not.toHaveBeenCalled();
       client.destroy();
       await untilExit(unit);
@@ -692,7 +693,8 @@ describe('a stop that fails once the listeners are closed', () => {
         },
         gate,
       );
-      const { client } = await stopAndKeepOpen(unit, 'failed');
+      const { client, text } = await stopAndKeepOpen(unit, 'failed');
+      expect(JSON.parse(text())).toEqual({ status: 'failed', step: 'idle' });
       client.destroy();
       await untilExit(unit);
       expect(unit.exit).toHaveBeenCalledExactlyOnceWith(1);

@@ -20,7 +20,8 @@ terminal UI.
 | `__PRODUCT_CLI_NAME__ --serve --open` | A runtime of its own, for as long as the command runs                         | The `__PRODUCT_CLI_NAME__` CLI ([Getting Started](../getting-started/README.md)) |
 | The desktop app                       | The folder's workspace daemon, which keeps running after you close the window | The app; it bundles its own `__PRODUCT_CLI_NAME__`                               |
 
-Both show the same page.
+Both show the same page on your computer. To use a browser on another device, set up
+[remote control](./devices-and-remote.md#prerequisites) and pair it with an interactive CLI session.
 
 ### In a browser
 

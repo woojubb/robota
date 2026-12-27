@@ -125,6 +125,11 @@ export function createStore(sql: ISql) {
   const one = (where: string, ...params: TSqlValue[]): ITurn | undefined =>
     sql.all(`SELECT * FROM turns WHERE ${where}`, ...params).map(turnOf)[0];
 
+  const forgetCalls = (run: string): void => {
+    sql.run('DELETE FROM calls WHERE run = ?', run);
+    sql.run('DELETE FROM connection_attempts WHERE run = ?', run);
+  };
+
   return {
     open: (lane: TLane) => one(`lane = ? AND ${OPEN}`, lane),
     byId: (id: string) => one('id = ?', id),
@@ -173,14 +178,14 @@ export function createStore(sql: ISql) {
         retainRequest ? turn.request : null,
         turn.id,
       );
-      sql.run('DELETE FROM calls WHERE run = ?', turn.run);
+      forgetCalls(turn.run);
       sql.run(
         'DELETE FROM turns WHERE ended_at < ? AND NOT EXISTS (SELECT 1 FROM drops WHERE drops.run = turns.run)',
         now - KEPT_MS,
       );
     },
 
-    forgetCalls: (run: string): void => sql.run('DELETE FROM calls WHERE run = ?', run),
+    forgetCalls,
 
     /** Searches that the open turn of the other lane may still make. */
     searchesHeldBeside: (lane: TLane): number =>
@@ -288,7 +293,8 @@ export function createStore(sql: ISql) {
         entries: every('entries'),
         memories: every('memories'),
         actions: every('actions'),
-        external: all.some(({ external }) => external === true),
+        external: all.some(({ external }) => external === true) ||
+          sql.all('SELECT 1 FROM connection_attempts WHERE run = ? LIMIT 1', run).length > 0,
       };
     },
 

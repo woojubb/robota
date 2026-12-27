@@ -22,6 +22,9 @@ import {
 import { createNodeHostSettingsSource } from '@robota-sdk/agent-framework/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { installDesktopFixture } from '../../__tests__/helpers/desktop-fixture.js';
+import { matchesDesktopSelection, prepareDesktopComputerUse } from '../../desktop-computer-use.js';
+import { parseCliArgs } from '../../utils/cli-args.js';
 import { createFileMcpApprovalStore } from '../mcp-approval-file-store.js';
 import { composeMcpClientForStartup } from '../mcp-startup.js';
 import { productProjectSettings } from '../../product/project-settings.js';
@@ -94,6 +97,70 @@ async function trustedProjectSettingsSources(root: string): Promise<readonly TSe
 }
 
 describe('composeMcpClientForStartup', () => {
+  it.each(['observe', 'control'] as const)(
+    'launches only the desktop selection for %s and rechecks live trust before dispatch',
+    async (mode) => {
+      const cwd = tempRoot('desktop-workspace-');
+      const install = tempRoot('desktop-install-');
+      const file = installDesktopFixture(install);
+      const launch = prepareDesktopComputerUse(file);
+      const args = launch.arguments(mode);
+      expect(() => parseCliArgs([...args, '--open'])).toThrow();
+      const { computerUse } = parseCliArgs(args);
+      if (!computerUse || computerUse.mode !== mode) throw new Error('Missing desktop mode');
+      const store = createFileMcpApprovalStore(join(install, 'approvals.json'));
+      let generation = 1;
+      const options = {
+        productRuntime: createTestProductRuntime(),
+        settingsSources: [],
+        projectAccess: await trustedAccessFor(cwd),
+        cwd,
+        env: { ...nodeFixtureEnvironment(install), DISPLAY: 'fixture', UNSELECTED: 'must not pass' },
+        mode: 'serve' as const,
+        inspectTrust: async () => ({ state: 'trusted' as const, generation }),
+        reportDiagnostic: () => undefined,
+        startupMs: NO_TIMEOUT.timeoutMs,
+        approvalStore: store,
+        computerUse,
+      };
+      const mcp = await composeMcpClientForStartup(options);
+      try {
+        const [tool] = await mcp.connect();
+        if (!tool) throw new Error('Expected the desktop MCP tool');
+        expect(matchesDesktopSelection(computerUse, mcp.connectedToolProvenance.values())).toBe(true);
+        expect(matchesDesktopSelection(
+          { ...computerUse, mode: mode === 'observe' ? 'control' : 'observe' },
+          mcp.connectedToolProvenance.values(),
+        )).toBe(false);
+        const call = () => tool.execute({}, { toolName: tool.getName(), parameters: {} });
+        const result = await call();
+        expect(result.success).toBe(true);
+        expect(JSON.parse((result as { data: string }).data)).toEqual({
+          args: mode === 'observe' ? ['--read-only'] : [],
+          display: 'fixture',
+        });
+        generation++;
+        expect((await call()).success).toBe(false);
+        expect(store.list()).toEqual([]);
+      } finally {
+        await mcp.shutdown();
+      }
+      await expect(composeMcpClientForStartup({ ...options, mode: 'print' })).rejects.toThrow();
+      await expect(composeMcpClientForStartup({
+        ...options, projectAccess: await trustedAccessFor(install),
+      })).rejects.toThrow();
+      writeFileSync(join(install, 'settings.json'), JSON.stringify({
+        mcpServers: { 'computer-use': { type: 'stdio', command: file } },
+      }));
+      await expect(composeMcpClientForStartup({
+        ...options,
+        settingsSources: [createNodeHostSettingsSource('user', join(install, 'settings.json'))],
+      })).rejects.toThrow(/conflicting server/u);
+      writeFileSync(file, 'replaced');
+      await expect(composeMcpClientForStartup(options)).rejects.toThrow();
+    },
+  );
+
   it('connects a settings-defined stdio server with test-product Agent client identity', async () => {
     const cwd = tempRoot('test-product-mcp-startup-live-');
     const userHome = tempRoot('test-product-mcp-startup-live-home-');

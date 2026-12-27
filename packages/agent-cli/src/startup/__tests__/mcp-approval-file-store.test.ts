@@ -1,5 +1,6 @@
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -140,6 +141,13 @@ describe('the file-backed MCP approval store', () => {
     expect(() => service.approve(request())).toThrow(/another writer/);
     expect(readFileSync(path, 'utf8')).toBe(original);
     unlinkSync(`${path}.lock`);
+    const holder = holdProcessMarker(`${path}.lock`, 'writer');
+    try {
+      expect(() => service.approve(request())).toThrow(/another writer/);
+      expect(readFileSync(path, 'utf8')).toBe(original);
+    } finally {
+      holder.abandon();
+    }
     service.approve(request());
     expect(service.admit(request()).allowed).toBe(true);
   });

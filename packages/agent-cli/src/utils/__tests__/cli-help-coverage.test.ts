@@ -17,6 +17,7 @@ const NOT_IN_GLOBAL_HELP = new Set([
   'supervised-session-id',
   'supervised-external-event-grants',
   'supervised-transport-token-fd',
+  'desktop-computer-use',
   'supervised-spawner-pair',
   'supervised-forwarded-environment',
   'daemon',

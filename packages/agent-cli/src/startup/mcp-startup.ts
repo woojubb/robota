@@ -1,3 +1,4 @@
+import { COMPUTER_USE_SERVER, desktopServer, type IDesktopSelection } from '../desktop-computer-use.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 /**
  * The ONE place that turns product startup inputs into a live `IMcpClientComposition`,
@@ -81,6 +82,7 @@ export interface IComposeMcpClientForStartupInput {
   /** The host's limit for starting each session, independent of a tool call's budget. */
   readonly startupMs?: number;
   /** Host execution capabilities supplied independently of settings. */
+  readonly computerUse?: IDesktopSelection;
   readonly stdioAuthorities?: Readonly<Record<string, IMCPStdioAuthority>>;
   readonly approvalStore?: IMCPActivationApprovalStore;
   readonly httpTransportDeps?: INodeHttpEgressOptions;
@@ -185,11 +187,25 @@ export function mcpHeadersHelperEnvironment(
 export async function composeMcpClientForStartup(
   input: IComposeMcpClientForStartupInput,
 ): Promise<IMcpStartupComposition> {
-  const { entries, problems, sourceProblems } = resolveMcpDefinitions(
-    input.settingsSources,
-    input.env,
-    pluginMcpCandidates(input.productRuntime, input.cwd, input.projectAccess),
-  );
+  // A temporary desktop session offers exactly the selection confirmed by the native host.
+  // No definition from settings can receive its approval or its execution authority.
+  function readServers() {
+    const sources = resolveMcpDefinitions(
+      input.settingsSources,
+      input.env,
+      pluginMcpCandidates(input.productRuntime, input.cwd, input.projectAccess),
+    );
+    if (input.computerUse === undefined) return { ...sources, desktop: undefined };
+    if (
+      input.mode !== 'serve' || input.projectAccess.status !== 'trusted' ||
+      sources.sourceProblems.some((problem) => problem.source === 'managed') ||
+      sources.entries.some((entry) => entry.name === COMPUTER_USE_SERVER)
+    ) throw new Error('Computer Use needs a trusted desktop session without a conflicting server.');
+    const desktop = desktopServer(input.computerUse, input.projectAccess.identity.worktreeRoot, input.env);
+    return { ...sources, entries: [desktop.entry], desktop };
+  }
+
+  const { entries, problems, sourceProblems, desktop } = readServers();
   for (const problem of problems) {
     // A source-level problem (`name === ''`) names no server, so "MCP definition """
     // reads as a nameless server rather than the source itself; it gets its own wording.
@@ -254,11 +270,7 @@ export async function composeMcpClientForStartup(
       if (currentTrust.state !== 'trusted' || currentTrust.generation !== trust.generation)
         return false;
     }
-    const currentEntries = resolveMcpDefinitions(
-      input.settingsSources,
-      input.env,
-      pluginMcpCandidates(input.productRuntime, input.cwd, input.projectAccess),
-    ).entries;
+    const currentEntries = readServers().entries;
     const current = new MCPDefinitionRegistry(currentEntries, { workspace })
       .list()
       .find((request) => request.serverId === definition.name);
@@ -311,8 +323,10 @@ export async function composeMcpClientForStartup(
     sourceProblems,
     workspace,
     clientInfo: { name: input.productRuntime.config.identity.mcpClientName, version: '0.0.0' },
-    ...(input.stdioAuthorities === undefined ? {} : { stdioAuthorities: input.stdioAuthorities }),
-    ...(input.approvalStore === undefined ? {} : { approvalStore: input.approvalStore }),
+    ...(desktop ? { stdioAuthorities: { [COMPUTER_USE_SERVER]: desktop.authority } } : {
+      ...(input.stdioAuthorities === undefined ? {} : { stdioAuthorities: input.stdioAuthorities }),
+      ...(input.approvalStore === undefined ? {} : { approvalStore: input.approvalStore }),
+    }),
     ...(input.httpTransportDeps === undefined ? {} : { transport: input.httpTransportDeps }),
     headersHelpers,
     oauth: createMcpOAuthHost({
@@ -343,6 +357,9 @@ export async function composeMcpClientForStartup(
     apps: mcpAppsFor(input.mode, input.appSurface),
     cliName: input.productRuntime.vocabulary.cliName,
   });
+
+  // With no durable store the controller records this one approval in memory.
+  if (desktop) await mcp.activationAdapter.approve(COMPUTER_USE_SERVER);
 
   function buildToolCallHandoff(
     permissionMode: TPermissionMode | undefined,
