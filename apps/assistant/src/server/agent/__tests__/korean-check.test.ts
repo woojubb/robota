@@ -31,6 +31,8 @@ const faults = (one: IWanted, seen: Partial<ISeen> = {}): string[] =>
 const TOOLS = [
   ...['recall', 'remember', 'forget', 'add_entry', 'change_entries', 'remove_entries'],
   ...['list_entries', 'write_mail', 'set_preference', 'web_search', 'read_page'],
+  contract.WEATHER_FORECAST,
+  contract.DAILY_FORTUNE,
 ];
 
 describe('the set of conversations', () => {
@@ -232,6 +234,7 @@ describe('the set is run', () => {
     expect(deleted).toEqual([...fake.runs.keys()]);
     const [first] = [...fake.runs.values()];
     expect(first?.request).not.toHaveProperty('web');
+    expect(first?.request).not.toHaveProperty('builtins');
     expect(outputsOf(first, 0)[0]?.output).toContain('"url":"https://a.example"');
     // It had read from the web by then.
     expect(outputsOf(first, 1)[0]?.isError).toBe(true);

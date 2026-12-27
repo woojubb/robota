@@ -24,6 +24,7 @@ import { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.j
 import { RobotaAgentTurn, type IRobotaAgentTurnConfig } from './robota-executor.js';
 
 export * from './agent-run.js';
+export { createAgentProfileKind } from './agent-profile.js';
 export * from './agent-turn.js';
 export * from './mcp-connection.js';
 export { MCP_SIGN_IN, OAUTH_SECRET, mcpSignIn, type IMcpSignInOptions } from './mcp-oauth.js';
@@ -60,7 +61,10 @@ export function runAgentTurn(client: PlatformClient, runId: string, request: IAg
 export function agentRun(
   options: IAgentRunOptions & { provider: IRobotaAgentRunConfig },
 ): ICapabilityBinding {
-  return defineBinding(createAgentRunCapability(options), new RobotaAgentRun(options.provider));
+  return defineBinding(
+    createAgentRunCapability({ ...options, forecast: !!options.provider.forecast }),
+    new RobotaAgentRun(options.provider),
+  );
 }
 
 /** `agent.run@1` answered by the deterministic stand-in, with a web of its own: no provider, no cost. */
@@ -70,6 +74,7 @@ export function fixtureAgentRun(delayMs = 0): ICapabilityBinding {
       models: ['fixture-echo'],
       defaultModel: 'fixture-echo',
       web: 'operator-projects',
+      forecast: true,
     }),
     new FixtureAgentRun(delayMs),
   );

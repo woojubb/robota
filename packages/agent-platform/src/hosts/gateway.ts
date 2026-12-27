@@ -143,9 +143,10 @@ export function assembleGateway(
     runs: new RunService({
       intake: services.intake,
       connections: async (projectId) =>
-        (await services.directory.listConnections(projectId)).map(({ name, kind }) => ({
+        (await services.directory.listConnections(projectId)).map(({ name, kind, config }) => ({
           name,
           kind,
+          config,
         })),
       capabilities,
       dispatcher: options.dispatcher,

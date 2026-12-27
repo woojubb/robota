@@ -125,6 +125,7 @@
   },
   "questions": {
     "title": "Common questions",
+    "kma": "Korea Meteorological Administration",
     "list": [
       {
         "q": "Who can see my conversation?",
@@ -145,6 +146,10 @@
       {
         "q": "Does it read my inbox or calendar?",
         "a": "Only if you connect a service that can read them, enable its tool and approve the specific request. Desk can send mail from its own address with your approval. Replies go to your inbox."
+      },
+      {
+        "q": "Where do weather forecasts come from?",
+        "a": "Ask “Will it rain tomorrow in Seoul?” or name another supported Korean city. Desk adapts forecasts from the {kma} when available, otherwise from {met} ({license}). Each forecast counts toward your daily web allowance."
       },
       {
         "q": "Can an answer be wrong?",

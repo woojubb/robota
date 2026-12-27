@@ -209,13 +209,25 @@ export function createCompose(
       const read = [input, ...[...memories, ...said].map(({ text }) => text)].join('\n');
       return withheldNames(profile, ports.memory.names(), (name) => last.get(name) ?? '', read);
     };
+    const daily =
+      kind.web && !external
+        ? {
+            builtins: {
+              dailyFortune: true,
+              timeZone: zone,
+              ...(searches > 0 ? { weather: true } : {}),
+            },
+          }
+        : {};
     const request: IAgentRunRequest = {
+      ...daily,
       instructions: instructions({
         profile,
         now: core.now(),
         ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
         refs,
         web: searches > 0,
+        ...daily,
         external,
         unavailable,
         ...(undone ? { undone } : {}),

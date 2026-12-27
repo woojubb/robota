@@ -14,6 +14,8 @@ import type { IServerConfig } from './config.js';
 import { providerFactory, type IPatience } from './provider.js';
 import { report, type IComposed } from './serve.js';
 import { webPageReader } from './web-page.js';
+import { createForecast } from './forecast.js';
+import { preferredSearch } from './preferred-search.js';
 import { gatewayWebSearch } from './web-search.js';
 
 // MCP servers are reached only through the Node egress, which refuses private destinations.
@@ -23,19 +25,33 @@ export const mcpEgress = () => createNodeHttpEgress();
  * Who may look things up. A search costs money that a project's units do not count, and its words go to
  * companies that people who signed up here were never told about.
  */
-export const webOffer = (config: Pick<IServerConfig, 'webSearch'>) =>
-  config.webSearch === '' ? {} : { web: 'operator-projects' as const };
+export const webOffer = (
+  config: Pick<IServerConfig, 'webSearch' | 'searxngUrl' | 'braveSearchKey'>,
+) =>
+  config.webSearch === '' && !config.searxngUrl && !config.braveSearchKey
+    ? {}
+    : { web: 'operator-projects' as const };
 
-/** Search on the provider's own key, model and routing, and the reader of pages; without a key, neither. */
-function webAccess({ webSearch, provider, defaultModel }: IServerConfig): { web?: IWebAccess } {
-  if (webSearch === '' || !provider.apiKey) return {};
+/** Search on configured services in order. Only an explicitly configured gateway can spend model credits. */
+function webAccess({
+  webSearch,
+  provider,
+  defaultModel,
+  searxngUrl,
+  braveSearchKey,
+}: IServerConfig): { web?: IWebAccess } {
+  if (!searxngUrl && !braveSearchKey && (webSearch === '' || !provider.apiKey)) return {};
   const routing = provider.options?.routing as Record<string, unknown> | undefined;
-  const search = gatewayWebSearch({
-    apiKey: provider.apiKey,
-    model: defaultModel,
-    ...(routing ? { routing } : {}),
-    report,
-  });
+  const gateway =
+    webSearch && provider.apiKey
+      ? gatewayWebSearch({
+          apiKey: provider.apiKey,
+          model: defaultModel,
+          ...(routing ? { routing } : {}),
+          report,
+        })
+      : undefined;
+  const search = preferredSearch({ searxngUrl, braveSearchKey, gateway });
   return { web: { search, readPage: webPageReader() } };
 }
 
@@ -58,7 +74,19 @@ export function bindings(config: IServerConfig, patience?: IPatience) {
     agentRun({
       ...models,
       ...webOffer(config),
-      provider: { ...provider, ...webAccess(config), mcpEgress },
+      provider: {
+        ...provider,
+        ...webAccess(config),
+        mcpEgress,
+        ...(config.metNorway || config.kmaKey
+          ? {
+              forecast: createForecast({
+                kmaKey: config.kmaKey,
+                metNorway: config.metNorway,
+              }),
+            }
+          : {}),
+      },
     }),
     agentTurn({ ...models, provider }),
     ...mcp,

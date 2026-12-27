@@ -461,6 +461,8 @@ export interface IDirectoryOptions {
   maxProjectsPerAccount?: number;
   /** How many connections one project may define. */
   maxConnectionsPerProject?: number;
+  /** Require explicit deletion before a name is reused for a different kind of connection. */
+  lockConnectionKinds?: boolean;
   newProjectId?: () => string;
   /** Seals connection secrets; without it a connection can be stored only without secrets. */
   secretBox?: ISecretBox;

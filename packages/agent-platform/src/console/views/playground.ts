@@ -55,7 +55,10 @@ function requestForm(
   const folded: HTMLElement[] = [];
   const named: string[] = [];
   const kinds = connectionKindsOf(capability);
-  const usable = connections.filter((connection) => kinds.includes(connection.kind));
+  const usable = connections.filter(
+    (connection) =>
+      connection.kind !== capability?.detail.agentProfileKind && kinds.includes(connection.kind),
+  );
   let lead: HTMLTextAreaElement | undefined;
 
   for (const key of keys) {
@@ -100,6 +103,54 @@ function requestForm(
         required.has(key) ? undefined : 'Leave empty to run without it.',
       ),
     );
+  }
+
+  const kind = state.connectionKinds.find(
+    (entry) => entry.kind === capability?.detail.agentProfileKind,
+  );
+  if (kind) {
+    const profiles = connections.filter((entry) => entry.kind === kind.kind);
+    const choose = el(
+      'select',
+      { name: name('agentProfile') },
+      el('option', { value: '' }, 'No profile'),
+      ...profiles.map((entry) => {
+        const enabled = kind.fields
+          .filter((spec) => spec.type === 'boolean' && entry.config[spec.key] === true)
+          .map((spec) => spec.label);
+        return el(
+          'option',
+          { value: entry.name },
+          `${entry.name} — ${enabled.join(', ') || 'No tools'}`,
+        );
+      }),
+    );
+    const manage = link(
+      `#/projects/${project.id}/tools`,
+      profiles.length ? 'Manage agent tools' : 'Create an agent profile',
+      'text-link',
+    );
+    open.push(
+      profiles.length
+        ? field(
+            'Agent profile',
+            choose,
+            'A profile replaces the sample tools. Your custom tools are still sent.',
+          )
+        : el('p', { class: 'muted' }, 'Save a profile to use built-in tools here.'),
+      el('div', {}, manage),
+    );
+    readers.push((into) => {
+      if (!choose.value) return;
+      into.agentProfile = choose.value;
+      // The example's caller tools would stop the run to ask the person for a sample answer.
+      if (Array.isArray(into.tools) && Array.isArray(sample.tools)) {
+        const examples = new Set(sample.tools.map((tool) => JSON.stringify(tool)));
+        const custom = into.tools.filter((tool) => !examples.has(JSON.stringify(tool)));
+        if (custom.length > 0) into.tools = custom;
+        else delete into.tools;
+      }
+    });
   }
 
   const models = modelsOf(capability);

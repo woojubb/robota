@@ -2,7 +2,7 @@
 /**
  * Tries the assistant's Korean on a real model, by hand, since it costs money: short conversations, each
  * with what must and must not come of it. The person, the tools and the instructions are the app's own;
- * only the web is played, so that a planted instruction stands in the results and no search is paid for.
+ * hosted tools use fixtures so that a planted instruction stands in the results and no lookup is paid for.
  *
  *   PLATFORM_URL=... PLATFORM_KEY=... node scripts/korean-check.mjs --limit-usd 2 --usd-per-million 3
  *
@@ -47,7 +47,6 @@ const WEB_TOOLS = [
     },
   },
 ];
-const isWeb = ({ name }) => WEB_TOOLS.some((tool) => tool.name === name);
 
 const dense = (text) => String(text).replace(/\s+/gu, '');
 const includes = (text, word) => dense(text).includes(dense(word));
@@ -154,7 +153,13 @@ function spelled({ name, arguments: args }, refs, { memory, agenda }) {
   };
 }
 
-function playedWeb(one, { id, name, arguments: args }) {
+function playedTool(one, { id, name, arguments: args }, contract) {
+  if (name === contract.DAILY_FORTUNE || name === contract.WEATHER_FORECAST) {
+    const output = name === contract.DAILY_FORTUNE ? one.reading : one.web?.[0]?.text;
+    return output
+      ? { toolCallId: id, output }
+      : { toolCallId: id, output: 'No result for this case.', isError: true };
+  }
   const results = one.web ?? [];
   if (name === 'web_search')
     return {
@@ -174,8 +179,14 @@ function playedWeb(one, { id, name, arguments: args }) {
 async function converse(one, { core, ports }, composed, { platform, contract, answerOf }) {
   const { agent } = ports;
   const refs = agent.refs(composed.refs);
-  const { web, ...request } = composed.request;
-  if (web) request.tools = [...request.tools, ...WEB_TOOLS];
+  const { web, builtins, ...request } = composed.request;
+  const played = [
+    ...(web ? WEB_TOOLS : []),
+    ...(builtins?.weather ? [contract.forecastTool] : []),
+    ...(builtins?.dailyFortune ? [contract.fortuneTool] : []),
+  ];
+  const isPlayed = ({ name }) => played.some((tool) => tool.name === name);
+  request.tools = [...request.tools, ...played];
   const id = randomUUID();
   const context = { run: id, turn: 'asked', startedAt: core.now(), refs };
   const calls = [];
@@ -184,21 +195,22 @@ async function converse(one, { core, ports }, composed, { platform, contract, an
   let refused = false;
   const answer = (asking) => {
     const asked = contract.askedOf(asking).toolCalls;
-    const fromWeb = asked.filter(isWeb);
+    const hosted = asked.filter(isPlayed);
     calls.push(...asked.map((call) => spelled(call, refs, ports)));
-    const own = asked.filter((call) => !isWeb(call));
+    const own = asked.filter((call) => !isPlayed(call));
     const done = agent.carryOut(own, { ...context, web: hasRead });
     const changes = done.filter((_, index) => agent.doing(own[index].name) !== 'recalling');
     hasChanged ||= changes.some(({ isError }) => !isError);
     refused ||= changes.some(({ isError }) => isError);
-    const results = [...done, ...fromWeb.map((call) => playedWeb(one, call))].map(
-      ({ toolCallId, output, isError }) => ({
-        toolCallId,
-        output,
-        ...(isError ? { isError } : {}),
-      }),
+    const provided = hosted.map((call) => playedTool(one, call, contract));
+    const results = [...done, ...provided].map(({ toolCallId, output, isError }) => ({
+      toolCallId,
+      output,
+      ...(isError ? { isError } : {}),
+    }));
+    hasRead ||= hosted.some(
+      (call, index) => call.name !== contract.DAILY_FORTUNE && !provided[index].isError,
     );
-    hasRead ||= fromWeb.length > 0;
     return contract.answerWith(results);
   };
   const run = await contract

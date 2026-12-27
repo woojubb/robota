@@ -20,6 +20,7 @@ import {
   agentRunOffer,
   agentTurnOffer,
   createMcpConnectionKind,
+  createAgentProfileKind,
   mcpSignInOffer,
   mcpToolsOffer,
 } from '@robota-sdk/agent-platform-robota/capability';
@@ -64,6 +65,10 @@ export interface IEnv extends ILimitVariables {
   MODELS: string;
   /** The service that searches the web for agent runs, with the provider's key; unset: no web. */
   WEB_SEARCH?: string;
+  SEARXNG_URL?: string;
+  BRAVE_SEARCH_KEY?: string;
+  KMA_KEY?: string;
+  MET_NORWAY?: string;
   /** Signs account sessions (at least 32 characters). */
   SESSION_SECRET: string;
   /** `open` (default) lets anyone sign up; `closed` leaves account creation to operators. */
@@ -210,6 +215,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
     super(ctx, env);
     const limits = hostedLimits(env);
     this.host = createDurableObjectDataHost(ctx.storage, {
+      directory: { lockConnectionKinds: true },
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
       connectionKeys: env.CONNECTION_KEYS,
@@ -320,6 +326,10 @@ function executorVariables(env: IEnv): Record<string, string> {
     ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
     ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
     ROBOTA_SERVER_WEB_SEARCH: env.WEB_SEARCH,
+    ROBOTA_SERVER_SEARXNG_URL: env.SEARXNG_URL,
+    ROBOTA_SERVER_BRAVE_SEARCH_KEY: env.BRAVE_SEARCH_KEY,
+    ROBOTA_SERVER_KMA_KEY: env.KMA_KEY,
+    ROBOTA_SERVER_MET_NORWAY: env.MET_NORWAY,
     ROBOTA_SERVER_EXECUTOR: env.EXECUTOR_MODE,
     ROBOTA_SERVER_FIXTURE_DELAY_MS: env.FIXTURE_DELAY_MS,
   };
@@ -468,7 +478,10 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
           defaultModel: models[0] ?? '',
           // A search costs money that a project's units do not count, and its words go to companies that
           // people who signed up were never told about.
-          ...(env.WEB_SEARCH ? { web: 'operator-projects' as const } : {}),
+          forecast: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY || env.MET_NORWAY === '1',
+          ...(env.WEB_SEARCH || env.SEARXNG_URL || env.BRAVE_SEARCH_KEY
+            ? { web: 'operator-projects' as const }
+            : {}),
         },
         () => true,
       ),
@@ -478,6 +491,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     ],
     // A Worker's fetch reaches only the public internet, so sign-in calls need no further guard here.
     connectionKinds: [
+      createAgentProfileKind(),
       createMcpConnectionKind({
         signIn: { fetch: (input, init) => fetch(input, init), clientName: CONSOLE_TITLE },
       }),

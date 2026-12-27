@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 
 import type {
   ICapabilityBinding,
+  IDirectoryOptions,
   IMail,
   IMailer,
   IRecordStorage,
@@ -33,6 +34,7 @@ export async function startHarness(
   options: {
     capabilities?: ICapabilityBinding[];
     connectionKinds?: IConnectionKind[];
+    directory?: IDirectoryOptions;
     /** Defaults to the test keyring; `null` leaves the host without one. */
     connectionKeys?: string | null;
     webhookFetch?: typeof fetch;
@@ -50,6 +52,7 @@ export async function startHarness(
 ): Promise<IHarness> {
   const host = createStandaloneHost({
     capabilities: options.capabilities ?? [textEchoBinding()],
+    ...(options.directory ? { directory: options.directory } : {}),
     ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
     ...(options.connectionKeys === null
       ? {}

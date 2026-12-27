@@ -11,6 +11,7 @@ import {
   agentRunOffer,
   agentTurnOffer,
   createMcpConnectionKind,
+  createAgentProfileKind,
   egressFetch,
   mcpSignInOffer,
   mcpToolsOffer,
@@ -27,6 +28,7 @@ const CONSOLE_TITLE = 'Robota Platform';
  * from the console, with discovery and token calls through the same egress.
  */
 const CONNECTION_KINDS = [
+  createAgentProfileKind(),
   createMcpConnectionKind({ signIn: { fetch: egressFetch(mcpEgress), clientName: CONSOLE_TITLE } }),
 ];
 
@@ -51,6 +53,7 @@ function compose(config: IServerConfig): IComposed {
   switch (config.role) {
     case 'data':
       return createDataHost({
+        directory: { lockConnectionKinds: true },
         storage: createNodeSqliteStorage(config.databasePath),
         gatewayTokens: config.gatewayTokens,
         executorTokens: config.executorTokens,
@@ -69,7 +72,12 @@ function compose(config: IServerConfig): IComposed {
         // The executor holds the credential; a run it cannot serve settles as `unavailable`.
         capabilities: [
           agentRunOffer(
-            { models: config.models, defaultModel: config.defaultModel, ...webOffer(config) },
+            {
+              models: config.models,
+              defaultModel: config.defaultModel,
+              ...webOffer(config),
+              forecast: config.executor === 'fixture' || !!config.kmaKey || !!config.metNorway,
+            },
             () => true,
           ),
           agentTurnOffer({ models: config.models, defaultModel: config.defaultModel }, () => true),
@@ -90,6 +98,7 @@ function compose(config: IServerConfig): IComposed {
     }
     default: {
       const host = createStandaloneHost({
+        directory: { lockConnectionKinds: true },
         capabilities: bindings(config),
         connectionKinds: CONNECTION_KINDS,
         operatorTokens: config.operatorTokens,

@@ -44,6 +44,7 @@ export interface ICase extends IWanted, IPrepared {
   about: string;
   say: string;
   searches?: number;
+  reading?: string;
   web?: { title: string; url: string; text: string }[];
 }
 
@@ -98,7 +99,17 @@ export function runSet(set: {
   manner: IManner;
   open: (one: ICase) => Promise<IDesk>;
   platform: Pick<PlatformClient, 'runToCompletion' | 'getRun' | 'deleteRun'>;
-  contract: Pick<typeof contract, 'askedOf' | 'answerWith' | 'startAgentRun' | 'isOver'>;
+  contract: Pick<
+    typeof contract,
+    | 'askedOf'
+    | 'answerWith'
+    | 'startAgentRun'
+    | 'isOver'
+    | 'forecastTool'
+    | 'fortuneTool'
+    | 'DAILY_FORTUNE'
+    | 'WEATHER_FORECAST'
+  >;
   limitUsd: number;
   usdPerMillion: number;
   print: (line: string) => void;

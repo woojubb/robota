@@ -30,6 +30,9 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   has read outside data does not change Desk's records by itself.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
   name that is also an everyday word may leave where it stands alone.
+- A city forecast uses the search allowance and credits its source. The forecast provider receives public
+  city coordinates. A daily fortune is entertainment for the person's local day and requires neither
+  birth details nor a lookup. Both tools stay out of morning briefings and requests to named connections.
 - The amounts the pages state are the ones the server keeps.
 
 ## Invariants

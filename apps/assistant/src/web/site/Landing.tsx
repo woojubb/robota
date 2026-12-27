@@ -6,7 +6,7 @@ import { Line, Moment, Said } from './Line';
 import { Morning } from './Morning';
 import { SignInForm } from './SignInForm';
 import { useSession } from './session';
-import { useSiteWords } from './words';
+import { Filled, useSiteWords } from './words';
 
 interface IEntryProps {
   session: ISessionView | undefined;
@@ -111,6 +111,11 @@ function Free() {
 
 function Questions() {
   const { questions } = useSiteWords();
+  const credits = {
+    met: <a href="https://api.met.no/weatherapi/locationforecast/2.0/documentation">MET Norway</a>,
+    license: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>,
+    kma: <a href="https://www.data.go.kr/data/15084084/openapi.do">{questions.kma}</a>,
+  };
   return (
     <section className="questions page">
       <div className="two">
@@ -123,7 +128,9 @@ function Questions() {
         {questions.list.map(({ q, a }) => (
           <div className="two" key={q}>
             <dt>{q}</dt>
-            <dd>{a}</dd>
+            <dd>
+              <Filled text={a} parts={credits} />
+            </dd>
           </div>
         ))}
       </dl>

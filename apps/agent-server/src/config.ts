@@ -45,6 +45,10 @@ export interface IServerConfig {
   defaultModel: string;
   /** The service that searches the web for agent runs, with the provider's key; empty: no web. */
   webSearch: '' | 'vercel-ai-gateway';
+  searxngUrl?: string;
+  braveSearchKey?: string;
+  kmaKey?: string;
+  metNorway?: boolean;
 }
 
 type Env = Record<string, string | undefined>;
@@ -126,7 +130,23 @@ export function readConfig(env: Env): IServerConfig {
     models,
     defaultModel: env.ROBOTA_SERVER_DEFAULT_MODEL ?? models[0] ?? '',
     webSearch,
+    searxngUrl: env.ROBOTA_SERVER_SEARXNG_URL,
+    braveSearchKey: env.ROBOTA_SERVER_BRAVE_SEARCH_KEY,
+    kmaKey: env.ROBOTA_SERVER_KMA_KEY,
+    metNorway: env.ROBOTA_SERVER_MET_NORWAY === '1',
   };
+  if (config.searxngUrl) {
+    const url = URL.parse(config.searxngUrl);
+    need(
+      !!url &&
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash,
+      'ROBOTA_SERVER_SEARXNG_URL must be a trusted HTTPS search endpoint without credentials or query',
+    );
+  }
   need(Number.isInteger(config.port) && config.port > 0 && config.port < 65536, 'Invalid port');
   if (role !== 'data') need(models.length > 0, 'ROBOTA_SERVER_MODELS must list at least one model');
   if (role === 'standalone' || role === 'gateway')
