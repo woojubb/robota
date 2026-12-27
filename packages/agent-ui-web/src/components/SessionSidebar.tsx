@@ -3,6 +3,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
+  RefreshCw,
   Settings,
   SquarePen,
   Trash2,
@@ -10,6 +11,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 
 import { ConfirmDialog } from './Dialog.js';
+import { activityLabel, SessionAttention } from './SessionAttention.js';
 
 import type { IWsSessionState } from '../hooks/useSessionClient.js';
 
@@ -188,10 +190,23 @@ export function SessionSidebar({
           <SquarePen size={16} strokeWidth={1.75} className="text-muted-foreground" />
           New session
         </button>
+        <SessionAttention state={state} />
       </div>
 
       <div className="flex-1 overflow-y-auto px-2.5 pb-3 pt-4">
-        <h2 className="px-2.5 pb-1.5 text-[12.5px] font-medium text-subtle">Sessions</h2>
+        <div className="flex items-center justify-between px-2.5 pb-1">
+          <h2 className="text-[12.5px] font-medium text-subtle">Sessions</h2>
+          <button
+            type="button"
+            aria-label="Refresh sessions"
+            title="Refresh sessions"
+            disabled={!connected}
+            onClick={() => state.requestSessions()}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-hover disabled:opacity-60"
+          >
+            <RefreshCw size={14} />
+          </button>
+        </div>
         {failed !== null ? (
           <p className="px-2.5 py-1 text-[13px] leading-snug text-destructive">{failed}</p>
         ) : null}
@@ -202,12 +217,13 @@ export function SessionSidebar({
           {rows.map((session) => {
             const isCurrent = session.id === current;
             const others = otherClients(session, isCurrent);
+            const activity = activityLabel(state, session);
             const isRenaming = renamingId === session.id;
             // The explicit `aria-label` below replaces name-from-content outright, so
             // the live dot's and "N other(s)" span's own text does not reach the accessible name —
             // folded back in here as a description instead, alongside the relative time.
             const statusParts = [
-              session.live === true ? 'Live' : null,
+              activity ?? (session.live === true ? 'Live' : null),
               others !== null ? `${others} ${others === 1 ? 'other' : 'others'}` : null,
             ].filter((part): part is string => part !== null);
             const statusId = `session-status-${session.id}`;
@@ -264,8 +280,12 @@ export function SessionSidebar({
                     >
                       {sessionTitle(session)}
                     </span>
-                    <span className="mt-0.5 flex items-center gap-1.5 text-[12.5px] tabular-nums text-subtle">
-                      {session.live === true ? (
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px] tabular-nums text-subtle">
+                      {activity ? (
+                        <span className={session.activity === 'needs-input' ? 'font-medium text-foreground' : 'text-muted-foreground'}>
+                          {activity}
+                        </span>
+                      ) : session.live === true ? (
                         <span
                           title="Live in the host"
                           className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-accent"
@@ -432,6 +452,7 @@ export function SessionSidebarRail({ state }: { state: IWsSessionState }): React
       >
         <SquarePen size={16} strokeWidth={1.75} />
       </button>
+      <SessionAttention state={state} compact />
       <button
         type="button"
         aria-label="Settings"

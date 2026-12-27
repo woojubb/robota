@@ -24,14 +24,16 @@ export interface IResumableSessionSummary {
 }
 
 /**
- * A row of a session listing on a host that keeps sessions live. Both fields are optional so a
- * client reading an older host, which sends neither, sees a plain summary.
+ * A row of a session listing on a host that keeps sessions live. A client reading an older host
+ * can still show a plain summary.
  */
 export interface ISessionListingEntry extends IResumableSessionSummary {
   /** The session is running in the host now, not only stored. */
   live?: boolean;
   /** How many clients are bound to it. */
   clients?: number;
+  /** This live conversation's turn or pending question. Absence means unknown, never idle. */
+  activity?: 'working' | 'needs-input' | 'idle';
 }
 
 /**

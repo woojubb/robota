@@ -38,6 +38,11 @@ export class SessionSlot<
     return this.currentSession;
   }
 
+  /** A connection has its own slot, but open questions belong to the session it drives. */
+  getPromptScope(): object {
+    return this.currentSession;
+  }
+
   /**
    * Make `next` the current session and leave the previous one running: another slot, or nobody,
    * may still be on it. Listeners registered on this slot move to `next`, then this slot's listeners

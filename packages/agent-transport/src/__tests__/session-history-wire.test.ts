@@ -242,6 +242,35 @@ describe('get-prompts', () => {
   const permission = { id: 'p1', toolName: 'Bash', toolArgs: { command: 'ls' } };
   const ask = { id: 'a1', request: { kind: 'text', title: 'Name?' } };
 
+  it('follows the live owner when a driver switches without clearing another driver’s prompts', () => {
+    const original = createSession();
+    const destination = createSession();
+    const first = attach(original);
+    const second = attach(destination);
+    let owner = original;
+    const slot = Object.assign(createSession(), { getPromptScope: () => owner });
+    const moving = attach(slot);
+    original.emit('permission_request', permission);
+    destination.emit('ask_request', ask);
+    moving.send({ type: 'get-prompts' });
+    expect(moving.sent).toEqual([{ type: 'permission_request', event: permission }]);
+
+    owner = destination;
+    slot.emit('session_switched', { sessionId: 'destination' });
+    second.leave();
+    moving.send({ type: 'get-prompts' });
+    expect(moving.sent.slice(1)).toEqual([
+      { type: 'session_switched', event: { sessionId: 'destination' } },
+      { type: 'ask_request', event: ask },
+    ]);
+    first.send({ type: 'get-prompts' });
+    expect(first.sent).toHaveLength(2);
+    moving.leave();
+    const later = attach(destination);
+    later.send({ type: 'get-prompts' });
+    expect(later.sent).toEqual([]);
+  });
+
   it('sends a client that attached later the prompts still open, as the frames that asked them', () => {
     const session = createSession();
     const first = attach(session);

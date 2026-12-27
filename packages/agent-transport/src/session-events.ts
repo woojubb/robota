@@ -157,7 +157,7 @@ export function subscribeSessionEvents(
   // SAME permission/ask prompt; `prompt_resolved` dismisses it when another surface answered first.
   // Kept while open, so a client that attaches later can ask for it with `get-prompts`.
   const receivePrompts = options.receivePrompts ?? true;
-  const openPrompts = receivePrompts ? holdOpenPrompts(session) : undefined;
+  let openPrompts = receivePrompts ? holdOpenPrompts(session) : undefined;
   const onPermissionRequest = (event: IPermissionRequestEvent): void => {
     const frame = { type: 'permission_request', event } as const;
     openPrompts?.record(frame);
@@ -195,8 +195,13 @@ export function subscribeSessionEvents(
   // subscribed to the session that moved hear it: a host that binds each connection to its own session
   // sends it to the connection that switched, never to the others.
   const onSessionSwitched = (event: ISessionSwitchedEvent): void => {
-    // This connection no longer answers the previous session's prompts; it reads the new session's anew.
-    openPrompts?.clear();
+    // Other drivers can still answer on the previous session. Move only this connection's hold.
+    if (openPrompts && session.getPromptScope) {
+      openPrompts.release();
+      openPrompts = holdOpenPrompts(session);
+    } else {
+      openPrompts?.clear();
+    }
     deliver({ type: 'session_switched', event });
   };
   // What a client that renders the whole session (the TUI) needs beside the streamed turn.
