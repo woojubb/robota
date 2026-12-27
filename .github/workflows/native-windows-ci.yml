@@ -35,7 +35,7 @@ jobs:
               settings = dict(currentProvider='anthropic', providers=dict(anthropic=dict(
                   type='anthropic', model='claude-test-model', apiKey='dummy-no-request')))
               (state / 'settings.json').write_text(json.dumps(settings))
-              env = dict(inherited, HOME=str(home), USERPROFILE=str(home), PRODUCT_USER_STATE_DIR=str(state),
+              env = dict(inherited, PRODUCT_ID='robota', HOME=str(home), USERPROFILE=str(home), PRODUCT_USER_STATE_DIR=str(state),
                   PRODUCT_PROJECT_STATE_DIR='.robota', PRODUCT_CACHE_DIR=str(state/'cache'),
                   PRODUCT_LOG_DIR=str(state/'logs'), APPDATA=str(home), LOCALAPPDATA=str(home))
               return dict(env=env,cwd=work)
@@ -117,7 +117,9 @@ jobs:
                   p.wait(5)
                   if reader.ident is None: reader.start()
                   reader.join(3)
-                  result.update(eof=not reader.is_alive(), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                  normalized = bytes(data).replace(ctx['env']['HOME'].encode(),b'<home>')
+                  if port: normalized = normalized.replace(('127.0.0.1:'+str(port)).encode(),b'127.0.0.1:<port>')
+                  result.update(normalized=hashlib.sha256(normalized).hexdigest(),eof=not reader.is_alive(), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
                       announced=server and ('WebSocket listening on ws://127.0.0.1:'+str(port)).encode() in data)
                   if 'error' in result and server:
                       text = data.decode(errors='replace').replace(str(root),'<root>').replace(ctx['env']['PRODUCT_WS_TOKEN'],'<redacted>')
@@ -126,6 +128,7 @@ jobs:
                   print('MEASUREMENT',json.dumps(result),flush=True)
               return 'error' not in result and result['eof'] and (not server or result['announced'])
 
-          assert observe(['--serve','--no-session-persistence'],'drain')
-          assert observe(['--serve','--no-session-persistence'],'unread')
-          assert observe(['--serve','--no-session-persistence'],'terminate')
+          results = [observe(['--serve','--no-session-persistence'],a) for a in ('drain','unread','terminate')]
+          results += [observe(['--serve','--http-port','invalid'],a) for a in ('drain','unread')]
+          results += [observe(['mcp','serve','--serve'],a) for a in ('drain','unread')]
+          assert all(results)
