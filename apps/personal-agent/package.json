@@ -1,6 +1,6 @@
 {
   "name": "robota-personal-agent",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Robota personal agent: a long-running assistant with a web UI, built by composing the Robota SDK",
   "type": "module",
@@ -41,6 +41,7 @@
   },
   "devDependencies": {
     "@robota-sdk/agent-ui-web": "workspace:^",
+    "@robota-sdk/product-design": "workspace:^",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.1.0",
     "@types/node": "^22.0.0",

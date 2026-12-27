@@ -1,4 +1,5 @@
 /** What is to come, day by day along the dashed line of time, and what can still be taken back. */
+import { Action } from '@robota-sdk/product-design';
 import type { IEntryView } from '../../shared/contract';
 import { Problem, useAttempt, useProblemWords, type IAttempt } from '../actions/attempt';
 import { useDesk } from '../app/desk';
@@ -28,10 +29,9 @@ export function AgendaScreen() {
   }
   return (
     <div className="agenda-screen">
-      <h1 className="hidden-words">{t.title}</h1>
       <div className="agenda-intro">
         <p>{groups.length > 0 ? t.intro : t.empty}</p>
-        <Button onClick={() => desk.editEntry({})}>{t.add}</Button>
+        <Action variant="primary" size="lg" onClick={() => desk.editEntry({})} label={t.add} />
       </div>
       <Problem
         text={

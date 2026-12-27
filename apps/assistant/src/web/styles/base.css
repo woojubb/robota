@@ -15,18 +15,19 @@ html {
   -webkit-font-smoothing: antialiased;
 }
 body {
-  font-size: var(--text-body);
+  font: 400 var(--text-body)/1.6 var(--sans);
   overflow-wrap: anywhere;
 }
 :lang(ko) {
   word-break: keep-all;
 }
 a {
+  text-decoration-line: underline;
   color: inherit;
   text-decoration-color: var(--rule-strong);
   text-underline-offset: 0.2em;
 }
-button,
+button:where(:not(.astryx-button)),
 input,
 select,
 textarea {

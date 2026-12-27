@@ -1,5 +1,16 @@
 # robota-personal-agent
 
+## 0.2.0
+### Minor Changes
+
+- 2e16ded: Find each product by task. Use the new workspace navigation to return to a conversation or check ongoing work. Review open questions and approvals in the personal Feed, see plans beside a Desk conversation, and follow guest messages from the Front Desk inbox. Paired access keeps device control and approval status visible on small screens.
+
+### Patch Changes
+
+- Updated dependencies [0e61326]
+- Updated dependencies [d3e5340]
+  - @robota-sdk/agent-local-host@3.3.0
+
 ## 0.1.2
 ### Patch Changes
 

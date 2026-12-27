@@ -1,6 +1,6 @@
 {
   "name": "robota-agent-desk",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Robota Front Desk: people make an AI agent that answers for them and share it; every agent runs on the hosted Robota platform through its public API",
@@ -15,6 +15,7 @@
   "dependencies": {
     "@robota-sdk/agent-platform": "workspace:^",
     "@robota-sdk/agent-platform-robota": "workspace:^",
+    "@robota-sdk/product-design": "workspace:^",
     "@robota-sdk/service-kit": "workspace:^",
     "react": "19.2.8",
     "react-dom": "19.2.8"

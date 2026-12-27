@@ -2,13 +2,7 @@
 // Runs the personal agent from this checkout in this process: TypeScript through tsx, and each
 // module from its sources where they exist (see source-first.mjs), so no SDK build is needed first
 // and signals reach the agent directly.
-import { register } from 'node:module';
-
-import { register as registerTsx } from 'tsx/esm/api';
-
-// Registered first so it runs after tsx in the resolve chain and has the last word on conditions.
-register('./source-first.mjs', import.meta.url);
-registerTsx();
+import './register.mjs';
 
 const { main } = await import('../src/main.ts');
 try {

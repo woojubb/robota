@@ -62,14 +62,16 @@ export function SignIn({ onSignedIn, left, closed }: ISignInProps) {
       />
     );
   return (
-    <main id="content" tabIndex={-1} className="page narrow sign-in">
-      <h1>{t('signIn.title')}</h1>
-      <p className="lede">{t('signIn.lede')}</p>
-      <Moved />
-      {(left === 'ended' || left === 'elsewhere') && (
-        <p className="notice">{t(`signIn.${left}`)}</p>
-      )}
-      {closed && <p className="notice">{t('signIn.closed')}</p>}
+    <main id="content" tabIndex={-1} className="page sign-in">
+      <div className="entry-heading">
+        <h1>{t('signIn.title')}</h1>
+        <p className="lede">{t('signIn.lede')}</p>
+        <Moved />
+        {(left === 'ended' || left === 'elsewhere') && (
+          <p className="notice">{t(`signIn.${left}`)}</p>
+        )}
+        {closed && <p className="notice">{t('signIn.closed')}</p>}
+      </div>
       <form
         className="form"
         noValidate
@@ -147,9 +149,11 @@ function EnterCode(props: IEnterCodeProps) {
   };
 
   return (
-    <main id="content" tabIndex={-1} className="page narrow sign-in">
-      <h1>{t('signIn.codeTitle')}</h1>
-      <p className="lede">{t('signIn.codeLede', { email })}</p>
+    <main id="content" tabIndex={-1} className="page sign-in">
+      <div className="entry-heading">
+        <h1>{t('signIn.codeTitle')}</h1>
+        <p className="lede">{t('signIn.codeLede', { email })}</p>
+      </div>
       <form
         className="form"
         onSubmit={(event) => {

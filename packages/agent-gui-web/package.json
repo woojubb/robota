@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-gui-web",
-  "version": "3.0.12",
+  "version": "3.1.0",
   "private": true,
   "source": "./src/main.tsx",
   "description": "agent-gui-web — the robota GUI as a web app (Vite + React over @robota-sdk/agent-ui-web). One frontend for every host: the desktop app (apps/agent-app) loads its build, the CLI serves it on `robota --serve --open`, and `pnpm gui:dev` runs it in a browser against the repo CLI. Private product shell; not an importable library.",
@@ -24,14 +24,15 @@
     "build:types": "pnpm run build"
   },
   "dependencies": {
-    "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.5.3",
+    "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.6.0",
+    "@robota-sdk/product-design": "workspace:^",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.7.0",
-    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.8.0",
-    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.3.0",
+    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.9.0",
+    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.4.0",
     "@robota-sdk/product-config": "npm:@robota-sdk/product-config@3.2.3",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.1.0",

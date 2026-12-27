@@ -10,16 +10,25 @@
 .hero h1 {
   font-size: var(--text-display);
   letter-spacing: -0.04em;
-  line-height: 1.2;
+  line-height: 1.08;
+  font-weight: 680;
 }
 .hero h1 span {
   display: block;
+}
+.hero h1 span:last-child {
+  color: var(--action);
 }
 .hero .lede {
   max-width: 30rem;
   margin-block: 1.25rem 2rem;
 }
 .hero .line {
+  --paper: var(--surface);
+  margin-block: 2.5rem;
+  background: var(--surface);
+  border-top: 4px solid var(--pd-highlight);
+  padding-inline: clamp(1rem, 2.5vw, 2rem);
   font-size: var(--text-heading);
 }
 .hero .moment-body {
@@ -31,9 +40,12 @@
 .hero .moment-time {
   top: 1.375rem;
 }
+.entry > * {
+  min-width: 0;
+}
 .entry .button {
   min-height: 3.375rem;
-  min-width: 14rem;
+  min-width: min(14rem, 100%);
   border-radius: var(--radius-large);
   font-size: var(--text-body);
   font-weight: 600;

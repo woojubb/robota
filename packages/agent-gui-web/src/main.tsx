@@ -1,4 +1,5 @@
 import React from 'react';
+import { ProductTheme } from '@robota-sdk/product-design';
 import ReactDOM from 'react-dom/client';
 
 import type { IWebProductIdentity } from '@robota-sdk/agent-ui-web/client';
@@ -27,9 +28,11 @@ const host = resolveGuiHost({ bridge: window.agentGui, desktopSession: window.de
 ReactDOM.createRoot(requireRootElement(document)).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <div className="h-screen w-screen overflow-hidden">
-        <App host={host} product={resolvePageProductIdentity(document, __PRODUCT_PUBLIC_CONFIG__)} />
-      </div>
+      <ProductTheme>
+        <div className="workspace">
+          <App host={host} product={resolvePageProductIdentity(document, __PRODUCT_PUBLIC_CONFIG__)} />
+        </div>
+      </ProductTheme>
     </ErrorBoundary>
   </React.StrictMode>,
 );

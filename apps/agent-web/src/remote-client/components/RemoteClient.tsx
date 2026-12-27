@@ -3,12 +3,8 @@
 import { ProductIdentityProvider, type IWebProductIdentity } from '@robota-sdk/agent-ui-web';
 import type { IIdentityContext } from '@robota-sdk/agent-remote-pairing';
 
-import {
-  ConversationView,
-  PermissionPrompt,
-  ProductMark,
-  ProductWordmark,
-} from '@robota-sdk/agent-ui-web';
+import { ConversationView, PermissionPrompt, useProductIdentity } from '@robota-sdk/agent-ui-web';
+import { ProductMark } from '@robota-sdk/product-design';
 import React, { useMemo } from 'react';
 
 import { parseRemoteClientLocation } from '../client/parse-remote-location';
@@ -42,10 +38,18 @@ interface IRemoteClientProps {
 }
 
 export function RemoteClient(props: IRemoteClientProps): React.ReactElement {
-  return <ProductIdentityProvider value={props.product}><RemoteClientContent {...props} /></ProductIdentityProvider>;
+  return (
+    <ProductIdentityProvider value={props.product}>
+      <RemoteClientContent {...props} />
+    </ProductIdentityProvider>
+  );
 }
 
-function RemoteClientContent({ href, cryptoContext, credentialDatabase }: IRemoteClientProps): React.ReactElement {
+function RemoteClientContent({
+  href,
+  cryptoContext,
+  credentialDatabase,
+}: IRemoteClientProps): React.ReactElement {
   const parsed = useMemo(() => {
     try {
       return { location: parseRemoteClientLocation(href ?? window.location.href), error: null };
@@ -59,23 +63,30 @@ function RemoteClientContent({ href, cryptoContext, credentialDatabase }: IRemot
     // in — a host has no way to know which of its states, if any, already supplies one. This state
     // (an unusable pairing link) never reaches `ConversationView`, so it is the one to carry it here.
     return (
-      <main className="agent-ui flex h-full min-h-screen items-center justify-center bg-background p-8">
-        <div className="flex max-w-md flex-col items-center gap-4 text-center">
-          <ProductMark size={40} />
-          <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Cannot pair</h1>
-          <p className="text-[15px] leading-relaxed text-muted-foreground">
-            {parsed.error ?? 'Invalid pairing link.'}
-          </p>
-          <p className="text-[14px] text-subtle">
-            Open the QR code or link shown by <code className="font-mono">/remote-control</code> on
-            the host.
-          </p>
+      <main className="agent-ui remote-client">
+        <RemoteHeader />
+        <div className="pairing-guide">
+          <div>
+            <ConnectionDiagram />
+            <h1>Cannot pair</h1>
+            <PairingSteps />
+            <details>
+              <summary>Connection details</summary>
+              <p>{parsed.error ?? 'Invalid pairing link.'}</p>
+            </details>
+          </div>
         </div>
       </main>
     );
   }
 
-  return <RemoteClientConnected location={parsed.location} cryptoContext={cryptoContext} credentialDatabase={credentialDatabase} />;
+  return (
+    <RemoteClientConnected
+      location={parsed.location}
+      cryptoContext={cryptoContext}
+      credentialDatabase={credentialDatabase}
+    />
+  );
 }
 
 /** Where the pairing stands, as the title bar's dot. */
@@ -85,11 +96,55 @@ function statusTone(status: TSessionStatus): 'live' | 'waiting' | 'stopped' {
   return 'waiting';
 }
 
-const DOT: Record<ReturnType<typeof statusTone>, string> = {
-  live: 'bg-accent status-glow',
-  waiting: 'bg-warning animate-pulse',
-  stopped: 'bg-destructive',
-};
+function RemoteHeader({ status }: { status?: TSessionStatus }): React.ReactElement {
+  const { identity } = useProductIdentity();
+  return (
+    <header className="remote-header">
+      <ProductMark size={30} />
+      <strong>{identity.displayName}</strong>
+      <span>Remote</span>
+      {status && (
+        <span role="status" data-tone={statusTone(status)}>
+          {STATUS_LABEL[status]}
+        </span>
+      )}
+    </header>
+  );
+}
+
+function ConnectionDiagram(): React.ReactElement {
+  return (
+    <svg
+      className="connection-diagram"
+      aria-hidden="true"
+      viewBox="0 0 168 76"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="4" y="8" width="81" height="49" rx="6" />
+      <path d="M44 58v10M31 68h26M18 24l6 6-6 6m12 0h10" />
+      <path strokeDasharray="2 6" d="M91 35h35" />
+      <circle cx="108" cy="35" r="7" fill="var(--pd-highlight)" />
+      <rect x="131" y="3" width="33" height="65" rx="7" />
+      <path d="M144 60h7M144 11h7" />
+    </svg>
+  );
+}
+
+function PairingSteps(): React.ReactElement {
+  return (
+    <ol className="pairing-steps">
+      <li>
+        Run <code>/remote-control</code> on your computer.
+      </li>
+      <li>Scan the new QR code or open the pairing link on this device.</li>
+      <li>Approve this device on your computer.</li>
+    </ol>
+  );
+}
 
 function RemoteClientConnected({
   location,
@@ -108,16 +163,10 @@ function RemoteClientConnected({
     session.isThinking ||
     session.streamingText !== '';
   return (
-    <div className="agent-ui flex h-screen w-screen flex-col overflow-hidden bg-background">
-      <header className="flex h-12 flex-shrink-0 items-center gap-3 px-5">
-        <ProductWordmark surface="remote" />
-        <span className="ml-auto flex items-center gap-2 text-[13px] text-muted-foreground">
-          <span className={`h-2 w-2 rounded-full ${DOT[tone]}`} />
-          <span role="status">{STATUS_LABEL[session.status]}</span>
-        </span>
-      </header>
+    <div className="agent-ui remote-client">
+      <RemoteHeader status={session.status} />
       {session.pairingUnsaved ? (
-        <p role="alert" className="flex-shrink-0 px-5 pb-2 text-[13px] text-muted-foreground">
+        <p role="alert" className="remote-warning">
           This browser could not save the pairing, so a dropped connection may not come back by
           itself. If it does not, open a fresh link from{' '}
           <code className="font-mono">/remote-control</code> on the host.
@@ -126,8 +175,8 @@ function RemoteClientConnected({
       {/* ConversationView is itself a `main` landmark once rendered; this wrapper stays a
           plain div in that case so the two are never nested. Otherwise this component owns the page's
           ONE `main` landmark itself (a host has no way to know a placeholder state needs one too). */}
-      {hasConversation || tone === 'live' ? (
-        <div className="min-h-0 flex-1">
+      {hasConversation ? (
+        <div className="remote-transcript">
           <ConversationView
             messages={session.messages}
             activeTools={session.activeTools}
@@ -137,25 +186,47 @@ function RemoteClientConnected({
           />
         </div>
       ) : (
-        <main className="flex min-h-0 flex-1 items-center justify-center p-8">
-          <div className="gui-rise flex max-w-md flex-col items-center gap-4 text-center">
-            <ProductMark size={40} />
-            <p className="text-[18px] font-medium">{STATUS_LABEL[session.status]}</p>
+        <main className="pairing-guide">
+          <div>
+            <ConnectionDiagram />
             {tone === 'stopped' ? (
-              <p className="text-[15px] text-muted-foreground">
-                Open a fresh link from <code className="font-mono">/remote-control</code> on the
-                host to try again.
-              </p>
-            ) : null}
+              <>
+                <h1>Pair this device again</h1>
+                <PairingSteps />
+              </>
+            ) : tone === 'live' ? (
+              <>
+                <h1>Ready to follow along</h1>
+                <p>
+                  Start a task on your computer. Responses and requests for your approval will
+                  appear here.
+                </p>
+              </>
+            ) : (
+              <>
+                <h1>
+                  {session.status === 'awaiting-approval'
+                    ? 'Check your computer'
+                    : 'Connecting to your computer'}
+                </h1>
+                <p>
+                  {session.status === 'awaiting-approval'
+                    ? 'Approve the pairing request there only if you opened this link. Keep this tab open while you confirm.'
+                    : 'Keep the session open on your computer while this device connects.'}
+                </p>
+              </>
+            )}
           </div>
         </main>
       )}
-      <PermissionPrompt
-        prompts={session.pendingPrompts}
-        onAnswerPermission={session.answerPermission}
-        onAnswerAsk={session.answerAsk}
-        ownDriverId={session.ownDriverId}
-      />
+      <div className="remote-decisions">
+        <PermissionPrompt
+          prompts={session.pendingPrompts}
+          onAnswerPermission={session.answerPermission}
+          onAnswerAsk={session.answerAsk}
+          ownDriverId={session.ownDriverId}
+        />
+      </div>
     </div>
   );
 }

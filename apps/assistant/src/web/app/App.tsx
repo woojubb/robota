@@ -1,4 +1,5 @@
 /** The page of a signed-in person, and the way to it: is there a session, and what does it hold. */
+import { Action } from '@robota-sdk/product-design';
 import {
   Component,
   useCallback,
@@ -12,7 +13,6 @@ import { LOCALES, type ISessionView, type IStart, type TLocale } from '../../sha
 import { words } from '../messages/app';
 import { settle } from '../push/browser';
 import { SignIn } from '../site';
-import { Button } from '../ui';
 import './app.css';
 import { startOver } from './address';
 import { ask, callAs, failureOf, readStart } from './client';
@@ -74,9 +74,7 @@ function Broken() {
   const t = useWords(words).broken;
   return (
     <Notice title={t.title} text={t.text}>
-      <Button kind="main" onClick={() => location.reload()}>
-        {t.again}
-      </Button>
+      <Action variant="primary" size="lg" label={t.again} onClick={() => location.reload()} />
     </Notice>
   );
 }
@@ -130,9 +128,7 @@ function Stages() {
   const said = stage.offline ? t.unreachable : t.unavailable;
   return (
     <Notice title={said.title} text={said.text}>
-      <Button kind="main" onClick={open}>
-        {t.unreachable.again}
-      </Button>
+      <Action variant="primary" size="lg" label={t.unreachable.again} onClick={open} />
     </Notice>
   );
 }

@@ -142,11 +142,15 @@ carries the person's own instructions and the library pages they pinned to it, a
 opens with them as the person's first message rather than as instructions the agent gives itself; a
 pinned page the library no longer has drops out of the opening.
 
-A channel is any messenger, plugged in as an adapter of one contract: the adapter declares what its
-platform can carry and reports each sender as the platform authenticated them, and everything it
-delivers is untrusted. Only the owner's verified sender ids on a channel get a turn or a reply. An
-approval goes out as a structured action where the platform has one and as a pointer to the feed
-where it does not, and only the owner's structured action answers it; text is never an approval.
+Each messaging adapter declares what its platform can carry and reports the sender the platform
+authenticated. The hub admits only the owner's verified identity. A structured approval requires
+that identity and a channel with actions. Text can never grant approval. A text-only adapter sends
+a pointer to the feed without action details. Receiving replies does not consent to push notifications.
+
+The self-hosted direct channel keeps its bot credential in a separate process and admits only
+original private texts in the owner's own conversation. It records a claim before starting work.
+If delivery or execution is uncertain, the person checks the saved chat and feed before deciding
+whether to repeat the request. Automatic replay could repeat a real-world action.
 
 A connector is a service the person connected once, reached through the adapter of one protocol that the
 host supplies. Its record holds no credential, and an address that could carry one is refused. How a service

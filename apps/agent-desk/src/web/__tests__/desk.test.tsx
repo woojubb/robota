@@ -45,6 +45,15 @@ describe('Desk', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps each agent’s editor separate from its inbox when messages arrive', async () => {
+    await open({ agents: [agent({ unreadMessages: 2 })], messagesToday: 0 });
+    expect(screen.getByRole('link', { name: 'Harbor House' }).getAttribute('href')).toBe(
+      '/app/agents/a1/knowledge',
+    );
+    const messages = screen.getByRole('link', { name: /Harbor House.*New messages.*2/u });
+    expect(messages.getAttribute('href')).toBe('/app/agents/a1/messages');
+  });
+
   it('shows what all agents answered today beside each one', async () => {
     const total = await open({ agents, messagesToday: 41 });
     expect(total.textContent).toContain(`41 of up to ${LIMITS.ownerMessagesPerDay}`);

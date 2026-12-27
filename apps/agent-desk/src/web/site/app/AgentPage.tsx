@@ -1,3 +1,4 @@
+import { Action } from '@robota-sdk/product-design';
 import { useEffect, useRef, useState } from 'react';
 
 import type { IAgentView } from '../../../shared/contract';
@@ -161,10 +162,12 @@ function Workbench({ agent, tab, onChange }: ITabProps & { tab: TAgentTab }) {
       {narrow ? (
         <>
           <div className="try-bar">
-            <button type="button" className="button" onClick={() => setTrying(true)}>
-              <Icon name="chat" />
-              {t('tryOut.open')}
-            </button>
+            <Action
+              variant="primary"
+              size="lg"
+              label={t('tryOut.open')}
+              onClick={() => setTrying(true)}
+            />
           </div>
           {trying && (
             <Window
