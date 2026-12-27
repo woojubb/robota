@@ -267,7 +267,7 @@ describe('headless transport skill activation integration', () => {
     }
   });
 
-  it.each(['manual', 'last reply'])('reuses a %s skill across workspaces', async (source) => {
+  it.each(['manual', 'last reply', 'managed'])('reuses a %s skill', async (source) => {
     cwd = makeCanonicalTempDir('test-product-personal-skill-');
     const productRuntime = createTestProductRuntime('cedar', {
       HOME: cwd,
@@ -298,26 +298,30 @@ describe('headless transport skill activation integration', () => {
       });
     };
     const procedure =
-      source === 'last reply'
+      source !== 'manual'
         ? '1. Read the diff.\n2. List risks and suggest a test.'
         : 'Read the diff, list risks and suggest a test.';
     const user = createPromptObservingProvider(procedure);
     const first = await makeSession(join(cwd, 'first'), user);
     const privateRequest = 'Summarize our private review process in one reusable instruction.';
     try {
-      if (source === 'last reply') {
+      if (source !== 'manual') {
         const turn = await first.submit(privateRequest);
         await turn.completed;
       }
-      const calls = source === 'last reply' ? user.getChatCallCount() : 0;
+      const calls = source !== 'manual' ? user.getChatCallCount() : 0;
+      let action = 'yes';
       const prompts: IActionRequest[] = [];
       first.on('ask_request', ({ id, request }) => {
         prompts.push(request);
-        first.resolveAsk(id, { type: 'answer', values: ['yes'] });
+        first.resolveAsk(id, {
+          type: 'answer',
+          values: [request.id === 'skill-manage-action' ? action : 'yes'],
+        });
       });
       const result = await first.executeCommand(
         'skill-save',
-        source === 'last reply'
+        source !== 'manual'
           ? '--last review-patch Review a patch'
           : `review-patch Review a patch | ${procedure}`,
       );
@@ -326,8 +330,53 @@ describe('headless transport skill activation integration', () => {
       expect(prompts[0]?.description).toContain(procedure);
       expect(prompts[0]?.default?.values).toEqual(['no']);
       expect(user.getChatCallCount()).toBe(calls);
+      if (source === 'managed') {
+        action = 'disable';
+        expect((await first.executeCommand('skill-manage', 'review-patch'))?.success).toBe(true);
+      }
     } finally {
       await first.shutdown({ reason: 'prompt_input_exit', message: 'Skill saved' });
+    }
+    const replacement = 'Run regression checks before reviewing.';
+    if (source === 'managed') {
+      const inactive = createPromptObservingProvider('Should never be invoked');
+      const paused = await makeSession(join(cwd, 'paused'), inactive);
+      try {
+        expect(paused.listSkills()).toContainEqual(
+          expect.objectContaining({
+            name: 'review-patch',
+            modelInvocable: false,
+            userInvocable: false,
+          }),
+        );
+        await expect(paused.executeCommand('review-patch', '')).rejects.toThrow(
+          'not user-invocable',
+        );
+        await expect(paused.executeCommand('skills', 'review-patch')).rejects.toThrow(
+          'not user-invocable',
+        );
+        expect((await paused.executeCommand('skills', 'review-patch', 'model'))?.success).toBe(
+          false,
+        );
+        expect(inactive.getChatCallCount()).toBe(0);
+        let action = 'replace';
+        paused.on('ask_request', ({ id, request }) => {
+          paused.resolveAsk(
+            id,
+            request.allowFreeText
+              ? { type: 'answer', values: [], text: replacement }
+              : {
+                  type: 'answer',
+                  values: [request.id === 'skill-manage-action' ? action : 'yes'],
+                },
+          );
+        });
+        expect((await paused.executeCommand('skill-manage', 'review-patch'))?.success).toBe(true);
+        action = 'enable';
+        expect((await paused.executeCommand('skill-manage', 'review-patch'))?.success).toBe(true);
+      } finally {
+        await paused.shutdown({ reason: 'prompt_input_exit', message: 'Skill enabled' });
+      }
     }
     const observed = createPromptObservingProvider('Reviewed');
     const next = await makeSession(join(cwd, 'second'), observed);
@@ -352,7 +401,7 @@ describe('headless transport skill activation integration', () => {
       await transport.start();
       await transport.waitForCompletion();
       expect(transport.getExitCode()).toBe(0);
-      expect(observed.getPromptContent()).toContain(procedure);
+      expect(observed.getPromptContent()).toContain(source === 'managed' ? replacement : procedure);
       expect(observed.getPromptContent()).not.toContain(privateRequest);
       expect(next.getSkillActivationEvents().at(-1)?.status).toBe('completed');
     } finally {

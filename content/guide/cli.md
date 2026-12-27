@@ -574,12 +574,22 @@ You can also supply the procedure directly on one line.
 
 The plain-text file at `<user-state>/skills/<name>/SKILL.md` holds the name, description and reviewed
 steps. It is available across workspaces that use the same user state. Choose an unused name.
-Saving never overwrites a skill.
+Use a one-line description of up to 256 characters. Saving never overwrites a skill.
 
 Start a new session, check `/skills` and run `/review-patch`. A project skill with the same name
 takes precedence. The model cannot save or invoke a personal skill created this way. Saving is
 unavailable in safe mode, secure conversations, print mode and sessions started with
 `--no-session-persistence`.
+
+To review a saved procedure, run `/skill-manage` in the local interactive CLI and choose a name,
+or run `/skill-manage review-patch` to open it directly. Read the steps and choose **Done** to
+leave them unchanged. **Replace steps** asks for a new one-line procedure. **Disable** stops
+the skill from running in new sessions. You can still inspect a disabled skill and **Enable** it
+again. Confirm each change, then start a new session. Existing sessions keep the earlier catalog.
+
+The manager recognizes personal procedures in the format saved by this version of the CLI or
+its desktop host. It skips older, custom and project skills. If the file changes during review,
+open it again. The model cannot manage these procedures.
 
 The agent activates a skill through the `/skills` command tool (`__PRODUCT_MODEL_TOOL_PREFIX__skills` with
 `args: "<skill-name> [args]"`), guided by the skill descriptions in its system prompt. Mentioning a
@@ -999,6 +1009,7 @@ available in the current session.
 | **Work**                                                                   |                                                                       |
 | `/skill-save --last <name> <description>`                                  | Review the last reply and save it as a personal skill                 |
 | `/skill-save <name> <description> \| <steps>`                              | Review and save a personal skill for future sessions                  |
+| `/skill-manage [name]`                                                     | Inspect, replace, disable or re-enable a personal skill               |
 | `/skills [list\|<skill> [args]]`                                           | List or run skills                                                    |
 | `/agent ...`                                                               | Background subagent jobs                                              |
 | `/background [list\|read\|cancel\|close]`                                  | Background tasks                                                      |
