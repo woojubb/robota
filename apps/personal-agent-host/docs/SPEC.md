@@ -98,7 +98,8 @@ Self-signup, billing, live migration, GPU, and disk quotas. Accounts are created
   carries the request and never holds the key, and a unit that answers nothing is `unknown` to the host, never
   success, because only the exit status of a helper run as an unrelated user is believed from inside it. That
   status keeps a stop that failed apart from the three refusals that touched nothing (unsupported, conflict
-  and denied), because each is cured differently.
+  and denied), because each is cured differently. The host records the failed step before removing the unit
+  so the diagnosis survives rollback without copying private error text from the unit.
 - **The control plane holds each key and hands it over only at start.** A suspended account's key then exists
   only in the store; there is no encryption at rest, because its key would sit beside the file. Root on the
   runtime host can see a running unit's key, and the guide says so.

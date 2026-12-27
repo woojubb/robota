@@ -1447,12 +1447,30 @@ describe.each([
     [6, 'failed'],
     [1, 'unknown'],
     [7, 'unknown'],
+    [39, 'unknown'],
+    [46, 'unknown'],
     [137, 'unknown'],
     [255, 'unknown'],
   ] as const)('reads helper exit status %i as %s and nothing else', async (exitCode, outcome) => {
     const { fake, runtime, generation } = await running();
     fake.execStates = [{ Running: false, ExitCode: exitCode }];
     expect(await runtime.sendMaintenance('alpha', generation, 'request')).toBe(outcome);
+  });
+
+  it.each([
+    [40, 'ingress'],
+    [41, 'browser'],
+    [42, 'processes'],
+    [43, 'checkpoint'],
+    [44, 'state'],
+    [45, 'idle'],
+  ] as const)('decodes exit %i as a stop failure at %s', async (exitCode, failedAt) => {
+    const { fake, runtime, generation } = await running();
+    fake.execStates = [{ Running: false, ExitCode: exitCode }];
+    expect(await runtime.sendMaintenance('alpha', generation, 'request')).toEqual({
+      status: 'failed',
+      failedAt,
+    });
   });
 
   it('waits for the helper to finish, and gives up with unknown at its bound', async () => {

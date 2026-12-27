@@ -621,6 +621,41 @@ describe('a unit that turns a request down says why, in a typed error of its own
 });
 
 describe('a unit whose stop fails after it closed its listeners', () => {
+  it('audits the failed step before removing the unit and preserves the rollback receipt', async () => {
+    const { host, operationId } = await prepared();
+    host.runtime.unitControl(ID).stopFails = 'state';
+    const stop = host.runtime.stop.bind(host.runtime);
+    let beforeRemoval: string | undefined;
+    vi.spyOn(host.runtime, 'stop').mockImplementation(async (id) => {
+      beforeRemoval ??= await host.auditText();
+      return stop(id);
+    });
+    const done = await host.plane.executeProviderOperation(ID, operationId, {}, 'operator-test');
+    expect(done).toMatchObject({ status: 'rolled_back', reason: 'runtime_failed' });
+    const failures = (await host.auditLines()).filter((entry) => entry.command === 'unit-stop');
+    expect(failures).toEqual([
+      expect.objectContaining({
+        actor: 'operator-test',
+        account: ID,
+        result: 'failed',
+        reason: 'Stop failed at state',
+      }),
+    ]);
+    expect(beforeRemoval).toContain(JSON.stringify(failures[0]));
+    expect(await host.auditText()).not.toContain(KEY);
+    expect(await host.runtime.inspect(ID)).toMatchObject({ state: 'running' });
+  });
+
+  it('continues rollback and records an audit failure if the stop entry cannot be written', async () => {
+    const { host, operationId } = await prepared();
+    host.runtime.unitControl(ID).stopFails = 'browser';
+    vi.spyOn(host.audit, 'append').mockRejectedValueOnce(new Error('audit unavailable'));
+    const done = await host.plane.executeProviderOperation(ID, operationId, {});
+    expect(done.status).toBe('rolled_back');
+    expect(await host.runtime.inspect(ID)).toMatchObject({ state: 'running' });
+    expect((await host.plane.status()).audit).toMatchObject({ failures: 1, last: 'audit unavailable' });
+  });
+
   it('ends, is waited for and removed, and the rollback starts the recorded configuration again', async () => {
     const { host, operationId, generation } = await prepared();
     host.runtime.unitControl(ID).stopFails = true;
@@ -628,6 +663,9 @@ describe('a unit whose stop fails after it closed its listeners', () => {
     const done = await host.plane.executeProviderOperation(ID, operationId, {});
     expect(done).toMatchObject({ status: 'rolled_back', changed: false, reason: 'runtime_failed' });
     expect(answers(host)).toEqual(['idle', 'failed']);
+    expect(await host.auditLines()).toContainEqual(
+      expect.objectContaining({ command: 'unit-stop', result: 'failed', reason: 'Stop failed' }),
+    );
     // The unit said that it ends, so it is not asked to reopen: the drain and the stop are all it is sent.
     const sent = host.runtime.calls.slice(mark).filter((c) => c === `maintenance:${ID}`);
     expect(sent).toHaveLength(2);

@@ -5,6 +5,7 @@ import {
   type IUnitStatus,
   type MaintenanceOutcome,
   RuntimePortError,
+  type StopStep,
 } from './runtime/port.js';
 
 /** Every drain call renews admission closed for this long; a host that goes away costs only this. */
@@ -108,7 +109,7 @@ export class UnitMaintenance {
     const outcome = await this.send(account, generation, 'quiesce', operationId);
     if (outcome === 'busy') return { state: 'busy', generation };
     // Only a stop is answered `failed`; an answer that does not fit a drain is no answer.
-    if (outcome === 'unknown' || outcome === 'failed') {
+    if (outcome === 'unknown' || outcome === 'failed' || typeof outcome === 'object') {
       throw new HostError('runtime-failed', 'The unit did not answer the drain request');
     }
     if (outcome !== 'ok') throw turnedDown(outcome, CONFLICT_DRAIN);
@@ -138,13 +139,16 @@ export class UnitMaintenance {
     account: string,
     generation: string,
     operationId: string,
+    recordFailure: (failedAt?: StopStep) => Promise<void>,
   ): Promise<'stopped' | 'failed'> {
     const outcome = await this.send(account, generation, 'stop', operationId);
     if (outcome === 'busy') throw new HostError('unit-busy', UNIT_BUSY_MESSAGE);
     if (outcome === 'unsupported' || outcome === 'conflict' || outcome === 'denied') {
       throw turnedDown(outcome, CONFLICT_STOP);
     }
-    const ended = outcome === 'failed' ? 'failed' : 'stopped';
+    const ended = outcome === 'failed' || typeof outcome === 'object' ? 'failed' : 'stopped';
+    // Record the step before an inspection can fail or the container can be removed.
+    if (ended === 'failed') await recordFailure(typeof outcome === 'object' ? outcome.failedAt : undefined);
     for (let polls = 0; ; polls += 1) {
       const unit = await this.running(account);
       if (unit === undefined) return ended;
