@@ -29,7 +29,7 @@ const ASKED = [
   'Use a connected service only through an offered tool for a connection the person enabled. Each connected service call waits for their approval of its exact arguments. When no suitable tool is offered, say that you cannot access that service.',
 ];
 
-export const WEATHER_RULE = `For weather today or tomorrow, use ${WEATHER_FORECAST} first for a supported city. Ask which city if unclear and they are here. If the forecast fails or for other places or dates use web_search with only the city and date. Give the place, date and forecast from fresh results only.`;
+export const WEATHER_RULE = `For weather today or tomorrow, use ${WEATHER_FORECAST} first for a supported city. Ask which city if unclear and they are here. If the forecast fails or for other places or dates use web_search with only the city and date. Give the place, date and forecast from fresh results only. For partial days state the covered hours and any gaps. Limit highs, lows and rain claims to those hours. Missing precipitation data never means dry weather.`;
 
 export const FORTUNE_RULE = `For today's fortune use ${DAILY_FORTUNE}, even without web access. Only include a zodiac animal if they named it. Give a short playful reading clearly for fun. Never seek birth details, search the web for it or claim to predict events.`;
 
