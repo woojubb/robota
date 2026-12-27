@@ -35,3 +35,36 @@ describe('host provider credential references', () => {
     expect(createProvider).not.toHaveBeenCalled();
   });
 });
+
+describe('provider-specific incompatible credentials', () => {
+  const message = 'This provider needs a different kind of key.';
+  const requirement = {
+    anyOf: ['apiKey'],
+    incompatible: { prefixes: ['session-', ''], environmentNames: ['SESSION_TOKEN', ''], message },
+  } as const;
+  const base = { name: 'test', model: 'test-model', apiKey: 'normal-key' };
+
+  it.each([
+    { apiKey: '  SeSsIoN-private', apiKeyEnv: 'CUSTOM' },
+    { apiKey: 'session-private', apiKeyRef: reference },
+    { apiKeyEnv: ' session_TOKEN ' },
+    { sourceEnvVar: 'SESSION_TOKEN' },
+  ])('rejects incompatible credentials before construction with a fixed message', (config) => {
+    const createProvider = vi.fn();
+    expect(() =>
+      createProviderFromConfig({ ...base, ...config }, [
+        { type: 'test', credentialRequirement: requirement, createProvider },
+      ]),
+    ).toThrow(new Error(message));
+    expect(createProvider).not.toHaveBeenCalled();
+  });
+
+  it('allows similar names and a matching substring in a regular key', () => {
+    const config = { ...base, apiKeyEnv: 'SESSION_TOKEN_BACKUP', apiKey: 'key-session-private' };
+    const createProvider = vi.fn().mockReturnValue({});
+    createProviderFromConfig(config, [
+      { type: 'test', credentialRequirement: requirement, createProvider },
+    ]);
+    expect(createProvider).toHaveBeenCalledWith(config);
+  });
+});

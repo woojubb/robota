@@ -2,6 +2,7 @@ import { isManagedRunProvider } from '../interfaces/managed-provider.js';
 import {
   findProviderDefinition,
   formatSupportedProviderTypes,
+  getIncompatibleCredentialMessage,
   getProviderCredentialRequirement,
 } from '../interfaces/provider-definition.js';
 import { ENV_REFERENCE_PREFIX, isEnvReference, resolveEnvReference } from '../utils/env-ref.js';
@@ -121,6 +122,12 @@ export function createProviderFromConfig<D extends TProviderDefinition>(
       `Provider ${settings.name} requires a credential reference; use $ENV:VARIABLE_NAME or a host credential reference, not the secret itself`,
     );
   }
+  const mismatch = getIncompatibleCredentialMessage(
+    credentialRequirement,
+    settings.apiKey,
+    settings.apiKeyEnv ?? settings.sourceEnvVar,
+  );
+  if (mismatch !== undefined) throw new Error(mismatch);
   const provider = definition.createProvider(withReadTimeout(settings));
   const declaredKind = definition.executionKind ?? 'model-step';
   const builtKind = isManagedRunProvider(provider) ? 'managed-run' : 'model-step';
