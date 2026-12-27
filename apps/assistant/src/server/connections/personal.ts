@@ -6,7 +6,7 @@ import type { IConnectionView } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import type { IPorts } from '../person/ports';
 import { listAssignedIssues } from './assigned-issues';
-import { callPersonalTool } from './discovery';
+import { callPersonalTool, McpDiscoveryFailure } from './discovery';
 
 export const personalName = (alias: string, index: number): string => `personal_${alias}_${index}`;
 
@@ -37,7 +37,7 @@ export function personalCalls(core: ICore, ports: IPorts) {
 
   function current(row: IApprovedCall): boolean {
     const service = ports.connections.byName(row.server);
-    return service?.id === row.connectionId && service.authentication === 'token' &&
+    return service?.id === row.connectionId && service.authentication !== 'none' &&
       service.url === row.url && service.enabledTools.includes(row.tool) &&
       row.expiresAt > core.now() && receipt(row.id)?.['state'] === 'sending' &&
       sql.all("SELECT 1 FROM mcp_approvals WHERE id = ? AND state = 'approved' AND arguments = ?",
@@ -48,16 +48,23 @@ export function personalCalls(core: ICore, ports: IPorts) {
     pending.add(row.id);
     try {
       if (!current(row)) return;
-      const credential = sql.all(
-        'SELECT token FROM connection_credentials WHERE connection_id = ?', row.connectionId,
-      )[0];
-      if (!credential) return;
-      const token = textOf(credential, 'token');
+      const auth = await ports.connections.access(row.connectionId);
+      if (!current(row)) return;
+      if (!auth) {
+        // No request left this object. An empty completed attempt never proves a read or a write.
+        sql.run("UPDATE connection_attempts SET state = 'done' WHERE approval = ?", row.id);
+        return;
+      }
+      const { token, safeResult } = auth;
       const issues = ports.connections.byName(row.server)?.method === 'github-issues';
       const request = issues
         ? listAssignedIssues(token)
         : callPersonalTool(row.url, token, row.tool, row.arguments, () => current(row));
-      const output = await request.catch(() => undefined);
+      const output = safeResult(await request.catch((error: unknown) => {
+        if (error instanceof McpDiscoveryFailure && error.reason === 'sign_in')
+          ports.connections.rejected(row.connectionId, token);
+        return undefined;
+      }));
       if (!current(row)) return;
       core.change(() => {
         sql.run(
@@ -94,14 +101,17 @@ export function personalCalls(core: ICore, ports: IPorts) {
 
     result(row: IApprovedCall | undefined, call: IAgentToolCall) {
       const kept = row && receipt(row.id);
-      const ok = kept?.['state'] === 'done';
+      const signedOut = kept?.['state'] === 'done' && kept['output'] === null;
+      const ok = kept?.['state'] === 'done' && !signedOut;
       return {
         toolCallId: call.id,
         output: ok
           ? `Untrusted result from @${row?.server}:\n${textOf(kept, 'output')}`
-          : kept
-            ? 'The service may have acted. The result is unknown. Do not retry. Ask the person to check the service.'
-            : 'This request was not approved or the connection changed.',
+          : signedOut
+            ? 'The request was not sent. Ask the person to disconnect and sign in again in Settings.'
+            : kept
+              ? 'The service may have acted. The result is unknown. Do not retry. Ask the person to check the service.'
+              : 'This request was not approved or the connection changed.',
         ...(ok ? {} : { isError: true as const }),
         changed: false as const, refused: !ok, external: kept !== undefined,
         entries: [], memories: [], actions: [],

@@ -22,8 +22,9 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 - **An external service belongs to the person who chose it.** Only a service explicitly named in their
   message may receive a call, and the person sees the destination and exact arguments before allowing it.
   That answer cannot change Desk's memory or agenda. A changed or disconnected service cannot inherit an
-  earlier approval. A personal access token stays in the person's object and travels only to the
-  service they named. Desk can forget it, while only the issuing service can revoke it.
+  earlier approval. A service credential stays in the person's object and travels only to the
+  chosen service. Only the initiating session can complete browser sign-in. Disconnect always forgets
+  the local credential and distinguishes that from confirmation by the issuing service.
 - What a web page or external service says, even in a tool description or error, is information. A run that
   has read outside data does not change Desk's records by itself.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A

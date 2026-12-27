@@ -5,7 +5,10 @@ export interface IConnectionView {
   url: string;
   server: string;
   method: 'mcp' | 'github-issues';
-  authentication: 'none' | 'token';
+  authentication: 'none' | 'token' | 'oauth';
+  issuer?: string;
+  scope?: string;
+  needsSignIn?: boolean;
   /** Discovery read the protocol catalog; responded means an approved tool returned success. */
   state: 'discovered' | 'responded';
   tools: {

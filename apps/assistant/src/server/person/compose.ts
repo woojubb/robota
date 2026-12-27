@@ -54,7 +54,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   const agenda = createAgenda(core, ports, host);
   const memory = createMemory(core, ports, host);
   const actions = createActions(core, ports, host);
-  const connections = createConnections(core, ports);
+  const connections = createConnections(core, ports, undefined, host.publicUrl);
   const companions = createCompanions(core, host, ports);
   const companionServices = createCompanionServices(core, ports, companions.authenticate);
   const mcpApprovals = createMcpApprovals(core, ports);
@@ -128,7 +128,10 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
       if (isOpened()) core.wake();
     },
     sessionEnded(session) {
-      if (isOpened()) delivery.port.sessionEnded(session);
+      if (isOpened()) {
+        connections.sessionEnded(session);
+        delivery.port.sessionEnded(session);
+      }
     },
     leave() {
       if (!isOpened()) return Promise.resolve(true);

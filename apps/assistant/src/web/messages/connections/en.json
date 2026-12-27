@@ -1,7 +1,7 @@
 {
   "title": "Connections",
   "manage": "Manage connections",
-  "intro": "Add an HTTPS MCP server or connect GitHub Issues directly with a personal access token. Choose which tools Desk can offer. Each request needs your approval.",
+  "intro": "Add an HTTPS MCP server with public access, browser sign-in or a personal access token. You can also connect GitHub Issues directly. You choose the tools and approve each request.",
   "suggestions": "Try a public server",
   "suggestionsNote": "These examples fill in the form. Check the server to see if it is available; no connection or tool permission is added by choosing one.",
   "useSuggestion": "Fill in {service}",
@@ -18,7 +18,7 @@
   "invalidName": "Use a lowercase name of up to 32 letters, numbers or hyphens, starting with a letter.",
   "invalidUrl": "Enter an HTTPS address without a username, password, query or fragment.",
   "cannotCheck": "The server could not be checked. It may need sign-in or may not support this connection method.",
-  "signInRequired": "This server requires sign-in. If the service supplies an access token, select the token option. Browser OAuth sign-in is not available yet; no connection was saved.",
+  "signInRequired": "This server requires sign-in. Check browser sign-in or use an access token issued by the service. No connection was saved.",
   "full": "You can add up to five remote connections.",
   "discovered": "Tools were found. No tool has returned a result yet.",
   "responded": "A tool on this server returned a result.",
@@ -58,5 +58,19 @@
   "issuesMethod": "GitHub Issues · direct API · personal access token",
   "issuesTool": "Reads up to ten open issues and pull requests assigned to you. Desk uses their repository names, numbers and titles in answers.",
   "readOnly": "Read only",
-  "issuesExample": "Which open issues are assigned to me?"
+  "issuesExample": "Which open issues are assigned to me?",
+  "oauthStart": "Check browser sign-in",
+  "oauthUnsupported": "Could not start sign-in. Check the name and address. The server must support a same-origin OAuth issuer, client metadata, response issuer identification and S256. If it supplies an access token, use the token option.",
+  "oauthIssuer": "Sign-in provider: {issuer}",
+  "requestedScope": "Requested permissions: {scope}",
+  "grantedScope": "Granted permissions: {scope}",
+  "defaultScope": "Provider default. Check permissions at the service.",
+  "continueSignIn": "Review permissions and sign in at the service",
+  "oauthSuccess": "Signed in for {name}. Choose tools below. Each request still needs approval.",
+  "oauthFailed": "Sign-in did not finish. Check your connection list, then start again if the service is missing.",
+  "oauthMethod": "MCP · browser sign-in",
+  "reconnect": "Sign-in expired or was refused. Disconnect this service, then add it again using browser sign-in.",
+  "revoked": "Disconnected. The service confirmed the revocation request.",
+  "revokeUnsupported": "Disconnected locally. This service offers no supported revocation endpoint. Revoke access in its settings.",
+  "revokeUnconfirmed": "Disconnected locally. Desk could not confirm remote revocation. Check access in the service’s settings."
 }

@@ -103,6 +103,16 @@ export const ROUTES = {
       | { name: string; method: 'github-issues'; token: string }
     >(),
   ),
+  'POST /connections/oauth/start': post(
+    '/connections/oauth/start',
+    answers<{ url: string; issuer: string; scope: string }>(),
+    takes<{ name: string; url: string }>(),
+  ),
+  'POST /connections/oauth/finish': post(
+    '/connections/oauth/finish',
+    answers<{ connection: IConnectionView }>(),
+    takes<{ state: string; code?: string; issuer?: string }>(),
+  ),
   'PUT /connections/:id/token': put(
     '/connections/:id/token',
     answers<{ connection: IConnectionView }>(),
@@ -113,7 +123,7 @@ export const ROUTES = {
     answers<{ connection: IConnectionView }>(),
     takes<{ enabledTools: string[] }>(),
   ),
-  'DELETE /connections/:id': del('/connections/:id', answers<{ removed: true; remoteRevocation?: 'unsupported' }>()),
+  'DELETE /connections/:id': del('/connections/:id', answers<{ removed: true; remoteRevocation?: 'unsupported' | 'confirmed' | 'unconfirmed' }>()),
   'GET /companions': get('/companions', answers<{ companions: ICompanionView[] }>()),
   'POST /companion-pair-code': post('/companion-pair-code', answers<ICompanionPairCode>()),
   'DELETE /companions/:id': del('/companions/:id', answers<{ removed: true }>()),

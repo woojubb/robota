@@ -154,7 +154,8 @@ export function createEnds(
   }
 
   function succeed(turn: ITurn, run: TAgentRun): void {
-    const attempts = core.sql.all('SELECT DISTINCT server, url, state FROM connection_attempts WHERE run = ?', turn.run);
+    const attempts = core.sql.all(`SELECT DISTINCT server, url, state FROM connection_attempts
+      WHERE run = ? AND (state != 'done' OR output IS NOT NULL)`, turn.run);
     if (attempts.some((row) => row['state'] !== 'done')) return fail(turn, 'unavailable');
     const refs = ports.agent.refs(turn.refs);
     const { text, used } = ports.agent.read(answerOf(run), refs, known(turn, run));
