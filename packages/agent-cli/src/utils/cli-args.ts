@@ -4,6 +4,7 @@
  */
 
 import { parseArgs } from 'node:util';
+import { parseDesktopComputerUse, type IDesktopSelection } from '../desktop-computer-use.js';
 
 import {
   OUTPUT_FORMATS,
@@ -40,6 +41,8 @@ export interface IParsedCliArgs {
   printMode: boolean;
   /** Run the headless runtime host (serve the WS, no ink) — the backend apps/agent-app spawns. */
   serve: boolean;
+  /** Native desktop session, with no daemon or alternate listener. */
+  computerUse?: IDesktopSelection;
   /** Internal opt-in identity for one detached, supervisor-owned runtime. */
   supervisedSessionId?: string;
   /** Supervised child only: read the external-event grants its launcher handed over. */
@@ -226,6 +229,7 @@ const PARSE_ARGS_CONFIG = {
     'supervised-session-id': { type: 'string' },
     'supervised-external-event-grants': { type: 'boolean' },
     'supervised-transport-token-fd': { type: 'boolean' },
+    'desktop-computer-use': { type: 'string' },
     'supervised-spawner-pair': { type: 'boolean' },
     'supervised-forwarded-environment': { type: 'boolean' },
     daemon: { type: 'boolean' },
@@ -525,6 +529,9 @@ export function parseCliArgs(argv = process.argv.slice(2)): IParsedCliArgs {
   }
   const args: IParsedCliArgs = {
     ...mapParsedValues(values, positionals, positionalsAreLiteral(argv)),
+    ...(values['desktop-computer-use'] === undefined ? {} : {
+      computerUse: parseDesktopComputerUse(argv, values['desktop-computer-use']),
+    }),
     ...resolveMemoryArgs(values),
     ...resolveScreenReaderArgs(values),
     ...resolveReducedMotionArgs(values),
