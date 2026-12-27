@@ -50,7 +50,7 @@ import {
 } from './terminal-output/for-person.js';
 import { checkForCliUpdate, formatCliUpdateCheckMessage } from './update-check/update-check.js';
 import { resolveCliUpdateNotice } from './update-check/resolve-cli-update-notice.js';
-import { parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
+import { hasServeOption, parseCliArgs, printHelp, subcommandWord, type IParsedCliArgs } from './utils/cli-args.js';
 import { optionArgv } from './utils/option-argv.js';
 import { isSubcommandName } from './utils/cli-help.js';
 import { resolveShellPresetOrExit } from './startup/preset-selection.js';
@@ -403,6 +403,8 @@ async function runCliCore(
     // One decision: the modes below read `args.safeMode`, the composition above read `safeMode`.
     args = { ...args, safeMode };
   } catch (error) {
+    // A serve launcher's unread pipe can hold a direct exit. The entry flushes its diagnostic first.
+    if (hasServeOption(process.argv.slice(2))) throw error;
     // allow-fallback: argument validation errors are terminal — exit is the correct response
     writeTerminalError(error);
     process.exit(1);
