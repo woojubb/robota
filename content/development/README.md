@@ -190,14 +190,14 @@ taken from the selected product's configuration, and checks the SDK packages, or
 their versions. For the SDK it reads which versions npm has, without a login, and lists the packages the release
 would upload; those must load together with npm's own tarballs of the published siblings they name.
 
-A trusted publisher can only be registered for a package npm already has, so the workflow refuses a release that
-contains one npm has never seen. Before the first release with a new package, the owner publishes a placeholder
-once, from a directory that holds only a `package.json` with the package's name and version `0.0.0-stage`, and
-registers the workflow:
+Before the first release of a package, the owner [stages a setup draft](https://docs.npmjs.com/staged-publishing/)
+with npm 11.15 or later. In a temporary directory containing only a `package.json` with the public
+package name and version `0.0.0-bootstrap.0`, run `npm stage publish --access public --tag stage`.
+npm creates its reserved `0.0.0-stage` placeholder automatically. Direct publication of that version
+is rejected. Leave the empty draft unapproved. Only the release workflow publishes the working package.
 
-```bash
-npm publish --access public --tag stage
-bash scripts/publish/configure-trusted-publishers.sh @robota-sdk/<new-package>
-```
+From the checkout, run `bash scripts/publish/configure-trusted-publishers.sh <package>` with the product
+variables above. Check `npm trust list <package>` and wait for `npm view <package> versions` to include
+the placeholder. A lookup by version can succeed while the full history still returns 404.
 
 If npm authentication fails, run `npm login --registry https://registry.npmjs.org/`.

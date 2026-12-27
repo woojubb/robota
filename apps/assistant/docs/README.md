@@ -12,6 +12,12 @@ Desk searches your account's conversation, including messages outside the loaded
 20 recent matches. It leaves out removed messages, messages excluded from recall and questions still
 waiting for an answer. The search does not send a prompt to the model or save the query.
 
+To follow up, choose the calendar beside your original message. Desk opens **Add to the agenda**
+with your words as an editable reminder. Shorten a long request yourself so the important part
+survives. To check something each weekday, choose **Look it up for me**, set the day and time,
+and choose **Every weekday** under **Repeat**. Review the title and time before choosing **Save**.
+**Cancel** leaves the agenda and conversation unchanged.
+
 ## Locally
 
 ```bash
