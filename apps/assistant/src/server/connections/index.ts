@@ -10,18 +10,29 @@ import type { IConnectionView } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IConnections, IPorts } from '../person/ports';
+import { checkedSchema } from './tool-schema';
 import { discoverMcp, McpDiscoveryFailure, validateMcpUrl } from './discovery';
 
 const NAME = /^[a-z][a-z0-9-]{0,31}$/u;
 const MAX_TOOL_NAMES = 64;
 const MAX_DESCRIPTION = 500;
 const MAX_SERVER = 200;
+const MIN_TOKEN = 16;
+const MAX_TOKEN = 4_096;
 
 export const CONNECTION_TABLES = [
   [
     `CREATE TABLE connections (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
       url TEXT NOT NULL UNIQUE, server TEXT NOT NULL, tools TEXT NOT NULL,
       enabled_tools TEXT NOT NULL, checked_at INTEGER NOT NULL, used_at INTEGER)`,
+  ],
+  [
+    "ALTER TABLE connections ADD COLUMN authentication TEXT NOT NULL DEFAULT 'none'",
+    `CREATE TABLE connection_credentials (
+      connection_id TEXT PRIMARY KEY, token TEXT NOT NULL) WITHOUT ROWID`,
+    `CREATE TABLE connection_attempts (
+      approval TEXT PRIMARY KEY, run TEXT NOT NULL, server TEXT NOT NULL, url TEXT NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('sending','done','unknown')), output TEXT) WITHOUT ROWID`,
   ],
 ] as const;
 
@@ -55,13 +66,20 @@ function viewOf(row: TRow): IConnectionView {
     url: textOf(row, 'url'),
     server: textOf(row, 'server'),
     method: 'mcp',
-    authentication: 'none',
+    authentication: textOf(row, 'authentication') as IConnectionView['authentication'],
     state: used === null ? 'discovered' : 'responded',
     tools: JSON.parse(textOf(row, 'tools')) as IConnectionView['tools'],
     enabledTools: JSON.parse(textOf(row, 'enabled_tools')) as string[],
     checkedAt: new Date(numberOf(row, 'checked_at')).toISOString(),
     ...(used === null ? {} : { lastUsedAt: new Date(numberOf(row, 'used_at')).toISOString() }),
   };
+}
+
+function checkedToken(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.length < MIN_TOKEN || value.length > MAX_TOKEN ||
+      !/^[A-Za-z0-9._~+/-]+=*$/u.test(value)) refuse('invalid');
+  return value;
 }
 
 function checkedName(value: unknown): string {
@@ -99,6 +117,8 @@ function catalogOf(name: string, found: Awaited<ReturnType<TDiscover>>): IConnec
     offered.add(offeredName);
     return {
       name: tool.name,
+      ...(tool.readOnly === true ? { readOnly: true } : {}),
+      ...(tool.inputSchema ? { inputSchema: checkedSchema(tool.inputSchema) } : {}),
       description: typeof tool.description === 'string'
         ? cut(oneLine(visible(tool.description)), MAX_DESCRIPTION)
         : '',
@@ -107,6 +127,7 @@ function catalogOf(name: string, found: Awaited<ReturnType<TDiscover>>): IConnec
 }
 
 export function createConnections(core: ICore, ports: IPorts, discover: TDiscover = discoverMcp) {
+  let leaving = false;
   const one = (where: string, value: string): IConnectionView | undefined =>
     core.sql.all(`SELECT * FROM connections WHERE ${where}`, value).map(viewOf)[0];
   const byId = (id: string) => one('id = ?', id);
@@ -115,9 +136,29 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
   const views = (): IConnectionView[] =>
     core.sql.all('SELECT * FROM connections ORDER BY name').map(viewOf);
 
+  const probe = async (name: string, url: string, token?: string) => {
+    if (token && (name.includes(token) || url.includes(token))) refuse('invalid');
+    let found: Awaited<ReturnType<TDiscover>>;
+    try {
+      found = await discover(url, undefined, token, () => !leaving);
+    } catch (error) {
+      if (error instanceof McpDiscoveryFailure && error.reason === 'sign_in')
+        return refuse('sign_in_required');
+      return refuse('unavailable');
+    }
+    const tools = catalogOf(name, found);
+    const server = typeof found.server === 'string'
+      ? cut(oneLine(visible(found.server)), MAX_SERVER) || name : name;
+    if (token && (JSON.stringify({ server, tools }).includes(token) ||
+        tools.some((tool) => !tool.inputSchema))) refuse('unavailable');
+    return { server, tools };
+  };
+
   const port: IConnections = {
-    forRun: () => views().flatMap(({ name, url, enabledTools }) =>
-      enabledTools.length > 0
+    personal: () => views().filter((service) =>
+      service.authentication === 'token' && service.enabledTools.length > 0),
+    forRun: () => views().flatMap(({ name, url, enabledTools, authentication }) =>
+      authentication === 'none' && enabledTools.length > 0
         ? [{ name, url, allowedTools: enabledTools, requireApproval: 'always' as const }]
         : [],
     ),
@@ -170,41 +211,60 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         const name = checkedName(body['name']);
         const url = checkedUrl(body['url']);
         if (ports.companions.byAlias(name)) refuse('conflict');
+        const token = checkedToken(body['token']);
         const known = byName(name);
         if (known) {
-          if (known.url !== url) refuse('conflict');
+          if (known.url !== url || token !== undefined || known.authentication !== 'none') refuse('conflict');
           return { connection: known };
         }
         if (byUrl(url)) refuse('conflict');
         if (views().length >= MAX_MCP_SERVERS) refuse('full');
-        let found: Awaited<ReturnType<TDiscover>>;
-        try {
-          found = await discover(url);
-        } catch (error) {
-          if (error instanceof McpDiscoveryFailure && error.reason === 'sign_in')
-            return refuse('sign_in_required');
-          return refuse('unavailable');
-        }
-        const tools = catalogOf(name, found);
-        const server = typeof found.server === 'string'
-          ? cut(oneLine(visible(found.server)), MAX_SERVER) || name
-          : name;
+        const { server, tools } = await probe(name, url, token);
         return core.change(() => {
+          if (leaving) refuse('signed_out');
+          if (ports.companions.byAlias(name)) refuse('conflict');
           const repeated = byName(name);
           if (repeated) {
-            if (repeated.url !== url) refuse('conflict');
+            if (repeated.url !== url || token !== undefined || repeated.authentication !== 'none') refuse('conflict');
             return { connection: repeated };
           }
           if (byUrl(url)) refuse('conflict');
           if (views().length >= MAX_MCP_SERVERS) refuse('full');
           const id = core.newId();
           core.sql.run(
-            `INSERT INTO connections (id, name, url, server, tools, enabled_tools, checked_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            id, name, url, server, JSON.stringify(tools), '[]', core.now(),
+            `INSERT INTO connections (id, name, url, server, tools, enabled_tools, checked_at, authentication)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            id, name, url, server, JSON.stringify(tools), '[]', core.now(), token ? 'token' : 'none',
+          );
+          if (token) core.sql.run(
+            'INSERT INTO connection_credentials (connection_id, token) VALUES (?, ?)', id, token,
           );
           return { connection: byId(id) ?? refuse('unavailable') };
         });
+      },
+      'PUT /connections/:id/token': async ({ params: [id = ''], body }) => {
+        const token = checkedToken(body['token']) ?? refuse('invalid');
+        const before = byId(id) ?? refuse('not_found');
+        if (before.authentication !== 'token') refuse('invalid');
+        const { server, tools } = await probe(before.name, before.url, token);
+        const next = core.change(() => {
+          if (leaving) refuse('signed_out');
+          const current = byId(id);
+          if (!current || current.url !== before.url) refuse('conflict');
+          const replacement = core.newId();
+          core.sql.run('DELETE FROM connection_credentials WHERE connection_id = ?', id);
+          core.sql.run(
+            `UPDATE connections SET id = ?, server = ?, tools = ?, enabled_tools = '[]',
+             checked_at = ?, used_at = NULL WHERE id = ?`,
+            replacement, server, JSON.stringify(tools), core.now(), id,
+          );
+          core.sql.run('INSERT INTO connection_credentials (connection_id, token) VALUES (?, ?)', replacement, token);
+          ports.mcpApprovals.revoke(before.name);
+          return byId(replacement) ?? refuse('unavailable');
+        });
+        ports.turns.connectionChanged(before.name);
+        ports.turns.kick();
+        return { connection: next };
       },
       'PATCH /connections/:id': ({ params: [id = ''], body }) => {
         const selected = checkedTools(body['enabledTools']);
@@ -233,10 +293,14 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
           const current = byId(id);
           core.sql.run('DELETE FROM connections WHERE id = ?', id);
           if (current) {
+            core.sql.run('DELETE FROM connection_credentials WHERE connection_id = ?', id);
             ports.mcpApprovals.revoke(current.name);
             changedName = current.name;
           }
-          return { removed: true as const };
+          return {
+            removed: true as const,
+            ...(current?.authentication === 'token' ? { remoteRevocation: 'unsupported' as const } : {}),
+          };
         });
         if (changedName) {
           ports.turns.connectionChanged(changedName);
@@ -248,5 +312,15 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
     export: () => ({ connections: views() }),
   } satisfies IFeature;
 
-  return { port, feature };
+  return {
+    port, feature,
+    /** Do not wait on Platform cleanup to stop outbound calls or discard a credential. */
+    leave() {
+      leaving = true;
+      core.change(() => {
+        core.sql.run('DELETE FROM connection_credentials');
+        core.sql.run('DELETE FROM connections');
+      });
+    },
+  };
 }

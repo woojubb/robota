@@ -98,14 +98,19 @@ export const ROUTES = {
   'POST /connections': post(
     '/connections',
     answers<{ connection: IConnectionView }>(),
-    takes<{ name: string; url: string }>(),
+    takes<{ name: string; url: string; token?: string }>(),
+  ),
+  'PUT /connections/:id/token': put(
+    '/connections/:id/token',
+    answers<{ connection: IConnectionView }>(),
+    takes<{ token: string }>(),
   ),
   'PATCH /connections/:id': patch(
     '/connections/:id',
     answers<{ connection: IConnectionView }>(),
     takes<{ enabledTools: string[] }>(),
   ),
-  'DELETE /connections/:id': del('/connections/:id', answers<{ removed: true }>()),
+  'DELETE /connections/:id': del('/connections/:id', answers<{ removed: true; remoteRevocation?: 'unsupported' }>()),
   'GET /companions': get('/companions', answers<{ companions: ICompanionView[] }>()),
   'POST /companion-pair-code': post('/companion-pair-code', answers<ICompanionPairCode>()),
   'DELETE /companions/:id': del('/companions/:id', answers<{ removed: true }>()),

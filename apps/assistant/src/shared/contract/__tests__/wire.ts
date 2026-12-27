@@ -26,6 +26,7 @@ export const WIRE: readonly (readonly [route: string, sent: string, body?: objec
   ['POST /mcp-approvals/:id', 'POST /api/me/mcp-approvals/a_b-1', { approve: false }],
   ['GET /connections', 'GET /api/me/connections'],
   ['POST /connections', 'POST /api/me/connections', { name: 'calendar', url: 'https://calendar.example/mcp' }],
+  ['PUT /connections/:id/token', 'PUT /api/me/connections/a_b-1/token', { token: 'test-access-token-1234' }],
   ['PATCH /connections/:id', 'PATCH /api/me/connections/a_b-1', { enabledTools: ['list_events'] }],
   ['DELETE /connections/:id', 'DELETE /api/me/connections/a_b-1', {}],
   ['GET /companions', 'GET /api/me/companions'],
