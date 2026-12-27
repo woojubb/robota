@@ -4,7 +4,7 @@ import React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../shell/client.js';
-import { enablePush, keyBytes, PUSH_SCOPE } from '../push.js';
+import { disablePush, enablePush, PUSH_SCOPE } from '../push.js';
 import { BrowserNotifications } from '../BrowserNotifications.js';
 import { PushNotifications } from '../PushNotifications.js';
 import { SettingsView } from '../../settings/Settings.js';
@@ -291,6 +291,31 @@ describe('notifications when the page is closed, in Settings', () => {
     expect(world.api.unsubscribePush).not.toHaveBeenCalled();
   });
 
+  it('refuses a different script waiting to take over the same scope', async () => {
+    const world = browser({ held: true, heldKey: OTHER_KEY });
+    Object.defineProperty(world.own, 'waiting', {
+      value: { scriptURL: new URL('/different.js', OWN_SCOPE).href },
+    });
+    const previous = world.own.subscription;
+    await expect(enablePush(world.api)).rejects.toThrow(
+      'Another worker already uses the notification scope',
+    );
+    expect(world.register).not.toHaveBeenCalled();
+    expect(world.own.subscription).toBe(previous);
+    expect(world.api.subscribePush).not.toHaveBeenCalled();
+  });
+
+  it('rejects a registration returned for a different scope before asking for a key', async () => {
+    const world = browser();
+    const other = new FakeRegistration(new URL('/', OWN_SCOPE).href, world.own.active.scriptURL);
+    world.register.mockResolvedValue(other);
+    await expect(enablePush(world.api)).rejects.toThrow(
+      'Another worker already uses the notification scope',
+    );
+    expect(world.api.pushKey).not.toHaveBeenCalled();
+    expect(other.pushManager.subscribe).not.toHaveBeenCalled();
+  });
+
   it('waits for an installing worker even though its scope does not control the page', async () => {
     const world = browser();
     const registrationEvents = new EventTarget();
@@ -549,6 +574,17 @@ describe('notifications when the page is closed, in Settings', () => {
     expect(stop().disabled).toBe(true);
   });
 
+  it('does not unregister a different worker that took over while the agent was told', async () => {
+    const world = browser({ held: true, subscribed: 1 });
+    vi.mocked(world.api.unsubscribePush).mockImplementation(async () => {
+      world.own.active.scriptURL = new URL('/different.js', OWN_SCOPE).href;
+      return { supported: true, subscribed: 0 };
+    });
+    await disablePush(world.api);
+    expect(world.api.unsubscribePush).toHaveBeenCalledWith(ENDPOINT);
+    expect(world.own.unregistered).toBe(false);
+  });
+
   it('stops even when the agent cannot be told: the browser has stopped, and the agent drops the address when its push service says it is gone', async () => {
     const world = browser({
       permission: 'granted',
@@ -596,14 +632,5 @@ describe('notifications when the page is closed, in Settings', () => {
     expect(section.textContent).toMatch(/under the same limits as everywhere else/u);
     expect(FakePermission.requested).toBe(0);
     expect(world.register).not.toHaveBeenCalled();
-  });
-});
-
-describe('the agent’s key as a browser takes it', () => {
-  it('is the bytes of the URL-safe base64 text, padded or not', () => {
-    expect([...keyBytes('AAECAw')]).toEqual([0, 1, 2, 3]);
-    expect([...keyBytes('-_8')]).toEqual([251, 255]);
-    expect(keyBytes(KEY)).toHaveLength(65);
-    expect(Buffer.from(keyBytes(KEY)).toString('base64url')).toBe(KEY);
   });
 });

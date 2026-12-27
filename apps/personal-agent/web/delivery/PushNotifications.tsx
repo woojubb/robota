@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 import { notificationPermission } from './page-notifications.js';
-import { disableAllPush, disablePush, enablePush, ownSubscription, pushSupported } from './push.js';
+import { disableAllPush, disablePush, enablePush, personalPush, pushSupported } from './push.js';
 import { Button, errorText } from '../shell/ui.js';
 
 import type { IPersonalApi } from '../shell/client.js';
@@ -41,7 +41,7 @@ export function PushNotifications({ api }: { readonly api: IPersonalApi }): Reac
     let cancelled = false;
     // Only reads: nothing is registered, asked or changed until the person presses the button.
     (supported
-      ? ownSubscription().then(
+      ? personalPush.current().then(
           (own) => ({ own, failed: false }),
           () => ({ own: undefined, failed: true }),
         )
