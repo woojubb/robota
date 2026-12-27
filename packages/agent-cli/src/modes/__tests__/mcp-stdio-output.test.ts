@@ -1,9 +1,10 @@
-import { PassThrough, Writable } from 'node:stream';
+import { PassThrough } from 'node:stream';
 
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { createLogger, setGlobalLoggerSink } from '@robota-sdk/agent-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { holdDiagnostic } from '../../__tests__/helpers/held-terminal.js';
 import {
   exitProtocolMode,
   leaveFailedProtocolMode,
@@ -22,7 +23,7 @@ vi.mock(import('../unread-pipe.js'), () => ({
 type TWritten = (error?: Error | null) => void;
 
 /** The client's end of stdout: the first frame stays unread until the test has it taken or failed. */
-let capture: ReturnType<typeof vi.spyOn>;
+let frames: unknown[];
 let takeFrame: TWritten | undefined;
 let said: string[];
 let exit: ReturnType<typeof vi.spyOn>;
@@ -31,11 +32,13 @@ let output: IProtocolOutput;
 beforeEach(() => {
   said = [];
   takeFrame = undefined;
-  capture = vi.spyOn(process.stdout, 'write').mockImplementation(((
+  frames = [];
+  vi.spyOn(process.stdout, 'write').mockImplementation(((
     _chunk: unknown,
     _encoding: unknown,
     written: TWritten,
   ) => {
+    frames.push(_chunk);
     if (takeFrame !== undefined) written();
     else takeFrame = written;
     return false;
@@ -118,9 +121,7 @@ describe('an MCP client that keeps asking without reading', () => {
 
     expect(pending).toBeLessThanOrEqual(1);
     expect(listeners).toBeLessThanOrEqual(errors + 1);
-    expect(capture.mock.calls.map(([line]) =>
-      (JSON.parse(String(line)) as { id: number }).id,
-    )).toEqual(ids);
+    expect(frames.map((line) => (JSON.parse(String(line)) as { id: number }).id)).toEqual(ids);
   });
 
   it('fails the carrier on overflow while the first write is still held', async () => {
@@ -197,20 +198,11 @@ describe('the exit of a mode that speaks a protocol on stdout', () => {
   });
 
   it('installs the Windows exit listener only after the last diagnostic flush', async () => {
-    const diagnostic = Promise.withResolvers<void>();
-    let finish!: () => void;
-    const stderr = new Writable({
-      write(line, _encoding, done) {
-        if (line.length === 0) return done();
-        finish = done;
-        diagnostic.resolve();
-      },
-    });
-    vi.spyOn(process, 'stderr', 'get').mockReturnValue(stderr as typeof process.stderr);
+    const diagnostic = holdDiagnostic();
     output.protocol.write('answer');
     const done = exitProtocolMode(output, 'MCP', heldTimer().startTimer);
     takeFrame!(failed('EIO'));
-    await diagnostic.promise;
+    const finish = await diagnostic;
     const early = vi.mocked(leaveUnreadPipesAtExit).mock.calls.length;
     finish();
     await done;

@@ -74,9 +74,9 @@ const REPORT_HELD_SIGNAL = `process.on('newListener', function watch(name) {
  * test needs a signal to land in it. It looks for the release file again and again, with no bound of
  * its own: reading the terminal would consume what is typed, and the test ends a process still parked.
  */
-const PARK_BEFORE_ENTRY = `import { existsSync } from 'node:fs';
+const parkUntilReleased = (path: string) => `import { existsSync } from 'node:fs';
 process.stdout.write('PARKED-BEFORE-ENTRY\\n');
-while (!existsSync(${JSON.stringify(releaseEntry)})) await new Promise((resolve) => setTimeout(resolve, 5));
+while (!existsSync(${JSON.stringify(path)})) await new Promise((resolve) => setTimeout(resolve, 5));
 `;
 
 let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
@@ -108,7 +108,7 @@ beforeAll(async () => {
   // The commands ask the workspace broker of this state: this one, in place of a start that has a limit.
   broker = await startTestRuntimeBroker(createBuiltInBinaryRuntime(home));
   await enableSecureConversations(createBuiltInBinaryRuntime(home));
-  writeFileSync(parkBeforeEntry, PARK_BEFORE_ENTRY);
+  writeFileSync(parkBeforeEntry, parkUntilReleased(releaseEntry));
   writeFileSync(reportHeldSignal, REPORT_HELD_SIGNAL);
 });
 

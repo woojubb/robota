@@ -6,6 +6,20 @@ import { onTestFinished, vi } from 'vitest';
 
 import { unlessEnded } from './unless-ended.js';
 
+/** Hold a diagnostic on stderr. Its empty flush marker is delivered with it when the test releases it. */
+export function holdDiagnostic(): Promise<() => void> {
+  return new Promise((resolve) => {
+    const stderr = new Writable({
+      write(line, _encoding, done) {
+        if (line.length === 0) done();
+        else resolve(done);
+      },
+    });
+    const spy = vi.spyOn(process, 'stderr', 'get').mockReturnValue(stderr as typeof process.stderr);
+    onTestFinished(() => spy.mockRestore());
+  });
+}
+
 /** A way a person, or what stdin is connected to, can leave a question without an answer, and where. */
 export type TWithoutAnAnswer = readonly [
   how: string,

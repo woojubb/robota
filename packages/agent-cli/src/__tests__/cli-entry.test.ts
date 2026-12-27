@@ -1,5 +1,5 @@
-import { Writable } from 'node:stream';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { holdDiagnostic } from './helpers/held-terminal.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
 
 const start = vi.hoisted(() => vi.fn(async () => undefined));
@@ -58,20 +58,11 @@ describe('public complete CLI entry', () => {
       process.argv = argv;
       vi.restoreAllMocks();
     });
-    const pending = Promise.withResolvers<void>();
-    let release!: () => void;
-    const stderr = new Writable({
-      write(line, _encoding, done) {
-        if (line.length === 0) return done();
-        release = done;
-        pending.resolve();
-      },
-    });
-    vi.spyOn(process, 'stderr', 'get').mockReturnValue(stderr as typeof process.stderr);
+    const pending = holdDiagnostic();
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     start.mockRejectedValueOnce(new Error('refused'));
     const run = startCliEntry({ productRuntime: createTestProductRuntime('cedar') });
-    await pending.promise;
+    const release = await pending;
     expect(leaveUnreadPipesAtExit).not.toHaveBeenCalled();
     expect(exit).not.toHaveBeenCalled();
     release();
