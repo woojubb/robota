@@ -128,10 +128,16 @@ export function createOAuth(core: ICore, publicUrl: string) {
       sql.run(`UPDATE connection_credentials SET reconnect = 1
         WHERE connection_id = ? AND token = ? AND grant_json IS NOT NULL`, id, token);
     },
-    beforeRemoval(id: string): ICredential | undefined {
+    prepareRevocation(id: string) {
       const row = credential(id);
       if (!row?.['grant_json']) return undefined;
-      return { token: textOf(row, 'token'), grant: JSON.parse(textOf(row, 'grant_json')) as IGrant };
+      const stored = { token: textOf(row, 'token'), grant: JSON.parse(textOf(row, 'grant_json')) as IGrant };
+      // During refresh or after a lost reply the stored pair may already have been rotated.
+      // Acknowledging those old tokens cannot establish revocation of the current grant.
+      return async () => {
+        const status = await revoke(stored);
+        return status === 'confirmed' && row['reconnect'] === 1 ? 'unconfirmed' as const : status;
+      };
     },
   };
 }

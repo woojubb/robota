@@ -176,6 +176,37 @@ it.each([true, false])('refreshes only for an approved call and reports remote r
   expect(s.sql.all('SELECT * FROM connection_credentials')).toEqual([]);
 });
 
+it.each(['pending', 'lost before restart'])('never confirms revocation of a stale grant when refresh is %s', async (state) => {
+  const { s, body, config, revoked, exchanges } = await start();
+  const { body: { connection } } = await s.request<{ connection: IConnectionView }>(FINISH, { body });
+  await s.until(s.world.now + 61_000);
+  let resume!: () => void;
+  const held = new Promise<void>((resolve) => { resume = resolve; });
+  const fetch = globalThis.fetch;
+  vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+    const reply = await fetch(url, init);
+    if (url === ORIGIN + '/token') {
+      if (state === 'lost before restart') throw new Error('Lost reply');
+      await held;
+    }
+    return reply;
+  });
+  const access = s.ports.connections.access(connection.id);
+  expect(exchanges).toHaveLength(2);
+  if (state === 'lost before restart') {
+    expect(await access).toBeUndefined();
+    s.restart();
+  }
+  const removed = await s.request(`DELETE /connections/${connection.id}`);
+  expect(s.sql.all('SELECT * FROM connection_credentials')).toEqual([]);
+  expect(revoked).toEqual([FIRST, REFRESH]);
+  config.revoke = 503;
+  resume();
+  expect(await access).toBeUndefined();
+  if (state === 'pending') expect(revoked).toEqual([FIRST, REFRESH, NEXT, ROTATED]);
+  expect(s.ports.connections.byName('calendar')).toBeUndefined();
+  expect(removed.body).toEqual({ removed: true, remoteRevocation: 'unconfirmed' });
+});
 
 it('rejects a service result that reflects the refresh credential', async () => {
   const { s, body, config } = await start();

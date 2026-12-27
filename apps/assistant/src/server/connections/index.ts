@@ -11,7 +11,7 @@ import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IConnections, IPorts } from '../person/ports';
 import { ASSIGNED_ISSUES, checkAccount } from './assigned-issues';
-import { revoke, type IGrant } from './oauth-client';
+import type { IGrant } from './oauth-client';
 import { createOAuth, OAUTH_TABLES } from './oauth-store';
 import { checkedSchema } from './tool-schema';
 import { discoverMcp, McpDiscoveryFailure, validateMcpUrl } from './discovery';
@@ -328,7 +328,7 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         return result;
       },
       'DELETE /connections/:id': ({ params: [id = ''] }) => {
-        const credential = oauth.beforeRemoval(id);
+        const revokeGrant = oauth.prepareRevocation(id);
         let changedName: string | undefined;
         const result = core.change(() => {
           const current = byId(id);
@@ -347,8 +347,8 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
           ports.turns.connectionChanged(changedName);
           ports.turns.kick();
         }
-        return credential
-          ? revoke(credential).then((remoteRevocation) => ({ ...result, remoteRevocation }))
+        return revokeGrant
+          ? revokeGrant().then((remoteRevocation) => ({ ...result, remoteRevocation }))
           : result;
       },
     },
