@@ -12,11 +12,11 @@ importable library.
 
 ## Contract
 
-- **One seam to the host.** The app learns where its sidecar is through a single host interface —
-  the desktop bridge, or the page itself in a browser — and nothing else in the app depends on which
-  host it runs in. An address the host supplies always wins over one typed into the page URL.
+- **One seam to the host.** The client runtime host chooses the endpoint and available desktop
+  actions. A host-supplied address takes precedence over the page URL. A secure window accepts
+  only its admitted session port and leaves folder trust to the native host.
 - **Presentation only.** All session, command and permission logic lives in the sidecar; the app is a
-  thin client over the WS transport and holds no domain logic of its own.
+  thin client over the selected transport and holds no domain logic of its own.
 - **Loopback only.** The built page limits session connections to loopback WebSockets and hosts MCP apps
   through its own sandbox page. The sandbox admits app documents
   only when the browser enforces native network isolation, in addition to its separate content
