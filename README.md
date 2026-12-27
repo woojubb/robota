@@ -1,6 +1,7 @@
 # Robota — An adaptable foundation for AI agents
 
-A composable TypeScript SDK for building AI agents, plus a terminal coding agent built on the same foundation.
+Use Robota to work on code, keep track of personal tasks, or answer visitors.
+You can also build your own agent with the TypeScript SDK.
 
 [![agent-core npm version](https://img.shields.io/npm/v/%40robota-sdk/agent-core?label=agent-core)](https://www.npmjs.com/package/@robota-sdk/agent-core)
 [![agent-cli npm version](https://img.shields.io/npm/v/%40robota-sdk/agent-cli?label=agent-cli)](https://www.npmjs.com/package/@robota-sdk/agent-cli)
@@ -11,13 +12,28 @@ A composable TypeScript SDK for building AI agents, plus a terminal coding agent
 
 [Docs](https://docs.robota.io/en/) · [Packages](https://docs.robota.io/en/packages/) · [SDK Quick Start](#quick-start-embed-an-agent) · [CLI Quick Start](#use-the-cli-coding-assistant) · [Releases](https://github.com/woojubb/robota/releases)
 
-**Our agents develop and advance our agents.** We are building toward agents that can carry their
-own development forward on a dependable, adaptable foundation. [VISION.md](./VISION.md) defines
-this direction; reliable autonomous self-evolution remains an ambition to build and demonstrate.
+## Choose where to start
 
-Its packages provide strict types, multi-provider support, tool calling, and a plugin/event
-architecture. The terminal agent uses the same neutral building blocks you can embed in your own
-application.
+| What you want to do | Start here | Who runs it and stores your data |
+| --- | --- | --- |
+| Work on a codebase | With Node.js 22.12 or later, run `npx @robota-sdk/agent-cli` in your project folder. Or [download the desktop app](https://github.com/woojubb/robota/releases/latest). | The agent runs on your machine. The [model provider or local server](./content/guide/providers.md) you choose receives the prompts. |
+| Remember details and get reminders | Sign in to [Robota Desk](https://desk.robota.io/) with your email. | Desk hosts your conversations, memories, and reminders under your account. |
+| Run your own assistant with a library and scheduled goals | Set up the [Personal Agent](./content/guide/personal-agent.md) from source or with [Docker](./docker/personal-agent/README.md). | You run the service, choose the model, and back up its state. It has its own web address and access code. |
+| Answer visitors' questions from material you provide | Create an agent in [Robota Front Desk](https://frontdesk.robota.io/) and share a link or embed it on your site. | Front Desk hosts the chat. Visitors need no account. The agent owner can read their conversations. |
+
+### Choose a client for your codebase
+
+- **Desktop and terminal.** Open a folder in the [desktop app](./content/guide/gui.md#the-desktop-app).
+  The app bundles the CLI. The folder's daemon keeps running when you close the window.
+  With the [CLI installed](#use-the-cli-coding-assistant), run `robota --attach` in that folder to join the same session.
+- **Browser on this machine.** Run [`robota --serve --open`](./content/guide/gui.md#in-a-browser)
+  and enter the code printed in the terminal. This starts a separate session that stops with the command.
+- **Browser on another device.** [Set up a remote page and signaling relay](./content/guide/devices-and-remote.md#prerequisites)
+  you control. Run `/remote-control` in the interactive CLI, open the pairing link, and approve the connection
+  at the host terminal. The agent keeps running on that computer.
+
+To add an agent to your app, [start with the SDK](#quick-start-embed-an-agent).
+For a one-off task in CI, [run the CLI in print mode](./content/integrations/github-action.md).
 
 > Evaluating with an AI agent? Start at [`llms.txt`](./llms.txt) — the consumer map (minimal
 > package set, capabilities, behavior contracts).
@@ -202,9 +218,9 @@ notarized; the Windows binary is unsigned, so Windows may warn.
 
 ## Architecture
 
-Libraries below, products on top. Everything under `packages/` is universal and neutral; apps and
-the CLI are opinionated assemblies of the libraries. Each layer builds only on the layers
-below it — see [ARCHITECTURE.md](./ARCHITECTURE.md) for the full picture.
+**Our agents develop and advance our agents.** [VISION.md](./VISION.md) explains that goal.
+The CLI and apps assemble the same libraries you can use in your own product.
+[ARCHITECTURE.md](./ARCHITECTURE.md) explains which layers each package can depend on.
 
 ```
 agent-cli                              ← Product interface: terminal AI coding assistant
@@ -306,26 +322,26 @@ Full documentation lives at **[docs.robota.io](https://docs.robota.io/en/)**.
 - [Packages](https://docs.robota.io/en/packages/)
 - [Development](https://docs.robota.io/en/development/)
 
-Hosted service operators can use the [Platform delivery and recovery](./apps/agent-server/docs/README.md),
-[Front Desk](./apps/agent-desk/docs/README.md), and [assistant](./apps/assistant/docs/README.md)
-runbooks.
-The hosted delivery workflow deploys only affected components on ordinary `main` pushes.
-If it cannot verify the previous delivery, it safely delivers all components.
-
 ## Repository Scope
 
-This repository holds the Robota agent SDK, providers, transports, the CLI, and related
-apps (desktop app, browser remote client, docs site, marketing site, blog).
+The [SDK packages](#packages) run inside your application. For a hosted runtime, use the
+[Platform HTTP API](./content/guide/hosted-platform.md) with a project key on your server.
+Your app manages its users and decides what to send. The [starter app](./apps/starter-nextjs/docs/README.md)
+and [examples](./content/examples/README.md) are sample code.
 
-The `/workflows` command uses a separately maintained workflow library bundled into the CLI.
+The [composite GitHub Action](./apps/action/docs/README.md) wraps the CLI and has no published action tag.
+Use `robota --safe-mode -p` with a prompt in unattended workflows. The CLI bundles the
+separately maintained library behind `/workflows`.
 
-Some workspace packages are **private** and never published to npm on their own:
+For deployments, see the runbooks for [Platform](./apps/agent-server/docs/README.md),
+[Desk](./apps/assistant/docs/README.md), and [Front Desk](./apps/agent-desk/docs/README.md).
+The [multi-account host](./docker/personal-agent-host/README.md) runs one Personal Agent per account
+on your server. Its administrator can access the accounts' model keys.
 
-- `agent-gui-web`, the GUI web app that the desktop app loads and `robota --serve --open` serves.
-- `agent-local-host`, Node host authority for owner-protected local runtime state.
-- `agent-organization-host`, an operator-owned organization broker with workload verification and
-  durable hierarchical budgets.
-- `agent-provider-replay`, a provider that replays a recorded session for offline tests.
+The [signaling relay](./apps/remote-signaling/docs/README.md) helps the
+[remote browser client](./apps/agent-web/docs/DEPLOYMENT.md) connect to a running CLI.
+The desktop and local browser share the private [GUI package](./packages/agent-gui-web/docs/README.md).
+The [package index](https://docs.robota.io/en/packages/) identifies which workspace packages ship on npm.
 
 ## Contributing
 
