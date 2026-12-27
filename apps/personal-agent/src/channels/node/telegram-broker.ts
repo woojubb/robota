@@ -22,10 +22,11 @@ export function openTelegramBroker(
     env: {},
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
+  let stopping = false;
   const pending = new Map<number, (response: TBotResponse) => void>();
   let next = 0;
   const fail = (): void => {
-    for (const resolve of pending.values()) resolve({ kind: 'unavailable' });
+    for (const resolve of pending.values()) resolve({ kind: stopping ? 'unavailable' : 'refused' });
     pending.clear();
   };
   const ready = new Promise<boolean>((resolve) => {
@@ -51,7 +52,7 @@ export function openTelegramBroker(
     request: async (request) => {
       if (!(await ready)) return { kind: 'unavailable' };
       return new Promise<TBotResponse>((resolve) => {
-        if (!child.connected) return resolve({ kind: 'unavailable' });
+        if (!child.connected) return resolve({ kind: stopping ? 'unavailable' : 'refused' });
         const id = ++next;
         pending.set(id, resolve);
         child.send({ id, request }, (error) => {
@@ -62,6 +63,7 @@ export function openTelegramBroker(
       });
     },
     close() {
+      stopping = true;
       if (child.connected) child.disconnect();
       return closed;
     },
