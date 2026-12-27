@@ -1,6 +1,5 @@
 import { credentialMustBeReference, findProviderDefinition } from '@robota-sdk/agent-core';
 import {
-  buildProviderSetupPatch,
   formatOrgPolicyViolationMessage,
   isApiKeyPlaintext,
   setCurrentProvider,
@@ -13,7 +12,10 @@ import {
   hasProviderConnectionMethods,
   runProviderConnectionSetup,
 } from './provider-connection-setup.js';
-import { validateProviderConnection } from './provider-connection-validation.js';
+import {
+  buildProviderCommandPatch,
+  validateProviderConnection,
+} from './provider-connection-validation.js';
 
 import { reconfigurationRefusal } from '../reconfiguration-refusal.js';
 import { saveThenSwapProvider } from './provider-swap-after-save.js';
@@ -205,7 +207,7 @@ async function completeProviderEdit(
     };
   }
   const target = options.settings.readTargetSettings();
-  const patch = buildProviderSetupPatch(
+  const patch = buildProviderCommandPatch(
     {
       ...input,
       ...(input.apiKey === undefined && currentProfile.apiKeyRef !== undefined
@@ -215,11 +217,9 @@ async function completeProviderEdit(
         ? { apiKey: currentProfile.apiKey }
         : {}),
     },
-    {
-      providerDefinitions: options.providerDefinitions,
-      ...(options.env === undefined ? {} : { env: options.env }),
-    },
+    options,
   );
+  if ('success' in patch) return patch;
   const updatedProfile = patch.providers[profileName];
   if (!updatedProfile) {
     return { message: `Provider profile "${profileName}" was not updated.`, success: false };
