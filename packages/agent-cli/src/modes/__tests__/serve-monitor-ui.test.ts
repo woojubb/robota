@@ -93,12 +93,21 @@ import {
 afterAll(cleanupTestProductRuntimes);
 afterEach(() => vi.useRealTimers());
 
-it('requires separate-product assets rather than serving the installed CLI monitor', () => {
+it('requires a separate product to supply its own browser entry file', () => {
   const runtime = createTestProductRuntime('cedar');
-  expect(resolveProductWebRoot({ ...runtime, artifact: { version: '1.2.3' } })).toBeNull();
-  expect(
-    resolveProductWebRoot({ ...runtime, artifact: { version: '1.2.3', webRoot: '/consumer/web' } }),
-  ).toBe('/consumer/web');
+  const artifact = { version: '1.2.3' };
+  const webRoot = mkdtempSync(join(tmpdir(), 'consumer-web-'));
+  const consumer = { ...runtime, artifact: { ...artifact, webRoot } };
+  try {
+    expect(() => resolveProductWebRoot({ ...runtime, artifact })).toThrow(
+      'webRoot containing index.html',
+    );
+    expect(() => resolveProductWebRoot(consumer)).toThrow('webRoot containing index.html');
+    writeFileSync(join(webRoot, 'index.html'), '<html></html>');
+    expect(resolveProductWebRoot(consumer)).toBe(webRoot);
+  } finally {
+    rmSync(webRoot, { recursive: true, force: true });
+  }
 });
 
 /**

@@ -218,8 +218,8 @@ export interface IServeModeOptions {
   memorySessionOptions?: IMemorySessionOptions;
   /**
    * Resolve the live WS URL for the served monitor (`ws://127.0.0.1:<boundPort>`), read AFTER the
-   * host has started (the port is only known once the WS transport binds). Absent ⇒ the monitor UI is not
-   * served. The CLI composition root builds this from the registered `WsTransport.boundPort`.
+   * host has started (the port is only known once the WS transport binds). Required for `--open`.
+   * The CLI composition root builds this from the registered `WsTransport.boundPort`.
    */
   getMonitorWsUrl?: () => string | undefined;
   /**
@@ -550,6 +550,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     if (refusal !== undefined) throw new Error(refusal);
   }
   if (args.open) requireLocalBrowserTerminal();
+  const webRoot = args.open ? resolveProductWebRoot(opts.productRuntime) : undefined;
   let pendingSignal: NodeJS.Signals | undefined;
   let settleFromSignal: ((reason: string) => void) | undefined;
   const onSignal = (signal: NodeJS.Signals): void => {
@@ -693,26 +694,20 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
       return [primary, ...others];
     };
 
-    // With `--serve --open`, the CLI serves its OWN monitor SPA over localhost HTTP (a localhost-origin
-    // surface) and opens it — gated on `--open` so the GUI sidecar's plain `--serve` path is unaffected. The WS
-    // URL is resolved AFTER the host started (the bound port is only known then).
+    // The browser files were checked before binding. Only the running host knows its WS port.
     let monitorUi: IMonitorUiServer | null = null;
     try {
-      if (args.open) {
+      if (webRoot !== undefined) {
         const wsUrl = opts.getMonitorWsUrl?.();
-        const webRoot = resolveProductWebRoot(opts.productRuntime);
-        if (wsUrl && webRoot) {
-          monitorUi = await startListener(SECURE_SURFACES['serve-monitor'], productSecureMode(opts.productRuntime), () =>
-            startMonitorUiServer(webRoot, wsUrl, opts.productRuntime),
-          );
-          writeText(servedAtMessage(monitorUi.url, opts.productRuntime));
-          writeText(`Browser access code: ${monitorUi.accessCode}\n`);
-          openInBrowser(monitorUi.url);
-        } else if (!webRoot) {
-          writeErrorText(
-            `${opts.productRuntime.config.identity.displayName} CLI has no local browser files (dist/web). Use the npm CLI or the desktop app.\n`,
-          );
-        }
+        if (!wsUrl) throw new Error('The local browser view requires a listening WebSocket transport.');
+        monitorUi = await startListener(
+          SECURE_SURFACES['serve-monitor'],
+          productSecureMode(opts.productRuntime),
+          () => startMonitorUiServer(webRoot, wsUrl, opts.productRuntime),
+        );
+        writeText(servedAtMessage(monitorUi.url, opts.productRuntime));
+        writeText(`Browser access code: ${monitorUi.accessCode}\n`);
+        openInBrowser(monitorUi.url);
       }
     } catch (error) {
       await monitorUi?.close().catch(() => undefined);

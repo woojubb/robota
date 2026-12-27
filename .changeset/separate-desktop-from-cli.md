@@ -3,4 +3,4 @@
 '@robota-sdk/agent-app': patch
 ---
 
-The npm CLI labels its optional local browser view when you run `--serve --open`. The desktop app includes its own runtime and works without a separate CLI installation.
+The desktop app ships its own renderer and platform runtime. It runs without a separate CLI installation. The npm CLI includes an optional local browser view for `--serve --open`. The standalone terminal executable now explains when the view is unavailable before starting a server.

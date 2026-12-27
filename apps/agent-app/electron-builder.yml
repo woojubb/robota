@@ -38,10 +38,6 @@ files:
   - dist/electron/product-identity.json
   - dist/electron/product-runtime-defaults.json
   - dist/renderer/**
-extraResources:
-  # The single configured host binary produced by bundle-runtime.mjs.
-  - from: resources-bin
-    to: .
 # Electron fuses, flipped on the packaged binary right before electron-builder signs it (a flip invalidates the
 # signature, so this is a package-time step; it cannot be a runtime option). The main process holds the remote
 # credentials, so a program running as the same OS user must not be able to borrow the signed app: no
@@ -67,13 +63,20 @@ electronFuses:
   onlyLoadAppFromAsar: true
   enableEmbeddedAsarIntegrityValidation: true
   resetAdHocDarwinSignature: true
+# Staging can retain other products and targets. Copy only this product’s runtime for the target OS.
 linux:
+  extraResources:
+    - from: 'resources-bin/__PRODUCT_DESKTOP_EXECUTABLE__'
+      to: '__PRODUCT_DESKTOP_EXECUTABLE__'
   description: '__PRODUCT_DISPLAY_NAME__ desktop app'
   target:
     - AppImage
     - deb
   category: Development
 mac:
+  extraResources:
+    - from: 'resources-bin/__PRODUCT_DESKTOP_EXECUTABLE__'
+      to: '__PRODUCT_DESKTOP_EXECUTABLE__'
   target:
     - dmg
     - zip
@@ -85,5 +88,8 @@ mac:
   signIgnore:
     - '/Contents/Resources/__PRODUCT_DESKTOP_EXECUTABLE__$'
 win:
+  extraResources:
+    - from: 'resources-bin/__PRODUCT_DESKTOP_EXECUTABLE__.exe'
+      to: '__PRODUCT_DESKTOP_EXECUTABLE__.exe'
   target:
     - nsis
