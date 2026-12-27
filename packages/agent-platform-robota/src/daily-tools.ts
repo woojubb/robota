@@ -1,5 +1,4 @@
 import { ANIMALS } from './contract/daily.js';
-import type { IWebOutcome } from './web-tools.js';
 
 const THEMES = [
   'A slow start leaves room to spot a useful detail.',
@@ -37,7 +36,7 @@ export function fortune(
   args: Record<string, unknown>,
   timeZone: string,
   now = new Date(),
-): IWebOutcome {
+): { text: string; isError: boolean } {
   const { animal } = args;
   if (
     Object.keys(args).some((key) => key !== 'animal') ||
