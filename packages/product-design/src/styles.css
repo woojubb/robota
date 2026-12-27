@@ -1,0 +1,64 @@
+@import '@astryxdesign/theme-neutral/fonts.css';
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+
+/* The first paint, portal roots and server-rendered pages share the same palette. */
+:root,
+[data-astryx-theme='neutral'] {
+  --pd-canvas: light-dark(#f6f6ef, #101a18);
+  --pd-panel: light-dark(#fffefa, #182522);
+  --pd-ink: light-dark(#152e29, #edf4ec);
+  --pd-muted: light-dark(#52645f, #adc1b9);
+  --pd-rule: light-dark(#d5dcd4, #354941);
+  --pd-accent: light-dark(#056554, #80ddbd);
+  --pd-on-accent: light-dark(#fff, #082b21);
+  --pd-soft: light-dark(#e1efe7, #203d34);
+  --pd-highlight: light-dark(#f6c45f, #f9cd7b);
+  --pd-font:
+    'Figtree', 'Pretendard Variable', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif;
+  --pd-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+
+[data-astryx-theme='neutral'] {
+  --color-accent: var(--pd-accent);
+  --color-text-primary: var(--pd-ink);
+  --color-text-secondary: var(--pd-muted);
+  --color-background-surface: var(--pd-panel);
+  --font-family-heading: var(--pd-font);
+  --font-family-body: var(--pd-font);
+  --font-family-mono: var(--pd-mono);
+}
+
+[data-astryx-theme] :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--pd-accent);
+  outline-offset: 3px;
+}
+
+/* The renderer exposes these variables for host theming. Embedded SDK clients keep their defaults. */
+:root.agent-ui,
+[data-astryx-theme] .agent-ui {
+  --background: var(--pd-canvas);
+  --foreground: var(--pd-ink);
+  --sidebar: var(--pd-panel);
+  --card: var(--pd-panel);
+  --card-foreground: var(--pd-ink);
+  --raised: var(--pd-soft);
+  --hover: color-mix(in srgb, var(--pd-accent) 12%, var(--pd-panel));
+  --popover: var(--pd-panel);
+  --popover-foreground: var(--pd-ink);
+  --primary: var(--pd-accent);
+  --primary-foreground: var(--pd-on-accent);
+  --secondary: var(--pd-soft);
+  --secondary-foreground: var(--pd-ink);
+  --muted: var(--pd-canvas);
+  --muted-foreground: var(--pd-muted);
+  --subtle: var(--pd-muted);
+  --accent: var(--pd-accent);
+  --accent-foreground: var(--pd-on-accent);
+  --border: var(--pd-rule);
+  --input: var(--pd-rule);
+  --ring: var(--pd-accent);
+  --font-sans: var(--pd-font);
+  --font-mono: var(--pd-mono);
+}

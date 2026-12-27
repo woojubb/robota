@@ -13,6 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@robota-sdk/product-design": "workspace:^",
     "lucide-react": "^1.26.0",
     "next": "^15.5.29",
     "next-intl": "^4.13.4",
