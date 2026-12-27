@@ -1,3 +1,4 @@
+import { exitDuringStartup } from '../modes/unread-pipe.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { SettingsParseError } from '@robota-sdk/agent-framework';
 import { readSettings } from '@robota-sdk/agent-framework/node';
@@ -36,6 +37,6 @@ export function readUserSettingsOrExit(runtime: ICliRuntimeContext): TSettingsDa
     if (!(error instanceof SettingsParseError)) throw error;
     // allow-fallback: an unreadable settings file is terminal — surface the file and the remedy, exit
     writeErrorLine(`${error.message} Run ${runtime.vocabulary.cliName} doctor for diagnostics.`);
-    process.exit(1);
+    exitDuringStartup(1);
   }
 }

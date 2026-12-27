@@ -1,3 +1,4 @@
+import { exitDuringStartup } from '../modes/unread-pipe.js';
 import { resolveCliRuntimeContext } from './product-bootstrap.js';
 import { createStartupProviderInteraction, promptInput } from '../cli-input.js';
 import { createWorkspaceProjectMutation, ProviderConfigError } from '@robota-sdk/agent-framework';
@@ -132,7 +133,7 @@ export async function routeProjectSetup(
     }
     // allow-fallback: provider configuration failure is terminal and reported to the host
     writeTerminalError(error);
-    process.exit(
+    exitDuringStartup(
       error instanceof ProviderConfigError && args.printMode
         ? PRINT_MODE_PROVIDER_CONFIG_EXIT_CODE
         : 1,
@@ -254,6 +255,6 @@ async function runProjectInit(
   } catch (error) {
     // allow-fallback: init prompt failure is terminal — exit is the correct response
     terminal.writeError(error instanceof Error ? error.message : String(error));
-    process.exit(1);
+    exitDuringStartup(1);
   }
 }

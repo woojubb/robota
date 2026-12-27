@@ -72,13 +72,27 @@ function endAfterCleanup(code: number, native: IProcessEndKoffi): void {
   kernel.func('bool __stdcall TerminateProcess(intptr_t process, uint32_t code)')(self, code);
 }
 
+function hasWindowsServePipes(argv: readonly string[], platform: string): boolean {
+  return platform === 'win32' && hasServeOption(argv) && !isSubagentWorkerModeArgv(optionArgv(argv));
+}
+
+/** A startup refusal calls process.exit directly, so the event loop never gets a beforeExit event. */
+export function exitDuringStartup(
+  code: number,
+  argv: readonly string[] = process.argv.slice(2),
+  platform: string = process.platform,
+): never {
+  if (hasWindowsServePipes(argv, platform)) leaveUnreadPipesAtExit(platform);
+  process.exit(code);
+}
+
 /**
  * Only the executables own a natural exit. A serve host drains its event loop, including pending
  * writes, without calling process.exit. If another beforeExit listener adds work, put the finalizer
  * last again when that work drains so that any new exit cleanup still runs.
  */
 export function leaveServePipesWhenIdle(argv: readonly string[], platform: string = process.platform): void {
-  if (platform !== 'win32' || isSubagentWorkerModeArgv(optionArgv(argv)) || !hasServeOption(argv)) return;
+  if (!hasWindowsServePipes(argv, platform)) return;
   const end = (code: number) => endAfterCleanup(code, koffi);
   process.on('beforeExit', () => {
     process.off('exit', end);
