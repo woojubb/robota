@@ -55,6 +55,7 @@ import {
   createWorkflowsCommandModule,
 } from '@robota-sdk/workflows/command';
 import type { IParsedCliArgs } from '../utils/cli-args.js';
+import { withSkillSave } from './skill-save.js';
 import { wrapWorkflowModule } from './workflow-write-approval.js';
 import { buildDoctorInputs } from './doctor-inputs.js';
 
@@ -66,6 +67,7 @@ import {
   DEFAULT_LOOP_MAINTENANCE_PROMPT,
 } from './loop-options.js';
 import { createDefaultPluginCommandAdapter } from '../plugins/default-plugin-command-adapter.js';
+import { productSecureMode } from '../product/session-sealing.js';
 import { productUserSettingsPath } from '../product/user-settings.js';
 import { userLocalStorageRoot, userPaths } from '../product/user-paths.js';
 import { writeTerminalError } from '../terminal-output/for-person.js';
@@ -414,7 +416,17 @@ export function buildCommandSetup(
     outputStyleLoadErrors: outputStyleLoad.errors,
     providerDefinitions,
     callerSuppliedProviderDefinitions: options.providerDefinitions !== undefined,
-    baseCommandModules,
+    baseCommandModules:
+      options.safeMode ||
+      args.safeMode ||
+      args.noSessionPersistence ||
+      args.printMode ||
+      args.goal !== undefined ||
+      productSecureMode(productRuntime)
+        ? baseCommandModules
+        : baseCommandModules.map((module) =>
+            withSkillSave(module, productRuntime.layout.userRoot, workspaceComposition),
+          ),
     // Returned, not just consumed above: the command-module chain reaches the provider checks, and
     // the SESSION-level `blockedCommands` enforcement is fed from `cli-core.ts` instead.
     //
