@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.7.2
+### Patch Changes
+
+- b9f47a7: Secure sessions can confirm a lock when conversation updates are already in transit. No changes to your configuration are needed.
+
 ## 4.7.1
 ### Patch Changes
 

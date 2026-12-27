@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-cli",
-  "version": "4.7.1",
+  "version": "4.7.2",
   "description": "robota — a coding-capable terminal agent built from the same foundation as the Robota SDK",
   "type": "module",
   "bin": {
@@ -169,8 +169,8 @@
     "@robota-sdk/agent-subagent-runner": "npm:@robota-sdk/agent-subagent-runner@3.4.2",
     "@robota-sdk/agent-telemetry-otel": "npm:@robota-sdk/agent-telemetry-otel@3.3.3",
     "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.5.1",
-    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.4.1",
-    "@robota-sdk/agent-ui-terminal": "npm:@robota-sdk/agent-ui-terminal@3.5.2",
+    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.4.2",
+    "@robota-sdk/agent-ui-terminal": "npm:@robota-sdk/agent-ui-terminal@3.5.3",
     "@robota-sdk/product-config": "npm:@robota-sdk/product-config@3.2.3",
     "@robota-sdk/workflows": "0.0.10",
     "@types/marked": "^6.0.0",
