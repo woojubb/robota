@@ -1,58 +1,45 @@
-name: Verify candidate shutdown
+name: Observe release shutdown
 on: workflow_dispatch
 permissions:
   contents: read
+
 jobs:
   observe:
     runs-on: windows-2025
-    timeout-minutes: 30
-    env: {IS_PULL_REQUEST: 'true', FIXTURE_PRODUCT: cedar}
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v7
-        with: {ref: '5fcae7b11aefeedff79741372e6d722040f096c4', persist-credentials: false}
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
-        with: {node-version-file: .nvmrc, cache: pnpm}
-      - uses: ./.github/actions/pinned-downloads
-        with: {tool: prebuilds}
-      - run: pnpm install --ignore-workspace --frozen-lockfile --lockfile-dir .
-      - run: pnpm exec tsx scripts/product/prepare-workflow-workspace.mjs
-      - uses: oven-sh/setup-bun@v2
-        with: {bun-version: 1.4.2}
-      - name: Compile the Windows fixture
-        shell: bash
-        working-directory: ${{ env.PRODUCT_WORKSPACE }}
-        run: |
-          set -euo pipefail
-          pnpm install --frozen-lockfile
-          pnpm -r --filter "{packages/agent-cli}..." run build
-          bun packages/agent-cli/scripts/build-bun.mjs windows-x64
+        with:
+          node-version: '22.23.5'
       - name: Observe the native process before consuming its diagnostics
         shell: python
         run: |
           import ctypes as ct, hashlib, json, msvcrt, os, platform, secrets
-          import shutil, re, subprocess as sp, sys, tempfile, threading, time
+          import re, subprocess as sp, sys, tempfile, threading, time
           from pathlib import Path
+
           root = Path(tempfile.mkdtemp(dir=os.environ['RUNNER_TEMP']))
-          cli = Path(os.environ['PRODUCT_WORKSPACE']) / 'packages/agent-cli'
-          exe = Path(shutil.copy2(cli/'dist-bun/cedar-windows-x64.exe',root))
-          print(exe.name,hashlib.sha256(exe.read_bytes()).hexdigest(),platform.platform(),sys.version,flush=True)
+          exe = root / 'robota-windows-x64.exe'
+          url = 'https://github.com/woojubb/robota/releases/download/v4.7.3/' + exe.name
+          sp.run(['curl.exe', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '-o', exe, url], check=True)
+          digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+          assert digest == 'b1c95aaa8d2695d24e5083e426658d97e50ebc6f6e7d64d6e0b60dbe26beff02'
+          print(url, digest, platform.platform(), sys.version, sp.check_output(['node','-v']).decode().strip(), flush=True)
           inherited = {k:os.environ[k] for k in ['PATH','SYSTEMROOT','TEMP','TMP','COMSPEC']}
           def isolate(bad_effort=False):
               home = Path(tempfile.mkdtemp(dir=root))
-              state, work = home / '.cedar', home / 'work'
+              state, work = home / '.robota', home / 'work'
               state.mkdir()
-              (work / '.cedar').mkdir(parents=True)
+              (work / '.robota').mkdir(parents=True)
               settings = dict(currentProvider='anthropic', providers=dict(anthropic=dict(
                   type='anthropic', model='claude-test-model', apiKey='dummy-no-request')))
               if bad_effort: settings['effort'] = 'turbo'
               (state / 'settings.json').write_text(json.dumps(settings))
-              env = dict(inherited, PRODUCT_ID='cedar', HOME=str(home), USERPROFILE=str(home), PRODUCT_USER_STATE_DIR=str(state),
-                  PRODUCT_PROJECT_STATE_DIR='.cedar', PRODUCT_CACHE_DIR=str(state/'cache'),
+              env = dict(inherited, PRODUCT_ID='robota', HOME=str(home), USERPROFILE=str(home), PRODUCT_USER_STATE_DIR=str(state),
+                  PRODUCT_PROJECT_STATE_DIR='.robota', PRODUCT_CACHE_DIR=str(state/'cache'),
                   PRODUCT_LOG_DIR=str(state/'logs'), APPDATA=str(home), LOCALAPPDATA=str(home))
               return dict(env=env,cwd=work)
-          sp.run(['bun','-e','process.once("beforeExit",()=>console.log("Bun beforeExit fired"))'],**isolate(),check=True,timeout=10)
-          for cmd in [[exe,'--version'],['node','-v'],['bun','-v']]: sp.run(cmd,**isolate(),check=True,timeout=15)
+          print(exe.name, '--version', sp.check_output([exe,'--version'], **isolate(), timeout=15).decode().strip(), flush=True)
           driver = """
           const s = new WebSocket('ws://127.0.0.1:'+process.env.PRODUCT_WS_PORT+'?token='+process.env.PRODUCT_WS_TOKEN);
           const send = value => s.send(JSON.stringify(value));
@@ -129,7 +116,7 @@ jobs:
               return ('error' not in result and result['eof'] and result['bytes'] > 0 and
                       result['initialExit'] == expected and (not server or result['announced']))
           results = []
-          for cmd in [[exe],['node',cli/'bin/agent.cjs']]:
+          for cmd in [[exe]]:
               for args in [['--serve','--no-session-persistence'],['--serve','--http-port','invalid'],['mcp','serve','--serve'],
                            ['--serve','--output-style','missing-style'],['--serve']]:
                   for action in ('drain','unread','terminate') if '--no-session-persistence' in args else ('drain','unread'):
