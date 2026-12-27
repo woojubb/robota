@@ -46,14 +46,14 @@ const ANSWER = 'CROSS_FIDELITY_OK';
 const PROMPT = 'PROMPT-CANARY-secure-terminal-run-9f3a';
 const BANNER = /Debugger listening on ws:\/\//u;
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-tty-')));
-const home = path.join(scratch, 'home');
-const repo = path.join(scratch, 'repo');
-const state = path.join(home, '.robota');
-const sessions = path.join(state, 'secure-v1', 'sessions');
-const releaseEntry = path.join(scratch, 'release-entry');
-const parkBeforeEntry = path.join(scratch, 'park-before-entry.mjs');
-const reportHeldSignal = path.join(scratch, 'report-held-signal.mjs');
+let scratch: string;
+let home: string;
+let repo: string;
+let state: string;
+let sessions: string;
+let releaseEntry: string;
+let parkBeforeEntry: string;
+let reportHeldSignal: string;
 /**
  * Preloaded before the entry, it says when a SIGUSR1 reaches the process's own listener. It adds its
  * listener only once the process has one: added first, it would itself hold the signal.
@@ -82,6 +82,15 @@ while (!existsSync(${JSON.stringify(releaseEntry)})) await new Promise((resolve)
 let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
 
 beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-tty-')));
+  home = path.join(scratch, 'home');
+  repo = path.join(scratch, 'repo');
+  state = path.join(home, '.robota');
+  sessions = path.join(state, 'secure-v1', 'sessions');
+  releaseEntry = path.join(scratch, 'release-entry');
+  parkBeforeEntry = path.join(scratch, 'park-before-entry.mjs');
+  reportHeldSignal = path.join(scratch, 'report-held-signal.mjs');
+
   mkdirSync(state, { recursive: true });
   writeFileSync(
     path.join(state, 'settings.json'),

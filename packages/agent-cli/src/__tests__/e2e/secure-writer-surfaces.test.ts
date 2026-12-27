@@ -31,7 +31,7 @@ import {
   createDefaultTuiCliAdapter,
   createNodeKeybindingsSource,
 } from '@robota-sdk/agent-ui-terminal';
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startCli } from '../../cli.js';
 import { startCliCore } from '../../cli-core.js';
@@ -109,8 +109,11 @@ vi.mock('../../product/key-custody.js', async (importOriginal) => {
 process.setMaxListeners(process.getMaxListeners() + 40);
 
 const testHost = createTestFrameworkHost();
-const TMP_BASE = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-secure-writer-')));
-afterAll(() => rmSync(TMP_BASE, { recursive: true, force: true }));
+let scratch: string;
+beforeAll(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'test-product-secure-writer-')));
+});
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const ORIGINAL_ARGV = process.argv;
 const ORIGINAL_HOME = process.env.HOME;
 const PROMPT = 'PROMPT-CANARY-writer-surface-7c1e';
@@ -250,8 +253,8 @@ describe('the writer surfaces in secure conversations', () => {
   }
 
   beforeEach(async () => {
-    project = join(TMP_BASE, `project-${Math.random().toString(36).slice(2)}`);
-    home = join(TMP_BASE, `home-${Math.random().toString(36).slice(2)}`);
+    project = join(scratch, `project-${Math.random().toString(36).slice(2)}`);
+    home = join(scratch, `home-${Math.random().toString(36).slice(2)}`);
     mkdirSync(join(project, '.test-product'), { recursive: true });
     mkdirSync(home, { recursive: true });
     writeFileSync(
@@ -354,11 +357,11 @@ describe('the writer surfaces in secure conversations', () => {
 
   secureIt('keeps refusing every store when the keyring file is gone, with no plaintext fallback', async () => {
     const gone = createTestProductRuntime('test-product', {
-      HOME: join(TMP_BASE, 'no-keyring-home'),
+      HOME: join(scratch, 'no-keyring-home'),
     });
     await enableSecureConversations(gone, { keyring: false });
     const withoutKeyring = resolveRuntimeAgain(gone);
-    mkdirSync(join(TMP_BASE, 'no-keyring-home'), { recursive: true });
+    mkdirSync(join(scratch, 'no-keyring-home'), { recursive: true });
 
     const result = await run(['-p', PROMPT], { productRuntime: withoutKeyring });
 
@@ -366,7 +369,7 @@ describe('the writer surfaces in secure conversations', () => {
     expect(productKeyHolder(withoutKeyring)).toBeUndefined();
     expect(stdout.join('')).not.toContain(ANSWER);
     expect(sessionRecords().size).toBe(0);
-    rmSync(join(TMP_BASE, 'no-keyring-home'), { recursive: true, force: true });
+    rmSync(join(scratch, 'no-keyring-home'), { recursive: true, force: true });
   });
 
   describe('the terminal', () => {
@@ -575,7 +578,7 @@ describe('the writer surfaces in secure conversations', () => {
     });
 
     it('binds its WebSocket listener in a plain state root', async () => {
-      const plainHome = join(TMP_BASE, 'plain-terminal-home');
+      const plainHome = join(scratch, 'plain-terminal-home');
       mkdirSync(plainHome, { recursive: true });
       const plain = createTestProductRuntime('test-product', { HOME: plainHome });
       const mounted = mountedPresentation();
@@ -617,11 +620,11 @@ describe('the writer surfaces in secure conversations', () => {
 
     secureIt('refuses to start without its keyring file, with no holder and no mount', async () => {
       const gone = createTestProductRuntime('test-product', {
-        HOME: join(TMP_BASE, 'no-keyring-terminal-home'),
+        HOME: join(scratch, 'no-keyring-terminal-home'),
       });
       await enableSecureConversations(gone, { keyring: false });
       const withoutKeyring = resolveRuntimeAgain(gone);
-      mkdirSync(join(TMP_BASE, 'no-keyring-terminal-home'), { recursive: true });
+      mkdirSync(join(scratch, 'no-keyring-terminal-home'), { recursive: true });
       const mounted = mountedPresentation();
 
       const result = await run([], {
@@ -633,7 +636,7 @@ describe('the writer surfaces in secure conversations', () => {
       expect(productKeyHolder(withoutKeyring)).toBeUndefined();
       expect(mounted.presentation.renderApp).not.toHaveBeenCalled();
       expect(gate.custodies).toBe(0);
-      rmSync(join(TMP_BASE, 'no-keyring-terminal-home'), { recursive: true, force: true });
+      rmSync(join(scratch, 'no-keyring-terminal-home'), { recursive: true, force: true });
     });
   });
 
@@ -666,7 +669,7 @@ describe('the writer surfaces in secure conversations', () => {
   });
 
   it('gives a plain state root no holder, and seals nothing', async () => {
-    const plainHome = join(TMP_BASE, 'plain-home');
+    const plainHome = join(scratch, 'plain-home');
     mkdirSync(plainHome, { recursive: true });
     const plain = createTestProductRuntime('test-product', { HOME: plainHome });
     // `secure setup` made the keyring and `secure enable` has not run, so the mode is still plain.

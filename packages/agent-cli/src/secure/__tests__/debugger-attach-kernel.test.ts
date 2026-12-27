@@ -23,20 +23,25 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 const root = fileURLToPath(new URL('../../../../..', import.meta.url));
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'debugger-attach-')));
-const sourceUrl = (path: string): string => JSON.stringify(pathToFileURL(join(root, path)).href);
+let scratch: string;
+let entry: string;
 
-/** What a key-holding secure process does at start: apply the policy with its environment. */
-const entry = join(scratch, 'entry.mjs');
-writeFileSync(
-  entry,
-  `import { denyDebuggerAttachForReadKeys } from ${sourceUrl('packages/agent-cli/src/secure/debugger-attach.ts')};
+beforeAll(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'debugger-attach-')));
+  const sourceUrl = (path: string): string => JSON.stringify(pathToFileURL(join(root, path)).href);
+
+  /** What a key-holding secure process does at start: apply the policy with its environment. */
+  entry = join(scratch, 'entry.mjs');
+  writeFileSync(
+    entry,
+    `import { denyDebuggerAttachForReadKeys } from ${sourceUrl('packages/agent-cli/src/secure/debugger-attach.ts')};
 const mode = process.argv[2];
 const state = mode === 'control' ? 'control' : denyDebuggerAttachForReadKeys({ environment: process.env });
 process.stdout.write('ready ' + state + '\\n');
 process.stdin.resume();
 `,
-);
+  );
+});
 
 const children: ChildProcessWithoutNullStreams[] = [];
 /** Every lldb still at work: one that hangs its test is ended with the file. */

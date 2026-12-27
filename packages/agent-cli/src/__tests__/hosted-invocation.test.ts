@@ -12,12 +12,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterAll, describe, expect, it, onTestFinished } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { createTestBinaryEnvironment } from './helpers/product-runtime.js';
 import { hostedFixture } from '../hosted/__tests__/hosted-fixture.js';
 
 const root = fileURLToPath(new URL('../../../..', import.meta.url));
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'hosted-invocation-')));
+let scratch: string;
+beforeAll(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'hosted-invocation-')));
+});
 // The proofs are signed and checked at this instant, so none ages while a CLI starts from source.
 const now = Date.now();
 const fixtures: Awaited<ReturnType<typeof hostedFixture>>[] = [];
