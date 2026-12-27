@@ -1,3 +1,4 @@
+import { Action } from '@robota-sdk/product-design';
 import { MarkdownText } from '@robota-sdk/agent-ui-web/client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -51,6 +52,11 @@ export function FeedView({
   const [error, setError] = useState<string | undefined>(undefined);
   const [thread, setThread] = useState<string | undefined>(undefined);
   const [showCases, setShowCases] = useState(false);
+  const [reviewOnly, setReviewOnly] = useState(false);
+  const decisions = items?.filter(
+    (item) => item.question?.state === 'open' || item.approval?.state === 'pending',
+  );
+  const visible = reviewOnly ? decisions : items;
   // Where each started task stands, for the items of goals a task made; empty until the agent says.
   const [standing, setStanding] = useState<ReadonlyMap<string, TTaskProgress>>(new Map());
   const focused = useRef<HTMLLIElement>(null);
@@ -115,16 +121,29 @@ export function FeedView({
   return (
     <ViewFrame
       title="Feed"
-      actions={<Button onClick={() => setShowCases(true)}>View cases</Button>}
+      actions={<Action label="View cases" onClick={() => setShowCases(true)} />}
     >
       {error !== undefined && <Notice tone="error">{error}</Notice>}
-      {items !== undefined && items.length === 0 && (
+      {items !== undefined && (
+        <div role="group" aria-label="Feed filter" className="feed-filters">
+          <button type="button" aria-pressed={!reviewOnly} onClick={() => setReviewOnly(false)}>
+            All activity
+          </button>
+          <button type="button" aria-pressed={reviewOnly} onClick={() => setReviewOnly(true)}>
+            Needs you <span>{decisions?.length}</span>
+          </button>
+        </div>
+      )}
+      {reviewOnly && decisions?.length === 0 && (
+        <Notice>No questions or approvals are waiting.</Notice>
+      )}
+      {!reviewOnly && items !== undefined && items.length === 0 && (
         <Notice>
           Nothing new. Results from your goals and anything that needs you will show here.
         </Notice>
       )}
-      <ul className="flex max-w-3xl flex-col gap-2 p-4">
-        {(items ?? []).map((item) => {
+      <ul className="personal-feed">
+        {(visible ?? []).map((item) => {
           if (item.question !== undefined) {
             return (
               <QuestionCard
@@ -145,6 +164,7 @@ export function FeedView({
           return (
             <li
               key={item.id}
+              data-pending={pending}
               ref={sent ? focused : undefined}
               aria-current={sent ? 'true' : undefined}
               className={`rounded-lg border p-3 ${
@@ -165,7 +185,7 @@ export function FeedView({
               {item.kind === 'approval' || launched ? (
                 <p className="mt-1 whitespace-pre-wrap break-words text-[14px]">{item.body}</p>
               ) : (
-                <MarkdownText className="mt-1 text-[14px]">{item.body}</MarkdownText>
+                <MarkdownText className="feed-body mt-1">{item.body}</MarkdownText>
               )}
               {item.approval !== undefined && (
                 <p className="mt-2 break-all rounded-md bg-muted px-2 py-1.5 font-mono text-[12.5px]">
@@ -184,7 +204,7 @@ export function FeedView({
                   )}
                 </p>
               )}
-              <div className="mt-2 flex items-center gap-2">
+              <div className="mt-2 flex flex-wrap items-center gap-2">
                 {pending ? (
                   <>
                     <Button tone="primary" onClick={() => void act(item.id, 'approve')}>
@@ -214,7 +234,9 @@ export function FeedView({
           );
         })}
       </ul>
-      {onOpenOffer !== undefined && <OfferFeedEntries api={api} onOpenOffer={onOpenOffer} />}
+      {!reviewOnly && onOpenOffer !== undefined && (
+        <OfferFeedEntries api={api} onOpenOffer={onOpenOffer} />
+      )}
     </ViewFrame>
   );
 }

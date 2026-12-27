@@ -1,3 +1,4 @@
+import { Action, ProductMark } from '@robota-sdk/product-design';
 import {
   Compass,
   Hash,
@@ -68,9 +69,6 @@ export function moveTab(order: readonly TTab[], from: number, to: number): TTab[
   return next;
 }
 
-const rowClass = (active: boolean): string =>
-  `flex w-full items-center gap-3 rounded-full px-3 py-2 text-left text-[14px] font-medium hover:bg-hover ${active ? 'bg-hover text-foreground' : 'text-foreground/85'}`;
-
 /**
  * The menu: the person's tabs (fixed menus and spaces, in their order, which they can drag or move
  * with Alt+Up/Down), "Create space", the side chats, and a bottom bar with settings, search and a new
@@ -78,6 +76,7 @@ const rowClass = (active: boolean): string =>
  */
 export function Menu({
   order,
+  waiting,
   loading,
   spaces,
   current,
@@ -94,6 +93,7 @@ export function Menu({
   settingsOpen,
 }: {
   readonly order: readonly TTab[];
+  readonly waiting: number;
   /** The saved order is still on its way, so this one is a guess that cannot be changed yet. */
   readonly loading: boolean;
   readonly spaces: readonly ISpaceView[];
@@ -127,8 +127,35 @@ export function Menu({
     return { label: space?.name ?? 'Space', hint: 'Your space', icon: Hash };
   };
   return (
-    <nav aria-label="Menu" className="flex h-full w-64 flex-shrink-0 flex-col bg-sidebar">
-      <div className="px-5 pb-2 pt-5 text-[19px] font-semibold tracking-tight">Personal agent</div>
+    <nav aria-label="Menu" className="personal-nav">
+      <div className="personal-mast">
+        <ProductMark size={34} /> Personal agent
+      </div>
+      <div className="personal-shortcuts">
+        <Action
+          variant="primary"
+          label="New chat"
+          icon={<SquarePen aria-hidden size={17} />}
+          onClick={onNewChat}
+        />
+        <form
+          role="search"
+          className="min-w-0 flex-1"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (query.trim() !== '') onSearch(query.trim());
+          }}
+        >
+          <input
+            type="search"
+            aria-label="Search"
+            placeholder="Search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="personal-search"
+          />
+        </form>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <h2 className="px-3 pb-1 pt-3 text-[12px] font-medium text-muted-foreground">Tabs</h2>
         <ul aria-label="Tabs" aria-busy={loading} className="flex flex-col gap-0.5">
@@ -171,10 +198,15 @@ export function Menu({
                     onReorder(moveTab(order, index, index + step));
                     setRefocus(tab);
                   }}
-                  className={rowClass(current === tab)}
+                  className="personal-route"
                 >
                   <Icon aria-hidden className="h-5 w-5 flex-shrink-0" strokeWidth={1.75} />
                   <span className="truncate">{label}</span>
+                  {tab === 'feed' && waiting > 0 && (
+                    <span className="personal-waiting" aria-hidden title="Open questions">
+                      {waiting} {waiting === 1 ? 'question' : 'questions'}
+                    </span>
+                  )}
                 </button>
               </li>
             );
@@ -185,14 +217,13 @@ export function Menu({
           type="button"
           onClick={onCreateSpace}
           aria-current={current === 'create-space' ? 'page' : undefined}
-          className={rowClass(current === 'create-space')}
+          className="personal-route"
         >
           <SquarePlus aria-hidden className="h-5 w-5 flex-shrink-0" strokeWidth={1.75} />
           <span>Create space</span>
         </button>
         <p className="px-3 pt-1 text-[12.5px] leading-relaxed text-muted-foreground">
-          Make it yours: drag the tabs above to reorder them, or add a space for something you care
-          about.
+          Drag tabs or use Alt + ↑ / ↓ to reorder.
         </p>
         <div className="mx-3 my-3 border-t border-border" />
         <section aria-label="Side chats">
@@ -218,7 +249,7 @@ export function Menu({
                     type="button"
                     aria-label={`Remove ${sideChat.title} from side chats`}
                     onClick={() => onRemoveSideChat(sideChat.id)}
-                    className="hidden px-2 text-muted-foreground hover:text-foreground group-hover:block"
+                    className="p-2 text-muted-foreground hover:text-foreground"
                   >
                     ×
                   </button>
@@ -228,42 +259,15 @@ export function Menu({
           )}
         </section>
       </div>
-      <div className="flex flex-shrink-0 items-center gap-2 border-t border-border p-3">
-        <button
-          type="button"
-          aria-label="Settings"
-          aria-pressed={settingsOpen}
-          onClick={onSettings}
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-border hover:bg-hover"
-        >
-          <Settings aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-        </button>
-        <form
-          role="search"
-          className="min-w-0 flex-1"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (query.trim() !== '') onSearch(query.trim());
-          }}
-        >
-          <input
-            type="search"
-            aria-label="Search"
-            placeholder="Search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            className="h-10 w-full rounded-full border border-border bg-background px-4 text-[14px] outline-none focus:border-foreground/40"
-          />
-        </form>
-        <button
-          type="button"
-          aria-label="New chat"
-          onClick={onNewChat}
-          className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border border-border hover:bg-hover"
-        >
-          <SquarePen aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-        </button>
-      </div>
+      <button
+        type="button"
+        aria-pressed={settingsOpen}
+        onClick={onSettings}
+        className="personal-settings"
+      >
+        <Settings aria-hidden size={18} />
+        Settings
+      </button>
     </nav>
   );
 }

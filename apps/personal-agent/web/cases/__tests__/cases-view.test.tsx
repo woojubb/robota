@@ -124,7 +124,7 @@ describe('a question in the feed', () => {
     await waitFor(() => expect(answerQuestion).toHaveBeenCalledWith('feed-1', { choice: 'No' }));
     await waitFor(() => expect(screen.getByText(/You answered: No/u)).toBeTruthy());
     // The clicked button is gone, so the result is announced as a status instead of lost with it.
-    expect(screen.getByRole('status').textContent).toMatch(/You answered: No/u);
+    expect(screen.getByRole('status', { name: 'Answer' }).textContent).toMatch(/You answered: No/u);
     expect(screen.queryByRole('button', { name: 'Yes, it was me' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeTruthy();
     expect(answerQuestion).toHaveBeenCalledTimes(1);
@@ -147,8 +147,10 @@ describe('a question in the feed', () => {
     expect(closed.tagName).toBe('P');
     expect(closed.textContent).toBe(`Closed: ${resolution}`);
     // It follows the answered line, which stays the card's one status.
-    expect(closed.previousElementSibling).toBe(screen.getByRole('status'));
-    expect(screen.getByRole('status').textContent).toMatch(/^You answered: No/u);
+    expect(closed.previousElementSibling).toBe(screen.getByRole('status', { name: 'Answer' }));
+    expect(screen.getByRole('status', { name: 'Answer' }).textContent).toMatch(
+      /^You answered: No/u,
+    );
     expect(closed.getAttribute('role')).toBeNull();
     // A link or emphasis written in it stays literal.
     expect(container.querySelector('a')).toBeNull();
@@ -251,7 +253,7 @@ describe('a question in the feed', () => {
     await waitFor(() =>
       expect(screen.getByText('Your agent closed this case before you answered')).toBeTruthy(),
     );
-    expect(screen.getByRole('status').textContent).toBe(
+    expect(screen.getByRole('status', { name: 'Answer' }).textContent).toBe(
       'Your agent closed this case before you answered',
     );
     expect(screen.queryByRole('button', { name: 'No' })).toBeNull();

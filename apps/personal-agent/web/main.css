@@ -7,3 +7,310 @@
  */
 @source '../../../packages/agent-ui-web/src';
 @source './';
+
+.personal-shell {
+  font-family: var(--pd-font);
+  line-height: 1.5;
+}
+.personal-shell button:not(:disabled) {
+  cursor: pointer;
+}
+.personal-shell button {
+  touch-action: manipulation;
+}
+.personal-nav {
+  --muted-foreground: #b5cdc3;
+  --foreground: #f3fcf4;
+  --border: #36584f;
+  --hover: #254c42;
+  background: #103a32;
+  color: var(--foreground);
+  width: min(85vw, 17.5rem);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 0.5rem;
+  color-scheme: dark;
+}
+.personal-nav :focus-visible {
+  outline-color: #f9cd7b;
+}
+.personal-mast,
+.personal-route,
+.personal-settings {
+  display: flex;
+  gap: 0.8rem;
+  align-items: center;
+  padding: 0.65rem 0.85rem;
+  font-weight: 500;
+  font-size: 0.96rem;
+}
+.personal-mast {
+  letter-spacing: -0.035em;
+  padding: 1.5rem 0.9rem 1.35rem;
+  font-size: 1.38rem;
+  font-weight: 650;
+}
+.personal-mast svg {
+  outline: 1px solid #52756c;
+  border-radius: 0.55rem;
+}
+.personal-shortcuts {
+  padding: 0 0.65rem 0.8rem;
+  display: grid;
+  gap: 0.65rem;
+}
+.personal-shortcuts button {
+  width: 100%;
+  --color-accent: #b9efcc;
+  --color-text-on-accent: #103a32;
+  min-height: 2.65rem;
+}
+.personal-search {
+  border-radius: 0.68rem;
+  border: 1px solid #52756c;
+  padding: 0.6rem 0.9rem;
+  width: 100%;
+  background: #183f37;
+  color: inherit;
+  font-size: 1rem;
+}
+.personal-search::placeholder {
+  color: #bdd0c8;
+}
+.personal-route {
+  width: 100%;
+  border-radius: 0.58rem;
+  text-align: left;
+}
+.personal-settings {
+  border-top: 1px solid #36584f;
+  margin: 0.4rem 0.4rem 0;
+  padding-block: 1rem;
+}
+.personal-nav h2 {
+  font-family: var(--pd-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #b5cdc3;
+  padding-bottom: 0.55rem;
+}
+.personal-nav button:is(.personal-route, .personal-settings):hover {
+  background: #254c42;
+}
+.personal-nav button[aria-current],
+.personal-nav button[aria-pressed='true'] {
+  background: #30594f;
+  color: #fff;
+  font-weight: 650;
+}
+.personal-route[aria-current] svg {
+  color: #b9efcc;
+}
+.personal-waiting {
+  background: var(--pd-highlight);
+  color: #31280d;
+  white-space: nowrap;
+  padding: 0.1rem 0.4rem;
+  text-align: center;
+  margin-inline-start: auto;
+  border-radius: 0.42rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.personal-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.6rem clamp(0.6rem, 2vw, 1.7rem);
+  border-bottom: 1px solid var(--pd-rule);
+  background: var(--pd-panel);
+}
+.personal-tools button {
+  align-items: center;
+  min-height: 2.6rem;
+  border-radius: 0.6rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.9rem;
+  font-weight: 550;
+}
+.personal-tools button:not([aria-controls]) {
+  display: flex;
+  gap: 0.55rem;
+}
+.personal-tools button:disabled {
+  opacity: 0.5;
+}
+.personal-tools button:enabled:hover {
+  background: var(--pd-soft);
+}
+.personal-location {
+  margin-right: auto;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.personal-view {
+  --frame: 56rem;
+  min-height: 0;
+}
+.personal-title,
+.personal-content {
+  width: min(100%, var(--frame));
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.personal-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: clamp(1.25rem, 3vw, 2.5rem) 1.2rem 1rem;
+  gap: 1rem;
+}
+.personal-title h1 {
+  font-size: clamp(1.7rem, 3vw, 2.55rem);
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.045em;
+}
+.personal-content {
+  padding: 0 0.25rem 2.5rem;
+}
+.personal-content > * {
+  max-width: 100%;
+}
+.personal-content button {
+  min-height: 2.45rem;
+}
+.feed-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  margin: 0 1rem 1rem;
+  border-bottom: 1px solid var(--pd-rule);
+}
+.feed-filters button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0 0.8rem;
+  color: var(--pd-muted);
+  font-weight: 550;
+  font-size: 0.97rem;
+  border-bottom: 3px solid transparent;
+}
+.feed-filters button[aria-pressed='true'] {
+  color: var(--pd-accent);
+  border-color: currentColor;
+  font-weight: 700;
+}
+.feed-filters span {
+  background: var(--pd-highlight);
+  color: #3b2f13;
+  min-width: 1.45rem;
+  line-height: 1.32rem;
+  padding-inline: 0.35rem;
+  font-size: 0.8rem;
+  border-radius: 0.4rem;
+  font-weight: 700;
+}
+.personal-feed {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 1rem 1.25rem;
+}
+.personal-feed > li {
+  padding: clamp(1rem, 2vw, 1.55rem);
+  background: var(--pd-panel);
+  border: 1px solid var(--pd-rule);
+  border-radius: 0.9rem;
+}
+.personal-feed > li[data-pending='true'] {
+  box-shadow: inset 4px 0 0 var(--pd-highlight);
+}
+.personal-feed > li[aria-current='true'] {
+  border-color: var(--pd-accent);
+}
+.personal-feed > li > :first-child {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.45rem 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+.personal-feed > li > :first-child > span:first-child {
+  color: var(--pd-accent);
+  font-family: var(--pd-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.07em;
+  font-weight: 600;
+}
+.personal-feed > li > :first-child h2 {
+  grid-area: 2 / 1 / auto / -1;
+  font-size: 1.18rem;
+  line-height: 1.35;
+  letter-spacing: -0.018em;
+  color: var(--pd-ink);
+}
+.personal-feed > li > :first-child span:last-child {
+  font-size: 0.78rem;
+}
+.personal-feed > li > p:not(.font-mono),
+.personal-feed > li > .feed-body {
+  font-size: 0.96rem;
+}
+.personal-feed > li > .flex {
+  flex-wrap: wrap;
+}
+.personal-feed > li > .flex > span {
+  flex-wrap: wrap;
+}
+.personal-feed > li > div:has(button) {
+  margin-top: 1rem;
+}
+@media (min-width: 768px) {
+  .personal-tools[data-chat='false'] {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .personal-tools button:not([aria-controls]) {
+    padding-inline: 0.45rem;
+  }
+  .personal-tools button:not([aria-controls]) span {
+    display: none;
+  }
+  .personal-tools button {
+    justify-content: center;
+    min-width: 2.7rem;
+  }
+  .personal-tools {
+    padding-block: 0.3rem;
+  }
+  .personal-view input,
+  .personal-view textarea {
+    font-size: 1rem;
+  }
+  .personal-content button {
+    min-height: 2.75rem;
+  }
+  .personal-feed {
+    padding-inline: 0.55rem;
+  }
+  .personal-feed > li > :first-child {
+    grid-template-columns: 1fr;
+    gap: 0.25rem;
+  }
+  .personal-feed > li > :first-child span:last-child {
+    margin-left: 0;
+    grid-row: 3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #personal-navigation {
+    transition: none;
+  }
+}

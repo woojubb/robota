@@ -98,16 +98,23 @@ function Shell({
   const [focusOffer, setFocusOffer] = useState<string | undefined>(undefined);
   // On a narrow screen the closed drawer is off screen: it leaves the focus order and the
   // accessibility tree until it opens.
+  const trigger = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const narrow = useNarrowScreen();
   useEffect(() => {
     const element = drawer.current;
     if (element === null) return;
     element.inert = narrow && !drawerOpen;
+    if (narrow && drawerOpen)
+      element.querySelector<HTMLElement>('[aria-current="page"],button')?.focus();
   }, [narrow, drawerOpen]);
+  const closeDrawer = (): void => {
+    setDrawerOpen(false);
+    trigger.current?.focus();
+  };
   const show = (next: TView): void => {
     setView(next);
-    setDrawerOpen(false);
+    if (drawerOpen) closeDrawer();
     // A suggestion's card stays open only for the visit the Feed sent the person on.
     setFocusOffer(undefined);
   };
@@ -322,29 +329,31 @@ function Shell({
   };
   const openSpace = view.startsWith('space:') ? view.slice('space:'.length) : undefined;
   // The agent's messages for the person and the count of questions waiting, whichever tab is showing.
-  const { setWaiting } = usePageNotifications(api, () => show('feed'));
+  const { waiting, setWaiting } = usePageNotifications(api, () => show('feed'));
   const countWaiting = useCallback(
     (items: readonly IFeedItemView[]) => setWaiting(openQuestionCount(items)),
     [setWaiting],
   );
   return (
-    <div className="relative flex h-full w-full overflow-hidden bg-background text-foreground">
+    <div className="personal-shell relative flex h-full w-full overflow-hidden bg-background text-foreground">
       {drawerOpen && (
         <button
           type="button"
           aria-label="Close menu"
-          onClick={() => setDrawerOpen(false)}
+          onClick={closeDrawer}
           className="fixed inset-0 z-30 bg-black/40 md:hidden"
         />
       )}
       <div
+        id="personal-navigation"
         ref={drawer}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') setDrawerOpen(false);
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) closeDrawer();
         }}
         className={`fixed inset-y-0 left-0 z-40 border-r border-border transition-transform md:static md:translate-x-0 ${drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}
       >
         <Menu
+          waiting={waiting}
           order={order}
           loading={orderPending}
           spaces={spaces}
@@ -371,135 +380,143 @@ function Shell({
         />
       </div>
       <main className="relative flex min-w-0 flex-1 flex-col">
-        <button
-          type="button"
-          aria-label="Open menu"
-          onClick={() => setDrawerOpen(true)}
-          className="absolute left-3 top-2 z-20 flex h-9 w-9 items-center justify-center rounded-full border border-border bg-background md:hidden"
-        >
-          <MenuIcon aria-hidden className="h-5 w-5" strokeWidth={1.75} />
-        </button>
-        <div className={view === 'chat' ? 'relative flex h-full min-h-0' : 'hidden'}>
-          <div className="relative min-w-0 flex-1">
-            <SessionSurface
-              state={
-                hosted && !chatReady && chat.status === 'connected'
-                  ? { ...chat, status: 'connecting' }
-                  : chat
-              }
-              surface="web"
-              draftMode="persistent"
-              onOpenModelSettings={() => show('settings')}
-              {...(hosted && { onHostedRetry: chat.retryConnection })}
-              browserTextAttachments
-              sessionBoundComposer
-            />
-            {side === undefined && !browserOpen && (
+        <header className="personal-tools" data-chat={view === 'chat'}>
+          <button
+            ref={trigger}
+            type="button"
+            aria-label="Open menu"
+            aria-controls="personal-navigation"
+            aria-expanded={drawerOpen}
+            onClick={() => setDrawerOpen(true)}
+            className="md:hidden"
+          >
+            <MenuIcon aria-hidden size={20} />
+          </button>
+          <span className="personal-location">{view === 'chat' ? 'Chat' : 'Personal agent'}</span>
+          {view === 'chat' && side === undefined && !browserOpen && (
+            <>
               <button
                 type="button"
                 aria-label="Agent browser"
                 title="Watch your agent's browser"
                 onClick={() => setBrowserOpen(true)}
-                className="absolute bottom-56 right-5 z-10 flex h-12 w-12 items-center justify-center rounded-full border border-border bg-background shadow-md hover:bg-hover"
               >
-                <Globe aria-hidden className="h-6 w-6" strokeWidth={1.75} />
+                <Globe aria-hidden size={17} />
+                <span>Browser</span>
               </button>
-            )}
-            {side === undefined && !browserOpen && (
               <button
                 type="button"
                 aria-label="Side chat"
                 title="Ask something on the side"
                 disabled={hosted && !chatReady}
                 onClick={() => openSide()}
-                className="absolute bottom-40 right-5 z-10 flex h-12 w-12 items-center justify-center rounded-full border border-border bg-background shadow-md hover:bg-hover"
               >
-                <MessageCircle aria-hidden className="h-6 w-6" strokeWidth={1.75} />
+                <MessageCircle aria-hidden size={17} />
+                <span>Side chat</span>
               </button>
+            </>
+          )}
+        </header>
+        <div className="relative min-h-0 flex-1" inert={narrow && drawerOpen}>
+          <div className={view === 'chat' ? 'relative flex h-full min-h-0' : 'hidden'}>
+            <div className="relative min-w-0 flex-1">
+              <SessionSurface
+                state={
+                  hosted && !chatReady && chat.status === 'connected'
+                    ? { ...chat, status: 'connecting' }
+                    : chat
+                }
+                surface="web"
+                draftMode="persistent"
+                onOpenModelSettings={() => show('settings')}
+                {...(hosted && { onHostedRetry: chat.retryConnection })}
+                browserTextAttachments
+                sessionBoundComposer
+              />
+            </div>
+            {side !== undefined && (
+              <SideChat
+                key={side.key}
+                wsUrl={wsUrl}
+                hosted={hosted}
+                {...(mainSessionId !== undefined && { mainSessionId })}
+                {...(side.resumeId !== undefined && { resumeId: side.resumeId })}
+                {...(side.context !== undefined && { context: side.context })}
+                canBringBack={canBringBack && chatReady}
+                onStarted={sideStarted}
+                onBringBack={bringBack}
+                onClose={() => setSide(undefined)}
+                onOpenModelSettings={() => show('settings')}
+              />
+            )}
+            {browserOpen && side === undefined && (
+              <BrowserPanel
+                api={api}
+                onStop={() => chat.send({ type: 'abort' })}
+                onClose={() => setBrowserOpen(false)}
+              />
             )}
           </div>
-          {side !== undefined && (
-            <SideChat
-              key={side.key}
-              wsUrl={wsUrl}
-              hosted={hosted}
-              {...(mainSessionId !== undefined && { mainSessionId })}
-              {...(side.resumeId !== undefined && { resumeId: side.resumeId })}
-              {...(side.context !== undefined && { context: side.context })}
-              canBringBack={canBringBack && chatReady}
-              onStarted={sideStarted}
-              onBringBack={bringBack}
-              onClose={() => setSide(undefined)}
-              onOpenModelSettings={() => show('settings')}
-            />
-          )}
-          {browserOpen && side === undefined && (
-            <BrowserPanel
+          {view === 'feed' && (
+            <FeedView
               api={api}
-              onStop={() => chat.send({ type: 'abort' })}
-              onClose={() => setBrowserOpen(false)}
+              onOpenGoal={showGoal}
+              onOpenTask={showTask}
+              onOpenOffer={showOffer}
+              {...(focusLaunch !== undefined && { focusLaunch })}
+              onItems={countWaiting}
             />
           )}
+          {view === 'connectors' && <ConnectorsView api={api} />}
+          {view === 'browse' && (
+            <BrowseView
+              api={api}
+              onOpenGoal={showGoal}
+              onOpenFeed={showReport}
+              {...(focusLaunch !== undefined && { focusLaunch })}
+              {...(focusOffer !== undefined && { focusOffer })}
+            />
+          )}
+          {view === 'ideas' && <IdeasView api={api} onOpenGoal={showGoal} />}
+          {view === 'goals' && <GoalsView api={api} openGoal={openGoal} onOpenGoal={setOpenGoal} />}
+          {view === 'library' && (
+            <LibraryView api={api} openPage={openPage} onOpenPage={setOpenPage} />
+          )}
+          {openSpace !== undefined && (
+            <SpaceView
+              key={openSpace}
+              api={api}
+              spaceId={openSpace}
+              onStartChat={startChat}
+              canStartChat={!hosted || (chatReady && transcriptReady === true)}
+              onChanged={() => void reloadTabs()}
+              onRemoved={() => {
+                void reloadTabs();
+                show('chat');
+              }}
+            />
+          )}
+          {view === 'create-space' && (
+            <CreateSpaceView
+              api={api}
+              onCreated={(space) => {
+                setSpaces((current) => [...current, space]);
+                void reloadTabs();
+                show(spaceTab(space.id));
+              }}
+              onCancel={() => show('chat')}
+            />
+          )}
+          {view === 'search' && (
+            <SearchView
+              key={searchQuery?.at}
+              api={api}
+              {...(searchQuery !== undefined && { initialQuery: searchQuery.text })}
+              onOpenPage={showPage}
+            />
+          )}
+          {view === 'settings' && <SettingsView api={api} />}
         </div>
-        {view === 'feed' && (
-          <FeedView
-            api={api}
-            onOpenGoal={showGoal}
-            onOpenTask={showTask}
-            onOpenOffer={showOffer}
-            {...(focusLaunch !== undefined && { focusLaunch })}
-            onItems={countWaiting}
-          />
-        )}
-        {view === 'connectors' && <ConnectorsView api={api} />}
-        {view === 'browse' && (
-          <BrowseView
-            api={api}
-            onOpenGoal={showGoal}
-            onOpenFeed={showReport}
-            {...(focusLaunch !== undefined && { focusLaunch })}
-            {...(focusOffer !== undefined && { focusOffer })}
-          />
-        )}
-        {view === 'ideas' && <IdeasView api={api} onOpenGoal={showGoal} />}
-        {view === 'goals' && <GoalsView api={api} openGoal={openGoal} onOpenGoal={setOpenGoal} />}
-        {view === 'library' && (
-          <LibraryView api={api} openPage={openPage} onOpenPage={setOpenPage} />
-        )}
-        {openSpace !== undefined && (
-          <SpaceView
-            key={openSpace}
-            api={api}
-            spaceId={openSpace}
-            onStartChat={startChat}
-            canStartChat={!hosted || (chatReady && transcriptReady === true)}
-            onChanged={() => void reloadTabs()}
-            onRemoved={() => {
-              void reloadTabs();
-              show('chat');
-            }}
-          />
-        )}
-        {view === 'create-space' && (
-          <CreateSpaceView
-            api={api}
-            onCreated={(space) => {
-              setSpaces((current) => [...current, space]);
-              void reloadTabs();
-              show(spaceTab(space.id));
-            }}
-            onCancel={() => show('chat')}
-          />
-        )}
-        {view === 'search' && (
-          <SearchView
-            key={searchQuery?.at}
-            api={api}
-            {...(searchQuery !== undefined && { initialQuery: searchQuery.text })}
-            onOpenPage={showPage}
-          />
-        )}
-        {view === 'settings' && <SettingsView api={api} />}
       </main>
     </div>
   );
