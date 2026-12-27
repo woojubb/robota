@@ -13,6 +13,11 @@
 @source '../../agent-ui-web/src';
 @source './';
 
+/* A workspace can wait indefinitely. Let its status dot settle so an idle window releases its frames. */
+.agent-ui .bg-warning.animate-pulse {
+  animation-iteration-count: 1;
+}
+
 .workspace {
   height: 100dvh;
   background: var(--pd-canvas);
