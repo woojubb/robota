@@ -16,6 +16,7 @@ import {
 
 import { MAX_TOOL_OUTPUT_CHARS, type IAgentMcpServer } from './agent-run.js';
 import { watchConsent } from './consent.js';
+import { mcpToolIndex } from './contract/mcp-tools.js';
 import { egressFetch } from './egress-fetch.js';
 import {
   MCP_TOOLS,
@@ -57,7 +58,6 @@ const MAX_NAMED_CHARS = 230;
 /** Of one server tool's schema, which goes to the model with every call. */
 const MAX_SCHEMA_CHARS = 65_536;
 const MAX_ARGUMENT_CHARS = 64;
-const PUBLIC_NAME = /[^A-Za-z0-9_-]/g;
 
 /**
  * Connects to each MCP server the run names and lists its tools, for one segment. Connections go
@@ -140,10 +140,14 @@ export async function connectMcpServers(
           );
         });
       const allowed = server.allowedTools ? new Set(server.allowedTools) : undefined;
-      for (const tool of discovery.tools.items.slice(0, MAX_TOOLS_PER_SERVER)) {
-        if (allowed && !allowed.has(tool.name)) continue;
-        const name = `${server.name}__${tool.name}`.replace(PUBLIC_NAME, '_').slice(0, 64);
-        if (tools.some((entry) => entry.name === name)) continue;
+      const eligible = discovery.tools.items.slice(0, MAX_TOOLS_PER_SERVER)
+        .filter((tool) => !allowed || allowed.has(tool.name));
+      const index = mcpToolIndex(server.name, eligible);
+      if (!index)
+        throw new ExecutionError('failed', `MCP server "${server.name}" has ambiguous tool names`, {
+          reason: 'agent.run/mcp-refused',
+        });
+      for (const [name, tool] of index) {
         const { parameters, refused } = serverParameters(
           tool.inputSchema as Record<string, unknown>,
         );

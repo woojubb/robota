@@ -68,6 +68,8 @@ interface IAgentRunState {
   messages: TLoopMessage[];
   modelCalls: number;
   pending?: IPendingResult[];
+  /** Only a pending approval needs the original server and raw tool behind the public name. */
+  mcpBindings?: { id: string; server: string; toolName: string }[];
   /** What a waiting run used of the web, so its bounds hold for the whole run and no longer. */
   web?: IWebUse;
 }
@@ -81,7 +83,7 @@ interface IPendingResult {
 
 type TOffer =
   | { kind: 'function'; judge: (given: Record<string, unknown>) => TJudged }
-  | { kind: 'mcp'; server: string; approval: boolean }
+  | { kind: 'mcp'; server: string; toolName: string; approval: boolean }
   | { kind: 'web' };
 
 /** Stands before a conversation the agent began: not every model takes one that no user opens. */
@@ -137,8 +139,8 @@ export async function runAgentSegment(
         [name, { kind: 'function', judge: argumentsJudge(parameters) }] as const,
     ),
   );
-  for (const tool of hosted?.tools ?? [])
-    offers.set(tool.name, { kind: 'mcp', server: tool.server, approval: tool.requireApproval });
+  for (const { name, server, toolName, requireApproval } of hosted?.tools ?? [])
+    offers.set(name, { kind: 'mcp', server, toolName, approval: requireApproval });
   for (const tool of web?.tools ?? []) offers.set(tool.name, { kind: 'web' });
   const offered: IAgentTool[] = [
     ...request.tools.map((tool) => ({
@@ -159,7 +161,7 @@ export async function runAgentSegment(
       modelCalls = saved?.modelCalls ?? 0;
       const results = await resultsInCallOrder(
         messages,
-        saved?.pending ?? [],
+        saved,
         context.answer as IAgentRunAnswer,
         offers,
         hosted,
@@ -234,6 +236,7 @@ export async function runAgentSegment(
       // Calls the caller must serve go to the caller; web calls and MCP calls without approval run
       // here; the loop answers the rest itself, as tool errors the model can read and recover from.
       const asked: IAgentToolCall[] = [];
+      const mcpBindings: NonNullable<IAgentRunState['mcpBindings']> = [];
       const pending: IPendingResult[] = [];
       const resultSteps: TAgentStep[] = [];
       const runHere: { call: ILoopToolCall; args: Record<string, unknown>; server?: string }[] = [];
@@ -260,6 +263,8 @@ export async function runAgentSegment(
         } else if (offer.kind === 'mcp' && !offer.approval) {
           runHere.push({ call, args, server: offer.server });
         } else {
+          if (offer.kind === 'mcp')
+            mcpBindings.push({ id: call.id, server: offer.server, toolName: offer.toolName });
           asked.push({
             id: call.id,
             name: call.name,
@@ -282,6 +287,7 @@ export async function runAgentSegment(
           messages,
           modelCalls,
           pending,
+          ...(mcpBindings.length > 0 && { mcpBindings }),
           ...(web ? { web: web.use } : {}),
         };
         if (tooLarge(state)) throw conversationTooLarge();
@@ -336,7 +342,7 @@ function saidIn(messages: TLoopMessage[]): string {
  */
 async function resultsInCallOrder(
   messages: TLoopMessage[],
-  pending: IPendingResult[],
+  saved: IAgentRunState | undefined,
   answer: IAgentRunAnswer,
   offers: Map<string, TOffer>,
   hosted: IHostedTools | undefined,
@@ -344,10 +350,22 @@ async function resultsInCallOrder(
 ): Promise<{ messages: TLoopMessage[]; steps: TAgentStep[] }> {
   const last = [...messages].reverse().find((message) => message.role === 'assistant');
   const calls = last && last.role === 'assistant' ? (last.toolCalls ?? []) : [];
+  // Discovery runs again on resume. Validate the whole approval batch before any server call.
+  for (const result of answer.toolResults) {
+    if (!('approve' in result) || !result.approve) continue;
+    const matches = calls.filter(({ id }) => id === result.toolCallId);
+    const offer = matches.length === 1 ? offers.get(matches[0].name) : undefined;
+    const binding = saved?.mcpBindings?.find(({ id }) => id === result.toolCallId);
+    if (!binding || offer?.kind !== 'mcp' || offer.server !== binding.server ||
+        offer.toolName !== binding.toolName)
+      throw new ExecutionError('failed', 'Cannot verify the original approved MCP tool', {
+        reason: 'agent.run/mcp-refused',
+      });
+  }
   const out: TLoopMessage[] = [];
   const steps: TAgentStep[] = [];
   for (const call of calls) {
-    const own = pending.find((result) => result.toolCallId === call.id);
+    const own = saved?.pending?.find((result) => result.toolCallId === call.id);
     if (own) {
       out.push({ role: 'tool', ...own });
       continue;
