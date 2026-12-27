@@ -196,3 +196,28 @@ describe('readProviderSettings env-default integration', () => {
     ).toThrow(ProviderConfigError);
   });
 });
+
+describe('incompatible default credentials', () => {
+  const message = 'Choose a compatible API key.';
+  it.each([
+    { variable: 'SESSION_TOKEN', reads: [] },
+    { variable: 'CUSTOM_KEY', reads: ['CUSTOM_KEY'] },
+  ])('rejects $variable without selecting another account', ({ variable, reads }) => {
+    const selected = definition({
+      type: 'test',
+      defaults: { model: 'test', apiKey: '$ENV:' + variable },
+      credentialRequirement: {
+        anyOf: ['apiKey'],
+        incompatible: { environmentNames: ['SESSION_TOKEN'], prefixes: ['session-'], message },
+      },
+    });
+    const calls: string[] = [];
+    expect(() =>
+      resolveEnvDefaultProvider([selected, GEMINI], (name) => {
+        calls.push(name);
+        return name === variable ? 'session-private' : 'ordinary-key';
+      }),
+    ).toThrow(new ProviderConfigError(message));
+    expect(calls).toEqual(reads);
+  });
+});

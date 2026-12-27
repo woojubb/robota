@@ -1,9 +1,4 @@
 import {
-  findProviderDefinition,
-  getIncompatibleCredentialMessage,
-  getProviderCredentialRequirement,
-} from '@robota-sdk/agent-core';
-import {
   checkSettingsDocument,
   getProviderProfileCredentialMismatch,
   ProviderConfigError,
@@ -166,18 +161,11 @@ export async function ensureProviderConfig(
     return false;
   };
   if (hasUsableSelection()) return;
-  if (ctx.provider === undefined) {
-    const fallback = resolveEnvDefaultProvider(providerDefinitions, environment);
-    if (fallback !== undefined) {
-      const definition = findProviderDefinition(providerDefinitions, fallback.name);
-      const mismatch = getIncompatibleCredentialMessage(
-        getProviderCredentialRequirement(definition),
-        fallback.apiKey,
-        fallback.apiKeyEnv,
-      );
-      if (mismatch !== undefined) throw new ProviderConfigError(mismatch);
-      return;
-    }
+  if (
+    ctx.provider === undefined &&
+    resolveEnvDefaultProvider(providerDefinitions, environment) !== undefined
+  ) {
+    return;
   }
   const checkInteractive = options.isInteractive ?? (() => false);
   if (!checkInteractive()) {

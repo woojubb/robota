@@ -58,9 +58,20 @@ describe('provider credential compatibility', () => {
     expect(env).not.toHaveBeenCalledWith('session-pasted');
   });
 
-  it.each([{ apiKey: '$ENV:session-pasted' }, { apiKeyRef: reference }])(
+  it.each([
+    { credential: { apiKey: '$ENV:session-pasted' }, resolved: {} },
+    { credential: { apiKeyRef: reference }, resolved: { apiKey: 'session-private' } },
+    {
+      credential: { apiKeyRef: reference },
+      resolved: { apiKey: 'opaque', apiKeyEnv: 'SESSION_TOKEN' },
+    },
+    {
+      credential: { apiKeyRef: reference },
+      resolved: { apiKey: 'opaque', sourceEnvVar: 'SESSION_TOKEN' },
+    },
+  ])(
     'refuses an incompatible credential before a probe without echoing it (case %#)',
-    async (credential) => {
+    async ({ credential, resolved }) => {
       const probeProfile = vi.fn().mockResolvedValue({ ok: true, message: 'connected' });
       const result = await testProviderProfileCommand(
         'work',
@@ -73,12 +84,11 @@ describe('provider credential compatibility', () => {
             readTargetSettings: vi.fn(),
             writeTargetSettings: vi.fn(),
           },
-          resolveCredential: async (config) => ({ ...config, apiKey: 'session-private' }),
+          resolveCredential: async (config) => ({ ...config, ...resolved }),
         },
       );
       expect(result.success).toBe(false);
-      expect(result.message).toContain(message);
-      expect(result.message).not.toMatch(/session-(private|pasted)/);
+      expect(result.message).toBe(message);
       expect(probeProfile).not.toHaveBeenCalled();
     },
   );

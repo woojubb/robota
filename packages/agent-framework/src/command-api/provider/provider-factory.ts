@@ -1,11 +1,14 @@
 import {
   ENV_REFERENCE_PREFIX,
   createProviderFromConfig,
+  getProviderCredentialRequirement,
   isEnvReference,
 } from '@robota-sdk/agent-core';
 
 import { resolveProviderEnvironment } from './provider-environment.js';
 import { readMergedProviderSettingsFromSources, resolveActiveProvider } from './provider-merge.js';
+
+import { resolveCheckedApiKey } from './provider-settings.js';
 
 import type { TProviderEnvironment } from './provider-environment.js';
 import type { TProviderSettingsDocument } from './provider-settings.js';
@@ -62,15 +65,20 @@ export function resolveEnvDefaultProvider(
     if (!isEnvReference(defaults.apiKey)) continue;
     const envName = defaults.apiKey.slice(ENV_REFERENCE_PREFIX.length).trim();
     if (envName.length === 0) continue;
-    const envValue = resolve(envName);
-    if (envValue === undefined || envValue.length === 0) continue;
+    const result = resolveCheckedApiKey(
+      defaults.apiKey,
+      getProviderCredentialRequirement(definition),
+      resolve,
+    );
+    if (result === 'missing') continue;
+    if ('message' in result) throw new ProviderConfigError(result.message);
     // The key is resolved here (profile-path parity: resolveActiveProvider also returns
     // resolved keys via normalizeProviderConfig); the env var NAME travels separately in
     // sourceEnvVar so notices never need the value.
     return {
       name: definition.type,
       model: defaults.model,
-      apiKey: envValue,
+      apiKey: result.apiKey,
       ...(defaults.baseURL !== undefined && { baseURL: defaults.baseURL }),
       ...(defaults.timeout !== undefined && { timeout: defaults.timeout }),
       ...(defaults.options !== undefined && { options: defaults.options }),
@@ -102,7 +110,9 @@ export function readProviderSettings(
     return envDefault;
   }
 
-  throw new ProviderConfigError('No provider configuration found. Configure a provider before starting a session.');
+  throw new ProviderConfigError(
+    'No provider configuration found. Configure a provider before starting a session.',
+  );
 }
 
 export function createProviderFromSettings<D extends TProviderDefinition = IProviderDefinition>(

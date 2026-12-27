@@ -56,6 +56,7 @@ export async function testProviderProfileCommand(
       ? undefined
       : resolveEnvReference(profile.apiKey, resolveEnvironment);
   let resolvedProfile = { ...profile, ...(apiKey === undefined ? {} : { apiKey }) };
+  let credentialSource: string | undefined;
   if (profile.apiKeyRef !== undefined) {
     if (options.resolveCredential === undefined)
       return {
@@ -76,6 +77,7 @@ export async function testProviderProfileCommand(
         ),
       );
       resolvedProfile = { ...profile, apiKey: resolved.apiKey };
+      credentialSource = resolved.apiKeyEnv ?? resolved.sourceEnvVar;
     } catch {
       return {
         message: `Provider "${profileName}" credential could not be read. Run /provider reconnect ${profileName}.`,
@@ -83,7 +85,11 @@ export async function testProviderProfileCommand(
       };
     }
   }
-  const mismatch = getIncompatibleCredentialMessage(requirement, resolvedProfile.apiKey);
+  const mismatch = getIncompatibleCredentialMessage(
+    requirement,
+    resolvedProfile.apiKey,
+    credentialSource,
+  );
   if (mismatch !== undefined) return { message: mismatch, success: false };
   const result = await probe(resolvedProfile);
   return {

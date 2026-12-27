@@ -217,18 +217,18 @@ export function buildProviderProfile(
         ? (input.apiKey ?? defaults.apiKey)
         : undefined;
   if (input.apiKeyEnv !== undefined) {
-    const issue = apiKeyIssue(
+    const result = resolveCheckedApiKey(
       apiKey,
       getProviderCredentialRequirement(definition),
       resolveProviderEnvironment(options.env),
     );
-    if (issue === 'missing') {
+    if (result === 'missing') {
       throw new Error(
         `Environment variable ${input.apiKeyEnv} is not set — set it before configuring ` +
           `(the profile will reference $ENV:${input.apiKeyEnv})`,
       );
     }
-    if (issue) throw new Error(issue.message);
+    if ('message' in result) throw new Error(result.message);
   } else if (isApiKeyPlaintext(input.apiKey)) {
     const message = getIncompatibleCredentialMessage(
       getProviderCredentialRequirement(definition),
@@ -282,11 +282,11 @@ function assertCredentialHeldAsReference(
 
 type TCredentialIssue = 'missing' | { message: string };
 
-function apiKeyIssue(
+export function resolveCheckedApiKey(
   value: string | undefined,
   requirement: IProviderCredentialRequirement | undefined,
   resolve: TEnvResolver,
-): TCredentialIssue | undefined {
+): TCredentialIssue | { apiKey: string } {
   if (typeof value !== 'string' || !value) return 'missing';
   if (isEnvReference(value)) {
     const name = value.slice(ENV_REFERENCE_PREFIX.length).trim();
@@ -296,7 +296,7 @@ function apiKeyIssue(
   const key = resolveEnvReference(value, resolve);
   if (!key) return 'missing';
   const message = getIncompatibleCredentialMessage(requirement, key);
-  return message === undefined ? undefined : { message };
+  return message === undefined ? { apiKey: key } : { message };
 }
 
 /** A host-held reference is checked at use. Never include a resolved value in a diagnostic. */
@@ -308,12 +308,12 @@ export function providerCredentialIssue(
   const requirement = getProviderCredentialRequirement(definition);
   if (profile.apiKeyRef !== undefined || !requirement) return undefined;
   for (const field of requirement.anyOf) {
-    const issue = apiKeyIssue(
+    const result = resolveCheckedApiKey(
       profile[field] ?? definition?.defaults?.[field],
       requirement,
       resolve,
     );
-    if (issue !== 'missing') return issue;
+    if (result !== 'missing') return 'message' in result ? result : undefined;
   }
   return 'missing';
 }
