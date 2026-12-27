@@ -23,7 +23,9 @@ async function read(url: typeof USER | typeof ASSIGNED_ISSUES, token: string) {
   });
   if (response.status !== 200) {
     await response.body?.cancel().catch(() => undefined);
-    refuse(response.status === 401 || response.status === 403 ? 'sign_in_required' : 'unavailable');
+    // A forbidden issue read can be a rate limit or a missing permission on a valid token.
+    const signIn = response.status === 401 || (url === USER && response.status === 403);
+    refuse(signIn ? 'sign_in_required' : 'unavailable');
   }
   const result = await boundedJson(response, signal);
   if (JSON.stringify(result).includes(token)) refuse('unavailable');

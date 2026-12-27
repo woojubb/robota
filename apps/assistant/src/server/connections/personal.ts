@@ -4,6 +4,7 @@ import { textOf } from '@robota-sdk/service-kit';
 
 import type { IConnectionView } from '../../shared/contract';
 import type { ICore } from '../person/core';
+import { Refusal } from '../person/feature';
 import type { IPorts } from '../person/ports';
 import { listAssignedIssues } from './assigned-issues';
 import { callPersonalTool, McpDiscoveryFailure } from './discovery';
@@ -56,12 +57,15 @@ export function personalCalls(core: ICore, ports: IPorts) {
         return;
       }
       const { token, safeResult } = auth;
-      const issues = ports.connections.byName(row.server)?.method === 'github-issues';
-      const request = issues
+      const service = ports.connections.byName(row.server);
+      const request = service?.method === 'github-issues'
         ? listAssignedIssues(token)
         : callPersonalTool(row.url, token, row.tool, row.arguments, () => current(row));
       const output = safeResult(await request.catch((error: unknown) => {
-        if (error instanceof McpDiscoveryFailure && error.reason === 'sign_in')
+        const rejected = error instanceof McpDiscoveryFailure
+          ? error.reason === 'sign_in' && (error.status === 401 || service?.authentication === 'oauth')
+          : error instanceof Refusal && error.code === 'sign_in_required';
+        if (rejected)
           ports.connections.rejected(row.connectionId, token);
         return undefined;
       }));

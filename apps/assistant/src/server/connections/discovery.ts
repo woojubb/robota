@@ -15,7 +15,7 @@ export type TMcpDiscoveryFailure = 'invalid_url' | 'sign_in' | 'unavailable';
 
 /** Fixed error words: a remote response or a URL path may contain somebody's credential. */
 export class McpDiscoveryFailure extends Error {
-  constructor(readonly reason: TMcpDiscoveryFailure) {
+  constructor(readonly reason: TMcpDiscoveryFailure, readonly status?: 401 | 403) {
     super(reason);
     this.name = 'McpDiscoveryFailure';
   }
@@ -164,7 +164,7 @@ async function post(wire: IWire, message: Record<string, unknown>): Promise<Resp
   }
   if (response.status === 401 || response.status === 403) {
     await response.body?.cancel().catch(() => undefined);
-    throw new McpDiscoveryFailure('sign_in');
+    throw new McpDiscoveryFailure('sign_in', response.status);
   }
   if (!response.ok) {
     await response.body?.cancel().catch(() => undefined);

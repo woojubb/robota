@@ -298,6 +298,7 @@ function Connection({
   const host = new URL(connection.url).host;
   const issues = connection.method === 'github-issues';
   const oauth = connection.authentication === 'oauth';
+  const rejectedToken = connection.authentication === 'token' && connection.needsSignIn;
   const method = issues ? t.issuesMethod : oauth ? t.oauthMethod
     : connection.authentication === 'token' ? t.tokenMethod : t.method;
 
@@ -359,9 +360,9 @@ function Connection({
           <h3>{connection.name}</h3>
           <p className="connection-method">{method}</p>
         </div>
-        <span className="connection-state">
+        {!rejectedToken ? <span className="connection-state">
           {connection.state === 'responded' ? t.responded : t.discovered}
-        </span>
+        </span> : null}
       </div>
       <p className="connection-destination">{fill(t.destination, { host })}</p>
       <p className="connection-destination">{fill(t.server, { server: connection.server })}</p>
@@ -370,30 +371,32 @@ function Connection({
         <p className="connection-note">{fill(t.grantedScope, { scope: connection.scope || t.defaultScope })}</p>
         {connection.needsSignIn ? <p role="alert">{t.reconnect}</p> : null}
       </> : null}
-      <fieldset className="connection-tools" disabled={connection.needsSignIn}>
-        <legend>{t.tools}</legend>
-        <p className="connection-note">{issues ? t.issuesTool : t.toolFromServer}</p>
-        {connection.tools.length === 0 ? <p>{t.noTools}</p> : null}
-        {connection.tools.map((tool) => (
-          <label className="connection-tool" key={tool.name}>
-            <input
-              type="checkbox"
-              checked={selected.has(tool.name)}
-              disabled={busy}
-              onChange={() => toggle(tool.name)}
-            />
-            <span>
-              <strong>{tool.name}</strong>
-              <small>{issues ? t.readOnly : tool.readOnly ? t.reportedRead : t.mayWrite}</small>
-              {!issues && tool.description ? <small>{tool.description}</small> : null}
-            </span>
-          </label>
-        ))}
-      </fieldset>
-      {enabled.length === 0 && connection.tools.length > 0 ? (
-        <p className="connection-note">{t.noneEnabled}</p>
-      ) : null}
-      <p className="connection-note">{t.approval}</p>
+      {rejectedToken ? <p role="alert">{t.tokenRejected}</p> : <>
+        <fieldset className="connection-tools" disabled={connection.needsSignIn}>
+          <legend>{t.tools}</legend>
+          <p className="connection-note">{issues ? t.issuesTool : t.toolFromServer}</p>
+          {connection.tools.length === 0 ? <p>{t.noTools}</p> : null}
+          {connection.tools.map((tool) => (
+            <label className="connection-tool" key={tool.name}>
+              <input
+                type="checkbox"
+                checked={selected.has(tool.name)}
+                disabled={busy}
+                onChange={() => toggle(tool.name)}
+              />
+              <span>
+                <strong>{tool.name}</strong>
+                <small>{issues ? t.readOnly : tool.readOnly ? t.reportedRead : t.mayWrite}</small>
+                {!issues && tool.description ? <small>{tool.description}</small> : null}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {enabled.length === 0 && connection.tools.length > 0 ? (
+          <p className="connection-note">{t.noneEnabled}</p>
+        ) : null}
+        <p className="connection-note">{t.approval}</p>
+      </>}
       {connection.authentication === 'token' ? <div className="connection-replace">
         <p className="connection-note">{t.tokenScope}</p>
         <TextField label={t.replaceToken} note={t.replaceNote} type="password"
@@ -411,15 +414,17 @@ function Connection({
         </div>
       ) : null}
       <div className="actions">
-        <Button kind="main" disabled={!changed || busy || connection.needsSignIn} onClick={() => void save()}>
-          {t.save}
-        </Button>
+        {!rejectedToken ? (
+          <Button kind="main" disabled={!changed || busy || connection.needsSignIn} onClick={() => void save()}>
+            {t.save}
+          </Button>
+        ) : null}
         <Button kind="danger" disabled={busy} onClick={() => void disconnect()}>
           {t.remove}
         </Button>
       </div>
       {connection.authentication === 'token' ? <p className="connection-note">{t.localTokenRemoval}</p> : null}
-      {saved ? <p className="connections-notice" role="status">{t.saved}</p> : null}
+      {saved && !connection.needsSignIn ? <p className="connections-notice" role="status">{t.saved}</p> : null}
       <Problem text={problem ? fill(t.failure, { why: explain(problem) }) : undefined} />
     </article>
   );

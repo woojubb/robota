@@ -95,7 +95,7 @@ export function createOAuth(core: ICore, publicUrl: string) {
     },
     view(id: string) {
       const row = credential(id);
-      if (!row?.['grant_json']) return {};
+      if (!row?.['grant_json']) return row?.['reconnect'] === 1 ? { needsSignIn: true } : {};
       const grant = JSON.parse(textOf(row, 'grant_json')) as IGrant;
       return {
         issuer: grant.issuer, scope: grant.scope,
@@ -125,8 +125,7 @@ export function createOAuth(core: ICore, publicUrl: string) {
       return (value: string | undefined) => refresh && value?.includes(refresh) ? undefined : value;
     },
     rejected(id: string, token: string) {
-      sql.run(`UPDATE connection_credentials SET reconnect = 1
-        WHERE connection_id = ? AND token = ? AND grant_json IS NOT NULL`, id, token);
+      sql.run('UPDATE connection_credentials SET reconnect = 1 WHERE connection_id = ? AND token = ?', id, token);
     },
     prepareRevocation(id: string) {
       const row = credential(id);
