@@ -1,12 +1,5 @@
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import { confirmAction, isConfirmed, textAction } from '@robota-sdk/agent-core';
-import {
-  assertUnlinkedOwnerDirectory,
-  ensureOwnerOnlyDirectory,
-  writeOwnerOnlyFile,
-} from '@robota-sdk/agent-core/node';
-import { containsSensitiveMemoryContent, SkillCommandSource } from '@robota-sdk/agent-framework';
+import { PersonalSkills, refused, safeText, unsafe } from './personal-skills.js';
 
 import type { IUserInteraction } from '@robota-sdk/agent-core';
 import type {
@@ -29,16 +22,6 @@ const entry = {
 } as const;
 
 const usage = `Usage: /skill-save ${entry.argumentHint}. Example: ${entry.example}`;
-const refused = (message: string) => ({ success: false as const, message });
-const unsafe = 'Use plain text without secrets, shell expansion or placeholders.';
-
-// The skill engine expands variables, runs inline shell snippets and wraps instructions in a skill tag.
-function safeText(text: string): boolean {
-  return (
-    !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|!\x60|\$|<\/?skill\b/iu.test(text) &&
-    !containsSensitiveMemoryContent(text)
-  );
-}
 
 function lastReply(context: ICommandHostContext) {
   const reply = context.getSession().getHistory().at(-1);
@@ -76,10 +59,6 @@ function draftSkill(
   if (fromReply ? separator >= 0 : separator < 0) return refused(usage);
   const description = (fromReply ? text : text.slice(0, separator)).trim();
   if (!description) return refused(usage);
-  if (!/^[a-z][a-z0-9-]{0,63}$/u.test(name) || /^(?:list|con|prn|aux|nul|com\d|lpt\d)$/u.test(name))
-    return refused(
-      'Use a short skill name starting with a lowercase letter, with only lowercase letters, digits and hyphens.',
-    );
   if (!safeText(args)) return refused(unsafe);
   if (!fromReply) {
     const steps = text.slice(separator + 1).trim();
@@ -91,12 +70,6 @@ function draftSkill(
     return refused(
       'Ask for a completed, plain-text procedure first. No earlier reply was selected.',
     );
-  // Keep the full draft small enough for review in a terminal. Never silently truncate a procedure.
-  if (reply.steps.length > 1200 || reply.steps.split('\n').length > 16)
-    return refused(
-      'Ask for a shorter checklist of up to 1,200 characters and 16 lines, then run /skill-save --last again.',
-    );
-  if (!safeText(reply.steps.replaceAll('\n', ' '))) return refused(unsafe);
   return { name, description, steps: reply.steps, replyId: reply.id };
 }
 
@@ -154,58 +127,17 @@ export function withSkillSave(
 
       const draft = draftSkill(context, args);
       if ('success' in draft) return draft;
-      const { name, description } = draft;
-      const directory = join(userRoot, 'skills', name);
-      const file = join(directory, 'SKILL.md');
-      const taken = () =>
+      const reserved = (name: string) =>
         [...context.listCommands(), ...context.listSkills()].some(
           (item) => item.name.toLowerCase() === name,
-        ) || existsSync(directory);
-      const collision = `/${name} is already in use. Choose another name.`;
-      if (taken()) return refused(collision);
-      const steps = await reviewSteps(interaction, draft);
-      if (typeof steps !== 'string') return steps;
-      if (draft.replyId !== undefined) {
-        const current = lastReply(context);
-        if (current?.id !== draft.replyId || current.steps !== draft.steps)
-          return refused(
-            'The last reply changed during review. Check the conversation and run /skill-save again.',
-          );
-      }
-
-      try {
-        // A session caches its catalog. Check again against fresh project and user sources after review.
-        assertUnlinkedOwnerDirectory(directory, userRoot);
-        const current = new SkillCommandSource(workspace.contributionSources, workspace.skillRoots);
-        if (taken() || current.getCommands().some((item) => item.name.toLowerCase() === name))
-          return refused(collision);
-        ensureOwnerOnlyDirectory(join(userRoot, 'skills'), {
-          withinRoot: userRoot,
-          rejectSymlinks: true,
-        });
-        mkdirSync(directory, { mode: 0o700 });
-        const skill = [
-          '---',
-          `name: ${JSON.stringify(name)}`,
-          `description: ${JSON.stringify(description)}`,
-          'disable-model-invocation: true',
-          '---',
-          steps,
-          '',
-        ].join('\n');
-        writeOwnerOnlyFile(file, skill, {
-          createOnly: true,
-          beforeCommit: () => assertUnlinkedOwnerDirectory(directory, userRoot),
-        });
-      } catch {
-        return refused(
-          'Could not safely create a personal skill. Check the user skills directory and choose an unused name.',
         );
-      }
-      return {
-        success: true,
-        message: `Saved /${name}. Start a new session, check /skills and run /${name}.`,
+      const library = new PersonalSkills(userRoot, workspace, reserved);
+      const current = () => {
+        if (draft.replyId === undefined) return true;
+        const reply = lastReply(context);
+        return reply?.id === draft.replyId && reply.steps === draft.steps;
       };
+      return library.create(draft, () => reviewSteps(interaction, draft), current);
     },
   };
   return {
