@@ -6,7 +6,7 @@ import { CallError } from '../../app/client';
 import type { IDesk, IDeskActions } from '../../app/desk';
 import { renderOnDesk } from '../../dev/render';
 import { sampleDesk } from '../../dev/sample-desk';
-import { settle, unsubscribe } from '../browser';
+import { settle, subscribe, unsubscribe } from '../browser';
 import { readOwner, writeOwner } from '../owner';
 import { PushCard, PushRow } from '..';
 import { standInCaches } from './caches';
@@ -40,6 +40,8 @@ async function browser(
     : null;
   const onScreen = [{ close: () => log.push('close') }];
   const registration = {
+    scope: new URL('/app', location.origin).href,
+    active: { scriptURL: new URL('/worker.js', location.origin).href, state: 'activated' },
     getNotifications: async () => onScreen,
     pushManager: {
       getSubscription: async () => subscription,
@@ -76,7 +78,7 @@ async function browser(
     },
   });
   if (options.owner) await writeOwner(options.owner);
-  return { log, notification, held: () => subscription };
+  return { log, notification, registration, held: () => subscription };
 }
 const answers = {
   'PUT /devices': () => ({ devices: 1 }),
@@ -183,6 +185,55 @@ describe('notifications of this browser', () => {
     flip();
     await said(/^On\./u);
     expect(log.slice(-2)).toEqual(['unsubscribe', 'subscribe']);
+  });
+
+  it('reuses an existing subscription for the same person and application key', async () => {
+    const { log, held } = await browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
+    const original = held();
+    const { desk, calls } = sampleDesk('en', { pushKey: KEY }, answers);
+    await subscribe(desk);
+    expect(held()).toBe(original);
+    expect(log).toEqual(['register /worker.js for /app']);
+    expect(calls).toMatchObject([
+      { route: 'PUT /devices', body: { endpoint: 'https://push.example/old' } },
+    ]);
+  });
+
+  it('uses the worker that was registered even when another one controls this page', async () => {
+    const other = await browser({ subscribed: bytes(1, 2, 3) });
+    other.registration.scope = new URL('/', location.origin).href;
+    const { log } = await browser();
+    Object.defineProperty(navigator.serviceWorker, 'ready', {
+      value: Promise.resolve(other.registration),
+    });
+    const { desk, calls } = sampleDesk('en', { pushKey: KEY }, answers);
+    await subscribe(desk);
+    expect(other.log).toEqual([]);
+    expect(log).toEqual(['register /worker.js for /app', 'subscribe']);
+    expect(calls.map(({ route }) => route)).toEqual(['PUT /devices']);
+  });
+
+  it('leaves another script at the app scope alone on startup, press and sign-out', async () => {
+    const { log, held, registration } = await browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
+    registration.active.scriptURL = new URL('/different.js', location.origin).href;
+    const { desk, calls } = sampleDesk('en', { pushKey: KEY }, answers);
+    await settle(desk);
+    await expect(subscribe(desk)).rejects.toThrow();
+    await unsubscribe('p1', desk.call);
+    expect(log).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(held()).not.toBeNull();
+  });
+
+  it('never reports or ends a broader registration that happens to cover the app', async () => {
+    const { log, registration, held } = await browser({ subscribed: bytes(1, 2, 3), owner: 'p1' });
+    registration.scope = new URL('/', location.origin).href;
+    const { desk, calls } = sampleDesk('en', { pushKey: KEY }, answers);
+    await settle(desk);
+    await unsubscribe('p1', desk.call);
+    expect(log).toEqual([]);
+    expect(calls).toEqual([]);
+    expect(held()).not.toBeNull();
   });
 
   it('of another person are named as such, and taken over on a press', async () => {

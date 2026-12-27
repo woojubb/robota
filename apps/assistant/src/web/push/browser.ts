@@ -2,12 +2,12 @@
  * The notifications of this browser as the browser itself knows them. Whether they can be on is asked
  * without a question to the person; the browser's question comes only from `subscribe`, on a press.
  */
+import { browserPush, madeWithPushKey } from '@robota-sdk/service-kit/web';
+
 import type { TCall } from '../app/client';
 import { clearOwner, readOwner, writeOwner } from './owner';
 
-const WORKER = '/worker.js';
-const SCOPE = '/app';
-const READY_MS = 10_000;
+const push = browserPush({ scope: '/app', script: '/worker.js', readyMs: 10_000 });
 const LABEL_CHARS = 80;
 
 export type TStanding = 'impossible' | 'refused' | 'off' | 'on' | 'other';
@@ -23,30 +23,15 @@ const supported = (): boolean =>
   'PushManager' in window &&
   'Notification' in window;
 
-const keyBytes = (key: string): Uint8Array<ArrayBuffer> =>
-  Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), (char) =>
-    char.charCodeAt(0),
-  );
-
-function madeWith(subscription: PushSubscription, key: string): boolean {
-  const used = subscription.options.applicationServerKey;
-  const wanted = keyBytes(key);
-  const bytes = used ? new Uint8Array(used) : new Uint8Array();
-  return bytes.length === wanted.length && bytes.every((byte, index) => byte === wanted[index]);
-}
-
-async function existing(): Promise<PushSubscription | null> {
-  const registration = await navigator.serviceWorker.getRegistration(SCOPE);
-  return (await registration?.pushManager.getSubscription()) ?? null;
-}
-
 export async function standing({ person, pushKey }: ISubscriber): Promise<TStanding> {
   if (!supported() || !pushKey) return 'impossible';
   if (Notification.permission === 'denied') return 'refused';
-  const subscription = await existing();
+  const subscription = await push.current();
   if (!subscription) return 'off';
   if ((await readOwner()) !== person) return 'other';
-  return Notification.permission === 'granted' && madeWith(subscription, pushKey) ? 'on' : 'off';
+  return Notification.permission === 'granted' && madeWithPushKey(subscription, pushKey)
+    ? 'on'
+    : 'off';
 }
 
 /** A name for this browser, as far as it gives one. */
@@ -70,33 +55,12 @@ async function tell(call: TCall, subscription: PushSubscription): Promise<void> 
   });
 }
 
-async function ready(): Promise<ServiceWorkerRegistration> {
-  await navigator.serviceWorker.register(WORKER, { scope: SCOPE });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([
-      navigator.serviceWorker.ready,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('The worker did not start')), READY_MS);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /** Ends what is there for another key or person, subscribes, and tells the service; all of it or nothing. */
 export async function subscribe({ person, pushKey, call }: ISubscriber): Promise<void> {
-  const { pushManager } = await ready();
-  let subscription = await pushManager.getSubscription();
-  if (subscription && (!madeWith(subscription, pushKey) || (await readOwner()) !== person)) {
-    await subscription.unsubscribe();
-    subscription = null;
-  }
-  subscription ??= await pushManager.subscribe({
-    userVisibleOnly: true,
-    applicationServerKey: keyBytes(pushKey),
-  });
+  const subscription = await push.subscribe(
+    () => pushKey,
+    async () => (await readOwner()) === person,
+  );
   try {
     await tell(call, subscription);
     await writeOwner(person);
@@ -113,13 +77,13 @@ export async function unsubscribe(person: string, call?: TCall): Promise<void> {
 
 /** In the browser first: what the service still sends then reaches nobody. */
 async function end(call?: TCall): Promise<void> {
-  const subscription = await existing();
+  const subscription = await push.current();
   await clearOwner();
   if (!subscription) return;
   const { endpoint } = subscription;
   await subscription.unsubscribe();
   // What is still on the screen was for this person too.
-  const registration = await navigator.serviceWorker.getRegistration(SCOPE);
+  const registration = await push.registration();
   for (const shown of (await registration?.getNotifications()) ?? []) shown.close();
   await call?.('DELETE /devices', { body: { endpoint } });
 }
@@ -131,6 +95,6 @@ async function end(call?: TCall): Promise<void> {
 export async function settle(who: ISubscriber): Promise<void> {
   const now = await standing(who);
   if (now === 'other') return end();
-  const subscription = now === 'on' ? await existing() : null;
+  const subscription = now === 'on' ? await push.current() : null;
   if (subscription) await tell(who.call, subscription);
 }
