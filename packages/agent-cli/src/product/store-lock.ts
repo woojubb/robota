@@ -1,7 +1,12 @@
+import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, rmdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
-import { createProcessMarkers, PROCESS_MARKER_SUFFIX } from '@robota-sdk/agent-os/node-lock';
+import {
+  createProcessMarkers,
+  createProcessOperationLock,
+  PROCESS_MARKER_SUFFIX,
+} from '@robota-sdk/agent-os/node-lock';
 
 const WRITER = 'writer';
 
@@ -16,6 +21,32 @@ export interface IStoreLock {
  * Only the held marker inside our directory answers that question, even after a crash.
  */
 export function tryHoldStoreLock(path: string): IStoreLock | undefined {
+  // The marker primitive creates its directory if missing. Serialize even the initial inspection
+  // with removal, using a stable sibling guard whose file is never removed by a writer.
+  const name = createHash('sha256').update(basename(path)).digest('hex');
+  const guard = createProcessOperationLock(dirname(path)).tryAcquire(name);
+  if (!guard) return undefined;
+  let acquired = false;
+  try {
+    const lock = holdWriter(path);
+    if (!lock) return undefined;
+    acquired = true;
+    return {
+      holds: lock.holds,
+      release() {
+        try {
+          lock.release();
+        } finally {
+          guard.release();
+        }
+      },
+    };
+  } finally {
+    if (!acquired) guard.release();
+  }
+}
+
+function holdWriter(path: string): IStoreLock | undefined {
   let created = false;
   try {
     mkdirSync(path, { mode: 0o700 });
@@ -36,7 +67,7 @@ export function tryHoldStoreLock(path: string): IStoreLock | undefined {
     try {
       if (sameDirectory()) rmdirSync(path);
     } catch {
-      // allow-fallback: another writer may have acquired its marker already.
+      // allow-fallback: preserve any unrecognized content and let the next writer inspect it.
     }
   };
   let acquired;
