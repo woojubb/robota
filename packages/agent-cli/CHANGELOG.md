@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.7.1
+### Patch Changes
+
+- d3ce97c: The browser and desktop workspaces now follow the system appearance with a neutral palette. A shaded row and heavier title mark the current session so it stays easy to find without a bright accent.
+
 ## 4.7.0
 ### Minor Changes
 

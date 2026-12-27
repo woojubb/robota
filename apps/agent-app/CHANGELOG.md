@@ -1,5 +1,10 @@
 # @robota-sdk/agent-app
 
+## 3.1.2
+### Patch Changes
+
+- d3ce97c: The browser and desktop workspaces now follow the system appearance with a neutral palette. A shaded row and heavier title mark the current session so it stays easy to find without a bright accent.
+
 ## 3.1.1
 ### Patch Changes
 
