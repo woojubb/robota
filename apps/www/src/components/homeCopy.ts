@@ -14,6 +14,13 @@ export type HomeCopy = {
   cliAction: string;
   heroNote: string;
   heroVision: string;
+  products: {
+    title: string;
+    desk: Titled;
+    frontDesk: Titled;
+    selfHosted: Titled;
+    workspace: Titled;
+  };
   jumpLabel: string;
   jumpLinks: { features: string; cli: string; safety: string; architecture: string; install: string };
   proofEyebrow: string;
