@@ -10,7 +10,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../App.js';
 
-import type { IGuiHost, TGuiHostState } from '../gui-host.js';
+import type { TClientRuntimeState } from '@robota-sdk/agent-ui-web/client';
+import type { IGuiHost } from '../gui-host.js';
 
 afterEach(cleanup);
 
@@ -18,7 +19,7 @@ function hostThatStops(
   detail?: string,
   restartRuntime?: () => Promise<void>,
 ): { host: IGuiHost; stop: () => void } {
-  let listener: ((state: TGuiHostState, detail?: string) => void) | null = null;
+  let listener: ((state: TClientRuntimeState, detail?: string) => void) | null = null;
   const host: IGuiHost = {
     kind: 'desktop',
     getEndpoint: () => new Promise(() => {}),

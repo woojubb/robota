@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { App } from '../App.js';
 import { testProduct } from './product-fixture.js';
-import type { IGuiHost, TGuiHostState } from '../gui-host.js';
+import type { TClientRuntimeState } from '@robota-sdk/agent-ui-web/client';
+import type { IGuiHost } from '../gui-host.js';
 
 const ws = vi.hoisted(() => vi.fn(() => ({ status: 'connected', connectionLost: false, openSettings: () => {} })));
 vi.mock('@robota-sdk/agent-ui-web/client', async (load) => ({
@@ -47,7 +48,7 @@ it('does not reuse an old trust question when the same host is selected again', 
 });
 
 it('does not reuse an old fatal state when the same host is selected again', async () => {
-  let emit = (_state: TGuiHostState, _detail?: string): void => {};
+  let emit = (_state: TClientRuntimeState, _detail?: string): void => {};
   const a = host({ getEndpoint: () => new Promise(() => {}), onState: (listener) => { emit = listener; return () => {}; } });
   const b = host({ getEndpoint: () => new Promise(() => {}) });
   const view = render(<App host={a} product={testProduct} />);

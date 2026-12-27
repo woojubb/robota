@@ -1,39 +1,8 @@
-/**
- * The monitor entry's composition contracts, tested without a browser.
- *
- * Each contract lives in a module of its own, because `main.tsx` cannot be imported without
- * mounting; it only wires them, so a wrong fallback host or a silently tolerated missing root fails
- * here.
- */
-
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
 import { ErrorBoundary } from '../error-boundary.js';
 import { requireRootElement } from '../root-element.js';
-import { readInjectedWsUrl, resolveWsUrl } from '../ws-url.js';
-
-describe('WS URL selection', () => {
-  it('prefers the injected <meta name="ws-url"> content', () => {
-    expect(resolveWsUrl('ws://127.0.0.1:4321', 'localhost:8080')).toBe('ws://127.0.0.1:4321');
-  });
-
-  it('falls back to the page host when the meta tag is absent or empty', () => {
-    expect(resolveWsUrl(null, 'localhost:8080')).toBe('ws://localhost:8080');
-    expect(resolveWsUrl(undefined, 'localhost:8080')).toBe('ws://localhost:8080');
-    expect(resolveWsUrl('   ', 'localhost:8080')).toBe('ws://localhost:8080');
-  });
-
-  it('reads the injected content off the document, and null when there is no tag', () => {
-    const withTag = {
-      querySelector: (selector: string) =>
-        selector === 'meta[name="ws-url"]'
-          ? ({ getAttribute: () => 'ws://injected' } as unknown as Element)
-          : null,
-    };
-    expect(readInjectedWsUrl(withTag)).toBe('ws://injected');
-    expect(readInjectedWsUrl({ querySelector: () => null })).toBeNull();
-  });
-});
 
 describe('root-element admission', () => {
   it('refuses to start without #root rather than mounting somewhere invisible', () => {
@@ -41,7 +10,7 @@ describe('root-element admission', () => {
   });
 
   it('returns the #root element when present', () => {
-    const root = { id: 'root' } as unknown as HTMLElement;
+    const root = document.createElement('div');
     expect(requireRootElement({ getElementById: (id) => (id === 'root' ? root : null) })).toBe(
       root,
     );

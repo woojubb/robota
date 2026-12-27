@@ -10,11 +10,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from '../App.js';
 
-import type { IGuiHost, IGuiTrustQuestion } from '../gui-host.js';
+import type { IClientTrustQuestion } from '@robota-sdk/agent-ui-web/client';
+import type { IGuiHost } from '../gui-host.js';
 
 afterEach(cleanup);
 
-const QUESTION: IGuiTrustQuestion = {
+const QUESTION: IClientTrustQuestion = {
   folder: '/work/repo',
   loads: [
     '  [file] AGENTS.md — Agent instructions',
