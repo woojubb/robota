@@ -1,5 +1,23 @@
 # @robota-sdk/agent-product
 
+## 4.2.0
+### Minor Changes
+
+- 6f93a1e: Compare independent attempts at a single prompt with `/agent parallel --compare`. Each selected agent uses a separate Git worktree. Detached runs print the command to collect results, and a partial launch reports the jobs that started.
+- 51ff8c2: Use `/agent status` to find parallel groups and review progress, results and retained Git worktrees in launch order. Distinct assignments can use `--isolation worktree`. Malformed batches fail before launch, and a partial launch keeps the jobs that started reachable.
+
+### Patch Changes
+
+- bcdac49: List a skill disabled for both people and models as disabled in `/skills`.
+- Updated dependencies [b279f8c]
+- Updated dependencies [51ff8c2]
+- Updated dependencies [2fe675c]
+  - @robota-sdk/agent-interface@3.8.0
+  - @robota-sdk/agent-framework@3.9.0
+  - @robota-sdk/agent-tools@3.5.0
+  - @robota-sdk/agent-session@3.8.0
+  - @robota-sdk/agent-session-analytics@3.3.2
+
 ## 4.1.0
 ### Minor Changes
 

@@ -1,5 +1,20 @@
 # @robota-sdk/agent-ui-terminal
 
+## 3.5.1
+### Patch Changes
+
+- 48df4fe: Find a session by its name, first request title, latest reply preview or ID in the sidebar or terminal resume picker. Filter a live directory to see which sessions are working or waiting for input. Custom renderers can share the same rules through `filterSessionSummaries` and `sessionActivity`.
+- 97859f1: Share answer selection and message composition across renderers. Checklists ignore unavailable defaults, respect the selection limit and submit in option order. A new question starts with its own choices even when the previous identifier is reused.
+- Updated dependencies [48df4fe]
+- Updated dependencies [b279f8c]
+- Updated dependencies [51ff8c2]
+- Updated dependencies [2fe675c]
+- Updated dependencies [97859f1]
+  - @robota-sdk/agent-ui@0.1.0
+  - @robota-sdk/agent-interface@3.8.0
+  - @robota-sdk/agent-framework@3.9.0
+  - @robota-sdk/agent-transport@4.4.0
+
 ## 3.5.0
 ### Minor Changes
 
