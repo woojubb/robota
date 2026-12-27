@@ -1,5 +1,19 @@
 # @robota-sdk/agent-app
 
+## 3.1.0
+### Minor Changes
+
+- de25fbc: Run the same prompt in separate Git worktrees with `/agent parallel --compare`. Use `/agent status` to find the results and retained worktrees in launch order. In the graphical workspace, compare results in the Agents panel and filter sessions to find the ones waiting for you.
+
+  Confined shell commands and goal checks get a private temporary folder. Use `"$TMPDIR"` on macOS for temporary files.
+- 2743e6f: Connect a separately installed agent-desktop from File → Computer Use in a trusted folder. Choose observation or explicitly allow actions. Disconnect from the same menu to return to your workspace.
+- 2e16ded: Find each product by task. Use the new workspace navigation to return to a conversation or check ongoing work. Review open questions and approvals in the personal Feed, see plans beside a Desk conversation, and follow guest messages from the Front Desk inbox. Paired access keeps device control and approval status visible on small screens.
+- 7927fa0: Select text in a trusted local conversation, right-click and choose Save as personal skill. Edit the steps and review exactly what will be available across your workspaces before saving.
+
+### Patch Changes
+
+- d3e5340: Share the trust prompt's spelling of invisible characters with desktop folder labels, missing-folder messages and window titles. Opening a recent folder still uses the exact path.
+
 ## 3.0.19
 ### Patch Changes
 

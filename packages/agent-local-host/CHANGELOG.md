@@ -1,5 +1,11 @@
 # @robota-sdk/agent-local-host
 
+## 3.3.0
+### Minor Changes
+
+- 0e61326: The workspace-root broker releases a checkpoint writer when its client disconnects, even if the process id is reused. The synchronous client now uses `holdWriter` on a dedicated connection in place of a one-shot `acquireWriter` request. If the CLI reports that an older broker cannot hold checkpoint writers, end the process started with `--internal-root-broker` and rerun the command.
+- d3e5340: Share the trust prompt's spelling of invisible characters with desktop folder labels, missing-folder messages and window titles. Opening a recent folder still uses the exact path.
+
 ## 3.2.1
 ### Patch Changes
 
