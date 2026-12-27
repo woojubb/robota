@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 
 import { staticPages } from '@robota-sdk/service-kit/page-build';
 import react from '@vitejs/plugin-react';
-import { build, defaultClientConditions, defineConfig } from 'vite';
+import * as vite from 'vite';
 
 import { apiStandIn } from './src/web/dev/api-stand-in';
 import { pushWorker } from './src/web/push/worker-build';
@@ -27,15 +27,14 @@ const onlyWoff2 = {
   },
 };
 
-export default defineConfig({
-  resolve: { conditions: ['source', ...defaultClientConditions] },
+export default vite.defineConfig({
   root: web(''),
   publicDir: 'public',
   plugins: [
     react(),
     staticPages({
       app,
-      build,
+      vite,
       renderer: 'static/render.tsx',
       shell: 'site/site.html',
       shellOnly: true,

@@ -1,6 +1,6 @@
 // The part of a service's web build that makes its public pages: it lets the service's own renderer draw them
 // and puts the files it answers with beside the rest. Plain JavaScript, because a bundler's configuration is
-// read by Node as it is. The bundler's `build` is handed in, so nothing here depends on one.
+// read by Node as it is. The host supplies its bundler and the defaults for each environment.
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,11 +21,12 @@ async function readOrigin(app) {
 }
 
 /** Bundles the renderer for Node, loads it, and leaves nothing of it behind. */
-async function loadRenderer({ app, web, build, renderer, plugins }) {
+async function loadRenderer({ app, web, vite, renderer, plugins }) {
   const folder = join(app, 'dist/render');
   try {
-    await build({
+    await vite.build({
       configFile: false,
+      ssr: { resolve: fromWorkspace(vite.defaultServerConditions) },
       root: web,
       publicDir: false,
       logLevel: 'error',
@@ -46,21 +47,26 @@ async function loadRenderer({ app, web, build, renderer, plugins }) {
 
 /**
  * - `app`: the folder of the service; its pages are under `src/web`.
- * - `build`: the bundler's own function.
+ * - `vite`: the bundler used by the app for its browser and server builds.
  * - `renderer`: a module under `src/web` with `renderSite({ origin, shell })`, which answers with the files.
  * - `shell`: the html under `src/web` the pages are put into; `shellOnly` when it is no page itself.
  * - `plugins`: what the renderer's own build needs to read the same sources.
  * - `fonts`: `{ from, weights, words }`, the typeface in the slices the words in these files need.
  */
-export function staticPages({
-  app,
-  build,
-  renderer,
-  shell,
-  shellOnly = false,
-  plugins = () => [],
-  fonts,
-}) {
+export function staticPages(options) {
+  return [
+    {
+      name: 'service-kit:page-sources',
+      config: () => ({ resolve: fromWorkspace(options.vite.defaultClientConditions) }),
+    },
+    renderPages(options),
+  ];
+}
+
+// The renderer runs a separate build without the app config. Neither build requires a prior SDK build.
+const fromWorkspace = (defaults) => ({ conditions: ['source', ...defaults] });
+
+function renderPages({ app, vite, renderer, shell, shellOnly = false, plugins = () => [], fonts }) {
   const web = join(app, 'src/web');
   const sheet = fonts && fontSheet(app, fonts.from);
   return {
@@ -85,7 +91,7 @@ export function staticPages({
         if (shellOnly) delete bundle[shell];
         const [origin, { renderSite }] = await Promise.all([
           readOrigin(app),
-          loadRenderer({ app, web, build, renderer, plugins }),
+          loadRenderer({ app, web, vite, renderer, plugins }),
         ]);
         for (const file of renderSite({ origin, shell: String(built.source) }))
           this.emitFile({ type: 'asset', ...file });
