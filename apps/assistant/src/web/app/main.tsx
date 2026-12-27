@@ -1,3 +1,5 @@
+import '@robota-sdk/product-design/styles.css';
+import { ProductTheme } from '@robota-sdk/product-design';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -10,6 +12,8 @@ const root = document.getElementById('root');
 if (root)
   createRoot(root).render(
     <StrictMode>
-      <App />
+      <ProductTheme>
+        <App />
+      </ProductTheme>
     </StrictMode>,
   );

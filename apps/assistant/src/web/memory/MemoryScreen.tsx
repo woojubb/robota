@@ -27,7 +27,6 @@ export function MemoryScreen() {
   const intro = profile.callMe ? fill(t.introNamed, { name: profile.callMe }) : t.intro;
   return (
     <div className="memory-screen">
-      <h1 className="hidden-words">{t.title}</h1>
       <p className="memory-intro">{some ? intro : t.empty}</p>
       <div className="memory-top">
         {some ? (

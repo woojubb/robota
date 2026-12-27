@@ -13,7 +13,8 @@
   color: var(--ink-soft);
   font-size: var(--text-small);
 }
-.agenda-intro .button {
+.agenda-intro .astryx-button {
+  min-height: 2.75rem;
   flex: none;
 }
 .agenda-screen > .problem {

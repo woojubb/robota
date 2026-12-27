@@ -1,9 +1,6 @@
 .thread-search {
   margin-inline-start: auto;
 }
-.thread-search + nav {
-  margin-inline-start: 0;
-}
 .thread-search > .button {
   min-width: 2.75rem;
   padding-inline: 0.5rem;
@@ -56,18 +53,8 @@
   .thread-search > .button span {
     display: none;
   }
-  .thread-search + nav {
-    margin-inline-start: auto;
-  }
 }
 @media (max-width: 26rem) {
-  .thread-search + nav {
-    flex-wrap: wrap;
-  }
-  .thread-search + nav a {
-    padding-inline: 0.25rem;
-    overflow-wrap: normal;
-  }
   .thread-find {
     grid-template-columns: 1fr 1fr;
   }

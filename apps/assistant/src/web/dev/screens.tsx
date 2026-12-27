@@ -2,6 +2,8 @@
  * For development only, and in no build: one screen or card with sample data, as `?show=<name>&locale=ko`,
  * so that a browser without a window can take its picture.
  */
+import '@robota-sdk/product-design/styles.css';
+import { ProductTheme } from '@robota-sdk/product-design';
 import { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -27,9 +29,7 @@ import {
   sampleWords,
 } from './sample-desk';
 
-import '@fontsource/ibm-plex-sans-kr/400.css';
-import '@fontsource/ibm-plex-sans-kr/500.css';
-import '@fontsource/ibm-plex-sans-kr/600.css';
+import '../styles/fonts.css';
 import '../styles/tokens.css';
 import '../styles/base.css';
 import './screens.css';
@@ -167,4 +167,9 @@ function Shown() {
 }
 
 const root = document.getElementById('root');
-if (root) createRoot(root).render(<Shown />);
+if (root)
+  createRoot(root).render(
+    <ProductTheme>
+      <Shown />
+    </ProductTheme>,
+  );

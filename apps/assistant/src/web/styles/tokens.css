@@ -4,27 +4,26 @@
  */
 :root {
   color-scheme: light dark;
-  --paper: #f3f5f7;
-  --surface: #ffffff;
-  --sunk: #e9edf1;
-  --ink: #17212b;
-  --ink-soft: #55636f;
-  --rule: #d9e0e6;
-  --rule-strong: #8f9ca8;
-  --line: #b7c2cc;
-  --me: #1f3a52;
-  --on-me: #f6fafc;
-  --now: #c8420e;
-  --on-now: #ffffff;
-  --now-tint: #fdeee6;
-  --action: #17212b;
-  --on-action: #ffffff;
-  --on-state: #2b6b57;
-  --danger: #b42318;
-  --focus: #2f6690;
-  --shadow: 0 1px 2px rgb(23 33 43 / 0.06), 0 16px 36px -26px rgb(23 33 43 / 0.4);
-
-  --sans: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+  --paper: var(--pd-canvas);
+  --surface: var(--pd-panel);
+  --sunk: var(--pd-soft);
+  --ink: var(--pd-ink);
+  --ink-soft: var(--pd-muted);
+  --rule: var(--pd-rule);
+  --rule-strong: color-mix(in srgb, var(--ink-soft) 78%, var(--paper));
+  --line: color-mix(in srgb, var(--pd-accent) 28%, var(--pd-rule));
+  --me: var(--pd-soft);
+  --on-me: var(--pd-ink);
+  --now: light-dark(#925100, var(--pd-highlight));
+  --on-now: light-dark(#fff, #102f27);
+  --now-tint: color-mix(in srgb, var(--pd-highlight) 22%, var(--surface));
+  --action: var(--pd-accent);
+  --on-action: var(--pd-on-accent);
+  --on-state: var(--pd-accent);
+  --danger: light-dark(#aa271e, #ff9b8f);
+  --focus: var(--pd-accent);
+  --shadow: 0 12px 36px -14px rgb(7 47 38 / 0.24);
+  --sans: var(--pd-font);
   --text-display: clamp(2.5rem, 1.6rem + 3vw, 4rem);
   --text-title: 1.625rem;
   --text-heading: 1.1875rem;
@@ -32,35 +31,16 @@
   --text-small: 0.9375rem;
   --text-note: 0.8125rem;
 
-  --radius: 9px;
-  --radius-large: 14px;
+  --radius: 8px;
+  --radius-large: 12px;
   /* Where the line of time stands, from the left edge of what it runs beside. */
   --rail: 4.25rem;
   /* The heads of the columns end on one line. */
-  --head: 3.6875rem;
+  --head: 4.5rem;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #11181f;
-    --surface: #18212a;
-    --sunk: #0c1217;
-    --ink: #e8edf1;
-    --ink-soft: #a3b0bb;
-    --rule: #2a3641;
-    --rule-strong: #6d7c89;
-    --line: #435362;
-    --me: #2b4a66;
-    --on-me: #f2f7fa;
-    --now: #ff8a5b;
-    --on-now: #1b0d06;
-    --now-tint: #3a2318;
-    --action: #e8edf1;
-    --on-action: #11181f;
-    --on-state: #7cc7ad;
-    --danger: #ff9b8f;
-    --focus: #8fbfe6;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 36px -26px rgb(0 0 0 / 0.8);
-  }
+/* Keep the published Hangul subset while using the family typeface for Latin text. */
+:root:lang(ko) {
+  --sans: 'Figtree', 'IBM Plex Sans KR', var(--pd-font);
 }
