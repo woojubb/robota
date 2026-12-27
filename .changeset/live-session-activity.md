@@ -1,6 +1,7 @@
 ---
 '@robota-sdk/agent-interface': minor
 '@robota-sdk/agent-framework': minor
+'@robota-sdk/agent-transport': patch
 ---
 
-Report the current turn or waiting state of live workspace conversations to drivers without sharing the question or granting permission to answer it.
+Report the current turn or waiting state of live workspace conversations to drivers. Keep the question private to drivers attached to its session, including those who joined after it opened.

@@ -583,6 +583,17 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     maySelectSession,
   );
   const { requestSessions, setSessionSidebarOpen } = sessionDirectoryState;
+  // An already open question predates this driver's subscription. Read it only on its own binding.
+  const bound = !hosted && role === 'drive' && !sessionDirectoryState.sessionsError
+    ? sessionDirectoryState.sessionListing?.sessions.find(
+        (row) => row.id === sessionDirectoryState.boundSessionId,
+      )
+    : undefined;
+  const waitingHere = bound?.live && bound.activity === 'needs-input' ? bound.id : undefined;
+  useEffect(() => {
+    if (waitingHere !== undefined) send({ type: 'get-prompts' });
+  }, [waitingHere, send]);
+
   const recheckHostedBinding = useCallback(
     (sessionId: string): void => {
       expectedHostedStatusIdRef.current = sessionId;
@@ -1335,6 +1346,9 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           expectedHostedStatusIdRef.current = undefined;
           setOwnDriverId(null);
           clearSessionActivity();
+        } else {
+          // Only a fresh binding can confirm which questions are still open.
+          setPendingPrompts([]);
         }
         clearBinding();
         roleRef.current = null;

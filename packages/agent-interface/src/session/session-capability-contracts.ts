@@ -209,6 +209,8 @@ export interface ISessionEvents {
 }
 
 export interface ISessionPromptResolution {
+  /** Shared live identity for clients bound to the same prompt owner. Never serialized. */
+  getPromptScope?(): object;
   resolvePermission(id: string, result: TPermissionResultValue, answererDriverId?: TDriverId): void;
   resolveAsk(id: string, response: TActionResponse, answererDriverId?: TDriverId): void;
 }
