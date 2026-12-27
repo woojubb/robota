@@ -135,7 +135,7 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
   const oauth = createOAuth(core, publicUrl);
   const viewOf = (row: TRow): IConnectionView => {
     const record = publicRecord(row);
-    return record.authentication === 'oauth' ? { ...record, ...oauth.view(record.id) } : record;
+    return record.authentication === 'none' ? record : { ...record, ...oauth.view(record.id) };
   };
   let leaving = false;
   const one = (where: string, value: string): IConnectionView | undefined =>

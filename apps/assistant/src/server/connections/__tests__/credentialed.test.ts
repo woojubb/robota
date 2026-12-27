@@ -10,7 +10,9 @@ const NEXT_TOKEN = 'replacement-test-credential';
 
 afterEach(() => vi.unstubAllGlobals());
 
-function service(accepted: readonly string[] = [TOKEN], echo = false, result: () => Promise<string> = async () => 'Friday') {
+type ToolReply = () => Promise<string | Response>;
+
+function service(accepted: readonly string[] = [TOKEN], echo = false, result: ToolReply = async () => 'Friday') {
   const seen: { method: string; authorization: string | null; params?: unknown }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
     const authorization = new Headers(init?.headers).get('authorization');
@@ -20,6 +22,8 @@ function service(accepted: readonly string[] = [TOKEN], echo = false, result: ()
     if (!accepted.some((token) => authorization === `Bearer ${token}`))
       return new Response(null, { status: 401 });
     if (message.id === undefined) return new Response(null, { status: 202 });
+    const output = message.method === 'tools/call' ? await result() : '';
+    if (output instanceof Response) return output;
     const reply = message.method === 'initialize'
       ? {
           protocolVersion: '2025-11-25', capabilities: { tools: {} },
@@ -30,7 +34,7 @@ function service(accepted: readonly string[] = [TOKEN], echo = false, result: ()
             { name: 'list_events', description: 'Read events', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
             { name: 'post_event', description: 'Add an event', inputSchema: { type: 'object' } },
           ] }
-        : { content: [{ type: 'text', text: await result() }] };
+        : { content: [{ type: 'text', text: output }] };
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: reply }), {
       headers: { 'content-type': 'application/json' },
     });
@@ -115,7 +119,7 @@ it('rejects reflected bearer material without saving any connection', async () =
   expect(JSON.stringify(person.world.logs)).not.toContain(TOKEN);
 });
 
-async function ask(tool: 'list_events' | 'post_event', result?: () => Promise<string>) {
+async function ask(tool: 'list_events' | 'post_event', result?: ToolReply, days = ['Friday']) {
   const seen = service([TOKEN, NEXT_TOKEN], false, result);
   const s = stage({ locale: 'en' });
   const { body: { connection } } = await s.request<{ connection: IConnectionView }>('POST /connections', {
@@ -124,7 +128,7 @@ async function ask(tool: 'list_events' | 'post_event', result?: () => Promise<st
   await s.request(`PATCH /connections/${connection.id}`, { body: { enabledTools: [tool] } });
   const name = tool === 'list_events' ? 'personal_calendar_0' : 'personal_calendar_1';
   s.platform.state.script = () => [
-    { calls: [{ name, arguments: { day: 'Friday' } }] },
+    { calls: days.map((day) => ({ name, arguments: { day } })) },
     { output: 'Here is Friday.' },
   ];
   await s.request('POST /messages', {
@@ -132,7 +136,8 @@ async function ask(tool: 'list_events' | 'post_event', result?: () => Promise<st
   });
   await s.calm();
   const items = async () => (await s.request<{ items: IItem[] }>('GET /thread')).body.items;
-  const card = (await items()).flatMap((item) => item.cards ?? []).find((item) => item.kind === 'mcp');
+  const cards = (await items()).flatMap((item) => item.cards ?? []).filter((item) => item.kind === 'mcp');
+  const card = cards.find((item) => item.approval.arguments['day'] === 'Friday');
   const run = [...s.platform.runs.values()][0];
   if (!run || card?.kind !== 'mcp') throw new Error('Missing approval');
   expect(card.approval).toMatchObject({
@@ -146,7 +151,7 @@ async function ask(tool: 'list_events' | 'post_event', result?: () => Promise<st
   expect(calls()).toEqual([]);
   const path = `POST /mcp-approvals/${card.approval.id}`;
   const decide = (approve: boolean) => s.request(path, { body: { approve } });
-  return { s, run, items, path, calls, decide, id: connection.id };
+  return { s, run, items, path, calls, decide, id: connection.id, cards };
 }
 
 it('sends exactly the approved read from the right person after restart and cites the result', async () => {
@@ -167,6 +172,107 @@ it('sends exactly the approved read from the right person after restart and cite
   expect(s.ports.connections.byName('calendar')?.state).toBe('responded');
   expect(JSON.stringify([run, s.world.logs, (await s.request('GET /export')).body])).not.toContain(TOKEN);
   expect(s.sql.all('SELECT * FROM connection_attempts')).toHaveLength(0);
+});
+
+it('withholds a rejected token after restart until its replacement is checked and tools are selected again', async () => {
+  const { s, run, calls, decide, id } = await ask('post_event', async () => new Response(TOKEN, { status: 401 }));
+  const other = stage();
+  await other.request('POST /connections', { body: { name: 'calendar', url: ENDPOINT, token: TOKEN } });
+  await decide(true);
+  await s.calm();
+  s.restart();
+  await decide(true);
+  await s.calm();
+  expect(calls()).toHaveLength(1);
+  expect(run.answered[0]?.toolResults[0]).toMatchObject({ isError: true });
+  const listed = (await s.request('GET /connections')).body;
+  expect(listed).toMatchObject({ connections: [{ id, needsSignIn: true }] });
+  expect(JSON.stringify([listed, run, s.world.logs, (await s.request('GET /export')).body])).not.toContain(TOKEN);
+  expect(await s.ports.connections.access(id)).toBeUndefined();
+  expect(s.ports.connections.personal()).toEqual([]);
+  expect(other.ports.connections.byName('calendar')).toMatchObject({ authentication: 'token' });
+  expect(other.ports.connections.byName('calendar')?.needsSignIn).toBeFalsy();
+  const path = `PUT /connections/${id}/token`;
+  expect((await s.request(path, { body: { token: 'invalid-replacement-credential' } })).status).toBe(422);
+  expect(s.ports.connections.byName('calendar')?.needsSignIn).toBe(true);
+  const { body: { connection } } = await s.request<{ connection: IConnectionView }>(
+    path, { body: { token: NEXT_TOKEN } },
+  );
+  expect(connection.needsSignIn).toBeFalsy();
+  expect(connection.enabledTools).toEqual([]);
+  expect(s.ports.connections.personal()).toEqual([]);
+  await s.request(`PATCH /connections/${connection.id}`, { body: { enabledTools: ['list_events'] } });
+  expect(s.ports.connections.personal().map((item) => item.id)).toEqual([connection.id]);
+});
+
+it('stops a second approved write during initialization when the first rejects the token', async () => {
+  let waiting!: () => void;
+  const secondStarted = new Promise<void>((resolve) => { waiting = resolve; });
+  const { s, run, calls, cards } = await ask('post_event', async () => {
+    await secondStarted;
+    return new Response(null, { status: 401 });
+  }, ['Friday', 'Saturday']);
+  const record = s.ports.connections.rejected;
+  let resume!: () => void;
+  const rejected = new Promise<void>((resolve) => { resume = resolve; });
+  s.ports.connections.rejected = (id, token) => {
+    record(id, token);
+    resume();
+  };
+  const fetch = globalThis.fetch;
+  let initialized = 0;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const message = JSON.parse(String(init?.body)) as { method: string };
+    if (message.method === 'notifications/initialized' && ++initialized === 2) {
+      waiting();
+      await rejected;
+    }
+    return fetch(input, init);
+  });
+  expect(cards).toHaveLength(2);
+  for (const { approval } of cards)
+    await s.request(`POST /mcp-approvals/${approval.id}`, { body: { approve: true } });
+  await s.calm();
+  expect(initialized).toBe(2);
+  expect(s.ports.connections.byName('calendar')?.needsSignIn).toBe(true);
+  expect(calls()).toHaveLength(1);
+  expect(run.answered[0]?.toolResults).toMatchObject([{ isError: true }, { isError: true }]);
+  expect(s.sql.all('SELECT * FROM connection_attempts')).toEqual([]);
+});
+
+it.each([403, 503])('does not mistake an MCP %s for a rejected token', async (status) => {
+  const { s, calls, decide, id } = await ask('post_event', async () => new Response(null, { status }));
+  await decide(true);
+  await s.calm();
+  expect(calls()).toHaveLength(1);
+  expect(s.ports.connections.personal().map((item) => item.id)).toEqual([id]);
+});
+
+it('ignores a rejected token response that arrives after replacement', async () => {
+  let start!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => { finish = resolve; });
+  const { s, run, calls, decide, id } = await ask('post_event', () => {
+    start();
+    return pending;
+  });
+  await decide(true);
+  await started;
+  const previous = s.calm();
+  const replacement = await s.request<{ connection: IConnectionView }>(
+    `PUT /connections/${id}/token`, { body: { token: NEXT_TOKEN } },
+  );
+  finish(new Response(TOKEN, { status: 401 }));
+  await previous;
+  await s.calm();
+  expect(calls()).toHaveLength(1);
+  const current = s.ports.connections.byName('calendar');
+  expect(current).toMatchObject({ id: replacement.body.connection.id, enabledTools: [] });
+  expect(current?.needsSignIn).toBeFalsy();
+  expect((await s.ports.connections.access(replacement.body.connection.id))?.token).toBe(NEXT_TOKEN);
+  for (const token of [TOKEN, NEXT_TOKEN])
+    expect(JSON.stringify([current, run, s.world.logs, (await s.request('GET /export')).body])).not.toContain(token);
 });
 
 it('never sends a denied write', async () => {

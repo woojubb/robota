@@ -205,6 +205,26 @@ describe('personal connections', () => {
     expect(screen.queryByText(next)).toBeNull();
   });
 
+  it('offers replacement or disconnect for a rejected token instead of the previous success and tools', async () => {
+    const saved = { ...discovered, authentication: 'token' as const };
+    renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [{
+        ...saved, state: 'responded', needsSignIn: true, enabledTools: ['current_weather'],
+      }] }),
+      'PUT /connections/:id/token': () => ({ connection: { ...saved, id: 'c2' } }),
+    });
+    await screen.findByRole('article', { name: 'weather' });
+    expect(screen.queryByRole('alert')?.textContent).toMatch(/rejected.*replace.*disconnect/iu);
+    expect(screen.queryByText('A tool on this server returned a result.')).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: /current_weather/u })).toBeNull();
+    expect(screen.queryByText(/@weather/u)).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Disconnect' }).disabled).toBe(false);
+    fireEvent.change(screen.getByLabelText('Replace access token'), { target: { value: 'next-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check and replace token' }));
+    expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: /current_weather/u })).checked).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('offers a fixed direct issue read and clears credentials when switching methods', async () => {
     const token = 'example-personal-access';
     const { calls } = renderOnDesk(<Connections />, {}, {

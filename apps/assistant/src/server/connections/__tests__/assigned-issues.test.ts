@@ -45,8 +45,8 @@ async function connect() {
   return { s, requests, connection };
 }
 
-it.each([true, false])('confines approved reads to fixed issue summaries, approve = %s', async (approve) => {
-  const { s, requests } = await connect();
+async function ask() {
+  const { s, requests, connection } = await connect();
   s.platform.state.script = () => [
     { calls: [{ name: 'personal_issues_0', arguments: {} }] },
     { output: 'Finished.' },
@@ -61,8 +61,13 @@ it.each([true, false])('confines approved reads to fixed issue summaries, approv
   expect(card.approval).toMatchObject({ tool: 'list_assigned_issues', arguments: {}, url: ISSUES });
   expect(requests).toEqual([USER]);
   const run = [...s.platform.runs.values()][0];
-  s.restart();
   const approvePath = `POST /mcp-approvals/${card.approval.id}`;
+  return { s, requests, connection, items, run, approvePath };
+}
+
+it.each([true, false])('confines approved reads to fixed issue summaries, approve = %s', async (approve) => {
+  const { s, requests, items, run, approvePath } = await ask();
+  s.restart();
   expect((await stage().request(approvePath, { body: { approve: true } })).status).toBe(404);
   await s.request(approvePath, { body: { approve } });
   await s.calm();
@@ -75,6 +80,25 @@ it.each([true, false])('confines approved reads to fixed issue summaries, approv
   }
   expect(JSON.stringify([run, s.world.logs, (await s.request('GET /export')).body])).not.toContain(TOKEN);
   expect(JSON.stringify(run)).not.toContain('unrequested');
+});
+
+it.each([401, 403, 503])('withdraws the issue read only for a rejected token, response = %s', async (status) => {
+  const { s, connection, run, approvePath } = await ask();
+  const read = vi.fn(async () => new Response(TOKEN, { status }));
+  vi.stubGlobal('fetch', read);
+  await s.request(approvePath, { body: { approve: true } });
+  await s.calm();
+  s.restart();
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(run?.answered[0]?.toolResults[0]).toMatchObject({ isError: true });
+  const current = s.ports.connections.byName('issues');
+  expect(current?.id).toBe(connection.id);
+  expect(Boolean(current?.needsSignIn)).toBe(status === 401);
+  expect(s.ports.connections.personal()).toHaveLength(status === 401 ? 0 : 1);
+  expect(JSON.stringify([current, run, s.world.logs, (await s.request('GET /export')).body])).not.toContain(TOKEN);
+  expect((await s.request(`DELETE /connections/${connection.id}`)).body)
+    .toEqual({ removed: true, remoteRevocation: 'unsupported' });
+  expect(s.sql.all('SELECT * FROM connection_credentials')).toEqual([]);
 });
 
 it('refuses arbitrary endpoints or arguments and requires a token', async () => {

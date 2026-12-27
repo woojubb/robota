@@ -28,6 +28,7 @@
   "token": "Access token",
   "tokenNote": "Enter a bearer token issued by this service, never your password. Verify the address before sending. Desk keeps the token in your account and shares it only with this server.",
   "replaceToken": "Replace access token",
+  "tokenRejected": "The service rejected this access token. Replace it to use tools again or disconnect this service.",
   "replaceNote": "Desk checks the replacement first. Choose tools again after replacing the token.",
   "replace": "Check and replace token",
   "localTokenRemoval": "Disconnect removes the token from Desk. Desk cannot revoke it at the service; revoke it there if needed.",
