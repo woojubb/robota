@@ -697,6 +697,7 @@ export type { IBackgroundProcessToolDeps } from './tools/background-process-tool
 // ── Background task runtime contracts ──────────────────────
 export {
   BackgroundJobOrchestrator,
+  formatBackgroundWorktree,
   createBackgroundGroupExecutionEntryId,
   createBackgroundTaskExecutionEntryId,
   createExecutionOriginMetadata,

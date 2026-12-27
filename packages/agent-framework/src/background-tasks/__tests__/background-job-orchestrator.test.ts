@@ -266,8 +266,7 @@ describe('BackgroundJobOrchestrator', () => {
 
 /**
  * The job-group summary goes to the user and the model. A sealed transcript's
- * path reaches no content for either, so the summary names the command that reads it instead. The
- * fact rides on the saved envelope, so a group restored in a later session says the same thing.
+ * path reaches no content for either. Only a host with the live reader can offer a log action.
  */
 describe('BackgroundJobOrchestrator — a sealed transcript', () => {
   function runnerWith(sealed: boolean): IBackgroundTaskRunner<'agent'> {
@@ -300,11 +299,12 @@ describe('BackgroundJobOrchestrator — a sealed transcript', () => {
     return { completed, taskId: task.id };
   }
 
-  it('points at /agent read instead of the path, in the summary the user and the model see', async () => {
+  it('hides the sealed path and omits the unavailable reader after closing the task', async () => {
     const { completed } = await completedGroup(true);
     const line = summarizeBackgroundJobGroup(completed).lines[0];
 
-    expect(line).toMatch(/ \(output: sealed log; read it with \/agent read task_\d+\)$/);
+    expect(line).toContain('(output: sealed log)');
+    expect(line).not.toContain('/agent read');
     expect(line).not.toContain('.jsonl');
   });
 
@@ -331,7 +331,8 @@ describe('BackgroundJobOrchestrator — a sealed transcript', () => {
     const restored = later.getGroup(saved.id);
     expect(restored).toBeDefined();
     expect(summarizeBackgroundJobGroup(restored!)).toEqual(summarizeBackgroundJobGroup(completed));
-    expect(summarizeBackgroundJobGroup(restored!).lines[0]).toMatch(/read it with \/agent read /);
+    expect(summarizeBackgroundJobGroup(restored!).lines[0]).toContain('(output: sealed log)');
+    expect(summarizeBackgroundJobGroup(restored!).lines[0]).not.toContain('/agent read');
   });
 
   it('keeps the path for a plain transcript', async () => {

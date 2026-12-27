@@ -280,6 +280,10 @@ surfaces subject to host command policy, without granting the model destructive 
 agent runtime. This is a demand switch, not a gate — it does not assume the runtime is available
 beforehand.
 
+**Parallel assignments.** Validate the complete batch before dispatch. A launch failure keeps
+successful jobs individually reachable. Reviewing a group reads session snapshots in launch order
+without waiting, reading logs, changing the working tree or merging results.
+
 **`output-style`.** Operator-only, and uses only the injected provider-neutral style registry; it
 never reads style files itself.
 

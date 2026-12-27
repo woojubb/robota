@@ -641,19 +641,27 @@ different from the SDK's runtime plugins for the `Robota` class; both are covere
 ## Background work and automation
 
 - **Subagents.** `/agent` starts and manages background subagent jobs: `/agent <prompt>`,
-  `/agent <agent-name> <prompt>`, `list`, `parallel`, `wait <group-id>`, `read <agent-id> [offset]`,
+  `/agent <agent-name> <prompt>`, `list`, `parallel`, `status [group-id]`, `wait <group-id>`, `read <agent-id> [offset]`,
   `send <agent-id> <prompt>`, `stop <agent-id>`, `close <agent-id>`. The agent uses the same command
   to delegate work. Subagents get their own conversation and tools and inherit the session's hooks and
   permissions.
+- **Split the work.** To draft a fix and write tests in separate Git worktrees, run
+  `/agent parallel --detach --isolation worktree fix:"Fix the parser" tests:"Cover x=y"`.
+  Use `LABEL=AGENT:"PROMPT"` to select an agent for a particular assignment. The command checks
+  the whole batch before launching. If a worker fails to start, keep the IDs of the workers that
+  did start. Repeating the whole command would run their assignments twice.
 - **Compare independent attempts.** In a Git project, use
   `/agent parallel --compare Plan Explore -- Find the cause of the failing test`.
   Choose two or more agent names from `/agent list`. Repeat a name to get independent attempts.
   Each job gets the same prompt after `--` and starts in its own Git worktree at the committed
   revision. Uncommitted edits in the parent stay there. The jobs share the repository and inherit
   normal permissions. Each can incur model usage. A host without worktree support cannot run this
-  comparison. Add `--detach` directly after `--compare` to keep working, then use the printed
-  `/agent wait` command. Compare the summaries and use `/agent read` with a job ID for details.
-  Use `/agent list` to find retained changes. Review and merge them yourself.
+  comparison. Add `--detach` directly after `--compare` to keep working.
+- **Review a group.** Use `/agent status` to find the group, then run the printed command, for
+  example `/agent status group_1`. Jobs stay in launch order as results arrive. Check pending
+  permissions, failures and any retained branch, path and change summary. Use `/agent read` with a
+  live job ID for its log, or `/agent wait group_1` to collect the final summary. Inspect retained
+  worktrees before merging any changes yourself.
 - **Background tasks.** `/background list | read <task-id> [offset] | cancel <task-id> | close <task-id>`
   covers every background job, including a `/fork`.
 - **Repeat a prompt.** `/loop 5m check the build` repeats on a fixed cadence; `/loop check the build`
