@@ -513,6 +513,22 @@ describe('connection-owned session selection', () => {
 });
 
 describe('session list, start and switch in the GUI reducer', () => {
+  it('does not carry a pending question across a reconnect before the new listing arrives', () => {
+    const { result, wire, connect, drop, deliver } = setup();
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    const current = listing('a');
+    const sessions = current.sessions.map((entry) => ({
+      ...entry, live: true, activity: 'needs-input' as const,
+    }));
+    deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: { ...current, sessions } });
+    expect(result.current.sessionListing?.sessions[1].activity).toBe('needs-input');
+    drop();
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    expect(result.current.sessionListing?.sessions[1]?.activity).toBeUndefined();
+  });
+
   it('asks for the session list on connect, beside the commands and status', () => {
     const { wire, connect } = setup();
     connect();

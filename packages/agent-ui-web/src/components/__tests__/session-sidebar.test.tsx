@@ -16,7 +16,7 @@ import type { IWsSessionState, TSessionListing } from '../../hooks/session-clien
 function row(
   id: string,
   preview: string,
-  extra: { live?: boolean; clients?: number } = {},
+  extra: Pick<TSessionListing['sessions'][number], 'live' | 'clients' | 'activity'> = {},
   updatedAt = '2026-09-26T00:00:00.000Z',
 ) {
   // `title` is what the row shows; `preview` is only the row's tooltip, so it is set to the same
@@ -58,6 +58,95 @@ const sessionRow = (name: RegExp): HTMLElement => {
 };
 
 afterEach(cleanup);
+
+describe('session attention', () => {
+  const waiting = { live: true, activity: 'needs-input' } as const;
+  const listing: TSessionListing = {
+    currentSessionId: 'mine',
+    sessions: [
+      row('above', 'Draft review', waiting),
+      row('mine', 'My session', { live: true, activity: 'working' }),
+      row('idle', 'Notes', { live: true, activity: 'idle' }),
+      row('below', 'Release review', waiting),
+      row('saved', 'Stored', { live: false, activity: 'needs-input' }),
+    ],
+    unreadableSessionIds: [],
+  };
+
+  it('keeps the host order and switches only to the next live waiting conversation', () => {
+    const switchSession = vi.fn();
+    const send = vi.fn();
+    renderSidebar(listing, { role: 'drive', switchSession, send });
+    const rows = screen.getAllByRole('listitem');
+    expect(rows.map((entry) => within(entry).getAllByRole('button')[0].getAttribute('aria-label')))
+      .toEqual(listing.sessions.map((entry) => entry.title));
+    expect(within(rows[0]).getByRole('button', { description: /Needs input/ })).toBeTruthy();
+    expect(within(rows[1]).getByRole('button', { description: /Working/ })).toBeTruthy();
+    expect(within(rows[2]).getByRole('button', { description: /Idle/ })).toBeTruthy();
+    expect(within(rows[4]).queryByText('Needs input')).toBeNull();
+    expect(switchSession).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next waiting session, 2 waiting' }));
+    expect(switchSession).toHaveBeenCalledExactlyOnceWith('below');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('shows a count without offering a switch when only this session needs input', () => {
+    const switchSession = vi.fn();
+    renderSidebar(
+      { ...listing, sessions: [row('mine', 'My session', waiting)] },
+      { role: 'drive', switchSession },
+    );
+    expect(screen.getByText('1 waiting')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /next waiting/ })).toBeNull();
+    expect(switchSession).not.toHaveBeenCalled();
+  });
+
+  it('wraps on the rail and drops stale attention on errors, disconnect or removal', () => {
+    const switchSession = vi.fn();
+    const state = {
+      role: 'drive', status: 'connected', switchSession,
+      sessionListing: { ...listing, currentSessionId: 'below' },
+    } as unknown as IWsSessionState;
+    const rail = (changes: Partial<IWsSessionState>) => (
+      <SessionSidebarRail state={{ ...state, ...changes }} />
+    );
+    const { rerender } = render(rail({}));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to next waiting session, 2 waiting' }));
+    expect(switchSession).toHaveBeenCalledExactlyOnceWith('above');
+    for (const change of [
+      { sessionsError: { code: 'list_failed', message: 'Cannot read sessions' } },
+      { status: 'disconnected' },
+      { role: 'observe' },
+      { sessionListing: { ...listing, sessions: [listing.sessions[1]] } },
+    ] as const) {
+      rerender(rail(change));
+      expect(screen.queryByRole('button', { name: /next waiting/ })).toBeNull();
+    }
+  });
+
+  it('refreshes a visible multi-session view without queuing reads or polling old hosts', () => {
+    vi.useFakeTimers();
+    try {
+      const requestSessions = vi.fn();
+      renderSidebar(listing, { role: 'drive', requestSessions });
+      vi.advanceTimersToNextTimer();
+      expect(requestSessions).toHaveBeenCalledOnce();
+      vi.runOnlyPendingTimers();
+      expect(requestSessions).toHaveBeenCalledOnce();
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh sessions' }));
+      expect(requestSessions).toHaveBeenCalledTimes(2);
+      cleanup();
+      renderSidebar(
+        { ...listing, sessions: [row('mine', 'Old host', { live: true })] },
+        { role: 'drive', requestSessions },
+      );
+      vi.runOnlyPendingTimers();
+      expect(requestSessions).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
 
 describe('SessionSidebar — live sessions and their clients', () => {
   it('marks live rows and counts the other clients, leaving this surface out of its own row', () => {
