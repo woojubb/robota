@@ -2,11 +2,13 @@
 
 Connect to an [Agent2Agent 1.0](https://a2a-protocol.org/latest/specification/) service by its public origin. Pick only the roles you need.
 
-| Role                 | Import                          | Install alongside this package             |
-| -------------------- | ------------------------------- | ------------------------------------------ |
-| Call an agent        | `@robota-sdk/agent-a2a`         | Nothing                                    |
-| Delegate from Robota | `@robota-sdk/agent-a2a/tool`    | The matching `@robota-sdk/agent-core` peer |
-| Serve your agent     | `@robota-sdk/agent-a2a/express` | Express 5 and its types for TypeScript     |
+| Role                 | Import                          | Install alongside this package         |
+| -------------------- | ------------------------------- | -------------------------------------- |
+| Call an agent        | `@robota-sdk/agent-a2a`         | Nothing                                |
+| Delegate from Robota | `@robota-sdk/agent-a2a/tool`    | Nothing extra                          |
+| Serve your agent     | `@robota-sdk/agent-a2a/express` | Express 5 and its types for TypeScript |
+
+The package installs its matching `@robota-sdk/agent-core` version automatically. Only the tool adapter imports it.
 
 To try all three locally in this repository, build the package and its dependency with `pnpm --filter @robota-sdk/agent-a2a... build`, then run `node packages/agent-a2a/examples/loopback.mjs`. It prints `Word counter 4`. The example opens a temporary loopback server and needs no provider key.
 

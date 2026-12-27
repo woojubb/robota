@@ -144,7 +144,7 @@ many roots use it. A composition root that npm publishes may stay in `packages/`
 > framework because it assembles child sessions through it. Of the `@robota-sdk` packages,
 > `agent-mcp` depends on `agent-core` and, from its `./node` entry alone, on `agent-os`; the CLI connects
 > it to the session. [`agent-a2a`](packages/agent-a2a/README.md) connects independent agents.
-> Its client has no Robota dependency. Only its tool adapter uses `agent-core`, and only the
+> It pins `agent-core` for the tool adapter. The client does not import it. Only the
 > server router uses Express. The host supplies an agent callback and authenticates each caller.
 > `agent-framework`'s `runGroupChat` is a facade
 > over the `agent-roundtable` leaf's `Roundtable` (Assembly → Leaves, a downward edge): the core owns
