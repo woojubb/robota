@@ -197,13 +197,13 @@ describe('reading the engine’s events of a unit', () => {
         event(helper, 1_100_000_000, { execID: 'stop' }),
         event('exec_start: node -e health', 1_200_000_000, { execID: 'h' }),
         event('exec_die', 1_300_000_000, { exitCode: '1', execID: 'h' }),
-        event('exec_die', 1_500_000_000, { exitCode: '6', execID: 'stop' }),
+        event('exec_die', 1_500_000_000, { exitCode: '44', execID: 'stop' }),
         event('kill', 1_600_000_000, { signal: '15' }),
         event('die', 1_900_000_000, { exitCode: '1' }),
       ].join('\n'),
     );
     expect(script.timelineOf(events, 1_000)).toBe(
-      '+100 ms a helper started, +500 ms a helper ended (exit 6), +600 ms the engine signalled it, +900 ms the unit ended (exit 1)',
+      '+100 ms a helper started, +500 ms a helper ended (exit 44), +600 ms the engine signalled it, +900 ms the unit ended (exit 1)',
     );
     expect(script.timelineOf(events, 5_000)).toBe('');
   });

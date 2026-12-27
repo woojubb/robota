@@ -448,7 +448,9 @@ unit now. A unit that turns the request down answers with `unit-unsupported`, `u
 (see [Changing a provider or model](#changing-a-provider-or-model)). If the unit answers busy or conflict to
 the final stop, execute returns a `rolled_back` receipt and the unit is open again. A unit whose stop fails
 after it closed its listeners says so and ends; execute returns the same receipt once the host has started it
-again from the recorded configuration.
+again from the recorded configuration. For a failed stop, check the `unit-stop` entry in the host's
+`audit.log`. Its reason identifies the failed step when the unit reports one. Older units report only that
+the stop failed. The unit's error message stays out of the host log.
 
 When a bound cancel arrives first, the host checks the current account lifetime and provider revision,
 then records `cancelled` in one durable write. A late prepare with the same intent and a late execute

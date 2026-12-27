@@ -116,7 +116,32 @@ describe('the maintenance helper run with a real node against a unit channel', (
     expect((await helper(action, reply(status))).code).toBe(code);
   });
 
-  it('exits 6 for a stop that failed', async () => {
+  it.each([
+    ['ingress', 40],
+    ['browser', 41],
+    ['processes', 42],
+    ['checkpoint', 43],
+    ['state', 44],
+    ['idle', 45],
+    ['lease', 6],
+    ['constructor', 6],
+    ['private error text', 6],
+    [['state'], 6],
+  ] as const)('reports only the recognized stop step %j through exit %i', async (step, code) => {
+    const result = await helper('stop', ({ socket }) => {
+      socket.write(JSON.stringify({ status: 'failed', step, message: 'private error text' }));
+    });
+    expect(result.code).toBe(code);
+  });
+
+  it('disregards a stop step on other requests', async () => {
+    const result = await helper('quiesce', ({ socket }) => {
+      socket.end(JSON.stringify({ status: 'failed', step: 'state' }));
+    });
+    expect(result.code).toBe(1);
+  });
+
+  it('exits 6 for a stop that failed on an older unit', async () => {
     expect((await helper('stop', reply('failed'))).code).toBe(6);
   });
 

@@ -4,8 +4,8 @@
  * It listens on the loopback address only, on the one port the contract fixes, and is bound before
  * anything the agent runs can exist, so no process of the unit's user can squat the port and answer in
  * the agent's place. A connection carries one signed request and gets one answer: the client sends a
- * single JSON object and closes its sending side, the unit answers `{"status": ...}` and closes. Only
- * the host holds the private key, so a request that does not verify, was made for another start of the
+ * single JSON object and closes its sending side. The unit answers with a status and, for a failed
+ * stop, the step alone. Only the host holds the private key, so a request that does not verify, was made for another start of the
  * unit, is out of date or was seen before changes nothing.
  *
  * The channel never decides what a request means: it hands a verified one to the controller and
@@ -19,7 +19,7 @@ import { MAINTENANCE_PORT } from './maintenance-settings.js';
 
 import type { KeyObject } from 'node:crypto';
 import type { Server, Socket } from 'node:net';
-import type { IMaintenanceController } from './maintenance-control.js';
+import type { IMaintenanceController, TStopStep } from './maintenance-control.js';
 import type { IMaintenanceSettings, TProtection } from './maintenance-settings.js';
 import type { IUnitTimers } from './activity.js';
 
@@ -169,10 +169,12 @@ const defaultTimers: IUnitTimers = {
   clear: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
 };
 
-const answerOf = (status: TMaintenanceStatus): string => JSON.stringify({ status });
+// A step identifies the cause after the container is removed. Its message stays in the unit.
+const answerOf = ({ status, step }: IAnswer): string => JSON.stringify({ status, step });
 
 interface IAnswer {
   readonly status: TMaintenanceStatus;
+  readonly step?: Exclude<TStopStep, 'lease'>;
   /** Present when the unit ends after this answer: the status it exits with. */
   readonly exitCode?: number;
 }
@@ -260,7 +262,7 @@ export async function startMaintenanceChannel(
     }
     // The unit no longer takes clients and cannot again, so it says that it ends, and is started anew.
     log(`${refused}. The unit's listeners are closed, so it ends.`);
-    return { status: 'failed', exitCode: 1 };
+    return { status: 'failed', step: outcome.failure.step, exitCode: 1 };
   };
 
   const answerFor = async (body: Buffer): Promise<IAnswer> => {
@@ -296,7 +298,7 @@ export async function startMaintenanceChannel(
         // Refused at once; what the client still sends is read and dropped until it hangs up.
         oversized = true;
         chunks.length = 0;
-        socket.end(answerOf('denied'));
+        socket.end(answerOf({ status: 'denied' }));
         return;
       }
       chunks.push(chunk);
@@ -311,9 +313,9 @@ export async function startMaintenanceChannel(
             exitCode ??= answer.exitCode;
             if (!socket.writable) return exitNow(answer.exitCode);
             linger(socket, answer.exitCode);
-            socket.write(answerOf(answer.status));
+            socket.write(answerOf(answer));
           } else if (socket.writable) {
-            socket.end(answerOf(answer.status));
+            socket.end(answerOf(answer));
           }
         },
         (error: unknown) => {
