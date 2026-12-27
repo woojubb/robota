@@ -1,19 +1,20 @@
 ---
 title: Sessions, Background Sessions and the Daemon
-description: Keep Robota sessions running after the terminal closes, attach to them from other terminals or the GUI, run one daemon per workspace, and understand workspace trust.
+description: Keep sessions running after you close a terminal, connect the desktop app and a terminal to the same workspace, and manage workspace trust.
 ---
 
 # Sessions, Background Sessions and the Daemon
 
-A `__PRODUCT_CLI_NAME__` session normally lives inside the terminal that started it. The commands in this guide run
-a session as its own process instead, so you can close the terminal, come back to the session from
-another terminal, the browser GUI or the desktop app, and see every running session across your
-projects.
+A `__PRODUCT_CLI_NAME__` session normally runs inside the terminal that started it.
+Choose how you want to return to your work.
 
-- Use a **background session** (`__PRODUCT_CLI_NAME__ session start --background`) for long work you want to check
-  on or steer later.
-- Use the **workspace daemon** (`__PRODUCT_CLI_NAME__ daemon start`) when several clients — the desktop app, the
-  browser GUI, attached terminals — should share one long-lived runtime for a project.
+- For a task you want to check later, start a [background session](#walkthrough-a-background-session)
+  with `__PRODUCT_CLI_NAME__ session start --background`.
+- To share a session between the desktop app and a terminal, open the folder in the app or run
+  `__PRODUCT_CLI_NAME__ daemon start`. In the same folder, run `__PRODUCT_CLI_NAME__ --attach` to join
+  the [workspace daemon](#walkthrough-the-workspace-daemon).
+- For a separate [local browser session](#the-browser-gui), run `__PRODUCT_CLI_NAME__ --serve --open`.
+  Keep that command running for as long as you need the session.
 
 Continuing, resuming, forking and naming saved sessions from the command line (`-c`, `-r`, `--name`,
 `--fork-session`) and in the TUI (`/resume`, `/rename`) are covered in the
