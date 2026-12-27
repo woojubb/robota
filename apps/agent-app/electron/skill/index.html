@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>New personal skill</title>
+    <link rel="stylesheet" href="./editor.css" />
+    <script defer src="./editor.js"></script>
+  </head>
+  <body>
+    <form autocomplete="off">
+      <header>
+        <h1>New personal skill</h1>
+        <p>Reuse these steps across your workspaces. Remove any private details before saving.</p>
+      </header>
+      <div>
+        <label for="name">Name</label>
+        <input
+          id="name"
+          required
+          autofocus
+          spellcheck="false"
+          placeholder="review-changes"
+          aria-describedby="name-help"
+          pattern="[a-z][a-z0-9\-]{0,63}"
+        />
+        <small id="name-help"
+          >Start with a lowercase letter. Use up to 64 letters, digits and hyphens.</small
+        >
+      </div>
+      <div>
+        <label for="description">When to use it</label>
+        <input
+          id="description"
+          required
+          placeholder="Check a change for missing tests before review"
+          maxlength="256"
+        />
+      </div>
+      <div class="steps">
+        <label for="steps">Steps</label>
+        <textarea id="steps" required spellcheck="false" aria-describedby="count"></textarea>
+        <small id="count"></small>
+      </div>
+      <footer>
+        <button id="cancel" type="button">Cancel</button>
+        <button id="review" type="submit" disabled>Review skill…</button>
+      </footer>
+    </form>
+  </body>
+</html>

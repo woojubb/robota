@@ -34,9 +34,11 @@ buildSync({
   outfile: join(outputDirectory, 'secure-preload.js'),
 });
 copyProductIdentity({ appDirectory, outputDirectory });
-const secret = join(outputDirectory, 'secret');
-rmSync(secret, { recursive: true, force: true });
-cpSync(join(appDirectory, 'electron', 'secret'), secret, { recursive: true });
+for (const page of ['secret', 'skill']) {
+  const destination = join(outputDirectory, page);
+  rmSync(destination, { recursive: true, force: true });
+  cpSync(join(appDirectory, 'electron', page), destination, { recursive: true });
+}
 
 // The packaged main process is one module graph built here, not node_modules for electron-builder to collect. A
 // generated product reaches each published SDK package under two names, its own scope's alias and the real name the

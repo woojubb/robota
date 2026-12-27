@@ -19,7 +19,10 @@ export interface ISkillAccess {
 type TFrame = Pick<WebFrameMain, 'url' | 'detached'>;
 
 export function eligibleSkillSelection({
-  file, mainFrame, context, state,
+  file,
+  mainFrame,
+  context,
+  state,
 }: {
   file: string;
   mainFrame: TFrame;
@@ -28,19 +31,41 @@ export function eligibleSkillSelection({
   };
   state: ISkillAccess;
 }): string | undefined {
-  if (state.mode !== 'plain' || state.remote || !state.trusted || state.restricted ||
-      state.pending || state.computer || !state.attached) return;
-  if (context.frame !== mainFrame || mainFrame.detached || mainFrame.url !== file ||
-      context.pageURL !== file || context.isEditable || context.mediaType !== 'none') return;
-  if (context.selectionText.trim()) return context.selectionText;
+  if (
+    state.mode !== 'plain' ||
+    state.remote ||
+    !state.trusted ||
+    state.restricted ||
+    state.pending ||
+    state.computer ||
+    !state.attached
+  )
+    return;
+  if (
+    context.frame !== mainFrame ||
+    mainFrame.detached ||
+    mainFrame.url !== file ||
+    context.pageURL !== file ||
+    context.isEditable ||
+    context.mediaType !== 'none'
+  )
+    return;
+  return context.selectionText.trim() ? context.selectionText : undefined;
 }
 
 /** Only the edited fields cross the boundary. Policy, paths and approval belong to the host. */
 export function readSkillDraft(value: unknown): ISkillDraft | undefined {
-  if (typeof value !== 'object' || value === null ||
-      !('name' in value) || typeof value.name !== 'string' ||
-      !('description' in value) || typeof value.description !== 'string' ||
-      !('steps' in value) || typeof value.steps !== 'string') return;
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('name' in value) ||
+    typeof value.name !== 'string' ||
+    !('description' in value) ||
+    typeof value.description !== 'string' ||
+    !('steps' in value) ||
+    typeof value.steps !== 'string'
+  )
+    return;
   return { name: value.name, description: value.description, steps: value.steps };
 }
 
@@ -55,7 +80,9 @@ export function personalSkillReview(
       message: 'Save this personal skill for all workspaces?',
       detail: `${name}\n\n${description}\n\n${steps}`,
       buttons: ['Cancel', 'Save skill'],
-      defaultId: 0, cancelId: 0, noLink: true,
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
     });
     return decision === 1 && isCurrent();
   };

@@ -34,6 +34,7 @@ import { requestComputerUse } from './computer-use.js';
 import { registerDesktopSessionAdmission } from './desktop-session-admission.js';
 import { approveAskedTrust, selectedFolderWithinTrustRoot } from './desktop-trust-root.js';
 import { openSecretWindow } from './secret-window.js';
+import { registerPersonalSkillMenu } from './skill-window.js';
 
 import {
   appendOutputTail,
@@ -393,8 +394,10 @@ async function releasePendingTrustCandidate(): Promise<void> {
  * on a folder whose question nobody saw, or a reconnect's trust read for the previous folder would leave
  * its question or provider references behind on the new one.
  */
+let cancelSkillReview: (() => void) | undefined;
 let folderWork: Promise<unknown> = Promise.resolve();
 function inFolderOrder<T>(work: () => Promise<T>): Promise<T> {
+  cancelSkillReview?.();
   const next = folderWork.then(work, work);
   folderWork = next.catch(() => undefined);
   return next;
@@ -402,7 +405,7 @@ function inFolderOrder<T>(work: () => Promise<T>): Promise<T> {
 
 /** The app's window, if one is open. On macOS the app and its menu outlive the last window. */
 function liveWindow(): BrowserWindow | undefined {
-  return BrowserWindow.getAllWindows().find((win) => !win.isDestroyed());
+  return BrowserWindow.getAllWindows().find((win) => !win.isDestroyed() && !win.getParentWindow());
 }
 
 /** Rebuild the menu (Open Recent changes) for the open window, if any. */
@@ -1040,7 +1043,28 @@ async function createWindow(): Promise<void> {
   }
   refreshMenu();
   installCsp(join(__dirname, '../renderer/app-sandbox.html'));
-  await win.loadFile(join(__dirname, '../renderer/index.html'));
+  const renderer = join(__dirname, '../renderer/index.html');
+  if (!remoteMode && conversationMode === 'plain') {
+    cancelSkillReview = registerPersonalSkillMenu(win, renderer, {
+      workspace: () => workspaceFolder,
+      daemon: () => daemon.current(),
+      access: () => ({
+        mode: conversationMode,
+        remote: remoteMode,
+        trusted: secureTrustReady,
+        restricted,
+        pending: pendingTrust !== undefined,
+        computer: computerUse !== undefined || computerOwner !== undefined,
+        attached: daemon.port() !== undefined,
+      }),
+      isPlain: async () => await readConversationMode() === 'plain',
+      save: async (options) => {
+        const { saveDesktopPersonalSkill } = await import('@robota-sdk/agent-cli/desktop-host');
+        return saveDesktopPersonalSkill({ ...options, config: productConfig, environment: hostEnvironment });
+      },
+    });
+  }
+  await win.loadFile(renderer);
 }
 
 /**
@@ -1198,6 +1222,7 @@ function reportFatal(sender: WebContents, detail: string | undefined): void {
 function installSecurePowerEvents(): void {
   const revoke = (reason: 'screen-lock' | 'suspend'): void => {
     securePowerEpoch += 1;
+    cancelSkillReview?.();
     computerOwner?.abort();
     if (conversationMode !== 'secure') return;
     const win = liveWindow();

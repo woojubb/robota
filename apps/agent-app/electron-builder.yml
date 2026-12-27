@@ -28,12 +28,13 @@ directories:
   output: release
   buildResources: build
 # Only what the packaged app loads: the bundled main process (the TypeScript build next to it serves development
-# launches and tests), its self-contained preloads, the secret prompt page, the product identity, and the renderer.
+# launches and tests), its self-contained preloads, isolated prompt pages, the product identity, and the renderer.
 files:
   - package.json
   - dist/electron/start*.mjs
   - dist/electron/*preload.js
   - dist/electron/secret/**
+  - dist/electron/skill/**
   - dist/electron/product-identity.json
   - dist/electron/product-runtime-defaults.json
   - dist/renderer/**

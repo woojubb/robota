@@ -33,18 +33,30 @@ describe('a native personal skill selection', () => {
       { mediaType: 'image' as const },
       { selectionText: '  ' },
     ]) {
-      expect(eligibleSkillSelection({ ...source, context: { ...context, ...change } })).toBeUndefined();
+      expect(
+        eligibleSkillSelection({ ...source, context: { ...context, ...change } }),
+      ).toBeUndefined();
     }
     const detached = { ...frame, detached: true };
-    expect(eligibleSkillSelection({
-      ...source, mainFrame: detached, context: { ...context, frame: detached },
-    })).toBeUndefined();
+    expect(
+      eligibleSkillSelection({
+        ...source,
+        mainFrame: detached,
+        context: { ...context, frame: detached },
+      }),
+    ).toBeUndefined();
   });
 
   it('excludes every protected or unresolved runtime before showing an editor', () => {
     for (const change of [
-      { mode: 'secure' }, { mode: 'preparing' }, { remote: true }, { trusted: false },
-      { restricted: true }, { pending: true }, { computer: true }, { attached: false },
+      { mode: 'secure' },
+      { mode: 'preparing' },
+      { remote: true },
+      { trusted: false },
+      { restricted: true },
+      { pending: true },
+      { computer: true },
+      { attached: false },
     ] as const) {
       expect(eligibleSkillSelection({ ...source, state: { ...state, ...change } })).toBeUndefined();
     }
@@ -63,14 +75,21 @@ describe('a native personal skill selection', () => {
     const current = vi.fn(() => true);
     const review = personalSkillReview(ask, current);
     expect(await review(preview)).toBe(false);
-    expect(ask).toHaveBeenCalledWith(expect.objectContaining({
-      defaultId: 0, cancelId: 0, buttons: ['Cancel', 'Save skill'],
-      detail: expect.stringContaining('review\n\nInspect changes\n\nFirst\nSecond'),
-      message: expect.stringContaining('all workspaces'),
-    }));
+    expect(ask).toHaveBeenCalledWith(
+      expect.objectContaining({
+        defaultId: 0,
+        cancelId: 0,
+        buttons: ['Cancel', 'Save skill'],
+        detail: expect.stringContaining('review\n\nInspect changes\n\nFirst\nSecond'),
+        message: expect.stringContaining('all workspaces'),
+      }),
+    );
     ask.mockResolvedValueOnce(1);
     expect(await review(preview)).toBe(true);
-    ask.mockImplementationOnce(async () => { current.mockReturnValue(false); return 1; });
+    ask.mockImplementationOnce(async () => {
+      current.mockReturnValue(false);
+      return 1;
+    });
     expect(await review(preview)).toBe(false);
     expect(await review(preview)).toBe(false);
     expect(ask).toHaveBeenCalledTimes(3);

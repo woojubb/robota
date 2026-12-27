@@ -15,6 +15,10 @@ window and loads the GUI web app (`@robota-sdk/agent-gui-web`) only through its 
   its authority never passes to the shared daemon or survives disconnection. The GUI never imports
   `@robota-sdk/agent-framework` or `agent-core`. The wire protocol and session contract belong to
   `agent-transport` and `agent-interface/transport`.
+- A personal skill can start only from a native text selection in the main frame of a trusted, plain
+  local conversation. The owner edits a separate draft and approves the exact steps for all workspaces
+  in a native dialog. A change of folder, document or session invalidates that draft. The chat renderer
+  has no skill-writing channel. The CLI checks trust again and owns validation and storage.
 - The renderer receives only a loopback endpoint with a local nonce, and in a secure conversation no endpoint at all. Remote issuer and operator credentials stay in the main process, bound to the owner-selected HTTPS task and session; remote task paths never confer access to the local filesystem. Remote permission approval requires a native owner decision and a separate scoped operator credential, never a renderer response or model text. Invalid remote configuration refuses startup rather than selecting a local runtime.
 - The transport closes any connection that does not present the correct token (constant-time compare)
   before emitting any session data, closing the otherwise-unauthenticated loopback port against a
