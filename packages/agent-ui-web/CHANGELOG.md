@@ -1,5 +1,22 @@
 # @robota-sdk/agent-ui-web
 
+## 3.6.0
+### Minor Changes
+
+- d4190e5: See which workspace conversations are working or waiting for input. Use the waiting count in the sessions sidebar or its collapsed rail to open the next question without answering it.
+
+### Patch Changes
+
+- 48df4fe: Find a session by its name, first request title, latest reply preview or ID in the sidebar or terminal resume picker. Filter a live directory to see which sessions are working or waiting for input. Custom renderers can share the same rules through `filterSessionSummaries` and `sessionActivity`.
+- 10c9f5a: Open a group in the Agents panel to compare the latest previews, see which attempts need attention, open an individual transcript and return to the comparison.
+- 97859f1: Share answer selection and message composition across renderers. Checklists ignore unavailable defaults, respect the selection limit and submit in option order. A new question starts with its own choices even when the previous identifier is reused.
+- Updated dependencies [48df4fe]
+- Updated dependencies [b279f8c]
+- Updated dependencies [97859f1]
+  - @robota-sdk/agent-ui@0.1.0
+  - @robota-sdk/agent-interface@3.8.0
+  - @robota-sdk/agent-transport@4.4.0
+
 ## 3.5.3
 ### Patch Changes
 

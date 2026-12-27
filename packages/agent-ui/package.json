@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Headless agent interaction rules for terminal and web, with an optional React message composer",
   "type": "module",
   "main": "dist/index.js",

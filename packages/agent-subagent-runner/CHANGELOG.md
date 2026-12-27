@@ -1,5 +1,15 @@
 # @robota-sdk/agent-subagent-runner
 
+## 3.4.1
+### Patch Changes
+
+- Updated dependencies [b279f8c]
+- Updated dependencies [51ff8c2]
+- Updated dependencies [2fe675c]
+  - @robota-sdk/agent-interface@3.8.0
+  - @robota-sdk/agent-framework@3.9.0
+  - @robota-sdk/agent-executor@3.3.1
+
 ## 3.4.0
 ### Minor Changes
 

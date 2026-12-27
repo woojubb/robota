@@ -1,5 +1,21 @@
 # @robota-sdk/agent-framework
 
+## 3.9.0
+### Minor Changes
+
+- b279f8c: Report the current turn or waiting state of live workspace conversations to drivers. Keep the question private to drivers attached to its session, including those who joined after it opened.
+- 51ff8c2: Use `/agent status` to find parallel groups and review progress, results and retained Git worktrees in launch order. Distinct assignments can use `--isolation worktree`. Malformed batches fail before launch, and a partial launch keeps the jobs that started reachable.
+- 2fe675c: Give confined shell commands and goal checks a private `TMPDIR` per session and remove it at shutdown. Linux keeps literal `/tmp` writes on a private mount per command. On macOS, use `"$TMPDIR"` instead of a shared folder. An explicit write grant can still name a shared folder. Hidden paths stay protected against reads, writes, moves and replacement.
+
+### Patch Changes
+
+- Updated dependencies [b279f8c]
+- Updated dependencies [2fe675c]
+  - @robota-sdk/agent-interface@3.8.0
+  - @robota-sdk/agent-tools@3.5.0
+  - @robota-sdk/agent-session@3.8.0
+  - @robota-sdk/agent-executor@3.3.1
+
 ## 3.8.0
 ### Minor Changes
 
