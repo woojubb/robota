@@ -89,23 +89,25 @@ export function SessionTitleBar({
     : ['chat', 'project'];
   return (
     <header
-      className="agent-gui-status flex h-12 flex-shrink-0 items-center gap-3 px-5"
+      className="agent-gui-status flex h-12 flex-shrink-0 items-center gap-3 px-5 max-sm:h-auto max-sm:flex-wrap max-sm:gap-2 max-sm:px-3 max-sm:py-2"
       data-status={status}
     >
-      {showBrand ? <ProductWordmark surface={surface} /> : null}
-      {/* The usage/project views title themselves; the chat view is titled by its session and workspace. */}
-      {view === 'chat' && title ? (
-        <h1 className="min-w-0 truncate text-[14px] font-medium text-foreground/90">{title}</h1>
-      ) : null}
-      {view === 'chat' && workspace ? (
-        <span
-          title={workspace.path}
-          className="min-w-0 flex-shrink truncate text-[13px] text-muted-foreground"
-        >
-          {workspace.name}
-        </span>
-      ) : null}
-      <div className="ml-auto flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3 empty:hidden max-sm:w-full max-sm:gap-2">
+        {showBrand ? <ProductWordmark surface={surface} /> : null}
+        {/* Keep the selected session visible above the navigation on narrow screens. */}
+        {view === 'chat' && title ? (
+          <h1 className="min-w-0 truncate text-[14px] font-medium text-foreground/90">{title}</h1>
+        ) : null}
+        {view === 'chat' && workspace ? (
+          <span
+            title={workspace.path}
+            className="min-w-0 flex-shrink truncate text-[13px] text-muted-foreground"
+          >
+            {workspace.name}
+          </span>
+        ) : null}
+      </div>
+      <div className="ml-auto flex items-center gap-3 max-sm:w-full max-sm:justify-between max-sm:gap-2">
         <nav className="flex items-center rounded-lg bg-raised p-0.5" aria-label="Primary">
           {items.map((item) => (
             <button
@@ -113,7 +115,7 @@ export function SessionTitleBar({
               type="button"
               aria-pressed={view === item}
               onClick={() => onView(item)}
-              className={`rounded-md px-3 py-1 text-[13px] font-medium transition-colors ${
+              className={`rounded-md px-3 py-1 text-[13px] font-medium transition-colors max-sm:px-2 ${
                 view === item
                   ? 'bg-card text-foreground shadow-sm shadow-black/25'
                   : 'text-muted-foreground hover:text-foreground'
