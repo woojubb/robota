@@ -55,8 +55,9 @@ export function createFixtureChannel(
     send: async (conversationId, text) => {
       sent.push({ conversationId, text });
     },
-    deliver: (conversationId, senderId, text) =>
-      running().onMessage({ conversationId, senderId, text }),
+    deliver: async (conversationId, senderId, text) => {
+      await running().onMessage({ conversationId, senderId, text });
+    },
     press: (approvalId, approve, senderId) =>
       running().onApprovalAnswer({ approvalId, approve, senderId }),
   };

@@ -337,22 +337,60 @@ records; do not delete the answer recovery record while its outcome is uncertain
 
 ## Messengers
 
-Any messenger can reach your agent through an adapter of the standard channel contract
-(`createChannelHub` and `IChannelAdapter`, in the personal agent app's `src/channels/` folder, where each
-adapter is added). Only the sender ids you verified for yourself on a channel get answers. Approvals arrive as buttons where the messenger has
-them; elsewhere you get a note to approve in your Feed, because a typed "yes" is never an approval.
-Goal reports are sent to your channels too. Approvals and reports go to the conversation you choose for
-notices, so make it a direct chat with your agent, not a group. No messenger adapter ships yet; each is added as its own
-adapter.
+### Talk to your self-hosted agent on Telegram
+
+Start a private text conversation with your agent from your phone. Keep the web UI available for
+approvals. This channel is off by default and works on a self-hosted agent with the web UI enabled.
+
+1. [Create a dedicated bot](https://core.telegram.org/bots/tutorial#obtain-your-bot-token).
+   Use it with one agent and one state directory. The agent uses
+   [long polling](https://core.telegram.org/bots/api#getupdates) over outbound HTTPS, so it needs
+   no new listening port. An existing webhook or another poller can prevent it from working.
+2. Save just the token in a private file outside the agent's state directory, for example
+   `~/.config/robota/telegram.token`. On macOS or Linux, keep the directory owner-only and set the
+   file to mode `600`. Use a regular file with no links. A separate worker reads it. Keep it out of
+   your shell commands, environment, chat, agent workspace and provider settings.
+3. Verify your own numeric Telegram user ID. One way is to use Telegram Desktop's
+   [JSON export](https://core.telegram.org/import-export#personalinformation) with personal information
+   included. Read `personal_information.user_id` in `result.json` locally. Keep that export private.
+   The ID you specify gives that account access to your agent. Double-check it before starting.
+4. After configuring your model, replace the example ID below with your own and run from the checkout.
+
+```sh
+node apps/personal-agent/bin/personal-agent.mjs start \
+  --telegram-owner 123456789 \
+  --telegram-token-file "$HOME/.config/robota/telegram.token"
+```
+
+Open your bot's private chat and tap **Start**. The agent confirms the connection locally. Send a
+text to ask a question. Only original direct texts from the configured account start turns.
+Groups, forwarded or edited messages, attachments and voice are ignored. Telegram handles your
+messages and replies, and your configured model receives the text of your requests.
+
+When an action needs approval, open **Feed** in the web UI to review its details and decide. The bot
+only sends a reminder. Typing “yes” never grants permission. Messages wait in order while you decide.
+Add `--telegram-notifications` at startup to also send goal reports and permitted question
+notifications to the same private chat. To disconnect, restart without the Telegram flags.
+
+The agent saves a delivery checkpoint in `channels/` before starting each request. If a request was
+interrupted or a reply could not be confirmed, check **Feed** and the saved chat before asking again.
+The agent skips an interrupted request on restart because an action may already have happened.
+A restart starts a fresh conversation. Telegram [retains pending updates for up to 24 hours](https://core.telegram.org/bots/api#getting-updates).
+If the checkpoint is damaged or belongs to a different owner, restore the original private state
+before reconnecting. Keep only one poller active for the bot.
+
+Other messenger integrations can implement `IChannelAdapter` under the personal agent's
+`src/channels/`. The shared hub checks the sender against the configured owner and forwards
+accepted messages through the same session and approval rules.
 
 ## Where it keeps things
 
-Everything lives in one owner-only folder: `--state-dir <dir>`, else `PERSONAL_AGENT_STATE_DIR`, else
+The agent keeps its state in one owner-only folder chosen by `--state-dir <dir>`, then `PERSONAL_AGENT_STATE_DIR`, then
 `~/.robota/personal`. It holds the profile (`config.json`), chats (`sessions/`), goal-run transcripts
 (`goal-sessions/`), the library as plain Markdown (`wiki/`), goals and the feed (`goals/`), ideas
 (`ideas/`), connectors (`connectors/`), their sign-ins and tokens (`connector-credentials/` and
 `connector-tokens/`, readable only by you),
-the browser profile, and the agent's `workspace/`. Back the folder up to keep everything.
+the browser profile, and the agent's `workspace/`. Back up this folder. Keep the optional bot token file separately.
 
 ## Use it from anywhere: your own server
 

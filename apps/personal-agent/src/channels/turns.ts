@@ -7,6 +7,7 @@ import { describeCall } from '../goals/runner.js';
 import type { IActionCalls } from '../goals/runner.js';
 import { UNIT_PAUSED_MESSAGE } from '../base/unit/activity.js';
 
+import type { IChannelReceiver } from './hub.js';
 import type { GoalBook } from '../goals/book.js';
 import type { IExtraSessionOptions, TPersonalSession } from '../base/sessions/agent.js';
 import type { IApprovalRegistry } from '../goals/approvals.js';
@@ -35,13 +36,7 @@ export interface IChannelTurnsOptions {
   readonly managed: boolean;
 }
 
-export interface IChannelTurns {
-  runTurn(
-    key: { readonly channel: string; readonly conversationId: string },
-    text: string,
-  ): Promise<string>;
-  /** End the turns in progress, as a person's Stop does; the conversations stay open. */
-  interrupt(): void;
+export interface IChannelTurns extends IChannelReceiver {
   stop(): Promise<void>;
 }
 
@@ -175,11 +170,16 @@ export function createChannelTurns(options: IChannelTurnsOptions): IChannelTurns
       }
       const run = (queues.get(queueKey) ?? Promise.resolve()).then(async () => {
         if (stopped) throw new Error('Channel turns are stopping');
-        const handle = await session.submit(text);
-        const result = await handle.completed;
-        if (approvalFailures.delete(queueKey))
-          return 'The action was refused because its approval could not be shown or recorded.';
-        return result.response.trim() === '' ? '(no reply)' : result.response.trim();
+        try {
+          const handle = await session.submit(text);
+          const result = await handle.completed;
+          if (result.interrupted) return { interrupted: true } as const;
+          if (approvalFailures.has(queueKey))
+            return 'The action was refused because its approval could not be shown or recorded.';
+          return result.response.trim() === '' ? '(no reply)' : result.response.trim();
+        } finally {
+          approvalFailures.delete(queueKey);
+        }
       });
       const turn = permit === undefined ? run : run.finally(release);
       queues.set(

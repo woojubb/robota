@@ -15,7 +15,7 @@ export interface IChannelCapabilities {
   readonly actions: boolean;
   readonly attachments: boolean;
   readonly voice: boolean;
-  /** The longest text one message may carry, when the platform limits it. */
+  /** The longest text a message may carry in Unicode code points, when the platform limits it. */
   readonly maxTextLength?: number;
 }
 
@@ -35,9 +35,12 @@ export interface IChannelApprovalAnswer {
   readonly senderId: string;
 }
 
+/** An uncertain turn may already have acted. Warn the owner before confirming the delivery. */
+export type TChannelOutcome = 'ignored' | 'answered' | 'uncertain';
+
 /** What the hub hands an adapter when it starts it. */
 export interface IChannelHandler {
-  onMessage(message: IChannelMessage): Promise<void>;
+  onMessage(message: IChannelMessage): Promise<TChannelOutcome>;
   onApprovalAnswer(answer: IChannelApprovalAnswer): Promise<void>;
 }
 

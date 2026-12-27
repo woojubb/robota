@@ -15,6 +15,9 @@ import { parseArgs } from 'node:util';
 
 import { resolveContextWindow } from '@robota-sdk/agent-core';
 
+import { privateBotChannel } from './channels/node/telegram-channel.js';
+import { openTelegramBroker } from './channels/node/telegram-broker.js';
+import { createNodeHost } from './base/host/node/state-files.js';
 import { createConnectedWebSearchTool } from './connectors/tools.js';
 
 import { ensureStateDir, resolveStateDir } from './base/host/node/state-dir.js';
@@ -31,6 +34,7 @@ import { startMaintenanceChannel } from './base/unit/maintenance-channel.js';
 import { createMaintenanceController } from './base/unit/maintenance-control.js';
 import {
   checkProcessProtection,
+  MAINTENANCE_KEY_VARIABLE,
   maintenanceSettingsFrom,
 } from './base/unit/maintenance-settings.js';
 import { createUnitActivity } from './base/unit/activity.js';
@@ -57,10 +61,14 @@ const USAGE = `Usage:
                             choose a web UI port; the selected port is kept for the next local start
   personal-agent start --server --public-url https://agent.example.com [--gui-port 7360] [--ws-port 7361]
                             publish through a TLS reverse proxy on this host (see the guide)
+  personal-agent start --telegram-owner <user-id> --telegram-token-file <path> [--telegram-notifications]
+                            answer your private texts. Also send reports only with the notifications flag
   personal-agent access-code   print the published agent's access code
 Options for every command: --state-dir <dir>`;
 
 export interface IMainOptions {
+  /** The private bot process, replaceable by a local double in a launch check. */
+  readonly openBot?: typeof openTelegramBroker;
   /**
    * Binds the channel of a managed unit, which is one whose process environment carries its host's key.
    * Absent, the real channel is bound on the contract's port. An unmanaged unit never binds one.
@@ -102,6 +110,9 @@ export async function main(
       model: { type: 'string' },
       'base-url': { type: 'string' },
       'api-key-env': { type: 'string' },
+      'telegram-owner': { type: 'string' },
+      'telegram-token-file': { type: 'string' },
+      'telegram-notifications': { type: 'boolean' },
       'no-gui': { type: 'boolean' },
       server: { type: 'boolean' },
       'public-url': { type: 'string' },
@@ -124,6 +135,26 @@ export async function main(
   ) {
     process.stderr.write(`Unknown command "${command}"\n${USAGE}\n`);
     return 2;
+  }
+  const owner = values['telegram-owner'];
+  const tokenFile = values['telegram-token-file'];
+  const notifications = values['telegram-notifications'] === true;
+  let bot: IRunAgentOptions['bot'];
+  if (owner !== undefined || tokenFile !== undefined || notifications) {
+    if (
+      command !== 'start' ||
+      values['no-gui'] ||
+      environment[MAINTENANCE_KEY_VARIABLE] !== undefined ||
+      environment['PERSONAL_AGENT_PROVIDER']
+    ) {
+      throw new Error('Telegram needs a self-hosted start with the web UI for approvals.');
+    }
+    if (!owner || !/^[1-9]\d*$/u.test(owner) || Number(owner) >= 2 ** 52 || !tokenFile?.trim()) {
+      throw new Error(
+        'Telegram needs --telegram-owner <numeric user ID> and --telegram-token-file <private path>.',
+      );
+    }
+    bot = { owner: Number(owner), tokenFile, notifications };
   }
   if (command === 'check-provider') {
     try {
@@ -215,6 +246,7 @@ export async function main(
   try {
     return await runAgent({
       flags: values,
+      bot,
       stateDir,
       environment,
       merged,
@@ -228,6 +260,7 @@ export async function main(
 }
 
 interface IRunAgentOptions {
+  readonly bot: { owner: number; tokenFile: string; notifications: boolean } | undefined;
   readonly flags: IStartFlags;
   readonly stateDir: string;
   readonly environment: NodeJS.ProcessEnv;
@@ -333,26 +366,56 @@ async function runAgent(options: IRunAgentOptions): Promise<number> {
       }),
     );
   }
-  await capabilities.attach(local.agent, { conversations: local.conversations });
-  if (local.gui !== undefined && server !== undefined) {
+  try {
+    await capabilities.attach(local.agent, { conversations: local.conversations });
+    if (options.bot !== undefined) {
+      const { owner, tokenFile, notifications } = options.bot;
+      const files = createNodeHost(stateDir).files('channels');
+      const broker = (mainOptions.openBot ?? openTelegramBroker)({ owner, tokenFile, stateDir });
+      await capabilities.channels.connect(
+        privateBotChannel({
+          owner,
+          broker,
+          files,
+          notifications,
+          notice: async (body) => {
+            await capabilities.goals.post({ kind: 'notice', title: 'Private messages', body });
+          },
+        }),
+      );
+      process.stdout.write('Telegram private messages enabled. Review approvals in your Feed.\n');
+    }
+    if (local.gui !== undefined && server !== undefined) {
+      process.stdout.write(
+        `Personal agent is published at ${server.publicOrigin} (loopback ${local.gui.url})\nAccess code: ${local.gui.accessCode}\n`,
+      );
+    } else if (local.gui !== undefined) {
+      process.stdout.write(
+        `Personal agent is open at ${local.gui.url}\nAccess code: ${local.gui.accessCode}\n`,
+      );
+    }
     process.stdout.write(
-      `Personal agent is published at ${server.publicOrigin} (loopback ${local.gui.url})\nAccess code: ${local.gui.accessCode}\n`,
+      `HTTP API at ${local.httpUrl} (bearer printed once): ${local.httpToken}\n`,
     );
-  } else if (local.gui !== undefined) {
-    process.stdout.write(
-      `Personal agent is open at ${local.gui.url}\nAccess code: ${local.gui.accessCode}\n`,
-    );
+    await new Promise<void>((resolve) => {
+      const finish = () => {
+        process.off('SIGINT', finish);
+        process.off('SIGTERM', finish);
+        resolve();
+      };
+      process.once('SIGINT', finish);
+      process.once('SIGTERM', finish);
+    });
+    return 0;
+  } finally {
+    try {
+      await channel?.close();
+      await capabilities.dispose();
+    } finally {
+      await local.stop();
+      serving.close?.();
+    }
   }
-  process.stdout.write(`HTTP API at ${local.httpUrl} (bearer printed once): ${local.httpToken}\n`);
-  await new Promise<void>((resolve) => {
-    process.once('SIGINT', resolve);
-    process.once('SIGTERM', resolve);
-  });
-  await channel?.close();
-  await capabilities.dispose();
-  await local.stop();
-  serving.close?.();
-  return 0;
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

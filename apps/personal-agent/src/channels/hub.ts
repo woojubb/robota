@@ -13,13 +13,14 @@ import type {
   IChannelApprovalAnswer,
   IChannelApprovalRequest,
   IChannelMessage,
+  TChannelOutcome,
 } from './port.js';
 
-/** Runs one turn for a channel conversation and returns the agent's reply. */
+/** Only an uninterrupted turn may share its reply. */
 export type TChannelTurn = (
   key: { readonly channel: string; readonly conversationId: string },
   text: string,
-) => Promise<string>;
+) => Promise<string | { readonly interrupted: true }>;
 
 /** Answers an approval waiting in the feed. */
 export type TChannelApprovalAnswer = (approvalId: string, approve: boolean) => Promise<void>;
@@ -28,7 +29,9 @@ export interface IChannelBinding {
   readonly adapter: IChannelAdapter;
   /** The owner's sender ids on this platform, verified when the channel was connected. */
   readonly ownerSenderIds: readonly string[];
-  /** Where approvals and notices go on this platform. */
+  /** A destination for approvals only. If absent, approvals follow notices. */
+  readonly approvalConversationId?: string;
+  /** Set only when the person wants reports and questions pushed to this conversation. */
   readonly notifyConversationId?: string;
 }
 
@@ -50,7 +53,9 @@ export interface IChannelHub {
   disconnect(channelId: string): Promise<void>;
   /** Tell the owner on every connected channel that an approval waits, with actions where possible. */
   announceApproval(request: Omit<IChannelApprovalRequest, 'conversationId'>): Promise<void>;
-  /** Tell the owner something on every connected channel. */
+  /** A reply-only channel cannot deliver a push, or count it towards the daily limit. */
+  canNotify(): boolean;
+  /** Tell the owner something on every channel with a notice destination. */
   notify(text: string): Promise<void>;
   /**
    * From now on the owner's messages become turns of the receiver. Connected once, when the agent starts
@@ -67,17 +72,23 @@ export interface IChannelHub {
 
 /** Split text so each part fits the platform's limit, at line or word boundaries where possible. */
 export function splitForChannel(text: string, limit: number | undefined): string[] {
-  if (limit === undefined || text.length <= limit) return [text];
+  if (limit === undefined || text.length <= limit) return text.trim() === '' ? [] : [text];
+  if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid channel text limit');
+  const characters = Array.from(text);
   const parts: string[] = [];
-  let rest = text;
-  while (rest.length > limit) {
-    const window = rest.slice(0, limit);
-    const cut = Math.max(window.lastIndexOf('\n'), window.lastIndexOf(' '));
-    const at = cut > limit / 2 ? cut : limit;
-    parts.push(rest.slice(0, at).trimEnd());
-    rest = rest.slice(at).trimStart();
+  let from = 0;
+  while (from < characters.length) {
+    let to = Math.min(from + limit, characters.length);
+    if (to < characters.length) {
+      const window = characters.slice(from, to);
+      const cut = Math.max(window.lastIndexOf('\n'), window.lastIndexOf(' '));
+      if (cut > limit / 2) to = from + cut;
+    }
+    const part = characters.slice(from, to).join('').trimEnd();
+    if (part !== '') parts.push(part);
+    from = to;
+    while (from < characters.length && characters[from]?.trim() === '') from++;
   }
-  if (rest !== '') parts.push(rest);
   return parts;
 }
 
@@ -101,27 +112,31 @@ export function createChannelHub(options: IChannelHubOptions): IChannelHub {
   };
 
   const handlerFor = (binding: IChannelBinding) => ({
-    async onMessage(message: IChannelMessage): Promise<void> {
+    async onMessage(message: IChannelMessage): Promise<TChannelOutcome> {
       if (!isOwner(binding, message.senderId)) {
         options.onRefused?.(binding.adapter.id, message.senderId);
-        return;
+        return 'ignored';
       }
-      // A failed turn, or a message before the agent runs, is told to the owner briefly; an adapter
-      // never receives the agent's failure.
-      let reply = NOT_ANSWERED;
+      // Once a turn starts, even a rejected execution can have effects. Do not send a partial
+      // reply, the underlying error or advice to retry. Let the adapter flag the claim for review.
       try {
-        if (receiver !== undefined)
-          reply = await receiver.runTurn(
-            { channel: binding.adapter.id, conversationId: message.conversationId },
-            message.text,
-          );
+        const reply =
+          receiver === undefined
+            ? NOT_ANSWERED
+            : await receiver.runTurn(
+                { channel: binding.adapter.id, conversationId: message.conversationId },
+                message.text,
+              );
+        if (typeof reply !== 'string') return 'uncertain';
+        await send(binding, message.conversationId, reply);
+        return 'answered';
       } catch {
-        reply = NOT_ANSWERED;
+        return 'uncertain';
       }
-      await send(binding, message.conversationId, reply).catch(() => undefined);
     },
     async onApprovalAnswer(answer: IChannelApprovalAnswer): Promise<void> {
       // Only a structured action from the owner answers an approval; anyone else's is ignored.
+      if (!binding.adapter.capabilities.actions) return;
       if (!isOwner(binding, answer.senderId)) {
         options.onRefused?.(binding.adapter.id, answer.senderId);
         return;
@@ -168,8 +183,8 @@ export function createChannelHub(options: IChannelHubOptions): IChannelHub {
     },
     async announceApproval(request) {
       for (const binding of bindings.values()) {
-        if (binding.notifyConversationId === undefined) continue;
-        const conversationId = binding.notifyConversationId;
+        const conversationId = binding.approvalConversationId ?? binding.notifyConversationId;
+        if (conversationId === undefined) continue;
         if (binding.adapter.capabilities.actions && binding.adapter.requestApproval !== undefined) {
           await binding.adapter.requestApproval({ ...request, conversationId });
         } else {
@@ -177,11 +192,13 @@ export function createChannelHub(options: IChannelHubOptions): IChannelHub {
           await send(
             binding,
             conversationId,
-            `${request.title} is waiting for your approval: ${request.detail}. Approve or decline it in your Feed.`,
+            'Approval needed. Approve or decline it in your Feed.',
           );
         }
       }
     },
+    canNotify: () =>
+      [...bindings.values()].some((binding) => binding.notifyConversationId !== undefined),
     async notify(text) {
       for (const binding of bindings.values()) {
         if (binding.notifyConversationId !== undefined)
