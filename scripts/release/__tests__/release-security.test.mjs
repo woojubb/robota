@@ -311,18 +311,23 @@ it.each(['sdk', 'cli'])('gives the upload job what the preparation wrote for %s'
 });
 
 it.each([
-  { entry: 'a key no later step reads', change: { BASH_ENV: './amber.sh' } },
-  { entry: 'a missing key', change: { PROJECT_REPOSITORY_URL: undefined } },
-  {
-    entry: 'a value with a line feed',
-    change: { PRODUCT_CONFIG_SHA256: 'a\nBASH_ENV=./amber.sh' },
-  },
-  {
-    entry: 'a value with a carriage return',
-    change: { PRODUCT_CONFIG_SHA256: 'a\rBASH_ENV=./amber.sh' },
-  },
-  { entry: 'a value that is not text', change: { PROJECT_PACKAGE_ACCESS: null } },
-])('sets nothing in the upload job from a publication with $entry', ({ change }) => {
+  { BASH_ENV: './amber.sh' },
+  { PROJECT_REPOSITORY_URL: undefined },
+  { PROJECT_REPOSITORY_URL: '' },
+  { PROJECT_REPOSITORY_URL: 'https://user@code.example/source' },
+  { PROJECT_NPM_REGISTRY_URL: 'https://' },
+  { PROJECT_NPM_REGISTRY_URL: 'http://registry.example' },
+  { PROJECT_NPM_REGISTRY_URL: 'https://registry.example/#other' },
+  { PROJECT_NPM_REGISTRY_URL: 'https://registry.example/\0' },
+  { PRODUCT_PACKAGE_SCOPE: '' },
+  { PRODUCT_PACKAGE_SCOPE: '@not/a-scope' },
+  { PROJECT_PACKAGE_ACCESS: null },
+  { PROJECT_PACKAGE_ACCESS: 'private' },
+  { PRODUCT_CONFIG_SHA256: 'a\nBASH_ENV=./amber.sh' },
+  { PRODUCT_CONFIG_SHA256: 'a\rBASH_ENV=./amber.sh' },
+  { PRODUCT_CONFIG_SHA256: '' },
+  { PRODUCT_CONFIG_SHA256: 'x'.repeat(64) },
+])('sets nothing in the upload job from an invalid publication %j', (change) => {
   const { status, stderr, environment } = restorePublication('sdk', change);
   expect(status).toBe(1);
   expect(stderr).toContain(

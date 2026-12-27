@@ -302,6 +302,12 @@ it.each([
     'import of @robota-sdk/amber-top fails: SyntaxError',
   ],
   [
+    'tries to write its entry file during import',
+    { code: "import fs from 'node:fs'; fs.appendFileSync(new URL(import.meta.url), 'x');\n" },
+    '',
+    '--allow-fs-write',
+  ],
+  [
     'does not have the integrity the registry gives',
     {},
     'tarball-other',
@@ -317,12 +323,14 @@ it.each([
   expect(retained(fixture)).toEqual([]);
 });
 
-it('refuses to retain a tarball that the code of a published sibling changed after its check', () => {
+it('refuses to retain a tarball that a layout checker changed after its check', () => {
   const fixture = makeFixture();
-  const packed = JSON.stringify(path.join(fixture.directory, 'package-pack.*', 'amber-top.tgz'));
-  publishedEarlier(fixture, 'dune-base', undefined, {
-    code: `import fs from 'node:fs'; for (const file of fs.globSync(${packed})) fs.appendFileSync(file, 'x');\n`,
-  });
+  // Zero padding changes the bytes while keeping the gzip stream readable for the import check.
+  write(
+    path.join(fixture.directory, 'node_modules/.bin/attw'),
+    '#!/bin/sh\nprintf "\\000" >> "$1"\n',
+    0o755,
+  );
   const result = prepare(fixture);
   expect(result.status).not.toBe(0);
   expect(result.output).toContain('amber-top.tgz changed after it was checked');

@@ -131,16 +131,16 @@ export function loadProblems(packages, siblings, installedDir) {
           : ['import']) {
           const specifier = `${manifest.name}${subpath.slice(1)}`;
           const [type, code] = PROBES[kind];
-          // A consumer's process has neither this repository's NODE_OPTIONS (e.g. --conditions=source) nor the
-          // paths of the runner's files.
+          // Imports need native bindings. Deny incidental writes and child processes in Node's APIs.
+          // Preparation still trusts build tools and native code running as the runner user.
           const { status, signal, stderr } = spawnSync(
             process.execPath,
-            [`--input-type=${type}`, '-e', code, specifier],
+            ['--permission', '--allow-fs-read=*', '--allow-addons', `--input-type=${type}`, '-e', code, specifier],
             {
               cwd: directories.get(manifest.name),
               encoding: 'utf8',
               timeout: 60_000,
-              env: { PATH: process.env.PATH, HOME: process.env.HOME },
+              env: { PATH: process.env.PATH, HOME: scratch },
             },
           );
           if (status === 0) continue;

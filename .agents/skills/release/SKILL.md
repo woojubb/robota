@@ -39,15 +39,15 @@ npm environment. Use one PR per release; do not create a separate version-bump P
    and lists them: compare that list with the version plan, then approve that run's waiting `npm-publish` deployment.
    Publish uses npm trusted publishing with provenance and uploads a package after what it depends on. When npm has
    every SDK version the run ends green after preparation and asks for no approval.
-4. After an understood partial failure, rerun only failed jobs in the same run while main is still the tagged
-   commit. Successful preparation is reused; never repack an already published version or restart the entire workflow
-   to resume publication. The rerun uploads what is still missing and refuses a version that npm has with other bytes
-   than the retained tarball.
-   The publish job waits, within one 20-minute bound, for the registry to serve the published versions and `latest`
-   and for the install lock generation to resolve them; if that bound passes, resume the same retained artifact.
-   What a stopped run uploaded names only versions that are already on npm, so it needs no repair. For an SDK release
-   whose main has moved, tag the new main commit and dispatch again: that run uploads the versions npm still lacks,
-   and its receipt covers only those. Give a version that cannot be completed the next number in a new release.
+4. The publish job allows 20 minutes in total for npm to serve the versions, `latest` and tarballs and for the
+   install lock to resolve them. After a partial failure, identify the cause and wait until npm's registry metadata
+   lists every version the run reported as uploaded. An early retry can try to upload a version npm already accepted.
+   While main is still the tagged commit, rerun only failed jobs in that run. Each retry of the publish job needs
+   fresh `npm-publish` approval. It reuses the retained tarballs, skips matching versions and refuses different
+   bytes. Never repack a published version or restart the entire workflow to resume it.
+   For an SDK release whose main has moved, tag the new main commit and dispatch again. Its receipt covers only
+   the missing versions it uploads. If a version cannot be completed, release new versions of it and its exact
+   dependents together.
 5. Successful CLI npm completion starts the agent image. The Feature runs when both native and CLI npm
    completion events have succeeded for the same commit. Confirm npm latest versions and durable receipts;
    for CLI releases also confirm native/desktop assets, Feature, multi-platform image delivery and the
