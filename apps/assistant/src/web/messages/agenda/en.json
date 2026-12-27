@@ -93,6 +93,7 @@
     "off": "Turn the briefing off"
   },
   "problems": {
+    "shorten": "Shorten this to {limit} characters or fewer to save it.",
     "title": "Write what it is.",
     "date": "Pick a day.",
     "time": "Pick a time.",
