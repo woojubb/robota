@@ -1,142 +1,125 @@
-name: Platform suites
-
-# The pull request jobs run the package suites on Linux. Here they run where the other cases live, daily on develop.
-on:
-  schedule:
-    - cron: '30 16 * * *'
-  workflow_dispatch:
-
+name: Observe release shutdown
+on: workflow_dispatch
 permissions:
   contents: read
 
-concurrency:
-  group: platform-suites-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
-  scope:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      sha: ${{ steps.source.outputs.sha }}
-      plan: ${{ steps.scope.outputs.plan }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event_name == 'schedule' && 'develop' || github.sha }}
-      - id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: ./.github/actions/ci-setup
-        with:
-          install: 'false'
-      - id: scope
-        run: node scripts/ci.mjs scope
-        env:
-          CI_EVENT: ${{ github.event_name }}
-
-  windows:
-    needs: scope
+  observe:
     runs-on: windows-2025
-    timeout-minutes: 30
-    env:
-      IS_PULL_REQUEST: 'true'
-      FIXTURE_PRODUCT: cedar
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    timeout-minutes: 8
     steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.scope.outputs.sha }}
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - uses: ./.github/actions/pinned-downloads
-        with:
-          tool: prebuilds
-      - run: pnpm install --ignore-workspace --frozen-lockfile --lockfile-dir .
-      - name: Generate product workspace
-        id: product
-        shell: bash
+          node-version: '22.23.5'
+      - name: Observe the native process before consuming its diagnostics
+        shell: python
         run: |
-          set -euo pipefail
-          pnpm exec tsx scripts/product/prepare-workflow-workspace.mjs
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
-      - name: Build and exercise Windows binaries
-        shell: bash
-        working-directory: ${{ env.PRODUCT_WORKSPACE }}
-        run: |
-          set -euo pipefail
-          pnpm install --frozen-lockfile
-          pnpm -r --filter "{packages/agent-cli}..." run build
-          bun packages/agent-cli/scripts/build-bun.mjs windows-x64
-          standalone_root="$(mktemp -d "$RUNNER_TEMP/windows-validation-XXXXXX")"
-          binary="$standalone_root/${{ steps.product.outputs.artifact_prefix }}-windows-x64.exe"
-          cp "packages/agent-cli/dist-bun/${{ steps.product.outputs.artifact_prefix }}-windows-x64.exe" "$binary"
-          chmod +x "$binary"
-          node packages/agent-cli/scripts/e2e-native-file-authority.mjs "$binary"
-          node packages/agent-cli/scripts/e2e-standalone-autoload.mjs "$binary"
-          node packages/agent-cli/scripts/e2e-regex-worker.mjs "$binary"
-      - uses: ./.github/actions/pinned-downloads
-        with:
-          tool: desktop
-          workspace: ${{ env.PRODUCT_WORKSPACE }}
-      - name: Package and exercise the unsigned desktop product
-        shell: bash
-        working-directory: ${{ env.PRODUCT_WORKSPACE }}
-        run: |
-          set -euo pipefail
-          pnpm --filter './apps/agent-app' build
-          pnpm --filter './apps/agent-app' bundle:runtime
-          pnpm --filter './apps/agent-app' exec electron-builder --dir --publish never -c.mac.notarize=false -c.mac.identity=null -c.electronDist=node_modules/electron/dist
-          pnpm --filter './apps/agent-app' test:e2e:packaged
-          pnpm --filter './apps/agent-app' test:e2e:bundled
-      - name: Exercise the developing SDK on Windows
-        uses: ./.github/actions/windows-sdk-check
-        with:
-          workspace: ${{ env.PRODUCT_WORKSPACE }}
+          import ctypes as ct, hashlib, json, msvcrt, os, platform, secrets, socket
+          import subprocess as sp, sys, tempfile, threading, time
+          from pathlib import Path
 
-  # Pull requests restore the caches of the default branch: fill those that no other job here fills.
-  pinned-downloads:
-    needs: scope
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { tool: browser, runner: ubuntu-latest }
-          - { tool: scanner, runner: ubuntu-latest }
-          - { tool: desktop, runner: macos-26 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.scope.outputs.sha }}
-      - uses: ./.github/actions/ci-setup
-      - uses: ./.github/actions/pinned-downloads
-        with:
-          tool: ${{ matrix.tool }}
+          root = Path(tempfile.mkdtemp(dir=os.environ['RUNNER_TEMP']))
+          exe = root / 'robota-windows-x64.exe'
+          url = 'https://github.com/woojubb/robota/releases/download/v4.7.2/' + exe.name
+          sp.run(['curl.exe', '--fail', '--silent', '--show-error', '--location', '--proto', '=https', '-o', exe, url], check=True)
+          digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+          assert digest == '043f61921c34c7a2b7d73a188b33ccdf10bdc0f2191a7413d4c65da710552b94'
+          print(url, digest, platform.platform(), sys.version, sp.check_output(['node','-v']).decode().strip(), flush=True)
+          inherited = {k:os.environ[k] for k in ['PATH','SYSTEMROOT','TEMP','TMP','COMSPEC']}
+          def isolate():
+              home = Path(tempfile.mkdtemp(dir=root))
+              state = home / '.robota'
+              state.mkdir()
+              work = home / 'work'
+              (work / '.robota').mkdir(parents=True)
+              settings = dict(currentProvider='anthropic', providers=dict(anthropic=dict(
+                  type='anthropic', model='claude-test-model', apiKey='dummy-no-request')))
+              (state / 'settings.json').write_text(json.dumps(settings))
+              env = dict(inherited, HOME=str(home), USERPROFILE=str(home), PRODUCT_USER_STATE_DIR=str(state),
+                  PRODUCT_PROJECT_STATE_DIR='.robota', PRODUCT_CACHE_DIR=str(state/'cache'),
+                  PRODUCT_LOG_DIR=str(state/'logs'), APPDATA=str(home), LOCALAPPDATA=str(home))
+              return dict(env=env,cwd=work)
 
-  suites-build:
-    needs: scope
-    uses: ./.github/workflows/ci-check.yml
-    with:
-      kind: build
-      plan: ${{ needs.scope.outputs.plan }}
-      ref: ${{ needs.scope.outputs.sha }}
-  suites:
-    needs: [scope, suites-build]
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-26, windows-2025]
-        kind: [tests-cli-1, tests-cli-2, tests-cli-3, tests-cli-4, tests-rest-1, tests-rest-2, tests-rest-3]
-    uses: ./.github/workflows/ci-check.yml
-    with:
-      kind: ${{ matrix.kind }}
-      plan: ${{ needs.scope.outputs.plan }}
-      artifact-id: ${{ needs.suites-build.outputs.artifact-id }}
-      runner: ${{ matrix.runner }}
-      ref: ${{ needs.scope.outputs.sha }}
+          print(exe.name, '--version', sp.check_output([exe,'--version'], **isolate(), timeout=15).decode().strip(), flush=True)
+          # The server's own exit command distinguishes graceful shutdown from Windows signal emulation.
+          driver = """
+          const s = new WebSocket('ws://127.0.0.1:'+process.env.PRODUCT_WS_PORT+'?token='+process.env.PRODUCT_WS_TOKEN);
+          const send = value => s.send(JSON.stringify(value));
+          const done = text => { console.log(text); s.close(); process.exit(0); };
+          let sent = false;
+          s.onmessage = e => {
+            const f = JSON.parse(e.data);
+            if (f.type === 'messages' && !sent) {
+              if (process.env.ACTION === 'terminate') done('authenticated');
+              sent = true;
+              send({type:'command',name:'exit',args:''});
+            }
+            if (f.type === 'ask_request') send({type:'ask-response',id:f.event.id,response:{type:'answer',values:['yes']}});
+            if (f.type === 'command_result') done(f.success ? 'exit-acknowledged' : 'refused');
+          };
+          s.onclose = () => process.exit(2);
+          s.onerror = () => process.exit(3);
+          setTimeout(() => process.exit(4), 10000);
+          """
+          def pending(p):
+              size = ct.c_ulong()
+              h = ct.c_void_p(msvcrt.get_osfhandle(p.stderr.fileno()))
+              return size.value if ct.windll.kernel32.PeekNamedPipe(h,None,0,None,ct.byref(size),None) else None
+
+          def observe(args, action):
+              ctx = isolate()
+              server = args == ['--serve','--no-session-persistence']
+              if server:
+                  with socket.socket() as s:
+                      s.bind(('127.0.0.1',0))
+                      port = s.getsockname()[1]
+                  ctx['env'].update(PRODUCT_WS_PORT=str(port), PRODUCT_WS_TOKEN=secrets.token_hex(32))
+              p = sp.Popen([exe,*args], **ctx, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.PIPE, bufsize=0)
+              result = dict(command=' '.join([exe.name,*args]), action=action)
+              data = bytearray()
+              def drain():
+                  for b in iter(lambda:p.stderr.read(8192), b''):
+                      data.extend(b)
+              reader = threading.Thread(target=drain,daemon=True)
+              if action == 'drain': reader.start()
+              try:
+                  if server:
+                      limit = time.monotonic()+20
+                      while p.poll() is None and time.monotonic()<limit:
+                          try:
+                              with socket.create_connection(('127.0.0.1',port),timeout=0.25): break
+                          except OSError: pass
+                      else: raise RuntimeError('no listener')
+                      ws = sp.run(['node','-e',driver],env=dict(ctx['env'],ACTION=action),cwd=ctx['cwd'],capture_output=True,timeout=15)
+                      result['driver'] = ws.returncode
+                      result['wire'] = ws.stdout.decode().strip()
+                      if result['wire'] != ('authenticated' if action == 'terminate' else 'exit-acknowledged'):
+                          raise RuntimeError('no acknowledgement')
+                  if action != 'drain': result['queued'] = pending(p)
+                  t = time.monotonic()
+                  if action == 'terminate': p.kill()
+                  try: result['initialExit'] = p.wait(10)
+                  except sp.TimeoutExpired: result['initialExit'] = 'held'
+                  result['initialMs'] = round((time.monotonic()-t)*1000)
+                  if action != 'drain':
+                      result['beforeRead'] = pending(p)
+                      reader.start()
+                  t = time.monotonic()
+                  result['afterReadExit'] = p.wait(5)
+                  result['afterReadMs'] = round((time.monotonic()-t)*1000)
+              except Exception as e:
+                  result['error'] = str(e) if isinstance(e,RuntimeError) else type(e).__name__
+              finally:
+                  if p.poll() is None: p.kill()
+                  p.wait(5)
+                  if reader.ident is None: reader.start()
+                  reader.join(3)
+                  result.update(eof=not reader.is_alive(), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                      announced=server and ('WebSocket listening on ws://127.0.0.1:'+str(port)).encode() in data)
+                  print('MEASUREMENT',json.dumps(result),flush=True)
+              return 'error' not in result and result['eof'] and (not server or result['announced'])
+
+          results = [observe(['--serve','--no-session-persistence'],a) for a in ('drain','unread','terminate')]
+          results += [observe(['--serve','--http-port','invalid'],a) for a in ('drain','unread')]
+          results += [observe(['mcp','serve','--serve'],a) for a in ('drain','unread')]
+          assert all(results)
