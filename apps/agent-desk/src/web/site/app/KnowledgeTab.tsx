@@ -488,8 +488,13 @@ function EditEntry(props: IEditEntryProps) {
           title={entry.title}
           text={entry.text}
           disabled={pending}
-          onChange={(next) =>
-            setChanged((now) => ({ ...next, since: now?.since ?? saved?.updatedAt ?? updatedAt }))
+          onChange={(change) =>
+            setChanged((now) => ({
+              title: now?.title ?? entry.title,
+              text: now?.text ?? entry.text,
+              ...change,
+              since: now?.since ?? saved?.updatedAt ?? updatedAt,
+            }))
           }
         />
       ) : (
@@ -581,7 +586,12 @@ function LostEntry({ draft, add, onAdded }: ILostEntryProps) {
       }}
     >
       <p className="notice">{t('knowledge.lost')}</p>
-      <EntryFields title={title} text={text} disabled={pending} onChange={setEntry} />
+      <EntryFields
+        title={title}
+        text={text}
+        disabled={pending}
+        onChange={(change) => setEntry((now) => now && { ...now, ...change })}
+      />
       {failure && <Problem failure={failure} />}
       <div className="actions">
         <button type="submit" className="button" disabled={pending || !entryFits(entry)}>
