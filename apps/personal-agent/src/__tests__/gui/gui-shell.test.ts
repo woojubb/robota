@@ -44,6 +44,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
       const { page, close } = await open(harness);
       try {
         const menu = page.getByRole('navigation', { name: 'Menu' });
+        expect(await page.getByRole('button', { name: 'Open menu' }).count()).toBe(0);
         const tabs = menu.getByRole('list', { name: 'Tabs' });
         const tab = (name: string) => tabs.getByRole('button', { name, exact: true });
         expect(await tabNames(page)).toEqual([

@@ -137,8 +137,6 @@
   padding: 0.4rem 0.65rem;
   font-size: 0.9rem;
   font-weight: 550;
-}
-.personal-tools button:not([aria-controls]) {
   display: flex;
   gap: 0.55rem;
 }
@@ -279,15 +277,13 @@
   }
 }
 @media (max-width: 600px) {
-  .personal-tools button:not([aria-controls]) {
-    padding-inline: 0.45rem;
-  }
-  .personal-tools button:not([aria-controls]) span {
+  .personal-tools button span {
     display: none;
   }
   .personal-tools button {
     justify-content: center;
     min-width: 2.7rem;
+    padding-inline: 0.45rem;
   }
   .personal-tools {
     padding-block: 0.3rem;

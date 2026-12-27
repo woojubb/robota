@@ -372,19 +372,20 @@ function Shell({
       )}
       <main className="relative flex min-w-0 flex-1 flex-col">
         <header className="personal-tools" data-chat={view === 'chat'}>
-          <button
-            type="button"
-            aria-label="Open menu"
-            aria-haspopup="dialog"
-            aria-expanded={drawerOpen}
-            onClick={(event) => {
-              event.currentTarget.focus();
-              setDrawerOpen(true);
-            }}
-            className="md:hidden"
-          >
-            <MenuIcon aria-hidden size={20} />
-          </button>
+          {narrow && (
+            <button
+              type="button"
+              aria-label="Open menu"
+              aria-haspopup="dialog"
+              aria-expanded={drawerOpen}
+              onClick={(event) => {
+                event.currentTarget.focus();
+                setDrawerOpen(true);
+              }}
+            >
+              <MenuIcon aria-hidden size={20} />
+            </button>
+          )}
           <span className="personal-location">{view === 'chat' ? 'Chat' : 'Personal agent'}</span>
           {view === 'chat' && side === undefined && !browserOpen && (
             <>
