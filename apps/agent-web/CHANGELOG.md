@@ -1,5 +1,10 @@
 # __PRODUCT_DISPLAY_NAME__-web
 
+## 0.2.0
+### Minor Changes
+
+- 2e16ded: Find each product by task. Use the new workspace navigation to return to a conversation or check ongoing work. Review open questions and approvals in the personal Feed, see plans beside a Desk conversation, and follow guest messages from the Front Desk inbox. Paired access keeps device control and approval status visible on small screens.
+
 ## 0.1.14
 ### Patch Changes
 

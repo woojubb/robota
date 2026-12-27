@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli-web
 
+## 3.1.0
+### Minor Changes
+
+- 2e16ded: Find each product by task. Use the new workspace navigation to return to a conversation or check ongoing work. Review open questions and approvals in the personal Feed, see plans beside a Desk conversation, and follow guest messages from the Front Desk inbox. Paired access keeps device control and approval status visible on small screens.
+
 ## 3.0.12
 ### Patch Changes
 
