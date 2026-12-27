@@ -1,5 +1,10 @@
 # @robota-sdk/agent-core
 
+## 3.8.0
+### Minor Changes
+
+- de81413: Let providers declare incompatible credential sources and prefixes. Reject mismatches before constructing a provider and return a fixed recovery message without including the credential.
+
 ## 3.7.0
 ### Minor Changes
 

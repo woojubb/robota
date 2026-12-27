@@ -1,5 +1,12 @@
 # @robota-sdk/agent-session-analytics
 
+## 3.3.3
+### Patch Changes
+
+- Updated dependencies [de81413]
+  - @robota-sdk/agent-core@3.8.0
+  - @robota-sdk/agent-interface@3.8.1
+
 ## 3.3.2
 ### Patch Changes
 

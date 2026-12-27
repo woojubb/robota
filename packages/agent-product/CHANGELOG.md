@@ -1,5 +1,21 @@
 # @robota-sdk/agent-product
 
+## 4.3.0
+### Minor Changes
+
+- 7e7fb05: The provider connection wizard asks for an environment reference when a provider or organization requires one. Setup and profile switching reject incompatible credentials before saving settings and show the provider's recovery guidance. Enter `$ENV:VARIABLE_NAME` for a variable containing a compatible API key.
+
+### Patch Changes
+
+- Updated dependencies [de81413]
+- Updated dependencies [a45db4b]
+  - @robota-sdk/agent-core@3.8.0
+  - @robota-sdk/agent-framework@3.10.0
+  - @robota-sdk/agent-interface@3.8.1
+  - @robota-sdk/agent-session@3.8.1
+  - @robota-sdk/agent-session-analytics@3.3.3
+  - @robota-sdk/agent-tools@3.5.1
+
 ## 4.2.0
 ### Minor Changes
 
