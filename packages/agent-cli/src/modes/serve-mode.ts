@@ -21,6 +21,7 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
 import {
   openInBrowser,
+  requireLocalBrowserTerminal,
   resolveProductWebRoot,
   servedAtMessage,
   startMonitorUiServer,
@@ -548,9 +549,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
     // Before the host starts, so nothing was bound for a start that is refused.
     if (refusal !== undefined) throw new Error(refusal);
   }
-  if (args.open && !process.stdout.isTTY) {
-    throw new Error('Opening the monitor requires an interactive terminal for its access code.');
-  }
+  if (args.open) requireLocalBrowserTerminal();
   let pendingSignal: NodeJS.Signals | undefined;
   let settleFromSignal: ((reason: string) => void) | undefined;
   const onSignal = (signal: NodeJS.Signals): void => {
@@ -707,11 +706,11 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
             startMonitorUiServer(webRoot, wsUrl, opts.productRuntime),
           );
           writeText(servedAtMessage(monitorUi.url, opts.productRuntime));
-          writeText(`Monitor access code: ${monitorUi.accessCode}\n`);
+          writeText(`Browser access code: ${monitorUi.accessCode}\n`);
           openInBrowser(monitorUi.url);
         } else if (!webRoot) {
           writeErrorText(
-            `${opts.productRuntime.config.identity.displayName} web assets not found (dist/web) — run a full CLI build.\n`,
+            `${opts.productRuntime.config.identity.displayName} CLI has no local browser files (dist/web). Use the npm CLI or the desktop app.\n`,
           );
         }
       }

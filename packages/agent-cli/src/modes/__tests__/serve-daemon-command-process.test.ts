@@ -291,7 +291,7 @@ describe('a command in a served runtime', () => {
     vi.mocked(startRuntimeHost).mockClear();
     try {
       await expect(runServeMode(serveOptions({ open: true }, {}))).rejects.toThrow(
-        'Opening the monitor requires an interactive terminal',
+        'Opening the local browser view requires an interactive terminal',
       );
       expect(startRuntimeHost).not.toHaveBeenCalled();
     } finally {

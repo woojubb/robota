@@ -69,7 +69,7 @@ function SessionView({ state, host }: { state: IWsSessionState; host: IGuiHost }
     <div className="conversation-layout" data-activity={showActivity ? 'open' : 'closed'}>
       <SessionSurface
         state={state}
-        surface={host.kind === 'desktop' ? 'app' : 'web'}
+        surface={host.kind === 'desktop' ? 'app' : 'CLI · Local'}
         personalUsageEnabled
         draftMode={host.secureMode ? 'volatile' : 'persistent'}
         onReconnect={onReconnect}

@@ -13,7 +13,7 @@ Choose how you want to return to your work.
 - To share a session between the desktop app and a terminal, open the folder in the app or run
   `__PRODUCT_CLI_NAME__ daemon start`. In the same folder, run `__PRODUCT_CLI_NAME__ --attach` to join
   the [workspace daemon](#walkthrough-the-workspace-daemon).
-- For a separate [local browser session](#the-browser-gui), run `__PRODUCT_CLI_NAME__ --serve --open`.
+- For a separate [local browser session](#the-browser-gui), use the npm CLI to run `__PRODUCT_CLI_NAME__ --serve --open`.
   Keep that command running for as long as you need the session.
 
 Continuing, resuming, forking and naming saved sessions from the command line (`-c`, `-r`, `--name`,
@@ -167,11 +167,11 @@ __PRODUCT_CLI_NAME__ daemon stop
 
 ## The browser GUI
 
-`__PRODUCT_CLI_NAME__ --serve --open` starts a runtime of its own (not the daemon), serves the GUI web app over
-`http://127.0.0.1:<port>` and opens it in your browser. It needs an interactive terminal: the command
-prints an access code there, and the browser asks for it before it shows the page. The runtime lasts
-as long as the command runs. The GUI shows a sessions sidebar; `/resume` in the GUI opens it. Using the GUI and the desktop
-app is covered in [The GUI and the Desktop App](./gui.md).
+The npm CLI includes an optional local browser view. Run `__PRODUCT_CLI_NAME__ --serve --open`
+in an interactive terminal and enter the `Browser access code` in the browser. The CLI serves the
+page at `http://127.0.0.1:<port>`. Its session runs separately from the workspace daemon and
+ends when you stop the command. Use `/resume` to open the sessions sidebar. See
+[The GUI and the Desktop App](./gui.md) for installation options.
 
 ## The session view
 
@@ -230,7 +230,7 @@ These limits are fixed in code, not settings.
 | `__PRODUCT_CLI_NAME__ daemon stop`                                                             | Stop this workspace's daemon.                                                                                                                                                                                             |
 | `__PRODUCT_CLI_NAME__ daemon clear-start-lock`                                                 | Remove a start lock left by a `daemon start` that is gone. Refuses while the start is still running.                                                                                                                      |
 | `__PRODUCT_CLI_NAME__ --attach [--screen-reader\|--no-screen-reader]`                          | Open the full terminal UI on this workspace's running daemon. TTY and confirmation required.                                                                                                                              |
-| `__PRODUCT_CLI_NAME__ --serve --open`                                                          | Serve the GUI web app on localhost and open it in a browser.                                                                                                                                                              |
+| `__PRODUCT_CLI_NAME__ --serve --open`                                                          | Open the npm CLI’s local browser view on this machine.                                                                                                                                                                    |
 | `__PRODUCT_CLI_NAME__ session list [--format text\|json]`                                      | List live processes on this machine, saved sessions, and background sessions, in separate groups.                                                                                                                         |
 | `__PRODUCT_CLI_NAME__ session view [--cwd <dir>] [--name <text>] [--pr <n>] [--state <state>]` | Live view of background sessions across projects (TTY only).                                                                                                                                                              |
 | `__PRODUCT_CLI_NAME__ session start --background [--name <name>] [--restricted-workspace]`     | Start a background session that outlives this terminal. Prints its id.                                                                                                                                                    |

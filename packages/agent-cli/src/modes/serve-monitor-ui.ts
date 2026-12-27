@@ -26,12 +26,15 @@ export interface IMonitorUiServer {
   close: () => Promise<void>;
 }
 
-/**
- * What `--serve --open` prints once the page is up. "The product", not "web monitor" — the
- * person opening it is looking at their own running session, not a separate observability tool.
- */
+// The access code must stay with the person opening the local session.
+export function requireLocalBrowserTerminal(): void {
+  if (!process.stdout.isTTY) {
+    throw new Error('Opening the local browser view requires an interactive terminal for its access code.');
+  }
+}
+
 export function servedAtMessage(url: string, runtime: ICliRuntimeContext): string {
-  return `${runtime.config.identity.displayName} is open at ${url}\n`;
+  return `Local browser view for ${runtime.config.identity.displayName} CLI is open at ${url}\n`;
 }
 
 /**
@@ -64,7 +67,14 @@ export async function startMonitorUiServer(
   wsUrl: string,
   runtime: ICliRuntimeContext,
 ): Promise<IMonitorUiServer> {
-  return startLoopbackGuiServer({ webRoot, headHtml: monitorHead(wsUrl, runtime) });
+  return startLoopbackGuiServer({
+    webRoot,
+    headHtml: monitorHead(wsUrl, runtime),
+    labels: {
+      title: `${runtime.config.identity.displayName} CLI · Local browser`,
+      submit: 'Open local session',
+    },
+  });
 }
 
 /** Best-effort open of `url` in the default browser (macOS `open`, Windows `start`, else `xdg-open`). */

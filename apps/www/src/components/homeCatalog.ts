@@ -49,7 +49,7 @@ export const featureCatalog = [
     items: [
       { id: 'terminal', guide: 'guide/cli', tags: ['React + Ink', '@path', 'Ctrl+R', '--screen-reader', 'keybindings.json'] },
       { id: 'print', guide: 'guide/cli', tags: ['-p', '--output-format json', '--json-schema', '--goal'] },
-      { id: 'gui', guide: 'guide/gui', tags: ['--serve --open', 'agent-app'] },
+      { id: 'gui', guide: 'guide/gui', tags: ['--serve --open'] },
       { id: 'http', guide: 'guide/cli', tags: ['--serve --http-port', 'SSE', 'OAuth', 'ws · http · mcp · webrtc'] },
       { id: 'devices', guide: 'guide/devices-and-remote', tags: ['/peers', '/handoff', '/devices', '/remote-control'] },
       { id: 'ci', guide: 'integrations/github-action', tags: ['GitHub Actions', '-p', 'eval'] },

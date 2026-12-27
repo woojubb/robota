@@ -37,6 +37,7 @@ it('renders session history on the real conversation surface from an admitted de
     { type: 'text', role: 'assistant', content: 'Secure session history' },
   ] })));
   expect(await screen.findByText('Secure session history')).toBeTruthy();
+  expect(screen.getByText('app')).toBeTruthy();
   expect(preload.getEndpoint).not.toHaveBeenCalled();
   view.unmount();
   expect(bridge.close).toHaveBeenCalledOnce();
