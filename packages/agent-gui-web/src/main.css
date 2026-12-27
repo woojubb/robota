@@ -56,28 +56,15 @@
   font-size: 14px;
   padding: 7px 14px;
   border-radius: 8px;
+  font-weight: 600;
   box-shadow: none;
 }
 .workspace nav[aria-label='Primary'] button[aria-pressed='true'] {
-  color: var(--pd-on-accent);
-  background: var(--pd-accent);
+  color: var(--pd-ink);
+  background: var(--pd-soft);
 }
 .workspace .conversation-layout > .agent-ui > div:has(> button[aria-label='Show sessions']),
 .workspace aside[aria-label='Sessions'] {
-  --foreground: #f5fbf6;
-  --muted-foreground: #c1d6cc;
-  --subtle: #afcbc0;
-  --sidebar: light-dark(#103a32, #0a2924);
-  --raised: #28564a;
-  --hover: #204b41;
-  --border: #476b61;
-  --accent: #a3e3c0;
-  --accent-foreground: #103a32;
-  --pd-accent: #b9efcc;
-  --pd-muted: #b9efcc;
-  --card: #224d42;
-  --input: #54766a;
-  --background: #103a32;
   border-radius: 0;
   padding-inline: 4px;
 }
@@ -88,8 +75,9 @@
   font-size: 19px;
 }
 .workspace aside[aria-label='Sessions'] > div:nth-child(2) > button:first-child {
-  background: #d6f4d8;
-  color: #11392e;
+  background: var(--pd-panel);
+  color: var(--pd-ink);
+  border: 1px solid var(--pd-rule);
   padding-block: 12px;
   font-weight: 650;
   margin-bottom: 8px;
@@ -98,7 +86,7 @@
   color: currentColor;
 }
 .workspace aside[aria-label='Sessions'] > div:nth-child(2) > button:first-child:enabled:hover {
-  background: #effde9;
+  background: var(--hover);
 }
 .workspace aside[aria-label='Sessions'] h2 {
   font-size: 11px;
@@ -107,7 +95,11 @@
   font-weight: 700;
 }
 .workspace aside[aria-label='Sessions'] button[aria-current='true'] {
-  box-shadow: inset 3px 0 var(--pd-highlight);
+  background: var(--pd-soft);
+  color: var(--pd-ink);
+}
+.workspace aside[aria-label='Sessions'] button[aria-current='true'] > span:first-child {
+  font-weight: 650;
 }
 .workspace aside[aria-label='Sessions'] li > button:first-child {
   padding-block: 11px;
@@ -128,9 +120,8 @@
   font-weight: 650;
 }
 .workspace aside[aria-label='Agents'] .bg-card {
-  background: var(--pd-canvas);
-  border-radius: 0;
-  border-inline-start: 3px solid var(--pd-highlight);
+  background: var(--pd-panel);
+  border: 1px solid var(--pd-rule);
 }
 .workspace main[aria-label='Conversation'] {
   scroll-padding-block: 20px;
@@ -151,7 +142,7 @@
   font-size: clamp(30px, 3.4vw, 54px);
   line-height: 1.05;
   font-weight: 660;
-  letter-spacing: -0.05em;
+  letter-spacing: -0.035em;
   text-wrap: balance;
 }
 .workspace main[aria-label='Conversation'] > .gui-rise p {
@@ -179,12 +170,11 @@
   background: var(--pd-panel);
   border: 1px solid var(--pd-rule);
   border-radius: 18px;
-  box-shadow: 0 4px 12px #092d2110;
+  box-shadow: none;
   padding: 14px;
 }
 .workspace form:has(textarea[aria-label='message']:focus) {
   border-color: var(--pd-accent);
-  box-shadow: 0 0 0 2px var(--pd-soft);
 }
 .workspace form textarea[aria-label='message'] {
   font-size: 16px;

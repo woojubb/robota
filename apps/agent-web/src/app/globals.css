@@ -28,8 +28,9 @@ body {
   flex-wrap: wrap;
   padding: calc(16px + env(safe-area-inset-top)) max(20px, (100% - 850px) / 2) 16px;
   gap: 8px;
-  background: #103a32;
-  color: #f6fff8;
+  background: var(--pd-rail);
+  border-bottom: 1px solid var(--pd-rule);
+  color: var(--pd-ink);
 }
 .remote-header svg {
   flex-shrink: 0;
@@ -41,7 +42,7 @@ body {
   overflow-wrap: anywhere;
 }
 .remote-header span {
-  color: #c3ded0;
+  color: var(--pd-muted);
   font-size: 14px;
   line-height: 1.4;
 }
@@ -50,7 +51,7 @@ body {
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #f1fbf5;
+  color: var(--pd-ink);
 }
 .remote-header [role='status']::before {
   content: '';
@@ -58,13 +59,14 @@ body {
   height: 8px;
   flex: none;
   border-radius: 50%;
-  background: var(--pd-highlight);
+  border: 1.5px solid currentColor;
 }
 .remote-header [data-tone='live']::before {
-  background: #8ce9b0;
+  background: currentColor;
 }
 .remote-header [data-tone='stopped']::before {
-  background: #ffae9e;
+  color: var(--destructive);
+  background: currentColor;
 }
 .remote-warning {
   margin: 0;
@@ -88,7 +90,7 @@ body {
   overflow: auto;
   overscroll-behavior: contain;
   max-height: calc(100dvh - 32px);
-  border-top: 4px solid var(--pd-highlight);
+  border: 1px solid var(--pd-rule);
   background: var(--pd-panel);
   padding-bottom: calc(20px + env(safe-area-inset-bottom));
 }

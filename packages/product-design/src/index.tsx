@@ -37,8 +37,8 @@ export function ProductMark({ size = 32, className }: IProductMarkProps): ReactE
       focusable="false"
       className={className}
     >
-      <rect width="32" height="32" rx="8" fill="#103a32" />
-      <g fill="#b9efcc">
+      <rect width="32" height="32" rx="8" fill="var(--pd-mark, #103a32)" />
+      <g fill="var(--pd-on-mark, #b9efcc)">
         <rect x="7" y="14" width="4.5" height="11" rx="1" />
         <rect x="14" y="7" width="4.5" height="18" rx="1" />
         <rect x="21" y="10.5" width="4.5" height="14.5" rx="1" />

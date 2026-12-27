@@ -1112,6 +1112,27 @@ try {
     }
   });
 
+  await scenario('the session rail follows the system theme and keeps the selected row distinct', async () => {
+    try {
+      for (const colorScheme of ['dark', 'light']) {
+        await page.emulateMedia({ colorScheme });
+        const rail = await sidebar.evaluate((el) => getComputedStyle(el).backgroundColor);
+        const selected = await row(/Scripted e2e session/).evaluate((el) => getComputedStyle(el).backgroundColor);
+        // Allow a slight tint in the neutral surfaces, but no more than 2% of the channel range.
+        for (const color of [rail, selected]) {
+          const channels = color.match(/\d+/g)?.map(Number);
+          if (channels?.length !== 3 || Math.max(...channels) - Math.min(...channels) > 255 * 0.02 ||
+            channels.some((value) => (value < 128) !== (colorScheme === 'dark'))) {
+            throw new Error(`Expected a neutral ${colorScheme} surface, got ${color}`);
+          }
+        }
+        if (rail === selected) throw new Error(`The selected session blends into the ${colorScheme} rail`);
+      }
+    } finally {
+      await page.emulateMedia({ colorScheme: null });
+    }
+  });
+
   await scenario('the title bar and the page title show the workspace folder', async () => {
     // The scripted sidecar's workspace cwd defaults to '/scripted/workspace'; the folder
     // name shown here is its basename, 'workspace'.
