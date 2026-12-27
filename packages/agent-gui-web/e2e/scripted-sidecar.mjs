@@ -88,6 +88,11 @@ const isAlive = (pid) => {
 async function daemonStart(restricted) {
   const failFile = process.env.PRODUCT_E2E_DAEMON_FAIL_FILE;
   if (process.env.PRODUCT_E2E_DAEMON_FAIL === '1' || (failFile && existsSync(failFile))) {
+    if (failFile && existsSync(failFile) && readFileSync(failFile, 'utf8') === 'once') {
+      rmSync(failFile);
+      process.stderr.write(line('Workspace is still starting.'));
+      process.exit(1);
+    }
     const cliName = process.env.PRODUCT_CLI_NAME;
     if (!cliName) throw new Error('PRODUCT_CLI_NAME is required by the scripted sidecar.');
     process.stderr.write(line(`Workspace is not trusted. Run: ${cliName} trust --yes`));

@@ -15,13 +15,15 @@ interface ISecureBridge extends Pick<Required<IClientRuntimeBridge>,
   readonly runtimeMode: 'secure';
 }
 
-interface ISelectionLifecycle {
+interface ILocalWorkspace {
+  /** Only the native workspace owner can replace the local endpoint and its pinned policy. */
+  recoverRuntime?(): Promise<'retry' | 'reloading' | 'unavailable'>;
   invalidateSelection?(): void;
 }
 
-export type IDesktopBridge = (IClientRuntimeBridge & ISelectionLifecycle) | ISecureBridge;
+export type IDesktopBridge = (IClientRuntimeBridge & ILocalWorkspace) | ISecureBridge;
 
-export interface IGuiHost extends IClientRuntimeHost, ISelectionLifecycle {
+export interface IGuiHost extends IClientRuntimeHost, ILocalWorkspace {
   readonly secureMode?: boolean;
   /** Each invocation acquires a fresh admitted channel. */
   readonly makeSessionClient?: TMakeSessionClient;
@@ -41,9 +43,12 @@ export function resolveDesktopHost(environment: IGuiHostEnvironment): IGuiHost {
   if (!bridge) throw new Error('Desktop bridge is missing.');
   if (bridge.runtimeMode !== 'secure') {
     const host = resolveClientRuntimeHost({ bridge, document, location });
-    return bridge.runtimeMode === 'local' && bridge.invalidateSelection
-      ? { ...host, invalidateSelection: () => bridge.invalidateSelection?.() }
-      : host;
+    if (bridge.runtimeMode !== 'local') return host;
+    return {
+      ...host,
+      ...(bridge.invalidateSelection && { invalidateSelection: () => bridge.invalidateSelection?.() }),
+      ...(bridge.recoverRuntime && { recoverRuntime: () => bridge.recoverRuntime!() }),
+    };
   }
   if (!desktopSession) throw new Error('Secure desktop session bridge is missing.');
   return {

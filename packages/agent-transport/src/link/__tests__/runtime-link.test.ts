@@ -533,6 +533,25 @@ describe('an owner link', () => {
     client.close();
   });
 
+  it('confirms a screen lock behind queued session frames without decoding or delivering them', async () => {
+    const { runtime, port } = await startCertifiedRuntime();
+    const client = await openOwner(await connect(port), owner);
+    const receive = vi.fn();
+    client.session.onMessage(receive);
+    const link = runtime.record.links.at(-1)!;
+
+    // The runtime has already written these frames when the local window revokes its session.
+    // A non-JSON payload also proves cleanup never invokes the session decoder.
+    link.sendSession(JSON.stringify({ type: 'text_delta', delta: 'final update' }));
+    link.sendSession('not a session message');
+    client.revokeToCleanup();
+    await client.lock('screen-lock');
+
+    expect(receive).not.toHaveBeenCalled();
+    expect(runtime.record.calls).toContainEqual(['lock', 'screen-lock']);
+    client.close();
+  });
+
   it('admits the owner of a certified runtime and unlocks it with a read grant', async () => {
     const { runtime, port } = await startCertifiedRuntime();
     const client = await openOwner(await connect(port), owner);

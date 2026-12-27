@@ -80,8 +80,9 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
   const cliFlows = cliFlowCommands(cli);
   const jumpTargets = ['features', 'cli', 'safety', 'architecture', 'install'] as const;
   const website = identity.websiteUrl?.replace(/\/+$/u, '');
+  // A desktop-only update can follow the latest CLI release.
   const desktopUrl = website === 'https://robota.io' && repoUrl === 'https://github.com/woojubb/robota'
-    ? `${repoUrl}/releases/latest`
+    ? `${repoUrl}/releases`
     : undefined;
   const choices = desktopUrl && docsUrl
     ? [

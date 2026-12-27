@@ -35,6 +35,7 @@ function desktopBridge() {
     signalReady: vi.fn(),
     onState: vi.fn(() => () => {}),
     restartRuntime: vi.fn(async () => {}),
+    recoverRuntime: vi.fn(async () => 'retry' as const),
     trustQuestion: vi.fn(async () => null),
     answerTrust: vi.fn(async () => ({})),
     pickFiles: vi.fn(async () => [{ path: '/repo/a.ts', name: 'a.ts', size: 10 }]),
@@ -74,6 +75,15 @@ describe('resolveDesktopHost', () => {
     expect(bridge.openPath).toHaveBeenCalledWith('.fixture-state/memory/MEMORY.md');
   });
 
+  it('only an explicitly local desktop workspace can recover in the background', async () => {
+    const bridge = desktopBridge();
+    expect(resolveDesktopHost({ ...page(), bridge }).recoverRuntime).toBeUndefined();
+    const local = { ...bridge, runtimeMode: 'local' as const };
+    const host = resolveDesktopHost({ ...page(), bridge: local });
+    await expect(host.recoverRuntime?.()).resolves.toBe('retry');
+    expect(bridge.recoverRuntime.mock.contexts[0]).toBe(local);
+  });
+
   it('keeps remote task paths outside the local desktop filesystem', () => {
     const bridge = { ...desktopBridge(), runtimeMode: 'remote' as const };
     const host = resolveDesktopHost({ ...page(), bridge });
@@ -83,6 +93,7 @@ describe('resolveDesktopHost', () => {
     expect(host.trustQuestion).toBeUndefined();
     expect(host.answerTrust).toBeUndefined();
     expect(host.restartRuntime).toBeDefined();
+    expect(host.recoverRuntime).toBeUndefined();
   });
 
   it('routes secure desktop sessions only through the admitted port', async () => {
@@ -104,6 +115,7 @@ describe('resolveDesktopHost', () => {
     expect(host.trustQuestion).toBeUndefined();
     expect(host.answerTrust).toBeUndefined();
     expect(host.restartRuntime).toBeUndefined();
+    expect(host.recoverRuntime).toBeUndefined();
     await host.pickFiles?.();
     host.getPathForFile?.(new File(['x'], 'dropped.ts'));
     expect(bridge.pickFiles.mock.contexts[0]).toBe(bridge);
@@ -139,6 +151,7 @@ describe('resolveBrowserHost', () => {
     );
     expect(host.kind).toBe('browser');
     expect(host.restartRuntime).toBeUndefined();
+    expect(host.recoverRuntime).toBeUndefined();
     // A browser page is served by a runtime that already started; there is nothing to ask first.
     expect(host.trustQuestion).toBeUndefined();
     await expect(host.getEndpoint()).resolves.toBe('wss://127.0.0.1:4321?token=a');

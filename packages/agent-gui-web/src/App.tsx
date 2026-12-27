@@ -16,6 +16,8 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import { Action, ProductMark } from '@robota-sdk/product-design';
 
+import { useWorkspaceRecovery, useWorkspaceSession } from './use-workspace-recovery.js';
+
 import type { IGuiHost } from './gui-host.js';
 
 /**
@@ -24,15 +26,25 @@ import type { IGuiHost } from './gui-host.js';
  * (desktop bridge or browser page) only says where that sidecar is.
  */
 
-/**
- * Connect to the sidecar over WS and render the shared session surface. `SessionSurface` shows its own
- * connection-lost banner from `state.connectionLost` — this component's only job is
- * the host-specific `onReconnect` action: present only when the host can restart the runtime (desktop),
- * and remembering the session to switch back to once the restart's reload reconnects.
- */
 function WsSessionView({ url, host }: { url: string; host: IGuiHost }): React.ReactElement {
   const state = useWsSession(url);
   return <SessionView state={state} host={host} />;
+}
+
+function WorkspaceSessionView({ url, host }: { url: string; host: IGuiHost }): React.ReactElement {
+  const state = useWorkspaceSession(url, host.recoverRuntime);
+  const [detail, setDetail] = useState<string>();
+  useEffect(() => {
+    if (state.sessionReady) {
+      setDetail(undefined);
+      return;
+    }
+    return host.onState((phase, message) => {
+      if (phase === 'starting') setDetail(message);
+    });
+  }, [host, state.sessionReady]);
+  if (state.connectionLost) return <WorkspaceAccess detail={detail} />;
+  return <SessionView state={state} host={host} localWorkspace recoveryDetail={state.sessionReady ? undefined : detail} />;
 }
 
 function PortSessionView({ makeClient, host }: { makeClient: TMakeSessionClient; host: IGuiHost }): React.ReactElement {
@@ -43,22 +55,32 @@ function PortSessionView({ makeClient, host }: { makeClient: TMakeSessionClient;
   return <SessionView state={{ ...state, connectionLost: state.status === 'disconnected' || state.status === 'error' }} host={host} />;
 }
 
-function SessionView({ state, host }: { state: IWsSessionState; host: IGuiHost }): React.ReactElement {
+function SessionView({
+  state,
+  host,
+  localWorkspace = false,
+  recoveryDetail,
+}: {
+  state: IWsSessionState;
+  host: IGuiHost;
+  localWorkspace?: boolean;
+  recoveryDetail?: string;
+}): React.ReactElement {
   const { storage } = useProductIdentity();
   useEffect(() => {
-    if (state.status === 'connected') host.signalReady();
-  }, [state.status, host]);
+    if (state.status === 'connected' && state.sessionReady !== false) host.signalReady();
+  }, [state.status, state.sessionReady, host]);
   // The desktop app's ⌘,/Ctrl+, menu item, beside the gear button `SessionSurface`
   // already renders — both call the same `openSettings`.
   const { openSettings } = state;
   useEffect(() => host.onOpenSettings(openSettings), [host, openSettings]);
   const restart = host.restartRuntime;
   const currentSessionId = state.sessionListing?.currentSessionId ?? null;
-  // A draft must not survive a session switch, reconnect or unmount on the same page.
+  // A native skill selection belongs only to the current chat and connection.
   useLayoutEffect(() => () => host.invalidateSelection?.(), [
     host, state.status, state.sessionStatus?.sessionId, currentSessionId,
   ]);
-  const onReconnect = restart && !host.secureMode
+  const onReconnect = restart && !host.secureMode && !localWorkspace
     ? async (): Promise<void> => {
         if (currentSessionId) rememberSessionForRestore(storage.browserNamespace, currentSessionId);
         await restart();
@@ -67,10 +89,16 @@ function SessionView({ state, host }: { state: IWsSessionState; host: IGuiHost }
   const [showActivity, setShowActivity] = useState(false);
   return (
     <div className="conversation-layout" data-activity={showActivity ? 'open' : 'closed'}>
+      {recoveryDetail ? (
+        <div role="status" className="max-h-40 overflow-auto whitespace-pre-wrap break-words px-5 py-3 text-[14px]">
+          {recoveryDetail}
+        </div>
+      ) : null}
       <SessionSurface
         state={state}
         surface={host.kind === 'desktop' ? 'app' : 'CLI · Local'}
         personalUsageEnabled
+        sessionBoundComposer={localWorkspace}
         draftMode={host.secureMode ? 'volatile' : 'persistent'}
         onReconnect={onReconnect}
         pickFiles={host.pickFiles}
@@ -96,11 +124,36 @@ function SessionView({ state, host }: { state: IWsSessionState; host: IGuiHost }
   );
 }
 
-/**
- * The runtime never started (or stopped for good before a session was ever live) — the reason the
- * host reported, in plain words, and a Try again that reuses the exact same restart flow the
- * connection-lost banner's Reconnect uses: ask the CLI again, reload once it answers.
- */
+function WorkspaceAccess({ detail }: { detail?: string }): React.ReactElement {
+  return (
+    <CenteredChrome tone="muted">
+      <span role="alert">{detail ?? 'Choose File → Open Folder… to open a workspace you can access.'}</span>
+    </CenteredChrome>
+  );
+}
+
+function StartupFailure({ host, detail }: { host: IGuiHost; detail?: string }): React.ReactElement {
+  const recovery = useWorkspaceRecovery(host.recoverRuntime);
+  if (host.recoverRuntime) {
+    if (recovery === 'unavailable') return <WorkspaceAccess detail={detail} />;
+    return (
+      <CenteredChrome tone="muted">
+        <span role="status">Opening your workspace…</span>
+        {recovery === 'retry' && detail ? (
+          <pre className="mt-4 max-h-64 overflow-auto whitespace-pre-wrap break-words text-left">{detail}</pre>
+        ) : null}
+      </CenteredChrome>
+    );
+  }
+  return (
+    <div role="alert" className="flex h-full flex-col">
+      <CenteredChrome tone="fatal">
+        <FatalDetail detail={detail} retry={host.restartRuntime} />
+      </CenteredChrome>
+    </div>
+  );
+}
+
 function FatalDetail({
   detail,
   retry,
@@ -251,13 +304,7 @@ function AppContent({ host }: { host: IGuiHost }): React.ReactElement {
   }, [host, generation]);
 
   if (fatal?.generation === generation) {
-    return (
-      <div role="alert" className="flex h-full flex-col">
-        <CenteredChrome tone="fatal">
-          <FatalDetail detail={fatal.detail} retry={host.restartRuntime} />
-        </CenteredChrome>
-      </div>
-    );
+    return <StartupFailure host={host} detail={fatal.detail} />;
   }
   if (trust?.generation === generation && host.answerTrust) {
     return <TrustQuestion question={trust.question} answer={host.answerTrust} />;
@@ -266,9 +313,14 @@ function AppContent({ host }: { host: IGuiHost }): React.ReactElement {
     return <PortSessionView makeClient={host.makeSessionClient} host={host} />;
   }
   if (endpoint?.generation !== generation) {
-    return <CenteredChrome tone="muted">Starting the agent…</CenteredChrome>;
+    return (
+      <CenteredChrome tone="muted">
+        {host.recoverRuntime ? 'Opening your workspace…' : 'Starting the agent…'}
+      </CenteredChrome>
+    );
   }
-  // A lost connection is shown by `SessionSurface` itself, above the conversation —
-  // never a full-screen replacement — so it is not a branch here.
+  if (host.recoverRuntime) {
+    return <WorkspaceSessionView url={endpoint.url} host={host} />;
+  }
   return <WsSessionView url={endpoint.url} host={host} />;
 }

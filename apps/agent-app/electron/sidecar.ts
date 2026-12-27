@@ -371,21 +371,27 @@ export function sameRunningDaemon(started: TDaemonStart, status: string | undefi
  */
 export interface IDaemonAttachment {
   /** Ask the CLI for a daemon. While a start is already running, answers with that one instead of racing it. */
-  start(): Promise<TDaemonStart>;
+  start(current?: () => boolean): Promise<TDaemonStart>;
   /** The latest start's answer (awaited if still running); `null` before the first start. */
   current(): Promise<TDaemonStart> | null;
   /** The port the page may reach: the latest finished start's, or `undefined` when it has none. */
   port(): number | undefined;
 }
 
-export function createDaemonAttachment(run: () => Promise<TDaemonStart>): IDaemonAttachment {
+export function createDaemonAttachment(
+  run: (current?: () => boolean) => Promise<TDaemonStart>,
+): IDaemonAttachment {
   let latest: Promise<TDaemonStart> | null = null;
   let inFlight: Promise<TDaemonStart> | null = null;
   let settledPort: number | undefined;
   return {
-    start() {
+    start(current) {
       if (inFlight) return inFlight;
-      const started = run().then((result) => {
+      // A launcher exception must leave the same retryable state as an unsuccessful exit.
+      const started = run(current).catch((): TDaemonStart => ({
+        ok: false,
+        detail: 'The workspace runtime could not be started.',
+      })).then((result) => {
         settledPort = result.ok ? result.endpoint.port : undefined;
         inFlight = null;
         return result;
@@ -396,6 +402,90 @@ export function createDaemonAttachment(run: () => Promise<TDaemonStart>): IDaemo
     },
     current: () => latest,
     port: () => settledPort,
+  };
+}
+
+export type TRecoveryResult = 'retry' | 'reloading' | 'unavailable';
+
+interface IWorkspaceRecovery {
+  daemon: IDaemonAttachment;
+  now(): number;
+  inFolderOrder(work: () => Promise<TRecoveryResult>): Promise<TRecoveryResult>;
+  isPlain(): Promise<boolean>;
+  restricted(): boolean;
+  forgetProviderReferences(): void;
+  /** Returns true if the person must decide before a daemon can start. */
+  askTrust(current: () => boolean): Promise<boolean>;
+}
+
+interface IRecoveryPage {
+  explain(detail: string): void;
+  current(): boolean;
+  reload(): void;
+}
+
+// A new document has no memory of the previous one's backoff. Bound repeated crash/reload cycles
+// to one automatic launch per five seconds even when the new page fails before its first frame.
+const AUTOMATIC_START_INTERVAL_MS = 5_000;
+
+/** One workspace window. Only the preload of the admitted document can request automatic recovery. */
+export function createWorkspaceRecovery(host: IWorkspaceRecovery) {
+  let generation = 0;
+  let admitted = false;
+  let nextAutomaticStart = 0;
+  let active: Promise<TRecoveryResult> | undefined;
+  const invalidate = (): void => {
+    generation++;
+    admitted = false;
+    active = undefined;
+  };
+  return {
+    invalidate,
+    open(): number {
+      invalidate();
+      admitted = true;
+      return generation;
+    },
+    request(page: IRecoveryPage, document?: number): Promise<TRecoveryResult> {
+      const automatic = document !== undefined;
+      const expected = document ?? generation;
+      const current = (): boolean =>
+        expected === generation && (!automatic || admitted) && page.current();
+      if (!current()) return Promise.resolve('unavailable');
+      if (automatic && active) return active;
+      if (automatic && host.now() < nextAutomaticStart) return Promise.resolve('retry');
+      const pending = host.inFolderOrder(async () => {
+        if (!current() || !(await host.isPlain()) || !current()) return 'unavailable';
+        const previous = await host.daemon.current();
+        if (!current()) return 'unavailable';
+        if (automatic) nextAutomaticStart = host.now() + AUTOMATIC_START_INTERVAL_MS;
+        let pendingTrust = false;
+        if (host.restricted()) host.forgetProviderReferences();
+        else pendingTrust = await host.askTrust(current);
+        if (!current()) return 'unavailable';
+        if (!pendingTrust) {
+          const started = await host.daemon.start(current);
+          if (!current()) return 'unavailable';
+          // Do not replace the visible conversation for a failed attempt or a transient socket loss.
+          if (automatic) {
+            if (!started.ok) {
+              page.explain(started.detail);
+              return 'retry';
+            }
+            if (previous?.ok && previous.endpoint.url === started.endpoint.url) return 'retry';
+          }
+        }
+        // A new port needs a new document's CSP. A trust prompt must have no socket at all.
+        invalidate();
+        page.reload();
+        return 'reloading';
+      }).catch((): TRecoveryResult => current() ? 'retry' : 'unavailable');
+      if (automatic) {
+        active = pending;
+        void pending.then(() => { if (active === pending) active = undefined; });
+      }
+      return pending;
+    },
   };
 }
 
