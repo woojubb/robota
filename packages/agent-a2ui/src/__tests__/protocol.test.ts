@@ -63,3 +63,13 @@ it.each([
 ])('refuses invalid typed payload %#', (data) => {
   expect(() => readA2UIPart({ data, metadata: { mimeType: A2UI_MIME_TYPE } })).toThrow();
 });
+
+it('requires a data value and reserves null for explicit deletion', () => {
+  const payload = { surfaceId: 's', path: '/name' };
+  const remove = { version: '1.0', updateDataModel: { ...payload, value: null } };
+  expect(parseA2UI([remove])).toEqual([remove]);
+  expect(() => parseA2UI([{ version: '1.0', updateDataModel: payload }])).toThrow();
+  expect(() =>
+    parseA2UI([{ version: '1.0', updateDataModel: { ...payload, value: undefined } }]),
+  ).toThrow();
+});

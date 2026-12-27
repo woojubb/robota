@@ -1,5 +1,5 @@
-import { A2UI_MIME_TYPE, dataOf, list } from './data.js';
-import { ActionMessageSchema, AgentToRendererMessageSchema } from '@a2ui/web_core/v1_0';
+import { A2UI_MIME_TYPE, dataOf, list, parseMessage } from './data.js';
+import { ActionMessageSchema } from '@a2ui/web_core/v1_0';
 
 import type { ActionMessage, AgentToRendererMessage } from '@a2ui/web_core/v1_0';
 
@@ -21,7 +21,7 @@ export interface IA2UIDataPart<T> {
 
 /** Validate v1 wire envelopes. A renderer must also validate against its own catalog. */
 export function parseA2UI(input: unknown): AgentToRendererMessage[] {
-  return list(input).map((value) => AgentToRendererMessageSchema.parse(value));
+  return list(input).map(parseMessage);
 }
 
 export function toA2UIPart(

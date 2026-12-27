@@ -149,3 +149,18 @@ it('keeps valid messages on both sides of malformed and disallowed A2A updates',
   expect(renderer.applyPart({ text: 'ordinary' })).toBe(false);
   await act(async () => renderer.dispose());
 });
+
+it('preserves existing data on a missing value and accepts the next valid change', async () => {
+  const renderer = createA2UIRenderer({ onAction: vi.fn(), allowedActions: [] });
+  const view = render(<A2UISurfaces renderer={renderer} />);
+  await act(async () => renderer.apply([create, change('Before'), components]));
+  await act(async () => {
+    expect(() =>
+      renderer.apply([{ version: '1.0', updateDataModel: { surfaceId: 's', path: '/name' } }]),
+    ).toThrow();
+  });
+  expect(view.getByText('Before')).toBeTruthy();
+  await act(async () => renderer.apply([change('After')]));
+  expect(view.getByText('After')).toBeTruthy();
+  await act(async () => renderer.dispose());
+});

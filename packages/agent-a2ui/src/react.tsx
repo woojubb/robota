@@ -1,10 +1,10 @@
 import { A2uiSurface } from '@a2ui/react';
 import { MessageProcessor, STRICT_VALIDATION } from '@a2ui/web_core';
 import { basicCatalog } from '@a2ui/web_core/catalogs/basic/v1';
-import { ActionMessageSchema, AgentToRendererMessageSchema } from '@a2ui/web_core/v1_0';
+import { ActionMessageSchema } from '@a2ui/web_core/v1_0';
 import { useSyncExternalStore } from 'react';
 
-import { dataOf, list } from './data.js';
+import { dataOf, list, parseMessage } from './data.js';
 
 import type { ActionMessage, AgentToRendererMessage } from './index.js';
 import type { ComponentProps, ReactElement } from 'react';
@@ -102,7 +102,7 @@ export function createA2UIRenderer(options: IA2UIOptions): IA2UIRenderer {
     for (const [index, value] of list(input).entries()) {
       try {
         inspect(value);
-        const message = AgentToRendererMessageSchema.parse(value);
+        const message = parseMessage(value);
         checkPolicy(message);
         const failures = processor.processMessagesWithErrors([message]);
         if (failures.length) throw new Error('Invalid A2UI surface update.');
