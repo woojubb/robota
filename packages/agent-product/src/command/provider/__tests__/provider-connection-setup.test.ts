@@ -15,6 +15,11 @@ import { runProviderStartupSetup } from '../provider-startup.js';
 import { scriptedContext } from './scripted-interaction.js';
 import { createProviderCommandModule } from '../provider-command-module.js';
 
+const incompatible = {
+  environmentNames: ['SUBSCRIPTION_TOKEN'],
+  prefixes: ['subscription-'],
+  message: 'Use an API key reference. Sign in separately to use a subscription.',
+};
 const reference: TProviderCredentialReference = {
   service: 'fixture.providers',
   account: 'attempt-1',
@@ -95,7 +100,7 @@ describe('service connection setup', () => {
         { value: 'browser', label: 'Browser' },
       ],
     });
-    expect(requests[1]).toMatchObject({ masked: true });
+    expect(requests[1]).toMatchObject({ title: 'API key or $ENV:VARIABLE_NAME', masked: true });
     expect(connect).toHaveBeenCalledWith(
       expect.objectContaining({
         method: 'api-key',
@@ -486,6 +491,10 @@ describe('service connection setup', () => {
 
     expect(result.success).toBe(true);
     expect(requests[0]?.options?.map((option) => option.value)).toEqual(['api-key']);
+    expect(requests[1]).toMatchObject({
+      title: 'API key environment reference ($ENV:VARIABLE_NAME)',
+      masked: true,
+    });
     expect(connect).not.toHaveBeenCalled();
     expect(read().providers?.openrouter?.apiKey).toBe('$ENV:ROUTER_KEY');
     expect(JSON.stringify([requests, read(), result])).not.toContain(
@@ -514,12 +523,144 @@ describe('service connection setup', () => {
 
     expect(result.success).toBe(true);
     expect(requests[0]?.options?.map((option) => option.value)).toEqual(['api-key']);
+    expect(requests[1]).toMatchObject({
+      title: 'API key environment reference ($ENV:VARIABLE_NAME)',
+      masked: true,
+    });
     expect(requests[2]?.description).toContain('environment reference');
     expect(connect).not.toHaveBeenCalled();
     expect(read().providers?.openrouter?.apiKey).toBe('$ENV:ROUTER_KEY');
     expect(JSON.stringify([requests, read(), result])).not.toContain(
       'synthetic-disallowed-literal',
     );
+  });
+
+  it.each([
+    { command: 'add managed', connection: true },
+    { command: 'reconnect existing', connection: true },
+    { command: 'add managed', connection: false },
+    { command: 'edit existing', connection: false },
+  ])(
+    'reports only the declared recovery for an incompatible key during $command (connection wizard: $connection)',
+    async ({ command, connection }) => {
+      const initial = {
+        language: 'en',
+        providers: { existing: { type: 'managed', model: 'model', apiKey: '$ENV:OLD_KEY' } },
+      };
+      const { options, connect, read } = fixture(initial);
+      const write = vi.spyOn(options.settings, 'writeTargetSettings');
+      const held: IProviderDefinition = {
+        ...definition,
+        type: 'managed',
+        displayName: 'Managed',
+        connectionMethods: connection ? ['api-key'] : undefined,
+        credentialRequirement: {
+          anyOf: ['apiKey'],
+          held: 'reference',
+          incompatible,
+        },
+      };
+      const { context, requests } = scriptedContext(
+        [
+          ...(connection ? [{ type: 'answer' as const, values: ['api-key'] }] : []),
+          { type: 'answer', values: [], text: '$ENV:CUSTOM_KEY' },
+          { type: 'answer', values: [], text: 'maker/model' },
+        ],
+        true,
+      );
+
+      const result = await executeProviderCommand(context, command, {
+        ...options,
+        providerDefinitions: [held],
+        env: { CUSTOM_KEY: 'subscription-synthetic-secret', OLD_KEY: 'old-synthetic-key' },
+      });
+
+      expect(result).toEqual({ success: false, message: incompatible.message });
+      expect(write).not.toHaveBeenCalled();
+      expect(connect).not.toHaveBeenCalled();
+      expect(read()).toEqual(initial);
+      expect(JSON.stringify([requests, result, read()])).not.toContain(
+        'subscription-synthetic-secret',
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'refuses incompatible text before contacting a credential store (reference only: %s)',
+    async (referenceOnly) => {
+      const { options, connect, read } = fixture();
+      const { context, requests } = scriptedContext([
+        { type: 'answer', values: ['api-key'] },
+        { type: 'answer', values: [], text: 'subscription-synthetic-secret' },
+        { type: 'answer', values: [], text: 'maker/model' },
+      ]);
+      const result = await executeProviderCommand(context, 'add openrouter', {
+        ...options,
+        providerDefinitions: [
+          {
+            ...definition,
+            credentialRequirement: {
+              anyOf: ['apiKey'],
+              held: referenceOnly ? 'reference' : undefined,
+              incompatible,
+            },
+          },
+        ],
+      });
+
+      expect(connect).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: false, message: incompatible.message });
+      expect(read()).toEqual({});
+      expect(JSON.stringify([requests, result])).not.toContain('subscription-synthetic-secret');
+    },
+  );
+
+  it('refuses a known incompatible variable without requesting its value', async () => {
+    const { options, connect, read } = fixture();
+    const env = vi.fn(() => 'synthetic-secret');
+    const { context } = scriptedContext([
+      { type: 'answer', values: ['api-key'] },
+      { type: 'answer', values: [], text: '$ENV:SUBSCRIPTION_TOKEN' },
+    ]);
+    const result = await executeProviderCommand(context, 'add openrouter', {
+      ...options,
+      env,
+      providerDefinitions: [
+        {
+          ...definition,
+          credentialRequirement: { anyOf: ['apiKey'], held: 'reference', incompatible },
+        },
+      ],
+    });
+
+    expect(env).not.toHaveBeenCalled();
+    expect(connect).not.toHaveBeenCalled();
+    expect(result).toEqual({ success: false, message: incompatible.message });
+    expect(read()).toEqual({});
+  });
+
+  it('keeps environment resolver errors out of reference-only setup', async () => {
+    const { options, connect, read } = fixture();
+    const { context, requests } = scriptedContext([
+      { type: 'answer', values: ['api-key'] },
+      { type: 'answer', values: [], text: '$ENV:CUSTOM_KEY' },
+    ]);
+
+    const result = await executeProviderCommand(context, 'add openrouter', {
+      ...options,
+      orgPolicy: { requireApiKeyFromEnv: true },
+      env: () => {
+        throw new Error('unsafe-resolver-secret');
+      },
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('environment reference');
+    expect(result.message).not.toContain('Browser');
+    expect(result.hostActions).toBeUndefined();
+    expect(connect).not.toHaveBeenCalled();
+    expect(read()).toEqual({});
+    expect(JSON.stringify([requests, result])).not.toContain('unsafe-resolver-secret');
   });
 
   it('withdraws model selection when the host connection deadline expires', async () => {

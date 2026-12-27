@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ConfigurationError } from '@robota-sdk/agent-core';
 import type {
   TUniversalMessage,
   IChatOptions,
@@ -22,6 +23,7 @@ vi.mock('@anthropic-ai/sdk', () => {
 });
 
 import Anthropic from '@anthropic-ai/sdk';
+import { ANTHROPIC_API_KEY_REQUIREMENT } from '../api-key-requirement.js';
 import { AnthropicProvider } from '../provider';
 import type { IAnthropicProviderOptions } from '../types';
 
@@ -157,15 +159,29 @@ describe('AnthropicProvider', () => {
       expect(Anthropic).toHaveBeenCalledWith(expect.objectContaining({ apiKey: 'sk-ant-test' }));
     });
 
+    it('rejects a setup-token without disclosing it or constructing an SDK client', () => {
+      const apiKey = ['  SK', 'ANT', 'OAT01', 'private-fixture  '].join('-');
+      expect(() => new AnthropicProvider({ apiKey })).toThrow(
+        new ConfigurationError(ANTHROPIC_API_KEY_REQUIREMENT.incompatible.message),
+      );
+      expect(Anthropic).not.toHaveBeenCalled();
+    });
+
+    it('leaves authentication to an injected client when an unused key is present', () => {
+      const apiKey = ['sk', 'ant', 'oat01', 'unused'].join('-');
+      new AnthropicProvider({ client: mockClient as unknown as Anthropic, apiKey });
+      expect(Anthropic).not.toHaveBeenCalled();
+    });
+
     it('should pass timeout and baseURL when creating client from apiKey', () => {
       new AnthropicProvider({
-        apiKey: 'sk-ant-test',
+        apiKey: 'custom-gateway-key',
         timeout: 5000,
         baseURL: 'https://custom.api',
       });
       expect(Anthropic).toHaveBeenCalledWith(
         expect.objectContaining({
-          apiKey: 'sk-ant-test',
+          apiKey: 'custom-gateway-key',
           timeout: 5000,
           baseURL: 'https://custom.api',
         }),

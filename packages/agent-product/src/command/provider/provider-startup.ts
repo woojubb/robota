@@ -1,5 +1,6 @@
 import {
   checkSettingsDocument,
+  getProviderProfileCredentialMismatch,
   ProviderConfigError,
   readMergedProviderSettings,
   resolveEnvDefaultProvider,
@@ -141,19 +142,28 @@ export async function ensureProviderConfig(
   options: IEnsureProviderConfigOptions,
 ): Promise<void> {
   const access = resolveSettingsAccess(ctx);
-  const merged = readMergedProviderSettings(access.sources);
-  const selectedSettings =
-    ctx.provider !== undefined ? { ...merged, currentProvider: ctx.provider } : merged;
-  if (
-    checkSettingsDocument(selectedSettings, providerDefinitions, ctx.env ?? options.env) === 'valid'
-  ) {
-    return;
-  }
-  // Zero-config startup: a recognized provider env key with complete definition defaults
-  // makes setup unnecessary — resolution will synthesize an env-default config.
+  const environment = ctx.env ?? options.env;
+  const hasUsableSelection = (): boolean => {
+    const merged = readMergedProviderSettings(access.sources);
+    const selected =
+      ctx.provider === undefined ? merged : { ...merged, currentProvider: ctx.provider };
+    if (checkSettingsDocument(selected, providerDefinitions, environment) === 'valid') return true;
+    const profile =
+      selected.currentProvider !== undefined
+        ? selected.providers?.[selected.currentProvider]
+        : selected.provider && { ...selected.provider, type: selected.provider.name };
+    const mismatch = getProviderProfileCredentialMismatch(
+      profile,
+      providerDefinitions,
+      environment,
+    );
+    if (mismatch !== undefined) throw new ProviderConfigError(mismatch);
+    return false;
+  };
+  if (hasUsableSelection()) return;
   if (
     ctx.provider === undefined &&
-    resolveEnvDefaultProvider(providerDefinitions, options.env) !== undefined
+    resolveEnvDefaultProvider(providerDefinitions, environment) !== undefined
   ) {
     return;
   }
@@ -163,17 +173,12 @@ export async function ensureProviderConfig(
   }
   await runProviderStartupSetup(
     cwd,
-    selectStartupContext({ ...ctx, env: ctx.env ?? options.env }, access.stores),
+    selectStartupContext({ ...ctx, env: environment }, access.stores),
     promptInput,
     terminal,
     providerDefinitions,
   );
-  const updated = readMergedProviderSettings(access.sources);
-  const updatedSettings =
-    ctx.provider !== undefined ? { ...updated, currentProvider: ctx.provider } : updated;
-  if (
-    checkSettingsDocument(updatedSettings, providerDefinitions, ctx.env ?? options.env) !== 'valid'
-  ) {
+  if (!hasUsableSelection()) {
     throw new ProviderConfigError(options.formatError(providerDefinitions));
   }
 }

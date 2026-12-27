@@ -2,6 +2,7 @@ import { isManagedRunProvider } from '../interfaces/managed-provider.js';
 import {
   findProviderDefinition,
   formatSupportedProviderTypes,
+  getIncompatibleCredentialMessage,
   getProviderCredentialRequirement,
 } from '../interfaces/provider-definition.js';
 import { ENV_REFERENCE_PREFIX, isEnvReference, resolveEnvReference } from '../utils/env-ref.js';
@@ -43,7 +44,8 @@ export function normalizeProviderConfig(
   providerDefinitions: readonly TProviderDefinition[],
   resolve: TEnvResolver,
 ): IProviderDefinitionConfig {
-  const defaults = findProviderDefinition(providerDefinitions, settings.name)?.defaults ?? {};
+  const definition = findProviderDefinition(providerDefinitions, settings.name);
+  const defaults = definition?.defaults ?? {};
   const model = settings.model ?? defaults.model;
   if (!model) {
     throw new Error(`Provider ${settings.name} requires model`);
@@ -67,6 +69,14 @@ export function normalizeProviderConfig(
     throw new Error(
       `Provider ${settings.name} has an invalid API key environment reference; use $ENV:VARIABLE_NAME`,
     );
+  }
+  if (apiKeyEnv) {
+    const mismatch = getIncompatibleCredentialMessage(
+      getProviderCredentialRequirement(definition),
+      undefined,
+      apiKeyEnv,
+    );
+    if (mismatch !== undefined) throw new Error(mismatch);
   }
   const options = settings.options ?? defaults.options;
   return {
@@ -121,6 +131,12 @@ export function createProviderFromConfig<D extends TProviderDefinition>(
       `Provider ${settings.name} requires a credential reference; use $ENV:VARIABLE_NAME or a host credential reference, not the secret itself`,
     );
   }
+  const mismatch = getIncompatibleCredentialMessage(
+    credentialRequirement,
+    settings.apiKey,
+    settings.apiKeyEnv ?? settings.sourceEnvVar,
+  );
+  if (mismatch !== undefined) throw new Error(mismatch);
   const provider = definition.createProvider(withReadTimeout(settings));
   const declaredKind = definition.executionKind ?? 'model-step';
   const builtKind = isManagedRunProvider(provider) ? 'managed-run' : 'model-step';

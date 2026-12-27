@@ -2,18 +2,20 @@ import {
   ENV_REFERENCE_PREFIX,
   credentialMustBeReference,
   findProviderDefinition,
+  getIncompatibleCredentialMessage,
+  getProviderCredentialRequirement,
   isEnvReference,
   selectAction,
   textAction,
 } from '@robota-sdk/agent-core';
 import {
-  buildProviderSetupPatch,
   formatOrgPolicyViolationMessage,
   mergeProviderPatch,
   resolveProviderEnvironment,
   suggestProviderProfileName,
 } from '@robota-sdk/agent-framework';
 
+import { buildProviderCommandPatch } from './provider-connection-validation.js';
 import { runProviderSetupAsk } from './provider-setup-ask.js';
 
 import type { ICredentialKey, IUserInteraction } from '@robota-sdk/agent-core';
@@ -75,19 +77,16 @@ export async function runProviderConnectionSetup(
   const referenceOnly = credentialMustBeReference(definition, {
     requireReference: options.orgPolicy?.requireApiKeyFromEnv,
   });
-  const referenceRequired = (organization: string, provider: string): string =>
-    options.orgPolicy?.requireApiKeyFromEnv
-      ? formatOrgPolicyViolationMessage(organization, options.orgPolicy.adminContact)
-      : provider;
+  const referenceRequired = options.orgPolicy?.requireApiKeyFromEnv
+    ? formatOrgPolicyViolationMessage(
+        'Your organization requires an environment reference such as $ENV:VARIABLE_NAME.',
+        options.orgPolicy.adminContact,
+      )
+    : 'Enter an environment reference such as $ENV:VARIABLE_NAME.';
   const methods = (definition?.connectionMethods ?? []).filter(
     (method) => !referenceOnly || method === 'api-key',
   );
-  let description = referenceOnly
-    ? referenceRequired(
-        'Your organization requires an environment reference such as $ENV:OPENROUTER_API_KEY.',
-        'This provider requires an environment reference such as $ENV:VARIABLE_NAME.',
-      )
-    : undefined;
+  let description = referenceOnly ? referenceRequired : undefined;
   for (;;) {
     const methodAnswer = await ui.ask(
       selectAction(
@@ -105,31 +104,31 @@ export async function runProviderConnectionSetup(
     if ((method !== 'api-key' && method !== 'browser') || !methods.includes(method))
       return cancelled();
     let apiKey: string | undefined;
+    let apiKeyEnv: string | undefined;
     if (method === 'api-key') {
+      const title = referenceOnly
+        ? 'API key environment reference ($ENV:VARIABLE_NAME)'
+        : 'API key or $ENV:VARIABLE_NAME';
       const keyAnswer = await ui.ask(
-        textAction('provider-connection-key', 'API key or $ENV:VARIABLE_NAME', {
+        textAction('provider-connection-key', title, {
           masked: true,
           allowEmpty: false,
         }),
       );
       if (keyAnswer.type !== 'answer') return cancelled();
-      apiKey = keyAnswer.text?.trim();
-      if (!apiKey || (referenceOnly && !isEnvReference(apiKey))) {
-        description = referenceOnly
-          ? referenceRequired(
-              'Enter an environment reference such as $ENV:OPENROUTER_API_KEY.',
-              'Enter an environment reference such as $ENV:VARIABLE_NAME.',
-            )
-          : 'An API key is required.';
+      const value = keyAnswer.text?.trim();
+      if (value && isEnvReference(value))
+        apiKeyEnv = value.slice(ENV_REFERENCE_PREFIX.length).trim();
+      else apiKey = value;
+      const mismatch = getIncompatibleCredentialMessage(
+        getProviderCredentialRequirement(definition),
+        apiKey,
+        apiKeyEnv,
+      );
+      if (mismatch !== undefined) return { success: false, message: mismatch };
+      if (apiKeyEnv === undefined && (!apiKey || referenceOnly)) {
+        description = referenceOnly ? referenceRequired : 'An API key is required.';
         continue;
-      }
-      if (isEnvReference(apiKey)) {
-        const variable = apiKey.slice(ENV_REFERENCE_PREFIX.length).trim();
-        if (!variable || !resolveProviderEnvironment(options.env)(variable)?.trim()) {
-          description =
-            'The environment reference is unset or invalid. Set its variable, then choose API key to try again.';
-          continue;
-        }
       }
     }
     const controller = new AbortController();
@@ -201,17 +200,12 @@ export async function runProviderConnectionSetup(
       ) {
         throw new Error('Provider connection changed while setup was pending.');
       }
-      const credential =
-        reference === undefined
-          ? { apiKeyEnv: apiKey?.slice(ENV_REFERENCE_PREFIX.length).trim() }
-          : { apiKeyRef: reference };
-      const patch = buildProviderSetupPatch(
-        { ...input, ...credential },
-        {
-          providerDefinitions: options.providerDefinitions,
-          env: options.env,
-        },
-      );
+      const credential = reference === undefined ? { apiKeyEnv } : { apiKeyRef: reference };
+      const patch = buildProviderCommandPatch({ ...input, ...credential }, options);
+      if ('success' in patch) {
+        result = patch;
+        return;
+      }
       if (replace && previous !== undefined) {
         const retained = { ...previous };
         delete retained.apiKey;
@@ -251,7 +245,12 @@ export async function runProviderConnectionSetup(
       };
     };
     try {
-      if (apiKey !== undefined && isEnvReference(apiKey)) {
+      if (apiKeyEnv !== undefined) {
+        if (!apiKeyEnv || !resolveProviderEnvironment(options.env)(apiKeyEnv)?.trim()) {
+          description =
+            'The environment reference is unset or invalid. Set its variable, then choose API key to try again.';
+          continue;
+        }
         await persist();
       } else if (options.connectionHost === undefined) {
         description =
@@ -281,9 +280,15 @@ export async function runProviderConnectionSetup(
         description = `Connection cancelled. Choose a connection method to try again.${recovery}`;
         continue;
       }
+      const retry = replace ? `/provider reconnect ${profile}` : `/provider add ${flow.type}`;
+      const suggestion = referenceOnly
+        ? 'an API key environment reference ($ENV:VARIABLE_NAME)'
+        : flow.type === 'openrouter'
+          ? 'an ordinary OpenRouter API key or Browser'
+          : 'API key or Browser';
       return {
         success: false,
-        message: `Connection failed. Retry with ${replace ? `/provider reconnect ${profile}` : `/provider add ${flow.type}`} and choose ${flow.type === 'openrouter' ? 'an ordinary OpenRouter API key or Browser' : 'API key or Browser'}.${recovery}`,
+        message: `Connection failed. Retry with ${retry} and choose ${suggestion}.${recovery}`,
       };
     } finally {
       stopProgress();

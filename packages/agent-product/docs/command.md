@@ -109,6 +109,11 @@ What a command does when the host supplies none of it:
 | `keybindingsEditor`   | `/keybindings` answers that the editor is unavailable here, and creates no file                     |
 | `providerEnvironment` | `/provider` and `/model` read a `$ENV:` credential reference as unset                               |
 
+When a provider or organization requires a reference, enter `$ENV:VARIABLE_NAME` in the
+connection wizard. Set that variable to a compatible API key in the host environment. If a provider
+rejects a credential during setup or a profile switch, follow its recovery guidance. The active
+profile and saved settings stay unchanged.
+
 For what each command does and its arguments, see the [CLI guide](../../../content/guide/cli.md#slash-commands).
 
 ## Project access
