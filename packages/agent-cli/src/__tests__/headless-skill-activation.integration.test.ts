@@ -267,7 +267,7 @@ describe('headless transport skill activation integration', () => {
     }
   });
 
-  it('reuses a confirmed personal procedure as a slash skill in another workspace', async () => {
+  it.each(['manual', 'last reply'])('reuses a %s skill across workspaces', async (source) => {
     cwd = makeCanonicalTempDir('test-product-personal-skill-');
     const productRuntime = createTestProductRuntime('cedar', {
       HOME: cwd,
@@ -297,10 +297,19 @@ describe('headless transport skill activation integration', () => {
         ),
       });
     };
-    const user = createPromptObservingProvider('unused');
+    const procedure =
+      source === 'last reply'
+        ? '1. Read the diff.\n2. List risks and suggest a test.'
+        : 'Read the diff, list risks and suggest a test.';
+    const user = createPromptObservingProvider(procedure);
     const first = await makeSession(join(cwd, 'first'), user);
-    const procedure = 'Read the diff, list risks and suggest a test.';
+    const privateRequest = 'Summarize our private review process in one reusable instruction.';
     try {
+      if (source === 'last reply') {
+        const turn = await first.submit(privateRequest);
+        await turn.completed;
+      }
+      const calls = source === 'last reply' ? user.getChatCallCount() : 0;
       const prompts: IActionRequest[] = [];
       first.on('ask_request', ({ id, request }) => {
         prompts.push(request);
@@ -308,13 +317,15 @@ describe('headless transport skill activation integration', () => {
       });
       const result = await first.executeCommand(
         'skill-save',
-        `review-patch Review a patch | ${procedure}`,
+        source === 'last reply'
+          ? '--last review-patch Review a patch'
+          : `review-patch Review a patch | ${procedure}`,
       );
       expect(result?.success, result?.message).toBe(true);
       expect(prompts).toHaveLength(1);
       expect(prompts[0]?.description).toContain(procedure);
       expect(prompts[0]?.default?.values).toEqual(['no']);
-      expect(user.getChatCallCount()).toBe(0);
+      expect(user.getChatCallCount()).toBe(calls);
     } finally {
       await first.shutdown({ reason: 'prompt_input_exit', message: 'Skill saved' });
     }
@@ -322,6 +333,8 @@ describe('headless transport skill activation integration', () => {
     const next = await makeSession(join(cwd, 'second'), observed);
     const stdout = captureStdout();
     try {
+      const listing = await next.executeCommand('skills', '');
+      expect(listing?.message).toContain('review-patch');
       expect(next.listSkills()).toContainEqual(
         expect.objectContaining({
           name: 'review-patch',
@@ -340,6 +353,7 @@ describe('headless transport skill activation integration', () => {
       await transport.waitForCompletion();
       expect(transport.getExitCode()).toBe(0);
       expect(observed.getPromptContent()).toContain(procedure);
+      expect(observed.getPromptContent()).not.toContain(privateRequest);
       expect(next.getSkillActivationEvents().at(-1)?.status).toBe('completed');
     } finally {
       stdout.restore();
