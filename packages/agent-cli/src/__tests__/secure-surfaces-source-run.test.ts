@@ -41,13 +41,19 @@ const replayLog = fileURLToPath(new URL('./e2e/fixtures/cross-fidelity.jsonl', i
 const ANSWER = 'CROSS_FIDELITY_OK';
 const PROMPT = 'PROMPT-CANARY-secure-source-run-4d2a';
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-run-')));
-const home = path.join(scratch, 'home');
-const repo = path.join(scratch, 'repo');
-const state = path.join(home, '.robota');
-const sessions = path.join(state, 'secure-v1', 'sessions');
+let scratch: string;
+let home: string;
+let repo: string;
+let state: string;
+let sessions: string;
 
 beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-run-')));
+  home = path.join(scratch, 'home');
+  repo = path.join(scratch, 'repo');
+  state = path.join(home, '.robota');
+  sessions = path.join(state, 'secure-v1', 'sessions');
+
   mkdirSync(state, { recursive: true });
   writeFileSync(
     path.join(state, 'settings.json'),

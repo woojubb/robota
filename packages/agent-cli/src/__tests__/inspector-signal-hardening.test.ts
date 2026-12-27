@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { SUBAGENT_WORKER_MODE_FLAG } from '@robota-sdk/agent-subagent-runner';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { resolveSelfForkWorkerEntry } from '../subagents/self-fork-worker-entry.js';
 import {
@@ -23,30 +23,37 @@ import {
 } from './helpers/inspector-signal.js';
 
 const root = fileURLToPath(new URL('../../../..', import.meta.url));
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'inspector-signal-')));
-/** The shipped CommonJS wrapper beside a stand-in for the module graph it imports. */
-const wrapper = join(scratch, 'wrapper', 'bin', 'agent.cjs');
-mkdirSync(join(scratch, 'wrapper', 'bin'), { recursive: true });
-mkdirSync(join(scratch, 'wrapper', 'dist', 'node'), { recursive: true });
-writeFileSync(join(scratch, 'wrapper', 'package.json'), '{"type":"module"}\n');
-copyFileSync(join(root, 'packages/agent-cli/bin/agent.cjs'), wrapper);
-writeFileSync(join(scratch, 'wrapper', 'dist', 'node', 'bin.js'), INSPECTOR_REPORT);
+let scratch: string;
+let wrapper: string;
+let workerEntry: string;
+let hardenedEntry: string;
 
-/** A worker entry that protects nothing itself: whatever keeps the inspector closed came from its spawn. */
-const workerEntry = join(scratch, 'worker-entry.mjs');
-writeFileSync(
-  workerEntry,
-  `if (!process.argv.includes(${JSON.stringify(SUBAGENT_WORKER_MODE_FLAG)})) process.exit(2);\n${INSPECTOR_REPORT}`,
-);
+beforeAll(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'inspector-signal-')));
+  /** The shipped CommonJS wrapper beside a stand-in for the module graph it imports. */
+  wrapper = join(scratch, 'wrapper', 'bin', 'agent.cjs');
+  mkdirSync(join(scratch, 'wrapper', 'bin'), { recursive: true });
+  mkdirSync(join(scratch, 'wrapper', 'dist', 'node'), { recursive: true });
+  writeFileSync(join(scratch, 'wrapper', 'package.json'), '{"type":"module"}\n');
+  copyFileSync(join(root, 'packages/agent-cli/bin/agent.cjs'), wrapper);
+  writeFileSync(join(scratch, 'wrapper', 'dist', 'node', 'bin.js'), INSPECTOR_REPORT);
 
-/** What the product's own entries apply to their process, imported from source. */
-const hardenedEntry = join(scratch, 'hardened-entry.mjs');
-writeFileSync(
-  hardenedEntry,
-  `import { hardenProductProcess } from ${JSON.stringify(pathToFileURL(join(root, 'packages/agent-cli/src/process-hardening.ts')).href)};
+  /** A worker entry that protects nothing itself: whatever keeps the inspector closed came from its spawn. */
+  workerEntry = join(scratch, 'worker-entry.mjs');
+  writeFileSync(
+    workerEntry,
+    `if (!process.argv.includes(${JSON.stringify(SUBAGENT_WORKER_MODE_FLAG)})) process.exit(2);\n${INSPECTOR_REPORT}`,
+  );
+
+  /** What the product's own entries apply to their process, imported from source. */
+  hardenedEntry = join(scratch, 'hardened-entry.mjs');
+  writeFileSync(
+    hardenedEntry,
+    `import { hardenProductProcess } from ${JSON.stringify(pathToFileURL(join(root, 'packages/agent-cli/src/process-hardening.ts')).href)};
 hardenProductProcess();
 ${INSPECTOR_REPORT}`,
-);
+  );
+});
 
 afterAll(() => {
   for (const child of children) child.kill('SIGKILL');

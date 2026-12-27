@@ -41,15 +41,21 @@ const REFUSAL =
 const sealed = (command: string): string =>
   `\`robota ${command}\` reads saved conversations, which are sealed in secure mode; open them in the terminal after /unlock.\n`;
 
-const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-mgmt-')));
-const home = path.join(scratch, 'home');
-const repo = path.join(scratch, 'repo');
-const state = path.join(home, '.robota');
-const sessions = path.join(state, 'secure-v1', 'sessions');
+let scratch: string;
+let home: string;
+let repo: string;
+let state: string;
+let sessions: string;
 
 let broker: Awaited<ReturnType<typeof startTestRuntimeBroker>> | undefined;
 
 beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), 'robota-secure-mgmt-')));
+  home = path.join(scratch, 'home');
+  repo = path.join(scratch, 'repo');
+  state = path.join(home, '.robota');
+  sessions = path.join(state, 'secure-v1', 'sessions');
+
   mkdirSync(state, { recursive: true });
   writeFileSync(
     path.join(state, 'settings.json'),

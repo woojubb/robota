@@ -728,6 +728,16 @@ client through MCP elicitation instead of failing them; see the [MCP guide](./mc
 session (with `--external-event-port` and `--external-event-trusted-proxy`); `/events` lists and
 revokes the grants.
 
+Read stdout and stderr as you send requests to a stdio server. Both `mcp serve` and `acp` allow
+one frame to take the unread output queue to 10 MiB or more. While that queue needs to drain,
+another frame ends the connection with an error. The client should reconnect after fixing its reader.
+
+When an error reaches the CLI entry point, it gives asynchronous stderr writes up to five seconds
+to finish before exiting with code 1. This applies to ordinary commands too. A subagent worker
+sets its exit code and lets its own work finish. These waits cannot interrupt a blocking OS write.
+For `--serve`, keep reading diagnostics throughout the run. Its normal shutdown and a fatal
+process crash do not use the stdio server's exit path.
+
 See [Model Context Protocol (MCP)](./mcp.md).
 
 ## Editors (Agent Client Protocol)

@@ -3,6 +3,9 @@ import { installCliDiagnostics } from './bootstrap-diagnostics.js';
 import { installCliCrashPolicy } from './cli-crash-policy.js';
 import { startCli } from './cli.js';
 import { exitAfterFlush } from './modes/print-mode.js';
+import { leaveUnreadPipesAtExit } from './modes/unread-pipe.js';
+import { acpProtocolArgs } from './startup/acp-invocation.js';
+import { mcpServeProtocolArgs } from './startup/mcp-serve-invocation.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
 import { describeRefusal } from './startup/refusal-remedy.js';
 import { serveInternalRootBroker } from './startup/workspace-root-broker-serve.js';
@@ -29,9 +32,12 @@ export async function startCliEntry(options: IStartCliOptions = {}): Promise<voi
     if (isSubagentWorkerModeArgv(optionArgv(process.argv))) process.exitCode = 1;
     else {
       // Whoever started this gets a while to take the reason, where stderr is written without waiting.
+      const argv = process.argv.slice(2);
+      const protocol = mcpServeProtocolArgs(argv) ?? acpProtocolArgs(argv);
       await exitAfterFlush(1, [streamsFor('flush').stderr], {
         startTimer: options.leaveTimer,
         onLeft: () => undefined,
+        ...(protocol === undefined ? {} : { beforeExit: leaveUnreadPipesAtExit }),
       });
     }
   }

@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INSPECTOR_REPORT, signalOnceReady } from './helpers/inspector-signal.js';
 import { resolveSdk } from './helpers/sdk-url.js';
 
@@ -39,30 +39,36 @@ function cannotRunBecause(): string | undefined {
   return undefined;
 }
 const skipReason = cannotRunBecause();
-const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'process-hardening-')));
-const READY = `process.stdout.write('ready ' + applied + '\\n');\nprocess.stdin.resume();\n`;
-const sourceUrl = (path: string): string => JSON.stringify(pathToFileURL(join(root, path)).href);
-const sdkUrl = (name: string): string => JSON.stringify(resolveSdk(name));
+let scratch: string;
+let entry: string;
+let battery: string;
+let wrapper: string;
 
-const entry = join(scratch, 'entry.mjs');
-writeFileSync(
-  entry,
-  `import { hardenProcessAgainstSameUserInspection, hardenProductProcess } from ${sourceUrl('packages/agent-cli/src/process-hardening.ts')};
+beforeAll(() => {
+  scratch = realpathSync(mkdtempSync(join(tmpdir(), 'process-hardening-')));
+  const READY = `process.stdout.write('ready ' + applied + '\\n');\nprocess.stdin.resume();\n`;
+  const sourceUrl = (path: string): string => JSON.stringify(pathToFileURL(join(root, path)).href);
+  const sdkUrl = (name: string): string => JSON.stringify(resolveSdk(name));
+
+  entry = join(scratch, 'entry.mjs');
+  writeFileSync(
+    entry,
+    `import { hardenProcessAgainstSameUserInspection, hardenProductProcess } from ${sourceUrl('packages/agent-cli/src/process-hardening.ts')};
 const mode = process.argv[2];
 const applied = mode === 'harden' ? hardenProcessAgainstSameUserInspection() : mode === 'product' ? (hardenProductProcess(), 'product') : false;
 ${INSPECTOR_REPORT}${READY}`,
-);
+  );
 
-/**
- * A hardened process doing what the product does through `/proc/self`: a trusted project-state
- * write walks `/proc/self/fd`, a directory removal also reads each directory's mount id from
- * `/proc/self/fdinfo`, and the Read tool's path guard resolves `/proc/self/fd/<n>`. The escaping
- * link and the linked ancestor are the negative controls: still refused once hardened.
- */
-const battery = join(scratch, 'battery.mjs');
-writeFileSync(
-  battery,
-  `import { execFileSync } from 'node:child_process';
+  /**
+   * A hardened process doing what the product does through `/proc/self`: a trusted project-state
+   * write walks `/proc/self/fd`, a directory removal also reads each directory's mount id from
+   * `/proc/self/fdinfo`, and the Read tool's path guard resolves `/proc/self/fd/<n>`. The escaping
+   * link and the linked ancestor are the negative controls: still refused once hardened.
+   */
+  battery = join(scratch, 'battery.mjs');
+  writeFileSync(
+    battery,
+    `import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -118,27 +124,28 @@ try {
   rmSync(base, { recursive: true, force: true });
 }
 `,
-);
+  );
 
-/**
- * The shipped CommonJS wrapper, copied beside a stand-in for the module graph it imports: whatever
- * the wrapper does before that import is all the stand-in process has seen.
- */
-const wrapper = join(scratch, 'wrapper', 'bin', 'agent.cjs');
-mkdirSync(join(scratch, 'wrapper', 'bin'), { recursive: true });
-mkdirSync(join(scratch, 'wrapper', 'dist', 'node'), { recursive: true });
-mkdirSync(join(scratch, 'wrapper', 'node_modules'), { recursive: true });
-writeFileSync(join(scratch, 'wrapper', 'package.json'), '{"type":"module"}\n');
-copyFileSync(join(root, 'packages/agent-cli/bin/agent.cjs'), wrapper);
-writeFileSync(
-  join(scratch, 'wrapper', 'dist', 'node', 'bin.js'),
-  `const applied = 'n/a';\n${INSPECTOR_REPORT}${READY}`,
-);
-symlinkSync(
-  dirname(createRequire(import.meta.url).resolve('koffi')),
-  join(scratch, 'wrapper', 'node_modules', 'koffi'),
-  'dir',
-);
+  /**
+   * The shipped CommonJS wrapper, copied beside a stand-in for the module graph it imports: whatever
+   * the wrapper does before that import is all the stand-in process has seen.
+   */
+  wrapper = join(scratch, 'wrapper', 'bin', 'agent.cjs');
+  mkdirSync(join(scratch, 'wrapper', 'bin'), { recursive: true });
+  mkdirSync(join(scratch, 'wrapper', 'dist', 'node'), { recursive: true });
+  mkdirSync(join(scratch, 'wrapper', 'node_modules'), { recursive: true });
+  writeFileSync(join(scratch, 'wrapper', 'package.json'), '{"type":"module"}\n');
+  copyFileSync(join(root, 'packages/agent-cli/bin/agent.cjs'), wrapper);
+  writeFileSync(
+    join(scratch, 'wrapper', 'dist', 'node', 'bin.js'),
+    `const applied = 'n/a';\n${INSPECTOR_REPORT}${READY}`,
+  );
+  symlinkSync(
+    dirname(createRequire(import.meta.url).resolve('koffi')),
+    join(scratch, 'wrapper', 'node_modules', 'koffi'),
+    'dir',
+  );
+});
 
 const children: ChildProcessWithoutNullStreams[] = [];
 afterAll(() => {

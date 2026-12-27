@@ -56,6 +56,31 @@
         }
       }
     },
+    "./display-name": {
+      "source": "./src/display-name.ts",
+      "browser": null,
+      "product-source": "./src/display-name.ts",
+      "node": {
+        "import": {
+          "types": "./dist/node/display-name.d.ts",
+          "default": "./dist/node/display-name.js"
+        },
+        "require": {
+          "types": "./dist/node/display-name.d.cts",
+          "default": "./dist/node/display-name.cjs"
+        }
+      },
+      "default": {
+        "import": {
+          "types": "./dist/node/display-name.d.ts",
+          "default": "./dist/node/display-name.js"
+        },
+        "require": {
+          "types": "./dist/node/display-name.d.cts",
+          "default": "./dist/node/display-name.cjs"
+        }
+      }
+    },
     "./package.json": "./package.json"
   },
   "engines": {

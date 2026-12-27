@@ -19,6 +19,34 @@ function saysReaderGone(error: unknown): boolean {
   return error instanceof Error && READER_GONE.has((error as NodeJS.ErrnoException).code ?? '');
 }
 
+// Allow as much unread output as one maximum-size MCP input frame. A single large reply
+// can cross this threshold. A peer must drain it before adding more, even in one input batch.
+const UNREAD_OUTPUT_BYTES = 10 * 1024 * 1024;
+
+type TWritten = (error?: Error | null) => void;
+
+class ProtocolWriter extends Writable {
+  override write(
+    chunk: string | Uint8Array,
+    encodingOrWritten?: BufferEncoding | TWritten,
+    callback?: TWritten,
+  ): boolean {
+    // The carrier sends concurrently. Once a send is waiting for drain, each further send
+    // would retain a frame and another pair of listeners. Fail the carrier synchronously so
+    // it stops accepting sends. The empty flush marker still follows all accepted frames.
+    if (this.writableNeedDrain && chunk.length > 0) {
+      const error = new Error('The client left too much protocol output unread.');
+      this.emit('error', error);
+      const written = typeof encodingOrWritten === 'function' ? encodingOrWritten : callback;
+      written?.(error);
+      return false;
+    }
+    return typeof encodingOrWritten === 'function'
+      ? super.write(chunk, encodingOrWritten)
+      : super.write(chunk, encodingOrWritten ?? 'utf8', callback);
+  }
+}
+
 /** The output of a mode whose client speaks a protocol with it over stdout. */
 export interface IProtocolOutput {
   readonly protocol: Writable;
@@ -55,7 +83,8 @@ export function reserveMcpStdout(): IProtocolOutput {
   const originalWrite = stdout.write;
   let writeFrame = originalWrite;
   let first: NodeJS.ErrnoException | undefined;
-  const protocol = new Writable({
+  const protocol = new ProtocolWriter({
+    highWaterMark: UNREAD_OUTPUT_BYTES,
     write(chunk, encoding, callback) {
       writeFrame.call(stdout, chunk, encoding, (error) => {
         first ??= error ?? undefined;
@@ -64,7 +93,7 @@ export function reserveMcpStdout(): IProtocolOutput {
     },
   });
   const heardElsewhere = (): void => undefined;
-  protocol.on('error', heardElsewhere);
+  protocol.on('error', (error) => { first ??= error; });
   stdout.on('error', heardElsewhere);
   stderr.on('error', heardElsewhere);
   const writeNotice = ((...notice: Parameters<typeof stderr.write>) =>
@@ -104,7 +133,6 @@ export async function leaveFailedProtocolMode(
   startTimer?: TSessionShutdownTimer,
 ): Promise<void> {
   await flushed([output.protocol], { startTimer, onLeft: () => sayLeft(surface) });
-  leaveUnreadPipesAtExit();
 }
 
 /**
@@ -134,9 +162,9 @@ export async function exitProtocolMode(
       `${surface}: could not hand over its last output: ${reported(failure.message)}\n`,
     );
   }
-  leaveUnreadPipesAtExit();
   return exitAfterFlush(failure === undefined ? 0 : 1, noticesLeft ? [] : [stderr], {
     startTimer,
     onLeft: () => undefined,
+    beforeExit: leaveUnreadPipesAtExit,
   });
 }

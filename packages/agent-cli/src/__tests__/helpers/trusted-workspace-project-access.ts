@@ -10,8 +10,6 @@ import type {
   IWorkspaceIdentity,
   IWorkspaceTrustStoreSnapshot,
 } from '@robota-sdk/agent-framework';
-const PRODUCT_PROJECT_STATE_DIRECTORIES = productProjectStateDirectories(createTestProductRuntime());
-
 
 /**
  * Trusted access to `directory`, which its identity names as a resolved one would: by the one spelling
@@ -36,10 +34,9 @@ export async function createTrustedWorkspaceProjectAccess(
   const access = await new WorkspaceTrustService({
     projectFiles: createNodeWorkspaceProjectFiles(),
     identityResolver: { resolve: () => identity },
-    projectStateDirectories:
-      runtime === undefined
-        ? PRODUCT_PROJECT_STATE_DIRECTORIES
-        : productProjectStateDirectories(runtime),
+    projectStateDirectories: productProjectStateDirectories(
+      runtime ?? createTestProductRuntime('test-product', { HOME: worktreeRoot }),
+    ),
     store: {
       inspect: async () => trusted,
       grant: async () => trusted,
