@@ -1,9 +1,12 @@
 import {
+  getIncompatibleCredentialMessage,
   type IProviderDefinition,
+  type IProviderDefinitionConfig,
   readNativeWebSearchOption,
   readStatedModelsOption,
 } from '@robota-sdk/agent-core';
 
+import { ANTHROPIC_API_KEY_REQUIREMENT } from './api-key-requirement.js';
 import { ANTHROPIC_TABLES } from './models.js';
 import { AnthropicProvider } from './provider';
 
@@ -52,13 +55,13 @@ export function createAnthropicProviderDefinition(): IProviderDefinition {
       },
     ],
     requiresApiKey: true,
-    // The Anthropic SDK falls back to these when no base URL is configured, and adds a bearer
-    // token from the second.
+    credentialRequirement: ANTHROPIC_API_KEY_REQUIREMENT,
+    // The SDK can add a bearer token even when the caller supplies a base URL and an API key.
     destinationEnvironment: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'],
     createProvider: (config) => {
       const models = readStatedModelsOption('anthropic', config.options);
       return new AnthropicProvider({
-        apiKey: requireAnthropicApiKey(config.apiKey),
+        apiKey: requireAnthropicApiKey(config),
         ...(config.baseURL !== undefined && { baseURL: config.baseURL }),
         ...(config.timeout !== undefined && { timeout: config.timeout }),
         ...(readNativeWebSearchOption('anthropic', config.options) && { enableWebTools: true }),
@@ -69,7 +72,17 @@ export function createAnthropicProviderDefinition(): IProviderDefinition {
   };
 }
 
-function requireAnthropicApiKey(apiKey: string | undefined): string {
+function requireAnthropicApiKey({
+  apiKey,
+  apiKeyEnv,
+  sourceEnvVar,
+}: IProviderDefinitionConfig): string {
+  const message = getIncompatibleCredentialMessage(
+    ANTHROPIC_API_KEY_REQUIREMENT,
+    apiKey,
+    apiKeyEnv ?? sourceEnvVar,
+  );
+  if (message) throw new Error(message);
   if (!apiKey) {
     throw new Error('Provider anthropic requires apiKey');
   }

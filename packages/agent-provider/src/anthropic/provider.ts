@@ -3,6 +3,7 @@ import {
   AbstractAIProvider,
   ConfigurationError,
   createModelEffortOutcome,
+  getIncompatibleCredentialMessage,
   PERMISSIVE_TOOL_SCHEMA_PROFILE,
   requireTimerLimit,
   resolveModelEffort,
@@ -10,6 +11,7 @@ import {
   ValidationError,
 } from '@robota-sdk/agent-core';
 
+import { ANTHROPIC_API_KEY_REQUIREMENT } from './api-key-requirement.js';
 import { cachedSystem, withTailBreakpoint } from './cache-breakpoints';
 import { ANTHROPIC_CAPABILITY_TABLE } from './capability-table';
 import { rethrowAnthropicError, withAnthropicStreamErrors } from './errors';
@@ -46,6 +48,11 @@ import type {
 
 /** The origin whose model tables this adapter publishes; any other endpoint is a gateway or a stand-in. */
 const ANTHROPIC_VENDOR_ORIGIN = 'https://api.anthropic.com';
+
+function assertCompatibleCredential(value: string): void {
+  const message = getIncompatibleCredentialMessage(ANTHROPIC_API_KEY_REQUIREMENT, value);
+  if (message) throw new ConfigurationError(message);
+}
 
 /**
  * Anthropic provider implementation for the agent runtime
@@ -102,11 +109,14 @@ export class AnthropicProvider extends AbstractAIProvider {
       if (options.client) {
         this.client = options.client;
       } else if (options.apiKey) {
+        assertCompatibleCredential(options.apiKey);
         this.client = new Anthropic({
           apiKey: options.apiKey,
           ...(options.timeout !== undefined && { timeout: options.timeout }),
           ...(options.baseURL && { baseURL: options.baseURL }),
         });
+        // The SDK can add an environment-sourced bearer token alongside the explicit API key.
+        if (this.client.authToken) assertCompatibleCredential(this.client.authToken);
       } else {
         throw new ConfigurationError('Either Anthropic client, apiKey, or executor is required');
       }

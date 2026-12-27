@@ -16,6 +16,17 @@
         "default": "./dist/anthropic/index.cjs"
       }
     },
+    "./anthropic/credentials": {
+      "source": "./src/anthropic/api-key-requirement.ts",
+      "import": {
+        "types": "./dist/anthropic/credentials.d.ts",
+        "default": "./dist/anthropic/credentials.js"
+      },
+      "require": {
+        "types": "./dist/anthropic/credentials.d.cts",
+        "default": "./dist/anthropic/credentials.cjs"
+      }
+    },
     "./bytedance": {
       "source": "./src/bytedance/index.ts",
       "import": {

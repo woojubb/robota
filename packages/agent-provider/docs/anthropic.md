@@ -15,6 +15,9 @@ npm install @robota-sdk/agent-provider @robota-sdk/agent-core @anthropic-ai/sdk
 
 ## Usage
 
+Set `ANTHROPIC_API_KEY` to a [Console API key](https://platform.claude.com/settings/keys).
+For subscription use, sign in directly with Claude Code. Keep its setup-token out of Robota.
+
 ```typescript
 import { ConversationAgent } from '@robota-sdk/agent-core';
 import { AnthropicProvider } from '@robota-sdk/agent-provider/anthropic';
@@ -129,6 +132,9 @@ aborted call rethrows the abort unchanged. See [Provider failures](../../../cont
   the API-key reference `$ENV:ANTHROPIC_API_KEY` (`DEFAULT_ANTHROPIC_PROVIDER_API_KEY_REFERENCE`). It
   lists `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` as the environment variables the SDK reads
   to choose the endpoint and credential.
+- Hosts can import `ANTHROPIC_API_KEY_REQUIREMENT` from
+  `@robota-sdk/agent-provider/anthropic/credentials` to validate credentials during setup without
+  installing the optional vendor SDK.
 
 ## Related packages
 
