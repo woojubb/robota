@@ -1,4 +1,8 @@
-import { formatBackgroundWorktree, summarizeBackgroundJobGroup } from '@robota-sdk/agent-framework';
+import {
+  formatBackgroundWorktree,
+  resolveModelListSelection,
+  summarizeBackgroundJobGroup,
+} from '@robota-sdk/agent-framework';
 
 import {
   parseComparison,
@@ -129,10 +133,13 @@ async function executeParallel(
   const wait = comparison?.wait ?? (tokens.includes('--wait') || !tokens.includes('--detach'));
   const jobs =
     comparison?.jobs ??
-    parseParallelRequests(
-      tokens.filter((token) => token !== '--wait' && token !== '--detach'),
-      getAvailableAgentNames(session),
-    );
+    parseParallelRequests(tokens, getAvailableAgentNames(session), (model) => {
+      const catalog = session.listModels?.();
+      return (
+        catalog !== undefined &&
+        (catalog.currentModel === model || resolveModelListSelection(catalog, model) !== undefined)
+      );
+    });
 
   if (jobs.length === 0) {
     return {
@@ -193,7 +200,6 @@ function reviewGroup(
   session: IAgentJobHostContext,
   group: IBackgroundJobGroupState,
 ): ICommandResult {
-  const summary = summarizeBackgroundJobGroup(group, session.getBackgroundTask?.bind(session));
   // Restored terminal tasks are read-only. Offer log reads only for jobs still
   // held by the live manager, while retaining their saved results in the summary.
   const live = new Set(
@@ -202,9 +208,12 @@ function reviewGroup(
       .filter((job) => job.parentSessionId === group.parentSessionId)
       .map((job) => job.id),
   );
-  const reads = group.taskIds.filter((id) => live.has(id)).map((id) => '/agent read ' + id);
+  const summary = summarizeBackgroundJobGroup(group, {
+    getTask: session.getBackgroundTask?.bind(session),
+    canReadLog: (id) => live.has(id),
+  });
   return {
-    message: [groupHeader(summary), ...summary.lines, ...reads].join('\n'),
+    message: [groupHeader(summary), ...summary.lines].join('\n'),
     success: true,
     data: { groupId: group.id, agentIds: group.taskIds, summary },
   };

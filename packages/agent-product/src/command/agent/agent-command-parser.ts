@@ -25,6 +25,7 @@ export function tokenizeArgs(args: string): { tokens: string[]; unclosed: boolea
   let current = '';
   let quote: '"' | "'" | undefined;
   let escaped = false;
+  let quoted = false;
 
   for (const char of args) {
     if (escaped) {
@@ -44,23 +45,28 @@ export function tokenizeArgs(args: string): { tokens: string[]; unclosed: boolea
     }
     if (char === '"' || char === "'") {
       quote = char;
+      quoted = true;
       continue;
     }
     if (/\s/.test(char)) {
-      if (current.length > 0) {
+      if (quoted || current.length > 0) {
         tokens.push(current);
         current = '';
+        quoted = false;
       }
       continue;
     }
     current += char;
   }
 
-  if (current.length > 0) tokens.push(current);
+  if (quoted || current.length > 0) tokens.push(current);
   return { tokens, unclosed: quote !== undefined };
 }
 
-function parseOptions(tokens: readonly string[]): IParsedAgentOptions {
+function parseOptions(
+  tokens: readonly string[],
+  parallel?: { hasModel: (value: string) => boolean; agents: ReadonlySet<string> },
+): IParsedAgentOptions {
   const positional: string[] = [];
   let agentType: string | undefined;
   let model: string | undefined;
@@ -76,16 +82,25 @@ function parseOptions(tokens: readonly string[]): IParsedAgentOptions {
 
   for (let index = 0; index < tokens.length; index += 1) {
     const token = tokens[index];
+    if (parallel && (token === '--wait' || token === '--detach')) continue;
     if (token === '--background') {
       continue;
     }
     if (token === '--agent' || token === '--type' || token === '-a') {
       agentType = valueAfter(index);
+      if (parallel && !parallel.agents.has(agentType)) {
+        throw new Error('Choose an available agent from /agent list.');
+      }
       index += 1;
       continue;
     }
     if (token === '--model') {
       model = valueAfter(index);
+      // An assignment can look like a model ID. Only the host's catalog can
+      // disambiguate it without silently losing a job.
+      if (parallel && /[:=]/u.test(model) && !parallel.hasModel(model)) {
+        throw new Error('Expected a model ID before the first assignment. Check /model.');
+      }
       index += 1;
       continue;
     }
@@ -148,8 +163,9 @@ export function parseRunRequest(
 export function parseParallelRequests(
   tokens: readonly string[],
   availableAgentNames: ReadonlySet<string>,
+  hasModel: (value: string) => boolean,
 ): IAgentRunRequest[] {
-  const options = parseOptions(tokens);
+  const options = parseOptions(tokens, { agents: availableAgentNames, hasModel });
   const requests: IAgentRunRequest[] = [];
   for (const token of options.positional) {
     // Only the first separator belongs to the label. Everything after the prompt's

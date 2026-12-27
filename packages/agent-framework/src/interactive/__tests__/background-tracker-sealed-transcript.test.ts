@@ -1,7 +1,7 @@
 /**
  * What a session saves about a sealed subagent transcript is what a resumed session
  * shows. The task state and the job-group result carry `transcriptSealed`, so a group summary read
- * after the resume points at `/agent read` and never names a path that reaches no content.
+ * after the resume hides the path and omits a log command the new manager cannot serve.
  */
 import { BackgroundTaskManager } from '@robota-sdk/agent-executor';
 import { describe, expect, it } from 'vitest';
@@ -52,7 +52,7 @@ function trackerOver(manager: BackgroundTaskManager): SessionBackgroundTaskTrack
 }
 
 describe('a sealed subagent transcript across a save and a resume', () => {
-  it('is still a sealed log, read through the command, in the group summary of the resumed session', async () => {
+  it('offers a live log read only until the session resumes, keeping the sealed path private', async () => {
     const manager = new BackgroundTaskManager({ runners: [sealedRunner()] });
     const live = trackerOver(manager);
     const task = await manager.spawn({
@@ -69,6 +69,10 @@ describe('a sealed subagent transcript across a save and a resume', () => {
     const group = live.createGroup({ waitPolicy: 'wait_all', taskIds: [task.id] }, SESSION_ID);
     await live.waitGroup(group.id, SESSION_ID);
 
+    const liveLine = live.readGroupDetail('entry-1', group.id, SESSION_ID).records[0]?.text;
+    expect(liveLine).toContain(`read it with /agent read ${task.id}`);
+    expect(liveLine).not.toContain('.jsonl');
+
     // What the session writes into its record, as it comes back off disk.
     const saved = JSON.parse(JSON.stringify(live.getState())) as IBackgroundTrackerState;
     expect(saved.tasks.find((state) => state.id === task.id)?.transcriptSealed).toBe(true);
@@ -79,7 +83,8 @@ describe('a sealed subagent transcript across a save and a resume', () => {
     const page = resumed.readGroupDetail('entry-1', group.id, SESSION_ID);
 
     const line = page.records.map((record) => record.text).join('\n');
-    expect(line).toContain(`read it with /agent read ${task.id}`);
+    expect(line).toContain('sealed log');
+    expect(line).not.toContain('/agent read');
     expect(line).not.toContain('.jsonl');
     expect(line).toContain('worktree=/work/kept');
     expect(line).toContain('branch=worker/research');

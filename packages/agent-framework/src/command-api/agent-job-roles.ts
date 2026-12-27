@@ -19,11 +19,12 @@ import type {
 import type {
   ISessionBackgroundGroups,
   ISessionBackgroundTasks,
+  ISessionCommands,
   ISessionLoopState,
 } from '@robota-sdk/agent-interface/session';
 
 /** Starting, steering and ending subagent jobs. */
-export interface IAgentJobDispatch {
+export interface IAgentJobDispatch extends Partial<Pick<ISessionCommands, 'listModels'>> {
   /**
    * The agent switcher's roster — `definedIn` is a plain-words location (a discovered
    * file's path, or "Built-in") a person picking an agent can read.

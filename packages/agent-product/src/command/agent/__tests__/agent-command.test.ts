@@ -617,6 +617,20 @@ describe('agent wait — a sealed transcript in the group summary', () => {
       ...(sealed ? { transcriptSealed: true as const } : {}),
     });
     const session = createTestAgentJobHost({
+      listAgentJobs: () => [
+        {
+          id: 'agent_1',
+          label: 'agent_1',
+          type: 'Plan',
+          parentSessionId: 'test-session-id',
+          status: 'completed',
+          cwd: '/workspace',
+          depth: 1,
+          mode: 'background',
+          promptPreview: 'review',
+          updatedAt: '2026-05-01T00:00:02.000Z',
+        },
+      ],
       waitBackgroundJobGroup: () =>
         Promise.resolve({
           id: 'group_1',
@@ -635,6 +649,7 @@ describe('agent wait — a sealed transcript in the group summary', () => {
     expect(shown.message).toContain(
       '[completed] agent_1 agent_1: agent_1 summary (output: sealed log; read it with /agent read agent_1)',
     );
+    expect(shown.message.match(/\/agent read agent_1/g)).toHaveLength(1);
     expect(shown.message).toContain(
       '[completed] agent_2 agent_2: agent_2 summary (output: /logs/session/subagents/agent_2.jsonl)',
     );
@@ -736,6 +751,54 @@ describe('independent parallel assignments', () => {
     );
     expect(spawnAgentJob).not.toHaveBeenCalled();
     expect(result?.success).toBe(false);
+  });
+
+  it.each([
+    '--model ""',
+    '--model --detach',
+    '--model --wait',
+    '--model',
+    '--agent ""',
+    '--agent --wait',
+  ])(
+    'does not consume the first assignment as a missing option value after %s',
+    async (options) => {
+      const spawnAgentJob = vi.fn().mockResolvedValue({ id: 'lost' });
+      const result = await executor.execute(
+        'agent',
+        createMockSession({ spawnAgentJob }),
+        'parallel ' + options + ' fix:"Write tests" review:"Inspect code"',
+      );
+      expect(spawnAgentJob).not.toHaveBeenCalled();
+      expect(result?.success).toBe(false);
+    },
+  );
+
+  it('keeps a listed model with a colon and launches both assignments', async () => {
+    const spawnAgentJob = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'a' })
+      .mockResolvedValueOnce({ id: 'b' });
+    const listModels = () => ({
+      currentModel: 'normal',
+      groups: [
+        {
+          profileName: 'local',
+          providerLabel: 'Local',
+          models: [{ id: 'local:small', label: 'Small' }],
+        },
+      ],
+    });
+    const result = await executor.execute(
+      'agent',
+      createMockSession({ spawnAgentJob, listModels }),
+      'parallel --model local:small --detach fix:"Write tests" review:"Inspect code"',
+    );
+    expect(result?.success).toBe(true);
+    expect(spawnAgentJob.mock.calls.map(([request]) => [request.model, request.label])).toEqual([
+      ['local:small', 'fix'],
+      ['local:small', 'review'],
+    ]);
   });
 
   it('keeps assignments, URLs, flag-like text and paths in their own quoted prompts', async () => {
@@ -864,6 +927,34 @@ describe('parallel job review', () => {
     const result = await executor.execute('agent', host, 'wait group_7');
     expect(result?.message).toContain('worktree=/repo/kept');
     expect(result?.message).toContain('Review manually.');
+  });
+
+  it('redacts the sealed transcript and omits live read hints for a restored group', async () => {
+    const restored = {
+      ...group,
+      results: [
+        {
+          taskId: 'done',
+          label: 'planner',
+          status: 'completed',
+          summary: 'Still here',
+          outputRef: '/private/log.jsonl',
+          transcriptSealed: true,
+        },
+      ],
+    };
+    const host = createMockSession({
+      ...snapshots,
+      listAgentJobs: () => [],
+      listBackgroundJobGroups: () => [restored],
+      waitBackgroundJobGroup: async () => restored,
+    });
+    for (const command of ['status group_7', 'wait group_7']) {
+      const result = await executor.execute('agent', host, command);
+      expect(result?.message).toContain('Still here');
+      expect(result?.message).toContain('sealed log');
+      expect(JSON.stringify(result)).not.toMatch(/jsonl|\/agent read/u);
+    }
   });
 
   it('shows empty and unavailable directories without starting a job', async () => {
