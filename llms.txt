@@ -26,6 +26,8 @@ Provider clients and host capabilities have their own requirements.
 
 ## Capabilities
 
+- **Interactive surfaces** — [agent-a2ui](packages/agent-a2ui/README.md) validates A2UI messages and actions, exchanges A2A data parts and offers a React renderer.
+
 - **Gateway providers** — `openrouter`, `groq` and `vercel-ai-gateway` subpaths, each stating its own cost. **Other OpenAI-compatible endpoints via `baseURL`** — LiteLLM, Azure, vLLM, Ollama, LM Studio; an `openai` profile on another endpoint has unknown cost; model slugs pass through verbatim; streaming + tool calling included. Owner JSDoc: [packages/agent-provider/src/openai/types.ts](packages/agent-provider/src/openai/types.ts); guide: [content/guide/providers.md](content/guide/providers.md)
 - **Streaming** — `runStream()` or per-run `onTextDelta`: [content/guide/building-agents.md](content/guide/building-agents.md)
 - **Schema-enforced structured output** — `run(prompt, { output: zodSchema })` returns a validated typed object with provider-native mapping + bounded retry: [packages/agent-core/docs/SPEC.md](packages/agent-core/docs/SPEC.md) § Structured Output Contract
