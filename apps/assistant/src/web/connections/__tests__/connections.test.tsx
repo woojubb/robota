@@ -205,6 +205,38 @@ describe('personal connections', () => {
     expect(screen.queryByText(next)).toBeNull();
   });
 
+  it('offers a fixed direct issue read and clears credentials when switching methods', async () => {
+    const token = 'example-personal-access';
+    const { calls } = renderOnDesk(<Connections />, {}, {
+      'GET /connections': () => ({ connections: [] }),
+      'POST /connections': () => ({ connection: {
+        ...discovered, method: 'github-issues', name: 'issues', authentication: 'token',
+        server: 'GitHub · person', url: 'https://api.github.com/issues',
+        tools: [{ name: 'list_assigned_issues', description: 'Read issues', readOnly: true }],
+      } }),
+    });
+    await screen.findByText('No external services have been added.');
+    const choose = () => fireEvent.click(screen.getByRole('button', { name: 'Connect GitHub Issues without MCP' }));
+    choose();
+    expect(screen.queryByLabelText('MCP server URL')).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>('Connection name').value).toBe('issues');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Check GitHub account' }).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Access token'), { target: { value: token } });
+    fireEvent.click(screen.getByRole('button', { name: 'Use an MCP server instead' }));
+    expect(screen.queryByLabelText('Access token')).toBeNull();
+    choose();
+    expect(screen.getByLabelText<HTMLInputElement>('Access token').value).toBe('');
+    fireEvent.change(screen.getByLabelText('Access token'), { target: { value: token } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check GitHub account' }));
+    expect(await screen.findByText('GitHub Issues · direct API · personal access token')).toBeTruthy();
+    expect(calls.find((call) => call.route === 'POST /connections')).toEqual({
+      route: 'POST /connections', body: { name: 'issues', method: 'github-issues', token },
+    });
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /list_assigned_issues Read only/u }).checked)
+      .toBe(false);
+    expect(screen.getByText('Tools were found. No tool has returned a result yet.')).toBeTruthy();
+  });
+
   it('refuses credential-bearing URLs in the page before contacting a service', async () => {
     const { calls } = renderOnDesk(<Connections />, {}, {
       'GET /connections': () => ({ connections: [] }),

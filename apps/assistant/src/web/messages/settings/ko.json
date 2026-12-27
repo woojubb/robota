@@ -44,7 +44,7 @@
   "mine": {
     "title": "내 정보",
     "download": "내려받기",
-    "downloadNote": "대화, 기억, 예정 모두",
+    "downloadNote": "대화, 기억, 예정과 연결 정보가 들어 있어요. 액세스 토큰은 제외해요.",
     "downloadAction": "받기",
     "file": "desk-{date}.json",
     "signOut": "로그아웃",

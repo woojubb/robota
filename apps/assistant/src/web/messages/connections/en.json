@@ -1,7 +1,7 @@
 {
   "title": "Connections",
   "manage": "Manage connections",
-  "intro": "Add an HTTPS MCP server with public access or a personal access token. Choose which tools Desk can offer. Each request needs your approval.",
+  "intro": "Add an HTTPS MCP server or connect GitHub Issues directly with a personal access token. Choose which tools Desk can offer. Each request needs your approval.",
   "suggestions": "Try a public server",
   "suggestionsNote": "These examples fill in the form. Check the server to see if it is available; no connection or tool permission is added by choosing one.",
   "useSuggestion": "Fill in {service}",
@@ -19,7 +19,7 @@
   "invalidUrl": "Enter an HTTPS address without a username, password, query or fragment.",
   "cannotCheck": "The server could not be checked. It may need sign-in or may not support this connection method.",
   "signInRequired": "This server requires sign-in. If the service supplies an access token, select the token option. Browser OAuth sign-in is not available yet; no connection was saved.",
-  "full": "Up to five MCP servers can be added.",
+  "full": "You can add up to five remote connections.",
   "discovered": "Tools were found. No tool has returned a result yet.",
   "responded": "A tool on this server returned a result.",
   "method": "Public MCP · no sign-in",
@@ -49,5 +49,14 @@
   "tokenRemoved": "Disconnected. Desk deleted the local token. Revoke it at the service to stop it working elsewhere.",
   "reportedRead": "Reported as read-only by the server",
   "mayWrite": "May change data",
-  "tokenScope": "The service controls the token’s permissions. Check them there. Selecting tools here limits what Desk may ask for."
+  "tokenScope": "The service controls the token’s permissions. Check them there. Selecting tools here limits what Desk may ask for.",
+  "useIssues": "Connect GitHub Issues without MCP",
+  "useMcp": "Use an MCP server instead",
+  "issuesNote": "Desk checks your account at api.github.com. Use a fine-grained token limited to the repositories you need. Desk only reads assigned issues after you approve a request.",
+  "checkIssues": "Check GitHub account",
+  "issuesDenied": "GitHub refused this token. Check its access and expiry on GitHub, then try again.",
+  "issuesMethod": "GitHub Issues · direct API · personal access token",
+  "issuesTool": "Reads up to ten open issues and pull requests assigned to you. Desk uses their repository names, numbers and titles in answers.",
+  "readOnly": "Read only",
+  "issuesExample": "Which open issues are assigned to me?"
 }

@@ -55,6 +55,7 @@ export function Connections() {
   const [loadError, setLoadError] = useState<TFailure>();
   const [revision, setRevision] = useState(0);
   const listUnderWay = useRef(false);
+  const [issues, setIssues] = useState(false);
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [useToken, setUseToken] = useState(false);
@@ -103,13 +104,14 @@ export function Connections() {
     const named = name.trim();
     const address = url.trim();
     if (!NAME.test(named)) return setWrong('name');
-    if (!validUrl(address)) return setWrong('url');
+    if (!issues && !validUrl(address)) return setWrong('url');
     setWrong(undefined);
     setToken('');
     const found = await attempt(() =>
-      desk.call('POST /connections', { body: {
-        name: named, url: address, ...(useToken ? { token } : {}),
-      } }),
+      desk.call('POST /connections', { body: issues
+        ? { name: named, method: 'github-issues', token }
+        : { name: named, url: address, ...(useToken ? { token } : {}) },
+      }),
     );
     if (!found) {
       setRevision((value) => value + 1);
@@ -119,6 +121,7 @@ export function Connections() {
       ...(old ?? []).filter((connection) => connection.id !== found.connection.id),
       found.connection,
     ]);
+    setIssues(false);
     setName('');
     setUrl('');
     setUseToken(false);
@@ -137,7 +140,7 @@ export function Connections() {
     ? fill(t.failure, {
         why: explain(problem, {
           unavailable: t.cannotCheck,
-          sign_in_required: t.signInRequired,
+          sign_in_required: issues ? t.issuesDenied : t.signInRequired,
           full: t.full,
         }),
       })
@@ -148,7 +151,19 @@ export function Connections() {
       <h2>{t.title}</h2>
       <p className="connections-intro">{t.intro}</p>
       <form className="connections-add" noValidate onSubmit={(event) => void add(event)}>
-        <fieldset className="connections-suggestions">
+        <Button kind="quiet" disabled={busy} onClick={() => {
+          setIssues(!issues);
+          setName(issues ? '' : 'issues');
+          setUrl('');
+          setToken('');
+          setUseToken(false);
+          setWrong(undefined);
+          setNotice('');
+          forget();
+        }}>
+          {issues ? t.useMcp : t.useIssues}
+        </Button>
+        {issues ? <p className="connection-note">{t.issuesNote}</p> : <fieldset className="connections-suggestions">
           <legend>{t.suggestions}</legend>
           <p className="connection-note">{t.suggestionsNote}</p>
           <div className="connections-suggestion-list">
@@ -171,7 +186,7 @@ export function Connections() {
               </Button>
             ))}
           </div>
-        </fieldset>
+        </fieldset>}
         <TextField
           label={t.name}
           note={t.nameNote}
@@ -184,6 +199,7 @@ export function Connections() {
           }}
           {...(wrong === 'name' ? { wrong: t.invalidName } : {})}
         />
+        {issues ? null : <>
         <TextField
           label={t.url}
           note={t.urlNote}
@@ -206,7 +222,8 @@ export function Connections() {
           }} />
           <span>{t.useToken}</span>
         </label>
-        {useToken ? <TextField
+        </>}
+        {issues || useToken ? <TextField
           label={t.token}
           note={t.tokenNote}
           type="password"
@@ -216,8 +233,8 @@ export function Connections() {
           onChange={(event) => setToken(event.target.value)}
         /> : null}
         <div className="actions">
-          <Button kind="main" type="submit" disabled={busy || (useToken && token.length === 0)}>
-            {busy ? t.checking : t.check}
+          <Button kind="main" type="submit" disabled={busy || ((issues || useToken) && token.length === 0)}>
+            {busy ? t.checking : issues ? t.checkIssues : t.check}
           </Button>
         </div>
         <Problem text={addProblem} />
@@ -271,6 +288,7 @@ function Connection({
   const selected = new Set(enabled);
   const changed = current.size !== selected.size || [...current].some((name) => !selected.has(name));
   const host = new URL(connection.url).host;
+  const issues = connection.method === 'github-issues';
 
   function toggle(name: string): void {
     setUnsaved((old = connection.enabledTools) =>
@@ -325,7 +343,7 @@ function Connection({
       <div className="connection-heading">
         <div>
           <h3>{connection.name}</h3>
-          <p className="connection-method">{connection.authentication === 'token' ? t.tokenMethod : t.method}</p>
+          <p className="connection-method">{issues ? t.issuesMethod : connection.authentication === 'token' ? t.tokenMethod : t.method}</p>
         </div>
         <span className="connection-state">
           {connection.state === 'responded' ? t.responded : t.discovered}
@@ -335,7 +353,7 @@ function Connection({
       <p className="connection-destination">{fill(t.server, { server: connection.server })}</p>
       <fieldset className="connection-tools">
         <legend>{t.tools}</legend>
-        <p className="connection-note">{t.toolFromServer}</p>
+        <p className="connection-note">{issues ? t.issuesTool : t.toolFromServer}</p>
         {connection.tools.length === 0 ? <p>{t.noTools}</p> : null}
         {connection.tools.map((tool) => (
           <label className="connection-tool" key={tool.name}>
@@ -347,8 +365,8 @@ function Connection({
             />
             <span>
               <strong>{tool.name}</strong>
-              <small>{tool.readOnly ? t.reportedRead : t.mayWrite}</small>
-              {tool.description ? <small>{tool.description}</small> : null}
+              <small>{issues ? t.readOnly : tool.readOnly ? t.reportedRead : t.mayWrite}</small>
+              {!issues && tool.description ? <small>{tool.description}</small> : null}
             </span>
           </label>
         ))}
@@ -369,7 +387,7 @@ function Connection({
       {connection.enabledTools.length > 0 ? (
         <div className="connection-use">
           <p>{t.use}</p>
-          <code>{`@${connection.name} ${t.example}`}</code>
+          <code>{`@${connection.name} ${issues ? t.issuesExample : t.example}`}</code>
           <p>{t.localSeparate}</p>
         </div>
       ) : null}

@@ -4,7 +4,7 @@ export interface IConnectionView {
   name: string;
   url: string;
   server: string;
-  method: 'mcp';
+  method: 'mcp' | 'github-issues';
   authentication: 'none' | 'token';
   /** Discovery read the protocol catalog; responded means an approved tool returned success. */
   state: 'discovered' | 'responded';
