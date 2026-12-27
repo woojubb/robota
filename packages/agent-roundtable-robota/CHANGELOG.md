@@ -1,5 +1,11 @@
 # @robota-sdk/agent-roundtable-robota
 
+## 3.5.1
+### Patch Changes
+
+- Updated dependencies [2fe675c]
+  - @robota-sdk/agent-session@3.8.0
+
 ## 3.5.0
 ### Minor Changes
 

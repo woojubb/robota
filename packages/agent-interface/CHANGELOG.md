@@ -1,5 +1,10 @@
 # @robota-sdk/agent-interface
 
+## 3.8.0
+### Minor Changes
+
+- b279f8c: Report the current turn or waiting state of live workspace conversations to drivers. Keep the question private to drivers attached to its session, including those who joined after it opened.
+
 ## 3.7.0
 ### Minor Changes
 

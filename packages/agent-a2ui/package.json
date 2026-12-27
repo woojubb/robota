@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-a2ui",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Validated A2UI surfaces and user actions with A2A data parts and an optional React renderer",
   "type": "module",
   "main": "dist/index.js",

@@ -1,5 +1,15 @@
 # @robota-sdk/agent-session
 
+## 3.8.0
+### Minor Changes
+
+- 2fe675c: Give confined shell commands and goal checks a private `TMPDIR` per session and remove it at shutdown. Linux keeps literal `/tmp` writes on a private mount per command. On macOS, use `"$TMPDIR"` instead of a shared folder. An explicit write grant can still name a shared folder. Hidden paths stay protected against reads, writes, moves and replacement.
+
+### Patch Changes
+
+- Updated dependencies [b279f8c]
+  - @robota-sdk/agent-interface@3.8.0
+
 ## 3.7.0
 ### Minor Changes
 
