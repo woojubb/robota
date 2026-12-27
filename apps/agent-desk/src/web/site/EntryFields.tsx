@@ -6,7 +6,8 @@ interface IEntryFieldsProps {
   title: string;
   text: string;
   disabled?: boolean;
-  onChange?: (entry: { title: string; text: string }) => void;
+  // Only the edited field is current. The other field may already have changed in the draft.
+  onChange?: (change: { title: string } | { text: string }) => void;
 }
 
 export const entryFits = ({ title, text }: { title: string; text: string }) =>
@@ -30,7 +31,7 @@ export function EntryFields({ title, text, disabled, onChange }: IEntryFieldsPro
             placeholder={t('knowledge.titlePlaceholder')}
             maxLength={LIMITS.knowledgeTitleChars}
             disabled={disabled}
-            onChange={(event) => onChange?.({ title: event.target.value, text })}
+            onChange={(event) => onChange?.({ title: event.target.value })}
           />
         )}
       </Field>
@@ -47,7 +48,7 @@ export function EntryFields({ title, text, disabled, onChange }: IEntryFieldsPro
             value={text}
             placeholder={t('knowledge.textPlaceholder')}
             disabled={disabled}
-            onChange={(event) => onChange?.({ title, text: event.target.value })}
+            onChange={(event) => onChange?.({ text: event.target.value })}
           />
         )}
       </Field>

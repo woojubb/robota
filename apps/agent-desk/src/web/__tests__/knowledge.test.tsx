@@ -1,10 +1,20 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LIMITS, type IAgentView, type IKnowledgeView } from '../../shared/contract';
 import en from '../messages/en.json';
+import { useDraft } from '../site/app/drafts';
 import { KnowledgeTab } from '../site/app/KnowledgeTab';
 import { createWords, WordsContext } from '../words';
 import { agentView, browserGaps, fakeApi, held, refusal } from './fake-api';
@@ -54,6 +64,19 @@ describe('KnowledgeTab', () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+  });
+
+  it('keeps both changes when the title and text are edited before the next render', () => {
+    open();
+    const text = add(en.knowledge.entryText);
+    const title = add(en.knowledge.entryTitle);
+    const { result } = renderHook(() => useDraft('a1/knowledge/new'));
+    act(() => {
+      result.current[1]({ title: '', text: 'Behind the house.', way: 'write', url: '' });
+      write(title, 'Parking');
+    });
+    expect(text.value).toBe('Behind the house.');
+    expect(title.value).toBe('Parking');
   });
 
   it('keeps what is being written while the page is left, until it is saved', async () => {
