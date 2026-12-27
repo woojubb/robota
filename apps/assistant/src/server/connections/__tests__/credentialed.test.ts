@@ -119,7 +119,7 @@ it('rejects reflected bearer material without saving any connection', async () =
   expect(JSON.stringify(person.world.logs)).not.toContain(TOKEN);
 });
 
-async function ask(tool: 'list_events' | 'post_event', result?: ToolReply) {
+async function ask(tool: 'list_events' | 'post_event', result?: ToolReply, days = ['Friday']) {
   const seen = service([TOKEN, NEXT_TOKEN], false, result);
   const s = stage({ locale: 'en' });
   const { body: { connection } } = await s.request<{ connection: IConnectionView }>('POST /connections', {
@@ -128,7 +128,7 @@ async function ask(tool: 'list_events' | 'post_event', result?: ToolReply) {
   await s.request(`PATCH /connections/${connection.id}`, { body: { enabledTools: [tool] } });
   const name = tool === 'list_events' ? 'personal_calendar_0' : 'personal_calendar_1';
   s.platform.state.script = () => [
-    { calls: [{ name, arguments: { day: 'Friday' } }] },
+    { calls: days.map((day) => ({ name, arguments: { day } })) },
     { output: 'Here is Friday.' },
   ];
   await s.request('POST /messages', {
@@ -136,7 +136,8 @@ async function ask(tool: 'list_events' | 'post_event', result?: ToolReply) {
   });
   await s.calm();
   const items = async () => (await s.request<{ items: IItem[] }>('GET /thread')).body.items;
-  const card = (await items()).flatMap((item) => item.cards ?? []).find((item) => item.kind === 'mcp');
+  const cards = (await items()).flatMap((item) => item.cards ?? []).filter((item) => item.kind === 'mcp');
+  const card = cards.find((item) => item.approval.arguments['day'] === 'Friday');
   const run = [...s.platform.runs.values()][0];
   if (!run || card?.kind !== 'mcp') throw new Error('Missing approval');
   expect(card.approval).toMatchObject({
@@ -150,7 +151,7 @@ async function ask(tool: 'list_events' | 'post_event', result?: ToolReply) {
   expect(calls()).toEqual([]);
   const path = `POST /mcp-approvals/${card.approval.id}`;
   const decide = (approve: boolean) => s.request(path, { body: { approve } });
-  return { s, run, items, path, calls, decide, id: connection.id };
+  return { s, run, items, path, calls, decide, id: connection.id, cards };
 }
 
 it('sends exactly the approved read from the right person after restart and cites the result', async () => {
@@ -202,6 +203,41 @@ it('withholds a rejected token after restart until its replacement is checked an
   expect(s.ports.connections.personal()).toEqual([]);
   await s.request(`PATCH /connections/${connection.id}`, { body: { enabledTools: ['list_events'] } });
   expect(s.ports.connections.personal().map((item) => item.id)).toEqual([connection.id]);
+});
+
+it('stops a second approved write during initialization when the first rejects the token', async () => {
+  let waiting!: () => void;
+  const secondStarted = new Promise<void>((resolve) => { waiting = resolve; });
+  const { s, run, calls, cards } = await ask('post_event', async () => {
+    await secondStarted;
+    return new Response(null, { status: 401 });
+  }, ['Friday', 'Saturday']);
+  const record = s.ports.connections.rejected;
+  let resume!: () => void;
+  const rejected = new Promise<void>((resolve) => { resume = resolve; });
+  s.ports.connections.rejected = (id, token) => {
+    record(id, token);
+    resume();
+  };
+  const fetch = globalThis.fetch;
+  let initialized = 0;
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const message = JSON.parse(String(init?.body)) as { method: string };
+    if (message.method === 'notifications/initialized' && ++initialized === 2) {
+      waiting();
+      await rejected;
+    }
+    return fetch(input, init);
+  });
+  expect(cards).toHaveLength(2);
+  for (const { approval } of cards)
+    await s.request(`POST /mcp-approvals/${approval.id}`, { body: { approve: true } });
+  await s.calm();
+  expect(initialized).toBe(2);
+  expect(s.ports.connections.byName('calendar')?.needsSignIn).toBe(true);
+  expect(calls()).toHaveLength(1);
+  expect(run.answered[0]?.toolResults).toMatchObject([{ isError: true }, { isError: true }]);
+  expect(s.sql.all('SELECT * FROM connection_attempts')).toEqual([]);
 });
 
 it.each([403, 503])('does not mistake an MCP %s for a rejected token', async (status) => {

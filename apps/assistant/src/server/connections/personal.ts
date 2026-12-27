@@ -36,13 +36,14 @@ export function personalCalls(core: ICore, ports: IPorts) {
   const pending = new Set<string>();
   const receipt = (id: string) => sql.all('SELECT * FROM connection_attempts WHERE approval = ?', id)[0];
 
-  function current(row: IApprovedCall): boolean {
+  function current(row: IApprovedCall): IConnectionView | undefined {
     const service = ports.connections.byName(row.server);
-    return service?.id === row.connectionId && service.authentication !== 'none' &&
+    const valid = service?.id === row.connectionId && service.authentication !== 'none' &&
       service.url === row.url && service.enabledTools.includes(row.tool) &&
       row.expiresAt > core.now() && receipt(row.id)?.['state'] === 'sending' &&
       sql.all("SELECT 1 FROM mcp_approvals WHERE id = ? AND state = 'approved' AND arguments = ?",
         row.id, JSON.stringify(row.arguments)).length === 1;
+    return valid ? service : undefined;
   }
 
   async function send(row: IApprovedCall): Promise<void> {
@@ -50,20 +51,25 @@ export function personalCalls(core: ICore, ports: IPorts) {
     try {
       if (!current(row)) return;
       const auth = await ports.connections.access(row.connectionId);
-      if (!current(row)) return;
-      if (!auth) {
+      const service = current(row);
+      if (!service) return;
+      if (!auth || service.needsSignIn) {
         // No request left this object. An empty completed attempt never proves a read or a write.
         sql.run("UPDATE connection_attempts SET state = 'done' WHERE approval = ?", row.id);
         return;
       }
       const { token, safeResult } = auth;
-      const service = ports.connections.byName(row.server);
-      const request = service?.method === 'github-issues'
+      // Another approved call may reject the credential between MCP posts. Already sent calls still need receipts.
+      const canSend = () => {
+        const live = current(row);
+        return live !== undefined && !live.needsSignIn;
+      };
+      const request = service.method === 'github-issues'
         ? listAssignedIssues(token)
-        : callPersonalTool(row.url, token, row.tool, row.arguments, () => current(row));
+        : callPersonalTool(row.url, token, row.tool, row.arguments, canSend);
       const output = safeResult(await request.catch((error: unknown) => {
         const rejected = error instanceof McpDiscoveryFailure
-          ? error.reason === 'sign_in' && (error.status === 401 || service?.authentication === 'oauth')
+          ? error.reason === 'sign_in' && (error.status === 401 || service.authentication === 'oauth')
           : error instanceof Refusal && error.code === 'sign_in_required';
         if (rejected)
           ports.connections.rejected(row.connectionId, token);
