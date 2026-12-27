@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { holdProcessMarker } from '@robota-sdk/agent-os/node-lock/testing';
+import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -200,6 +201,16 @@ it.skipIf(process.platform === 'win32')('durably consumes pairing and connection
         },
       },
     });
+    const lock = join(directory, 'desktop-authority.lock');
+    mkdirSync(lock);
+    expect(() => store.revoke(key)).toThrow('store-unavailable');
+    rmdirSync(lock);
+    const held = holdProcessMarker(lock, 'writer');
+    try {
+      expect(() => store.revoke(key)).toThrow('store-unavailable');
+    } finally {
+      held.abandon();
+    }
     const access = store.pair(
       key,
       [{ id: 'issuer-pair-id', expiresAt: now + 120_000 }],
