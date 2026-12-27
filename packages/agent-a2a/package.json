@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-a2a",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Connect to Agent2Agent services, expose an agent and delegate through a Robota tool",
   "type": "module",
   "main": "dist/index.js",
