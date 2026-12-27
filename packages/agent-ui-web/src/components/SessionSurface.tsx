@@ -539,6 +539,8 @@ export function SessionSurface({
 
             <ExecutionDetailSheet
               entry={openEntry}
+              entries={tasks}
+              onSelect={state.openExecutionDetail}
               status={state.executionDetailStatus}
               records={state.executionDetailRecords}
               error={state.executionDetailError}

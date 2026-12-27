@@ -7,7 +7,7 @@
  */
 
 import { render } from '../../testing/product-provider.js';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { SessionSurface } from '../SessionSurface.js';
@@ -319,6 +319,68 @@ describe('SessionSurface read-only presentation', () => {
     expect(screen.getAllByText('Ship the release').length).toBeGreaterThan(0);
     expect(screen.getByText('Review the auth module')).toBeTruthy();
     expect(screen.getByText('check the build')).toBeTruthy();
+    expect(presentControls()).toEqual([]);
+  });
+
+  it('compares the current group and opens one result without granting an observer control', () => {
+    const group = entry({
+      kind: 'background_group',
+      id: 'group:g',
+      sourceId: 'g',
+      title: 'Compare',
+      controls: ['select'],
+    });
+    const first = entry({
+      groupId: group.id,
+      title: 'Plan',
+      status: 'completed',
+      state: 'completed',
+      preview: 'Build a small index',
+      deniedToolCalls: 1,
+      controls: ['select'],
+    });
+    const second = entry({
+      groupId: group.id,
+      id: 'task:b',
+      sourceId: 'b',
+      title: 'Explore',
+      status: 'failed',
+      state: 'failed',
+      preview: 'Missing file',
+      controls: ['select'],
+    });
+    const other = entry({ groupId: 'group:other', id: 'task:c', title: 'Other plan' });
+    const open = vi.fn();
+    const show = (selected: string, entries: IExecutionWorkspaceEntry[]) => (
+      <SessionSurface
+        state={state({
+          role: 'observe',
+          executionWorkspace: { entries },
+          openEntryId: selected,
+          openExecutionDetail: open,
+        })}
+      />
+    );
+    const all = [group, first, second, other];
+    const { rerender } = render(show(group.id, all));
+    const comparison = () => within(screen.getByRole('region', { name: 'Compare results' }));
+    expect(comparison().getByText('Needs permission')).toBeTruthy();
+    expect(comparison().getByText('Missing file')).toBeTruthy();
+    expect(comparison().queryByText('Other plan')).toBeNull();
+    fireEvent.click(comparison().getByRole('button', { name: /Plan/u }));
+    expect(open).toHaveBeenCalledWith(first.id);
+    rerender(show(first.id, all));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to group' }));
+    expect(open).toHaveBeenLastCalledWith(group.id);
+    rerender(show(group.id, [group, { ...second, controls: [] }]));
+    expect(comparison().queryByText('Build a small index')).toBeNull();
+    expect(
+      comparison()
+        .queryByRole('button', { name: /Explore/u })
+        ?.hasAttribute('disabled'),
+    ).toBe(true);
+    rerender(show(first.id, [first]));
+    expect(screen.queryByRole('button', { name: 'Back to group' })).toBeNull();
     expect(presentControls()).toEqual([]);
   });
 
