@@ -553,6 +553,24 @@ Each skill becomes a slash command: `/audit src/index.ts` runs the `audit` skill
 `/skills` lists them. Skills from plugins show their plugin (`/audit (my-plugin) ...`), and plugin
 commands use `plugin:command` (`/my-plugin:audit`).
 
+After a task goes well, write down the procedure you want to reuse. In an interactive local session,
+enter a name, a short description and the steps on one line.
+
+```text
+/skill-save review-patch Review a patch | Read the diff, list risks and suggest a test.
+```
+
+Check the steps and choose **Yes** to save. The default is **No**. The skill contains only the
+name, description and steps you entered. It never copies the conversation. Leave out secrets, shell
+expansions and placeholders. The file is plain text at `<user-state>/skills/<name>/SKILL.md` and
+is available across workspaces that use the same user state. Choose an unused name. Saving never
+overwrites a skill.
+
+Start a new session, check `/skills` and run `/review-patch`. A project skill with the same name
+takes precedence. The model cannot save or invoke a personal skill created this way. Saving is
+unavailable in safe mode, secure conversations, print mode and sessions started with
+`--no-session-persistence`.
+
 The agent activates a skill through the `/skills` command tool (`__PRODUCT_MODEL_TOOL_PREFIX__skills` with
 `args: "<skill-name> [args]"`), guided by the skill descriptions in its system prompt. Mentioning a
 skill in text does not activate it.
@@ -960,6 +978,7 @@ available in the current session.
 | `/user-local [storage\|memory]`                                            | Inspect user-local storage and memory                                 |
 | `/rewind [list\|inspect\|restore\|code\|rollback\|fork\|switch\|branches]` | Edit checkpoints                                                      |
 | **Work**                                                                   |                                                                       |
+| `/skill-save <name> <description> \| <steps>`                              | Review and save a personal skill for future sessions                   |
 | `/skills [list\|<skill> [args]]`                                           | List or run skills                                                    |
 | `/agent ...`                                                               | Background subagent jobs                                              |
 | `/background [list\|read\|cancel\|close]`                                  | Background tasks                                                      |
