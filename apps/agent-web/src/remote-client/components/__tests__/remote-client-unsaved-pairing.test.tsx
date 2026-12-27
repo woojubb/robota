@@ -41,7 +41,11 @@ it('says that the browser could not save the pairing while the session goes on, 
       })}
     />,
   );
+  act(() => callbacks.onStatusChange('awaiting-approval'));
+  expect(screen.getByRole('heading').textContent).toBe('Check your computer');
+  expect(screen.getByText(/only if you opened this link/)).toBeTruthy();
   act(() => callbacks.onStatusChange('connected'));
+  expect(screen.getByRole('heading').textContent).toBe('Ready to follow along');
   expect(screen.queryByRole('alert')).toBeNull();
 
   act(() => callbacks.onCredentialSettled?.({ saved: false, error }));
