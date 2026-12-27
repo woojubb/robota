@@ -1,21 +1,30 @@
+import { filterSessionSummaries, sessionActivity, type TSessionActivityFilter } from '@robota-sdk/agent-ui';
 import {
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   RefreshCw,
+  Search,
   Settings,
   SquarePen,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import { ConfirmDialog } from './Dialog.js';
-import { activityLabel, SessionAttention } from './SessionAttention.js';
+import { activityLabel, currentListing, SessionAttention } from './SessionAttention.js';
 
 import type { IWsSessionState } from '../hooks/useSessionClient.js';
 
 type TListedSession = NonNullable<IWsSessionState['sessionListing']>['sessions'][number];
+
+const FILTERS: readonly [TSessionActivityFilter, string][] = [
+  ['all', 'All'],
+  ['needs-input', 'Waiting'],
+  ['working', 'Working'],
+];
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -158,7 +167,16 @@ export function SessionSidebar({
     }
   };
 
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<TSessionActivityFilter>('all');
+  const firstResult = useRef<HTMLButtonElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const rows = listing?.sessions ?? [];
+  // Keep an active filter in view even after the last live session stops.
+  const hasActivity = currentListing(state) !== null && (filter !== 'all' || rows.some(sessionActivity));
+  const activity = hasActivity ? filter : 'all';
+  const visible = filterSessionSummaries(rows, { query, activity });
+  const filtering = query !== '' || activity !== 'all';
   const confirmingSession = rows.find((row) => row.id === confirmDeleteId) ?? null;
 
   return (
@@ -207,6 +225,65 @@ export function SessionSidebar({
             <RefreshCw size={14} />
           </button>
         </div>
+        {listing && (
+          <div className="mb-2 space-y-2 px-1">
+            <div className="flex items-center gap-2 rounded-lg border border-border bg-background px-2.5 text-muted-foreground focus-within:border-accent">
+              <Search size={15} aria-hidden="true" />
+              <input
+                ref={search}
+                type="search"
+                autoComplete="off"
+                aria-label="Search sessions"
+                placeholder="Search sessions"
+                title="Find a name, title, reply preview or ID. Press Down to focus the first match."
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'ArrowDown' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    firstResult.current?.focus();
+                  }
+                }}
+                className="min-w-0 flex-1 bg-transparent py-1.5 text-[13px] text-foreground outline-none placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden"
+              />
+              {filtering && (
+                <button
+                  type="button"
+                  aria-label="Reset filters"
+                  title="Reset filters"
+                  onClick={() => {
+                    setQuery('');
+                    setFilter('all');
+                    search.current?.focus();
+                  }}
+                  className="rounded p-1 hover:bg-hover hover:text-foreground"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+            {hasActivity && (
+              <div role="group" aria-label="Session activity" className="flex gap-1">
+                {FILTERS.map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={activity === value}
+                    onClick={() => setFilter(value)}
+                    className="flex-1 rounded-md py-1 text-[12.5px] text-muted-foreground hover:bg-hover aria-pressed:bg-raised aria-pressed:font-medium aria-pressed:text-foreground"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {filtering && (
+              <p role="status" className="px-1.5 text-[12.5px] text-subtle">
+                {visible.length ? `${visible.length} of ${rows.length} sessions` : 'No matching sessions'}
+              </p>
+            )}
+          </div>
+        )}
         {failed !== null ? (
           <p className="px-2.5 py-1 text-[13px] leading-snug text-destructive">{failed}</p>
         ) : null}
@@ -214,7 +291,7 @@ export function SessionSidebar({
           <p className="px-2.5 py-1 text-[13px] text-subtle">Loading sessions…</p>
         ) : null}
         <ul className="space-y-px">
-          {rows.map((session) => {
+          {visible.map((session, index) => {
             const isCurrent = session.id === current;
             const others = otherClients(session, isCurrent);
             const activity = activityLabel(state, session);
@@ -223,6 +300,7 @@ export function SessionSidebar({
             // the live dot's and "N other(s)" span's own text does not reach the accessible name —
             // folded back in here as a description instead, alongside the relative time.
             const statusParts = [
+              session.authorship === 'unverified' ? 'Unverified' : null,
               activity ?? (session.live === true ? 'Live' : null),
               others !== null ? `${others} ${others === 1 ? 'other' : 'others'}` : null,
             ].filter((part): part is string => part !== null);
@@ -253,6 +331,7 @@ export function SessionSidebar({
                 ) : (
                   <button
                     type="button"
+                    ref={index === 0 ? firstResult : undefined}
                     aria-current={isCurrent ? 'true' : undefined}
                     // An explicit name + description — the row's own visible text has no
                     // whitespace between its parts, so an unlabelled button reads as one run-together
@@ -281,6 +360,9 @@ export function SessionSidebar({
                       {sessionTitle(session)}
                     </span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12.5px] tabular-nums text-subtle">
+                      {session.authorship === 'unverified' && (
+                        <span className="font-medium text-foreground">Unverified</span>
+                      )}
                       {activity ? (
                         <span className={session.activity === 'needs-input' ? 'font-medium text-foreground' : 'text-muted-foreground'}>
                           {activity}

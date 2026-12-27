@@ -24,7 +24,7 @@ function row(
   return { id, cwd: '/w', updatedAt, messageCount: 1, preview, title: preview, ...extra };
 }
 
-function renderSidebar(
+function sidebarState(
   listing: TSessionListing,
   overrides: Partial<IWsSessionState> = {},
 ): IWsSessionState {
@@ -41,6 +41,14 @@ function renderSidebar(
     send: () => undefined,
     ...overrides,
   } as unknown as IWsSessionState;
+  return state;
+}
+
+function renderSidebar(
+  listing: TSessionListing,
+  overrides: Partial<IWsSessionState> = {},
+): IWsSessionState {
+  const state = sidebarState(listing, overrides);
   render(<SessionSidebar state={state} />);
   return state;
 }
@@ -72,6 +80,74 @@ describe('session attention', () => {
     ],
     unreadableSessionIds: [],
   };
+
+  it('finds a reply inside the activity filter and lets the user choose it from the keyboard', () => {
+    const switchSession = vi.fn();
+    const send = vi.fn();
+    renderSidebar({
+      ...listing,
+      sessions: [
+        row('above', 'Draft review', waiting),
+        { ...row('below', 'Release review', waiting), preview: 'Compile succeeded' },
+        row('mine', 'Compile tools', { live: true, activity: 'working' }),
+      ],
+    }, { role: 'drive', switchSession, send });
+    const search = screen.getByRole('searchbox', { name: 'Search sessions' });
+    fireEvent.change(search, { target: { value: 'compile' } });
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Waiting' }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.getByText('2 waiting')).toBeTruthy();
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(sessionRow(/Release review/));
+    expect(switchSession).not.toHaveBeenCalled();
+    fireEvent.click(sessionRow(/Release review/));
+    expect(switchSession).toHaveBeenCalledExactlyOnceWith('below');
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('refreshes a filtered view, keeps unreadable records and clears both filters', () => {
+    const state = sidebarState({
+      ...listing, unreadableSessionIds: ['unreadable'], lockedSessionCount: 1,
+    }, { role: 'drive' });
+    const { rerender } = render(<SessionSidebar state={state} />);
+    const search = screen.getByRole('searchbox', { name: 'Search sessions' });
+    fireEvent.change(search, { target: { value: 'mine' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Working' }));
+    expect(sessionRow(/My session/)).toBeTruthy();
+    const refreshed = {
+      ...state.sessionListing,
+      currentSessionId: 'mine',
+      sessions: [row('mine', 'My session'), row('new', 'Design')],
+      unreadableSessionIds: ['unreadable'],
+    };
+    rerender(<SessionSidebar state={{ ...state, sessionListing: refreshed }} />);
+    expect(screen.getByText('No matching sessions')).toBeTruthy();
+    expect(screen.getByText(/older session/)).toBeTruthy();
+    expect(screen.getByText(/saved session is sealed/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(screen.queryByText('No matching sessions')).toBeNull();
+    expect(screen.getByDisplayValue('')).toBe(search);
+    expect(sessionRow(/Design/)).toBeTruthy();
+    expect(sessionRow(/My session/)).toBeTruthy();
+  });
+
+  it('keeps authorship visible and drops activity filters when the listing is stale', () => {
+    const state = sidebarState({
+      ...listing,
+      sessions: [
+        ...listing.sessions,
+        { ...row('other', 'Imported', waiting), authorship: 'unverified' },
+      ],
+    }, { role: 'drive' });
+    const { rerender } = render(<SessionSidebar state={state} />);
+    expect(within(sessionRow(/Imported/)).getByText('Unverified')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Waiting' }));
+    expect(screen.queryByText('Imported')).toBeNull();
+    rerender(<SessionSidebar state={{ ...state, status: 'disconnected' }} />);
+    expect(screen.queryByRole('button', { name: 'Waiting' })).toBeNull();
+    expect(sessionRow(/Imported/).hasAttribute('disabled')).toBe(true);
+  });
 
   it('keeps the host order and switches only to the next live waiting conversation', () => {
     const switchSession = vi.fn();

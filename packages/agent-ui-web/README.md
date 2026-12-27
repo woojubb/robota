@@ -33,6 +33,10 @@ export function App({ url }: { url: string }) {
 Every component reads the product's display name and browser namespace from `ProductIdentityProvider`
 and throws without one.
 
+On a host with session navigation, search names, titles, reply previews and IDs in the sidebar.
+Press Down to focus the first match, then Enter to open it. Waiting and Working filters appear
+when the host reports live activity. The waiting shortcut always covers the whole directory.
+
 Import `@robota-sdk/agent-ui-web/styles/theme.css` into a page's Tailwind v4 CSS entry, or import
 `styles/surface.css` when embedding the surface inside another page. These are bundler CSS assets,
 not Node modules. The consumer supplies React, React DOM, Tailwind v4, and its own runtime host.

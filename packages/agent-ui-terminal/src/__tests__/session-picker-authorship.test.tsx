@@ -48,10 +48,10 @@ describe('a listing from a store that never seals', () => {
       summary('session_bbbbbbbb-0000-0000-0000-000000000000'),
     ]);
 
-    // Captured from the picker before it knew about authorship.
     expect(frame).toBe(
       [
         ' Select a session to resume:',
+        ' / Search',
         ' > auth work  2026-09-26T10:00  msgs: 2',
         '     the last thing said',
         '',
