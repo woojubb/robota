@@ -217,3 +217,20 @@ it('keeps the original chat through repeated interruptions before the replacemen
   expect(editor().value).toBe('still here');
   expect(sockets.flatMap((socket) => socket.sent).some((frame) => frame.type === 'submit')).toBe(false);
 });
+
+it('describes opening a local folder without asking the person to manage a process', async () => {
+  await openWorkspace({ getEndpoint: async () => null });
+  expect(screen.getByText('Opening your workspace…')).toBeTruthy();
+  expect(screen.queryByText(/starting the agent|connect|stopped/iu)).toBeNull();
+});
+
+it('offers a folder action when a local page loses admission, without manual process controls', async () => {
+  const { host } = await openWorkspace({ recoverRuntime: async () => 'unavailable' });
+  const first = sockets[0]!;
+  act(() => { first.open(); first.status('original'); first.list('original'); });
+  act(() => first.close());
+  await advance(1000);
+  expect(screen.getByRole('alert').textContent).toContain('Open Folder');
+  expect(screen.queryByText(/connect|stopped/iu)).toBeNull();
+  expect(host.restartRuntime).not.toHaveBeenCalled();
+});

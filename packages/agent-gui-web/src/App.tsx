@@ -33,7 +33,8 @@ function WsSessionView({ url, host }: { url: string; host: IGuiHost }): React.Re
 
 function WorkspaceSessionView({ url, host }: { url: string; host: IGuiHost }): React.ReactElement {
   const state = useWorkspaceSession(url, host.recoverRuntime);
-  return <SessionView state={state} host={host} localWorkspace={!state.connectionLost} />;
+  if (state.connectionLost) return <WorkspaceAccess />;
+  return <SessionView state={state} host={host} localWorkspace />;
 }
 
 function PortSessionView({ makeClient, host }: { makeClient: TMakeSessionClient; host: IGuiHost }): React.ReactElement {
@@ -106,9 +107,18 @@ function SessionView({
   );
 }
 
+function WorkspaceAccess({ detail }: { detail?: string }): React.ReactElement {
+  return (
+    <CenteredChrome tone="muted">
+      <span role="alert">{detail ?? 'Choose File → Open Folder… to open a workspace you can access.'}</span>
+    </CenteredChrome>
+  );
+}
+
 function StartupFailure({ host, detail }: { host: IGuiHost; detail?: string }): React.ReactElement {
   const recovery = useWorkspaceRecovery(host.recoverRuntime);
-  if (host.recoverRuntime && recovery !== 'unavailable') {
+  if (host.recoverRuntime) {
+    if (recovery === 'unavailable') return <WorkspaceAccess detail={detail} />;
     return (
       <CenteredChrome tone="muted">
         <span role="status">Opening your workspace…</span>
@@ -286,7 +296,11 @@ function AppContent({ host }: { host: IGuiHost }): React.ReactElement {
     return <PortSessionView makeClient={host.makeSessionClient} host={host} />;
   }
   if (endpoint?.generation !== generation) {
-    return <CenteredChrome tone="muted">Starting the agent…</CenteredChrome>;
+    return (
+      <CenteredChrome tone="muted">
+        {host.recoverRuntime ? 'Opening your workspace…' : 'Starting the agent…'}
+      </CenteredChrome>
+    );
   }
   if (host.recoverRuntime) {
     return <WorkspaceSessionView url={endpoint.url} host={host} />;
