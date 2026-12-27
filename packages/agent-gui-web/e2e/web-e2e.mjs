@@ -1089,7 +1089,7 @@ try {
     await page.getByText(/const title = 'new';/).waitFor();
     await page.getByText(/const title = 'old';/).waitFor();
     // Refresh re-requests the status without leaving the panel.
-    await page.getByRole('button', { name: 'Refresh' }).click();
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
     await page.getByText('Changes — main').waitFor();
   });
 
