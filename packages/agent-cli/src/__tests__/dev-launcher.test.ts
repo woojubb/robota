@@ -6,6 +6,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import {
   accessSync,
   constants,
@@ -22,6 +23,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, afterEach, describe, expect, it, onTestFinished } from 'vitest';
 
+import { WebSocket } from 'ws';
+import { followFrames } from './helpers/socket-frames.js';
 import { installDesktopFixture } from './helpers/desktop-fixture.js';
 import { prepareDesktopComputerUse } from '../desktop-computer-use.js';
 import { startDesktopComputerUse } from '../desktop-computer-use-runtime.js';
@@ -99,8 +102,26 @@ describe('scripts/dev/agent', () => {
     expect(trust.code, trust.stderr).toBe(0);
     const runtime = await startDesktopComputerUse(options);
     expect(runtime.url).toMatch(/^ws:\/\/127\.0\.0\.1:\d+\/\?token=[0-9a-f]{64}$/u);
-    owner.abort();
-    await runtime.closed;
+    const socket = new WebSocket(runtime.url, { origin: 'file://' });
+    try {
+      const frames = followFrames(socket);
+      await once(socket, 'open');
+      socket.send(JSON.stringify({ type: 'get-settings', requestId: 'desktop' }));
+      const answer = await frames.first((frame) => frame.requestId === 'desktop');
+      expect(answer).toMatchObject({
+        type: 'settings',
+        settings: {
+          mcp: { servers: [{ id: 'computer-use', status: 'connected', toolNames: ['computer-use__desktop_snapshot'] }] },
+        },
+      });
+      const disconnected = once(socket, 'close');
+      owner.abort();
+      await disconnected;
+    } finally {
+      owner.abort();
+      socket.terminate();
+      await runtime.closed;
+    }
   });
 
   // On Windows the CLI is started with the command the launcher runs.
