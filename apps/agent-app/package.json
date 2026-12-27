@@ -16,6 +16,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "xvfb-run -a node --import tsx --conditions=product-source e2e/run-e2e.mjs",
+    "test:e2e:skill": "pnpm build:electron && node --import tsx --conditions=product-source e2e/skill-window-e2e.mjs",
     "test:e2e:secret": "pnpm build:electron && node e2e/secret-window-e2e.mjs",
     "test:e2e:session-channel": "pnpm build:electron && node e2e/session-channel-e2e.mjs",
     "test:e2e:bundled": "node e2e/bundled-runtime-e2e.mjs",

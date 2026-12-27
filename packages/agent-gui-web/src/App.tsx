@@ -12,7 +12,7 @@ import {
   type IWsSessionState,
   type TMakeSessionClient,
 } from '@robota-sdk/agent-ui-web/client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import { Action, ProductMark } from '@robota-sdk/product-design';
 
@@ -54,6 +54,10 @@ function SessionView({ state, host }: { state: IWsSessionState; host: IGuiHost }
   useEffect(() => host.onOpenSettings(openSettings), [host, openSettings]);
   const restart = host.restartRuntime;
   const currentSessionId = state.sessionListing?.currentSessionId ?? null;
+  // A draft must not survive a session switch, reconnect or unmount on the same page.
+  useLayoutEffect(() => () => host.invalidateSelection?.(), [
+    host, state.status, state.sessionStatus?.sessionId, currentSessionId,
+  ]);
   const onReconnect = restart && !host.secureMode
     ? async (): Promise<void> => {
         if (currentSessionId) rememberSessionForRestore(storage.browserNamespace, currentSessionId);

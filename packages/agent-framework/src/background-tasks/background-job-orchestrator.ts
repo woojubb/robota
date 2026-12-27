@@ -6,6 +6,8 @@ import {
   type TObserverFailureReporter,
 } from '@robota-sdk/agent-executor';
 
+import { formatBackgroundWorktree } from './worktree-metadata.js';
+
 import type { IFrameworkHost } from '../host/framework-host.js';
 
 // Background job-group contracts SSOT relocated to @robota-sdk/agent-interface/execution.
@@ -220,8 +222,7 @@ function createResultEnvelope(task: IBackgroundTaskState): IBackgroundJobResultE
     ...(task.transcriptPath || task.logPath
       ? { outputRef: task.transcriptPath ?? task.logPath }
       : {}),
-    // The path saved in `outputRef` is only a name for a sealed transcript; the envelope says so, so
-    // a summary of a group restored in a later session still points at the command that reads it.
+    // A sealed transcript stays private even when the live log reader is gone.
     ...(task.transcriptPath && task.transcriptSealed === true
       ? { transcriptSealed: true as const }
       : {}),
@@ -239,7 +240,29 @@ function summarizeOutput(output: string): string {
 
 export function summarizeBackgroundJobGroup(
   group: IBackgroundJobGroupState,
+  {
+    getTask,
+    canReadLog,
+  }: {
+    getTask?: (taskId: string) => IBackgroundTaskState | undefined;
+    canReadLog?: (taskId: string) => boolean;
+  } = {},
 ): IBackgroundJobGroupSummary {
+  // Results arrive in completion order. Keep a stable row for each requested job
+  // while its siblings are finishing, even if its own task has since disappeared.
+  const results = new Map(group.results.map((result) => [result.taskId, result]));
+  const lines = group.taskIds.flatMap((id) => {
+    const result = results.get(id);
+    const snapshot = getTask?.(id);
+    const task = snapshot?.parentSessionId === group.parentSessionId ? snapshot : undefined;
+    const worktree = task?.kind === 'agent' ? formatBackgroundWorktree(task) : '';
+    const read = (!getTask || task) && canReadLog?.(id) ? '/agent read ' + id : '';
+    if (result) return [formatResultLine(result, read) + worktree];
+    if (!getTask) return [];
+    if (!task) return ['[unavailable] ' + id];
+    const detail = task.currentAction ? ': ' + task.currentAction : '';
+    return [`[${task.status}] ${task.label} ${id}${detail}${worktree}${read ? ' — ' + read : ''}`];
+  });
   const completed = countResults(group, 'completed');
   const failed = countResults(group, 'failed');
   const cancelled = countResults(group, 'cancelled');
@@ -251,7 +274,7 @@ export function summarizeBackgroundJobGroup(
     failed,
     cancelled,
     pending: Math.max(group.taskIds.length - group.results.length, 0),
-    lines: group.results.map(formatResultLine),
+    lines,
   };
 }
 
@@ -259,18 +282,15 @@ function countResults(group: IBackgroundJobGroupState, status: TBackgroundTaskSt
   return group.results.filter((result) => result.status === status).length;
 }
 
-/**
- * A sealed transcript's path reaches no content for the user or the model, so its line names the
- * command that reads it instead.
- */
-function formatResultLine(result: IBackgroundJobResultEnvelope): string {
+function formatResultLine(result: IBackgroundJobResultEnvelope, read: string): string {
   const detail = normalizeResultDetail(result);
-  const outputRef =
-    result.transcriptSealed === true
-      ? `sealed log; read it with /agent read ${result.taskId}`
-      : result.outputRef;
-  const output = result.outputRef && result.summary ? ` (output: ${outputRef})` : '';
-  return `[${result.status}] ${result.label} ${result.taskId}: ${detail}${output}`;
+  const line = `[${result.status}] ${result.label} ${result.taskId}: ${detail}`;
+  if (result.transcriptSealed) {
+    const hint = read ? '; read it with ' + read : '';
+    return line + ' (output: sealed log' + hint + ')';
+  }
+  const output = result.outputRef && result.summary ? ` (output: ${result.outputRef})` : '';
+  return line + output + (read ? ' — ' + read : '');
 }
 
 function normalizeResultDetail(result: IBackgroundJobResultEnvelope): string {

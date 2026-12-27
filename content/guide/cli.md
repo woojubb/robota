@@ -574,12 +574,22 @@ You can also supply the procedure directly on one line.
 
 The plain-text file at `<user-state>/skills/<name>/SKILL.md` holds the name, description and reviewed
 steps. It is available across workspaces that use the same user state. Choose an unused name.
-Saving never overwrites a skill.
+Use a one-line description of up to 256 characters. Saving never overwrites a skill.
 
 Start a new session, check `/skills` and run `/review-patch`. A project skill with the same name
 takes precedence. The model cannot save or invoke a personal skill created this way. Saving is
 unavailable in safe mode, secure conversations, print mode and sessions started with
 `--no-session-persistence`.
+
+To review a saved procedure, run `/skill-manage` in the local interactive CLI and choose a name,
+or run `/skill-manage review-patch` to open it directly. Read the steps and choose **Done** to
+leave them unchanged. **Replace steps** asks for a new one-line procedure. **Disable** stops
+the skill from running in new sessions. You can still inspect a disabled skill and **Enable** it
+again. Confirm each change, then start a new session. Existing sessions keep the earlier catalog.
+
+The manager recognizes personal procedures in the format saved by this version of the CLI or
+its desktop host. It skips older, custom and project skills. If the file changes during review,
+open it again. The model cannot manage these procedures.
 
 The agent activates a skill through the `/skills` command tool (`__PRODUCT_MODEL_TOOL_PREFIX__skills` with
 `args: "<skill-name> [args]"`), guided by the skill descriptions in its system prompt. Mentioning a
@@ -641,19 +651,27 @@ different from the SDK's runtime plugins for the `Robota` class; both are covere
 ## Background work and automation
 
 - **Subagents.** `/agent` starts and manages background subagent jobs: `/agent <prompt>`,
-  `/agent <agent-name> <prompt>`, `list`, `parallel`, `wait <group-id>`, `read <agent-id> [offset]`,
+  `/agent <agent-name> <prompt>`, `list`, `parallel`, `status [group-id]`, `wait <group-id>`, `read <agent-id> [offset]`,
   `send <agent-id> <prompt>`, `stop <agent-id>`, `close <agent-id>`. The agent uses the same command
   to delegate work. Subagents get their own conversation and tools and inherit the session's hooks and
   permissions.
+- **Split the work.** To draft a fix and write tests in separate Git worktrees, run
+  `/agent parallel --detach --isolation worktree fix:"Fix the parser" tests:"Cover x=y"`.
+  Use `LABEL=AGENT:"PROMPT"` to select an agent for a particular assignment. The command checks
+  the whole batch before launching. If a worker fails to start, keep the IDs of the workers that
+  did start. Repeating the whole command would run their assignments twice.
 - **Compare independent attempts.** In a Git project, use
   `/agent parallel --compare Plan Explore -- Find the cause of the failing test`.
   Choose two or more agent names from `/agent list`. Repeat a name to get independent attempts.
   Each job gets the same prompt after `--` and starts in its own Git worktree at the committed
   revision. Uncommitted edits in the parent stay there. The jobs share the repository and inherit
   normal permissions. Each can incur model usage. A host without worktree support cannot run this
-  comparison. Add `--detach` directly after `--compare` to keep working, then use the printed
-  `/agent wait` command. Compare the summaries and use `/agent read` with a job ID for details.
-  Use `/agent list` to find retained changes. Review and merge them yourself.
+  comparison. Add `--detach` directly after `--compare` to keep working.
+- **Review a group.** Use `/agent status` to find the group, then run the printed command, for
+  example `/agent status group_1`. Jobs stay in launch order as results arrive. Check pending
+  permissions, failures and any retained branch, path and change summary. Use `/agent read` with a
+  live job ID for its log, or `/agent wait group_1` to collect the final summary. Inspect retained
+  worktrees before merging any changes yourself.
 - **Background tasks.** `/background list | read <task-id> [offset] | cancel <task-id> | close <task-id>`
   covers every background job, including a `/fork`.
 - **Repeat a prompt.** `/loop 5m check the build` repeats on a fixed cadence; `/loop check the build`
@@ -999,6 +1017,7 @@ available in the current session.
 | **Work**                                                                   |                                                                       |
 | `/skill-save --last <name> <description>`                                  | Review the last reply and save it as a personal skill                 |
 | `/skill-save <name> <description> \| <steps>`                              | Review and save a personal skill for future sessions                  |
+| `/skill-manage [name]`                                                     | Inspect, replace, disable or re-enable a personal skill               |
 | `/skills [list\|<skill> [args]]`                                           | List or run skills                                                    |
 | `/agent ...`                                                               | Background subagent jobs                                              |
 | `/background [list\|read\|cancel\|close]`                                  | Background tasks                                                      |

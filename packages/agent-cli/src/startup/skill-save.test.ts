@@ -1,11 +1,20 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { createTestCommandHost } from '@robota-sdk/agent-framework/testing';
-import { KeyHolder } from '@robota-sdk/agent-local-host';
+import { KeyHolder, writeProductConversationMode } from '@robota-sdk/agent-local-host';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../__tests__/helpers/product-runtime.js';
 import { makeCanonicalTempDir } from '../__tests__/helpers/temporary-directory.js';
+import { tryHoldStoreLock } from '../product/store-lock.js';
 import { overrideProductSecureMode, useProductKeyHolder } from '../product/session-sealing.js';
 import { createMemoryKeyringStore, fixtureKeyring } from '../secure/__tests__/helpers.js';
 import { parseCliArgs } from '../utils/cli-args.js';
@@ -34,6 +43,9 @@ function fixture(flags: string[] = [], secure?: KeyHolder) {
   const entry = modules
     .flatMap((module) => module.systemCommands ?? [])
     .find((item) => item.name === 'skill-save');
+  const manage = modules
+    .flatMap((m) => m.systemCommands ?? [])
+    .find((item) => item.name === 'skill-manage');
   const source = modules
     .flatMap((module) => module.commandSources ?? [])
     .find((item) => item.name === 'skill-save');
@@ -45,7 +57,7 @@ function fixture(flags: string[] = [], secure?: KeyHolder) {
     overrides: { getUserInteraction: () => ({ ask }) },
     session: { getHistory: () => history },
   });
-  return { root, skills, file, ask, user, history, entry, source };
+  return { root, skills, file, ask, user, history, entry, manage, source };
 }
 
 it('offers skill saving to people only and requires an interactive local command', async () => {
@@ -67,7 +79,8 @@ it('offers skill saving to people only and requires an interactive local command
 it.each(['--safe-mode', '--no-session-persistence', '-p'])(
   'omits skill saving under %s',
   (flag) => {
-    const { entry, source } = fixture([flag]);
+    const { entry, source, manage } = fixture([flag]);
+    expect(manage).toBeUndefined();
     expect(entry).toBeUndefined();
     expect(source).toBeUndefined();
   },
@@ -75,10 +88,11 @@ it.each(['--safe-mode', '--no-session-persistence', '-p'])(
 
 it('does not offer plaintext skill saving in a secure conversation', async () => {
   const { keyring } = await fixtureKeyring();
-  const { entry, source } = fixture(
+  const { entry, source, manage } = fixture(
     [],
     new KeyHolder({ store: createMemoryKeyringStore(keyring) }),
   );
+  expect(manage).toBeUndefined();
   expect(entry).toBeUndefined();
   expect(source).toBeUndefined();
 });
@@ -100,6 +114,8 @@ it('saves only the approved steps and metadata from a verified local client', as
       '---',
       'name: "patch"',
       'description: ' + JSON.stringify('Review: "risks"'),
+      'metadata:',
+      '  personal-procedure: 1',
       'disable-model-invocation: true',
       '---',
       'Look for  regressions.',
@@ -326,4 +342,134 @@ it('rejects a draft if the session advances during review', async () => {
   expect(result.success).toBe(false);
   expect(result.message).toContain('changed during review');
   expect(existsSync(skills)).toBe(false);
+});
+
+it('offers the personal library only to a local user who can review the saved steps', async () => {
+  const { entry, user, ask, manage, file } = fixture();
+  expect(manage).toMatchObject({ modelInvocable: false, userInvocable: true, safety: 'write' });
+  expect((await entry!.execute(user, input)).success).toBe(true);
+  ask.mockResolvedValueOnce({ type: 'answer', values: ['disable'] }).mockResolvedValueOnce(yes());
+  const result = await manage!.execute(user, 'patch');
+  expect(result.success, result.message).toBe(true);
+  expect(readFileSync(file, 'utf8')).toContain('user-invocable: false');
+});
+
+const choice = (value: string): TActionResponse => ({ type: 'answer', values: [value] });
+
+it('lists only personal files and displays their steps without activating them', async () => {
+  const { entry, user, ask, manage, skills, file } = fixture();
+  expect((await entry!.execute(user, input)).success).toBe(true);
+  const original = readFileSync(file, 'utf8');
+  const foreign = join(skills, 'other');
+  mkdirSync(foreign);
+  writeFileSync(join(foreign, 'SKILL.md'), '---\nname: other\n---\nDo not show this.');
+  ask.mockClear().mockResolvedValueOnce(choice('patch')).mockResolvedValueOnce(choice('done'));
+  expect((await manage!.execute(user, '')).success).toBe(true);
+  expect(ask.mock.calls[0]?.[0].options?.map((o) => o.value)).toEqual(['patch']);
+  expect(ask.mock.calls[1]?.[0].description).toContain('Find the risks');
+  expect(readFileSync(file, 'utf8')).toBe(original);
+});
+
+it('rejects models and remote clients before accessing the personal library', async () => {
+  const { entry, user, ask, manage } = fixture();
+  expect((await entry!.execute(user, input)).success).toBe(true);
+  ask.mockClear();
+  for (const source of ['remote', 'model'] as const) {
+    const result = await manage!.execute(
+      { ...user, getCommandInvocationSource: () => source },
+      'patch',
+    );
+    expect(result.success).toBe(false);
+    expect(result.message).not.toContain('Find the risks');
+  }
+  expect(ask).not.toHaveBeenCalled();
+});
+
+it('preserves the reviewed file when replacement is declined or unsafe', async () => {
+  const { entry, user, ask, manage, file } = fixture();
+  expect((await entry!.execute(user, input)).success).toBe(true);
+  const original = readFileSync(file, 'utf8');
+  ask
+    .mockClear()
+    .mockResolvedValueOnce(replace)
+    .mockResolvedValueOnce({ type: 'answer', values: [], text: 'Run !`pwd`' });
+  expect((await manage!.execute(user, 'patch')).success).toBe(false);
+  expect(ask).toHaveBeenCalledTimes(2);
+  ask
+    .mockResolvedValueOnce(replace)
+    .mockResolvedValueOnce({ type: 'answer', values: [], text: 'Read tests.' })
+    .mockResolvedValueOnce(choice('no'));
+  expect((await manage!.execute(user, 'patch')).success).toBe(false);
+  expect(ask.mock.calls.at(-1)?.[0].default?.values).toEqual(['no']);
+  expect(readFileSync(file, 'utf8')).toBe(original);
+});
+
+it('never treats a renamed, edited, executable or linked file as a saved personal procedure', async () => {
+  const { entry, user, ask, manage, file, root } = fixture();
+  expect((await entry!.execute(user, input)).success).toBe(true);
+  ask.mockClear();
+  const original = readFileSync(file, 'utf8');
+  for (const text of [
+    'garbage',
+    original.replace('name: "patch"', 'name: "other"'),
+    original.replace('true', 'false'),
+    original.replace('metadata:', 'ignored: extra\nmetadata:'),
+    original + '!`pwd`',
+  ]) {
+    writeFileSync(file, text);
+    expect((await manage!.execute(user, 'patch')).success).toBe(false);
+    expect(readFileSync(file, 'utf8')).toBe(text);
+  }
+  const outside = join(root, 'outside');
+  writeFileSync(outside, original);
+  rmSync(file);
+  linkSync(outside, file);
+  expect((await manage!.execute(user, 'patch')).success).toBe(false);
+  rmSync(file);
+  const dir = join(root, 'other');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'SKILL.md'), original);
+  const owned = join(file, '..');
+  rmSync(owned, { recursive: true });
+  symlinkSync(dir, owned, 'junction');
+  expect((await manage!.execute(user, 'patch')).success).toBe(false);
+  expect((await manage!.execute(user, '../other')).success).toBe(false);
+  expect(ask).not.toHaveBeenCalled();
+});
+
+it('preserves a concurrent change made after review starts and refuses a competing writer', async () => {
+  const { entry, user, ask, manage, file, skills } = fixture();
+  expect((await entry!.execute(user, input)).success).toBe(true);
+  const original = readFileSync(file, 'utf8');
+  const lock = tryHoldStoreLock(join(skills, '..', 'personal-skills.lock'));
+  expect(lock).toBeDefined();
+  try {
+    ask.mockResolvedValueOnce(choice('disable'));
+    expect((await manage!.execute(user, 'patch')).success).toBe(false);
+    expect(readFileSync(file, 'utf8')).toBe(original);
+  } finally {
+    lock?.release();
+  }
+  const changed = original.replace('Find the risks', 'Read the checklist');
+  ask.mockResolvedValueOnce(choice('disable')).mockImplementationOnce(async () => {
+    writeFileSync(file, changed);
+    return yes();
+  });
+  expect((await manage!.execute(user, 'patch')).success).toBe(false);
+  expect(readFileSync(file, 'utf8')).toBe(changed);
+});
+
+it('blocks inspect and save if the product leaves plain mode during the session', async () => {
+  const { entry, user, ask, manage, skills } = fixture();
+  expect((await entry!.execute(user, input)).success).toBe(true);
+  ask.mockClear();
+  ask.mockImplementationOnce(async () => {
+    writeProductConversationMode(join(skills, '..'), 'plain', 'preparing');
+    return yes();
+  });
+  expect((await entry!.execute(user, 'check Verify | Verify changes')).success).toBe(false);
+  expect(existsSync(join(skills, 'check'))).toBe(false);
+  expect((await manage!.execute(user, 'patch')).success).toBe(false);
+  expect((await manage!.execute(user, '')).success).toBe(false);
+  expect(ask).toHaveBeenCalledOnce();
 });

@@ -15,9 +15,13 @@ interface ISecureBridge extends Pick<Required<IClientRuntimeBridge>,
   readonly runtimeMode: 'secure';
 }
 
-export type IDesktopBridge = IClientRuntimeBridge | ISecureBridge;
+interface ISelectionLifecycle {
+  invalidateSelection?(): void;
+}
 
-export interface IGuiHost extends IClientRuntimeHost {
+export type IDesktopBridge = (IClientRuntimeBridge & ISelectionLifecycle) | ISecureBridge;
+
+export interface IGuiHost extends IClientRuntimeHost, ISelectionLifecycle {
   readonly secureMode?: boolean;
   /** Each invocation acquires a fresh admitted channel. */
   readonly makeSessionClient?: TMakeSessionClient;
@@ -31,7 +35,10 @@ interface IGuiHostEnvironment extends Omit<IClientRuntimeEnvironment, 'bridge'> 
 export function resolveGuiHost(environment: IGuiHostEnvironment): IGuiHost {
   const { bridge, desktopSession, document, location } = environment;
   if (bridge?.runtimeMode !== 'secure') {
-    return resolveClientRuntimeHost({ bridge, document, location });
+    const host = resolveClientRuntimeHost({ bridge, document, location });
+    return bridge?.runtimeMode === 'local' && bridge.invalidateSelection
+      ? { ...host, invalidateSelection: () => bridge.invalidateSelection?.() }
+      : host;
   }
   if (!desktopSession) throw new Error('Secure desktop session bridge is missing.');
   return {

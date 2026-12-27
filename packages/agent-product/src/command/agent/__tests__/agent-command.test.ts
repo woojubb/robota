@@ -117,6 +117,7 @@ describe('agent command module', () => {
       'list',
       'run',
       'parallel',
+      'status',
       'wait',
       'read',
       'send',
@@ -150,6 +151,10 @@ describe('agent command module', () => {
     expect(agent?.description).toContain('consolidated');
     expect(agent?.description).toContain('parallel --compare');
     expect(agent?.argumentHint).toContain('parallel --compare');
+    expect(agent?.argumentHint).toContain('--isolation worktree');
+    expect(agent?.description).toContain('--isolation worktree');
+    expect(agent?.argumentHint).toContain('status [GROUP_ID]');
+    expect(agent?.description).toContain('status');
     expect(agent?.description).toContain('When the user explicitly asks');
     expect(agent?.description).toContain('start the requested agent command immediately');
     expect(agent?.description).toContain('do not ask a follow-up question');
@@ -612,6 +617,20 @@ describe('agent wait — a sealed transcript in the group summary', () => {
       ...(sealed ? { transcriptSealed: true as const } : {}),
     });
     const session = createTestAgentJobHost({
+      listAgentJobs: () => [
+        {
+          id: 'agent_1',
+          label: 'agent_1',
+          type: 'Plan',
+          parentSessionId: 'test-session-id',
+          status: 'completed',
+          cwd: '/workspace',
+          depth: 1,
+          mode: 'background',
+          promptPreview: 'review',
+          updatedAt: '2026-05-01T00:00:02.000Z',
+        },
+      ],
       waitBackgroundJobGroup: () =>
         Promise.resolve({
           id: 'group_1',
@@ -630,6 +649,7 @@ describe('agent wait — a sealed transcript in the group summary', () => {
     expect(shown.message).toContain(
       '[completed] agent_1 agent_1: agent_1 summary (output: sealed log; read it with /agent read agent_1)',
     );
+    expect(shown.message.match(/\/agent read agent_1/g)).toHaveLength(1);
     expect(shown.message).toContain(
       '[completed] agent_2 agent_2: agent_2 summary (output: /logs/session/subagents/agent_2.jsonl)',
     );
@@ -675,6 +695,7 @@ describe('one prompt in parallel worktrees', () => {
     expect(result?.message).toContain('Plan-1: a');
     expect(result?.message).toContain('Plan-2: b');
     expect(result?.message).toContain('/agent wait group_1');
+    expect(result?.message).toContain('/agent status group_1');
   });
 
   it.each([
@@ -700,5 +721,283 @@ describe('one prompt in parallel worktrees', () => {
     expect(result?.message).toContain('Git unavailable');
     expect(result?.message).toContain('/agent read b');
     expect(result?.data?.agentIds).toEqual(['b']);
+    expect(result?.message).toContain('/agent status group_1');
+  });
+});
+
+describe('independent parallel assignments', () => {
+  const executor = new SystemCommandExecutor([
+    ...(createAgentCommandModule().systemCommands ?? []),
+  ]);
+
+  it.each([
+    'missing-label',
+    'other:""',
+    'other=Plan:"   "',
+    'other:"unfinished',
+    'other=missing:"draft"',
+    'other:"draft" --isolation unsafe',
+    'other:"draft" --isolation',
+    '--detach --wait other:"draft"',
+    'other:"draft" --unrecognized',
+    'other:"draft" --model',
+    'other:"draft" --agent',
+  ])('rejects the whole batch before the first start for %s', async (suffix) => {
+    const spawnAgentJob = vi.fn().mockResolvedValue({ id: 'a' });
+    const result = await executor.execute(
+      'agent',
+      createMockSession({ spawnAgentJob }),
+      'parallel first:"write code" ' + suffix,
+    );
+    expect(spawnAgentJob).not.toHaveBeenCalled();
+    expect(result?.success).toBe(false);
+  });
+
+  it.each([
+    '--model ""',
+    '--model --detach',
+    '--model --wait',
+    '--model',
+    '--agent ""',
+    '--agent --wait',
+  ])(
+    'does not consume the first assignment as a missing option value after %s',
+    async (options) => {
+      const spawnAgentJob = vi.fn().mockResolvedValue({ id: 'lost' });
+      const result = await executor.execute(
+        'agent',
+        createMockSession({ spawnAgentJob }),
+        'parallel ' + options + ' fix:"Write tests" review:"Inspect code"',
+      );
+      expect(spawnAgentJob).not.toHaveBeenCalled();
+      expect(result?.success).toBe(false);
+    },
+  );
+
+  it('keeps a listed model with a colon and launches both assignments', async () => {
+    const spawnAgentJob = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'a' })
+      .mockResolvedValueOnce({ id: 'b' });
+    const listModels = () => ({
+      currentModel: 'normal',
+      groups: [
+        {
+          profileName: 'local',
+          providerLabel: 'Local',
+          models: [{ id: 'local:small', label: 'Small' }],
+        },
+      ],
+    });
+    const result = await executor.execute(
+      'agent',
+      createMockSession({ spawnAgentJob, listModels }),
+      'parallel --model local:small --detach fix:"Write tests" review:"Inspect code"',
+    );
+    expect(result?.success).toBe(true);
+    expect(spawnAgentJob.mock.calls.map(([request]) => [request.model, request.label])).toEqual([
+      ['local:small', 'fix'],
+      ['local:small', 'review'],
+    ]);
+  });
+
+  it('keeps assignments, URLs, flag-like text and paths in their own quoted prompts', async () => {
+    const spawnAgentJob = vi
+      .fn()
+      .mockResolvedValueOnce({ id: 'a' })
+      .mockResolvedValueOnce({ id: 'b' });
+    const result = await executor.execute(
+      'agent',
+      createMockSession({ spawnAgentJob }),
+      'parallel --isolation worktree code:"Check a=b in C:\\source,  --wait" plan=Plan:"Read https://site.test/?x=y"',
+    );
+    expect(result?.success).toBe(true);
+    expect(spawnAgentJob.mock.calls.map(([request]) => request)).toEqual([
+      {
+        label: 'code',
+        agentType: 'general-purpose',
+        mode: 'background',
+        isolation: 'worktree',
+        prompt: 'Check a=b in C:\\source,  --wait',
+      },
+      {
+        label: 'plan',
+        agentType: 'Plan',
+        mode: 'background',
+        isolation: 'worktree',
+        prompt: 'Read https://site.test/?x=y',
+      },
+    ]);
+  });
+});
+
+describe('parallel job review', () => {
+  const executor = new SystemCommandExecutor([
+    ...(createAgentCommandModule().systemCommands ?? []),
+  ]);
+  const group = {
+    id: 'group_7',
+    label: 'agent comparison',
+    parentSessionId: 'here',
+    waitPolicy: 'wait_all',
+    taskIds: ['running', 'done', 'failed', 'missing'],
+    status: 'running',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:01.000Z',
+    results: [
+      { taskId: 'failed', label: 'editor', status: 'failed', error: { message: 'cannot finish' } },
+      { taskId: 'done', label: 'planner', status: 'completed', summary: 'Use a queue' },
+    ],
+  };
+  const tasks = [
+    { id: 'running', status: 'waiting_permission', label: 'audit', currentAction: 'Read' },
+    { id: 'done', status: 'completed', label: 'planner' },
+    {
+      id: 'failed',
+      status: 'failed',
+      label: 'editor',
+      worktreePath: '/repo/kept',
+      branchName: 'worker/1',
+      worktreeStatus: ' M edited.ts\n?? new.ts',
+      worktreeNextAction: 'Review manually.',
+    },
+  ].map((task) => ({ ...task, kind: 'agent', parentSessionId: 'here' }));
+  const snapshots = {
+    listBackgroundJobGroups: () => [group],
+    getBackgroundTask: (id: string) => tasks.find((task) => task.id === id),
+    listAgentJobs: () => tasks,
+  };
+
+  it('shows a group in launch order without starting, waiting, reading or changing a task', async () => {
+    const forbidden = vi.fn(() => {
+      throw new Error('unexpected effect');
+    });
+    const host = createMockSession({
+      ...snapshots,
+      spawnAgentJob: forbidden,
+      waitBackgroundJobGroup: forbidden,
+      readBackgroundTaskLog: forbidden,
+    });
+    const result = await executor.execute('agent', host, 'status group_7');
+    expect(forbidden).not.toHaveBeenCalled();
+    expect(result?.success).toBe(true);
+    expect(result?.message).toContain('1/4 completed, 1 failed, 0 cancelled, 2 pending');
+    expect(result?.data?.summary).toMatchObject({
+      lines: [
+        expect.stringContaining('[waiting_permission] audit running'),
+        expect.stringContaining('[completed] planner done: Use a queue'),
+        expect.stringContaining('[failed] editor failed: cannot finish'),
+        expect.stringContaining('[unavailable] missing'),
+      ],
+    });
+    for (const field of [
+      'Read',
+      'worktree=/repo/kept',
+      'branch=worker/1',
+      'edited.ts',
+      'new.ts',
+      'Review manually.',
+      '/agent read done',
+    ]) {
+      expect(result?.message).toContain(field);
+    }
+  });
+
+  it('lists each group, routes missing groups to the directory and accepts no extra argument', async () => {
+    const spawnAgentJob = vi.fn();
+    const host = createMockSession({
+      ...snapshots,
+      spawnAgentJob,
+      listBackgroundJobGroups: () => [group, { ...group, id: 'group_8' }],
+    });
+    const result = await executor.execute('agent', host, 'status');
+    expect(result?.message).toContain('/agent status group_7');
+    expect(result?.message).toContain('/agent status group_8');
+    expect(result?.message).toContain('agent comparison');
+    expect(await executor.execute('agent', host, 'status missing')).toMatchObject({
+      success: false,
+      message: expect.stringContaining('/agent status'),
+    });
+    expect((await executor.execute('agent', host, 'status a b'))?.success).toBe(false);
+    expect(spawnAgentJob).not.toHaveBeenCalled();
+  });
+
+  it('keeps completed handoff evidence when the group was collected by wait', async () => {
+    const host = createMockSession({ ...snapshots, waitBackgroundJobGroup: async () => group });
+    const result = await executor.execute('agent', host, 'wait group_7');
+    expect(result?.message).toContain('worktree=/repo/kept');
+    expect(result?.message).toContain('Review manually.');
+  });
+
+  it('redacts the sealed transcript and omits live read hints for a restored group', async () => {
+    const restored = {
+      ...group,
+      results: [
+        {
+          taskId: 'done',
+          label: 'planner',
+          status: 'completed',
+          summary: 'Still here',
+          outputRef: '/private/log.jsonl',
+          transcriptSealed: true,
+        },
+      ],
+    };
+    const host = createMockSession({
+      ...snapshots,
+      listAgentJobs: () => [],
+      listBackgroundJobGroups: () => [restored],
+      waitBackgroundJobGroup: async () => restored,
+    });
+    for (const command of ['status group_7', 'wait group_7']) {
+      const result = await executor.execute('agent', host, command);
+      expect(result?.message).toContain('Still here');
+      expect(result?.message).toContain('sealed log');
+      expect(JSON.stringify(result)).not.toMatch(/jsonl|\/agent read/u);
+    }
+  });
+
+  it('shows empty and unavailable directories without starting a job', async () => {
+    const spawnAgentJob = vi.fn();
+    const empty = createMockSession({ spawnAgentJob, listBackgroundJobGroups: () => [] });
+    expect((await executor.execute('agent', empty, 'status'))?.message).toContain(
+      '/agent parallel',
+    );
+    const unavailable = createMockSession({ spawnAgentJob });
+    expect(await executor.execute('agent', unavailable, 'status')).toMatchObject({
+      success: false,
+      message: expect.stringContaining('/agent list'),
+    });
+    expect(spawnAgentJob).not.toHaveBeenCalled();
+  });
+
+  it('does not mix in a task or log action owned by another session', async () => {
+    const foreign = { ...tasks[2], parentSessionId: 'elsewhere', worktreePath: '/external' };
+    const host = createMockSession({
+      ...snapshots,
+      getBackgroundTask: () => foreign,
+      listAgentJobs: () => [foreign],
+    });
+    const result = await executor.execute('agent', host, 'status group_7');
+    expect(result?.message).not.toContain('/external');
+    expect(result?.message).not.toContain('/agent read failed');
+    expect(result?.message).toContain('cannot finish');
+  });
+
+  it('keeps started jobs reachable if the group cannot be registered', async () => {
+    const host = createMockSession({
+      createBackgroundJobGroup: () => {
+        throw new Error('group unavailable');
+      },
+      spawnAgentJob: vi
+        .fn()
+        .mockResolvedValueOnce({ id: 'a', label: 'one' })
+        .mockResolvedValueOnce({ id: 'b', label: 'two' }),
+    });
+    const result = await executor.execute('agent', host, 'parallel one:build two:test');
+    expect(result?.success).toBe(false);
+    expect(result?.message).toContain('group unavailable');
+    expect(result?.message).toContain('/agent read a');
+    expect(result?.message).toContain('/agent read b');
   });
 });

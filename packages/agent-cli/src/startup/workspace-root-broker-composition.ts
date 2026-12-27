@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   BrokeredWorkspaceTrustService,
+  workspaceRootBrokerEndpoint,
   ensureWorkspaceRootBroker as ensureLocalWorkspaceRootBroker,
 } from '@robota-sdk/agent-local-host';
 
@@ -70,10 +71,14 @@ export function staleBrokerMessage(operation: string): string {
 /** The trust service over this product's live broker, laid out by this product's project state directories. */
 export function createBrokeredWorkspaceTrust(
   runtime: ICliRuntimeContext,
+  mode: 'start-or-attach' | 'attach-only' = 'start-or-attach',
 ): Promise<BrokeredWorkspaceTrustService> {
   return BrokeredWorkspaceTrustService.create({
     projectStateDirectories: runtime.layout.projectStateDirectories,
-    ensureBroker: () => ensureWorkspaceRootBroker(runtime),
+    // A native desktop host cannot re-enter its own executable as the CLI broker.
+    ensureBroker: mode === 'attach-only'
+      ? async () => workspaceRootBrokerEndpoint(runtime.layout.userRoot)
+      : () => ensureWorkspaceRootBroker(runtime),
     staleBrokerMessage,
     requestTimeoutMs: runtime.brokerTimeoutMs,
   });

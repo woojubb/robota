@@ -31,6 +31,7 @@ const api = {
       : ipcRenderer.invoke('agent-gui:trust-answer', choice),
   /** Tell the main process the session is live. The daemon is the CLI's to supervise, so nothing acts on it yet. */
   signalReady: (): void => ipcRenderer.send('agent-gui:ready'),
+  invalidateSelection: (): void => ipcRenderer.send('agent-gui:invalidate-selection'),
   /** The composer's attach button: a native multi-file dialog with real paths. */
   pickFiles: (): Promise<IPickedFile[]> => ipcRenderer.invoke('agent-gui:pick-files'),
   /**

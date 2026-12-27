@@ -21,6 +21,7 @@ import {
   isTrustChoice,
   OUTPUT_TAIL_LIMIT,
   parseDaemonStartOutput,
+  sameRunningDaemon,
   parseRecentFolders,
   parseTrustStatusOutput,
   parseTrustedProviderEnvironmentReferences,
@@ -193,6 +194,18 @@ describe('parseTrustedProviderEnvironmentReferences', () => {
   it('returns an empty trusted reference set when the older CLI omits the optional field', () => {
     expect(parseTrustedProviderEnvironmentReferences(JSON.stringify({ state: 'trusted' }))).toEqual([]);
   });
+});
+
+it('requires a running daemon with the original id and endpoint even if the port is reused', () => {
+  const endpoint = { id: 'original', url: 'ws://127.0.0.1:9?token=one', port: 9 };
+  const started = { ok: true as const, endpoint };
+  const running = { ...endpoint, running: true };
+  expect(sameRunningDaemon(started, JSON.stringify(running))).toBe(true);
+  for (const reply of [
+    undefined, 'not json', JSON.stringify(endpoint), JSON.stringify({ ...running, running: false }),
+    JSON.stringify({ ...running, id: 'different' }),
+    JSON.stringify({ ...running, url: 'ws://127.0.0.1:9?token=two' }),
+  ]) expect(sameRunningDaemon(started, reply)).toBe(false);
 });
 
 describe('parseDaemonStartOutput', () => {

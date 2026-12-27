@@ -19,8 +19,8 @@ interface IParsedSkillsArgs {
 
 function formatSkillFlags(skill: ICommandSkillListEntry): string {
   const flags: string[] = [];
-  if (!skill.modelInvocable) flags.push('model-disabled');
-  if (!skill.userInvocable) flags.push('model-only');
+  if (!skill.modelInvocable) flags.push(skill.userInvocable ? 'model-disabled' : 'disabled');
+  else if (!skill.userInvocable) flags.push('model-only');
   if (skill.context) flags.push(`context:${skill.context}`);
   if (skill.agent) flags.push(`agent:${skill.agent}`);
   return flags.length > 0 ? ` [${flags.join(', ')}]` : '';
