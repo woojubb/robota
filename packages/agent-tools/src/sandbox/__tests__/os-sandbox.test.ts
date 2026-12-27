@@ -46,7 +46,7 @@ const pathProtection = {
 function testSandbox(
   options: Omit<IOsSandboxClientOptions, 'projectStateDirectory' | 'userQuarantineDirectory'>,
 ): OsSandboxClient {
-  return new OsSandboxClient({
+  const client = new OsSandboxClient({
     ...options,
     pathProtection,
     projectStateDirectory: '.test-product',
@@ -56,12 +56,14 @@ function testSandbox(
       'sandbox-quarantine',
     ),
   });
+  onTestFinished(() => client.releaseSession());
+  return client;
 }
 
 const policy: IOsSandboxPolicy = {
   pathProtection,
   root: '/w/project',
-  tempDirectories: ['/tmp'],
+  tempDirectories: ['/tmp/session'],
   allowWrite: ['/home/me/.cache'],
   denyRead: [
     { path: '/home/me/.ssh', directory: true },
@@ -95,11 +97,45 @@ describe('bubblewrap arguments', () => {
     });
     expect(args.slice(0, 3)).toEqual(['--ro-bind', '/', '/']);
     expect(args.join(' ')).toContain('--bind-try /w/project /w/project');
-    expect(args.join(' ')).toContain('--bind-try /tmp /tmp');
+    expect(args.join(' ')).toContain('--tmpfs /tmp --setenv TMPDIR /tmp/session');
+    expect(args.join(' ')).toContain('--bind-try /tmp/session /tmp/session');
+    expect(args.join(' ')).not.toContain('--bind-try /tmp /tmp');
     expect(args.join(' ')).toContain('--bind-try /home/me/.cache /home/me/.cache');
     expect(args.join(' ')).toContain('--unshare-net --seccomp 3');
     expect(args).toContain('--unshare-pid');
     expect(args.slice(-6)).toEqual(['--chdir', '/w/project/src', '--', '/bin/sh', '-c', 'ls']);
+  });
+
+  it('keeps explicit grants in a private /tmp and pins hidden ancestors without reopening the workspace', () => {
+    const args = (allowWrite: string[]) =>
+      bubblewrapArguments({
+        policy: {
+          ...policy,
+          root: '/tmp/checkout',
+          network: true,
+          allowWrite,
+          denyRead: [
+            { path: '/tmp/checkout/dir/hidden', directory: true },
+            { path: '/tmp/checkout/dir/hidden/nested', directory: false },
+            { path: '/tmp/granted/missing', directory: false },
+          ],
+        },
+        exists: (path) => !path.endsWith('/missing'),
+        listDirectory,
+        cwd: '/tmp/checkout',
+        command: 'sh',
+        args: [],
+      }).join(' ');
+    const isolated = args(['/tmp/granted']);
+    expect(isolated).toContain('--perms 1777 --tmpfs /tmp');
+    expect(isolated).toContain('--bind-try /tmp/checkout /tmp/checkout');
+    expect(isolated).toContain('--bind-try /tmp/checkout/dir /tmp/checkout/dir');
+    expect(isolated).toContain('--bind-try /tmp/granted /tmp/granted');
+    expect(isolated).toContain('--remount-ro /tmp/granted');
+    expect(isolated).not.toContain('/hidden/nested');
+    const shared = args(['/tmp']);
+    expect(shared).not.toContain('--perms 1777 --tmpfs /tmp');
+    expect(shared).toContain('--bind-try /tmp /tmp');
   });
 
   it('keeps existing protected entries read-only and reopens worktrees', () => {
@@ -123,7 +159,7 @@ describe('bubblewrap arguments', () => {
     );
     // A missing entry is not bound: the bind would create it on the host.
     expect(joined).not.toContain('/w/project/.mcp.json');
-    expect(joined).toContain('--tmpfs /home/me/.ssh');
+    expect(joined).toContain('--perms 000 --tmpfs /home/me/.ssh --remount-ro /home/me/.ssh');
     expect(joined).toContain('--ro-bind /dev/null /home/me/.netrc');
   });
 
@@ -167,7 +203,7 @@ describe('Seatbelt profile', () => {
     expect(lines[6]).toContain('(literal "/w/project/.git")');
     expect(lines[6]).toContain('/w/project/\\.test-product/worktrees/[^/]+/\\.git$');
     expect(profile).toContain(
-      '(deny file-read* (subpath "/home/me/.ssh") (literal "/home/me/.netrc"))',
+      '(deny file-read* file-write* (subpath "/home/me/.ssh") (subpath "/home/me/.netrc"))',
     );
     expect(profile).toContain('(deny network*)');
     expect(seatbeltProfile({ ...policy, network: true })).not.toContain('network');
@@ -417,6 +453,9 @@ describe('the confinement the shell tools describe', () => {
     });
     const text = descriptionOf(client);
     expect(text).toContain('Commands run under the OS sandbox');
+    expect(text).toContain('$TMPDIR');
+    expect(text).toContain('/tmp is private to each command');
+    expect(text).toContain('Hidden paths cannot be read, written, moved or replaced');
     expect(text).toContain('.git');
     expect(text).toContain('read-only');
     expect(text).toContain('Commands have no network access.');
@@ -583,6 +622,171 @@ describe('the sandbox of this machine', () => {
   });
 });
 
+describe.runIf(bubblewrap.executable !== undefined)('session files under either OS sandbox', () => {
+  let root: string;
+  let shared: string;
+  let other: string;
+
+  beforeEach(() => {
+    root = realpathSync(mkdtempSync('/tmp/agent-test-workspace-'));
+    shared = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-shared-')));
+    other = mkdtempSync('/tmp/agent-test-other-');
+    for (const folder of [shared, other]) {
+      mkdirSync(join(folder, 'project'));
+      writeFileSync(join(folder, 'project', 'note'), 'original');
+    }
+    vi.stubEnv('TMPDIR', shared);
+    vi.stubEnv('OTHER_PROJECT', join(other, 'project'));
+    vi.stubEnv('SHARED_PROJECT', join(shared, 'project'));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    for (const folder of [root, shared, other]) rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('isolates temporary writes per session, keeps them across commands and removes only that session', async () => {
+    const client = testSandbox({ root, availability: bubblewrap, settings: { enabled: true } });
+    const tool = createBashTool({ cwd: root, sandboxClient: client });
+    const bash = async (sessionId: string, command: string): Promise<IToolInvocationResult> => {
+      const parameters = { command };
+      const raw = await tool.execute(parameters, { toolName: 'Bash', sessionId, parameters });
+      return JSON.parse(raw.data as string) as IToolInvocationResult;
+    };
+    const first = await bash('first', 'echo first > "$TMPDIR/note" && printf %s "$TMPDIR"');
+    const second = await bash('second', 'echo second > "$TMPDIR/note" && printf %s "$TMPDIR"');
+    expect(first.exitCode, first.output).toBe(0);
+    expect(second.exitCode, second.output).toBe(0);
+    expect(first.output).not.toBe(second.output);
+    expect(tmpdir()).toBe(shared);
+    expect((await client.run('cat "$TMPDIR/note"', { sessionId: 'first' })).stdout.trim()).toBe(
+      'first',
+    );
+    vi.stubEnv('OTHER_SESSION', first.output);
+    expect((await bash('second', 'echo changed > "$OTHER_SESSION/note"')).exitCode).not.toBe(0);
+    expect(readFileSync(join(first.output, 'note'), 'utf8')).toBe('first\n');
+
+    for (const command of [
+      'echo changed > "$OTHER_PROJECT/note"',
+      'echo changed > "$SHARED_PROJECT/note"',
+    ]) {
+      const refused = await bash('first', command);
+      expect(refused.exitCode, refused.output).not.toBe(0);
+      if (bubblewrap.backend === 'seatbelt') expect(refused.output).toContain('$TMPDIR');
+    }
+    for (const folder of [shared, other])
+      expect(readFileSync(join(folder, 'project', 'note'), 'utf8')).toBe('original');
+    client.releaseSession('first');
+    expect(existsSync(first.output)).toBe(false);
+    expect(existsSync(second.output)).toBe(true);
+    client.releaseSession('second');
+    expect(existsSync(second.output)).toBe(false);
+  });
+
+  it('honors explicit grants for shared folders and leaves exclusions on the host', async () => {
+    const client = testSandbox({
+      root,
+      availability: bubblewrap,
+      settings: { enabled: true, excludedCommands: ['printenv'], allowWrite: ['/tmp', shared] },
+    });
+    const result = await client.run(
+      'echo allowed > "$OTHER_PROJECT/note" && echo allowed > "$SHARED_PROJECT/note"',
+    );
+    expect(result.exitCode, result.stderr).toBe(0);
+    for (const folder of [shared, other])
+      expect(readFileSync(join(folder, 'project', 'note'), 'utf8')).toBe('allowed\n');
+    expect((await client.run('printenv TMPDIR')).stdout.trim()).toBe(shared);
+    expect((await client.run('mv "$TMPDIR" "$TMPDIR-moved"')).exitCode).not.toBe(0);
+  });
+
+  it.each(['workspace', 'allowed directory'])(
+    'keeps hidden files and folders in the %s in place',
+    async (where) => {
+      const folder = where === 'workspace' ? root : realpathSync(other);
+      const parent = join(folder, 'parent');
+      const hidden = join(parent, 'hidden');
+      mkdirSync(hidden, { recursive: true });
+      writeFileSync(join(hidden, 'file'), 'private data');
+      writeFileSync(join(parent, 'file'), 'private data');
+      vi.stubEnv('PARENT', parent);
+      const client = testSandbox({
+        root,
+        availability: bubblewrap,
+        settings: { enabled: true, allowWrite: [folder], denyRead: [hidden, join(parent, 'file')] },
+      });
+      const sibling = await client.run('echo allowed > "$PARENT/sibling"');
+      expect(sibling.exitCode, sibling.stderr).toBe(0);
+      expect(readFileSync(join(parent, 'sibling'), 'utf8')).toBe('allowed\n');
+      for (const command of [
+        'cat "$PARENT/hidden/file"',
+        'cat "$PARENT/file"',
+        'echo changed > "$PARENT/file"',
+        'echo changed > "$PARENT/hidden/file"',
+        'echo changed > "$PARENT/hidden/new"',
+        'mv "$PARENT/file" "$PARENT/moved"',
+        'mv "$PARENT/hidden" "$PARENT/moved"',
+        'mv "$PARENT/sibling" "$PARENT/file"',
+        'mv "$PARENT" "$PARENT-moved"',
+      ]) {
+        const result = await client.run(command);
+        expect(result.exitCode, command).not.toBe(0);
+        expect(result.stdout).not.toContain('private data');
+      }
+      expect(readFileSync(join(hidden, 'file'), 'utf8')).toBe('private data');
+      expect(readFileSync(join(parent, 'file'), 'utf8')).toBe('private data');
+      expect(existsSync(join(hidden, 'new'))).toBe(false);
+    },
+  );
+
+  it('protects the link and target of a hidden name, including a missing leaf', async () => {
+    const folder = join(root, 'linked');
+    mkdirSync(folder);
+    mkdirSync(join(root, 'private'));
+    writeFileSync(join(root, 'private', 'note'), 'original');
+    symlinkSync('../private', join(folder, 'alias'));
+    const client = testSandbox({
+      root,
+      availability: bubblewrap,
+      settings: { enabled: true, denyRead: ['linked/alias/note', 'linked/alias/new'] },
+    });
+    for (const command of [
+      'cat linked/alias/note',
+      'echo changed > private/note',
+      'echo changed > private/new',
+      'mv linked/alias linked/moved',
+    ]) {
+      expect((await client.run(command)).exitCode, command).not.toBe(0);
+    }
+    expect(readlinkSync(join(folder, 'alias'))).toBe('../private');
+    expect(readFileSync(join(root, 'private', 'note'), 'utf8')).toBe('original');
+    expect(existsSync(join(root, 'private', 'new'))).toBe(false);
+  });
+
+  it('can remove a temporary folder whose contents a program made private', async () => {
+    const client = testSandbox({ root, availability: bubblewrap, settings: { enabled: true } });
+    const result = await client.run(
+      'mkdir "$TMPDIR/locked" && touch "$TMPDIR/locked/note" && chmod 000 "$TMPDIR/locked" && printf %s "$TMPDIR"',
+    );
+    expect(result.exitCode, result.stderr).toBe(0);
+    try {
+      client.releaseSession();
+      expect(existsSync(result.stdout)).toBe(false);
+    } finally {
+      if (existsSync(result.stdout)) execFileSync('chmod', ['700', join(result.stdout, 'locked')]);
+    }
+  });
+
+  it.runIf(canConfine)('keeps literal /tmp files on a private mount', async () => {
+    const client = testSandbox({ root, availability: bubblewrap, settings: { enabled: true } });
+    // A directory on the host, this name is unused on the private mount.
+    vi.stubEnv('LITERAL_TEMP', other);
+    const result = await client.run('echo hello > "$LITERAL_TEMP" && cat "$LITERAL_TEMP"');
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe('hello');
+    expect(readFileSync(join(other, 'project', 'note'), 'utf8')).toBe('original');
+  });
+});
+
 describe.runIf(bubblewrap.executable !== undefined)('git under the sandbox (any backend)', () => {
   it('tells why a confined line could not commit, and commits when the line starts only git', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-git-')));
@@ -626,7 +830,6 @@ describe.runIf(canConfine)('a confined Bash command (real bubblewrap)', () => {
   let home: string;
 
   beforeEach(() => {
-    // A confined command may write to the temp directory, so it must not be where `outside` is.
     vi.stubEnv('TMPDIR', '/tmp');
     home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-home-')));
     root = realpathSync(mkdtempSync(join(tmpdir(), 'agent-test-os-sandbox-')));

@@ -206,6 +206,7 @@ export class Session extends SessionBase {
   }
   private shutdownPromise: Promise<void> | null = null;
   private readonly backgroundHooks: BackgroundHooks;
+  private readonly commandSandbox: ISessionOptions['commandSandbox'];
   /** Stdout collected from SessionStart hooks, injected on first run(). */
   private sessionStartStdout = '';
   /** Absolute path to the session transcript file, if file-backed storage is active. */
@@ -228,6 +229,7 @@ export class Session extends SessionBase {
     this.hooks = options.hooks;
     this.hookTypeExecutors = requireHookTypeExecutors(options.hookTypeExecutors, 'Session');
     this.backgroundHooks = options.backgroundHooks ?? new BackgroundHooks();
+    this.commandSandbox = options.commandSandbox;
     this.canonicalizePath = options.canonicalizePath ?? ((path) => path);
     this.onTextDeltaCallback = options.onTextDelta;
     this.onThinkingDeltaCallback = options.onThinkingDelta;
@@ -1073,6 +1075,7 @@ export class Session extends SessionBase {
       await step('abort', () => this.abort());
       await step('drain-direct-tool', () => this.runtimeTools.drain());
       await step('drain-turn', () => this.turnClaim.drained);
+      await step('release-command-sandbox', () => this.commandSandbox?.releaseSession?.(this.sessionId));
       await step('release-managed-connection', () => this.managedContinuation.release());
       this.log('session_shutdown', { reason });
       await step('persist', () => this.persistSessionInternal());

@@ -1,10 +1,11 @@
 /** The Node goal checks against a real repository and real commands. */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   utimesSync,
@@ -15,9 +16,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { openChildBeacon } from '@robota-sdk/agent-core/testing';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { detectOsSandbox, OsSandboxClient } from '@robota-sdk/agent-tools/node';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createGitProcess } from '../../node.js';
+import { scriptedSession } from '../../testing/index.js';
 import { hermeticGitEnv } from '../../testing/hermetic-git-env.js';
 import { createNodeGoalCheckPort } from '../node-goal-check-port.js';
 
@@ -394,7 +397,71 @@ describe('isPartOf', () => {
   });
 });
 
+const sandbox = detectOsSandbox({
+  probe: (command, args) => ({ ok: spawnSync(command, args).status === 0 }),
+});
+
 describe('runCheck', () => {
+  it.runIf(sandbox.executable !== undefined)(
+    'shares the session temporary folder and refuses writes to a neighboring checkout',
+    async () => {
+      const other = mkdtempSync('/tmp/agent-test-goal-peer-');
+      const marker = join(other, 'marker');
+      writeFileSync(marker, 'original');
+      vi.stubEnv('OTHER_MARKER', marker);
+      const sandboxClient = new OsSandboxClient({
+        root: cwd,
+        availability: sandbox,
+        settings: { enabled: true },
+        projectStateDirectory: '.agent',
+        userQuarantineDirectory: join(home, 'quarantine'),
+      });
+      const harness = scriptedSession({
+        cwd,
+        sandboxClient,
+        turns: [
+          {
+            toolCalls: [
+              {
+                name: 'Bash',
+                args: {
+                  command: 'echo session > "$TMPDIR/note" && printf %s "$TMPDIR" > temporary',
+                },
+              },
+            ],
+          },
+          { text: 'done' },
+        ],
+      });
+      try {
+        await harness.submit('Write the note.');
+        const temporary = harness.readFile('temporary');
+        expect(existsSync(join(temporary, 'note'))).toBe(true);
+        const checks = createNodeGoalCheckPort(createGitProcess({ env }), {
+          cwd,
+          sandboxClient,
+          sessionId: harness.session.sessionId,
+        });
+        const read = await checks.runCheck(
+          'cat "$TMPDIR/note" && echo check > "$TMPDIR/verified"',
+          signal,
+        );
+        expect(read.exitCode, read.output).toBe(0);
+        expect(read.output.trim()).toBe('session');
+        expect(readFileSync(join(temporary, 'verified'), 'utf8')).toBe('check\n');
+        const refused = await checks.runCheck('echo changed > "$OTHER_MARKER"', signal);
+        expect(refused.exitCode).not.toBe(0);
+        expect(readFileSync(marker, 'utf8')).toBe('original');
+        await harness.dispose();
+        expect(existsSync(temporary)).toBe(false);
+      } finally {
+        vi.unstubAllEnvs();
+        await harness.dispose();
+        rmSync(other, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('reports how the command ended and what it printed, in the workspace', async () => {
     expect(await port().runCheck('git rev-parse --show-toplevel', signal)).toMatchObject({
       exitCode: 0,

@@ -17,6 +17,7 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readlinkSync,
   renameSync,
@@ -28,7 +29,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, isAbsolute, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { splitCommandSegments } from '@robota-sdk/agent-core';
 import { endWithProcess, resolvePlatformShell, withChildSession } from '@robota-sdk/agent-core/node';
@@ -189,12 +190,12 @@ type IProtectedEntryState =
   | { readonly path: string; readonly kind: 'symlink'; readonly target: string };
 
 /** Give the owner read, write and search permission throughout an entry, never following links. */
-function grantOwnerAccess(path: string): void {
+function grantOwnerAccess(path: string, directoriesOnly = false): void {
   const stat = lstatSync(path);
-  if (stat.isSymbolicLink()) return;
+  if (stat.isSymbolicLink() || (directoriesOnly && !stat.isDirectory())) return;
   chmodSync(path, stat.mode | 0o700);
   if (!stat.isDirectory()) return;
-  for (const name of readdirSync(path)) grantOwnerAccess(`${path}/${name}`);
+  for (const name of readdirSync(path)) grantOwnerAccess(`${path}/${name}`, directoriesOnly);
 }
 
 function isSymbolicLink(path: string): boolean {
@@ -203,6 +204,22 @@ function isSymbolicLink(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** Keep links on the way to a hidden name fixed as well as the target. A missing leaf
+ * still has a real parent, so resolve the existing prefix before applying the policy. */
+function hiddenEntry(path: string): IOsSandboxPolicy['denyRead'][number] {
+  const links: string[] = [];
+  let existing = path;
+  for (let part = path; dirname(part) !== part; part = dirname(part)) {
+    if (isSymbolicLink(part)) links.push(join(realPathOrSelf(dirname(part)), basename(part)));
+    if (existing === part && !existsSync(part)) existing = dirname(part);
+  }
+  const resolved =
+    existing === path || links.length === 0
+      ? realPathOrSelf(path)
+      : join(realPathOrSelf(existing), path.slice(existing.length));
+  return { path: resolved, directory: isDirectory(resolved), ...(links.length ? { links } : {}) };
 }
 
 /** The program a command starts first — what `excludedCommands` names. */
@@ -228,7 +245,7 @@ function plainCommands(shellCommand: string): string[] | undefined {
 }
 
 /** What a refused write says: Seatbelt denies it, and a read-only bubblewrap mount rejects it. */
-const REFUSED_WRITE = /Operation not permitted|Read-only file system/;
+const REFUSED_WRITE = /operation not permitted|read-only file system|permission denied/i;
 
 export class OsSandboxClient implements ISandboxClient {
   readonly filesystem = 'shared' as const;
@@ -240,6 +257,9 @@ export class OsSandboxClient implements ISandboxClient {
   private readonly homeDirectory: string;
   private readonly hiddenPaths: readonly string[];
   private current: IOsSandboxSettings;
+  // One client (and its shell tools) can serve several concurrent sessions. Standalone calls
+  // without an id use a separate slot, which their owner releases with releaseSession().
+  private readonly temporaryDirectories = new Map<string | undefined, string>();
   private inFlight = 0;
   private baseline: IProtectedEntryState[] = [];
   /** Entries a clean-up could not restore, with the state they must return to. */
@@ -281,12 +301,17 @@ export class OsSandboxClient implements ISandboxClient {
    */
   describeConfinement(): string | undefined {
     if (!this.status().active) return undefined;
-    const extra = this.policy().allowWrite;
+    const extra = this.allowedPaths();
     const worktrees = writableContainers(this.pathProtection);
     const lines = [
-      'Commands run under the OS sandbox. A command may write only inside the workspace and the temporary ' +
-        'directories' +
-        (extra.length > 0 ? `, and inside these extra write paths the settings allow: ${extra.join(', ')}.` : '.'),
+      'Commands run under the OS sandbox. Write only inside the workspace and the session’s private $TMPDIR' +
+        (extra.length > 0
+          ? `, and inside these extra write paths the settings allow: ${extra.join(', ')}.`
+          : '.'),
+      (this.availability.backend === 'bubblewrap'
+        ? 'By default /tmp is private to each command. Use $TMPDIR to share temporary files across this session.'
+        : 'By default shared temporary folders such as /tmp are read-only. Use $TMPDIR instead.') +
+        ' Hidden paths cannot be read, written, moved or replaced, even inside an allowed folder.',
       `Inside the workspace these entries are read-only for a command, so a write to one is refused: ${protectedWorkspaceEntries(this.pathProtection).join(', ')}. ` +
         `The worktree folders ${worktrees.join(', ')} stay writable, but a worktree's own \`.git\` file is read-only.`,
       this.current.network
@@ -349,14 +374,46 @@ export class OsSandboxClient implements ISandboxClient {
     );
   }
 
+  /** Each command in the session finds the same private directory, including a goal check. */
+  private temporaryDirectory(sessionId?: string): string {
+    const existing = this.temporaryDirectories.get(sessionId);
+    if (existing !== undefined) return existing;
+    const path = mkdtempSync(join(realpathSync(tmpdir()), 'agent-sandbox-'));
+    this.temporaryDirectories.set(sessionId, path);
+    return path;
+  }
+
+  releaseSession(sessionId?: string): void {
+    const path = this.temporaryDirectories.get(sessionId);
+    if (path === undefined) return;
+    try {
+      rmSync(path, { recursive: true, force: true });
+    } catch (error) {
+      if (!['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      // Commands have drained. Only directory permissions are needed to remove their contents.
+      // A file could be a hard link to a host file, so never change a file's permissions here.
+      grantOwnerAccess(path, true);
+      rmSync(path, { recursive: true, force: true });
+    }
+    this.temporaryDirectories.delete(sessionId);
+  }
+
   wrapCommand(invocation: ICommandInvocation, shellCommand: string): ICommandInvocation {
     if (!this.confines(shellCommand)) return invocation;
-    const policy = this.policy();
+    const temporary = this.temporaryDirectory(invocation.sessionId);
+    const policy = this.policy(invocation.sessionId);
     const executable = this.availability.executable!;
     if (this.availability.backend === 'seatbelt') {
       return {
         command: executable,
-        args: ['-p', seatbeltProfile(policy), invocation.command, ...invocation.args],
+        args: [
+          '-p',
+          seatbeltProfile(policy),
+          '/usr/bin/env',
+          `TMPDIR=${temporary}`,
+          invocation.command,
+          ...invocation.args,
+        ],
         cwd: invocation.cwd,
         afterExit: (output) => this.explainRefusedWrite(output),
       };
@@ -423,12 +480,17 @@ export class OsSandboxClient implements ISandboxClient {
    */
   private explainRefusedWrite(output: string): string | undefined {
     const entries = protectedWorkspaceEntries(this.pathProtection);
-    const refused = output
-      .split('\n')
-      .filter((line) => REFUSED_WRITE.test(line))
+    const lines = output.split('\n').filter((line) => REFUSED_WRITE.test(line));
+    const refused = lines
       .flatMap((line) => line.split(/[\s'"`:/]+/))
       .find((part) => entries.includes(part));
-    if (refused === undefined) return undefined;
+    if (refused === undefined) {
+      if (this.availability.backend !== 'seatbelt' || lines.length === 0) return undefined;
+      const shared = ['/tmp', realPathOrSelf(tmpdir()), tmpdir()];
+      return lines.some((line) => shared.some((path) => line.includes(`${path}/`)))
+        ? '[sandbox] Shared temporary folders are read-only by default. Write temporary files in "$TMPDIR" instead.'
+        : undefined;
+    }
     const remedy =
       refused === '.git' && this.current.excludedCommands.includes('git')
         ? "The user's settings run git itself on the host, under the usual permission rules, for a " +
@@ -554,23 +616,27 @@ export class OsSandboxClient implements ISandboxClient {
     return `moved ${path} to ${destination}`;
   }
 
+  private absolute(path: string): string {
+    const expanded =
+      path === '~' || path.startsWith('~/') ? `${this.homeDirectory}${path.slice(1)}` : path;
+    return isAbsolute(expanded) ? expanded : resolve(this.root, expanded);
+  }
+
+  private allowedPaths(): string[] {
+    return this.current.allowWrite.map((path) => realPathOrSelf(this.absolute(path)));
+  }
+
   /** The policy for the current settings, with every path made absolute and real. */
-  policy(): IOsSandboxPolicy {
-    const absolute = (path: string): string => {
-      const expanded =
-        path === '~' || path.startsWith('~/') ? `${this.homeDirectory}${path.slice(1)}` : path;
-      return realPathOrSelf(isAbsolute(expanded) ? expanded : resolve(this.root, expanded));
-    };
-    const temp = [...new Set([tmpdir(), '/tmp'].filter(existsSync).map(realPathOrSelf))];
+  policy(sessionId?: string): IOsSandboxPolicy {
+    const temp = this.temporaryDirectories.get(sessionId);
     return {
       root: this.root,
       pathProtection: this.pathProtection,
-      tempDirectories: temp,
-      allowWrite: this.current.allowWrite.map(absolute),
-      denyRead: [...new Set([...this.hiddenPaths, ...this.current.denyRead])].map((path) => {
-        const resolved = absolute(path);
-        return { path: resolved, directory: isDirectory(resolved) };
-      }),
+      tempDirectories: temp === undefined ? [] : [temp],
+      allowWrite: this.allowedPaths(),
+      denyRead: [...new Set([...this.hiddenPaths, ...this.current.denyRead])].map((path) =>
+        hiddenEntry(this.absolute(path)),
+      ),
       network: this.current.network,
     };
   }
@@ -579,7 +645,12 @@ export class OsSandboxClient implements ISandboxClient {
     const shell = resolvePlatformShell();
     const cwd = options.workingDirectory ?? this.root;
     const invocation = this.wrapCommand(
-      { command: shell.command, args: shell.commandArgs(command), cwd },
+      {
+        command: shell.command,
+        args: shell.commandArgs(command),
+        cwd,
+        sessionId: options.sessionId,
+      },
       command,
     );
     return new Promise((resolveRun, reject) => {

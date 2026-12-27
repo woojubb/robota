@@ -1,4 +1,5 @@
 export interface ISandboxRunOptions {
+  sessionId?: string;
   timeoutMs?: number;
   workingDirectory?: string;
 }
@@ -143,6 +144,8 @@ export interface ICommandInvocation {
   readonly command: string;
   readonly args: readonly string[];
   readonly cwd: string;
+  /** Session that owns this invocation, even when it shares the shell tool with another session. */
+  readonly sessionId?: string;
   /** Data handed to the process on descriptors 3, 4, …, each written whole and then closed. */
   readonly inputDescriptors?: readonly Uint8Array[];
   /**
@@ -167,6 +170,8 @@ export interface ISandboxClient {
    * never-auto set.
    */
   autoApproves?(shellCommand: string): boolean;
+  /** Release the resources of one session after its commands have drained. */
+  releaseSession?(sessionId: string): void;
   /**
    * What the `Shell` and `Bash` descriptions say while this client confines commands, read at each
    * model request so a settings change reaches the next one. Undefined when it confines nothing, and

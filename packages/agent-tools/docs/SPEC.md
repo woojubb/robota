@@ -185,8 +185,10 @@ silently degrades.
   command that created one ends where they did not (a mount cannot protect a path that does not
   exist yet, so it is live on the host for that long; moving loses nothing the host wrote
   meanwhile), and never auto-approved while one is a symlink the
-  command could redirect. Host paths the composition root names as hidden (its own credential
-  material) are unreadable whatever the settings say, since a settings change must not expose them.
+  command could redirect. Temporary writes belong to the session, since a shared temporary
+  directory can contain unrelated workspaces and programs. Hidden names and their contents stay
+  protected from reads, writes and moves even under a write grant. The composition root's own
+  hidden paths remain protected across settings changes.
   Everything else in the workspace is the command's to change, as it is the
   file tools'; a nested repository or build script it writes is workspace content, and the sandbox
   does not make running host tools over it safe. While it confines commands, the `Shell` and `Bash`
