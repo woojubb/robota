@@ -109,12 +109,14 @@ function checkedTools(value: unknown): string[] {
   return value as string[];
 }
 
-function catalogOf(name: string, found: Awaited<ReturnType<TDiscover>>): IConnectionView['tools'] {
+function catalogOf(found: Awaited<ReturnType<TDiscover>>): IConnectionView['tools'] {
   if (!Array.isArray(found.tools) || found.tools.length === 0 || found.tools.length > MAX_TOOL_NAMES)
     refuse('unavailable');
-  const tools = found.tools.map((tool) => {
+  const names = new Set<string>();
+  return found.tools.map((tool) => {
     if (typeof tool.name !== 'string' || tool.name.length === 0 || tool.name.length > 128 ||
-        oneLine(visible(tool.name)) !== tool.name) refuse('unavailable');
+        oneLine(visible(tool.name)) !== tool.name || names.has(tool.name)) refuse('unavailable');
+    names.add(tool.name);
     return {
       name: tool.name,
       ...(tool.readOnly === true ? { readOnly: true } : {}),
@@ -124,8 +126,6 @@ function catalogOf(name: string, found: Awaited<ReturnType<TDiscover>>): IConnec
         : '',
     };
   });
-  if (!mcpToolIndex(name, tools)) refuse('unavailable');
-  return tools;
 }
 
 export function createConnections(core: ICore, ports: IPorts, discover: TDiscover = discoverMcp, publicUrl = '') {
@@ -154,7 +154,9 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         return refuse('sign_in_required');
       return refuse('unavailable');
     }
-    const tools = catalogOf(name, found);
+    const tools = catalogOf(found);
+    // Signed-in tools use an index in the personal service and are called by raw name.
+    if (token === undefined && !mcpToolIndex(name, tools)) refuse('unavailable');
     const server = typeof found.server === 'string'
       ? cut(oneLine(visible(found.server)), MAX_SERVER) || name : name;
     if (token && (JSON.stringify({ server, tools }).includes(token) ||

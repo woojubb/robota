@@ -144,6 +144,34 @@ describe('remote MCP services of one person', () => {
       .toBe('declined');
   });
 
+  it('keeps independently indexed personal tools through token registration and replacement', async () => {
+    const { s, input, change } = setting();
+    const names = ['list\u{1f4c5}events', 'list__events'];
+    const connections = createConnections(s.core, s.ports, async () => ({
+      server: 'Calendar',
+      tools: names.map((name) => ({ name, description: 'List', inputSchema: { type: 'object' } })),
+    }));
+    const { routes } = connections.feature;
+    const { connection } = await routes['POST /connections'](input({
+      name: 'calendar', url: 'https://calendar.example/mcp', token: 'synthetic-credential-a',
+    }));
+    await change(connection.id, names);
+    const next = await routes['PUT /connections/:id/token'](input({
+      token: 'synthetic-credential-b',
+    }, connection.id));
+    expect(next.connection.enabledTools).toEqual([]);
+    await change(next.connection.id, names);
+    expect(s.ports.connections.forRun()).toEqual([]);
+    const offered = s.ports.agent.compose({ words: '@calendar list', searches: 0 }).request.tools;
+    expect(offered?.filter(({ name }) => name.startsWith('personal_')).map(({ name }) => name))
+      .toEqual(['personal_calendar_0', 'personal_calendar_1']);
+    names[1] = names[0];
+    await expect(routes['PUT /connections/:id/token'](input({
+      token: 'synthetic-credential-c',
+    }, next.connection.id))).rejects.toMatchObject({ code: 'unavailable' });
+    expect(s.ports.connections.byName('calendar')?.id).toBe(next.connection.id);
+  });
+
   it('keeps a saved decision bound to its original service, tool and arguments', async () => {
     const { s, add, change } = setting();
     const { id } = await add();
