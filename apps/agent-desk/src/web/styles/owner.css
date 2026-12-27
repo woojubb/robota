@@ -17,7 +17,37 @@
 
 /* Sign-in and making an agent: one thing to do on a page. */
 
-.sign-in,
+.sign-in {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2rem;
+  align-content: center;
+  justify-content: center;
+  padding-block: clamp(2.75rem, 10vh, 7rem);
+  max-width: calc(34rem + 2 * var(--gutter));
+
+  .entry-heading {
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+  }
+  .entry-heading > .notice {
+    font-size: var(--text-small);
+  }
+  .form {
+    align-self: start;
+    gap: 1.375rem;
+    padding-top: 1.5rem;
+    border-top: 3px solid var(--pd-highlight);
+  }
+  @media (min-width: 56rem) {
+    grid-template-columns: minmax(0, 27rem) minmax(0, 26rem);
+    column-gap: clamp(3rem, 8vw, 7rem);
+    max-width: var(--page);
+  }
+}
+
 .create {
   flex: 1;
   padding-block: clamp(2.5rem, 9vh, 6rem) 5rem;
@@ -94,6 +124,42 @@
   }
 }
 
+.agent-summary {
+  display: flex;
+  gap: clamp(0.75rem, 5vw, 5.5rem);
+  padding: 1.375rem clamp(1rem, 2.5vw, 2rem);
+  border-left: 4px solid var(--pd-highlight);
+  background: var(--surface);
+  align-items: flex-end;
+}
+.agent-summary div {
+  flex: 1;
+}
+.agent-summary dt {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+.agent-summary dd {
+  font: 650 clamp(1.875rem, 3vw, 2.75rem)/1.2 var(--sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.04em;
+}
+.agent-summary dd[data-waiting] {
+  color: var(--accent);
+}
+.owner-page .title-row h1 {
+  text-wrap: balance;
+}
+.owner-page > .notice:last-child {
+  padding-top: 1rem;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-size: var(--text-note);
+}
+
 /* The agents, one line each. */
 
 .agents {
@@ -120,7 +186,7 @@
   border-top: 1px solid var(--rule);
   font-variant-numeric: tabular-nums;
 
-  &:hover .agent-link {
+  .agent-link:hover {
     text-decoration: underline;
     text-decoration-thickness: 1px;
   }
@@ -136,15 +202,22 @@
 .agent-link {
   overflow-wrap: anywhere;
   color: var(--ink);
-  font: 400 1.375rem / 1.3 var(--serif);
+  font: 650 1.1875rem/1.3 var(--sans);
+  letter-spacing: -0.02em;
   text-decoration: none;
+}
 
-  /* The whole line opens the agent. */
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-  }
+.inbox-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding-inline: 0.5rem;
+  border-radius: var(--radius);
+  text-decoration: none;
+}
+.inbox-link:hover {
+  background: var(--pd-soft);
 }
 
 .today {
@@ -168,7 +241,7 @@
   }
 }
 
-.unread > strong,
+.inbox-link > strong,
 .badge {
   display: inline-grid;
   place-items: center;
@@ -247,6 +320,13 @@
   .agents-head {
     display: none !important;
   }
+  .agent-summary {
+    gap: 0.5rem;
+    padding: 1rem 0.75rem;
+  }
+  .agent-summary dt {
+    font-size: var(--text-note);
+  }
   .agents > .agent-row {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-block: 1.125rem;
@@ -319,10 +399,19 @@
   position: relative;
   display: flex;
   gap: clamp(1rem, 2.5vw, 1.75rem);
-  margin-top: 0.875rem;
+  margin-top: 1.125rem;
   border-bottom: 1px solid var(--rule);
   overflow-x: auto;
   scrollbar-width: none;
+
+  @media (max-width: 35rem) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    overflow: visible;
+    > a {
+      min-height: 2.75rem;
+    }
+  }
 
   > a {
     display: inline-flex;
@@ -345,7 +434,7 @@
     }
     &[aria-current] {
       border-bottom-color: var(--accent);
-      color: var(--ink);
+      color: var(--accent);
       font-weight: 600;
     }
   }
@@ -783,8 +872,7 @@ fieldset.field > legend {
   height: calc(100dvh - 7.625rem);
   max-height: 52rem;
   margin-block: 1.75rem;
-  border: 1px solid var(--rule);
-  border-radius: var(--radius-large);
+  border-top: 3px solid var(--accent);
   background: var(--surface);
 }
 
@@ -813,6 +901,9 @@ fieldset.field > legend {
   z-index: 3;
   display: grid;
   padding: 0.75rem var(--gutter) max(0.75rem, env(safe-area-inset-bottom));
+  > button {
+    min-height: 2.75rem;
+  }
   border-top: 1px solid var(--rule);
   background: var(--paper);
 }

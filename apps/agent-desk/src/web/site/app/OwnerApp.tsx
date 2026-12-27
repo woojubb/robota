@@ -105,7 +105,9 @@ export default function OwnerApp({ route }: { route: TOwnerRoute }) {
   return (
     <DraftOwner value={known.email}>
       <Header>
-        <Link href="/app">{t('site.agents')}</Link>
+        <Link href="/app" aria-current={route.page === 'desk' ? 'page' : undefined}>
+          {t('site.agents')}
+        </Link>
         <Link href="/app/account" aria-current={route.page === 'account' ? 'page' : undefined}>
           {t('site.account')}
         </Link>

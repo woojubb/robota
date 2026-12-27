@@ -1,3 +1,4 @@
+import { Action } from '@robota-sdk/product-design';
 import { useEffect, useState } from 'react';
 
 import { LIMITS, type IPublicAgent, type ISessionView, type TLocale } from '../../shared/contract';
@@ -41,9 +42,7 @@ export function Landing() {
         <div className="hero-words">
           <h1>{t('landing.title')}</h1>
           <p className="lede">{t('landing.lede')}</p>
-          <Link className="button large" href={CREATE}>
-            {t('landing.make')}
-          </Link>
+          <Action variant="primary" size="lg" href={CREATE} label={t('landing.make')} />
           <p className="aside">
             {closed ? t('landing.closed') : <a href={`#${PLAN_ID}`}>{t('landing.makeNote')}</a>}
           </p>
