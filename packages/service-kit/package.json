@@ -64,6 +64,7 @@
     "jsdom": "^25.0.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
+    "vite": "^7.3.8",
     "vitest": "^4.1.12"
   },
   "license": "AGPL-3.0-only OR LicenseRef-Commercial",
