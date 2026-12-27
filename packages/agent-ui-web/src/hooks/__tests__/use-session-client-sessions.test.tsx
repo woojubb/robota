@@ -513,8 +513,46 @@ describe('connection-owned session selection', () => {
 });
 
 describe('session list, start and switch in the GUI reducer', () => {
-  it('requests the open question only when bound to the waiting session as a driver', () => {
+  it('recovers an unanswered prompt on a driver reconnect without a session directory', () => {
     const { result, wire, connect, drop, deliver } = setup();
+    const noDirectory = () => deliver({
+      type: 'sessions_error',
+      requestId: lastListRequest(wire),
+      code: 'not_available',
+      message: 'This host serves one conversation.',
+    });
+    const question: TServerMessage = {
+      type: 'ask_request',
+      event: { id: 'ask', request: { id: 'time', title: 'What time?' } },
+    };
+    connect();
+    deliver({ type: 'surface_role', role: 'drive' });
+    noDirectory();
+    deliver(question);
+    expect(result.current.pendingPrompts).toHaveLength(1);
+    drop();
+    wire.length = 0;
+    connect();
+    expect(wire).not.toContainEqual({ type: 'get-prompts' });
+    deliver({ type: 'surface_role', role: 'drive' });
+    noDirectory();
+    expect(wire.filter((m) => m.type === 'get-prompts')).toHaveLength(1);
+    deliver(question);
+    deliver(question);
+    expect(result.current.pendingPrompts).toHaveLength(1);
+    expect(wire.some((m) => m.type === 'ask-response')).toBe(false);
+    drop();
+    wire.length = 0;
+    connect();
+    deliver({ type: 'surface_role', role: 'observe' });
+    noDirectory();
+    expect(wire).not.toContainEqual({ type: 'get-prompts' });
+    expect(result.current.pendingPrompts).toHaveLength(0);
+  });
+
+  it('reads open questions on driver admission and each confirmed switch only', () => {
+    const { result, wire, connect, drop, deliver } = setup();
+    const reads = () => wire.filter((m) => m.type === 'get-prompts');
     const waiting = {
       ...listing('a'),
       sessions: listing('a').sessions.map((row) => ({
@@ -523,15 +561,17 @@ describe('session list, start and switch in the GUI reducer', () => {
     };
     connect();
     deliver({ type: 'surface_role', role: 'drive' });
+    expect(reads()).toHaveLength(1);
+    deliver({ type: 'surface_role', role: 'drive' });
     deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: waiting });
     act(() => result.current.switchSession('b'));
-    const reads = () => wire.filter((m) => m.type === 'get-prompts');
-    expect(reads()).toHaveLength(0);
+    expect(reads()).toHaveLength(1);
     deliver({ type: 'session_switched', event: { sessionId: 'b' } });
+    expect(reads()).toHaveLength(2);
     deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: {
       ...waiting, currentSessionId: 'b',
     } });
-    expect(reads()).toHaveLength(1);
+    expect(reads()).toHaveLength(2);
     const frame: TServerMessage = {
       type: 'ask_request',
       event: { id: 'qa', request: { id: 'time', title: 'What time?' } },
@@ -547,7 +587,7 @@ describe('session list, start and switch in the GUI reducer', () => {
     deliver({ type: 'sessions', requestId: lastListRequest(wire), listing: {
       ...waiting, currentSessionId: 'b',
     } });
-    expect(reads()).toHaveLength(1);
+    expect(reads()).toHaveLength(2);
   });
 
   it('does not carry a pending question across a reconnect before the new listing arrives', () => {
