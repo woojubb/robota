@@ -9,7 +9,7 @@ jobs:
     env: {IS_PULL_REQUEST: 'true', FIXTURE_PRODUCT: cedar}
     steps:
       - uses: actions/checkout@v7
-        with: {ref: '0fa29ae44a32c102e2c4c072103520db9ad492ad', persist-credentials: false}
+        with: {ref: '5fcae7b11aefeedff79741372e6d722040f096c4', persist-credentials: false}
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v6
         with: {node-version-file: .nvmrc, cache: pnpm}
@@ -27,7 +27,6 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm -r --filter "{packages/agent-cli}..." run build
           bun packages/agent-cli/scripts/build-bun.mjs windows-x64
-          bun packages/agent-cli/scripts/build-bun.mjs headless windows-x64
       - name: Observe the native process before consuming its diagnostics
         shell: python
         run: |
@@ -37,17 +36,16 @@ jobs:
           root = Path(tempfile.mkdtemp(dir=os.environ['RUNNER_TEMP']))
           cli = Path(os.environ['PRODUCT_WORKSPACE']) / 'packages/agent-cli'
           exe = Path(shutil.copy2(cli/'dist-bun/cedar-windows-x64.exe',root))
-          headless = Path(shutil.copy2(cli/'dist-bun-headless/cedar-headless-windows-x64.exe',root))
-          print(headless.name,hashlib.sha256(headless.read_bytes()).hexdigest(),flush=True)
           print(exe.name,hashlib.sha256(exe.read_bytes()).hexdigest(),platform.platform(),sys.version,flush=True)
           inherited = {k:os.environ[k] for k in ['PATH','SYSTEMROOT','TEMP','TMP','COMSPEC']}
-          def isolate():
+          def isolate(bad_effort=False):
               home = Path(tempfile.mkdtemp(dir=root))
               state, work = home / '.cedar', home / 'work'
               state.mkdir()
               (work / '.cedar').mkdir(parents=True)
               settings = dict(currentProvider='anthropic', providers=dict(anthropic=dict(
                   type='anthropic', model='claude-test-model', apiKey='dummy-no-request')))
+              if bad_effort: settings['effort'] = 'turbo'
               (state / 'settings.json').write_text(json.dumps(settings))
               env = dict(inherited, PRODUCT_ID='cedar', HOME=str(home), USERPROFILE=str(home), PRODUCT_USER_STATE_DIR=str(state),
                   PRODUCT_PROJECT_STATE_DIR='.cedar', PRODUCT_CACHE_DIR=str(state/'cache'),
@@ -77,7 +75,7 @@ jobs:
               h = ct.c_void_p(msvcrt.get_osfhandle(p.stderr.fileno()))
               return buf.raw[:size.value] if ct.windll.kernel32.PeekNamedPipe(h,buf,len(buf),ct.byref(size),None,None) else b''
           def observe(cmd, args, action):
-              ctx, port, data, server = isolate(), None, bytearray(), args == ['--serve','--no-session-persistence']
+              ctx, port, data, server = isolate(args==['--serve']), None, bytearray(), args == ['--serve','--no-session-persistence']
               if server: ctx['env'].update(PRODUCT_WS_PORT='0',PRODUCT_WS_TOKEN=secrets.token_hex(32))
               p = sp.Popen([*cmd,*args], **ctx, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.PIPE, bufsize=0)
               result = dict(command=' '.join([Path(cmd[-1]).name,*args]), action=action)
@@ -124,15 +122,16 @@ jobs:
                   if 'error' in result and server:
                       text = data.decode(errors='replace').replace(str(root),'<root>').replace(ctx['env']['PRODUCT_WS_TOKEN'],'<redacted>')
                       print('Startup diagnostics',json.dumps(re.sub(r'[\w=-]{22,}|[A-Za-z]:[^\s]+','<redacted>',text)[:1200]),flush=True)
+                  marker = b'Invalid settings.effort' if len(args)==1 else b'Unknown output style' if '--output-style' in args else b''
+                  if marker and marker not in data: result['error'] = 'missing expected reason'
                   print('MEASUREMENT',json.dumps(result),flush=True)
               expected = 0 if server and action != 'terminate' else 1
-              if cmd == [headless] and not server: expected = 2
               return ('error' not in result and result['eof'] and result['bytes'] > 0 and
                       result['initialExit'] == expected and (not server or result['announced']))
           results = []
-          for cmd in [[exe],[headless],['node',cli/'bin/agent.cjs']]:
-              for args in [['--serve','--no-session-persistence'],['--serve','--http-port','invalid'],['mcp','serve','--serve']]:
-                  if args[0] == 'mcp' and cmd == [headless]: continue
-                  for action in ('drain','unread','terminate') if args[1]=='--no-session-persistence' else ('drain','unread'):
+          for cmd in [[exe],['node',cli/'bin/agent.cjs']]:
+              for args in [['--serve','--no-session-persistence'],['--serve','--http-port','invalid'],['mcp','serve','--serve'],
+                           ['--serve','--output-style','missing-style'],['--serve']]:
+                  for action in ('drain','unread','terminate') if '--no-session-persistence' in args else ('drain','unread'):
                       results.append(observe(cmd,args,action))
           assert all(results)
