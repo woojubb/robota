@@ -1,7 +1,8 @@
 /** The conversation: one thread without an end, in the order things were said. */
 import { cut, numberOf, textOf, type TRow } from '@robota-sdk/service-kit';
 
-import type { IChanges, IItem } from '../../shared/contract';
+import { LIMITS, type IChanges, type IItem } from '../../shared/contract';
+import { excerpt, searchPhrase } from '../../shared/thread-search';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, IThread } from '../person/ports';
@@ -278,6 +279,15 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
       },
       'GET /thread': ({ query }) =>
         page(query.before === undefined ? Number.MAX_SAFE_INTEGER : whole(query.before)),
+      'POST /thread/search': ({ body }) => {
+        const phrase = searchPhrase(body['text']) || refuse('invalid');
+        return {
+          matches: port.find([phrase], LIMITS.threadMatches).map(({ pos, role, text, at }) => ({
+            pos, who: role === 'user' ? 'person' : 'assistant',
+            text: excerpt(text, phrase), at: new Date(at).toISOString(),
+          })),
+        };
+      },
     },
     export: () => ({
       conversation: sql.all("SELECT * FROM thread WHERE who != 'gone' ORDER BY pos").map((row) => ({

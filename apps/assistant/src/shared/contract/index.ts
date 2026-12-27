@@ -26,7 +26,7 @@ import type {
 import type { IMemoryInput, IMemoryView } from './memory';
 import type { IMcpApprovalView } from './mcp-approval';
 import type { IDeviceInput, IProfile, TProfileChange } from './profile';
-import type { IChanges, IItem, ISayInput, IStart } from './thread';
+import type { IChanges, IItem, ISayInput, IStart, IThreadMatch } from './thread';
 
 /**
  * Names the person a page was opened for, as `GET /start` told it, on every other request below `/api/me`
@@ -45,6 +45,11 @@ export const ROUTES = {
     takes<{ after: string; wait: string; looking: '0' | '1' }>(),
   ),
   'POST /messages': post('/messages', answers<{ rev: number }>(), takes<ISayInput>()),
+  'POST /thread/search': post(
+    '/thread/search',
+    answers<{ matches: IThreadMatch[] }>(),
+    takes<{ text: string }>(),
+  ),
   'GET /thread': get(
     '/thread',
     answers<{ items: IItem[]; more: boolean }>(),

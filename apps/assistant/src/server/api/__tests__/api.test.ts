@@ -172,6 +172,7 @@ describe('a request of a person', () => {
         'GET /api/me/changes?after=0&wait=0',
         'GET /api/me/export',
         'POST /api/me/messages',
+        'POST /api/me/thread/search',
       ]) {
         const answer = await shared.ask(route, {
           headers: { [PERSON_HEADER]: named },

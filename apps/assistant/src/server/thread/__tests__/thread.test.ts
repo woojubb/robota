@@ -262,6 +262,60 @@ describe('what a run or a search reads', () => {
   });
 });
 
+describe('finding an earlier message', () => {
+  const route = 'POST /thread/search';
+  const search = (s: ReturnType<typeof stage>, text: unknown) =>
+    s.request<{ matches: Pick<IItem, 'pos' | 'who' | 'text' | 'at'>[] }>(route, { body: { text } });
+
+  it('finds a literal phrase outside the loaded page and sends only the words around it', async () => {
+    const { s, add } = setting();
+    const mine = add('Train tickets 50%_off', {
+      who: 'person', cause: 'said', turn: 'one', id: 'internal-identifier',
+    });
+    const reply = add('Train tickets 50%_off are available.', {
+      turn: 'one', sources: [{ title: 'Extra', url: 'https://example.org/private' }],
+    });
+    add('Train tickets 5000 off');
+    add('50%_off on tickets, train details');
+    const old = add('a'.repeat(500) + '기차표 예약' + 'b'.repeat(500));
+    for (let i = 0; i < 60; i += 1) add('A later message');
+    const before = s.core.revs();
+    const at = new Date(s.world.now).toISOString();
+    const result = await search(s, '  train TICKETS 50%_off ');
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ matches: [
+      { pos: reply, who: 'assistant', at, text: 'Train tickets 50%_off are available.' },
+      { pos: mine, who: 'person', at, text: 'Train tickets 50%_off' },
+    ] });
+    const hit = (await search(s, '기차표 예약')).body.matches[0];
+    expect(hit?.pos).toBe(old);
+    expect(hit?.text).toContain('기차표 예약');
+    expect(hit?.text.length).toBeLessThan(256);
+    expect(s.core.revs()).toEqual(before);
+    expect(s.platform.runs.size).toBe(0);
+    expect((await search(stage(), '기차표 예약')).body.matches).toEqual([]);
+  });
+
+  it('excludes removed, hushed, queued and unfinished words', async () => {
+    const { s, add, thread } = setting({ turns: { view: () => ({ id: 'active', state: 'working' }) } });
+    thread().remove([add('private message')]);
+    add('private message', { turn: 'forgotten' });
+    thread().hush(['forgotten']);
+    add('private message', { who: 'person', cause: 'said' });
+    add('private message', { who: 'person', cause: 'said', turn: 'active' });
+    expect((await search(s, 'private message')).body).toEqual({ matches: [] });
+  });
+
+  it('bounds the query and returns only the newest twenty matches', async () => {
+    const { s, add } = setting();
+    for (const invalid of [null, 1, '  ', 'x'.repeat(101), 'a\0b'])
+      expect((await search(s, invalid)).status).toBe(400);
+    const positions = Array.from({ length: 22 }, () => add('another ticket'));
+    expect((await search(s, 'ticket')).body.matches.map(({ pos }) => pos))
+      .toEqual(positions.reverse().slice(0, 20));
+  });
+});
+
 describe("the app's own words about what happened", () => {
   it('are told apart from what the assistant said itself, for a run and for a search', () => {
     const { add, thread } = setting();
