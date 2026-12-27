@@ -1,5 +1,27 @@
 # @robota-sdk/agent-cli
 
+## 4.6.0
+### Minor Changes
+
+- de25fbc: Run the same prompt in separate Git worktrees with `/agent parallel --compare`. Use `/agent status` to find the results and retained worktrees in launch order. In the graphical workspace, compare results in the Agents panel and filter sessions to find the ones waiting for you.
+
+  Confined shell commands and goal checks get a private temporary folder. Use `"$TMPDIR"` on macOS for temporary files.
+- 4a2a352: A store or migration publishes its presence only once it holds the marker. An old presence or migration folder with no readable marker remains unknown regardless of age. Move the folder aside only after confirming that no process on any host still uses that state root.
+- a7e8d0a: Use `/skill-manage [name]` to review, replace, disable or re-enable a personal procedure for future sessions. The native desktop host can save a reviewed procedure through the same local library in a trusted workspace.
+- e3a3f40: Desktop hosts can start a temporary Computer Use session with a user-selected local MCP server. The session checks workspace trust on each tool call and closes when its host disconnects.
+- 522d2df: Use `/skill-save --last <name> <description>` in a local session to review the latest reply, replace the steps if needed and save a personal slash command for future sessions.
+- 406d6dc: Use `/skill-save` to review and save a procedure as a personal slash command for future sessions across workspaces.
+
+### Patch Changes
+
+- c363a1c: MCP server approval, MCP skill consent and hosted desktop authority writes refuse a competing writer. When a local writer dies holding its marker, the next write can proceed without manually deleting its lock.
+- 0e61326: The workspace-root broker releases a checkpoint writer when its client disconnects, even if the process id is reused. The synchronous client now uses `holdWriter` on a dedicated connection in place of a one-shot `acquireWriter` request. If the CLI reports that an older broker cannot hold checkpoint writers, end the process started with `--internal-root-broker` and rerun the command.
+- 1e729cd: Bound pending replies when a client of `mcp serve` or `acp` keeps sending without reading. Keep reading both stdout and stderr to avoid a disconnection. On Windows, cleanup registered during the final stderr flush now runs before a handled protocol exit.
+- fb055d7: If another machine takes a session after the initial check, `session release` leaves its marker in place and explains how to confirm a release. Even with `--force`, the CLI must first ask before removing a marker whose owner it cannot check.
+- 818df6f: The credential backend, host and device identities, and device mesh keep their lock while their process is paused. The next writer can take a local marker as soon as its owner exits. A waiter that runs out of time leaves the holder alone.
+- 96ceac6: Show the installed sandbox's live confinement rules in doctor so that the report matches the shell tools.
+- d3e5340: Share the trust prompt's spelling of invisible characters with desktop folder labels, missing-folder messages and window titles. Opening a recent folder still uses the exact path.
+
 ## 4.5.0
 ### Minor Changes
 

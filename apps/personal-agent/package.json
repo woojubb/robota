@@ -1,6 +1,6 @@
 {
   "name": "robota-personal-agent",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Robota personal agent: a long-running assistant with a web UI, built by composing the Robota SDK",
   "type": "module",
