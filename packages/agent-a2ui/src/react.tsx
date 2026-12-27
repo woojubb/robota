@@ -7,7 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { dataOf, list, parseMessage } from './data.js';
 
 import type { ActionMessage, AgentToRendererMessage } from './index.js';
-import type { ComponentProps, ReactElement } from 'react';
+import type { ReactElement } from 'react';
 
 const allowed = new Set([
   'Text',
@@ -96,10 +96,12 @@ export function createA2UIRenderer(options: IA2UIOptions): IA2UIRenderer {
     },
   );
   const listeners = new Set<() => void>();
-  let surfaces = [...processor.getSurfaces().values()];
+  let surfaces: ReactElement[] = [];
   let disposed = false;
   const refresh = () => {
-    surfaces = [...processor.getSurfaces().values()];
+    surfaces = [...processor.getSurfaces().values()].map((surface) => (
+      <A2uiSurface key={surface.id} surface={surface} />
+    ));
     for (const listener of listeners) listener();
   };
   function apply(input: unknown) {
@@ -154,17 +156,11 @@ export interface IA2UIRenderer {
   /** Returns false for other modalities. */
   applyPart(part: unknown): boolean;
   subscribe(listener: () => void): () => void;
-  snapshot(): readonly ComponentProps<typeof A2uiSurface>['surface'][];
+  snapshot(): readonly ReactElement[];
   dispose(): void;
 }
 
 export function A2UISurfaces({ renderer }: { renderer: IA2UIRenderer }): ReactElement {
   const surfaces = useSyncExternalStore(renderer.subscribe, renderer.snapshot);
-  return (
-    <>
-      {surfaces.map((surface) => (
-        <A2uiSurface key={surface.id} surface={surface} />
-      ))}
-    </>
-  );
+  return <>{surfaces}</>;
 }

@@ -17,6 +17,7 @@ export default defineConfig({
     dts: format === 'cjs' ? '.d.cts' : '.d.ts',
   }),
   deps: {
+    dts: { alwaysBundle: [/^@a2ui\/web_core/], neverBundle: [/^react($|\/)/, /^zod($|\/)/] },
     neverBundle: [/^@robota-sdk\/.*/, /^@a2ui\//, /^node:/, /^react($|\/)/, ...builtinModules],
   },
 });
