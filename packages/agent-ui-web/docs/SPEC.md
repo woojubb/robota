@@ -57,7 +57,8 @@ does not own session lifecycle, conversation history, or agent runtime state.
   changes every turn — and never loses one silently: a record unreadable and belonging to this
   workspace is folded into one plain line rather than shown as a row; a record belonging to another
   workspace, or whose workspace cannot be told, is not this surface's business and is left off the
-  list entirely. A switch replaces everything the surface shows with what the new session holds; a
+  list entirely. Filtering uses only the current directory and keeps unreadable records and the
+  waiting count visible. A switch replaces everything the surface shows with what the new session holds; a
   refused switch shows the host's reason. A row can be renamed or deleted from the list itself,
   without switching to it first; a refusal states why.
 - The agent switcher's roster and current selection are a typed read (`get-agent-definitions`), but
