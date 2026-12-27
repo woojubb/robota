@@ -19,7 +19,11 @@ function createAgentSubcommands(): ICommand[] {
   return [
     { name: 'list', description: 'List available agents and active jobs', source: 'agent' },
     { name: 'run', description: 'Start one background agent job', source: 'agent' },
-    { name: 'parallel', description: 'Run multiple agents in parallel', source: 'agent' },
+    {
+      name: 'parallel',
+      description: 'Run parallel jobs or compare one prompt in separate Git worktrees',
+      source: 'agent',
+    },
     { name: 'wait', description: 'Wait for a background agent group summary', source: 'agent' },
     { name: 'read', description: 'Read an agent job log page', source: 'agent' },
     { name: 'send', description: 'Send follow-up input to an agent job', source: 'agent' },
@@ -42,13 +46,14 @@ export function createAgentCommandEntry(): ICommand {
       'When the user explicitly asks to create, run, spawn, delegate to, or use agents/subagents, start the requested agent command immediately and do not ask a follow-up question unless execution is impossible or unsafe.',
       'If the target item is unspecified, include target selection inside the agent prompt instead of delaying execution.',
       'The parallel form starts multiple background agent jobs as a wait_all group and returns a consolidated group summary unless --detach is present.',
+      'When asked to compare independent attempts at one task in a Git repository, use parallel --compare AGENT AGENT ... -- PROMPT. Each run requests its own worktree. Review the group summary and use list for retained worktrees. No changes are merged automatically.',
       'list, wait, read, send, stop, close, and open manage existing agent jobs.',
       'Returns the started job id (or group summary), the job list, or the requested log page.',
     ].join(' '),
     source: 'agent',
     modelInvocable: true,
     argumentHint:
-      'PROMPT | AGENT_NAME PROMPT | list | parallel [--wait|--detach] LABEL:"PROMPT" [LABEL=AGENT_NAME:"PROMPT"] | wait GROUP_ID | read AGENT_ID [OFFSET] | send AGENT_ID PROMPT | stop AGENT_ID | close AGENT_ID',
+      'PROMPT | AGENT_NAME PROMPT | list | parallel [--wait|--detach] LABEL:"PROMPT" [LABEL=AGENT_NAME:"PROMPT"] | parallel --compare [--detach] AGENT AGENT ... -- PROMPT | wait GROUP_ID | read AGENT_ID [OFFSET] | send AGENT_ID PROMPT | stop AGENT_ID | close AGENT_ID',
     safety: 'background-agent',
     subcommands: createAgentSubcommands(),
   };

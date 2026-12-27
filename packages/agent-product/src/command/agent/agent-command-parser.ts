@@ -98,7 +98,7 @@ function parseOptions(tokens: readonly string[]): IParsedAgentOptions {
 }
 
 function createRequest(
-  options: IParsedAgentOptions,
+  options: Pick<IParsedAgentOptions, 'model' | 'isolation'>,
   agentType: string,
   label: string,
   prompt: string,
@@ -177,4 +177,30 @@ function parseAgentPromptSpec(
   }
   if (colonIndex === 0 || colonIndex === spec.length - 1) return undefined;
   return createRequest(options, spec.slice(0, colonIndex), label, spec.slice(colonIndex + 1));
+}
+
+/** Preserve quotes, whitespace and flag-like words inside the shared prompt. */
+export function parseComparison(args: string): { jobs: IAgentRunRequest[]; wait: boolean } {
+  const boundary = /\s--\s/u.exec(args);
+  const prompt = boundary ? args.slice(boundary.index + boundary[0].length).trim() : '';
+  const [, mode, ...names] = tokenizeArgs(args.slice(0, boundary?.index));
+  const wait = names[0] !== '--detach';
+  if (!wait || names[0] === '--wait') names.shift();
+  if (
+    mode !== '--compare' ||
+    !prompt ||
+    names.length < 2 ||
+    names.some((name) => name.startsWith('-'))
+  ) {
+    return { jobs: [], wait };
+  }
+  const jobs = names.map((agentType, index) =>
+    createRequest(
+      { isolation: 'worktree' },
+      agentType,
+      agentType + '-' + String(index + 1),
+      prompt,
+    ),
+  );
+  return { jobs, wait };
 }

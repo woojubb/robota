@@ -617,6 +617,15 @@ different from the SDK's runtime plugins for the `Robota` class; both are covere
   `send <agent-id> <prompt>`, `stop <agent-id>`, `close <agent-id>`. The agent uses the same command
   to delegate work. Subagents get their own conversation and tools and inherit the session's hooks and
   permissions.
+- **Compare independent attempts.** In a Git project, use
+  `/agent parallel --compare Plan Explore -- Find the cause of the failing test`.
+  Choose two or more agent names from `/agent list`. Repeat a name to get independent attempts.
+  Each job gets the same prompt after `--` and starts in its own Git worktree at the committed
+  revision. Uncommitted edits in the parent stay there. The jobs share the repository and inherit
+  normal permissions. Each can incur model usage. A host without worktree support cannot run this
+  comparison. Add `--detach` directly after `--compare` to keep working, then use the printed
+  `/agent wait` command. Compare the summaries and use `/agent read` with a job ID for details.
+  Use `/agent list` to find retained changes. Review and merge them yourself.
 - **Background tasks.** `/background list | read <task-id> [offset] | cancel <task-id> | close <task-id>`
   covers every background job, including a `/fork`.
 - **Repeat a prompt.** `/loop 5m check the build` repeats on a fixed cadence; `/loop check the build`

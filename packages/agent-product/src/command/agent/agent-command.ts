@@ -1,6 +1,11 @@
 import { summarizeBackgroundJobGroup } from '@robota-sdk/agent-framework';
 
-import { parseParallelRequests, parseRunRequest, tokenizeArgs } from './agent-command-parser.js';
+import {
+  parseComparison,
+  parseParallelRequests,
+  parseRunRequest,
+  tokenizeArgs,
+} from './agent-command-parser.js';
 import { formatBackgroundLogPage } from '../background/log-page-text.js';
 
 import type { IAgentRunRequest } from './agent-command-parser.js';
@@ -115,14 +120,22 @@ async function executeRun(
 async function executeParallel(
   session: IAgentJobHostContext,
   tokens: readonly string[],
+  args: string,
 ): Promise<ICommandResult> {
-  const wait = tokens.includes('--wait') || !tokens.includes('--detach');
-  const commandTokens = tokens.filter((token) => token !== '--wait' && token !== '--detach');
-  const jobs = parseParallelRequests(commandTokens, getAvailableAgentNames(session));
+  const comparison = tokens.includes('--compare') ? parseComparison(args) : undefined;
+  const wait = comparison?.wait ?? (tokens.includes('--wait') || !tokens.includes('--detach'));
+  const jobs =
+    comparison?.jobs ??
+    parseParallelRequests(
+      tokens.filter((token) => token !== '--wait' && token !== '--detach'),
+      getAvailableAgentNames(session),
+    );
 
   if (jobs.length === 0) {
     return {
-      message: 'Usage: agent parallel [--wait|--detach] LABEL:"PROMPT" [LABEL=AGENT_NAME:"PROMPT"]',
+      message: comparison
+        ? 'Usage: agent parallel --compare [--wait|--detach] AGENT AGENT ... -- PROMPT'
+        : 'Usage: agent parallel [--wait|--detach] LABEL:"PROMPT" [LABEL=AGENT_NAME:"PROMPT"]',
       success: false,
     };
   }
@@ -132,16 +145,27 @@ async function executeParallel(
     .find((result): result is ICommandResult => result !== undefined);
   if (invalid) return invalid;
 
-  let states: ISubagentJobState[];
-  try {
-    states = await Promise.all(jobs.map((job) => session.spawnAgentJob(job)));
-  } catch (error) {
-    return { message: formatError(error), success: false };
+  const attempts = await Promise.allSettled(jobs.map(async (job) => session.spawnAgentJob(job)));
+  const states: ISubagentJobState[] = [];
+  const failures: string[] = [];
+  for (const [index, attempt] of attempts.entries()) {
+    if (attempt.status === 'fulfilled') states.push(attempt.value);
+    else failures.push(jobs[index].label + ': ' + formatError(attempt.reason));
+  }
+  if (failures.length) {
+    return {
+      message: [
+        ...failures,
+        ...states.map((state) => 'Started ' + state.label + ' — /agent read ' + state.id),
+      ].join('\n'),
+      success: false,
+      data: { agentIds: states.map((state) => state.id) },
+    };
   }
   const group = session.createBackgroundJobGroup({
     waitPolicy: 'wait_all',
     taskIds: states.map((state) => state.id),
-    label: 'agent parallel',
+    label: comparison ? 'agent comparison' : 'agent parallel',
   });
 
   if (wait) {
@@ -155,9 +179,11 @@ async function executeParallel(
   }
 
   return {
-    message: ['Started agent jobs:', ...states.map((state) => `${state.label}: ${state.id}`)].join(
-      '\n',
-    ),
+    message: [
+      'Started agent jobs:',
+      ...states.map((state) => `${state.label}: ${state.id}`),
+      '/agent wait ' + group.id,
+    ].join('\n'),
     success: true,
     data: { agentIds: states.map((state) => state.id), groupId: group.id },
   };
@@ -238,7 +264,7 @@ export async function executeAgentCommand(
     const [action = 'list', ...tokens] = tokenizeArgs(args);
     if (action === 'list' && tokens.length === 0) return executeList(session);
     if (action === 'run') return executeRun(session, tokens);
-    if (action === 'parallel') return executeParallel(session, tokens);
+    if (action === 'parallel') return executeParallel(session, tokens, args.trim());
     if (action === 'wait') return executeWait(session, tokens);
     if (action === 'read' || action === 'open') {
       return executeRead(session, tokens, options.unlockCommand);
