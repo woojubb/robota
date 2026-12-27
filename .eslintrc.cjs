@@ -346,9 +346,7 @@ module.exports = {
       excludedFiles: ['**/*.d.ts'],
       parserOptions: {
         tsconfigRootDir: __dirname,
-        project: [
-          './packages/*/tsconfig.eslint.json',
-        ],
+        project: './tsconfig.eslint.json',
       },
       rules: {
         '@typescript-eslint/no-floating-promises': 'error',
@@ -386,9 +384,7 @@ module.exports = {
     'coverage/',
     'out/',
     '*.d.ts',
-    // Tool configuration, test setup and scripts. Most of the typed rules' projects cover the sources of
-    // the whole workspace, so a TypeScript file that none of them holds, such as a package's
-    // `vitest.config.ts`, makes the parser build one after the other until memory runs out.
+    // Tool configuration, test setup and scripts live outside the typed source project.
     '*.config.js',
     '*.config.mjs',
     '*.config.ts',

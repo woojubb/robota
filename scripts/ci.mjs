@@ -381,8 +381,8 @@ async function main() {
       'run',
       'typecheck',
     );
-    const lintDirs = plan.full ? ['packages', 'apps'] : plan.checks.filter((dir) =>
-      dir.startsWith('packages/') || dir.startsWith('apps/'));
+    const lintDirs = plan.full ? ['packages', 'apps', 'examples/nextjs'] : plan.checks.filter((dir) =>
+      dir.startsWith('packages/') || dir.startsWith('apps/') || dir === 'examples/nextjs');
     if (lintDirs.length)
       run('exec', 'eslint', ...lintDirs, '--ext', '.ts,.tsx', '--cache', '--no-error-on-unmatched-pattern');
     run('lint:language');
