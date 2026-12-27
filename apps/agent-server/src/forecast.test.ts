@@ -19,7 +19,14 @@ const weather = (time: string, temperature: number) => ({
 const expires = new Date(now + 600_000).toUTCString();
 const modified = new Date(now - 600_000).toUTCString();
 
-function met(issued = now - 1_800_000) {
+function met(
+  issued = now - 1_800_000,
+  timeseries: unknown[] = [
+    weather('2026-06-30T13:00:00Z', 30),
+    weather('2026-06-30T14:00:00Z', 24),
+    weather('2026-06-30T15:00:00Z', 19),
+  ],
+) {
   return Response.json(
     {
       properties: {
@@ -27,11 +34,7 @@ function met(issued = now - 1_800_000) {
           updated_at: new Date(issued).toISOString(),
           units: { air_temperature: 'celsius', precipitation_amount: 'mm' },
         },
-        timeseries: [
-          weather('2026-06-30T13:00:00Z', 30),
-          weather('2026-06-30T14:00:00Z', 24),
-          weather('2026-06-30T15:00:00Z', 19),
-        ],
+        timeseries,
       },
     },
     { headers: { Expires: expires, 'Last-Modified': modified } },
@@ -53,10 +56,47 @@ function kma(baseTime = '2000', temperature = '18') {
 }
 
 describe('Korean forecasts', () => {
+  const midnight = Date.parse('2026-06-30T15:00:00Z');
+  const nextDay = () =>
+    Array.from({ length: 24 }, (_, i) =>
+      weather(new Date(midnight + i * 3_600_000).toISOString().replace('.000Z', 'Z'), 12),
+    );
+  const forecast = (rows: unknown[]) =>
+    createForecast({
+      metNorway: true,
+      now: () => now,
+      fetch: async () => met(now, rows),
+    })('busan', 'tomorrow', signal);
+
+  it('distinguishes all hours from a gap hidden by a repeated hour', async () => {
+    const rows = nextDay();
+    const full = await forecast(rows);
+    expect(full.text).toContain('Full day: 24/24 hours');
+    expect(full.text).toContain('Precipitation data: 24/24 hours');
+    rows[9] = rows[10]!;
+    const sparse = await forecast(rows);
+    expect(sparse.text).toContain('Partial day: 23/24 hours');
+    expect(sparse.text).toContain('Missing: 09:00');
+    expect(sparse.text).toContain('Precipitation data: 23/24 hours');
+  });
+
+  it('does not turn a missing precipitation period into a dry hour', async () => {
+    const rows = nextDay();
+    const result = await forecast(
+      rows.map(({ time, data }, i) =>
+        i === 5 ? { time, data: { instant: data.instant } } : { time, data },
+      ),
+    );
+    expect(result.text).toContain('Full day: 24/24 hours');
+    expect(result.text).toContain('Precipitation data: 23/24 hours');
+    expect(result.text).toContain('05:00 12°C precipitation unknown');
+  });
+
   it('uses the last available domestic cycle covering this evening, with a decoded key, never the next day alone', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(kma());
     const ask = createForecast({ metNorway: true, kmaKey, fetch, now: () => now });
     const { text, source } = await ask('seoul', 'today', signal);
+    expect(text).toContain('Partial day: 1/24 hours');
     expect(text).toContain('23:00 18°C snow 70% precipitation probability');
     expect(text).toContain('issued 2026-06-30T20:00 KST');
     expect(source.url).toBe('https://www.data.go.kr/data/15084084/openapi.do');
