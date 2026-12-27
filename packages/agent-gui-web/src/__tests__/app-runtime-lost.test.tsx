@@ -17,7 +17,7 @@ import { App } from '../App.js';
 
 import type { IGuiHost } from '../gui-host.js';
 
-const connection = vi.hoisted(() => ({ giveUp: (): void => {} }));
+const connection = vi.hoisted(() => ({ giveUp: (): void => {}, switchSession: (): void => {} }));
 
 vi.mock('@robota-sdk/agent-ui-web/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@robota-sdk/agent-ui-web/client')>();
@@ -27,11 +27,13 @@ vi.mock('@robota-sdk/agent-ui-web/client', async (importOriginal) => {
     // so a test can drive it, and reports a fixed current session for `onReconnect` to remember.
     useWsSession: (_url: string) => {
       const [connectionLost, setConnectionLost] = React.useState(false);
+      const [id, setId] = React.useState('sess-1');
+      connection.switchSession = () => setId('sess-2');
       connection.giveUp = () => setConnectionLost(true);
       return {
         status: connectionLost ? 'disconnected' : 'connected',
         connectionLost,
-        sessionListing: { currentSessionId: 'sess-1', sessions: [{ id: 'sess-1' }] },
+        sessionListing: { currentSessionId: id, sessions: [{ id }] },
       };
     },
     // A stand-in surface: renders what App gave it, so a test can see + drive `onReconnect` without
@@ -64,6 +66,16 @@ function host(kind: IGuiHost['kind'], restartRuntime?: () => Promise<void>): IGu
 }
 
 describe('a connection lost while attached', () => {
+  it('revokes a native selection on session change and disconnection without a reload', async () => {
+    const invalidateSelection = vi.fn();
+    render(<App product={testProduct} host={{ ...host('desktop'), invalidateSelection }} />);
+    await screen.findByText('session surface');
+    act(() => connection.switchSession());
+    expect(invalidateSelection).toHaveBeenCalledOnce();
+    act(() => connection.giveUp());
+    expect(invalidateSelection).toHaveBeenCalledTimes(2);
+  });
+
   it('the session surface stays mounted through a connection loss (no full-screen replacement)', async () => {
     render(<App product={testProduct} host={host('desktop', vi.fn())} />);
     await screen.findByText('session surface');

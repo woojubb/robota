@@ -124,6 +124,13 @@ describe('createSkillsCommandModule', () => {
       createMockContext({
         listSkills: vi.fn().mockReturnValue([
           {
+            name: 'paused',
+            description: 'In review',
+            source: 'skill',
+            modelInvocable: false,
+            userInvocable: false,
+          },
+          {
             name: 'repo-writing',
             description: 'Repository writing rules',
             source: 'skill',
@@ -136,6 +143,7 @@ describe('createSkillsCommandModule', () => {
     );
 
     expect(result?.message).toContain('repo-writing: Repository writing rules');
+    expect(result?.message).toContain('paused: In review [disabled]');
     expect(result?.message).toContain('Use /skills <skill-name> [args]');
     expect(result?.data?.['activationContract']).toMatchObject({
       activateWith: '/skills <skill-name> [args]',

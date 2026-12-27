@@ -10,6 +10,7 @@
     "sidecar.ts",
     "secret-window.ts",
     "secret-preload.ts",
+    "skill-preload.ts",
     "desktop-session-relay.ts",
     "session-preload.ts",
     "desktop-keyring-store.ts",

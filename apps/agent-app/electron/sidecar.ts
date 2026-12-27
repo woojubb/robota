@@ -295,6 +295,10 @@ const MAX_PORT = 65535;
  * feeds the page's CSP.
  */
 export function parseDaemonStartOutput(stdout: string): IDaemonEndpoint | undefined {
+  return parseDaemonEndpoint(stdout, 'start');
+}
+
+function parseDaemonEndpoint(stdout: string, operation: 'start' | 'status'): IDaemonEndpoint | undefined {
   const lines = stdout.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lines.length !== 1) return undefined;
   let parsed: unknown;
@@ -304,6 +308,7 @@ export function parseDaemonStartOutput(stdout: string): IDaemonEndpoint | undefi
     return undefined;
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined;
+  if (operation === 'status' && (!('running' in parsed) || parsed.running !== true)) return undefined;
   const { id, url } = parsed as { id?: unknown; url?: unknown };
   if (typeof id !== 'string' || id.trim() === '' || typeof url !== 'string') return undefined;
   const match = DAEMON_URL.exec(url);
@@ -351,6 +356,13 @@ export type TSidecarState = 'starting' | 'ready' | 'fatal';
 
 /** Where the daemon is, or why the shell could not get one. */
 export type TDaemonStart = { ok: true; endpoint: IDaemonEndpoint } | { ok: false; detail: string };
+
+// A start result outlives a stopped daemon. Only a live control reply can confirm its identity.
+export function sameRunningDaemon(started: TDaemonStart, status: string | undefined): boolean {
+  if (!started.ok || !status) return false;
+  const live = parseDaemonEndpoint(status, 'status');
+  return live?.id === started.endpoint.id && live.url === started.endpoint.url;
+}
 
 /**
  * The window's attachment to the workspace daemon. The daemon can stop while the window is open (a stop
