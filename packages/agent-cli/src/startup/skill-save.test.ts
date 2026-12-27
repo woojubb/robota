@@ -100,6 +100,8 @@ it('saves only the approved steps and metadata from a verified local client', as
       '---',
       'name: "patch"',
       'description: ' + JSON.stringify('Review: "risks"'),
+      'metadata:',
+      '  personal-procedure: 1',
       'disable-model-invocation: true',
       '---',
       'Look for  regressions.',
