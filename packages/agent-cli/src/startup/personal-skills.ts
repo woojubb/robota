@@ -10,6 +10,7 @@ import {
   decodeFrontmatter,
   SkillCommandSource,
 } from '@robota-sdk/agent-framework';
+import { readProductConversationMode } from '@robota-sdk/agent-local-host';
 import { createNodeHostContributionSource } from '@robota-sdk/agent-framework/node';
 import { tryHoldStoreLock } from '../product/store-lock.js';
 
@@ -89,7 +90,7 @@ export class PersonalSkills {
   ) {}
 
   read(name: string): ISavedSkill | undefined {
-    if (!validName(name)) return undefined;
+    if (!validName(name) || !this.plain()) return undefined;
     const directory = join(this.root, 'skills', name);
     assertUnlinkedOwnerDirectory(directory, this.root);
     const file = join(directory, 'SKILL.md');
@@ -121,6 +122,7 @@ export class PersonalSkills {
   }
 
   list(): ISavedSkill[] {
+    if (!this.plain()) return [];
     const source = createNodeHostContributionSource(this.root);
     assertUnlinkedOwnerDirectory(join(this.root, 'skills'), this.root);
     if (source.inspectKind('skills', 'find personal skills') !== 'directory') return [];
@@ -131,7 +133,12 @@ export class PersonalSkills {
     });
   }
 
+  private plain(): boolean {
+    return readProductConversationMode(this.root) === 'plain';
+  }
+
   private taken(name: string): boolean {
+    assertUnlinkedOwnerDirectory(join(this.root, 'skills', name), this.root);
     if (this.reserved(name) || existsSync(join(this.root, 'skills', name))) return true;
     const current = new SkillCommandSource(
       this.workspace.contributionSources,
@@ -147,21 +154,25 @@ export class PersonalSkills {
   ) {
     const draft = personalSkillDraft(input);
     if ('success' in draft) return draft;
-    if (!current()) return refused(changed);
+    if (!this.plain() || !current()) return refused(changed);
     if (this.taken(draft.name))
       return refused(`/${draft.name} is already in use. Choose another name.`);
-    const steps = await review({ ...draft });
+    const steps = await review(Object.freeze(draft));
     if (typeof steps !== 'string') return steps;
     return this.commit({ ...draft, steps, enabled: true }, undefined, current);
   }
 
-  commit(skill: ISavedSkill, previous: ISavedSkill | undefined, current: () => boolean) {
+  update(previous: ISavedSkill, skill: ISavedSkill) {
+    return this.commit(skill, previous);
+  }
+
+  private commit(skill: ISavedSkill, previous: ISavedSkill | undefined, current = () => true) {
     const draft = personalSkillDraft(skill);
     if ('success' in draft) return draft;
     const { name } = draft;
     const directory = join(this.root, 'skills', name);
     try {
-      if (!current()) return refused(changed);
+      if (!this.plain() || !current()) return refused(changed);
       assertUnlinkedOwnerDirectory(directory, this.root);
       ensureOwnerOnlyDirectory(join(this.root, 'skills'), {
         withinRoot: this.root,
@@ -181,7 +192,7 @@ export class PersonalSkills {
             createOnly: !previous,
             beforeCommit: () => {
               assertUnlinkedOwnerDirectory(directory, this.root);
-              if (!current() || !lock.holds()) throw new Error(changed);
+              if (!this.plain() || !current() || !lock.holds()) throw new Error(changed);
               if (previous) {
                 const saved = this.read(name);
                 if (!saved || render(saved) !== render(previous)) throw new Error(changed);

@@ -29,7 +29,7 @@ export async function saveDesktopPersonalSkill(
     const current = () =>
       options.isCurrent() && readProductConversationMode(runtime.layout.userRoot) === 'plain';
     if (!current()) return unavailable;
-    const broker = await createBrokeredWorkspaceTrust(runtime);
+    const broker = await createBrokeredWorkspaceTrust(runtime, 'attach-only');
     try {
       const access = await broker.inspect(cwd);
       if (access.status !== 'trusted' || !current()) return unavailable;

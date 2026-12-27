@@ -1,11 +1,16 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  workspaceRootBrokerEndpoint,
+  writeProductConversationMode,
+} from '@robota-sdk/agent-local-host';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
 import { saveDesktopPersonalSkill } from '../desktop-host.js';
 import { approveTestWorkspace, stopTestWorkspaceBroker } from './helpers/approve-test-workspace.js';
 import { createTestProductRuntime } from './helpers/product-runtime.js';
+import { askTestBroker, startTestRuntimeBroker } from './helpers/test-workspace-root-broker.js';
 import { makeCanonicalTempDir } from './helpers/temporary-directory.js';
 
 it('stores only a reviewed native draft in the active trusted plain workspace', async () => {
@@ -27,7 +32,7 @@ it('stores only a reviewed native draft in the active trusted plain workspace', 
     steps: '1. Inspect changes.\n2. Sort by impact.',
   };
   const file = join(runtime.layout.userRoot, 'skills', skill.name, 'SKILL.md');
-  const confirm = vi.fn(async () => true);
+  const confirm = vi.fn(async (draft: typeof skill) => Object.isFrozen(draft));
   const request = {
     config: runtime.config,
     environment: runtime.environment,
@@ -36,6 +41,11 @@ it('stores only a reviewed native draft in the active trusted plain workspace', 
     confirm,
     isCurrent: () => true,
   };
+  expect((await saveDesktopPersonalSkill(request)).success).toBe(false);
+  const endpoint = workspaceRootBrokerEndpoint(runtime.layout.userRoot);
+  await expect(askTestBroker(endpoint, { op: 'ping' })).rejects.toThrow();
+  const broker = await startTestRuntimeBroker(runtime);
+  onTestFinished(() => broker.close());
   expect((await saveDesktopPersonalSkill(request)).success).toBe(false);
   expect(await approveTestWorkspace(cwd, runtime)).toBe(0);
   expect((await saveDesktopPersonalSkill({ ...request, steps: 'Use $ARGUMENTS' })).success).toBe(
@@ -56,7 +66,21 @@ it('stores only a reviewed native draft in the active trusted plain workspace', 
     false,
   );
   expect(existsSync(file)).toBe(false);
-  const saved = await saveDesktopPersonalSkill(request);
+  const changed = await saveDesktopPersonalSkill({
+    ...request,
+    confirm: async () => {
+      writeProductConversationMode(runtime.layout.userRoot, 'plain', 'preparing');
+      return true;
+    },
+  });
+  expect(changed.success).toBe(false);
+  expect(existsSync(file)).toBe(false);
+  writeProductConversationMode(runtime.layout.userRoot, 'preparing', 'plain');
+  const saved = await saveDesktopPersonalSkill({
+    ...request,
+    description: '  Prioritize fixes ',
+    steps: '  1. Inspect changes.\r\n2. Sort by impact. ',
+  });
   expect(saved.success, saved.message).toBe(true);
   expect(confirm).toHaveBeenCalledExactlyOnceWith(skill);
   expect(readFileSync(file, 'utf8')).toContain(skill.steps);
