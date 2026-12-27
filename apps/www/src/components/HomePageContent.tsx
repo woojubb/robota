@@ -1,3 +1,4 @@
+import { Bell, MessagesSquare, PanelsTopLeft, Server } from 'lucide-react';
 import { productPublicConfig } from '@/lib/product-config.generated';
 import { marketingPath, type MarketingLocale } from '@/lib/marketing';
 import { CodeBlock } from './CodeBlock';
@@ -77,24 +78,45 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
   const codeLabels = { copyLabel: t.copy, copiedLabel: t.copied, failureLabel: t.copyFailed };
   const cliFlows = cliFlowCommands(cli);
   const jumpTargets = ['features', 'cli', 'safety', 'architecture', 'install'] as const;
+  const website = identity.websiteUrl?.replace(/\/+$/u, '');
+  const choices = website === 'https://robota.io' && repoUrl === 'https://github.com/woojubb/robota' && docsUrl
+    ? [
+        { ...t.products.desk, icon: Bell, href: `https://desk.robota.io/${locale}`, language: locale },
+        { ...t.products.frontDesk, icon: MessagesSquare, href: `https://frontdesk.robota.io/${locale}`, language: locale },
+        { ...t.products.selfHosted, icon: Server, href: guideUrl('guide/personal-agent'), language: 'en' },
+        { ...t.products.workspace, icon: PanelsTopLeft, href: guideUrl('guide/gui'), language: 'en' },
+      ]
+    : undefined;
 
   return (
     <div className="homepage">
       <section className="home-hero" aria-labelledby="home-title">
         <div className="home-container home-hero-inner">
-          <div className="home-eyebrow"><span className="home-status-dot" />{t.beta}<span className="home-eyebrow-divider" />{t.eyebrow}</div>
-          <h1 id="home-title">{t.title}</h1>
-          <p className="home-hero-lead">{t.lead.replaceAll('{name}', identity.displayName)}</p>
-          <div className="home-actions">
-            <a className="home-button home-button-primary" href={sdkGuideUrl}>{t.sdkAction}<Arrow /></a>
-            <a className="home-button home-button-secondary" href={cliGuideUrl}>{t.cliAction}<Arrow /></a>
+          <div>
+            <div className="home-eyebrow"><span className="home-status-dot" />{t.beta}<span className="home-eyebrow-divider" />{t.eyebrow}</div>
+            <h1 id="home-title">{t.title}</h1>
+            <p className="home-hero-lead">{t.lead.replaceAll('{name}', identity.displayName)}</p>
+            <div className="home-actions">
+              <a className="home-button home-button-primary" href={sdkGuideUrl}>{t.sdkAction}<Arrow /></a>
+              <a className="home-button home-button-secondary" href={cliGuideUrl}>{t.cliAction}<Arrow /></a>
+            </div>
+            <p className="home-hero-note">{t.heroNote}</p>
+            <p className="home-hero-vision">{t.heroVision}</p>
           </div>
-          <p className="home-hero-note">{t.heroNote}</p>
-          <p className="home-hero-vision">{t.heroVision}</p>
+          {choices && <nav className="home-products" aria-labelledby="products-title">
+            <h2 id="products-title">{t.products.title}</h2>
+            {choices.map(({ title, icon: Icon, body, href, language }) => (
+              <a key={href} href={href} hrefLang={language}>
+                <Icon aria-hidden="true" size={20} strokeWidth={1.7} />
+                <span><strong>{title}</strong><small>{body}</small></span>
+                <Arrow />
+              </a>
+            ))}
+          </nav>}
           <nav className="home-jump" aria-label={t.jumpLabel}>
             {jumpTargets.map((target) => <a key={target} href={`#${target}`}>{t.jumpLinks[target]}</a>)}
           </nav>
-          <div className="home-hero-mark" aria-hidden="true"><span>01 / SDK</span><span>→</span><span>02 / CLI</span></div>
+          {!choices && <div className="home-hero-mark" aria-hidden="true"><span>01 / SDK</span><span>→</span><span>02 / CLI</span></div>}
         </div>
       </section>
 

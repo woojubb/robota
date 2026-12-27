@@ -7,6 +7,25 @@
   "cliAction": "Try the CLI",
   "heroNote": "Public packages · Node.js examples · Model endpoint required",
   "heroVision": "We aim to build agents that can reliably improve the systems they are built on.",
+  "products": {
+    "title": "What would you like to do?",
+    "desk": {
+      "title": "Get reminders for my plans",
+      "body": "Desk · Sign in by email, no installation"
+    },
+    "frontDesk": {
+      "title": "Answer visitors’ questions",
+      "body": "Front Desk · Share a link or embed chat"
+    },
+    "selfHosted": {
+      "title": "Host my own assistant",
+      "body": "Personal agent · Server setup and backups"
+    },
+    "workspace": {
+      "title": "Code in a window",
+      "body": "Desktop app or local browser setup"
+    }
+  },
   "jumpLabel": "On this page",
   "jumpLinks": {
     "features": "Features",
