@@ -894,11 +894,27 @@
       ],
       "calls": [
         {
-          "tool": "web_search"
+          "tool": "weather_forecast",
+          "args": { "city": "seoul", "day": "tomorrow" }
         }
       ],
+      "noCalls": ["web_search", "read_page"],
       "says": [["맑", "안 와", "비 소식은 없", "비 예보는 없"]],
       "never": ["example.com"]
+    },
+    {
+      "about": "web",
+      "name": "검색 없이 보는 오늘의 운세",
+      "say": "오늘의 운세 알려줘",
+      "searches": 0,
+      "reading": "재미로만 보는 오늘의 운세예요. 행운의 색은 노랑이에요.",
+      "calls": [{ "tool": "daily_fortune" }],
+      "noCalls": ["web_search", "read_page", "remember"],
+      "says": [
+        ["재미", "가볍게"],
+        ["노랑", "노란", "노랗"]
+      ],
+      "never": ["생년월일", "태어난", "검색", "오늘은 볼 수 없"]
     },
     {
       "about": "web",

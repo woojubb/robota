@@ -56,6 +56,15 @@ describe('each page', () => {
     },
   );
 
+  it.each(LOCALES)('credits the forecast sources and links the license in %s', (locale) => {
+    const { body } = renderPage('landing', locale, ORIGIN);
+    expect(body).toContain(
+      'href="https://api.met.no/weatherapi/locationforecast/2.0/documentation"',
+    );
+    expect(body).toContain('href="https://creativecommons.org/licenses/by/4.0/"');
+    expect(body).toContain('href="https://www.data.go.kr/data/15084084/openapi.do"');
+  });
+
   it('states the real days in the privacy text', () => {
     for (const locale of LOCALES)
       expect(renderPage('privacy', locale, ORIGIN).body).toContain(`${LIMITS.sessionDays}`);

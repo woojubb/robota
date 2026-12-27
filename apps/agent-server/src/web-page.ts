@@ -12,6 +12,7 @@ import {
 } from '@robota-sdk/agent-platform-robota';
 import { cut, extractHtml, extractPlain } from '@robota-sdk/service-kit';
 
+import { bodyOf } from './response-body.js';
 import { mayRead, rulesFor, type ISiteRule } from './robots.js';
 
 /** For everything one page takes: redirects, the rules of its site and its text. */
@@ -127,21 +128,6 @@ async function pageOf(answer: Response, at: URL, maxChars: number): Promise<IWeb
     text: cut(text, maxChars),
     cut: truncated === true || text.length > maxChars,
   };
-}
-
-/** The body as far as it may be read, and whether there is more of it. */
-async function bodyOf(
-  answer: Response,
-  most: number,
-): Promise<{ bytes: Uint8Array; more: boolean }> {
-  const parts: Uint8Array[] = [];
-  let size = 0;
-  for await (const part of answer.body ?? []) {
-    parts.push(part);
-    size += part.byteLength;
-    if (size > most) break;
-  }
-  return { bytes: Buffer.concat(parts).subarray(0, most), more: size > most };
 }
 
 const CHARSET = /charset\s*=[\s"']*([\w:.-]+)/iu;

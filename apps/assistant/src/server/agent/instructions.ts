@@ -2,14 +2,17 @@
  * The instructions of a run: the rules and the way of speaking first, what is known about the person in
  * the middle, then the clock and what matters most. The middle gives way when it would not fit, never the rest.
  */
-import { MAX_RUN_INSTRUCTIONS_CHARS } from '@robota-sdk/agent-platform-robota/contract';
+import {
+  MAX_RUN_INSTRUCTIONS_CHARS,
+  type IAgentBuiltins,
+} from '@robota-sdk/agent-platform-robota/contract';
 import { cut, oneLine, zonedParts } from '@robota-sdk/service-kit';
 
 import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
 import type { IKeptRefs } from './refs';
 import { calendar, dated, dayName, daysNamedIn, moment } from './clock';
-import { LAST, NO_WEB, RULES, undoneAnswer } from './rules';
+import { FORTUNE_RULE, LAST, NO_WEB, RULES, WEATHER_RULE, undoneAnswer } from './rules';
 import type { IOwnWork } from '../person/ports';
 
 export const ENTRIES_SHOWN = 40;
@@ -27,6 +30,7 @@ export interface IKnown {
   refs: IKeptRefs;
   own?: IOwnWork;
   web: boolean;
+  builtins?: IAgentBuiltins;
   /** An explicitly selected external service replaces local changing tools for this answer. */
   external?: boolean;
   /** Named services that were absent or had no granted tools when this run was prepared. */
@@ -176,7 +180,14 @@ export function instructions(known: IKnown): string {
   const noWeb = web ? undefined : NO_WEB[kind];
   const head = [
     `You are ${words[profile.locale].name}, the personal assistant of one person. You remember them, keep their agenda and speak up at the times they set. They read you in a browser, as a conversation without an end.`,
-    block('Rules', bullets(RULES[kind])),
+    block(
+      'Rules',
+      bullets([
+        ...RULES[kind],
+        ...(known.builtins?.weather ? [WEATHER_RULE] : []),
+        ...(known.builtins?.dailyFortune ? [FORTUNE_RULE] : []),
+      ]),
+    ),
     ...(known.external ? [
       'The person selected an external service for this message. You can read local context, but you cannot change Desk memory or agenda or draft mail in this answer. Ask for a separate message if they also wanted a Desk change.',
     ] : []),
