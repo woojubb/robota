@@ -364,9 +364,9 @@ removed when the process ends, and nobody's from the moment that process is gone
 whichever comes second sees the first and at least one side refuses, two of them both refuse, and no
 lock file is needed; a compaction holds no store, since writers append to the history by path and it
 catches them up, so only a migration's marker stops a store. A marker whose owner cannot be checked
-counts as running, since a migration that may be running must be treated as one that is; a folder
-that never got the marker its creation publishes at once is a crash's once that moment is past, and
-counts as gone. A presence that cannot be created prevents the store from opening;
+counts as running, including a published folder whose marker is missing. Presence becomes visible
+only with its owner already holding the marker, so age never decides ownership.
+A presence that cannot be created prevents the store from opening;
 otherwise a migration could miss a writer. Builds without presence remain invisible to it.
 `secure migrate` and `secure compact` unlock before writing anything, since before an unlock the
 sealing key is whatever the same-user-writable file holds; they run only in secure mode, at a
