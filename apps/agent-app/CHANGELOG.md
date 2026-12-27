@@ -1,5 +1,10 @@
 # @robota-sdk/agent-app
 
+## 3.1.1
+### Patch Changes
+
+- 3b0de0b: The CLI and the desktop app's bundled runtime now check for incompatible provider credentials during setup. A saved profile that needs a different credential explains how to recover before connecting.
+
 ## 3.1.0
 ### Minor Changes
 
