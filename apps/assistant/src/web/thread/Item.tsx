@@ -1,8 +1,8 @@
 /** One thing that was said, with what belongs to it. */
+import { oneLine } from '@robota-sdk/service-kit/web';
 import { memo, useState } from 'react';
 
 import type { IEntryInput, IItem, INamedMemory } from '../../shared/contract';
-import { LIMITS } from '../../shared/contract';
 import { ActionCard } from '../actions';
 import { McpCard } from '../actions/McpCard';
 import { EntryCard } from '../agenda';
@@ -10,7 +10,7 @@ import { addressOf } from '../app/address';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/thread';
 import { PushCard } from '../push';
-import { Button } from '../ui';
+import { Button, Icon } from '../ui';
 import { OutLink, Said } from './Said';
 
 const SOURCES_FIRST = 4;
@@ -63,8 +63,7 @@ function Cards({ cards }: { cards: NonNullable<IItem['cards']> }) {
 
 /** The words that asked for it, as the title of an entry the person can finish. */
 function entryFrom(asked: string): Partial<IEntryInput> {
-  const title = [...asked.replace(/\s+/gu, ' ').trim()].slice(0, LIMITS.titleChars).join('');
-  return { kind: 'remind', title };
+  return { kind: 'remind', title: oneLine(asked) };
 }
 
 interface IItemProps {
@@ -113,5 +112,22 @@ export function Mine({ text }: { text: string }) {
 }
 
 export const Item = memo(function Item(props: IItemProps) {
-  return props.item.who === 'person' ? <Mine text={props.item.text} /> : <Assistant {...props} />;
+  const t = useWords(words);
+  if (props.item.who !== 'person') return <Assistant {...props} />;
+  const { text } = props.item;
+  return (
+    <>
+      <button
+        type="button"
+        className="schedule-message"
+        title={t.putOnAgenda}
+        aria-haspopup="dialog"
+        aria-label={fill(t.scheduleOne, { text })}
+        onClick={() => props.onPutOnAgenda(entryFrom(text))}
+      >
+        <Icon name="calendar" />
+      </button>
+      <Mine text={text} />
+    </>
+  );
 });

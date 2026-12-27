@@ -1,5 +1,6 @@
 /** The box to write in. It stands at "now" on the line of time, and keeps what was begun. */
 import { useMessageComposer } from '@robota-sdk/agent-ui/react';
+import { codePoints } from '@robota-sdk/service-kit/web';
 import { useId, useState, type RefObject } from 'react';
 
 import { LIMITS } from '../../shared/contract';
@@ -48,7 +49,7 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
   const { say, kept } = useDesk();
   const [text, setText] = useState(() => kept.read().draft);
   const id = useId();
-  const room = useRoom([...text.trim()].length);
+  const room = useRoom(codePoints(text.trim()));
   const composer = useMessageComposer({
     box,
     text,

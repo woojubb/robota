@@ -1,4 +1,5 @@
 /** The form of an entry: what kind, what it is, when, how often, and how long before it is said. */
+import { codePoints, oneLine } from '@robota-sdk/service-kit/web';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 
 import { LIMITS } from '../../shared/contract';
@@ -50,6 +51,9 @@ export function EntryForm({
   const { busy, attempt } = useAttempt();
   const [before] = useState(() => draftOf(entry, times.now, times.zone));
   const [draft, setDraft] = useState(before);
+  // An entire message can become a draft. Let the person choose what to keep.
+  const tooLong = codePoints(oneLine(draft.title)) > LIMITS.titleChars;
+  const shorten = fill(t.problems.shorten, { limit: LIMITS.titleChars });
   // A task that becomes something else needs a day to begin with.
   const dated = before.date ? before : { ...before, date: wallOf(times.now, times.zone).date };
   const [wrong, setWrong] = useState<TWrong>();
@@ -76,6 +80,7 @@ export function EntryForm({
 
   async function save(event: FormEvent): Promise<void> {
     event.preventDefault();
+    if (tooLong) return say({ field: 'title', text: shorten });
     const now = Date.now();
     const lacking = missing(draft);
     const change = 'id' in entry ? changeOf(before, draft) : inputOf(draft);
@@ -113,11 +118,10 @@ export function EntryForm({
         label={t.form.title}
         name="title"
         value={draft.title}
-        maxLength={LIMITS.titleChars}
         autoComplete="off"
         data-first=""
         onChange={(event) => set({ title: event.target.value })}
-        {...at('title')}
+        {...(tooLong ? { wrong: shorten } : at('title'))}
       />
       {draft.kind === 'todo' ? (
         <TextField
