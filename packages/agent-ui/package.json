@@ -19,7 +19,7 @@
     },
     "./package.json": "./package.json",
     "./react": {
-      "source": "./src/react.tsx",
+      "source": "./src/react.ts",
       "import": {
         "types": "./dist/react.d.ts",
         "default": "./dist/react.js"

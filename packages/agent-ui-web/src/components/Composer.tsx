@@ -1,3 +1,4 @@
+import { messageKey } from '@robota-sdk/agent-ui';
 import { useProductIdentity } from '../product-identity.js';
 import { ArrowUp, Paperclip, Square, Target, X } from 'lucide-react';
 import {
@@ -686,11 +687,8 @@ const ComposerInstance = forwardRef<
             if (!openingChat) setDraft(e.target.value);
           }}
           onKeyDown={(e) => {
-            // An Enter that only finishes an IME (Korean/Japanese/Chinese) composition must
-            // not submit or accept the menu — `isComposing` (or `keyCode` 229, on browsers that
-            // predate it) marks it; the keystroke is left alone so the browser commits the composition
-            // normally, matching the guard the free-text prompt field uses.
-            if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) return;
+            const intent = messageKey(e.nativeEvent);
+            if (intent === 'composing') return;
             if (menu) {
               if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault();
@@ -703,7 +701,7 @@ const ComposerInstance = forwardRef<
                 setDismissed(true);
                 return;
               }
-              if ((e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) && acceptMenu()) {
+              if ((e.key === 'Tab' || intent === 'send') && acceptMenu()) {
                 e.preventDefault();
                 return;
               }
@@ -716,7 +714,7 @@ const ComposerInstance = forwardRef<
               onStop();
               return;
             }
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (intent === 'send') {
               e.preventDefault();
               submit();
             }
@@ -765,7 +763,9 @@ const ComposerInstance = forwardRef<
               browserFiles.reading ||
               (!running && !draft.trim() && displayAttachments.length === 0)
             }
-            aria-description={openingChat ? 'Opening chat' : connected ? undefined : 'Not connected'}
+            aria-description={
+              openingChat ? 'Opening chat' : connected ? undefined : 'Not connected'
+            }
             className="ml-1 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-all hover:opacity-85 disabled:bg-raised disabled:text-subtle"
           >
             {running ? (
