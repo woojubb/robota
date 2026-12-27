@@ -245,9 +245,6 @@ importers:
       '@robota-sdk/agent-platform-robota':
         specifier: workspace:^
         version: link:../../packages/agent-platform-robota
-      '@robota-sdk/agent-ui':
-        specifier: workspace:^
-        version: link:../../packages/agent-ui
       '@robota-sdk/service-kit':
         specifier: workspace:^
         version: link:../../packages/service-kit
@@ -261,6 +258,9 @@ importers:
       '@cloudflare/workers-types':
         specifier: 5.20261203.1
         version: 5.20261203.1
+      '@robota-sdk/agent-ui':
+        specifier: workspace:^
+        version: link:../../packages/agent-ui
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
@@ -456,9 +456,6 @@ importers:
       '@robota-sdk/agent-platform-robota':
         specifier: workspace:^
         version: link:../../packages/agent-platform-robota
-      '@robota-sdk/agent-ui':
-        specifier: workspace:^
-        version: link:../../packages/agent-ui
       '@robota-sdk/knowledge-wiki':
         specifier: workspace:^
         version: link:../../packages/knowledge-wiki
@@ -478,6 +475,9 @@ importers:
       '@fontsource/ibm-plex-sans-kr':
         specifier: ^5.2.8
         version: 5.3.1
+      '@robota-sdk/agent-ui':
+        specifier: workspace:^
+        version: link:../../packages/agent-ui
       '@testing-library/react':
         specifier: ^16.3.2
         version: 16.3.2(@testing-library/dom@10.4.2)(@types/react-dom@19.2.3(@types/react@19.2.17))(@types/react@19.2.17)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)

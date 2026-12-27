@@ -16,7 +16,6 @@
   "dependencies": {
     "@robota-sdk/agent-platform": "workspace:^",
     "@robota-sdk/agent-platform-robota": "workspace:^",
-    "@robota-sdk/agent-ui": "workspace:^",
     "@robota-sdk/knowledge-wiki": "workspace:^",
     "@robota-sdk/service-kit": "workspace:^",
     "react": "19.2.8",
@@ -25,6 +24,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261203.1",
     "@fontsource/ibm-plex-sans-kr": "^5.2.8",
+    "@robota-sdk/agent-ui": "workspace:^",
     "@testing-library/react": "^16.3.2",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
