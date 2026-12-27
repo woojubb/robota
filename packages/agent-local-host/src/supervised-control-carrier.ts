@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { readProcessStartTime as readCoreProcessStartTime } from '@robota-sdk/agent-core/node';
 import { admitLocalPeerDirectory, ensureGuardedDirectory } from '@robota-sdk/agent-remote-pairing/local';
+import { userRootNamespace } from './workspace-root-broker-directory.js';
 import { connectWindowsControlPipe, windowsControlPipePath, type IControlChannel } from './windows-control-pipe.js';
 import { assertWindowsPrivatePath, createWindowsPrivateDirectory, readWindowsProcessStartTime } from './windows-security.js';
 
@@ -88,14 +89,17 @@ export class SupervisedSessionNotFoundError extends Error {
   }
 }
 
-export function controlSocketPath(root: string, id: string): string {
+/** Only the socket may leave a managed root. Registrations, grants and start locks stay together. */
+export function controlSocketPath(root: string, id: string, placement: 'explicit' | 'managed' = 'explicit'): string {
   if (process.platform === 'win32') return windowsControlPipePath(root, id);
   const name = createHash('sha256').update(id).digest('hex').slice(0, 16);
   const socketPath = join(root, `${name}.sock`);
-  if (Buffer.byteLength(socketPath, 'utf8') > MAX_SOCKET_PATH_BYTES) {
-    throw new SupervisedControlPathTooLongError(root);
-  }
-  return socketPath;
+  if (Buffer.byteLength(socketPath, 'utf8') <= MAX_SOCKET_PATH_BYTES) return socketPath;
+  if (placement !== 'managed') throw new SupervisedControlPathTooLongError(root);
+  const owner = process.getuid?.();
+  if (owner === undefined) throw new Error('The control socket owner could not be determined.');
+  const namespace = userRootNamespace(sessionDirectory(root, id));
+  return join('/tmp', `agent-control-${owner}-${namespace}`, 'control.sock');
 }
 
 /**
@@ -175,8 +179,9 @@ export async function connectControlSocket(
   limit?: IStepDeadline,
 ): Promise<IControlChannel> {
   verifyExistingDirectory(directory);
-  const socketPath = controlSocketPath(dirname(directory), id);
+  const socketPath = controlSocketPath(dirname(directory), id, 'managed');
   if (process.platform === 'win32') return connectWindowsControlPipe(socketPath, readRegistration(directory, id), signal, limit);
+  if (dirname(socketPath) !== dirname(directory)) verifyExistingDirectory(dirname(socketPath));
   const info = lstatSync(socketPath);
   if (!info.isSocket() || info.uid !== (process.getuid?.() ?? 0)) throw new Error('Supervised session control socket was refused.');
   return createConnection(socketPath);
