@@ -1,5 +1,11 @@
 # @robota-sdk/agent-tools
 
+## 3.5.1
+### Patch Changes
+
+- Updated dependencies [de81413]
+  - @robota-sdk/agent-core@3.8.0
+
 ## 3.5.0
 ### Minor Changes
 

@@ -98,6 +98,7 @@ export type { IMediaProviderOverrides } from './providers/media-provider-factory
 export {
   findProviderDefinition,
   formatSupportedProviderTypes,
+  getIncompatibleCredentialMessage,
   getProviderCredentialRequirement,
   credentialMustBeReference,
 } from './interfaces';

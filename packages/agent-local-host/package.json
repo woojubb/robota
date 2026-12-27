@@ -102,14 +102,14 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.7.0",
-    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.9.0",
-    "@robota-sdk/agent-interface": "npm:@robota-sdk/agent-interface@3.8.0",
+    "@robota-sdk/agent-core": "npm:@robota-sdk/agent-core@3.8.0",
+    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.10.0",
+    "@robota-sdk/agent-interface": "npm:@robota-sdk/agent-interface@3.8.1",
     "@robota-sdk/agent-keyring": "npm:@robota-sdk/agent-keyring@3.3.0",
     "@robota-sdk/agent-os": "npm:@robota-sdk/agent-os@3.5.0",
     "@robota-sdk/agent-remote-pairing": "npm:@robota-sdk/agent-remote-pairing@3.4.0",
-    "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.8.0",
-    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.4.0",
+    "@robota-sdk/agent-session": "npm:@robota-sdk/agent-session@3.8.1",
+    "@robota-sdk/agent-transport": "npm:@robota-sdk/agent-transport@4.4.1",
     "koffi": "3.3.1"
   },
   "devDependencies": {

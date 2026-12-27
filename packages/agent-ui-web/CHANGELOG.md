@@ -1,5 +1,13 @@
 # @robota-sdk/agent-ui-web
 
+## 3.6.1
+### Patch Changes
+
+- Updated dependencies [de81413]
+  - @robota-sdk/agent-core@3.8.0
+  - @robota-sdk/agent-interface@3.8.1
+  - @robota-sdk/agent-transport@4.4.1
+
 ## 3.6.0
 ### Minor Changes
 

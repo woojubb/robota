@@ -1,5 +1,15 @@
 # @robota-sdk/agent-ui-terminal
 
+## 3.5.2
+### Patch Changes
+
+- Updated dependencies [de81413]
+- Updated dependencies [a45db4b]
+  - @robota-sdk/agent-core@3.8.0
+  - @robota-sdk/agent-framework@3.10.0
+  - @robota-sdk/agent-interface@3.8.1
+  - @robota-sdk/agent-transport@4.4.1
+
 ## 3.5.1
 ### Patch Changes
 

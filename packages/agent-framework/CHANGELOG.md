@@ -1,5 +1,19 @@
 # @robota-sdk/agent-framework
 
+## 3.10.0
+### Minor Changes
+
+- a45db4b: Provider setup rejects incompatible credentials before saving a profile. Settings flag existing incompatible keys without displaying their values. Replace the credential with a supported key or reference.
+
+### Patch Changes
+
+- Updated dependencies [de81413]
+  - @robota-sdk/agent-core@3.8.0
+  - @robota-sdk/agent-executor@3.3.2
+  - @robota-sdk/agent-interface@3.8.1
+  - @robota-sdk/agent-session@3.8.1
+  - @robota-sdk/agent-tools@3.5.1
+
 ## 3.9.0
 ### Minor Changes
 

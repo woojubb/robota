@@ -70,6 +70,63 @@ it('resolves a stored provider connection before changing the active profile', a
   expect(read()).toEqual(initial);
 });
 
+it.each(['provider', 'model'])(
+  'checks the resolved credential before a /%s switch',
+  async (command) => {
+    const { initial, options, resolveCredential, read } = fixture();
+    const message = 'Use a model API key.';
+    const write = vi.spyOn(options.settings, 'writeTargetSettings');
+    const definition = options.providerDefinitions.find((item) => item.type === 'fixture')!;
+    definition.credentialRequirement = {
+      anyOf: ['apiKey'],
+      incompatible: { environmentNames: [], prefixes: ['subscription-'], message },
+    };
+    resolveCredential.mockImplementationOnce(async (config) => ({
+      ...config,
+      apiKey: 'subscription-synthetic-secret',
+    }));
+
+    const context = createTestCommandHost({ session: { getModelId: () => 'current-model' } });
+    const result =
+      command === 'provider'
+        ? await executeProviderCommand(context, 'switch router', options)
+        : await executeModelCommand(context, 'router-model', options);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain(message);
+    expect(result.message).not.toContain('subscription-synthetic-secret');
+    expect(result.hostActions).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+    expect(read()).toEqual(initial);
+  },
+);
+
+it('never sends an incompatible variable to an environment resolver or missing-key hint', async () => {
+  const { initial, options } = fixture();
+  const definition = options.providerDefinitions.find((item) => item.type === 'fixture')!;
+  const message = 'Use a model API key.';
+  definition.credentialRequirement = {
+    anyOf: ['apiKey'],
+    incompatible: { environmentNames: ['SESSION_TOKEN'], prefixes: [], message },
+  };
+  const router = { type: 'fixture', model: 'router-model', apiKey: '$ENV:SESSION_TOKEN' };
+  const env = vi.fn(() => undefined);
+  const missingEnvironmentCredentialHint = vi.fn(() => 'Check the variable name.');
+  const result = await executeProviderCommand(createTestCommandHost(), 'switch router', {
+    ...options,
+    env,
+    missingEnvironmentCredentialHint,
+    settings: {
+      ...options.settings,
+      readMergedSettings: () => ({ ...initial, providers: { ...initial.providers, router } }),
+    },
+  });
+  expect(result.success).toBe(false);
+  expect(result.message).toContain(message);
+  expect(missingEnvironmentCredentialHint).not.toHaveBeenCalled();
+  expect(env).not.toHaveBeenCalled();
+});
+
 it('refuses a switch and an edit of the active profile when the session cannot be reconfigured', async () => {
   const { initial, options, resolveCredential, read } = fixture();
   const writeTargetSettings = vi.fn(options.settings.writeTargetSettings);

@@ -79,6 +79,12 @@ export interface IProviderCredentialRequirement {
    * reference) and never holds its text. Absent: a profile may hold the secret itself.
    */
   held?: 'reference';
+  /** A fixed diagnostic lets setup reject known mismatches without passing secrets to callbacks. */
+  incompatible?: {
+    readonly environmentNames: readonly string[];
+    readonly prefixes: readonly string[];
+    readonly message: string;
+  };
 }
 
 export interface IProviderSetupHelpLink {
@@ -207,6 +213,28 @@ export function getProviderCredentialRequirement(
   }
   if (definition?.requiresApiKey === true) {
     return { anyOf: ['apiKey'] };
+  }
+  return undefined;
+}
+
+export function getIncompatibleCredentialMessage(
+  requirement: IProviderCredentialRequirement | undefined,
+  apiKey: string | undefined,
+  apiKeyEnv?: string,
+): string | undefined {
+  const rule = requirement?.incompatible;
+  if (!rule) return undefined;
+  const name = apiKeyEnv?.trim().toLowerCase();
+  const key = apiKey?.trim().toLowerCase();
+  if (
+    (name && rule.environmentNames.some((entry) => entry.trim().toLowerCase() === name)) ||
+    rule.prefixes.some((entry) => {
+      // A token pasted as a variable name must not reach lookup callbacks or missing-key hints.
+      const prefix = entry.trim().toLowerCase();
+      return prefix !== '' && (key?.startsWith(prefix) || name?.startsWith(prefix));
+    })
+  ) {
+    return rule.message;
   }
   return undefined;
 }

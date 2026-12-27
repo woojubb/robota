@@ -16,7 +16,14 @@ describe('createAnthropicProviderDefinition', () => {
   it('requires an API key credential', () => {
     const definition = createAnthropicProviderDefinition();
 
-    expect(definition.credentialRequirement).toBeUndefined();
+    expect(definition.credentialRequirement).toEqual({
+      anyOf: ['apiKey'],
+      incompatible: {
+        environmentNames: ['CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN'],
+        prefixes: ['sk-ant-oat'],
+        message: expect.stringMatching(/Console API key.*Claude Code.*setup-token/),
+      },
+    });
     expect(definition.requiresApiKey).toBe(true);
     expect(definition.setupHelpLinks).toEqual([
       {
@@ -42,6 +49,19 @@ describe('createAnthropicProviderDefinition', () => {
       apiKey: 'sk-ant-test',
       defaultModel: 'claude-sonnet-4-6',
     });
+  });
+
+  it('rejects an OAuth reference even when its resolved value is opaque', () => {
+    const definition = createAnthropicProviderDefinition();
+
+    expect(() =>
+      definition.createProvider({
+        name: 'anthropic',
+        model: 'claude-sonnet-4-6',
+        apiKeyEnv: 'CLAUDE_CODE_OAUTH_REFRESH_TOKEN',
+        apiKey: 'opaque-fixture',
+      }),
+    ).toThrow(/Console API key.*Claude Code/);
   });
 
   it('lists active, deprecated and retired models with their lifecycle, never a snapshot', () => {
