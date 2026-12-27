@@ -6,7 +6,7 @@
   "author": "Robota",
   "main": "dist/electron/start.mjs",
   "scripts": {
-    "build:renderer": "node scripts/copy-renderer.mjs",
+    "build:renderer": "node ../../packages/agent-gui-web/scripts/package-client.mjs",
     "build:electron": "node scripts/build-electron.mjs",
     "build": "pnpm build:renderer && pnpm build:electron",
     "start": "electron dist/electron/main.js",

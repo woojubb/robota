@@ -36,16 +36,20 @@ describe('product choices in the hero', () => {
   afterEach(() => { Object.assign(identity, original); });
 
   for (const locale of ['en', 'ko'] as const) {
-    it(`links to localized services and the two English setup guides in ${locale}`, () => {
+    it(`separates desktop downloads, CLI setup, hosted services and self-hosting in ${locale}`, () => {
       Object.assign(identity, official);
-      const hero = renderToStaticMarkup(<HomePageContent locale={locale} />).split('</section>')[0];
+      const html = renderToStaticMarkup(<HomePageContent locale={locale} />);
+      const hero = html.split('</section>')[0];
       const choices = hero.split('aria-labelledby="products-title"')[1]?.split('</nav>')[0] ?? '';
       expect(choices).toContain('id="products-title"');
       expect(choices).toContain(`href="https://desk.robota.io/${locale}"`);
       expect(choices).toContain(`href="https://frontdesk.robota.io/${locale}"`);
-      for (const guide of ['gui', 'personal-agent']) {
-        expect(choices).toContain(`href="https://docs.robota.io/en/guide/${guide}/"`);
-      }
+      expect(choices).toContain('href="https://docs.robota.io/en/guide/personal-agent/"');
+      const downloads = 'href="https://github.com/woojubb/robota/releases/latest"';
+      expect(choices).toContain(downloads);
+      expect(sectionById(html, 'install')).toContain(downloads);
+      expect(hero).toContain(`href="https://docs.robota.io/${locale}/getting-started/"`);
+      expect(sectionById(html, 'features')).toContain('href="https://docs.robota.io/en/guide/gui/"');
       expect(choices.match(/<a /gu)).toHaveLength(4);
       expect(choices.match(/hreflang="en"/giu)).toHaveLength(locale === 'en' ? 4 : 2);
     });
@@ -56,6 +60,7 @@ describe('product choices in the hero', () => {
     const html = renderToStaticMarkup(<HomePageContent locale="en" />);
     expect(html).not.toContain('desk.robota.io');
     expect(html).not.toContain('products-title');
+    expect(html).not.toContain('/releases/latest');
   });
 });
 
@@ -66,6 +71,7 @@ describe('homepage feature coverage', () => {
     it(`presents every feature area with its identifiers and guide in ${locale}`, () => {
       const features = sectionById(renderToStaticMarkup(<HomePageContent locale={locale} />), 'features');
 
+      expect(features).not.toContain('<code>agent-app</code>');
       for (const group of featureCatalog) {
         expect(features).toContain(escapeHtml(t.featureGroups[group.group].title));
         for (const item of group.items) {

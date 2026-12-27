@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import { parse } from 'yaml';
 import { resolveProductConfig, publicProductConfig } from '@robota-sdk/product-config';
 import { productEnvironment } from '../../../../packages/product-config/src/__tests__/product-environment.ts';
@@ -10,6 +11,7 @@ import { fillProductContent } from '../../../../scripts/product/generate-workspa
 const appRequire = createRequire(new URL('../../package.json', import.meta.url));
 const builderRequire = createRequire(appRequire.resolve('electron-builder'));
 const { Platform } = builderRequire('app-builder-lib');
+const { copyFiles, getFileMatchers } = builderRequire('app-builder-lib/out/fileMatcher.js');
 const { PlatformPackager } = builderRequire('app-builder-lib/out/platformPackager.js');
 const { archFromString } = createRequire(builderRequire.resolve('app-builder-lib'))('builder-util');
 const config = resolveProductConfig({ environment: { ...productEnvironment('selected'), PRODUCT_DISPLAY_NAME: 'Selected Agent', PRODUCT_DESKTOP_EXECUTABLE: 'selected-runtime' } });
@@ -36,4 +38,32 @@ it.each([
     { platform, arch }, join, '/release', identity, 'selected-runtime',
   );
   expect(actual).toBe(expected);
+});
+
+it.each([
+  ['linux', 'selected-runtime'],
+  ['mac', 'selected-runtime'],
+  ['win', 'selected-runtime.exe'],
+])('packages only the selected runtime for %s from a reused staging directory', async (target, runtime) => {
+  const project = mkdtempSync(join(tmpdir(), 'desktop-resources-'));
+  onTestFinished(() => rmSync(project, { recursive: true, force: true }));
+  const staging = join(project, 'resources-bin');
+  const output = join(project, 'release');
+  const resources = join(output, 'resources');
+  mkdirSync(staging);
+  mkdirSync(resources, { recursive: true });
+  for (const name of ['selected-runtime', 'selected-runtime.exe', 'previous-runtime']) {
+    writeFileSync(join(staging, name), name);
+  }
+
+  const matchers = getFileMatchers(builderConfig, 'extraResources', resources, {
+    defaultSrc: project,
+    globalOutDir: output,
+    customBuildOptions: builderConfig[target],
+    macroExpander: value => value,
+  });
+  await copyFiles(matchers);
+
+  expect(readdirSync(resources)).toEqual([runtime]);
+  expect(readFileSync(join(resources, runtime), 'utf8')).toBe(runtime);
 });

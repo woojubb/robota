@@ -2,11 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const components = {
-  platform: 'apps/agent-server',
-  desk: 'apps/agent-desk',
-  assistant: 'apps/assistant',
-};
+import { hostedServices as components } from '../../products/distributions.mjs';
+
 const workflow = '.github/workflows/platform-deliver.yml';
 const full = () => ({ platform: true, desk: true, assistant: true });
 

@@ -6,7 +6,7 @@ import { createTestProductRuntime } from '../../__tests__/helpers/product-runtim
  * session itself. A plain `--serve` still ends on it.
  */
 
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -72,6 +72,15 @@ afterEach(() => {
     process.removeListener(signal, listener);
   for (const restore of restores.splice(0)) restore();
 });
+
+function setInteractiveTerminal(interactive: boolean): void {
+  const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
+  Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: interactive });
+  restores.push(() => {
+    if (tty) Object.defineProperty(process.stdout, 'isTTY', tty);
+    else Reflect.deleteProperty(process.stdout, 'isTTY');
+  });
+}
 
 /**
  * Stand in for the launcher on this process's readiness channel: acknowledge the runtime's ready
@@ -265,39 +274,62 @@ describe('a command in a served runtime', () => {
     expect(shutdown).not.toHaveBeenCalled();
   });
 
-  it('shuts down the runtime host when monitor startup fails', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'monitor-start-failure-'));
-    const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
-    Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: true });
-    try {
-      const options = serveOptions({ open: true }, {});
+  it.each([
+    ['standalone CLI', 'CLI has no local browser files (dist/web). Use the npm CLI or the desktop app.'],
+    ['separate product', 'webRoot containing index.html'],
+  ])('refuses missing browser files before the %s can bind a listener', async (product, advice) => {
+    setInteractiveTerminal(true);
+    const options = serveOptions({ open: true }, {});
+    // The source module has no adjacent built web assets, as in a standalone CLI.
+    if (product === 'separate product') {
+      const webRoot = mkdtempSync(join(tmpdir(), 'monitor-missing-'));
+      restores.push(() => rmSync(webRoot, { recursive: true, force: true }));
       options.productRuntime = {
         ...options.productRuntime,
-        artifact: { version: '1.0.0', webRoot: join(directory, 'missing') },
+        artifact: { version: '1.0.0', webRoot },
       };
-      options.getMonitorWsUrl = () => 'ws://127.0.0.1:1?token=dummy';
-      await expect(runServeMode(options)).rejects.toThrow();
-      expect(shutdown).toHaveBeenCalledExactlyOnceWith('Monitor could not be served');
-    } finally {
-      if (tty) Object.defineProperty(process.stdout, 'isTTY', tty);
-      else Reflect.deleteProperty(process.stdout, 'isTTY');
-      rmSync(directory, { recursive: true, force: true });
     }
+    await vi.mocked(startRuntimeHost).withImplementation(
+      async () => {
+        throw new Error('Unexpected runtime startup');
+      },
+      async () => {
+        await expect(runServeMode(options)).rejects.toThrow(advice);
+        expect(startRuntimeHost).not.toHaveBeenCalled();
+      },
+    );
+    expect(shutdown).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['monitor files disappear', 'ENOENT'],
+    ['the transport has no address', 'requires a listening WebSocket transport'],
+  ])('shuts down the runtime host when %s during startup', async (failure, reason) => {
+    setInteractiveTerminal(true);
+    const webRoot = mkdtempSync(join(tmpdir(), 'monitor-start-failure-'));
+    restores.push(() => rmSync(webRoot, { recursive: true, force: true }));
+    writeFileSync(join(webRoot, 'index.html'), '<html></html>');
+    const options = serveOptions({ open: true }, {});
+    options.productRuntime = {
+      ...options.productRuntime,
+      artifact: { version: '1.0.0', webRoot },
+    };
+    if (failure === 'monitor files disappear') {
+      options.getMonitorWsUrl = () => {
+        rmSync(webRoot, { recursive: true, force: true });
+        return 'ws://127.0.0.1:1?token=dummy';
+      };
+    }
+    await expect(runServeMode(options)).rejects.toThrow(reason);
+    expect(shutdown).toHaveBeenCalledExactlyOnceWith('Monitor could not be served');
   });
 
   it('refuses noninteractive monitor startup before starting the runtime host', async () => {
-    const tty = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY');
-    Object.defineProperty(process.stdout, 'isTTY', { configurable: true, value: false });
-    vi.mocked(startRuntimeHost).mockClear();
-    try {
-      await expect(runServeMode(serveOptions({ open: true }, {}))).rejects.toThrow(
-        'Opening the monitor requires an interactive terminal',
-      );
-      expect(startRuntimeHost).not.toHaveBeenCalled();
-    } finally {
-      if (tty) Object.defineProperty(process.stdout, 'isTTY', tty);
-      else Reflect.deleteProperty(process.stdout, 'isTTY');
-    }
+    setInteractiveTerminal(false);
+    await expect(runServeMode(serveOptions({ open: true }, {}))).rejects.toThrow(
+      'Opening the local browser view requires an interactive terminal',
+    );
+    expect(startRuntimeHost).not.toHaveBeenCalled();
   });
 
   it('never stops or restarts a daemon, and tells the client how to restart it', async () => {

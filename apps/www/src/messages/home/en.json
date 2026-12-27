@@ -21,9 +21,9 @@
       "title": "Host my own assistant",
       "body": "Personal agent · Server setup and backups"
     },
-    "workspace": {
-      "title": "Code in a window",
-      "body": "Desktop app or local browser setup"
+    "desktop": {
+      "title": "Download the desktop app",
+      "body": "Runs on your computer without a separate CLI install"
     }
   },
   "jumpLabel": "On this page",
@@ -91,7 +91,7 @@
     },
     "interfaces": {
       "title": "Interfaces",
-      "body": "Use the same session from a terminal, script, browser, or protocol."
+      "body": "Work in the terminal or desktop app, run scripts, and connect other devices."
     },
     "build": {
       "title": "Build your own",
@@ -188,8 +188,8 @@
       "body": "Run a prompt from a script or pipe and receive text, JSON, or streaming JSON. Request output that follows a schema, or let the agent work toward a goal over multiple turns."
     },
     "gui": {
-      "title": "Browser GUI and desktop app",
-      "body": "Serve the current workspace GUI on a loopback address and open it in a browser. The desktop app in the repository displays the same GUI through the workspace daemon."
+      "title": "Local browser view for the CLI",
+      "body": "Run this command with the npm CLI and enter the code from your terminal. The page opens on your computer and disconnects when the command exits."
     },
     "http": {
       "title": "HTTP and other transports",
@@ -234,7 +234,7 @@
   },
   "cliEyebrow": "The coding CLI",
   "cliTitle": "Run an agent in your terminal.",
-  "cliLead": "The coding CLI is a maintained interface built on the shared framework. The same runtime supports the terminal UI, scripts, background sessions, browser GUI, and other services.",
+  "cliLead": "Work interactively in the terminal or automate tasks with scripts. The npm CLI also offers an optional browser view on your computer.",
   "cliFlows": [
     {
       "title": "Work interactively",
@@ -250,7 +250,7 @@
     },
     {
       "title": "Connect other interfaces and services",
-      "body": "Open the browser GUI, accept HTTP clients with a bearer token, or act as an MCP server."
+      "body": "Open the npm CLI’s local browser view, accept HTTP clients with a bearer token, or run the CLI as an MCP server."
     },
     {
       "title": "Connect to your other sessions",
@@ -366,19 +366,23 @@
   "packagesLink": "Browse the package index",
   "installEyebrow": "Install",
   "installTitle": "Choose how to run it.",
-  "installLead": "The npm CLI and Node examples need Node.js 22.12 or later. The standalone binary needs nothing else installed.",
+  "installLead": "The npm CLI and Node examples require Node.js 22.12 or later. The standalone CLI runs without Node.js.",
   "installOptions": {
+    "desktop": {
+      "title": "Desktop app",
+      "body": "Choose the robota-desktop file for macOS, Windows, or Linux. The app includes its own runtime."
+    },
     "npx": {
-      "title": "Run without installing",
+      "title": "Run the CLI with npx",
       "body": "Fetch and start the latest CLI with npx."
     },
     "global": {
-      "title": "Install globally",
+      "title": "Install the CLI with npm",
       "body": "Install the CLI on your PATH with npm."
     },
     "binary": {
-      "title": "Standalone binary",
-      "body": "The installer picks the binary for your OS and CPU from the latest release and verifies its SHA-256 checksum. Binaries are unsigned, so macOS and Windows may warn."
+      "title": "Standalone CLI",
+      "body": "The installer downloads the terminal binary for your system and verifies its SHA-256 checksum. For the local browser view, use the npm CLI."
     },
     "sdk": {
       "title": "Embed the minimal SDK",

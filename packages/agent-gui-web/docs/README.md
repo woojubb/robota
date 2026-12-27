@@ -1,7 +1,7 @@
 # @robota-sdk/agent-gui-web — docs
 
-The GUI as a web app. A `private` product-shell package: the desktop app (`apps/agent-app`) loads
-its build, the configured CLI serves it with `--serve --open`, and it runs in a browser for development:
+Build both renderers with `build`, or select `build:desktop` or `build:cli-browser` for one.
+The desktop installer and npm CLI consume their respective output directories.
 
 ```bash
 pnpm gui:dev                                             # page and configured CLI --serve from source, hot reload

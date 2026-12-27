@@ -32,7 +32,7 @@ the crash policy, then calls `startCli()`, which supplies the terminal presentat
 | Entry                 | What it does                                                                                                      | Used by                                  |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | `src/bin.ts`          | Hardens the process, then `startCliEntry()` → `startCli()` → `startCliCore(options, host, runners, presentation)` | The `__PRODUCT_CLI_NAME__` binary        |
-| `src/headless-bin.ts` | `startCliCore({ productRuntime }, host, runners)` with no presentation; accepts only `--serve`                    | The desktop app's headless runtime build |
+| `src/headless-bin.ts` | `startCliCore({ productRuntime }, host, runners)` with no presentation; accepts only `--serve`                    | Serve-only runtime consumers |
 | `src/index.ts`        | Exports `startCli`, `startCliEntry`, `createProductCliHost`, `IStartCliOptions` and the hosted-execution API      | Code that embeds the CLI                 |
 | `src/product-host.ts` | `createProductCliHost()`: binds one consumer executable to a fixed product identity (`./host`)                    | A separate product built on the CLI      |
 | `src/desktop-host.ts` | The desktop controller for trust admission, daemon start and the loopback endpoint (`./desktop-host`)             | A consumer's Electron main process       |
@@ -156,9 +156,10 @@ Each mode receives the registry:
   agent-framework.
 - **Print mode** — no transports.
 
-The CLI does not own WebSocket protocol framing. With `--serve --open` it serves the GUI web app
-(built from `packages/agent-gui-web` and copied into `dist/web`) on a separate localhost server and
-points it at the WebSocket port; the transport itself serves no UI.
+With `--serve --open` the npm CLI serves its optional browser view on a separate localhost
+server. It packages `agent-gui-web/dist/cli-browser` as `dist/web`. The standalone executable
+has no browser files, so requesting the view fails before the listener starts. The transport
+owns WebSocket framing and serves no UI.
 
 ### Exit and other host actions
 

@@ -19,7 +19,7 @@ export type HomeCopy = {
     desk: Titled;
     frontDesk: Titled;
     selfHosted: Titled;
-    workspace: Titled;
+    desktop: Titled;
   };
   jumpLabel: string;
   jumpLinks: { features: string; cli: string; safety: string; architecture: string; install: string };
@@ -78,7 +78,7 @@ export type HomeCopy = {
   installEyebrow: string;
   installTitle: string;
   installLead: string;
-  installOptions: { npx: Titled; global: Titled; binary: Titled; sdk: Titled };
+  installOptions: { desktop: Titled; npx: Titled; global: Titled; binary: Titled; sdk: Titled };
   binaryUnix: string;
   binaryWindows: string;
   releasesLink: string;

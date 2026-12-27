@@ -93,12 +93,21 @@ import {
 afterAll(cleanupTestProductRuntimes);
 afterEach(() => vi.useRealTimers());
 
-it('requires separate-product assets rather than serving the installed CLI monitor', () => {
+it('requires a separate product to supply its own browser entry file', () => {
   const runtime = createTestProductRuntime('cedar');
-  expect(resolveProductWebRoot({ ...runtime, artifact: { version: '1.2.3' } })).toBeNull();
-  expect(
-    resolveProductWebRoot({ ...runtime, artifact: { version: '1.2.3', webRoot: '/consumer/web' } }),
-  ).toBe('/consumer/web');
+  const artifact = { version: '1.2.3' };
+  const webRoot = mkdtempSync(join(tmpdir(), 'consumer-web-'));
+  const consumer = { ...runtime, artifact: { ...artifact, webRoot } };
+  try {
+    expect(() => resolveProductWebRoot({ ...runtime, artifact })).toThrow(
+      'webRoot containing index.html',
+    );
+    expect(() => resolveProductWebRoot(consumer)).toThrow('webRoot containing index.html');
+    writeFileSync(join(webRoot, 'index.html'), '<html></html>');
+    expect(resolveProductWebRoot(consumer)).toBe(webRoot);
+  } finally {
+    rmSync(webRoot, { recursive: true, force: true });
+  }
 });
 
 /**
@@ -162,7 +171,10 @@ describe('startMonitorUiServer', () => {
   it('does not expose the token before a valid local login', async () => {
     const landing = await fetch(`${server.url}/`);
     expect(landing.status).toBe(200);
-    expect(await landing.text()).not.toContain('dummy-token');
+    const page = await landing.text();
+    expect(page).not.toContain('dummy-token');
+    expect(page).toContain('<title>test-product Agent CLI · Local browser</title>');
+    expect(page).toContain('Open local session');
     expect((await fetch(`${server.url}/index.html`)).status).toBe(403);
     const bad = await fetch(`${server.url}/__monitor_login`, {
       method: 'POST',
@@ -336,19 +348,8 @@ describe('startMonitorUiServer', () => {
   });
 });
 
-/**
- * `--serve --open` names the running session the person just opened, not an observability tool.
- */
-describe('servedAtMessage', () => {
-  it('says test-product Agent is open, not "Web monitor"', () => {
-    expect(servedAtMessage('http://127.0.0.1:4321', createTestProductRuntime())).toBe(
-      'test-product Agent is open at http://127.0.0.1:4321\n',
-    );
-  });
-
-  it('never says "web monitor"', () => {
-    expect(
-      servedAtMessage('http://127.0.0.1:1', createTestProductRuntime()).toLowerCase(),
-    ).not.toContain('monitor');
-  });
+it('identifies the local browser as a view of the terminal session', () => {
+  expect(servedAtMessage('http://127.0.0.1:4321', createTestProductRuntime())).toBe(
+    'Local browser view for test-product Agent CLI is open at http://127.0.0.1:4321\n',
+  );
 });

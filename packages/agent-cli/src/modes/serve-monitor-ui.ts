@@ -1,15 +1,11 @@
 /**
- * Serve the GUI web app (`packages/agent-gui-web`, copied to this package's
- * `dist/web`) over a localhost-only HTTP server, injecting the live `ws-url` into `index.html`. This is the
- * CLI OWNING and SERVING its own GUI (a localhost-origin surface) — the secure replacement for a deployed
- * page reaching into `localhost`. Kept SEPARATE from the WS transport (a neutral library must not serve a UI).
- *
- * The WS URL contains the transport credential, so the index is served through the shared access-code
- * GUI server in `agent-local-host`, which every product that serves its GUI on this machine uses.
+ * `--serve --open` gives a CLI session an optional local browser view. The CLI assembles
+ * `dist/web` from the shared web assets and serves it separately from the WebSocket transport.
+ * The injected WebSocket URL contains a credential, so the loopback server requires an access code.
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -26,27 +22,32 @@ export interface IMonitorUiServer {
   close: () => Promise<void>;
 }
 
-/**
- * What `--serve --open` prints once the page is up. "The product", not "web monitor" — the
- * person opening it is looking at their own running session, not a separate observability tool.
- */
-export function servedAtMessage(url: string, runtime: ICliRuntimeContext): string {
-  return `${runtime.config.identity.displayName} is open at ${url}\n`;
+// The access code must stay with the person opening the local session.
+export function requireLocalBrowserTerminal(): void {
+  if (!process.stdout.isTTY) {
+    throw new Error('Opening the local browser view requires an interactive terminal for its access code.');
+  }
 }
 
-/**
- * Resolve the built web-monitor asset root (`dist/web`, assembled from a pinned web-producer generation).
- * From the compiled module at `dist/node/…`, the assets sit at `dist/web`. Returns null if not present (a
- * dev tree without a CLI build) — the caller then skips serving the UI without failing the WS host.
- */
-export function resolveWebRoot(): string | null {
-  const candidate = fileURLToPath(new URL('../web', import.meta.url));
-  return existsSync(join(candidate, 'index.html')) ? candidate : null;
+export function servedAtMessage(url: string, runtime: ICliRuntimeContext): string {
+  return `Local browser view for ${runtime.config.identity.displayName} CLI is open at ${url}\n`;
 }
 
 /** A separate product serves only assets explicitly packaged by its own entry. */
-export function resolveProductWebRoot(runtime: ICliRuntimeContext): string | null {
-  return runtime.artifact === undefined ? resolveWebRoot() : (runtime.artifact.webRoot ?? null);
+export function resolveProductWebRoot(runtime: ICliRuntimeContext): string {
+  const { artifact } = runtime;
+  const root = artifact === undefined
+    ? fileURLToPath(new URL('../web', import.meta.url))
+    : artifact.webRoot;
+  if (root && statSync(join(root, 'index.html'), { throwIfNoEntry: false })?.isFile()) return root;
+
+  const product = runtime.config.identity.displayName;
+  if (artifact !== undefined) {
+    throw new Error(`${product} CLI has no local browser files. Supply a webRoot containing index.html.`);
+  }
+  throw new Error(
+    `${product} CLI has no local browser files (dist/web). Use the npm CLI or the desktop app.`,
+  );
 }
 
 /** The CLI's index additions: the live WS URL and the public product configuration. */
@@ -64,7 +65,14 @@ export async function startMonitorUiServer(
   wsUrl: string,
   runtime: ICliRuntimeContext,
 ): Promise<IMonitorUiServer> {
-  return startLoopbackGuiServer({ webRoot, headHtml: monitorHead(wsUrl, runtime) });
+  return startLoopbackGuiServer({
+    webRoot,
+    headHtml: monitorHead(wsUrl, runtime),
+    labels: {
+      title: `${runtime.config.identity.displayName} CLI · Local browser`,
+      submit: 'Open local session',
+    },
+  });
 }
 
 /** Best-effort open of `url` in the default browser (macOS `open`, Windows `start`, else `xdg-open`). */

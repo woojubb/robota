@@ -128,6 +128,13 @@ ask for permission is denied. Without `projectAccess`, a query runs Restricted: 
 
 ### Use the CLI coding assistant
 
+Use `__PRODUCT_CLI_NAME__` in your terminal. If your distribution offers the npm CLI,
+run `__PRODUCT_CLI_NAME__ --serve --open` to open its optional [local browser view](./content/guide/gui.md#in-a-browser).
+The session ends when you stop the command. The standalone CLI binary omits the browser files.
+
+If available, the [desktop app](__PROJECT_REPOSITORY_URL__/releases/latest) includes its own runtime
+and works without a separate CLI installation.
+
 ```bash
 # Try the CLI built from these libraries (no install needed)
 npx @robota-sdk/agent-cli
@@ -305,7 +312,7 @@ The `/workflows` command uses a separately maintained workflow library bundled i
 
 Some workspace packages are **private** and never published to npm on their own:
 
-- `agent-gui-web`, the GUI web app that the desktop app loads and `__PRODUCT_CLI_NAME__ --serve --open` serves.
+- `agent-gui-web`, the shared interface for the desktop app and the CLI’s local browser view.
 - `agent-local-host`, Node host authority for owner-protected local runtime state.
 - `agent-organization-host`, an operator-owned organization broker with workload verification and
   durable hierarchical budgets.
