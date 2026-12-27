@@ -14,7 +14,7 @@ jobs:
       - name: Observe the native process before consuming its diagnostics
         shell: python
         run: |
-          import ctypes as ct, hashlib, json, msvcrt, os, platform, secrets, socket
+          import ctypes as ct, hashlib, json, msvcrt, os, platform, secrets
           import re, subprocess as sp, sys, tempfile, threading, time
           from pathlib import Path
 
@@ -61,19 +61,19 @@ jobs:
           s.onerror = () => process.exit(3);
           setTimeout(() => process.exit(4), 10000);
           """
-          def pending(p):
+          def peek(p):
+              # Inspect the kernel pipe without removing bytes or starting a stream reader.
               size = ct.c_ulong()
+              buf = ct.create_string_buffer(4096)
               h = ct.c_void_p(msvcrt.get_osfhandle(p.stderr.fileno()))
-              return size.value if ct.windll.kernel32.PeekNamedPipe(h,None,0,None,ct.byref(size),None) else None
+              return buf.raw[:size.value] if ct.windll.kernel32.PeekNamedPipe(h,buf,len(buf),ct.byref(size),None,None) else b''
 
           def observe(args, action):
               ctx = isolate()
               server = args == ['--serve','--no-session-persistence']
+              port = None
               if server:
-                  with socket.socket() as s:
-                      s.bind(('127.0.0.1',0))
-                      port = s.getsockname()[1]
-                  ctx['env'].update(PRODUCT_WS_PORT=str(port), PRODUCT_WS_TOKEN=secrets.token_hex(32))
+                  ctx['env'].update(PRODUCT_WS_PORT='0',PRODUCT_WS_TOKEN=secrets.token_hex(32))
               p = sp.Popen([exe,*args], **ctx, stdin=sp.DEVNULL, stdout=sp.DEVNULL, stderr=sp.PIPE, bufsize=0)
               result = dict(command=' '.join([exe.name,*args]), action=action)
               data = bytearray()
@@ -86,23 +86,26 @@ jobs:
                   if server:
                       limit = time.monotonic()+10
                       while p.poll() is None and time.monotonic()<limit:
-                          try:
-                              with socket.create_connection(('127.0.0.1',port),timeout=0.25): break
-                          except OSError: pass
+                          line = re.search(rb'WebSocket listening on ws://127\.0\.0\.1:(\d+)\r?\n',data if action == 'drain' else peek(p))
+                          if line:
+                              port = int(line[1])
+                              ctx['env']['PRODUCT_WS_PORT'] = str(port)
+                              break
+                          time.sleep(0.01)
                       else: raise RuntimeError('no listener')
                       ws = sp.run(['node','-e',driver],env=dict(ctx['env'],ACTION=action),cwd=ctx['cwd'],capture_output=True,timeout=15)
                       result['driver'] = ws.returncode
                       result['wire'] = ws.stdout.decode().strip()
                       if result['wire'] != ('authenticated' if action == 'terminate' else 'exit-acknowledged'):
                           raise RuntimeError('no acknowledgement')
-                  if action != 'drain': result['queued'] = pending(p)
+                  if action != 'drain': result['queued'] = len(peek(p))
                   t = time.monotonic()
                   if action == 'terminate': p.kill()
                   try: result['initialExit'] = p.wait(10)
                   except sp.TimeoutExpired: result['initialExit'] = 'held'
                   result['initialMs'] = round((time.monotonic()-t)*1000)
                   if action != 'drain':
-                      result['beforeRead'] = pending(p)
+                      result['beforeRead'] = len(peek(p))
                       reader.start()
                   t = time.monotonic()
                   result['afterReadExit'] = p.wait(5)
@@ -116,7 +119,7 @@ jobs:
                   reader.join(3)
                   result.update(eof=not reader.is_alive(), bytes=len(data), sha256=hashlib.sha256(data).hexdigest(),
                       announced=server and ('WebSocket listening on ws://127.0.0.1:'+str(port)).encode() in data)
-                  if 'error' in result:
+                  if 'error' in result and server:
                       text = data.decode(errors='replace').replace(str(root),'<root>').replace(ctx['env']['PRODUCT_WS_TOKEN'],'<redacted>')
                       text = re.sub(r'[\w=-]{22,}|[A-Za-z]:[^\s]+','<redacted>',text)
                       print('Startup diagnostics',json.dumps(text[:1200]),flush=True)
@@ -124,3 +127,5 @@ jobs:
               return 'error' not in result and result['eof'] and (not server or result['announced'])
 
           assert observe(['--serve','--no-session-persistence'],'drain')
+          assert observe(['--serve','--no-session-persistence'],'unread')
+          assert observe(['--serve','--no-session-persistence'],'terminate')
