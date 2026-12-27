@@ -3,6 +3,7 @@
 import { Gauge, Shield, Sparkles } from 'lucide-react';
 import { useRef, useState } from 'react';
 
+import { chatControlHint } from './chat-controls.js';
 import { ConfirmDialog } from './Dialog.js';
 import { modelMenuLabel } from './model-menu-label.js';
 import { PopupMenu } from './PopupMenu.js';
@@ -59,7 +60,7 @@ function StatusChip({
   chipLabel,
   value,
   icon,
-  connected,
+  disabledHint,
   warning = false,
   menuLabel,
   sections,
@@ -68,7 +69,7 @@ function StatusChip({
   chipLabel: string;
   value: string;
   icon: React.ReactElement;
-  connected: boolean;
+  disabledHint?: string;
   warning?: boolean;
   menuLabel: string;
   sections: readonly IPopupMenuSection[];
@@ -87,8 +88,8 @@ function StatusChip({
         aria-expanded={open}
         // Below `md` the value text is hidden (icon-only) — the tooltip is where it stays
         // reachable on hover and keyboard focus, so it always carries the value, not just "Change X".
-        title={connected ? `${chipLabel}: ${value}` : 'Reconnecting…'}
-        disabled={!connected}
+        title={disabledHint ?? `${chipLabel}: ${value}`}
+        disabled={disabledHint !== undefined}
         onClick={() => {
           onOpen?.();
           setOpen(true);
@@ -130,6 +131,7 @@ export function StatusRow({
   onManageProviders,
   onSilentCommand,
   connected,
+  openingChat,
 }: {
   status: TSessionStatus | null;
   catalog: TCommandCatalog | null;
@@ -140,7 +142,9 @@ export function StatusRow({
   /** Applies a model/mode/effort choice without a conversation card (see the module doc). */
   onSilentCommand: (name: string, args?: string) => void;
   connected: boolean;
+  openingChat?: boolean;
 }): React.ReactElement {
+  const disabledHint = chatControlHint(connected, openingChat);
   const used =
     status?.context.usedPercentage !== undefined ? Math.round(status.context.usedPercentage) : null;
   // With no known context window there is no share to show, only the tokens in use.
@@ -223,7 +227,7 @@ export function StatusRow({
               chipLabel="mode"
               value={modeLabel(catalog, status.permissionMode)}
               icon={<Shield {...ICON_PROPS} />}
-              connected={connected}
+              disabledHint={disabledHint}
               warning={status.permissionMode === 'bypassPermissions'}
               menuLabel="Mode"
               sections={modeSections}
@@ -234,7 +238,7 @@ export function StatusRow({
             chipLabel="model"
             value={status.model}
             icon={<Sparkles {...ICON_PROPS} />}
-            connected={connected}
+            disabledHint={disabledHint}
             menuLabel="Model"
             sections={modelSections}
             onOpen={onRequestModelList}
@@ -244,7 +248,7 @@ export function StatusRow({
               chipLabel="effort"
               value={EFFORT_LEVEL_LABELS[status.effort]}
               icon={<Gauge {...ICON_PROPS} />}
-              connected={connected}
+              disabledHint={disabledHint}
               menuLabel="Effort"
               sections={effortSections}
             />

@@ -41,8 +41,8 @@ function useWorkspaceDocumentTitle(workspace: { readonly name: string } | undefi
 
 /**
  * The bar over the conversation: the app's name when no sidebar carries it, the workspace folder and
- * the current session's title, the Chat / Usage / Project switch, and the connection state. The
- * state is a dot while all is well and says itself in words once it is not.
+ * the current session's title and the Chat / Usage / Project switch. A browser session also
+ * shows the connection it depends on. The desktop workspace handles that in the background.
  */
 export function SessionTitleBar({
   status,
@@ -125,7 +125,7 @@ export function SessionTitleBar({
             </button>
           ))}
         </nav>
-        {bannerShown ? null : (
+        {surface === 'app' || bannerShown ? null : (
           <span className="flex items-center gap-2" title={state.label}>
             <span className={`h-2 w-2 rounded-full ${state.dot}`} />
             {status === 'connected' ? (
@@ -177,18 +177,23 @@ export function ConnectionBanner({
   if (!openingChat && !connectionLost && !everConnectedRef.current && onHostedRetry === undefined)
     return null;
 
+  if (openingChat && !connectionLost) {
+    return (
+      <div role="status" className={`${BANNER_COLUMN} flex-shrink-0 pt-3 text-[13.5px] text-muted-foreground`}>
+        Opening chat…
+      </div>
+    );
+  }
   if (!connectionLost) {
     return (
       <div role="status" className={`${BANNER_COLUMN} flex-shrink-0 pt-3`}>
         <div className="flex items-center gap-2.5 rounded-xl bg-warning/15 px-4 py-2.5 text-[13.5px] text-foreground">
           <span className="h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-warning" aria-hidden="true" />
-          {openingChat
-            ? 'Opening chat…'
-            : onHostedRetry === undefined
-              ? 'Connection lost. Reconnecting…'
-              : everConnectedRef.current
-                ? 'Connection interrupted. Reconnecting to your Personal Agent…'
-                : 'Connecting to your Personal Agent…'}
+          {onHostedRetry === undefined
+            ? 'Connection lost. Reconnecting…'
+            : everConnectedRef.current
+              ? 'Connection interrupted. Reconnecting to your Personal Agent…'
+              : 'Connecting to your Personal Agent…'}
         </div>
       </div>
     );
