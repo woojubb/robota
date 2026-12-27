@@ -20,7 +20,7 @@ export default function RootLayout({
   children: ReactNode;
 }>): ReactElement {
   return (
-    <html lang="en" className="h-full">
+    <html lang="en" className="h-full" data-pd-palette="graphite">
       <body>
         {/* /remote (the only route this app hosts) already renders its own `main`
             landmark — `RemoteClient` owns it in every state, including `ConversationView`'s own once

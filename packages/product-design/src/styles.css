@@ -37,6 +37,34 @@ div[data-astryx-theme='neutral'] {
   --pd-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
 }
 
+/* Agent hosts opt in on the document so the first paint, portals and nested themes agree. */
+:root[data-pd-palette='graphite'] {
+  color-scheme: light dark;
+}
+:root[data-pd-palette='graphite'],
+:root[data-pd-palette='graphite'] [data-astryx-theme='neutral'] {
+  --pd-canvas: light-dark(#fdfdfc, #202021);
+  --pd-panel: light-dark(#fff, #282829);
+  --pd-rail: light-dark(#f5f5f4, #19191a);
+  --pd-ink: light-dark(#242425, #ededee);
+  --pd-muted: light-dark(#5e5e60, #b9b9bb);
+  --pd-rule: light-dark(#dededc, #404042);
+  --pd-accent: light-dark(#29292a, #ebebec);
+  --pd-on-accent: light-dark(#fff, #1e1e1f);
+  --pd-soft: light-dark(#e8e8e6, #353536);
+  --pd-highlight: var(--pd-muted);
+  --pd-mark: var(--pd-accent);
+  --pd-on-mark: var(--pd-on-accent);
+}
+/* Interpolating both ink and surface makes text disappear mid-way through a system theme change. */
+:root[data-pd-palette='graphite'] .transition-colors {
+  transition-property: none;
+}
+:root[data-pd-palette='graphite'] .agent-ui,
+:root.agent-ui[data-pd-palette='graphite'] {
+  --success: var(--pd-ink);
+}
+
 [data-astryx-theme='neutral'] {
   --color-accent: var(--pd-accent);
   --color-text-primary: var(--pd-ink);
@@ -57,7 +85,7 @@ div[data-astryx-theme='neutral'] {
 [data-astryx-theme] .agent-ui {
   --background: var(--pd-canvas);
   --foreground: var(--pd-ink);
-  --sidebar: var(--pd-panel);
+  --sidebar: var(--pd-rail, var(--pd-panel));
   --card: var(--pd-panel);
   --card-foreground: var(--pd-ink);
   --raised: var(--pd-soft);
