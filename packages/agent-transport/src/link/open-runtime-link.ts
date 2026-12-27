@@ -273,9 +273,14 @@ class RuntimeLinkClient implements IOwnerRuntimeLinkClient {
     if (kind === 'grant' || frame.length > bound + LINK_FRAME_OVERHEAD_BYTES) {
       throw new RangeError('The runtime sent a frame it may not.');
     }
-    if (kind === 'session' && this.#cleanupOnly) return;
     const { plaintext } = this.#link.open(frame);
     if (kind === 'session') {
+      // Queued session frames precede the lock confirmation on the same ordered link.
+      // Authenticate them in order, then discard their contents before decoding.
+      if (this.#cleanupOnly) {
+        plaintext.fill(0);
+        return;
+      }
       const decoded = decodeFrame(textDecoder.decode(plaintext), decodeServerMessage);
       if (!decoded.ok)
         throw new RangeError('The runtime sent a session message that does not decode.');
