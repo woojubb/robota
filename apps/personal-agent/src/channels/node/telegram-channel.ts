@@ -105,17 +105,24 @@ export function privateBotChannel(options: IOptions): IChannelBinding {
       // Flush before submitting, then confirm by including the offset in the next poll.
       const claim = { owner, offset, at };
       files.write(name, JSON.stringify({ ...claim, pending: true }));
+      let uncertain = false;
       try {
         if (update.text === '/start') {
           await deliver(
             'Connected. Send your request here. Review and approve actions in the web Feed.',
           );
         } else {
-          await handler.onMessage({ conversationId: id, senderId: id, text: update.text });
+          const outcome = await handler.onMessage({
+            conversationId: id,
+            senderId: id,
+            text: update.text,
+          });
+          uncertain = outcome === 'uncertain';
         }
       } catch {
-        await notice(UNCERTAIN);
+        uncertain = true;
       }
+      if (uncertain) await notice(UNCERTAIN);
       files.write(name, JSON.stringify({ ...claim, pending: false }));
     }
   }

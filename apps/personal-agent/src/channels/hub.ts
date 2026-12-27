@@ -13,13 +13,14 @@ import type {
   IChannelApprovalAnswer,
   IChannelApprovalRequest,
   IChannelMessage,
+  TChannelOutcome,
 } from './port.js';
 
-/** Runs one turn for a channel conversation and returns the agent's reply. */
+/** Only an uninterrupted turn may share its reply. */
 export type TChannelTurn = (
   key: { readonly channel: string; readonly conversationId: string },
   text: string,
-) => Promise<string>;
+) => Promise<string | { readonly interrupted: true }>;
 
 /** Answers an approval waiting in the feed. */
 export type TChannelApprovalAnswer = (approvalId: string, approve: boolean) => Promise<void>;
@@ -111,24 +112,27 @@ export function createChannelHub(options: IChannelHubOptions): IChannelHub {
   };
 
   const handlerFor = (binding: IChannelBinding) => ({
-    async onMessage(message: IChannelMessage): Promise<void> {
+    async onMessage(message: IChannelMessage): Promise<TChannelOutcome> {
       if (!isOwner(binding, message.senderId)) {
         options.onRefused?.(binding.adapter.id, message.senderId);
-        return;
+        return 'ignored';
       }
-      // A failed turn, or a message before the agent runs, is told to the owner briefly; an adapter
-      // never receives the agent's failure.
-      let reply = NOT_ANSWERED;
+      // Once a turn starts, even a rejected execution can have effects. Do not send a partial
+      // reply, the underlying error or advice to retry. Let the adapter flag the claim for review.
       try {
-        if (receiver !== undefined)
-          reply = await receiver.runTurn(
-            { channel: binding.adapter.id, conversationId: message.conversationId },
-            message.text,
-          );
+        const reply =
+          receiver === undefined
+            ? NOT_ANSWERED
+            : await receiver.runTurn(
+                { channel: binding.adapter.id, conversationId: message.conversationId },
+                message.text,
+              );
+        if (typeof reply !== 'string') return 'uncertain';
+        await send(binding, message.conversationId, reply);
+        return 'answered';
       } catch {
-        reply = NOT_ANSWERED;
+        return 'uncertain';
       }
-      await send(binding, message.conversationId, reply);
     },
     async onApprovalAnswer(answer: IChannelApprovalAnswer): Promise<void> {
       // Only a structured action from the owner answers an approval; anyone else's is ignored.

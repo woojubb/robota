@@ -186,7 +186,7 @@ describe.each(implementations)('channel hub over the %s', (_name, build) => {
     expect(instance.channels()).toEqual([]);
   });
 
-  it('tells the owner briefly when a turn or an answer fails, and never passes the failure to the adapter', async () => {
+  it('suppresses uncertain replies while still reporting expired approval actions', async () => {
     const instance = createChannelHub({
       answerApproval: async () => {
         throw new Error('no longer waiting');
@@ -207,10 +207,6 @@ describe.each(implementations)('channel hub over the %s', (_name, build) => {
     await expect(channel.deliver('chat-1', 'owner-1', 'Hello')).resolves.toBeUndefined();
     await expect(channel.press('feed-9', true, 'owner-1')).resolves.toBeUndefined();
     expect(channel.sent).toEqual([
-      {
-        conversationId: 'chat-1',
-        text: 'Your agent could not answer that just now. Try again, or use the web UI.',
-      },
       { conversationId: 'dm', text: 'That approval is no longer waiting.' },
     ]);
   });

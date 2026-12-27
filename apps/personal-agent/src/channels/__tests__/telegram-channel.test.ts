@@ -4,6 +4,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { createStateFiles } from '../../base/host/node/state-files.js';
 import { createChannelHub } from '../hub.js';
+import { createChannelTurns } from '../turns.js';
+import { createUnitActivity } from '../../base/unit/activity.js';
+import { createMemoryGoalStore } from '../../testing/goals-memory-store.js';
+import { createApprovalRegistry } from '../../goals/approvals.js';
+import { GoalBook } from '../../goals/book.js';
+import type { TRunSession } from '../../goals/run-list.js';
+import type { IChannelReceiver } from '../hub.js';
 import { privateBotChannel } from '../node/telegram-channel.js';
 import type { IStateFiles } from '../../base/host/host.js';
 import type { TBotRequest, TBotResponse } from '../node/telegram-api.js';
@@ -17,13 +24,19 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(files.path, { recursive: true, force: true }));
 
-function agent(updates: TBotResponse[], replies: TBotResponse[] = [], notifications = false) {
+function agent(
+  updates: TBotResponse[],
+  replies: TBotResponse[] = [],
+  notifications = false,
+  receiver?: IChannelReceiver,
+) {
   const notices: string[] = [];
   const alert = Promise.withResolvers<void>();
   const turns: string[] = [];
   const attempts: TBotRequest[] = [];
   const waits: number[] = [];
   const claims: unknown[] = [];
+  const pendingAtWarning: unknown[] = [];
   let drained!: () => void;
   let release!: (r: TBotResponse) => void;
   const waiting = new Promise<void>((resolve) => {
@@ -37,14 +50,16 @@ function agent(updates: TBotResponse[], replies: TBotResponse[] = [], notificati
       throw new Error('No action');
     },
   });
-  hub.receive({
-    runTurn: async (key, text) => {
-      turns.push(text);
-      claims.push(JSON.parse(files.read(record) ?? '{}'));
-      return `${key.channel} replied to ${text}`;
+  hub.receive(
+    receiver ?? {
+      runTurn: async (key, text) => {
+        turns.push(text);
+        claims.push(JSON.parse(files.read(record) ?? '{}'));
+        return `${key.channel} replied to ${text}`;
+      },
+      interrupt: () => undefined,
     },
-    interrupt: () => undefined,
-  });
+  );
   const binding = privateBotChannel({
     owner,
     files,
@@ -54,6 +69,7 @@ function agent(updates: TBotResponse[], replies: TBotResponse[] = [], notificati
       waits.push(duration);
     },
     notice: async (text) => {
+      pendingAtWarning.push(JSON.parse(files.read(record) ?? '{}').pending);
       notices.push(text);
       alert.resolve();
     },
@@ -81,6 +97,7 @@ function agent(updates: TBotResponse[], replies: TBotResponse[] = [], notificati
     attempts,
     waits,
     notices,
+    pendingAtWarning,
     notified: alert.promise,
     binding,
   };
@@ -201,3 +218,53 @@ it('does not submit text after a checkpoint write failure', async () => {
   expect(current.attempts).toEqual([{ action: 'identify' }, { action: 'poll' }]);
   await current.close();
 });
+
+it.each(['partial', 'rejected'] as const)(
+  'warns before settling a %s turn and never replays it',
+  async (failure) => {
+    const book = new GoalBook({ store: createMemoryGoalStore() });
+    let submitted = 0;
+    const receiver = createChannelTurns({
+      activity: createUnitActivity(),
+      managed: false,
+      book,
+      approvals: createApprovalRegistry(book),
+      action: { tool: 'Act', describe: () => undefined, read: () => undefined },
+      openSession: () =>
+        ({
+          on: () => undefined,
+          abort: () => undefined,
+          shutdown: async () => undefined,
+          submit: async () => {
+            submitted++;
+            return {
+              turnId: 't',
+              completed:
+                failure === 'partial'
+                  ? Promise.resolve({ response: 'Private partial reply', interrupted: true })
+                  : Promise.reject(new Error('Private execution failure')),
+            };
+          },
+        }) as unknown as TRunSession,
+    });
+    const message = { kind: 'update', id: 12, text: 'Transfer' } as const;
+    const current = agent([message, message], [], false, receiver);
+    await current.start();
+    await current.waiting;
+    await current.close();
+    await receiver.stop();
+    const restart = agent([message]);
+    await restart.start();
+    await restart.waiting;
+    await restart.close();
+    expect(submitted).toBe(1);
+    expect(current.attempts.filter((item) => item.action === 'send')).toEqual([]);
+    expect(current.pendingAtWarning).toEqual([true]);
+    expect(current.notices).toEqual([
+      'A direct message or reply was interrupted. Check your chats and Feed before repeating a request. The agent will not repeat it automatically.',
+    ]);
+    expect(JSON.parse(files.read(record)!)).toEqual({ owner, at: now, offset: 13, pending: false });
+    expect(restart.turns).toEqual([]);
+    expect(restart.notices).toEqual([]);
+  },
+);
