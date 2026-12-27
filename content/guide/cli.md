@@ -876,10 +876,13 @@ through an owner link instead of a WebSocket token: `daemon start --json` prints
 
 ## Devices and remote control
 
-`/remote-control enable` pairs a phone or another browser to co-drive the running session over
-WebRTC. `/devices` manages this device's identity among your devices, `/peers` lists other live
-sessions and linked devices and sends them messages or files, and `/handoff` moves the conversation to
-another session or device. All four are user-only. See [Devices, Peers and Remote Control](./devices-and-remote.md).
+`/remote-control enable` pairs a browser with the running session over WebRTC.
+Start tasks in the terminal. Use the paired browser to follow the session, answer questions,
+and review permission requests.
+
+`/devices` manages your device identity. `/peers` lists other live sessions and linked devices
+and sends them messages or files. `/handoff` moves the conversation to another session or device.
+All four commands are user-only. See [Devices, Peers and Remote Control](./devices-and-remote.md).
 
 ## Command reference
 
@@ -1036,7 +1039,7 @@ available in the current session.
 | `/mcp [status\|approve\|reject\|revoke\|login\|logout\|reload\|skill-*]`   | MCP server trust, sign-in and skills                                  |
 | `/events [revoke <grant-id>]`                                              | External-event grants                                                 |
 | `/settings`                                                                | Enable or disable transports and set their options                    |
-| `/remote-control [enable\|stop\|status\|devices\|revoke]`                  | Pair a device to co-drive this session                                |
+| `/remote-control [enable\|stop\|status\|devices\|revoke]`                  | Pair a browser to follow this session and answer requests             |
 | `/devices [list\|init\|add\|join\|revoke\|recover]`                        | This device's identity among your devices                             |
 | `/peers [send\|send-file]`                                                 | Other live sessions and linked devices                                |
 | `/handoff [session-id]`                                                    | Move this conversation to another session or device                   |
