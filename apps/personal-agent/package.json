@@ -41,6 +41,7 @@
   },
   "devDependencies": {
     "@robota-sdk/agent-ui-web": "workspace:^",
+    "@robota-sdk/product-design": "workspace:^",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/react": "^16.1.0",
     "@types/node": "^22.0.0",

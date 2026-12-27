@@ -1,4 +1,5 @@
 /** What stands around every page outside: the name, the other language, the way in, and the small print. */
+import { ProductMark, ProductTheme } from '@robota-sdk/product-design';
 import type { ReactNode } from 'react';
 
 import { LOCALES } from '../../shared/contract';
@@ -22,13 +23,14 @@ export function Frame({
   const other = LOCALES.find((name) => name !== locale) ?? locale;
   const home = staticPath('landing', locale);
   return (
-    <>
+    <ProductTheme>
       <a className="skip" href="#content">
         {frame.skip}
       </a>
       <header className="top">
         <div className="page">
           <a className="brand" href={home} aria-label={frame.home}>
+            <ProductMark />
             {brand}
           </a>
           <nav>
@@ -60,6 +62,6 @@ export function Frame({
           </nav>
         </div>
       </footer>
-    </>
+    </ProductTheme>
   );
 }

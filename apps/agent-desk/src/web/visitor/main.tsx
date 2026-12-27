@@ -1,3 +1,5 @@
+import '@robota-sdk/product-design/styles.css';
+import { ProductTheme } from '@robota-sdk/product-design';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
@@ -13,6 +15,8 @@ const embedded = new URLSearchParams(location.search).get('embed') === '1';
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <VisitorPage slug={readSlug(location.pathname)} embedded={embedded} messages={{ en, ko }} />
+    <ProductTheme>
+      <VisitorPage slug={readSlug(location.pathname)} embedded={embedded} messages={{ en, ko }} />
+    </ProductTheme>
   </StrictMode>,
 );

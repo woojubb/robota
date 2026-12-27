@@ -1,9 +1,9 @@
+import { ProductMark } from '@robota-sdk/product-design';
 import type { ReactNode } from 'react';
 
 import { LOCALES, type TLocale } from '../../shared/contract';
 import { staticPath } from '../../shared/static-pages';
 import { useWords } from '../words';
-import { Bell } from '../ui/Icon';
 import { isPlainClick, Link } from './Link';
 import { useSite } from './context';
 import { readRoute, useAddress } from './router';
@@ -49,7 +49,7 @@ export function Brand() {
   const { t } = useWords();
   return (
     <Link className="brand" href="/" lang="en">
-      <Bell />
+      <ProductMark />
       <span>{t('common.brand')}</span>
     </Link>
   );
@@ -59,7 +59,7 @@ export function Brand() {
 export function Header({ children }: { children?: ReactNode }) {
   const { t, locale } = useWords();
   return (
-    <header className="site-head">
+    <header className="site-head" data-owner={children ? true : undefined}>
       <div className="page">
         <Brand />
         <nav>

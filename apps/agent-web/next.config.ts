@@ -6,6 +6,7 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
 });
 
 const nextConfig: NextConfig = {
+  transpilePackages: ['@robota-sdk/product-design', '@astryxdesign/core', '@astryxdesign/theme-neutral'],
   // ESLint configuration
   eslint: {
     // Do not run ESLint during builds. Lint is enforced separately (CI/PR),

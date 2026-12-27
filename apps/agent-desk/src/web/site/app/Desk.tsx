@@ -31,7 +31,6 @@ export function Desk() {
           </Link>
         )}
       </div>
-      <Moved />
       {failure && (
         <div className="failed">
           <Problem failure={failure} />
@@ -52,6 +51,7 @@ export function Desk() {
       )}
       {data && agents && (
         <>
+          <Overview agents={agents} />
           <div className="agents" role="table" aria-label={t('desk.title')}>
             <div role="row" className="agents-head">
               <span role="columnheader">{t('desk.agent')}</span>
@@ -68,7 +68,30 @@ export function Desk() {
           {full && <p className="aside">{t('desk.full', { limit: LIMITS.agentsPerOwner })}</p>}
         </>
       )}
+      <Moved />
     </main>
+  );
+}
+
+function Overview({ agents }: { agents: IAgentSummary[] }) {
+  const { t, number } = useWords();
+  const live = agents.filter((agent) => agent.published && !agent.suspended);
+  const unread = agents.reduce((sum, agent) => sum + agent.unreadMessages, 0);
+  return (
+    <dl className="agent-summary">
+      <div>
+        <dt>{t('site.agents')}</dt>
+        <dd>{number(agents.length)}</dd>
+      </div>
+      <div>
+        <dt>{t('state.live')}</dt>
+        <dd>{number(live.length)}</dd>
+      </div>
+      <div>
+        <dt>{t('desk.unread')}</dt>
+        <dd data-waiting={unread > 0 || undefined}>{number(unread)}</dd>
+      </div>
+    </dl>
   );
 }
 
@@ -107,10 +130,7 @@ function AgentRow({ agent }: { agent: IAgentSummary }) {
     <div role="row" className="agent-row">
       <span role="cell" className="agent-cell">
         <Monogram name={agent.name} accent={agent.accent} />
-        <Link
-          href={agentPath(agent.id, agent.unreadMessages > 0 ? 'messages' : 'knowledge')}
-          className="agent-link"
-        >
+        <Link href={agentPath(agent.id)} className="agent-link">
           {agent.name}
         </Link>
       </span>
@@ -120,11 +140,18 @@ function AgentRow({ agent }: { agent: IAgentSummary }) {
       <Today count={agent.messagesToday} limit={LIMITS.agentMessagesPerDay} />
       <span role="cell" className="unread">
         <span className="cell-label">{t('desk.unread')}</span>
-        {agent.unreadMessages > 0 ? (
-          <strong>{number(agent.unreadMessages)}</strong>
-        ) : (
-          <span className="soft">{t('desk.none')}</span>
-        )}
+        <Link
+          className="inbox-link"
+          href={agentPath(agent.id, 'messages')}
+          aria-label={`${agent.name} · ${t('desk.unread')} ${number(agent.unreadMessages)}`}
+        >
+          <Icon name="envelope" />
+          {agent.unreadMessages > 0 ? (
+            <strong>{number(agent.unreadMessages)}</strong>
+          ) : (
+            <span className="soft">{t('desk.none')}</span>
+          )}
+        </Link>
       </span>
     </div>
   );

@@ -26,12 +26,3 @@ export function Icon({ name }: { name: TIconName }) {
     </svg>
   );
 }
-
-/** The desk bell: the product's mark. */
-export function Bell() {
-  return (
-    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4.5 16a7.5 7.5 0 0 1 15 0M3 16h18M5 19.25h14M12 8.5V5.25M9.75 5.25h4.5" />
-    </svg>
-  );
-}

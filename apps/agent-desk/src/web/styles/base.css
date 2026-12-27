@@ -55,11 +55,11 @@ ol {
 h1,
 h2,
 h3 {
-  font-family: var(--serif);
-  font-weight: 400;
+  font-family: var(--sans);
+  font-weight: 650;
   text-wrap: balance;
   line-height: 1.15;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.035em;
 
   &:lang(ko) {
     line-height: 1.3;
@@ -78,7 +78,7 @@ p {
   text-wrap: pretty;
 }
 
-button,
+button:where(:not(.astryx-button)),
 input,
 textarea,
 select {
@@ -86,7 +86,7 @@ select {
   color: inherit;
 }
 
-button {
+button:where(:not(.astryx-button)) {
   cursor: pointer;
   background: none;
   border: 0;
@@ -99,6 +99,7 @@ button {
 }
 
 a {
+  text-decoration-line: underline;
   color: var(--accent);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;

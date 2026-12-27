@@ -11,12 +11,14 @@ export function ViewFrame({
   readonly children: ReactNode;
 }): React.ReactElement {
   return (
-    <section aria-label={title} className="flex h-full flex-col">
-      <header className="flex h-12 flex-shrink-0 items-center gap-2 border-b border-border px-4">
-        <h1 className="text-[15px] font-semibold">{title}</h1>
-        <div className="ml-auto flex items-center gap-2">{actions}</div>
+    <section aria-label={title} className="personal-view flex h-full flex-col">
+      <header className="personal-title">
+        <h1 className="min-w-0 break-words">{title}</h1>
+        <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="personal-content">{children}</div>
+      </div>
     </section>
   );
 }
@@ -52,7 +54,7 @@ export function Button({
       aria-label={label}
       aria-expanded={expanded}
       onClick={onClick}
-      className={`rounded-md px-3 py-1.5 text-[13px] font-medium disabled:opacity-50 ${tones[tone]}`}
+      className={`rounded-lg px-3 py-2 text-[14px] font-medium disabled:opacity-50 ${tones[tone]}`}
     >
       {children}
     </button>

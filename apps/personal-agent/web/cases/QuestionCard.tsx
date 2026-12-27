@@ -50,7 +50,10 @@ export function QuestionCard({
     }
   };
   return (
-    <li className={`rounded-lg border p-3 ${open ? 'border-warning' : 'border-border'}`}>
+    <li
+      data-pending={open}
+      className={`rounded-lg border p-3 ${open ? 'border-warning' : 'border-border'}`}
+    >
       <div className="flex items-baseline gap-2">
         <span className="text-[12px] font-medium uppercase tracking-wide text-subtle">
           Asks you
@@ -97,7 +100,11 @@ export function QuestionCard({
         </>
       ) : (
         <>
-          <p role="status" className="mt-2 whitespace-pre-wrap text-[13px] text-muted-foreground">
+          <p
+            role="status"
+            aria-label="Answer"
+            className="mt-2 whitespace-pre-wrap text-[13px] text-muted-foreground"
+          >
             {settled(question)}
           </p>
           {question.state === 'answered' && question.resolution !== undefined && (

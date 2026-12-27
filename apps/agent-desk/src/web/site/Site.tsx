@@ -1,3 +1,4 @@
+import { ProductTheme } from '@robota-sdk/product-design';
 import {
   lazy,
   Suspense,
@@ -74,16 +75,18 @@ export function Site({ LegalPage = LazyLegalPage }: ISiteProps) {
     [chooseLocale],
   );
   return (
-    <WordsContext value={words}>
-      <SiteContext value={site}>
-        <a className="skip" href="#content">
-          {words.t('site.skip')}
-        </a>
-        <Suspense fallback={<Waiting />}>
-          <Page route={route} path={path} LegalPage={LegalPage} />
-        </Suspense>
-      </SiteContext>
-    </WordsContext>
+    <ProductTheme>
+      <WordsContext value={words}>
+        <SiteContext value={site}>
+          <a className="skip" href="#content">
+            {words.t('site.skip')}
+          </a>
+          <Suspense fallback={<Waiting />}>
+            <Page route={route} path={path} LegalPage={LegalPage} />
+          </Suspense>
+        </SiteContext>
+      </WordsContext>
+    </ProductTheme>
   );
 }
 

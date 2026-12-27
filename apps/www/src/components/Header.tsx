@@ -1,5 +1,6 @@
 'use client';
 
+import { ProductMark } from '@robota-sdk/product-design';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -54,7 +55,7 @@ export function Header() {
     <header className="site-header">
       <div className="site-header-inner">
         <a href={marketingPath(locale)} className="site-brand" aria-label={`${productPublicConfig.identity.displayName} — ${t('a11y.home')}`}>
-          <span className="site-brand-mark" aria-hidden="true"><span /><span /><span /></span>
+          <ProductMark className="site-brand-mark" />
           <span>{productPublicConfig.identity.displayName}</span>
           <span className="site-beta">beta</span>
         </a>

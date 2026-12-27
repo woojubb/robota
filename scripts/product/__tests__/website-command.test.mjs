@@ -18,10 +18,7 @@ const { createTranslator } = websiteRequire('next-intl');
 function websiteModule(file, config, locale = 'en') {
   const cache = new Map();
   const load = (filePath) => {
-    let resolved = filePath;
-    if (!existsSync(resolved)) {
-      resolved = ['.tsx', '.ts', '.json'].map((extension) => filePath + extension).find(existsSync);
-    }
+    const resolved = ['', '.tsx', '.ts', '.json'].map((ext) => filePath + ext).find(existsSync);
     if (!resolved) throw new Error(`Missing website fixture module: ${filePath}`);
     if (resolved.endsWith('product-config.generated.ts')) return { productPublicConfig: config };
     if (resolved.endsWith('.css')) return {};
@@ -55,7 +52,9 @@ function websiteModule(file, config, locale = 'en') {
       };
       if (name.startsWith('@/')) return load(path.join(root, 'apps/www/src', name.slice(2)));
       if (name.startsWith('.')) return load(path.resolve(path.dirname(resolved), name));
-      return websiteRequire(name);
+      const from = createRequire(resolved);
+      const entry = from.resolve(name);
+      return /\.tsx?$/u.test(entry) ? load(entry) : from(name);
     };
     const compiled = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },

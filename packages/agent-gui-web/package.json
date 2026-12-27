@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.5.3",
+    "@robota-sdk/product-design": "workspace:^",
     "react": "19.2.8",
     "react-dom": "19.2.8"
   },

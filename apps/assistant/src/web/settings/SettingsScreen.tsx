@@ -19,7 +19,6 @@ export function SettingsScreen() {
   const t = useWords(words);
   return (
     <div className="settings-screen">
-      <h1 className="hidden-words">{t.title}</h1>
       <Group title={t.first.title}>
         <PushRow />
         <MissedByMail />

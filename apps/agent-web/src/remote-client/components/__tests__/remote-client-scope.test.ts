@@ -24,6 +24,9 @@ describe('RemoteClient', () => {
 
     expect(html).toMatch(/^<main class="agent-ui[ "]/u);
     expect(html).toContain('Cannot pair');
+    expect(html).toContain('/remote-control');
+    expect(html).toContain('<details><summary>Connection details</summary>');
+    expect(html).not.toContain('https://host.example');
   });
 
   it('the unusable-pairing-link state is the page\'s one `main` landmark, since no host of this component can be relied on to supply it', () => {

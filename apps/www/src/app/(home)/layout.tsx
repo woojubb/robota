@@ -1,3 +1,4 @@
+import '@robota-sdk/product-design/styles.css';
 import '../globals.css';
 import type { Metadata } from 'next';
 import { setRequestLocale } from 'next-intl/server';

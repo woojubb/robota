@@ -1,6 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 
+import { ProductTheme } from '@robota-sdk/product-design';
+import '@robota-sdk/product-design/styles.css';
+
 import { App } from './App.js';
 import { createPersonalApi } from './shell/client.js';
 import './main.css';
@@ -15,8 +18,10 @@ const hosted =
 
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
-    <div className="h-screen w-screen overflow-hidden">
-      <App wsUrl={wsUrl} hosted={hosted} api={createPersonalApi()} />
-    </div>
+    <ProductTheme>
+      <div className="h-dvh w-screen overflow-hidden">
+        <App wsUrl={wsUrl} hosted={hosted} api={createPersonalApi()} />
+      </div>
+    </ProductTheme>
   </React.StrictMode>,
 );

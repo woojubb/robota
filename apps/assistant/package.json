@@ -17,6 +17,7 @@
     "@robota-sdk/agent-platform": "workspace:^",
     "@robota-sdk/agent-platform-robota": "workspace:^",
     "@robota-sdk/knowledge-wiki": "workspace:^",
+    "@robota-sdk/product-design": "workspace:^",
     "@robota-sdk/service-kit": "workspace:^",
     "react": "19.2.8",
     "react-dom": "19.2.8"

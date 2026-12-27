@@ -1,3 +1,4 @@
+import { Action } from '@robota-sdk/product-design';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { LOCALES, type IPublicAgent, type TLocale } from '../../shared/contract';
@@ -174,9 +175,7 @@ function Closed({ embedded, failure, onRetry }: IClosedProps) {
       <h1>{t('visitor.failedTitle')}</h1>
       <Problem failure={failure} />
       <p>
-        <button type="button" className="button quiet" onClick={onRetry}>
-          {t('common.tryAgain')}
-        </button>
+        <Action variant="primary" size="lg" label={t('common.tryAgain')} onClick={onRetry} />
       </p>
     </>
   );
@@ -219,7 +218,11 @@ function Desk({ agent, embedded, languages, onGone }: IDeskProps) {
   }, [gone, onGone]);
   useFrameFocus(embedded);
   return (
-    <div className="desk">
+    <div
+      className="desk"
+      data-embedded={embedded || undefined}
+      data-welcome={(state.exchanges.length === 0 && !state.current) || undefined}
+    >
       <header className="desk-head">
         <Monogram name={agent.name} />
         <div className="desk-name">

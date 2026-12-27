@@ -120,7 +120,7 @@ describe.skipIf(chromium === undefined || resolveGuiRoot() === undefined)(
         // It is listed in the menu, linked to the chat it was started beside.
         const listed = page
           .getByRole('region', { name: 'Side chats' })
-          .getByRole('button', { name: 'How many guests did we invite?' });
+          .getByRole('button', { name: 'How many guests did we invite?', exact: true });
         await listed.waitFor();
         const [record] = JSON.parse(
           readFileSync(join(harness.stateDir, 'side-chats', 'side-chats.json'), 'utf8'),

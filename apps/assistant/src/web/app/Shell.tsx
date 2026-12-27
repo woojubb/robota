@@ -1,4 +1,5 @@
 /** The frame around the screens: the name, the way between them, and the column beside the conversation. */
+import { ProductMark } from '@robota-sdk/product-design';
 import { useEffect, useRef, type MouseEvent } from 'react';
 
 import { AgendaPanel, AgendaScreen } from '../agenda';
@@ -10,9 +11,11 @@ import { FindInConversation } from '../thread/Find';
 import { addressOf, followLink, SCREENS, usePlace, type TScreen } from './address';
 import { Announcer } from './Announcer';
 import './app.css';
-import { useWide } from './browser';
+import { Icon } from '../ui';
+import { dateOf, longDate } from './times';
+import { useNow, useWide } from './browser';
 import { useDesk } from './desk';
-import { fill, useWords } from './words';
+import { fill, useLocale, useWords } from './words';
 import { ZoneOffer } from './ZoneOffer';
 
 /** Says where one is, and what came while nobody looked. */
@@ -30,10 +33,9 @@ function Head({ screen }: { screen: TScreen }) {
   return (
     <header className="head">
       <a className="name" href={addressOf('talk')}>
-        <i className="mark" aria-hidden="true" />
+        <ProductMark />
         {t.name}
       </a>
-      {screen === 'talk' ? <FindInConversation /> : null}
       <nav aria-label={t.nav}>
         {SCREENS.map((name) => (
           <a
@@ -42,6 +44,7 @@ function Head({ screen }: { screen: TScreen }) {
             data-screen={name}
             aria-current={name === screen ? 'page' : undefined}
           >
+            <Icon name={name} />
             {t[name]}
             {name === 'talk' && name !== screen && unread > 0 ? (
               <span className="unread"> {fill(t.unread, { count: unread })}</span>
@@ -50,6 +53,20 @@ function Head({ screen }: { screen: TScreen }) {
         ))}
       </nav>
     </header>
+  );
+}
+
+function ScreenTitle({ screen }: { screen: TScreen }) {
+  const t = useWords(words);
+  const { profile } = useDesk();
+  const date = dateOf(useNow(), profile.zone);
+  const locale = useLocale();
+  return (
+    <div className="screen-title">
+      <h1>{t[screen]}</h1>
+      <time dateTime={date}>{longDate(date, locale)}</time>
+      {screen === 'talk' ? <FindInConversation /> : null}
+    </div>
   );
 }
 
@@ -98,6 +115,7 @@ export function Shell() {
       ) : null}
       <Head screen={screen} />
       <main ref={main} tabIndex={-1} aria-label={t[screen]}>
+        <ScreenTitle screen={screen} />
         <div role="status" className="offline">
           {offline ? <p>{t.offline}</p> : null}
         </div>

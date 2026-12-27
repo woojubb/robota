@@ -1,3 +1,4 @@
+import '@robota-sdk/product-design/styles.css';
 /** Brings the first page to life. It arrives complete, in the language of the address or the browser. */
 import { StrictMode } from 'react';
 import { hydrateRoot } from 'react-dom/client';

@@ -102,6 +102,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('names the current screen and keeps every destination reachable beside the panels', async () => {
+  service(signedIn());
+  await openDesk();
+  expect(screen.getByRole('heading', { level: 1, name: t.talk })).toBeTruthy();
+  for (const name of [t.talk, t.agenda, t.memory, t.settings])
+    expect(screen.getByRole('link', { name })).toBeTruthy();
+  await follow(t.agenda);
+  expect(screen.getByRole('heading', { level: 1, name: t.agenda })).toBeTruthy();
+  expect(screen.getByRole('link', { name: t.agenda }).getAttribute('aria-current')).toBe('page');
+});
+
 describe('the way into the page', () => {
   it('asks to sign in without a session, and opens the desk afterwards', async () => {
     let session: TReply = [200, { signedIn: false, signUp: true }];
