@@ -44,7 +44,8 @@ export function normalizeProviderConfig(
   providerDefinitions: readonly TProviderDefinition[],
   resolve: TEnvResolver,
 ): IProviderDefinitionConfig {
-  const defaults = findProviderDefinition(providerDefinitions, settings.name)?.defaults ?? {};
+  const definition = findProviderDefinition(providerDefinitions, settings.name);
+  const defaults = definition?.defaults ?? {};
   const model = settings.model ?? defaults.model;
   if (!model) {
     throw new Error(`Provider ${settings.name} requires model`);
@@ -68,6 +69,14 @@ export function normalizeProviderConfig(
     throw new Error(
       `Provider ${settings.name} has an invalid API key environment reference; use $ENV:VARIABLE_NAME`,
     );
+  }
+  if (apiKeyEnv) {
+    const mismatch = getIncompatibleCredentialMessage(
+      getProviderCredentialRequirement(definition),
+      undefined,
+      apiKeyEnv,
+    );
+    if (mismatch !== undefined) throw new Error(mismatch);
   }
   const options = settings.options ?? defaults.options;
   return {

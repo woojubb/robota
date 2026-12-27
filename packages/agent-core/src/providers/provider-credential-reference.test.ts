@@ -48,6 +48,7 @@ describe('provider-specific incompatible credentials', () => {
     { apiKey: '  SeSsIoN-private', apiKeyEnv: 'CUSTOM' },
     { apiKey: 'session-private', apiKeyRef: reference },
     { apiKeyEnv: ' session_TOKEN ' },
+    { apiKeyEnv: 'session-pasted-by-mistake' },
     { sourceEnvVar: 'SESSION_TOKEN' },
   ])('rejects incompatible credentials before construction with a fixed message', (config) => {
     const createProvider = vi.fn();
@@ -57,6 +58,18 @@ describe('provider-specific incompatible credentials', () => {
       ]),
     ).toThrow(new Error(message));
     expect(createProvider).not.toHaveBeenCalled();
+  });
+
+  it('never looks up a token pasted in the variable name field', () => {
+    const resolve = vi.fn();
+    expect(() =>
+      normalizeProviderConfig(
+        { ...base, apiKey: '$ENV:session-pasted-by-mistake' },
+        [{ type: 'test', credentialRequirement: requirement, createProvider: vi.fn() }],
+        resolve,
+      ),
+    ).toThrow(new Error(message));
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it('allows similar names and a matching substring in a regular key', () => {

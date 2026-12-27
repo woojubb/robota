@@ -228,8 +228,11 @@ export function getIncompatibleCredentialMessage(
   const key = apiKey?.trim().toLowerCase();
   if (
     (name && rule.environmentNames.some((entry) => entry.trim().toLowerCase() === name)) ||
-    (key &&
-      rule.prefixes.some((prefix) => prefix.trim() && key.startsWith(prefix.trim().toLowerCase())))
+    rule.prefixes.some((entry) => {
+      // A token pasted as a variable name must not reach lookup callbacks or missing-key hints.
+      const prefix = entry.trim().toLowerCase();
+      return prefix !== '' && (key?.startsWith(prefix) || name?.startsWith(prefix));
+    })
   ) {
     return rule.message;
   }
