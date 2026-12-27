@@ -1,7 +1,7 @@
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, rmdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import {
   controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, stopSupervisedSession,
@@ -42,6 +42,77 @@ describe('supervised session control', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  it.runIf(process.platform !== 'win32')('keeps long-profile registrations in place and isolates only their sockets', async () => {
+    const { scratch, remove } = createSupervisedTestRoot();
+    const roots = ['first', 'second'].map((name) => join(scratch, 'x'.repeat(90), name, 'supervised'));
+    const controls = [];
+    try {
+      for (const root of roots) {
+        controls.push(await startSupervisedControl({
+          id: ID, root, managed: true, onStop: () => undefined, observe: { cwd: () => root },
+        }));
+      }
+      for (const root of roots) {
+        expect(existsSync(join(root, ID, 'state.json'))).toBe(true);
+        const socket = controlSocketPath(root, ID, 'managed');
+        expect(lstatSync(socket).isSocket()).toBe(true);
+        expect(lstatSync(dirname(socket)).mode & 0o077).toBe(0);
+        expect(await listSupervisedSessions(root, undefined, { includeCwd: true })).toMatchObject([
+          { id: ID, control: 'available', cwd: root },
+        ]);
+      }
+    } finally {
+      await Promise.all(controls.map((control) => control.close()));
+      remove();
+    }
+    for (const root of roots) expect(existsSync(dirname(controlSocketPath(root, ID, 'managed')))).toBe(false);
+  });
+
+  it.runIf(process.platform !== 'win32')('refuses an occupied socket directory without changing its target', async () => {
+    const { scratch, remove } = createSupervisedTestRoot();
+    const root = join(scratch, 'x'.repeat(100), 'supervised');
+    const reserved = dirname(controlSocketPath(root, ID, 'managed'));
+    const other = join(scratch, 'other');
+    mkdirSync(other);
+    chmodSync(other, 0o755);
+    symlinkSync(other, reserved);
+    try {
+      await expect(startSupervisedControl({
+        id: ID, root, managed: true, onStop: () => undefined,
+      })).rejects.toMatchObject({ code: 'EEXIST' });
+      expect(lstatSync(reserved).isSymbolicLink()).toBe(true);
+      expect(lstatSync(other).mode & 0o777).toBe(0o755);
+      expect(existsSync(join(root, `.${ID}.pending`))).toBe(false);
+    } finally {
+      unlinkSync(reserved);
+      remove();
+    }
+  });
+
+  it.runIf(process.platform !== 'win32').each(['missing', 'occupied'])(
+    'removes the registration when the managed socket directory is %s',
+    async (state) => {
+      const { scratch, remove } = createSupervisedTestRoot();
+      const root = join(scratch, 'x'.repeat(100), 'supervised');
+      const socket = controlSocketPath(root, ID, 'managed');
+      const other = join(dirname(socket), 'keep');
+      const control = await startSupervisedControl({ id: ID, root, managed: true, onStop: () => undefined });
+      try {
+        if (state === 'missing') {
+          unlinkSync(socket);
+          rmdirSync(dirname(socket));
+        } else mkdirSync(other);
+        await control.close();
+        expect(existsSync(join(root, ID))).toBe(false);
+        expect(existsSync(other)).toBe(state === 'occupied');
+      } finally {
+        if (existsSync(other)) rmdirSync(other);
+        if (existsSync(dirname(socket))) rmdirSync(dirname(socket));
+        remove();
+      }
+    },
+  );
 
   it('accepts only bounded canonical HTTPS pull or merge-request URLs', () => {
     expect(parseSupervisedPr('https://github.com/team/repo/pull/123')).toEqual({

@@ -871,6 +871,7 @@ export async function runServeMode(opts: IServeModeOptions): Promise<void> {
             id: supervisedSessionId,
             onStop: () => requestSettle('supervised session stopped'),
             root: opts.supervisedRoot ?? resolveSupervisedDirectory(opts.productRuntime),
+            managed: opts.supervisedRoot === undefined,
             observe: {
               // Activity and the next loop cover every live session, so a session no client is on that
               // still works keeps the runtime from reading idle.

@@ -7,7 +7,7 @@ import { Duplex } from 'node:stream';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ensurePrivateDirectory, readRegisteredProcessStartTime } from '../supervised-control-carrier.js';
+import { controlSocketPath, ensurePrivateDirectory, readRegisteredProcessStartTime, SupervisedControlPathTooLongError } from '../supervised-control-carrier.js';
 import {
   lockSupervisedSession,
   openSupervisedAttachSocket,
@@ -33,6 +33,20 @@ let directory: ISupervisedTestRoot;
 let root: string;
 const endpoints: IControlEndpoint[] = [];
 const children: ChildProcess[] = [];
+
+it('keeps the original endpoint through the exact byte limit and honors explicit roots', () => {
+  const base = '/a/é';
+  const full = base + 'x'.repeat(100 - Buffer.byteLength(controlSocketPath(base, ID)));
+  const longer = full + 'a';
+  if (process.platform === 'win32') {
+    expect(controlSocketPath(longer, ID, 'managed')).toBe(controlSocketPath(longer, ID));
+    return;
+  }
+  expect(Buffer.byteLength(controlSocketPath(full, ID))).toBe(100);
+  expect(controlSocketPath(full, ID, 'managed')).toBe(controlSocketPath(full, ID));
+  expect(() => controlSocketPath(longer, ID)).toThrow(SupervisedControlPathTooLongError);
+  expect(Buffer.byteLength(controlSocketPath(longer, ID, 'managed'))).toBeLessThanOrEqual(100);
+});
 
 beforeEach(() => {
   directory = createSupervisedTestRoot();

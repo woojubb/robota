@@ -1,3 +1,4 @@
+import { exitDuringStartup } from '../modes/unread-pipe.js';
 import { resolveCliRuntimeContext } from './product-bootstrap.js';
 import { resolve } from 'node:path';
 
@@ -470,5 +471,5 @@ export function exitOnUnreadableOrgPolicy(error: unknown): never {
   if (!(error instanceof OrgPolicyParseError)) throw error;
   // allow-fallback: an unreadable org policy is terminal — surface the file, exit
   writeTerminalError(error);
-  process.exit(1);
+  exitDuringStartup(1);
 }
