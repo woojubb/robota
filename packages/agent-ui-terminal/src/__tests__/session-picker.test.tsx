@@ -1,9 +1,12 @@
 import { render } from 'ink-testing-library';
 import React from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ScreenReaderProvider } from '../screen-reader-context.js';
 import SessionPicker from '../SessionPicker.js';
 import { shortSessionId } from '../short-session-id.js';
+
+import { driveClock, mount, press } from './helpers/ink-input.js';
 
 import type {
   IResumableSessionSummary,
@@ -51,7 +54,11 @@ describe('session ids on screen', () => {
 });
 
 describe('live sessions in the picker', () => {
-  function entry(id: string, name: string, extra: Partial<ISessionListingEntry>): ISessionListingEntry {
+  function entry(
+    id: string,
+    name: string,
+    extra: Partial<ISessionListingEntry>,
+  ): ISessionListingEntry {
     return { ...summary(id, name), ...extra };
   }
 
@@ -89,5 +96,84 @@ describe('live sessions in the picker', () => {
     expect(frame).not.toContain('live');
     expect(frame).not.toContain('client');
     view.unmount();
+  });
+});
+
+describe('finding a session to resume', () => {
+  beforeEach(driveClock);
+
+  const sessions: ISessionListingEntry[] = [
+    { ...summary('id-1', 'First'), title: 'Build report', live: true, activity: 'working' },
+    { ...summary('id-2', 'Second'), preview: 'Build ready', live: true, activity: 'needs-input' },
+    { ...summary('id-3', 'Third'), live: true, activity: 'needs-input', authorship: 'unverified' },
+  ];
+
+  it('allows searching and narrowing activity independently before a deliberate selection', async () => {
+    const select = vi.fn();
+    const { stdin, lastFrame } = await mount(
+      <SessionPicker sessions={sessions} onSelect={select} onCancel={vi.fn()} />,
+    );
+    expect(lastFrame()).toContain('/ Search');
+    expect(lastFrame()).toContain('Tab Activity');
+    await press(stdin, '/');
+    await press(stdin, 'build');
+    await press(stdin, '\r');
+    expect(lastFrame()).toContain('First');
+    expect(lastFrame()).toContain('Second');
+    expect(lastFrame()).not.toContain('Third');
+    await press(stdin, '\t');
+    expect(lastFrame()).not.toContain('First');
+    expect(lastFrame()).toContain('Second');
+    expect(lastFrame()).toContain('Waiting');
+    await press(stdin, '\t');
+    expect(lastFrame()).toContain('Working');
+    expect(lastFrame()).not.toContain('Second');
+    expect(select).not.toHaveBeenCalled();
+    await press(stdin, '\r');
+    expect(select).toHaveBeenCalledExactlyOnceWith('id-1');
+  });
+
+  it('keeps a cancelled search in the picker and resets an empty result', async () => {
+    const cancel = vi.fn();
+    const select = vi.fn();
+    const { stdin, lastFrame } = await mount(
+      <SessionPicker sessions={sessions} onSelect={select} onCancel={cancel} />,
+    );
+    await press(stdin, '/');
+    await press(stdin, 'missing');
+    await press(stdin, '\x1b');
+    expect(cancel).not.toHaveBeenCalled();
+    expect(lastFrame()).toContain('Third');
+    await press(stdin, '\t');
+    await press(stdin, '/');
+    await press(stdin, 'missing');
+    await press(stdin, '\r');
+    expect(lastFrame()).toContain('No matching sessions');
+    await press(stdin, '\r');
+    expect(select).not.toHaveBeenCalled();
+    await press(stdin, '\x15');
+    expect(lastFrame()).toContain('First');
+    expect(lastFrame()).toContain('Third');
+    await press(stdin, '\x1b');
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it('keeps numbered choices out of search text and clears stale numbering', async () => {
+    const select = vi.fn();
+    const { stdin, lastFrame } = await mount(
+      <ScreenReaderProvider enabled>
+        <SessionPicker sessions={sessions} onSelect={select} onCancel={vi.fn()} />
+      </ScreenReaderProvider>,
+    );
+    await press(stdin, '2');
+    await press(stdin, '/');
+    await press(stdin, 'id-3');
+    await press(stdin, '\r');
+    expect(select).not.toHaveBeenCalled();
+    expect(lastFrame()).toContain('unverified');
+    expect(lastFrame()).not.toContain('First');
+    await press(stdin, '1');
+    await press(stdin, '\r');
+    expect(select).toHaveBeenCalledExactlyOnceWith('id-3');
   });
 });

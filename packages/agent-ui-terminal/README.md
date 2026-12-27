@@ -12,6 +12,13 @@ npm install @robota-sdk/agent-ui-terminal
 The package is ESM-only: use `import` or `import()`. It has no `require()` entry, because Ink loads
 `yoga-layout`, which starts with a top-level `await` that `require()` cannot run.
 
+## Find a session
+
+In `/resume`, press `/` to search names, first request titles, latest reply previews and IDs.
+Enter applies the search. Choose a result separately to resume it. When the host supplies live
+activity, Tab cycles through all sessions, those waiting for input and those working.
+Ctrl+U clears both filters. A session still requires its usual trust checks before it can open.
+
 ## Entry points
 
 ```typescript
