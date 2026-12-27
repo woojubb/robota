@@ -180,6 +180,12 @@ export const HANDLERS: THandlers = {
   'POST /connections': () => {
     throw new Refused('unavailable');
   },
+  'POST /connections/oauth/start': () => {
+    throw new Refused('unavailable');
+  },
+  'POST /connections/oauth/finish': () => {
+    throw new Refused('unavailable');
+  },
   'PUT /connections/:id/token': () => {
     throw new Refused('unavailable');
   },

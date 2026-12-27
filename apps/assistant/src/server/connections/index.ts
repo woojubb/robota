@@ -11,6 +11,8 @@ import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IConnections, IPorts } from '../person/ports';
 import { ASSIGNED_ISSUES, checkAccount } from './assigned-issues';
+import type { IGrant } from './oauth-client';
+import { createOAuth, OAUTH_TABLES } from './oauth-store';
 import { checkedSchema } from './tool-schema';
 import { discoverMcp, McpDiscoveryFailure, validateMcpUrl } from './discovery';
 
@@ -36,6 +38,7 @@ export const CONNECTION_TABLES = [
       state TEXT NOT NULL CHECK (state IN ('sending','done','unknown')), output TEXT) WITHOUT ROWID`,
   ],
   ["ALTER TABLE connections ADD COLUMN method TEXT NOT NULL DEFAULT 'mcp'"],
+  OAUTH_TABLES,
 ] as const;
 
 type TDiscover = typeof discoverMcp;
@@ -60,7 +63,7 @@ function submittedServers(submitted: string): IAgentMcpServer[] {
   }
 }
 
-function viewOf(row: TRow): IConnectionView {
+function publicRecord(row: TRow): IConnectionView {
   const used = row['used_at'];
   return {
     id: textOf(row, 'id'),
@@ -128,7 +131,12 @@ function catalogOf(name: string, found: Awaited<ReturnType<TDiscover>>): IConnec
   });
 }
 
-export function createConnections(core: ICore, ports: IPorts, discover: TDiscover = discoverMcp) {
+export function createConnections(core: ICore, ports: IPorts, discover: TDiscover = discoverMcp, publicUrl = '') {
+  const oauth = createOAuth(core, publicUrl);
+  const viewOf = (row: TRow): IConnectionView => {
+    const record = publicRecord(row);
+    return record.authentication === 'oauth' ? { ...record, ...oauth.view(record.id) } : record;
+  };
   let leaving = false;
   const one = (where: string, value: string): IConnectionView | undefined =>
     core.sql.all(`SELECT * FROM connections WHERE ${where}`, value).map(viewOf)[0];
@@ -157,9 +165,54 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
     return { server, tools };
   };
 
+  async function add(
+    name: string, url: string, method: IConnectionView['method'], token?: string, grant?: IGrant,
+    current: () => boolean = () => true,
+  ) {
+    if (ports.companions.byAlias(name)) refuse('conflict');
+    const known = byName(name);
+    if (known) {
+      if (known.url !== url || token !== undefined || known.authentication !== 'none') refuse('conflict');
+      return { connection: known };
+    }
+    if (byUrl(url)) refuse('conflict');
+    if (views().length >= MAX_MCP_SERVERS) refuse('full');
+    const { server, tools } = await probe(name, url, method, token);
+    if (grant?.refresh && JSON.stringify({ server, tools }).includes(grant.refresh)) refuse('unavailable');
+    return core.change(() => {
+      if (leaving || !current()) refuse('signed_out');
+      if (ports.companions.byAlias(name)) refuse('conflict');
+      const repeated = byName(name);
+      if (repeated) {
+        if (repeated.url !== url || token !== undefined || repeated.authentication !== 'none') refuse('conflict');
+        return { connection: repeated };
+      }
+      if (byUrl(url)) refuse('conflict');
+      if (views().length >= MAX_MCP_SERVERS) refuse('full');
+      const id = core.newId();
+      core.sql.run(
+        `INSERT INTO connections (id, name, url, server, tools, enabled_tools, checked_at, authentication, method)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, name, url, server, JSON.stringify(tools), '[]', core.now(), grant ? 'oauth' : token ? 'token' : 'none', method,
+      );
+      if (token) core.sql.run(
+        'INSERT INTO connection_credentials (connection_id, token, grant_json) VALUES (?, ?, ?)',
+        id, token, grant ? JSON.stringify(grant) : null,
+      );
+      return { connection: byId(id) ?? refuse('unavailable') };
+    });
+  }
+
   const port: IConnections = {
+    async access(id) {
+      const token = await oauth.access(id);
+      if (!token) return undefined;
+      // Keep the refresh credential inside the store even while checking an untrusted result.
+      return { token, safeResult: oauth.resultFilter(id) };
+    },
+    rejected: oauth.rejected,
     personal: () => views().filter((service) =>
-      service.authentication === 'token' && service.enabledTools.length > 0),
+      service.authentication !== 'none' && !service.needsSignIn && service.enabledTools.length > 0),
     forRun: () => views().flatMap(({ name, url, enabledTools, authentication }) =>
       authentication === 'none' && enabledTools.length > 0
         ? [{ name, url, allowedTools: enabledTools, requireApproval: 'always' as const }]
@@ -217,37 +270,18 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         const token = checkedToken(body['token']);
         if (method === 'github-issues' && (!token || body['url'] !== undefined)) refuse('invalid');
         const url = method === 'github-issues' ? ASSIGNED_ISSUES : checkedUrl(body['url']);
-        if (ports.companions.byAlias(name)) refuse('conflict');
-        const known = byName(name);
-        if (known) {
-          if (known.url !== url || token !== undefined || known.authentication !== 'none') refuse('conflict');
-          return { connection: known };
-        }
-        if (byUrl(url)) refuse('conflict');
-        if (views().length >= MAX_MCP_SERVERS) refuse('full');
-        const { server, tools } = await probe(name, url, method, token);
-        return core.change(() => {
-          if (leaving) refuse('signed_out');
-          if (ports.companions.byAlias(name)) refuse('conflict');
-          const repeated = byName(name);
-          if (repeated) {
-            if (repeated.url !== url || token !== undefined || repeated.authentication !== 'none') refuse('conflict');
-            return { connection: repeated };
-          }
-          if (byUrl(url)) refuse('conflict');
-          if (views().length >= MAX_MCP_SERVERS) refuse('full');
-          const id = core.newId();
-          core.sql.run(
-            `INSERT INTO connections (id, name, url, server, tools, enabled_tools, checked_at, authentication, method)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            id, name, url, server, JSON.stringify(tools), '[]', core.now(), token ? 'token' : 'none', method,
-          );
-          if (token) core.sql.run(
-            'INSERT INTO connection_credentials (connection_id, token) VALUES (?, ?)', id, token,
-          );
-          return { connection: byId(id) ?? refuse('unavailable') };
-        });
+        return add(name, url, method, token);
       },
+      'POST /connections/oauth/start': ({ body, session }) => {
+        const name = checkedName(body['name']);
+        const url = checkedUrl(body['url']);
+        if (byName(name) || byUrl(url) || ports.companions.byAlias(name)) refuse('conflict');
+        if (views().length >= MAX_MCP_SERVERS) refuse('full');
+        return oauth.start(name, url, session);
+      },
+      'POST /connections/oauth/finish': ({ body, session }) =>
+        oauth.complete(session, body, (login, { token, grant }, current) =>
+          add(login.name, login.resource, 'mcp', token, grant, current)),
       'PUT /connections/:id/token': async ({ params: [id = ''], body }) => {
         const token = checkedToken(body['token']) ?? refuse('invalid');
         const before = byId(id) ?? refuse('not_found');
@@ -294,6 +328,7 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
         return result;
       },
       'DELETE /connections/:id': ({ params: [id = ''] }) => {
+        const revokeGrant = oauth.prepareRevocation(id);
         let changedName: string | undefined;
         const result = core.change(() => {
           const current = byId(id);
@@ -312,18 +347,28 @@ export function createConnections(core: ICore, ports: IPorts, discover: TDiscove
           ports.turns.connectionChanged(changedName);
           ports.turns.kick();
         }
-        return result;
+        return revokeGrant
+          ? revokeGrant().then((remoteRevocation) => ({ ...result, remoteRevocation }))
+          : result;
       },
+    },
+    wakeAt() {
+      const at = core.sql.all('SELECT MIN(expires_at) AS at FROM connection_logins')[0]?.['at'];
+      return typeof at === 'number' ? at : undefined;
+    },
+    onWake(now: number) {
+      core.sql.run('DELETE FROM connection_logins WHERE expires_at <= ?', now);
     },
     export: () => ({ connections: views() }),
   } satisfies IFeature;
 
   return {
-    port, feature,
+    port, feature, sessionEnded: oauth.forget,
     /** Do not wait on Platform cleanup to stop outbound calls or discard a credential. */
     leave() {
       leaving = true;
       core.change(() => {
+        oauth.leave();
         core.sql.run('DELETE FROM connection_credentials');
         core.sql.run('DELETE FROM connections');
       });

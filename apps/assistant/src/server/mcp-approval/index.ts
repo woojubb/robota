@@ -95,7 +95,7 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
     if (!row || row.state !== 'approved' || !stillEnabled(row) || call.server !== undefined)
       return undefined;
     const service = ports.connections.byName(row.server);
-    if (service?.authentication !== 'token') return undefined;
+    if (!service || service.authentication === 'none') return undefined;
     const index = service.tools.findIndex(({ name }) => name === row.tool);
     return call.name === personalName(row.server, index) &&
       JSON.stringify(call.arguments) === JSON.stringify(row.arguments) ? row : undefined;
@@ -168,7 +168,8 @@ export function createMcpApprovals(core: ICore, ports: IPorts) {
         local ? personalName(server, index) === call.name :
           `${server}__${name}`.replace(/[^A-Za-z0-9_-]/gu, '_').slice(0, 64) === call.name,
       )?.name ?? '';
-      const permitted = connection?.authentication === (local ? 'token' : 'none') &&
+      const permitted = connection && (connection.authentication !== 'none') === local &&
+        !connection.needsSignIn &&
         connection.enabledTools.includes(tool) &&
         (connection.method !== 'github-issues' || canListIssues(tool, call.arguments));
       const waiting = numberOf(

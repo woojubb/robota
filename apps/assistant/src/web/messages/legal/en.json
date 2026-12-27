@@ -82,7 +82,7 @@
           "The conversation: what you wrote, the answers and their sources, so that it can go on.",
           "Memories: what came up in the conversation and what you wrote down yourself. What the memory page shows is all there is.",
           "The agenda: reminders, appointments, things to do, and their times.",
-          "Connections you add, their tool permissions and the access tokens you provide. Desk keeps a token until you replace it, disconnect the service or delete your account. Revoke the token at the service to stop it working elsewhere.",
+          "Connections you add, their tool permissions and the service tokens you provide or authorize through browser sign-in. Desk keeps a token until you replace it, disconnect the service or delete your account. Desk requests remote revocation on disconnect when the service supports it. Check or revoke access directly at the service if needed.",
           "Mails that came before you for approval: recipient, subject, text, and what became of them.",
           "Browsers with notifications turned on: the address and keys to send them to, and the browser’s name.",
           "Your settings and the day’s count: what to call you, language, time zone, tone, quiet hours, and the numbers that measure the daily amounts."

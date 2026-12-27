@@ -261,6 +261,11 @@ export interface IConnections {
   /** Only services and exact tool names this person chose; every call still needs approval. */
   forRun(): IAgentMcpServer[];
   personal(): IConnectionView[];
+  access(id: string): Promise<{
+    token: string;
+    safeResult(value: string | undefined): string | undefined;
+  } | undefined>;
+  rejected(id: string, token: string): void;
   byName(name: string): IConnectionView | undefined;
   /** In the turn's final transaction, records only approved successful results from pinned services. */
   recordResults(run: TAgentRun, submitted: string): void;

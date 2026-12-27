@@ -8,6 +8,7 @@ import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/connections';
 import { Button, TextField } from '../ui';
+import { BrowserSignIn, SignInResult, signInReturn } from './OAuth';
 
 import './connections.css';
 
@@ -20,7 +21,7 @@ const PUBLIC_SERVERS = [
 /** Leave the network and the connection catalog alone until this setting is opened. */
 export function ConnectionsSetting() {
   const t = useWords(words);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => signInReturn() !== undefined);
   return open ? (
     <Connections />
   ) : (
@@ -131,9 +132,9 @@ export function Connections() {
     change((old) => old?.map((item) => (item.id === previousId ? connection : item)));
   }
 
-  function removed(id: string, personal: boolean): void {
+  function removed(id: string, notice: string): void {
     change((old) => old?.filter((item) => item.id !== id));
-    setNotice(personal ? t.tokenRemoved : t.removed);
+    setNotice(notice);
   }
 
   const addProblem = problem
@@ -150,6 +151,7 @@ export function Connections() {
     <section className="connections" aria-label={t.title}>
       <h2>{t.title}</h2>
       <p className="connections-intro">{t.intro}</p>
+      <SignInResult refresh={() => setRevision((value) => value + 1)} />
       <form className="connections-add" noValidate onSubmit={(event) => void add(event)}>
         <Button kind="quiet" disabled={busy} onClick={() => {
           setIssues(!issues);
@@ -237,6 +239,12 @@ export function Connections() {
             {busy ? t.checking : issues ? t.checkIssues : t.check}
           </Button>
         </div>
+        {!issues && !useToken ? <BrowserSignIn
+          key={JSON.stringify([name, url])}
+          name={name.trim()}
+          url={url.trim()}
+          disabled={busy || !NAME.test(name.trim()) || !validUrl(url.trim())}
+        /> : null}
         <Problem text={addProblem} />
       </form>
       <Problem text={loadError ? `${t.loadFailed} ${explain(loadError)}` : undefined} />
@@ -271,7 +279,7 @@ function Connection({
 }: {
   connection: IConnectionView;
   onUpdated: (connection: IConnectionView, previousId?: string) => void;
-  onRemoved: (id: string, personal: boolean) => void;
+  onRemoved: (id: string, notice: string) => void;
   onRefresh: () => void;
 }) {
   const desk = useDesk();
@@ -289,6 +297,9 @@ function Connection({
   const changed = current.size !== selected.size || [...current].some((name) => !selected.has(name));
   const host = new URL(connection.url).host;
   const issues = connection.method === 'github-issues';
+  const oauth = connection.authentication === 'oauth';
+  const method = issues ? t.issuesMethod : oauth ? t.oauthMethod
+    : connection.authentication === 'token' ? t.tokenMethod : t.method;
 
   function toggle(name: string): void {
     setUnsaved((old = connection.enabledTools) =>
@@ -321,9 +332,12 @@ function Connection({
     const answer = await attempt(() =>
       desk.call('DELETE /connections/:id', { params: [connection.id] }),
     );
-    if (answer) onRemoved(connection.id,
-      answer.remoteRevocation === 'unsupported' || connection.authentication === 'token');
-    else onRefresh();
+    if (!answer) return onRefresh();
+    const notice = connection.authentication === 'oauth'
+      ? answer.remoteRevocation === 'confirmed' ? t.revoked
+        : answer.remoteRevocation === 'unsupported' ? t.revokeUnsupported : t.revokeUnconfirmed
+      : connection.authentication === 'token' ? t.tokenRemoved : t.removed;
+    onRemoved(connection.id, notice);
   }
 
   async function replaceToken(): Promise<void> {
@@ -343,7 +357,7 @@ function Connection({
       <div className="connection-heading">
         <div>
           <h3>{connection.name}</h3>
-          <p className="connection-method">{issues ? t.issuesMethod : connection.authentication === 'token' ? t.tokenMethod : t.method}</p>
+          <p className="connection-method">{method}</p>
         </div>
         <span className="connection-state">
           {connection.state === 'responded' ? t.responded : t.discovered}
@@ -351,7 +365,12 @@ function Connection({
       </div>
       <p className="connection-destination">{fill(t.destination, { host })}</p>
       <p className="connection-destination">{fill(t.server, { server: connection.server })}</p>
-      <fieldset className="connection-tools">
+      {oauth ? <>
+        <p className="connection-note">{fill(t.oauthIssuer, { issuer: connection.issuer ?? host })}</p>
+        <p className="connection-note">{fill(t.grantedScope, { scope: connection.scope || t.defaultScope })}</p>
+        {connection.needsSignIn ? <p role="alert">{t.reconnect}</p> : null}
+      </> : null}
+      <fieldset className="connection-tools" disabled={connection.needsSignIn}>
         <legend>{t.tools}</legend>
         <p className="connection-note">{issues ? t.issuesTool : t.toolFromServer}</p>
         {connection.tools.length === 0 ? <p>{t.noTools}</p> : null}
@@ -384,7 +403,7 @@ function Connection({
           {t.replace}
         </Button>
       </div> : null}
-      {connection.enabledTools.length > 0 ? (
+      {!connection.needsSignIn && connection.enabledTools.length > 0 ? (
         <div className="connection-use">
           <p>{t.use}</p>
           <code>{`@${connection.name} ${issues ? t.issuesExample : t.example}`}</code>
@@ -392,7 +411,7 @@ function Connection({
         </div>
       ) : null}
       <div className="actions">
-        <Button kind="main" disabled={!changed || busy} onClick={() => void save()}>
+        <Button kind="main" disabled={!changed || busy || connection.needsSignIn} onClick={() => void save()}>
           {t.save}
         </Button>
         <Button kind="danger" disabled={busy} onClick={() => void disconnect()}>
