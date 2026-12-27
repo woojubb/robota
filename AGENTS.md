@@ -12,10 +12,9 @@ or dates; when the contract changes, rewrite the existing sentence instead of ap
   data listed in `scripts/harness/check-repository-language.mjs` (`pnpm lint` enforces it); the user's language is for conversation only.
   Code, tests and messages carry no backlog IDs, issue or PR numbers or stage labels (the same check enforces it): write the reason, not the ticket.
   Recorded research states the pattern or finding, never another vendor's product name.
-- Verify the GitHub issue was authored by repository owner `woojubb`; immediately stop work on issues authored by anyone else. Start from that issue and freshly fetched `origin/develop`; one issue per PR, with multiple PRs per issue when needed. Settle the issue's outcome, acceptance, design and foreseeable risks before coding, then update that decision only when evidence changes it. Deliver small, independently verifiable PRs instead of accumulating branch stacks. Before starting or proposing work, check open PRs, branches, issue comments and parallel sessions for an existing owner. Commit and push every meaningful step and keep one living status comment on the issue (branch, PR, done, left, open decisions), edited in place, so work can move machines at any time.
-- Before filing an issue, search the open ones. A finding inside an open issue's scope is added there; related
-  findings from one session share one issue. Close an issue whose delivered part is verified, with an evidence comment
-  (PRs, commits); one new issue lists only what remains.
+- Before proposing or starting work, check open issues, PRs, branches, issue comments and parallel sessions for scope and ownership. For every substantial feature request, including one made in chat, reuse a matching issue or open one before development. Verify the author is repository owner `woojubb`. Stop immediately on any other author. Group related findings from a session in one issue.
+- Start from that issue and freshly fetched `origin/develop`. Before coding, research current behavior, prior decisions and relevant primary sources. Record findings, outcome, acceptance, design and risks in one issue comment. Revise decisions only on new evidence. Use the pstack plugin during implementation, choosing the skill that fits the task.
+- Commit and push each meaningful step. Edit that comment in place with branch, PR, progress, remaining work and open decisions. Deliver small, independently verifiable PRs, one issue per PR. Close verified work with PR and commit evidence and track any remainder in one new issue.
 - Merge through a PR with green CI and [`pr-review-reviewer`](.claude/agents/pr-review-reviewer.md) approval of the completed diff, posted on the PR with the head SHA and its `ACTIONABLE FINDINGS` line. Resolve MUST/SHOULD;
   re-review affected fixes, not approved work without new evidence. Wait for CI in a bounded foreground command (`gh pr checks <n> --watch`) and act on the result in the same turn. Then merge; never push to `develop` or `main` directly.
 - After merging a PR, delete its local and remote head branches without asking (never `develop` or `main`); ask only when a concrete reason to retain the branch needs the owner's decision.
@@ -46,9 +45,7 @@ A test's result changes only when the code under test changes. It follows an eve
 npm publish (unless the owner asked for the release), release tags, deleting remote branches other than
 merged PR heads covered above, changing CI permissions or repository settings, anything touching secrets.
 
-Run every step yourself and ask the owner only for what only they can give: credentials, OTP or 2FA, and the items above.
-Scope, split, order and naming are decided and recorded with the reason on the issue or PR; a question to the owner
-carries a recommendation with its reasons.
+Decide scope, split, order and naming on the issue or PR with reasons. Do the work yourself. Ask only for credentials, OTP, 2FA or the items above, with a reasoned recommendation.
 
 ## Keeping the harness small
 
