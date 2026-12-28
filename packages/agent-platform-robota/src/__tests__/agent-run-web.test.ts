@@ -8,7 +8,12 @@ import {
 import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { runAgentSegment, type IModelReply, type TLoopMessage } from '../agent-loop.js';
+import {
+  runAgentSegment,
+  type IModelReply,
+  type TLoopMessage,
+  type TModelCall,
+} from '../agent-loop.js';
 import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run.js';
 import { MAX_BROWSER_JPEG_CHARS, sourcesOf, stepsOf } from '../contract/index.js';
 import { capture } from './__fixtures__/browser-capture.js';
@@ -520,6 +525,46 @@ describe('web on the Robota executor', () => {
       state: 'complete',
       ...over,
     }) as TUniversalMessage;
+
+  it.each([true, false])(
+    'sends only the newest capture once with browserVision=%s',
+    async (browserVision) => {
+      const openPage = reply({
+        content: '',
+        toolCalls: [
+          {
+            id: 'same',
+            type: 'function',
+            function: { name: 'browser_open', arguments: JSON.stringify({ url: FOUND }) },
+          },
+        ],
+      });
+      const replies = [openPage, openPage, openPage, reply({ content: 'Done.' })];
+      const chat = vi.fn(async (_messages: TUniversalMessage[]) => replies.shift()!);
+      const page = { title: 'Page', url: FOUND, text: 'Page', links: [], capture };
+      const browser = vi
+        .fn()
+        .mockResolvedValueOnce(page)
+        .mockResolvedValueOnce(page)
+        .mockResolvedValueOnce({ refused: 'unreachable' });
+      const executor = new RobotaAgentRun({
+        createProvider: () => ({ name: 'stub', version: '1', chat }) as unknown as IAIProvider,
+        web: webAccess({ browser }).access,
+      });
+      const web = { browser: true, browserVision, searches: 1, pages: 3 };
+      const run = context();
+      const result = await executor.execute(request({ input: FOUND, web }), signal, run.value);
+      const images = chat.mock.calls.map(([messages]) =>
+        messages.filter((m) => m.role === 'tool').map((m) => m.parts),
+      );
+      const parts = browserVision
+        ? [{ type: 'image_inline', mimeType: 'image/jpeg', data: capture.jpeg }]
+        : undefined;
+      expect(images).toEqual([[], [parts], [undefined, parts], [undefined, undefined, undefined]]);
+      expect(JSON.stringify([result, run.noted])).not.toContain(capture.jpeg);
+      expect(run.steps.filter((s) => s.capture)).toHaveLength(2);
+    },
+  );
 
   it('looks things up with what the host gave it', async () => {
     const replies = [
@@ -1074,6 +1119,147 @@ describe('browser views in a hosted run', () => {
   });
   const web = { browser: true, searches: 1, pages: 3 };
 
+  function paddedJpeg() {
+    // Pad a real JPEG with a comment marker to reach the exact base64 ceiling.
+    const image = atob(capture.jpeg);
+    const size = (MAX_BROWSER_JPEG_CHARS * 3) / 4 - image.length;
+    const marker = String.fromCharCode(255, 254, (size - 2) >> 8, (size - 2) & 255);
+    return btoa(image.slice(0, 2) + marker + 'A'.repeat(size - 4) + image.slice(2));
+  }
+
+  const visual = request({ web: { ...web, browserVision: true }, input: FOUND });
+  const look: TReply = { calls: [['view', 'browser_open', { url: FOUND }]] };
+  const point: [string, string, Record<string, unknown>] = [
+    'pick',
+    'browser_click',
+    { x: 0, y: 0 },
+  ];
+
+  function interactive(jpeg = capture.jpeg) {
+    const release = vi.fn(async () => {});
+    const click = vi.fn(async () => ({ ...(await render(new URL(FOUND))), text: 'Expanded' }));
+    const interaction = { targets: [{ x: 0, y: 0, kind: 'button' as const }], click, release };
+    const { access } = webAccess({
+      browser: async (url) => ({
+        ...(await render(url)),
+        capture: { ...capture, jpeg },
+        interaction,
+      }),
+    });
+    return { access, click, release };
+  }
+
+  it('offers one click with an observed control and replaces the frame after that click', async () => {
+    const first = paddedJpeg();
+    const { access, click, release } = interactive(first);
+    const model = scripted(look, { calls: [point] });
+    const call = vi.fn<TModelCall>(model.call);
+    const done = await runAgentSegment(visual, context().value, call, signal, undefined, access);
+    expect(model.seen.map((seen) => seen.offered.includes('browser_click'))).toEqual([
+      false,
+      true,
+      false,
+    ]);
+    expect(call.mock.calls.map(([, options]) => options.observation?.jpeg)).toEqual([
+      undefined,
+      first,
+      capture.jpeg,
+    ]);
+    expect(click).toHaveBeenCalledExactlyOnceWith(0, 0, signal);
+    expect(release).toHaveBeenCalledOnce();
+    expect(model.read(2).pick).toContain('Expanded');
+    expect(done.usage).toMatchObject({ units: 30, detail: { webPages: 2 } });
+    const history = JSON.stringify([done, model.seen]);
+    expect(history).not.toContain(first);
+    expect(history).not.toContain(capture.jpeg);
+  });
+
+  it('expires coordinates when another tool is requested, including in a batch with a click', async () => {
+    const { access, click, release } = interactive();
+    const model = scripted(look, { calls: [point, search('lookup')] }, { calls: [point] });
+    const call = vi.fn<TModelCall>(model.call);
+    await runAgentSegment(visual, context().value, call, signal, undefined, access);
+    expect(release).toHaveBeenCalledOnce();
+    expect(click).not.toHaveBeenCalled();
+    expect(model.read(2).pick).toMatch(/^Error:/);
+    expect(model.seen[2].offered).not.toContain('browser_click');
+    expect(call.mock.calls.slice(2).every(([, options]) => !options.observation)).toBe(true);
+  });
+
+  it('does not carry pixels or controls over a wait for a caller tool', async () => {
+    const { access, click, release } = interactive();
+    const start = scripted({
+      calls: [
+        ['view', 'browser_open', { url: FOUND }],
+        ['ask', 'mine', {}],
+      ],
+    });
+    const waiting = await runAgentSegment(
+      visual,
+      context().value,
+      start.call,
+      signal,
+      undefined,
+      access,
+    );
+    if (!('action' in waiting)) throw new Error('expected an action');
+    expect(release).toHaveBeenCalledOnce();
+    expect(JSON.stringify(waiting)).not.toContain(capture.jpeg);
+    const resume = context({
+      state: structuredClone(waiting.state),
+      answer: { toolResults: [{ toolCallId: 'ask', output: { capture } }] },
+    });
+    const model = scripted({ calls: [point] });
+    const call = vi.fn<TModelCall>(model.call);
+    await runAgentSegment(visual, resume.value, call, signal, undefined, access);
+    expect(model.seen[0].offered).not.toContain('browser_click');
+    expect(call.mock.calls.every(([, options]) => !options.observation)).toBe(true);
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it('includes the JPEG in preflight and unknown charges, and releases a view on allowance failure', async () => {
+    const { access, release } = interactive(paddedJpeg());
+    const ctx = context();
+    const reply: TReply = { content: 'Done.', usage: { units: 0, status: 'unknown', detail: {} } };
+    const done = await runAgentSegment(
+      visual,
+      ctx.value,
+      scripted(look, reply).call,
+      signal,
+      undefined,
+      access,
+    );
+    const reserved = ctx.noted.at(-1)!.units;
+    expect(reserved).toBeGreaterThan(MAX_BROWSER_JPEG_CHARS / 4);
+    expect(done.usage.units).toBeGreaterThan(reserved);
+    expect(release).toHaveBeenCalledOnce();
+
+    const limited = context({ allowance: reserved });
+    const model = scripted(look, reply);
+    await expect(
+      runAgentSegment(visual, limited.value, model.call, signal, undefined, access),
+    ).rejects.toMatchObject({ reason: 'agent.run/unit-limit', usage: { units: 10 } });
+    expect(model.seen).toHaveLength(1);
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
+  it('accounts for the sent JPEG and closes the view when the model loses its reply', async () => {
+    const { access, release } = interactive(paddedJpeg());
+    const ctx = context();
+    const call = vi
+      .fn<TModelCall>()
+      .mockImplementationOnce(scripted(look).call)
+      .mockRejectedValueOnce(new Error('lost'));
+    const failed = runAgentSegment(visual, ctx.value, call, signal, undefined, access);
+    await expect(failed).rejects.toMatchObject({ code: 'failed' });
+    const reserved = ctx.noted.at(-1)!.units;
+    expect(reserved).toBeGreaterThan(MAX_BROWSER_JPEG_CHARS / 4);
+    await expect(failed).rejects.toMatchObject({
+      usage: { units: reserved, detail: { unstatedCharges: 1 } },
+    });
+    expect(release).toHaveBeenCalledOnce();
+  });
+
   it('binds a public search to a displayed form across a wait and counts both budgets', async () => {
     const form = { action: 'https://shop.example.com/search', field: 'q' };
     const browser = vi.fn(async (url: URL) => ({ ...(await render(url)), search: form }));
@@ -1266,11 +1452,7 @@ describe('browser views in a hosted run', () => {
   });
 
   it('fits a maximum capture and multibyte model text inside a platform step', async () => {
-    // Pad a real JPEG with a comment marker to reach the exact base64 ceiling.
-    const image = atob(capture.jpeg);
-    const size = (MAX_BROWSER_JPEG_CHARS * 3) / 4 - image.length;
-    const marker = String.fromCharCode(255, 254, (size - 2) >> 8, (size - 2) & 255);
-    const jpeg = btoa(image.slice(0, 2) + marker + 'A'.repeat(size - 4) + image.slice(2));
+    const jpeg = paddedJpeg();
     const { access } = webAccess({
       browser: async (address) => ({
         ...(await render(address)),

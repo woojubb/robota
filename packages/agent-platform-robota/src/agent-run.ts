@@ -110,6 +110,7 @@ const messageSchema = z
 const webSchema = z
   .object({
     browser: z.boolean().optional(),
+    browserVision: z.boolean().optional(),
     searches: z.number().int().min(0).max(MAX_WEB_SEARCHES).optional(),
     pages: z.number().int().min(0).max(MAX_WEB_PAGES).optional(),
     withhold: z
@@ -221,6 +222,11 @@ function webOf(
   if (!web) return {};
   if (options.web !== 'operator-projects' || context.ownerId !== undefined)
     throw new DomainError('invalid_request', 'web: this project may not look things up on the web');
+  if (web.browserVision && (!web.browser || web.pages === 0))
+    throw new DomainError(
+      'invalid_request',
+      'web.browserVision requires browser access and a positive page limit',
+    );
   const reserved = [WEB_SEARCH, READ_PAGE];
   if (web.browser) reserved.push(...BROWSER_TOOL_NAMES);
   const clash = tools.find(({ name }) => reserved.includes(name));

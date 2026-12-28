@@ -2,11 +2,12 @@ import { ExecutionError } from '@robota-sdk/agent-platform';
 
 import { browserDestination, browserView } from './browser-page.js';
 import { CREDENTIAL_QUERY, siteRequest } from './browser-search.js';
-import { browserAddress } from './contract/browser.js';
+import { browserAddress, checkedBrowserTargets } from './contract/browser.js';
 import { forecastTool, fortuneTool, observationTool } from './contract/daily.js';
 import { MAX_QUERY_CHARS, webLookupTools } from './contract/web.js';
 import { fortune } from './daily-tools.js';
 import {
+  BROWSER_CLICK,
   BROWSER_TOOL_NAMES,
   BROWSER_SEARCH,
   DAILY_FORTUNE,
@@ -20,6 +21,8 @@ import {
 import { openableAddress, pageAddress } from './contract/page-address.js';
 import {
   WebSearchError,
+  type IBrowserInteraction,
+  type IBrowserTarget,
   type IWebAccess,
   type IWebUse,
   type IWebSource,
@@ -35,6 +38,7 @@ import { privateKindIn } from './contract/withheld-words.js';
 export interface IWebTools {
   tools: IAgentTool[];
   use: IWebUse;
+  close(): Promise<void>;
   call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<IWebOutcome>;
 }
 
@@ -43,7 +47,7 @@ interface IWebToolsOptions {
   weatherOnly?: boolean;
   fortuneZone?: string;
   /** The most of each the run may make; 0 leaves the tool out. */
-  bounds: { searches: number; pages: number; browser?: boolean };
+  bounds: { searches: number; pages: number; browser?: boolean; browserVision?: boolean };
   /** Only this turn can authorize a new browser address. */
   currentInput?: string;
   /** Words that must not leave with a search. */
@@ -83,6 +87,19 @@ const REFUSED: Record<TPageRefusal, string> = {
 };
 
 const failed = (text: string): IWebOutcome => ({ text, isError: true });
+
+interface IControls {
+  interaction: IBrowserInteraction;
+  targets: IBrowserTarget[];
+}
+
+async function release(control?: IBrowserInteraction): Promise<void> {
+  try {
+    await control?.release();
+  } catch {
+    // The host also expires unused pages. A cleanup failure cannot authorize a retry.
+  }
+}
 
 /**
  * The tools that let an agent look things up, for one run: their bounds hold across its segments. What
@@ -140,7 +157,20 @@ export function createWebTools(
   };
 
   const browser = bounds.browser && bounds.pages > 0 ? access?.browser : undefined;
-  const read = async (name: string, args: Record<string, unknown>, signal: AbortSignal) => {
+  // A click capability stays in this closure for one model call. Never save it with web.use.
+  const vision = !!browser && bounds.browserVision === true;
+  let controls: IControls | undefined;
+  const take = () => {
+    const previous = controls;
+    controls = undefined;
+    return previous;
+  };
+  const read = async (
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+    previous?: IControls,
+  ) => {
     if (!access) return failed('Page access is disabled.');
     if (use.pages >= bounds.pages)
       return failed('No pages are left to read in this run. Answer with what you have.');
@@ -155,7 +185,7 @@ export function createWebTools(
     if (siteSearch && use.searches >= bounds.searches)
       return failed('No searches are left in this run.');
     const target = rendered
-      ? browserDestination(name, args, use, options.currentInput ?? '', withhold)
+      ? browserDestination(name, args, use, options.currentInput ?? '', withhold, previous?.targets)
       : undefined;
     const url = rendered ? target?.url : openableAddress(asked, { found: use.found, said: said() });
     if (
@@ -163,6 +193,10 @@ export function createWebTools(
       (!rendered && bounds.browser && (/[#\\]/u.test(asked) || !browserAddress(url.href, withhold)))
     ) {
       use.refused += 1;
+      if (name === BROWSER_CLICK)
+        return failed(
+          'Click refused. Only an exact point from the latest screenshot can be used once. Do not guess or repeat it.',
+        );
       if (siteSearch)
         return failed(
           'Site search unavailable. The person must name one public HTTPS page and quote one public search term. Do not try another destination.',
@@ -181,21 +215,50 @@ export function createWebTools(
     await spending({ webPages: 1, ...(siteSearch ? { webSearches: 1 } : {}) });
     stopWhenCancelled(signal);
     if (target && browser) {
+      const interactive = vision && use.pages < bounds.pages;
+      let unused: IBrowserInteraction | undefined;
       try {
-        const view = await browser(new URL(url), { signal, offset: target.offset, withhold });
+        const view =
+          target.click && previous
+            ? await previous.interaction.click(target.click.x, target.click.y, signal)
+            : await browser(new URL(url), {
+                signal,
+                offset: target.offset,
+                withhold,
+                ...(interactive ? { interactive: true } : {}),
+              });
+        if (!('refused' in view) && view.interaction !== previous?.interaction)
+          unused = view.interaction;
         stopWhenCancelled(signal);
         if ('refused' in view) return failed(REFUSED[view.refused]);
         const searchInput =
           use.searches < bounds.searches && use.pages < bounds.pages
             ? options.currentInput
             : undefined;
-        const next = browserView(name, target, view, withhold, searchInput);
+        const targets =
+          interactive && typeof unused?.click === 'function' && typeof unused.release === 'function'
+            ? checkedBrowserTargets(unused.targets, view.capture)
+            : [];
+        const next = browserView(
+          name,
+          target,
+          view,
+          withhold,
+          searchInput,
+          vision ? targets : undefined,
+        );
         if (!next) return failed('The browser could not return a safe view.');
+        if (targets.length && unused) {
+          controls = { interaction: unused, targets };
+          unused = undefined;
+        }
         use.position = next.position;
         return next.result;
       } catch {
         stopWhenCancelled(signal);
         return failed(REFUSED.unreachable);
+      } finally {
+        if (unused) await release(unused);
       }
     }
     let page: IWebPage | { refused: TPageRefusal };
@@ -297,12 +360,28 @@ export function createWebTools(
     // Honor calls requested together, then close lookup tools for the rest of this run.
     get tools() {
       if (use.observationUnavailable) return tools.filter(({ name }) => name === DAILY_FORTUNE);
-      return use.position?.search && use.searches < bounds.searches && use.pages < bounds.pages
-        ? tools
-        : tools.filter(({ name }) => name !== BROWSER_SEARCH);
+      return tools.filter(({ name }) => {
+        if (name === BROWSER_CLICK) return !!controls && use.pages < bounds.pages;
+        if (name === BROWSER_SEARCH)
+          return (
+            !!use.position?.search && use.searches < bounds.searches && use.pages < bounds.pages
+          );
+        return true;
+      });
     },
     use,
+    close: () => release(take()?.interaction),
     async call(name, args, signal) {
+      // Claim before any await, including quota reservation. Even a failed attempt consumes it.
+      const previous = take();
+      if (name === BROWSER_CLICK) {
+        try {
+          return await read(name, args, signal, previous);
+        } finally {
+          await release(previous?.interaction);
+        }
+      }
+      if (previous) await release(previous.interaction);
       if (name === WEB_SEARCH) return search(args, signal);
       if (name === READ_PAGE || BROWSER_TOOL_NAMES.includes(name)) return read(name, args, signal);
       if (name === WEATHER_FORECAST || name === WEATHER_OBSERVATION)
