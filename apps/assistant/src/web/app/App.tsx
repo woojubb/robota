@@ -103,6 +103,13 @@ function Stages() {
     await settle({ person, pushKey, call: callAs(person) }).catch(() => undefined);
   }, []);
   useEffect(() => void open(), [open]);
+  // Once SignedIn takes the first snapshot, only its live view should retain temporary images.
+  useEffect(() => {
+    if (stage.name === 'desk' && stage.start.browser)
+      setStage((current) =>
+        current === stage ? { ...stage, start: { ...stage.start, browser: undefined } } : current,
+      );
+  }, [stage]);
   // Before the page is seen: one that says there is no connection already waits for it to come back.
   useLayoutEffect(() => {
     if (stage.name === 'desk') return undefined;
@@ -117,7 +124,8 @@ function Stages() {
   }, [stage, open, t]);
 
   if (stage.name === 'asking') return <Loading />;
-  if (stage.name === 'desk') return <SignedIn start={stage.start} onSignedOut={signedOut} />;
+  if (stage.name === 'desk')
+    return <SignedIn key={stage.start.person} start={stage.start} onSignedOut={signedOut} />;
   if (stage.name === 'signedOut') {
     const signedIn = (isNew: boolean) => {
       if (isNew) startOver();

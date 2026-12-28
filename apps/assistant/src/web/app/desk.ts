@@ -5,6 +5,7 @@
 import { createContext, useContext } from 'react';
 
 import type {
+  IBrowserPreview,
   IEntryInput,
   IEntryView,
   IItem,
@@ -34,6 +35,7 @@ export interface IDesk {
   unread: number;
   /** Messages the person can still send today, without those on their way. */
   messagesLeft: number;
+  browser?: IBrowserPreview[];
   turn?: ITurnView;
   next?: { title: string; at: string };
   entries: readonly IEntryView[];

@@ -34,7 +34,7 @@ describe('the sources of an answer', () => {
     );
   });
 
-  it.each(['weather_forecast', 'weather_observation'])(
+  it.each(['weather_forecast', 'weather_observation', 'browser_open', 'browser_follow', 'browser_scroll'])(
     'credits %s and treats only a successful lookup as outside data',
     (tool) => {
       const source = { title: 'Forecast', url: 'https://weather.example/' };

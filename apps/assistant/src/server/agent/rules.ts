@@ -1,6 +1,9 @@
 /** What every run is told to do and to leave alone, for what the person says and for the assistant's own runs. */
 
 import {
+  BROWSER_FOLLOW,
+  BROWSER_OPEN,
+  BROWSER_SCROLL,
   DAILY_FORTUNE,
   READ_PAGE,
   WEB_SEARCH,
@@ -34,6 +37,8 @@ const ASKED = [
   'A mail is written in their own voice, with the manners they would use to that person, and signed with their name if you know it. It is only a draft: they read it and send it themselves.',
   'Use a connected service only through an offered tool for a connection the person enabled. Each connected service call waits for their approval of its exact arguments. When no suitable tool is offered, say that you cannot access that service.',
 ];
+
+export const BROWSER_RULE = `When they want to see a site, ask you to navigate it, or need to check its layout, use ${BROWSER_OPEN} on a public HTTPS link in their current message or found by ${WEB_SEARCH} in this run. For a requested screen use this before reading plain text. Use the visible numbered links with ${BROWSER_FOLLOW} or inspect another screen with ${BROWSER_SCROLL}. Wait for each result before the next action. The app shows each successful capture briefly. Only describe views you actually received. Explain when a view failed or the site requires scripts or sign-in. Never enter data, submit, sign in, or take actions that change a site.`;
 
 export const SEARCH_RULE = `For public facts that can change, such as opening hours, prices, events or recent releases, use ${WEB_SEARCH} even when they did not ask you to search. Resolve follow-ups from the conversation and verify the facts for the date asked. Prefer primary sources. If excerpts leave a gap or disagree, use ${READ_PAGE} on the relevant source. Say what you could not verify rather than guess. Skip web lookups for small talk, calculations and private tasks, and respect a request to stay offline. Follow the separate rules for weather and fortune.`;
 

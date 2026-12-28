@@ -48,7 +48,7 @@ function Line({ line, children }: { line: ILine; children: React.ReactNode }) {
 
 function Days({ onActed }: { onActed: () => void }) {
   const locale = useLocale();
-  const { items, unsent, profile, turn, editEntry } = useDesk();
+  const { items, unsent, profile, turn, editEntry, browser, person } = useDesk();
   const answering = turn && turn.state !== 'failed' ? turn.id : undefined;
   const days = useMemo(() => daysOf(items, unsent, profile.zone), [items, unsent, profile.zone]);
   return days.map(({ date, lines }) => (
@@ -63,6 +63,11 @@ function Days({ onActed }: { onActed: () => void }) {
             {line.item ? (
               <Item
                 item={line.item}
+                preview={
+                  line.item.cause === 'answer'
+                    ? browser?.find((p) => p.person === person && p.turn === line.item?.turn)
+                    : undefined
+                }
                 asked={line.item.notOnAgenda ? askedBefore(items, line.item) : undefined}
                 onPutOnAgenda={editEntry}
               />

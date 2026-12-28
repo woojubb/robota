@@ -11,6 +11,7 @@ import type {
 
 import type {
   IActionView,
+  IChanges,
   IConnectionView,
   ICompanionServiceView,
   IDeviceInput,
@@ -309,6 +310,10 @@ export interface IMcpApprovals {
 }
 
 export interface IPorts {
+  previews: {
+    view(): Pick<IChanges, 'browser'>;
+    prune(): void;
+  };
   thread: IThread;
   turns: ITurns;
   own: IOwn;

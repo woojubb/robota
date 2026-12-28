@@ -141,6 +141,9 @@ function playedTool(one, { id, name, arguments: args }, contract) {
       ? { toolCallId: id, output }
       : { toolCallId: id, output: 'No result for this case.', isError: true };
   }
+  // Text fixtures cannot attest to a rendered screen.
+  if (contract.BROWSER_TOOL_NAMES.includes(name))
+    return { toolCallId: id, output: 'No browser is available in this check.', isError: true };
   const results = one.web ?? [];
   if (name === 'web_search')
     return {

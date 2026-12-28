@@ -1,7 +1,8 @@
 /** What the page knows of the person, and how the server's answers are put into it. */
-import type { IChanges, IItem, IStart } from '../../shared/contract';
+import type { IBrowserPreview, IChanges, IItem, IStart } from '../../shared/contract';
 
-export interface IKnown extends IStart {
+export interface IKnown extends Omit<IStart, 'browser'> {
+  browser?: IBrowserPreview[];
   /** Everything from this position on is loaded. */
   from: number;
   /** Changes to items before that: what is being loaded can be older than they are. */
@@ -25,9 +26,28 @@ const latest = (items: readonly IItem[], changed: readonly IItem[]): IItem[] => 
   ...new Map([...items, ...changed].map((item) => [item.pos, item])).values(),
 ];
 
-export function fromStart(start: IStart): IKnown {
+// Start the local timer when asking, so transit and processing cannot prolong a preview.
+function previews(
+  snapshots: IChanges['browser'],
+  requestedAt: number,
+  previous?: IBrowserPreview[],
+): IBrowserPreview[] | undefined {
+  const now = performance.now();
+  const visible = snapshots?.flatMap(({ remainingMs, ...view }) => {
+    const prior = previous?.find((p) => p.turn === view.turn && p.person === view.person);
+    const expiresAt = Math.min(
+      prior?.expiresAt ?? Infinity,
+      requestedAt + Math.min(300_000, remainingMs),
+    );
+    return expiresAt > now ? [{ ...view, expiresAt }] : [];
+  });
+  return visible?.length ? visible : undefined;
+}
+
+export function fromStart(start: IStart & { requestedAt?: number }): IKnown {
   return {
     ...start,
+    browser: previews(start.browser, start.requestedAt ?? performance.now()),
     items: put([], start.items),
     before: [],
     from: start.more ? lowest(start.items, Infinity) : 0,
@@ -35,7 +55,11 @@ export function fromStart(start: IStart): IKnown {
 }
 
 /** The numbers of the lists stay as they are until the lists were read again. */
-export function withChanges(known: IKnown, changes: IChanges): IKnown {
+export function withChanges(
+  known: IKnown,
+  changes: IChanges,
+  requestedAt = performance.now(),
+): IKnown {
   const here = changes.items.filter(({ pos }) => pos >= known.from);
   const before = changes.items.filter(({ pos }) => pos < known.from);
   return {
@@ -44,6 +68,7 @@ export function withChanges(known: IKnown, changes: IChanges): IKnown {
     items: here.length > 0 ? put(known.items, here) : known.items,
     before: before.length > 0 ? latest(known.before, before) : known.before,
     turn: changes.turn,
+    browser: previews(changes.browser, requestedAt, known.browser),
     next: changes.next,
     messagesLeft: changes.messagesLeft,
   };
