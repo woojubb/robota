@@ -17,18 +17,12 @@ import { browserReader } from './browser-reader.js';
 import { webPageReader } from './web-page.js';
 import { createObservation } from './observation.js';
 import { createForecast } from './forecast.js';
+import { webOffer } from './web-offer.js';
 import { preferredSearch } from './preferred-search.js';
 import { gatewayWebSearch } from './web-search.js';
 
 // MCP servers are reached only through the Node egress, which refuses private destinations.
 export const mcpEgress = () => createNodeHttpEgress();
-
-/**
- * Who may look things up. A search costs money that a project's units do not count, and its words go to
- * companies that people who signed up here were never told about.
- */
-export const webOffer = (config: Pick<IServerConfig, 'webSearch' | 'searxngUrl'>) =>
-  config.webSearch === '' && !config.searxngUrl ? {} : { web: 'operator-projects' as const };
 
 /** Search on configured services in order. Only an explicitly configured gateway can spend model credits. */
 function webAccess({
@@ -70,7 +64,7 @@ export function bindings(config: IServerConfig, patience?: IPatience) {
   const mcp = [mcpTools(mcpEgress), mcpSignInExchange(mcpEgress)];
   if (config.executor === 'fixture')
     return [
-      fixtureAgentRun(config.fixtureDelayMs),
+      fixtureAgentRun(config.fixtureDelayMs, webOffer(config).projectWeb),
       fixtureAgentTurn(config.fixtureDelayMs),
       ...mcp,
     ];

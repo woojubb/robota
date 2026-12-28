@@ -36,6 +36,7 @@ import {
   type IHostedLimits,
   type ILimitVariables,
 } from './limits.js';
+import { webOffer } from '../src/web-offer.js';
 import { BROWSER_HOST, toBrowser } from './browser.js';
 import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
@@ -67,6 +68,7 @@ export interface IEnv extends ILimitVariables {
   MODELS: string;
   /** Optional model gateway search, independent of SearXNG. */
   WEB_SEARCH?: string;
+  PROJECT_WEB?: string;
   SEARXNG_URL?: string;
   KMA_KEY?: string;
   MET_NORWAY?: string;
@@ -334,6 +336,7 @@ function executorVariables(env: IEnv): Record<string, string> {
     ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
     ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
     ROBOTA_SERVER_WEB_SEARCH: env.WEB_SEARCH,
+    ROBOTA_SERVER_PROJECT_WEB: env.PROJECT_WEB,
     ROBOTA_SERVER_BROWSER: env.BROWSER ? '1' : undefined,
     ROBOTA_SERVER_SEARXNG_URL: env.SEARXNG_URL,
     ROBOTA_SERVER_KMA_KEY: env.KMA_KEY,
@@ -483,6 +486,12 @@ async function tooManyAttempts(request: Request, env: IEnv): Promise<boolean> {
 
 function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
   const models = list(env.MODELS);
+  const web = webOffer({
+    webSearch: env.WEB_SEARCH,
+    searxngUrl: env.SEARXNG_URL,
+    projectWeb: env.PROJECT_WEB === '1',
+    browserConfigured: !!env.BROWSER && env.EXECUTOR_MODE !== 'fixture',
+  });
   return createGatewayHost({
     data: httpDataLink(DATA_URL, first(env.GATEWAY_TOKEN), fetchThrough(dataObject(env))),
     dispatcher: new HttpDispatcher(EXECUTOR_URL, first(env.DISPATCH_TOKEN), executorFetch(env)),
@@ -494,10 +503,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
           defaultModel: models[0] ?? '',
           observation: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY,
           forecast: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY || env.MET_NORWAY === '1',
-          // A search costs money that a project's units do not count, and its words go to companies that
-          // people who signed up were never told about.
-          ...(env.WEB_SEARCH || env.SEARXNG_URL ? { web: 'operator-projects' as const } : {}),
-          browserConfigured: !!env.BROWSER && env.EXECUTOR_MODE !== 'fixture',
+          ...web,
         },
         () => true,
       ),
@@ -507,7 +513,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     ],
     // A Worker's fetch reaches only the public internet, so sign-in calls need no further guard here.
     connectionKinds: [
-      createAgentProfileKind(),
+      createAgentProfileKind(web),
       createMcpConnectionKind({
         signIn: { fetch: (input, init) => fetch(input, init), clientName: CONSOLE_TITLE },
       }),

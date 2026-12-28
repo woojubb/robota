@@ -46,6 +46,7 @@ export interface IServerConfig {
   /** Optional model gateway search. A configured SearXNG endpoint can work independently. */
   webSearch: '' | 'vercel-ai-gateway';
   searxngUrl?: string;
+  projectWeb?: boolean;
   /** Reached only on the executor's private container network. */
   browser?: boolean;
   kmaKey?: string;
@@ -131,6 +132,7 @@ export function readConfig(env: Env): IServerConfig {
     models,
     defaultModel: env.ROBOTA_SERVER_DEFAULT_MODEL ?? models[0] ?? '',
     webSearch,
+    projectWeb: env.ROBOTA_SERVER_PROJECT_WEB === '1',
     ...(env.ROBOTA_SERVER_BROWSER === '1' && role === 'executor' ? { browser: true } : {}),
     searxngUrl: env.ROBOTA_SERVER_SEARXNG_URL,
     kmaKey: env.ROBOTA_SERVER_KMA_KEY,

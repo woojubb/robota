@@ -288,6 +288,17 @@ describe('looking things up on the web', () => {
       (await submit('run-visual', { web: { browser: true, browserVision: true } })).status,
     ).toBe(403);
     expect((await submit('run-consent', named)).status).toBe(202);
+    const busy = await submit('run-direct', WEB);
+    expect(busy.status).toBe(429);
+    expect(await busy.json()).toMatchObject({
+      error: { code: 'quota_exceeded', reason: 'project-runs' },
+    });
+    const cancelled = await server.fetch(`${API}/v1/runs/run-consent/cancel`, {
+      method: 'POST',
+      headers,
+    });
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toMatchObject({ status: 'cancelled' });
     expect(
       (await submit('run-direct', { web: { searches: 1, pages: 2, browser: true } })).status,
     ).toBe(202);

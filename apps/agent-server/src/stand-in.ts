@@ -24,6 +24,7 @@ export function hosted(environment: 'production' | 'staging' = 'production') {
     ROBOTA_SERVER_PROVIDER_BASE_URL: vars.PROVIDER_BASE_URL,
     ROBOTA_SERVER_PROVIDER_OPTIONS: vars.PROVIDER_OPTIONS && JSON.stringify(vars.PROVIDER_OPTIONS),
     ROBOTA_SERVER_WEB_SEARCH: vars.WEB_SEARCH,
+    ROBOTA_SERVER_PROJECT_WEB: vars.PROJECT_WEB,
     ROBOTA_SERVER_EXECUTOR: vars.EXECUTOR_MODE,
   });
 }

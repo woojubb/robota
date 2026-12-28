@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readConfig, type IServerConfig } from './config.js';
-import { bindings, webOffer } from './executor.js';
+import { bindings } from './executor.js';
+import { webOffer } from './web-offer.js';
 import { answer, env, hosted } from './stand-in.js';
 
 const { query, first } = JSON.parse(
