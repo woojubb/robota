@@ -207,10 +207,11 @@ false`; every `DEFAULT_INHERITED_ENV_VARS` key is explicitly shadowed rather tha
 - **A tool's app view is untrusted display data, never model instructions or tool authority**:
   only a host that can isolate the view opts in. Negotiation permits declared display resources;
   it grants no additional tool authority. A missing or invalid view must not change the completed
-  model-facing tool result. Valid audience restrictions remain binding even when a view reference
-  is invalid. App callbacks stay bound to the source and authority of tools the runtime accepted;
-  a naming collision must not redirect a callback to another server. Model-hidden tools are refused
-  until the host supports a model-hidden registration path.
+  model-facing tool result. Valid audience restrictions bind every host, even when
+  views were never negotiated or a view reference is invalid. App callbacks stay bound to the
+  source and authority of tools the runtime accepted. A naming collision must not redirect a
+  callback to another server. Model-hidden tools are refused until the host supports a model-hidden
+  registration path.
 
 ## Design decision: one client, strict about completion on the pinned era
 

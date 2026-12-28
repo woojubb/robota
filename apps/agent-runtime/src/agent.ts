@@ -1,7 +1,9 @@
 import { FunctionTool, type TUniversalMessage } from '@robota-sdk/agent-core';
 import {
   createStreamableHttpAdapter,
+  isMCPToolVisibleToModel,
   openMcpSession,
+  type IMCPDiscoveredTool,
   type IMCPSession,
 } from '@robota-sdk/agent-mcp';
 import { createNodeHttpEgress } from '@robota-sdk/agent-mcp/node';
@@ -43,6 +45,14 @@ async function openConnector(
   });
 }
 
+function isModelRead(tool: IMCPDiscoveredTool): boolean {
+  return (
+    isMCPToolVisibleToModel(tool) &&
+    tool.annotations?.readOnlyHint === true &&
+    tool.annotations.destructiveHint !== true
+  );
+}
+
 const discovery = { maxPages: 4, perRequestTimeoutMs: 10000 };
 type OpenConnector = typeof openConnector;
 export async function connectorPack(
@@ -69,12 +79,11 @@ export async function connectorPack(
     const list = await initial.discover(discovery);
     const tools = list.tools.items.filter(
       (item) =>
+        isModelRead(item) &&
         nameSafe(item) &&
         connector.tools.includes(item.name) &&
         allowed(item.name) &&
-        item.inputSchema.type === 'object' &&
-        item.annotations?.readOnlyHint === true &&
-        item.annotations.destructiveHint !== true,
+        item.inputSchema.type === 'object',
     );
     return {
       ...pack,
@@ -106,8 +115,7 @@ export async function connectorPack(
                 );
                 if (
                   !current ||
-                  current.annotations?.readOnlyHint !== true ||
-                  current.annotations.destructiveHint === true ||
+                  !isModelRead(current) ||
                   JSON.stringify(current.inputSchema) !== JSON.stringify(item.inputSchema)
                 )
                   throw new Error('Connector tool changed');

@@ -36,6 +36,12 @@ const SETTINGS = {
 const TOOLS: readonly IStandInTool[] = [
   { name: 'search_notes', annotations: { readOnlyHint: true }, run: () => 'Found a note.' },
   { name: 'list_titles', annotations: { readOnlyHint: true }, run: () => 'A title' },
+  {
+    name: 'app_preview',
+    annotations: { readOnlyHint: true },
+    _meta: { ui: { visibility: ['app'] } },
+    run: () => 'App only',
+  },
   { name: 'read_extra', annotations: { readOnlyHint: true }, run: () => 'Outside the grant' },
   { name: 'create_note', annotations: { readOnlyHint: false }, run: () => 'Created a note' },
   { name: 'unknown_access', run: () => 'Unexpected call' },
@@ -233,7 +239,7 @@ it('requires owner HTTP credentials and refuses invalid inputs before discovery'
   expect(w.discoveries()).toBe(1);
 });
 
-it.each(['missing_tool', 'create_note', 'unknown_access', 'contradictory'])(
+it.each(['missing_tool', 'create_note', 'unknown_access', 'contradictory', 'app_preview'])(
   'keeps the failure when the requested tool %s is not safe to read',
   async (tool) => {
     const w = await world();
@@ -251,6 +257,20 @@ it.each(['missing_tool', 'create_note', 'unknown_access', 'contradictory'])(
     expect(filesContaining(w.stateDir, TOKEN)).toEqual([]);
   },
 );
+
+it('hides app-only reads from the model after provisioning and on rediscovery', async () => {
+  const w = await world();
+  const id = connectorId(
+    await call(w.agent, 'PUT', ROUTE, { ...SETTINGS, token: TOKEN }),
+    'operation',
+  );
+  const registry = w.agent.capabilities.connectors;
+  const names = (await registry.describe(id)).tools?.map((tool) => tool.name);
+  expect(names).toContain('search_notes');
+  expect(names).not.toContain('app_preview');
+  await expect(registry.read(id, 'app_preview', {})).rejects.toThrow(/no tool named/u);
+  expect(w.server.calls).toEqual([]);
+});
 
 it('keeps a credential refusal terminal without storing or echoing either token', async () => {
   const w = await world();

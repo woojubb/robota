@@ -229,6 +229,29 @@ describe('connecting to MCP servers', () => {
     }
   });
 
+  it('keeps an app-only tool out of model offers and calls even when explicitly allowed', async () => {
+    const inputSchema = { type: 'object' };
+    const server = mcpServer({
+      tools: [
+        { name: 'reset', inputSchema, _meta: { ui: { visibility: ['app'] } } },
+        { name: 'lookup', inputSchema, _meta: { ui: { visibility: ['model'] } } },
+      ],
+    });
+    const hosted = await connectMcpServers(
+      [{ name: 'shop', url: 'https://mcp.example/mcp', allowedTools: ['reset', 'lookup'] }],
+      createWebFetchEgress(server.fetch),
+      signal,
+      RUN,
+    );
+    try {
+      expect(hosted.tools.map((tool) => tool.name)).toEqual(['shop__lookup']);
+      expect(await hosted.call('shop__reset', {}, signal)).toMatchObject({ isError: true });
+      expect(server.seen.map(({ method }) => method)).not.toContain('tools/call');
+    } finally {
+      await hosted.close();
+    }
+  });
+
   it('lists the allowed tools under the server name and calls them with the credential', async () => {
     const server = mcpServer({ token: 't0ken' });
     const hosted = await connectMcpServers(

@@ -53,8 +53,8 @@ function isViewUri(value: string): boolean {
   );
 }
 
-/** Projects one strictly typed view reference and visibility without retaining source metadata. */
-export function parseMCPToolUiMetadata(rawMeta: unknown): TMCPToolUiMetadata {
+/** A host without views still needs valid audience restrictions for catalog admission. */
+export function parseMCPToolUiMetadata(rawMeta: unknown, views = true): TMCPToolUiMetadata {
   if (rawMeta === null || typeof rawMeta !== 'object' || Array.isArray(rawMeta)) {
     return { kind: 'absent' };
   }
@@ -67,7 +67,7 @@ export function parseMCPToolUiMetadata(rawMeta: unknown): TMCPToolUiMetadata {
   const declared = ui as Record<string, unknown>;
   const visibility = parseVisibility(declared['visibility']);
   if (visibility === undefined) return { kind: 'invalid', reason: 'invalid-visibility' };
-  const resourceUri = declared['resourceUri'];
+  const resourceUri = views ? declared['resourceUri'] : undefined;
   if (resourceUri !== undefined) {
     if (typeof resourceUri !== 'string') {
       return { kind: 'invalid', reason: 'invalid-type', visibility };

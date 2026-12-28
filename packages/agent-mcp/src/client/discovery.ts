@@ -93,7 +93,7 @@ function projectAnnotations(raw: unknown): IMCPToolAnnotations | undefined {
 function mapTool(raw: TRawTool, apps: boolean): IMCPDiscoveredTool {
   const rawMeta = (raw as TRawTool & { readonly _meta?: unknown })._meta;
   const resultSizeMetadata = parseMCPResultSizeMetadata(rawMeta);
-  const ui = apps ? parseMCPToolUiMetadata(rawMeta) : ({ kind: 'absent' } as const);
+  const ui = parseMCPToolUiMetadata(rawMeta, apps);
   const annotations = projectAnnotations(raw.annotations);
   return {
     name: raw.name,
@@ -112,7 +112,7 @@ function mapTool(raw: TRawTool, apps: boolean): IMCPDiscoveredTool {
       : ui.kind === 'invalid' && ui.visibility !== undefined
         ? { ui: { visibility: ui.visibility } }
         : {}),
-    ...(ui.kind === 'invalid' ? { uiProblem: ui.reason } : {}),
+    ...(apps && ui.kind === 'invalid' ? { uiProblem: ui.reason } : {}),
   };
 }
 
@@ -259,7 +259,7 @@ async function discoverDomain<TRaw, TItem>(
 
 /**
  * Paginated discovery over every domain the server declared; never reports a partial catalog.
- * `apps` is whether MCP Apps was negotiated, which decides if a tool's UI metadata is kept.
+ * `apps` gates view references and diagnostics. Audience restrictions apply to every host.
  */
 export async function discoverAll(
   client: IMCPDiscoveryClient,

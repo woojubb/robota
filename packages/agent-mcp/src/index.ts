@@ -263,7 +263,12 @@ export {
   resolveNameCollisions,
   type INameCollisionCandidate,
 } from './catalog/naming.js';
-export { buildCatalog, type IBuildCatalogOptions, type IMCPCatalogInput } from './catalog/build.js';
+export {
+  buildCatalog,
+  isMCPToolVisibleToModel,
+  type IBuildCatalogOptions,
+  type IMCPCatalogInput,
+} from './catalog/build.js';
 export {
   createDiscoveredTool,
   type ICreateDiscoveredToolOptions,
