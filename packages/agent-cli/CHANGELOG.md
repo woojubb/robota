@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.8.2
+### Patch Changes
+
+- 0e0c09c: Keep local configuration paths and host error details out of embedded MCP views in the CLI browser and desktop app. Permission prompts still identify the requested tool.
+
 ## 4.8.1
 ### Patch Changes
 
