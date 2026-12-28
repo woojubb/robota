@@ -137,7 +137,23 @@ describe('hosted admission', () => {
   it('is configured with the same amounts in every environment', () => {
     const file = new URL('../wrangler.jsonc', import.meta.url);
     const { config } = ts.parseConfigFileTextToJson(file.pathname, readFileSync(file, 'utf8'));
-    for (const { vars } of [config, config.env.staging]) expect(hostedLimits(vars)).toEqual(LIMITS);
+    for (const { vars, containers } of [config, config.env.staging]) {
+      expect(hostedLimits(vars)).toEqual(LIMITS);
+      expect(containers).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            class_name: 'Executor',
+            instance_type: 'basic',
+            max_instances: 2,
+          }),
+          expect.objectContaining({
+            class_name: 'BrowserRenderer',
+            instance_type: { vcpu: 1, memory_mib: 3072, disk_mb: 4000 },
+            max_instances: 1,
+          }),
+        ]),
+      );
+    }
   });
 
   it('admits nothing while the server is quiesced', async () => {
