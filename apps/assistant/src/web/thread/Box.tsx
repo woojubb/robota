@@ -8,6 +8,8 @@ import { useNow } from '../app/browser';
 import { useDesk } from '../app/desk';
 import { nextDay } from '../app/times';
 import { fill, useLocale, useWords } from '../app/words';
+import { ContinueInBrowser } from '../connections/BrowserHandoff';
+import { writtenDestination } from '../connections/browser-destination';
 import { words } from '../messages/thread';
 import { Icon } from '../ui';
 import { whenWords } from './line';
@@ -49,6 +51,7 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
   const { say, kept } = useDesk();
   const [text, setText] = useState(() => kept.read().draft);
   const id = useId();
+  const destination = writtenDestination(text);
   const room = useRoom(codePoints(text.trim()));
   const composer = useMessageComposer({
     box,
@@ -90,6 +93,7 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
           <Icon name="send" />
         </button>
       </div>
+      {destination ? <ContinueInBrowser url={destination} draft /> : null}
       {room.text ? (
         <p id={id} className="room" data-full={room.full ? '' : undefined} role="status">
           {room.text}

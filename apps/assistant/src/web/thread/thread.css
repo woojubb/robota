@@ -137,6 +137,16 @@
 .at:has(> .schedule-message) > .mine {
   margin-left: 0;
 }
+.mine-with-site {
+  min-width: 0;
+}
+.mine-with-site .mine {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.mine-with-site .visit-site {
+  text-align: right;
+}
 .schedule-message,
 .take-back {
   flex: none;

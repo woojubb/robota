@@ -75,7 +75,8 @@ export interface ITurnView {
 }
 
 export interface IBrowserFrame {
-  action: 'open' | 'follow' | 'scroll';
+  action: 'open' | 'follow' | 'scroll' | 'search';
+  url?: string;
   site: string;
   title: string;
   capture: IBrowserCapture;

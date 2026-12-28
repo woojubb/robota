@@ -93,7 +93,19 @@ back by itself.
 
 Ask to see a public HTTPS page or to follow a link on it. Desk can also search for the page first.
 Two page views per answer are shared with ordinary page reading. Each browser action loads a fresh,
-read-only view. Site scripts, forms and sign-in are unavailable. A preview may omit images or styling.
+isolated view. Inline scripts and selected scripts from the same site can run offline. Sites
+that need external scripts, live data or a signed-in browser may show an incomplete view.
+For an explicit site search, try `Search "gardens" on https://www.example.org/` with the
+actual address. Only a single visible, empty GET search field on that page qualifies. The
+quoted term goes to the site in the URL. Opening the page and searching use both views and
+one search. Ordinary questions can still trigger web search with no special wording.
+
+For sign-in, checkout or private forms, type a single public HTTPS address in an unsent draft
+and choose **Continue in my browser**. Review the exact address before opening a new tab.
+This also works from a sent message or an eligible preview. Existing site sessions may apply.
+Enter private information and confirm the final action on the original site. Desk cannot see
+the new tab, verify success or inherit its cookies. Do not paste private URLs or secrets into Desk.
+
 Use the previous and next buttons to inspect the steps or enlarge the screenshot. Previews expire
 within five minutes, earlier if the conversation changes or the service restarts. Platform run
 records can include screenshots until deletion. Named connections and scheduled turns do not get

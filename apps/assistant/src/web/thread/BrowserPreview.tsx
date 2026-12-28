@@ -6,6 +6,8 @@ import type { IBrowserPreview } from '../../shared/contract';
 import { usePlace } from '../app/address';
 import { useVisible } from '../app/browser';
 import { fill, useWords } from '../app/words';
+import { ContinueInBrowser } from '../connections/BrowserHandoff';
+import { previewDestination } from '../connections/browser-destination';
 import { words } from '../messages/thread';
 import { Button, Dialog } from '../ui';
 import './browser-preview.css';
@@ -39,10 +41,11 @@ export function BrowserPreview({ preview }: { preview: IBrowserPreview }) {
     !validBrowserCapture(frame.capture) ||
     typeof frame.site !== 'string' ||
     typeof frame.title !== 'string' ||
-    !['open', 'follow', 'scroll'].includes(frame.action)
+    !['open', 'follow', 'scroll', 'search'].includes(frame.action)
   )
     return null;
 
+  const destination = previewDestination(frame);
   const position = fill(t.position, { current: index + 1, count: frames.length });
   const { jpeg, width, height } = frame.capture;
   const picture = (
@@ -91,6 +94,7 @@ export function BrowserPreview({ preview }: { preview: IBrowserPreview }) {
       <figcaption>
         {frame.title ? <bdi>{frame.title}</bdi> : null}
         {t.temporary}
+        {destination ? <ContinueInBrowser url={destination} /> : null}
       </figcaption>
       {expanded ? (
         <Dialog title={t.title} onClose={() => expand(false)}>

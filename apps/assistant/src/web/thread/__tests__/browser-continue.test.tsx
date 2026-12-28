@@ -1,0 +1,187 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { capture } from '../../../shared/__tests__/browser-capture';
+import { LOCALES, type IBrowserFrame } from '../../../shared/contract';
+import { standInBrowser } from '../../app/__tests__/browser';
+import { item } from '../../app/__tests__/person';
+import { Shell } from '../../app/Shell';
+import { dialogGaps, renderOnDesk } from '../../dev/render';
+import { words } from '../../messages/browser-handoff';
+import { words as thread } from '../../messages/thread';
+
+const mine = (text: string) => item(1, { who: 'person', cause: 'said', text, turn: 't' });
+const url = 'https://shop.example.org/checkout';
+const t = words.en;
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const view = (frame: Partial<IBrowserFrame> = {}) => ({
+  turn: 't',
+  person: 'p1',
+  expiresAt: performance.now() + 5_000,
+  frames: [
+    {
+      title: 'Article',
+      site: 'shop.example.org',
+      action: 'search' as const,
+      url: 'https://shop.example.org/search?q=tea',
+      capture,
+      ...frame,
+    },
+  ],
+});
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  dialogGaps();
+  standInBrowser();
+  localStorage.clear();
+  history.replaceState(null, '', '/app');
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it.each(LOCALES)(
+  'offers a private review without sending or clearing the draft in %s',
+  (locale) => {
+    const say = vi.fn();
+    const { calls, desk } = renderOnDesk(<Shell />, { items: [], say }, {}, locale);
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: thread[locale].box.label,
+    });
+    const labels = words[locale];
+    const draft = 'Open ' + url;
+    fireEvent.change(box, { target: { value: draft } });
+    expect(screen.queryByRole('link', { name: labels.visit })).toBeNull();
+    fireEvent.click(button(labels.continue));
+    expect(screen.getByRole('dialog', { name: labels.review })).toBeTruthy();
+    expect(screen.getByText(labels.draft)).toBeTruthy();
+    expect(screen.getByText('https://shop.example.org')).toBeTruthy();
+    expect(screen.getByText(url)).toBeTruthy();
+    const link = screen.getByRole<HTMLAnchorElement>('link', { name: labels.visit });
+    expect(link.href).toBe(url);
+    expect(link.target).toBe('_blank');
+    expect(link.rel).toBe('noopener noreferrer');
+    expect(link.getAttribute('referrerpolicy')).toBe('no-referrer');
+    link.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    fireEvent.click(link);
+    fireEvent.click(button(labels.cancel));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(say).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(box.value).toBe(draft);
+    expect(desk.kept.read().draft).toBe(draft);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(say).toHaveBeenCalledWith(draft);
+  },
+);
+
+it('only offers a single explicit user destination, never a model-supplied destination', () => {
+  const { update } = renderOnDesk(<Shell />, { items: [item(1, { text: url })] });
+  const absent = () => expect(screen.queryByRole('button', { name: t.continue })).toBeNull();
+  absent();
+  for (const text of [
+    'http://shop.example.org/login',
+    'https://private.internal/login',
+    'https://127.0.0.1/',
+    'https://test@example.org/login',
+    'https://shop.example.org:8080/login',
+    url + '?token=secret',
+    url + '#key',
+    url + '?redirect=https://example.net',
+    url + '/abcdefghijklmnopqrstuvwxyz123456789',
+    url + '/%252Ftoken',
+    url + ' https://other.example.org',
+    'https://shop.example.org/login?client=abcd%0a',
+    'https://shop.example.org/delete',
+    'https://login.example.org/payment/confirm',
+    'https://forms.example.org/form?code=123',
+    'https://forms.example.org/forms/secret',
+    'https://shop.example.org/checkout/%252Ftoken',
+    'https://shop.example.org/login?password=word',
+    'https://shop.example.org/../login',
+  ]) {
+    update({ items: [mine(text)] });
+    absent();
+  }
+  const login = 'https://shop.example.org/login';
+  update({ items: [mine('Sign in at ' + login)] });
+  fireEvent.click(button(t.continue));
+  expect(screen.getByRole('link', { name: t.visit }).getAttribute('href')).toBe(login);
+  update({ items: [mine(url)] });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(button(t.continue));
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+  fireEvent(document, new Event('visibilitychange'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+  fireEvent(document, new Event('visibilitychange'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('uses the paired view address once, rejects mismatched sites and expires the dialog', () => {
+  const browser = [view()];
+  const address = 'https://shop.example.org/search?q=tea';
+  const { update } = renderOnDesk(<Shell />, {
+    items: [mine(address), item(2, { turn: 't' })],
+    browser,
+  });
+  expect(screen.getByText(new RegExp(thread.en.browser.search))).toBeTruthy();
+  fireEvent.click(button(t.continue));
+  expect(screen.getByRole('link', { name: t.visit }).getAttribute('href')).toBe(address);
+  update({ items: [item(2, { turn: 't' })], browser: [view({ site: 'other.example.org' })] });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: t.continue })).toBeNull();
+  update({ browser: [view({ url })] });
+  expect(screen.queryByRole('button', { name: t.continue })).toBeNull();
+  update({ browser });
+  fireEvent.click(button(t.continue));
+  act(() => vi.advanceTimersByTime(5_000));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: t.continue })).toBeNull();
+});
+
+it('reviews only the current unsent address as a local visit, including sign-in and form sites', () => {
+  const { calls } = renderOnDesk(<Shell />, { items: [] });
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: thread.en.box.label });
+  for (const address of [
+    'https://login.example.org/',
+    'https://shop.example.org/forms/contact',
+    'https://checkout.example.org/start',
+  ]) {
+    fireEvent.change(box, { target: { value: address } });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.click(button(t.continue));
+    expect(screen.getByRole('link', { name: t.visit }).getAttribute('href')).toBe(address);
+  }
+  fireEvent.change(box, { target: { value: 'https://login.example.org/?token=secret' } });
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: t.continue })).toBeNull();
+  expect(calls).toEqual([]);
+});
+
+it('begins a long review at the origin without selecting a navigation or sending the draft', () => {
+  const say = vi.fn();
+  const { calls } = renderOnDesk(<Shell />, { items: [], say });
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: thread.en.box.label });
+  const address = url + '/spearmint'.repeat(70);
+  fireEvent.change(box, { target: { value: address } });
+  const trigger = button(t.continue);
+  trigger.focus();
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: t.review });
+  const origin = screen.getByText('https://shop.example.org');
+  expect(document.activeElement).toBe(origin);
+  fireEvent.keyDown(origin, { key: 'Enter' });
+  expect(screen.getByRole('dialog')).toBe(dialog);
+  fireEvent(dialog, new Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
+  expect(box.value).toBe(address);
+  expect(say).not.toHaveBeenCalled();
+  expect(calls).toEqual([]);
+});
