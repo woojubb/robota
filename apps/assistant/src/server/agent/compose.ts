@@ -255,7 +255,7 @@ export function createCompose(
               pages: PAGES,
               withhold: withhold(),
               ...(!external && !own ? { browser: true } : {}),
-              ...(browserVision ? { browserVision: true } : {}),
+              ...(browserVision ? { browserVision: true, compareClick: true } : {}),
             },
           }
         : {}),

@@ -35,6 +35,7 @@ interface IRequest {
     pages: number;
     browser?: boolean;
     browserVision?: boolean;
+    compareClick?: boolean;
     withhold: string[];
   };
   builtins?: IAgentBuiltins;
@@ -214,7 +215,7 @@ describe('what a run is told', () => {
       '\uba54\ub274\ub97c \ud074\ub9ad\ud574\uc918',
     ]) {
       const req = ask({}, 1, input).request;
-      expect(req.web).toMatchObject({ browser: true, browserVision: true });
+      expect(req.web).toMatchObject({ browser: true, browserVision: true, compareClick: true });
       expect(req.instructions).toContain('browser_click');
     }
     for (const req of [
@@ -228,8 +229,16 @@ describe('what a run is told', () => {
       own('briefing'),
     ]) {
       expect(req.web?.browserVision).toBeUndefined();
+      expect(req.web?.compareClick).toBeUndefined();
       expect(req.instructions).not.toContain('browser_click');
     }
+  });
+
+  it('requires visible evidence before reporting the result of a click', () => {
+    const { instructions } = ask({}, 1, 'Click the blue button on https://example.org/').request;
+    expect(instructions).toContain('compare the before and after screenshots');
+    expect(instructions).toContain('Report only visible facts');
+    expect(instructions).toContain('Never infer success from a click alone');
   });
 
   it('offers browser views only to direct conversations with available web access', () => {
@@ -238,6 +247,11 @@ describe('what a run is told', () => {
     for (const name of ['browser_open', 'browser_follow', 'browser_scroll', 'browser_search'])
       expect(chat.instructions).toContain(name);
     expect(chat.instructions).toContain('Never ask for passwords');
+    expect(chat.instructions).toContain('Continue in my browser');
+    expect(chat.instructions).toContain('public HTTPS address in an unsent draft');
+    expect(chat.instructions).toContain('Remote control');
+    expect(chat.instructions).toContain('Ask AI about this screen');
+    expect(chat.instructions).toContain('one chosen screenshot');
     for (const other of [
       ask({}, 0).request,
       ask({}, 1, '@calendar check today').request,
@@ -246,6 +260,7 @@ describe('what a run is told', () => {
     ]) {
       expect(other.web?.browser).toBeUndefined();
       expect(other.instructions).not.toContain('browser_open');
+      expect(other.instructions).not.toContain('Remote control');
     }
   });
 

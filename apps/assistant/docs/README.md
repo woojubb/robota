@@ -97,8 +97,10 @@ Two page views per answer are shared with ordinary page reading. For a visual re
 The model can inspect the latest screenshot of the isolated public page and choose one of
 its visible links or non-form buttons. A click uses the same tab. A link destination loads
 in a fresh view after the usual address checks. A changed, unavailable or expired control
-cannot be clicked. Opening and clicking use both views. On success, choose **Previous** to
-see the click location and **Next** for the result. The AI cannot see your device screen.
+cannot be clicked. Opening and clicking use both views. After a successful click, the next
+model call compares the before and after screenshots. The extra copy of the first image
+counts toward usage. Later calls do not replay these images. Choose **Previous** to see
+the click location and **Next** for the result. The AI cannot see your device screen.
 Other browser actions start a fresh view. Inline scripts and selected scripts from the same site can run offline. Sites
 that need external scripts, live data or a signed-in browser may show an incomplete view.
 For an explicit site search, try `Search "gardens" on https://www.example.org/` with the
