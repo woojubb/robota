@@ -87,7 +87,7 @@ export interface IMCPSession {
   readonly skills?: IMCPSkillsSession;
   /**
    * True only when MCP Apps was negotiated: the host opted in, the server declared the UI extension
-   * and it declared resources. Tool UI metadata is kept in discovery only then.
+   * and resources. Only these sessions receive view references and diagnostics.
    */
   readonly apps?: boolean;
   readonly identity: IMCPServerIdentity;

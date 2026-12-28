@@ -3,8 +3,9 @@
 ## Purpose
 
 Terminal UI presentation for the Robota SDK — the React + Ink interactive renderer. It stays apart
-from the transport packages so that React and Ink stay isolated to this package and never enter the
-dependency graph of non-TUI consumers.
+from the transport packages. Hosts can use the noninteractive entry without loading the renderer.
+Both entries share one record of user-initiated reads so the host can validate a request without
+gaining the ability to issue one.
 
 ## Transport admission
 

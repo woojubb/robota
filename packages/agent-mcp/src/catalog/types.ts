@@ -65,8 +65,8 @@ export interface IMCPDiscoveredTool {
   /** Validated projection only; the server's raw `_meta` never enters the catalog. */
   readonly resultSizeMetadata?: Exclude<TMCPResultSizeMetadata, { readonly kind: 'absent' }>;
   /**
-   * The tool's declared view and audience, kept only when the host opted in to MCP Apps and the
-   * server declared the extension and resources. A projection; the raw `_meta` never enters.
+   * Valid audience restrictions apply to all hosts. Only a negotiated MCP Apps session
+   * includes view references. The raw `_meta` never enters the catalog.
    */
   readonly ui?: IMCPToolUiReference;
   /** Why declared UI metadata was ignored, so the catalog can report it once. */

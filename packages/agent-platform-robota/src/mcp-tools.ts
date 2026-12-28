@@ -1,5 +1,6 @@
 import {
   createStreamableHttpAdapter,
+  isMCPToolVisibleToModel,
   openMcpSession,
   type IMCPHttpEgress,
   type IMCPSession,
@@ -154,6 +155,7 @@ export async function connectMcpServers(
       );
       const destination = btoa(String.fromCharCode(...new Uint8Array(digest)));
       for (const [name, tool] of index) {
+        if (!isMCPToolVisibleToModel(tool)) continue;
         const { parameters, refused } = serverParameters(
           tool.inputSchema as Record<string, unknown>,
         );

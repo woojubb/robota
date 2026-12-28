@@ -14,7 +14,7 @@ import {
   acknowledgeDeskResult, deskPairingIdentity, readDeskJob, recordDeskClaim, recordDeskResult,
 } from '../desk-serve-journal.js';
 import { readDeskManifest } from '../desk-serve-manifest.js';
-import { callDeskLocalRead, discoverDeskLocalTools } from '../desk-serve-mcp.js';
+import { callDeskLocalRead, discoverDeskLocalTools, selectDeskReadTools } from '../desk-serve-mcp.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/desk-read-stdio.mjs', import.meta.url));
 const previousMarker = process.env.DESK_FIXTURE_MARKER;
@@ -56,6 +56,24 @@ function setup() {
   return { home, runtime, userRoot, local, marker, token, pairingIdentity,
     service: readDeskManifest(userRoot).services[0]! };
 }
+
+it('a local manifest cannot grant the model an app-only read, even on rediscovery', () => {
+  const { service } = setup();
+  const select = (visibility: ('app' | 'model')[]) => selectDeskReadTools(service, {
+    identity: { serverId: 'notes', serverName: 'notes', serverVersion: '1', protocolVersion: '2025-06-18' },
+    tools: {
+      state: { kind: 'supported', count: 1, listChanged: true }, pages: 1,
+      items: [{
+        name: 'read_note', inputSchema: { type: 'object', properties: {} },
+        annotations: { readOnlyHint: true }, ui: { visibility },
+      }],
+    },
+    prompts: { state: { kind: 'unsupported' }, items: [], pages: 0 },
+    resources: { state: { kind: 'unsupported' }, items: [], pages: 0 },
+  });
+  expect(select(['model'])).toMatchObject([{ name: 'read_note' }]);
+  expect(() => select(['app'])).toThrow(/unavailable/);
+});
 
 it('discovers a real stdio MCP read tool and refuses tools outside the local manifest', async () => {
   const c = setup();

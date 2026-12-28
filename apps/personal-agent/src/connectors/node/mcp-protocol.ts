@@ -20,6 +20,7 @@ import {
   createOAuthAuthenticator,
   createStreamableHttpAdapter,
   httpStatusOfMcpFailure,
+  isMCPToolVisibleToModel,
   oauthCredentialKey,
   openMcpSession,
   readMCPOAuthCredentialState,
@@ -132,6 +133,10 @@ function oauthConfig(connector: IConnector): IMCPOAuthConfig {
       authorizationParams: connector.oauth.authorizationParams,
     }),
   };
+}
+
+function modelTools(items: readonly IMCPDiscoveredTool[]): IConnectorToolInfo[] {
+  return items.filter(isMCPToolVisibleToModel).map(mapTool);
 }
 
 function mapTool(tool: IMCPDiscoveredTool): IConnectorToolInfo {
@@ -425,7 +430,7 @@ export function createMcpConnectorProtocol(
             },
       );
       const discovery = await probe.discover();
-      return { ok: true, tools: discovery.tools.items.map(mapTool) };
+      return { ok: true, tools: modelTools(discovery.tools.items) };
     } catch (error) {
       return { ok: false, reason: failureOf(error) };
     } finally {
@@ -633,7 +638,7 @@ export function createMcpConnectorProtocol(
     async tools(connector): Promise<readonly IConnectorToolInfo[]> {
       const supervisor = await connectionOf(connector);
       const discovery = await supervisor.discover();
-      return discovery.tools.items.map(mapTool);
+      return modelTools(discovery.tools.items);
     },
 
     async call(connector, tool, args, callOptions): Promise<IConnectorCallResult> {

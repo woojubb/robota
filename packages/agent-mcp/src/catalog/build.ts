@@ -24,6 +24,7 @@ import type {
   IMCPCatalogServerEntry,
   IMCPCatalogToolEntry,
   IMCPDiscoveredPromptArgument,
+  IMCPDiscoveredTool,
   IMCPDiscovery,
   TMCPCapabilityDomain,
   TMCPCapabilityState,
@@ -162,6 +163,11 @@ function buildProvenance(input: IMCPCatalogInput, discovery: IMCPDiscovery): IMC
   };
 }
 
+/** A host projecting raw discovery must honor the same audience as the model catalog. */
+export function isMCPToolVisibleToModel(tool: IMCPDiscoveredTool): boolean {
+  return tool.ui === undefined || tool.ui.visibility.includes('model');
+}
+
 function collectPendingTools(
   serverId: string,
   discovery: IMCPDiscovery,
@@ -171,7 +177,7 @@ function collectPendingTools(
   const items: IPendingTool[] = [];
   if (discovery.tools.state.kind === 'supported') {
     for (const tool of discovery.tools.items) {
-      if (tool.ui !== undefined && !tool.ui.visibility.includes('model')) {
+      if (!isMCPToolVisibleToModel(tool)) {
         rejected.push({
           kind: 'tool',
           serverId,
