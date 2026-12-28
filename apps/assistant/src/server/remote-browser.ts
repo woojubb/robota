@@ -1,0 +1,96 @@
+import type { IBrowserCapture } from '@robota-sdk/agent-platform-robota/contract';
+
+import { remotePage } from './remote-page';
+import { remoteAddress, viewerUrl } from '../shared/remote-browser';
+
+export interface IRemoteBrowser {
+  acquire(hostname: string): Promise<string>;
+  view(id: string, url: URL): Promise<string>;
+  snapshot(id: string): Promise<IBrowserCapture>;
+  click(
+    id: string,
+    capture: IBrowserCapture,
+    point: { x: number; y: number },
+    current: () => Promise<boolean>,
+    active: () => boolean,
+  ): Promise<boolean>;
+  close(id: string): Promise<void>;
+}
+
+type TBinding = Pick<
+  BrowserRun,
+  'connectSession' | 'acquire' | 'getLiveView' | 'closeSession' | 'getSession'
+> & {
+  devtools: Pick<BrowserRun['devtools'], 'newTarget'>;
+};
+
+function unavailable(): never {
+  throw new Error('Remote browser unavailable');
+}
+
+/** Neither the model nor the page receives the browser binding or a general command endpoint. */
+export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | undefined {
+  if (!binding) return;
+  const opening = new Set<string>();
+  const tabs = new Map<string, ReturnType<typeof remotePage>>();
+  return {
+    async acquire(hostname) {
+      try {
+        if (remoteAddress('https://' + hostname + '/')?.hostname !== hostname) return unavailable();
+        const { sessionId } = await binding.acquire({
+          guardrails: { allowedDomains: [hostname] },
+          keepAlive: 30_000,
+          recording: false,
+        });
+        if (typeof sessionId !== 'string' || !/^[a-z0-9_-]{1,192}$/iu.test(sessionId))
+          return unavailable();
+        return sessionId;
+      } catch {
+        return unavailable();
+      }
+    },
+    async view(id, url) {
+      if (opening.has(id) || tabs.has(id)) return unavailable();
+      opening.add(id);
+      try {
+        if (!remoteAddress(url.href)) return unavailable();
+        const page = await binding.devtools.newTarget(id, url.href);
+        if (!page?.id || page.type !== 'page') return unavailable();
+        const link = await binding.getLiveView(id, {
+          targetId: page.id,
+          mode: 'tab',
+          expiresInMs: 60_000,
+        });
+        if (link.options?.mode !== 'tab' || link.options.guardrails) return unavailable();
+        const urlForPerson = viewerUrl(link.devtoolsFrontendUrl, id, page.id) ?? unavailable();
+        if (!opening.has(id)) return unavailable();
+        tabs.set(id, remotePage(binding, id, page.id, url.origin));
+        return urlForPerson;
+      } catch {
+        return unavailable();
+      } finally {
+        opening.delete(id);
+      }
+    },
+    async snapshot(id) {
+      return (tabs.get(id) ?? unavailable()).snapshot();
+    },
+    async click(id, capture, point, current, active) {
+      return (tabs.get(id) ?? unavailable()).click(capture, point, current, active);
+    },
+    async close(id) {
+      opening.delete(id);
+      tabs.get(id)?.close();
+      tabs.delete(id);
+      try {
+        const result = await binding.closeSession(id).catch(() => undefined);
+        if (result?.status === 'closed') return;
+        const session = await binding.getSession(id);
+        if (session === null || (session.sessionId === id && session.endTime)) return;
+      } catch {
+        return unavailable();
+      }
+      return unavailable();
+    },
+  };
+}

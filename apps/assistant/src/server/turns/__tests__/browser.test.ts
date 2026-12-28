@@ -1,4 +1,8 @@
-import { BROWSER_TOOL_NAMES, webLookupTools } from '@robota-sdk/agent-platform-robota/contract';
+import {
+  BROWSER_CLICK,
+  BROWSER_TOOL_NAMES,
+  webLookupTools,
+} from '@robota-sdk/agent-platform-robota/contract';
 import { expect, it } from 'vitest';
 
 import { capture } from '../../../shared/__tests__/browser-capture';
@@ -17,7 +21,7 @@ const result = (id: string, name = 'browser_open') => ({
   capture,
 });
 
-async function browsing(enabled = true) {
+async function browsing(enabled = true, visual = false) {
   const s = stage();
   if (!enabled) {
     const { compose } = s.ports.agent;
@@ -30,7 +34,9 @@ async function browsing(enabled = true) {
   s.platform.state.script = () => [{ pause: true }, { output: 'Done.' }];
   async function ask(id: string) {
     const body = {
-      text: 'Show me https://tea.example.org/leaf',
+      text: visual
+        ? 'Click the green button on https://tea.example.org/leaf'
+        : 'Show me https://tea.example.org/leaf',
       id,
       at: new Date(s.world.now).toISOString(),
     };
@@ -76,7 +82,7 @@ it('shows native results on the working turn, then only beside its answer, outsi
   expect(web.pages).toBe(2);
   expect(
     webLookupTools({ ...web, pages: web.pages, searches: web.searches }).map(({ name }) => name),
-  ).toEqual(expect.arrayContaining([...BROWSER_TOOL_NAMES]));
+  ).toEqual(expect.arrayContaining(BROWSER_TOOL_NAMES.filter((name) => name !== BROWSER_CLICK)));
   run.steps.push(call('a'), result('a'));
   await later();
   const working = await changes();
@@ -224,4 +230,21 @@ it('does not renew the lifetime of old captures on a delayed answer after a rest
   expect(answer.turn).toBeUndefined();
   expect(answer.items.some((line) => line.text === 'Done.')).toBe(true);
   expect(answer.browser).toBeUndefined();
+});
+
+it('pairs a real click with its previous screenshot only for a visual run', async () => {
+  for (const enabled of [true, false]) {
+    const { run, changes, later } = await browsing(true, enabled);
+    run.steps.push(call('before'), result('before'));
+    await later();
+    await changes();
+    run.steps.push(
+      { ...call('hit', 'browser_click'), arguments: { x: 0, y: 0 } },
+      result('hit', 'browser_click'),
+    );
+    await later();
+    const [preview] = (await changes()).browser ?? [];
+    expect(preview?.frames.map((f) => f.action)).toEqual(enabled ? ['open', 'click'] : ['open']);
+    expect(preview?.frames[0]?.clicked).toEqual(enabled ? { x: 0, y: 0 } : undefined);
+  }
 });

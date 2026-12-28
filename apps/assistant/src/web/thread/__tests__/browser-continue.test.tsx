@@ -192,3 +192,23 @@ it('begins a long review at the origin without selecting a navigation or sending
   expect(say).not.toHaveBeenCalled();
   expect(calls).toEqual([]);
 });
+
+it('announces visual sharing before send and shows the click on the original view', () => {
+  const first = view({ action: 'open', clicked: { x: 0, y: 0 } });
+  const second = view({ action: 'click' });
+  renderOnDesk(<Shell />, {
+    items: [item(2, { turn: 't' })],
+    browser: [{ ...first, frames: [...first.frames, ...second.frames] }],
+  });
+  const labels = thread.en.browser;
+  const box = screen.getByRole('textbox', { name: thread.en.box.label });
+  expect(screen.queryByText(labels.vision)).toBeNull();
+  fireEvent.change(box, { target: { value: 'Click the blue button on https://shop.example.org' } });
+  expect(screen.getByText(labels.vision)).toBeTruthy();
+  expect(screen.getByText(labels.click, { exact: false })).toBeTruthy();
+  expect(screen.queryByLabelText(labels.clicked)).toBeNull();
+  fireEvent.click(button(labels.previous));
+  expect(screen.getByLabelText(labels.clicked)).toBeTruthy();
+  fireEvent.click(button(labels.next));
+  expect(screen.queryByLabelText(labels.clicked)).toBeNull();
+});

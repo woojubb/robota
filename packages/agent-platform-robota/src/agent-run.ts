@@ -10,6 +10,7 @@ import { builtinSchema, selectionOf } from './agent-profile.js';
 import {
   AGENT_RUN,
   AGENT_PROFILE_KIND,
+  BROWSER_CLICK,
   BROWSER_TOOL_NAMES,
   DAILY_FORTUNE,
   WEATHER_FORECAST,
@@ -43,6 +44,7 @@ import {
   type IAgentRunWeb,
   type IAgentTool,
 } from './contract/agent-run.js';
+import { validBrowserCapture } from './contract/browser.js';
 import { AGENT_RUN_LANDING, agentRunGuide } from './guides.js';
 import {
   MCP_CONNECTION_KIND,
@@ -110,6 +112,7 @@ const messageSchema = z
 const webSchema = z
   .object({
     browser: z.boolean().optional(),
+    browserVision: z.boolean().optional(),
     searches: z.number().int().min(0).max(MAX_WEB_SEARCHES).optional(),
     pages: z.number().int().min(0).max(MAX_WEB_PAGES).optional(),
     withhold: z
@@ -122,6 +125,11 @@ const webSchema = z
 const requestSchema: z.ZodType<IAgentRunRequest> = z
   .object({
     input: z.string().min(1).max(MAX_RUN_INPUT_CHARS),
+    visualInput: z
+      .object({ jpeg: z.string(), width: z.number(), height: z.number() })
+      .strict()
+      .refine(validBrowserCapture, 'a bounded JPEG matching its declared dimensions')
+      .optional(),
     instructions: z.string().min(1).max(MAX_RUN_INSTRUCTIONS_CHARS).optional(),
     history: z
       .array(messageSchema)
@@ -201,7 +209,7 @@ export interface IAgentRunOptions {
   models: string[];
   defaultModel: string;
   /**
-   * Who may ask for `web`: the projects an operator made. Absent: the deployment offers it to nobody. A
+   * Who may ask for `web` or send `visualInput`: the projects an operator made. Absent: the deployment offers it to nobody. A
    * search costs money no unit counts, and its words go to another company.
    */
   web?: 'operator-projects';
@@ -209,6 +217,35 @@ export interface IAgentRunOptions {
   forecast?: boolean;
   /** The executor has a current observation port. */
   observation?: boolean;
+}
+
+function operatorAccess(options: IAgentRunOptions, context: ICapabilityContext): boolean {
+  return options.web === 'operator-projects' && context.ownerId === undefined;
+}
+
+function checkVisualInput(
+  request: IAgentRunRequest,
+  options: IAgentRunOptions,
+  context: ICapabilityContext,
+): void {
+  if (!request.visualInput) return;
+  if (!operatorAccess(options, context))
+    throw new DomainError('invalid_request', 'visualInput: this project may not send screenshots');
+  if (
+    !request.input.trim() ||
+    request.maxModelCalls !== 1 ||
+    request.history?.length ||
+    request.tools?.length ||
+    request.mcpServers?.length ||
+    request.connections?.length ||
+    request.web ||
+    request.builtins ||
+    request.agentProfile
+  )
+    throw new DomainError(
+      'invalid_request',
+      'visualInput: provide one question with maxModelCalls set to 1, without history or tools',
+    );
 }
 
 /** Completes a request's `web`, or refuses it for a project that may not have it. */
@@ -219,10 +256,18 @@ function webOf(
   context: ICapabilityContext,
 ): Pick<IAgentRunRunRequest, 'web'> {
   if (!web) return {};
-  if (options.web !== 'operator-projects' || context.ownerId !== undefined)
+  if (!operatorAccess(options, context))
     throw new DomainError('invalid_request', 'web: this project may not look things up on the web');
+  if (web.browserVision && (!web.browser || web.pages === 0))
+    throw new DomainError(
+      'invalid_request',
+      'web.browserVision requires browser access and a positive page limit',
+    );
   const reserved = [WEB_SEARCH, READ_PAGE];
-  if (web.browser) reserved.push(...BROWSER_TOOL_NAMES);
+  if (web.browser) {
+    for (const name of BROWSER_TOOL_NAMES)
+      if (name !== BROWSER_CLICK || web.browserVision) reserved.push(name);
+  }
   const clash = tools.find(({ name }) => reserved.includes(name));
   if (clash)
     throw new DomainError(
@@ -245,6 +290,7 @@ export function createAgentRunCapability(
     normalize(raw: unknown, context): IAgentRunRunRequest {
       const parsed = requestSchema.safeParse(raw);
       if (!parsed.success) refuse(parsed.error.issues[0]);
+      checkVisualInput(parsed.data, options, context);
       const mcpServers = parsed.data.mcpServers ?? [];
       const connections = parsed.data.connections ?? [];
       mcpServers.forEach((server, index) => {

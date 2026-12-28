@@ -143,3 +143,20 @@ export function createDrops(core: ICore, host: IHost, closed: () => boolean, loo
     nextTry: leftovers.nextAt,
   };
 }
+
+/** Register before dispatch so even an interrupted screen request is fenced, accounted and
+ * deleted by the existing run worker. No screenshot or question is needed in Desk storage. */
+export function planScreenCleanup(core: ICore, run: string, deadline: number): () => void {
+  core.change(() =>
+    core.sql.run("INSERT INTO drops(run,step,try_at) VALUES (?,'stop',?)", run, deadline),
+  );
+  return () =>
+    core.change(() =>
+      core.sql.run(
+        "UPDATE drops SET try_at=? WHERE run=? AND step='stop' AND try_at=?",
+        core.now(),
+        run,
+        deadline,
+      ),
+    );
+}

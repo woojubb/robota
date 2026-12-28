@@ -39,6 +39,22 @@ describe('a request of the page', () => {
     ]);
   });
 
+  it('can finish a stop after pagehide without allowing a launch to outlive a page unload', async () => {
+    const fetch = vi.fn(async (_path: string, _init: RequestInit) => Response.json({}));
+    vi.stubGlobal('fetch', fetch);
+    const call = callAs('p1');
+    const control = 'example';
+    await call('POST /remote-browser', {
+      body: { action: 'start', url: 'https://example.org/', control },
+    });
+    await call('POST /remote-browser', { body: { action: 'stop', control } });
+    expect(fetch.mock.calls.map(([path, init]) => [path, init.keepalive])).toEqual([
+      ['/api/me/remote-browser', false],
+      ['/api/me/remote-browser', true],
+    ]);
+    expect(new Headers(fetch.mock.calls[1]?.[1].headers).get(PERSON_HEADER)).toBe('p1');
+  });
+
   it('always carries an object when it changes something, because browsers send an empty body else', async () => {
     const requests = sent();
     await callAs('p1')('POST /turns/:id/stop', { params: ['t 1'] });

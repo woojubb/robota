@@ -31,6 +31,7 @@
       "/*.html",
     ],
   },
+  "browser": { "binding": "PRIVATE_BROWSER" },
   "durable_objects": {
     "bindings": [
       { "name": "DIRECTORY", "class_name": "Directory" },
@@ -73,6 +74,7 @@
   "env": {
     "staging": {
       "routes": [{ "pattern": "staging-assistant.robota.io", "custom_domain": true }],
+      "browser": { "binding": "PRIVATE_BROWSER" },
       "durable_objects": {
         "bindings": [
           { "name": "DIRECTORY", "class_name": "Directory" },

@@ -101,6 +101,17 @@ describe('the world of an object', () => {
     expect([empty.person(), empty.endUser()]).toEqual(['', '']);
   });
 
+  it('checks the session digest against this object before issuing a private viewer', async () => {
+    const getSession = vi.fn(async (session: string) =>
+      session === 'expired' ? undefined : { userId: session === 'owner' ? owner.person : 'other' },
+    );
+    const { host } = setting({ getSession });
+    expect(await host.sessionCurrent?.('owner')).toBe(true);
+    expect(await host.sessionCurrent?.('other')).toBe(false);
+    expect(await host.sessionCurrent?.('expired')).toBe(false);
+    expect(getSession).toHaveBeenCalledWith('owner', expect.any(Number));
+  });
+
   it('asks the directory for addresses by their digest, however they are written', async () => {
     const asked: string[] = [];
     const { host } = setting({

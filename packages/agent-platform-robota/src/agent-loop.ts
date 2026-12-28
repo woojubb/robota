@@ -8,6 +8,7 @@ import {
 } from '@robota-sdk/agent-platform';
 
 import {
+  BROWSER_CLICK,
   BROWSER_TOOL_NAMES,
   outputText,
   type IBrowserCapture,
@@ -55,10 +56,16 @@ export interface IModelReply {
   cut?: boolean;
 }
 
+/** Match the exact message because a model can reuse call IDs. Never save the attachment. */
+interface IBrowserObservation {
+  message: Extract<TLoopMessage, { role: 'user' | 'tool' }>;
+  jpeg: string;
+}
+
 /** One model call: the conversation so far, and the tools offered on this call (none on the last). */
 export type TModelCall = (
   messages: TLoopMessage[],
-  options: { tools: IAgentTool[]; signal: AbortSignal },
+  options: { tools: IAgentTool[]; signal: AbortSignal; observation?: IBrowserObservation },
 ) => Promise<IModelReply>;
 
 /**
@@ -120,6 +127,11 @@ export async function runAgentSegment(
   webAccess?: IWebAccess,
   weather?: IWeatherAccess,
 ): Promise<TExecutionOutcome<IAgentRunResult>> {
+  // The platform supplies previousRunId as state, outside the normalized request.
+  if (request.visualInput && (context.state !== undefined || context.answer !== undefined))
+    throw new ExecutionError('failed', 'A visual input requires a fresh run', {
+      usage: { units: 0, detail: {}, status: 'reported' },
+    });
   const saved = context.state as IAgentRunState | undefined;
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
   /** What the calls stated, and an estimate where one stated nothing: both count. */
@@ -167,6 +179,9 @@ export async function runAgentSegment(
     })),
   ];
 
+  const vision =
+    !request.agentProfile && request.web?.browser === true && request.web.browserVision === true;
+  let observation: IBrowserObservation | undefined;
   let modelCalls: number;
   try {
     if (context.answer !== undefined) {
@@ -184,7 +199,9 @@ export async function runAgentSegment(
     } else {
       // A new run, possibly continuing an earlier conversation: its own bound starts from zero.
       modelCalls = 0;
-      messages.push(...(request.history ?? []), { role: 'user', content: request.input });
+      const input = { role: 'user' as const, content: request.input };
+      messages.push(...(request.history ?? []), input);
+      if (request.visualInput) observation = { message: input, jpeg: request.visualInput.jpeg };
       if (messages[0]?.role === 'assistant') messages.unshift(AGENT_OPENS);
     }
 
@@ -200,15 +217,26 @@ export async function runAgentSegment(
       // The last allowed call is made without tools, so the agent answers with what it has.
       const lastCall = modelCalls === request.maxModelCalls - 1;
       // A persisted request may own a name that became a built-in after admission.
-      const webTools = web?.tools.filter(({ name }) => !offers.has(name)) ?? [];
+      const webTools =
+        web?.tools.filter(
+          ({ name }) => !offers.has(name) && (name !== BROWSER_CLICK || observation !== undefined),
+        ) ?? [];
       const tools = lastCall ? [] : [...offered, ...webTools];
-      const prompt = estimateTokens(JSON.stringify([request.instructions ?? '', messages, tools]));
+      // Estimate the bounded encoded image for admission and unstated usage. A reported call
+      // already includes its image charge.
+      const prompt =
+        estimateTokens(JSON.stringify([request.instructions ?? '', messages, tools])) +
+        (observation ? estimateTokens(observation.jpeg) : 0);
       checkAllowance('agent.run', context.allowance, (usage?.units ?? 0) + prompt);
       await context.spending(addUsage(usage, estimatedUse(prompt)));
       if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled');
       let reply: IModelReply;
       try {
-        reply = await callModel(messages, { tools, signal });
+        reply = await callModel(messages, {
+          tools,
+          signal,
+          ...(observation ? { observation } : {}),
+        });
       } catch (error) {
         const maxOutput = request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
         const call = { prompt, maxOutput, stopped: signal.aborted };
@@ -226,6 +254,9 @@ export async function runAgentSegment(
         usage = addUsage(usage, estimatedUse(prompt + written));
       }
       const toolCalls = lastCall ? [] : reply.toolCalls;
+      if (observation && (toolCalls.length !== 1 || toolCalls[0].name !== BROWSER_CLICK))
+        await web?.close();
+      observation = undefined;
       messages.push({
         role: 'assistant',
         content: reply.content,
@@ -243,7 +274,7 @@ export async function runAgentSegment(
         return {
           result: { output, modelCalls, ...(reply.cut ? { cut: true } : {}) },
           usage: usage ?? UNKNOWN_USAGE,
-          ...(tooLarge(state) ? {} : { state }),
+          ...(request.visualInput || tooLarge(state) ? {} : { state }),
         };
       }
 
@@ -264,7 +295,9 @@ export async function runAgentSegment(
         let judged = judgedCall(call.name, parsed, offer);
         if (offer?.kind === 'web' && BROWSER_TOOL_NAMES.includes(call.name)) {
           // The model has not yet seen the next set of marks.
-          if (browserRequested)
+          if (call.name === BROWSER_CLICK && toolCalls.length !== 1)
+            judged = { refusal: 'A click must be the only action for the current browser view.' };
+          else if (browserRequested)
             judged = { refusal: 'Read the new browser view before requesting another action.' };
           // Bound the ID like a caller's answer so a full capture always fits one step.
           else if (!call.id || call.id.length > 128)
@@ -302,20 +335,26 @@ export async function runAgentSegment(
         }
       }
       await context.report([...steps, ...resultSteps]);
+      let freshJpeg: string | undefined;
       for (const { call, args, server } of runHere) {
         const outcome = await callTool(server ? hosted : web, call.name, args, signal);
         const result = { toolCallId: call.id, name: call.name, content: outcome.content };
         pending.push(result);
+        const capture = server === undefined && !outcome.isError ? outcome.capture : undefined;
+        // Only a single native action can bind a fresh view. A batch can also contain unrelated
+        // tools, duplicate IDs or a wait for the caller.
+        if (vision && browserRequested && toolCalls.length === 1) freshJpeg = capture?.jpeg;
         const step = resultStep(
           result,
           outcome.isError,
           server,
           outcome.text,
           outcome.sources,
-          server === undefined && !outcome.isError ? outcome.capture : undefined,
+          capture,
         );
         await context.report([step]);
       }
+      if (browserRequested && !freshJpeg) await web?.close();
       if (asked.length > 0) {
         const action: IAgentRunAction = { toolCalls: asked };
         const state: IAgentRunState = {
@@ -330,7 +369,10 @@ export async function runAgentSegment(
       }
       for (const call of toolCalls) {
         const result = pending.find((entry) => entry.toolCallId === call.id);
-        if (result) messages.push({ role: 'tool', ...result });
+        if (!result) continue;
+        const receipt = { role: 'tool' as const, ...result };
+        messages.push(receipt);
+        if (freshJpeg) observation = { message: receipt, jpeg: freshJpeg };
       }
     }
   } catch (error) {
@@ -345,6 +387,8 @@ export async function runAgentSegment(
         usage: usage ?? UNKNOWN_USAGE,
       });
     throw new ExecutionError('failed', 'The agent run failed', { usage: usage ?? UNKNOWN_USAGE });
+  } finally {
+    await web?.close();
   }
 }
 

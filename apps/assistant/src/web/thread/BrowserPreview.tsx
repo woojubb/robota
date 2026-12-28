@@ -10,6 +10,7 @@ import { ContinueInBrowser } from '../connections/BrowserHandoff';
 import { previewDestination } from '../connections/browser-destination';
 import { words } from '../messages/thread';
 import { Button, Dialog } from '../ui';
+import { BrowserPicture } from '../ui/BrowserPicture';
 import './browser-preview.css';
 
 export function BrowserPreview({ preview }: { preview: IBrowserPreview }) {
@@ -41,19 +42,21 @@ export function BrowserPreview({ preview }: { preview: IBrowserPreview }) {
     !validBrowserCapture(frame.capture) ||
     typeof frame.site !== 'string' ||
     typeof frame.title !== 'string' ||
-    !['open', 'follow', 'scroll', 'search'].includes(frame.action)
+    !['open', 'follow', 'scroll', 'search', 'click'].includes(frame.action)
   )
     return null;
 
   const destination = previewDestination(frame);
   const position = fill(t.position, { current: index + 1, count: frames.length });
-  const { jpeg, width, height } = frame.capture;
   const picture = (
-    <img
-      src={`data:image/jpeg;base64,${jpeg}`}
-      width={width}
-      height={height}
+    <BrowserPicture
+      capture={frame.capture}
       alt={fill(t.alt, { site: frame.site, position })}
+      marker={
+        frame.clicked && frames[index + 1]?.action === 'click'
+          ? { point: frame.clicked, label: t.clicked }
+          : undefined
+      }
     />
   );
   const controls = (

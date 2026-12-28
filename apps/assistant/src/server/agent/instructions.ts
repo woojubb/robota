@@ -14,6 +14,7 @@ import type { IKeptRefs } from './refs';
 import { calendar, dated, dayName, daysNamedIn, moment } from './clock';
 import {
   BROWSER_RULE,
+  BROWSER_VISION_RULE,
   FORTUNE_RULE,
   LAST,
   NO_WEB,
@@ -39,6 +40,7 @@ export interface IKnown {
   refs: IKeptRefs;
   own?: IOwnWork;
   web: boolean;
+  browserVision?: boolean;
   builtins?: IAgentBuiltins;
   /** An explicitly selected external service replaces local changing tools for this answer. */
   external?: boolean;
@@ -195,6 +197,7 @@ export function instructions(known: IKnown): string {
         ...RULES[kind],
         ...(web && !known.external ? [SEARCH_RULE] : []),
         ...(web && !known.external && !own ? [BROWSER_RULE] : []),
+        ...(web && !known.external && !own && known.browserVision ? [BROWSER_VISION_RULE] : []),
         ...(known.builtins?.weather ? [WEATHER_RULE] : []),
         ...(known.builtins?.dailyFortune ? [FORTUNE_RULE] : []),
       ]),

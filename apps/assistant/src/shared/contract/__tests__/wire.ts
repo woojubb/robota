@@ -7,6 +7,7 @@ export const WIRE: readonly (readonly [route: string, sent: string, body?: objec
   ['GET /start', 'GET /api/me/start'],
   ['GET /changes', 'GET /api/me/changes?after=7&wait=20&looking=1'],
   ['POST /messages', 'POST /api/me/messages', { id: 'm1', text: 'Hi', at: '2026-12-20' }],
+  ['POST /remote-browser', 'POST /api/me/remote-browser', { action: 'stop', control: '8a3fd8b1-9413-4a26-9ac0-533bf46f13cd' }],
   [
     'POST /temporary-search',
     'POST /api/me/temporary-search',

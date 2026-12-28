@@ -1,6 +1,7 @@
 /** The views of the current question and its most recent answer, scoped to one person in memory. */
 import {
   AGENT_RUN,
+  BROWSER_CLICK,
   BROWSER_FOLLOW,
   BROWSER_OPEN,
   BROWSER_SCROLL,
@@ -14,6 +15,7 @@ import {
 } from '@robota-sdk/agent-platform-robota/contract';
 import { cut, oneLine, visible } from '@robota-sdk/service-kit';
 
+import { pointIn } from '../../shared/browser-point';
 import type { IBrowserFrame, IBrowserPreview, IChanges } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts } from '../person/ports';
@@ -22,6 +24,7 @@ import type { ITurn, TStore } from './store';
 const KEPT_MS = 5 * 60_000;
 
 function actionOf(name: string): IBrowserFrame['action'] | undefined {
+  if (name === BROWSER_CLICK) return 'click';
   if (name === BROWSER_OPEN) return 'open';
   if (name === BROWSER_FOLLOW) return 'follow';
   if (name === BROWSER_SCROLL) return 'scroll';
@@ -33,14 +36,17 @@ export const isBrowserTool = (name: string): boolean => actionOf(name) !== undef
 
 /** The step output is untrusted text for the model. Only paired, native results can supply pixels. */
 function framesOf(run: TAgentRun, web: NonNullable<IAgentRunRequest['web']>): IBrowserFrame[] {
-  const calls = new Map<string, string>();
+  const calls = new Map<string, { name: string; args: Record<string, unknown> }>();
   const frames: IBrowserFrame[] = [];
   const max = Math.min(web.pages ?? MAX_WEB_PAGES, MAX_WEB_PAGES);
   for (const step of stepsOf(run)) {
     if (frames.length >= max) break;
     if (step.type === 'message' || !step.id) continue;
     if (step.type === 'tool_call') {
-      calls.set(step.id, step.server === undefined && !calls.has(step.id) ? step.name : '');
+      calls.set(step.id, {
+        name: step.server === undefined && !calls.has(step.id) ? step.name : '',
+        args: step.arguments,
+      });
       continue;
     }
     const called = calls.get(step.id);
@@ -48,7 +54,7 @@ function framesOf(run: TAgentRun, web: NonNullable<IAgentRunRequest['web']>): IB
     const action = actionOf(step.name);
     if (
       !action ||
-      called !== step.name ||
+      called?.name !== step.name ||
       step.server !== undefined ||
       (step.isError !== undefined && step.isError !== false) ||
       !Array.isArray(step.sources) ||
@@ -59,6 +65,19 @@ function framesOf(run: TAgentRun, web: NonNullable<IAgentRunRequest['web']>): IB
     if (typeof source?.url !== 'string' || typeof source.title !== 'string') continue;
     const url = browserAddress(source.url, web.withhold);
     if (!url || !validBrowserCapture(step.capture)) continue;
+    if (action === 'click') {
+      const previous = frames.at(-1);
+      if (
+        !web.browserVision ||
+        !previous?.url ||
+        new URL(previous.url).origin !== url.origin ||
+        !called.args ||
+        Object.keys(called.args).length !== 2
+      )
+        continue;
+      if (!pointIn(called.args, previous.capture)) continue;
+      previous.clicked = { x: called.args.x, y: called.args.y };
+    }
     frames.push({
       action,
       site: url.hostname,
@@ -144,7 +163,8 @@ export function createPreviews(core: ICore, host: IHost, store: TStore, ports: I
           person,
           turn: turn.id,
           expiresAt,
-          frames: [...(previous?.frames ?? []), ...frames.slice(before)],
+          // A newly arrived click also annotates its source frame. Never restore discarded frames.
+          frames: frames.slice(before - (previous?.frames.length ?? 0)),
         },
       };
       return true;

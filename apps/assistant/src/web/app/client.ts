@@ -44,6 +44,13 @@ export const callAs = (person: string): TCall => {
     (method, path, body, signal) =>
       ask(method, `/me${path}`, {
         headers: namedAs(person),
+        // A tab may close or freeze just after asking to end its private browser.
+        keepalive:
+          path === '/remote-browser' &&
+          !!body &&
+          typeof body === 'object' &&
+          'action' in body &&
+          body.action === 'stop',
         ...(body === undefined ? {} : { body }),
         ...(signal ? { signal } : {}),
       }),

@@ -117,6 +117,7 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
   const system = request.instructions ?? DEFAULT_INSTRUCTIONS;
   let round = 0;
   return async (messages, options) => {
+    const { observation } = options;
     const tools: IToolSchema[] = options.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
@@ -137,7 +138,12 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
       (call) =>
         call.invoke(
           (outgoing, chatOptions) => provider.chat(outgoing, chatOptions),
-          [message({ role: 'system', content: system }), ...messages.map(message)],
+          [
+            message({ role: 'system', content: system }),
+            ...messages.map((entry) =>
+              message(entry, entry === observation?.message ? observation.jpeg : undefined),
+            ),
+          ],
           {
             model: request.model,
             maxTokens: request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
@@ -166,13 +172,24 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
 }
 
 /** A loop message as the provider layer takes it. */
-function message(entry: TLoopMessage | { role: 'system'; content: string }): TUniversalMessage {
+function message(
+  entry: TLoopMessage | { role: 'system'; content: string },
+  jpeg?: string,
+): TUniversalMessage {
   const base = { id: crypto.randomUUID(), timestamp: new Date(), state: 'complete' as const };
+  const image = jpeg
+    ? { type: 'image_inline' as const, mimeType: 'image/jpeg', data: jpeg }
+    : undefined;
   switch (entry.role) {
     case 'system':
       return { ...base, role: 'system', content: entry.content };
     case 'user':
-      return { ...base, role: 'user', content: entry.content };
+      return {
+        ...base,
+        role: 'user',
+        content: entry.content,
+        ...(image ? { parts: [{ type: 'text', text: entry.content }, image] } : {}),
+      };
     case 'assistant':
       return {
         ...base,
@@ -195,6 +212,7 @@ function message(entry: TLoopMessage | { role: 'system'; content: string }): TUn
         content: entry.content,
         toolCallId: entry.toolCallId,
         name: entry.name,
+        ...(image ? { parts: [image] } : {}),
       };
   }
 }

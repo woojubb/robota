@@ -3,6 +3,7 @@ import { useMessageComposer } from '@robota-sdk/agent-ui/react';
 import { codePoints } from '@robota-sdk/service-kit/web';
 import { useId, useState, type RefObject } from 'react';
 
+import { asksForBrowserVision } from '../../shared/browser-vision';
 import { LIMITS } from '../../shared/contract';
 import { useNow } from '../app/browser';
 import { useDesk } from '../app/desk';
@@ -52,6 +53,8 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
   const [text, setText] = useState(() => kept.read().draft);
   const id = useId();
   const destination = writtenDestination(text);
+  const notice = useWords(words).browser.vision;
+  const visual = asksForBrowserVision(text);
   const room = useRoom(codePoints(text.trim()));
   const composer = useMessageComposer({
     box,
@@ -77,7 +80,9 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
           rows={1}
           {...composer.field}
           aria-label={t.label}
-          aria-describedby={room.text ? id : undefined}
+          aria-describedby={
+            [...(room.text ? [id] : []), ...(visual ? [id + '-vision'] : [])].join(' ') || undefined
+          }
           placeholder={t.placeholder}
           autoComplete="off"
           onKeyDown={(event) => {
@@ -93,6 +98,11 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
           <Icon name="send" />
         </button>
       </div>
+      {visual ? (
+        <p className="room" id={id + '-vision'}>
+          {notice}
+        </p>
+      ) : null}
       {destination ? <ContinueInBrowser url={destination} draft /> : null}
       {room.text ? (
         <p id={id} className="room" data-full={room.full ? '' : undefined} role="status">
