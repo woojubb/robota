@@ -111,6 +111,23 @@ describe('what the agent capabilities say about themselves', () => {
     return bash(source.replace(assignment, `RUN="${id}"`));
   };
 
+  it.runIf(posix)('reads web access with a project key before choosing a tool', async () => {
+    const source = sample(codesOf(guide.steps), 'Check web access');
+    const { stdout } = await bash(source);
+    expect(JSON.parse(stdout)).toMatchObject({
+      capabilities: expect.arrayContaining([
+        expect.objectContaining({
+          id: 'agent.run@1',
+          access: {
+            web: expect.objectContaining({
+              search: { allowed: true, maxPerRun: 8, defaultPerRun: 3 },
+            }),
+          },
+        }),
+      ]),
+    });
+  });
+
   it('gives a JavaScript program that serves its own tool as it stands', async () => {
     const source = sample(codesOf(guide.steps), 'agent.mjs');
     const { stdout } = await program(process.execPath, 'agent.mjs', source);

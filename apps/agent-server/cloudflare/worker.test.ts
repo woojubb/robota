@@ -1,4 +1,4 @@
-import { MAX_BODY_BYTES } from '@robota-sdk/agent-platform/client';
+import { type ICapabilitiesView, MAX_BODY_BYTES } from '@robota-sdk/agent-platform/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OPERATOR, startWorker } from './stand-in.js';
@@ -194,20 +194,67 @@ describe('looking things up on the web', () => {
   }
   const WEB = { web: { searches: 1, pages: 1 } };
 
+  it.each([false, true])(
+    'reports project access before a run with browser configured %s',
+    async (browser) => {
+      const server = startWorker({
+        WEB_SEARCH: 'vercel-ai-gateway',
+        ...(browser ? { BROWSER: {} } : {}),
+      });
+      const access = async (headers: Record<string, string>) => {
+        const response = await server.fetch(`${API}/v1/project/capabilities`, { headers });
+        expect(response.status).toBe(200);
+        const view = (await response.json()) as ICapabilitiesView;
+        return view.capabilities.find((entry) => entry.id === 'agent.run@1')?.access?.web;
+      };
+      const member = await projectHeaders(server, SITE, await signedUp(server));
+      const denied = { allowed: false, reason: 'project_restricted' };
+      expect(await access(member)).toMatchObject({
+        search: denied,
+        readPage: denied,
+        browser: denied,
+      });
+      const operated = await projectHeaders(server, API, operator);
+      expect(await access(operated)).toMatchObject({
+        search: { allowed: true, defaultPerRun: 3, maxPerRun: 8 },
+        readPage: { allowed: true, defaultPerRun: 2, maxPerRun: 5 },
+        browser: browser ? { allowed: true } : { allowed: false, reason: 'deployment_disabled' },
+      });
+    },
+  );
+
+  it('still fences an absent ID when the web request was refused before admission', async () => {
+    const server = startWorker({ WEB_SEARCH: 'vercel-ai-gateway' });
+    const headers = await projectHeaders(server, SITE, await signedUp(server));
+    const path = `${API}/v1/runs/run-web-proof`;
+    const submission = { capability: 'agent.run@1', request: { input: 'hello', ...WEB } };
+    const put = (body: object) =>
+      server.fetch(path, { method: 'PUT', headers, body: JSON.stringify(body) });
+    expect((await put(submission)).status).toBe(403);
+    const retired = await server.fetch(`${path}/retire`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ submission }),
+    });
+    expect(retired.status).toBe(200);
+    expect(await retired.json()).toEqual({ present: false });
+    expect((await put({ ...submission, request: { input: 'hello' } })).status).toBe(409);
+  });
+
   it('is for the projects an operator made, and refused to those of members', async () => {
     const server = startWorker({ WEB_SEARCH: 'vercel-ai-gateway' });
     expect((await askFor(server, API, operator, WEB)).status).toBeLessThan(300);
     const member = await signedUp(server);
     const refused = await askFor(server, SITE, member, WEB);
-    expect(refused.status).toBe(400);
-    expect(refused.body.error.message).toContain('web');
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatchObject({ code: 'forbidden', reason: 'project_restricted' });
     expect((await askFor(server, SITE, member, {})).status).toBeLessThan(300);
   });
 
   it('is offered to nobody when nothing is set to search', async () => {
     const refused = await askFor(startWorker(), API, operator, WEB);
-    expect(refused.status).toBe(400);
-    expect(refused.body.error.message).toContain('web');
+    expect(refused.status).toBe(403);
+    expect(refused.body.error).toMatchObject({ code: 'forbidden', reason: 'deployment_disabled' });
   });
 });
 

@@ -78,7 +78,11 @@ describe('project connections through the gateway', () => {
     const owned = await h.host.directory.createProject('member', {}, owner);
     const operated = await h.client.createProject('operated');
     const options = { kind: 'options', config: { paid: true } };
-    expect(await code(h.client.putConnection(owned.id, 'a', options))).toBe('invalid_request');
+    await expect(h.client.putConnection(owned.id, 'a', options)).rejects.toMatchObject({
+      code: 'forbidden',
+      status: 403,
+      reason: 'project_restricted',
+    });
     expect(
       await code(h.client.putConnection(operated.id, 'a', { ...options, secrets: { k: 'x' } })),
     ).toBe('invalid_request');

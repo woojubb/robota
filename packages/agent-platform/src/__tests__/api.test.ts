@@ -58,6 +58,22 @@ describe('gateway over the public contract', () => {
     });
   });
 
+  it('requires a current project key for project discovery and preserves usage reads during suspension', async () => {
+    const { project, runner, key } = await projectWithKey();
+    expect(await code(anonymous().projectCapabilities())).toBe('unauthenticated');
+    expect(await code(h.client.projectCapabilities())).toBe('forbidden');
+    expect(await runner.projectCapabilities()).toEqual(await anonymous().capabilities());
+    await h.client.suspendProject(project.id);
+    await expect(runner.projectCapabilities()).rejects.toMatchObject({
+      code: 'project_suspended',
+      status: 403,
+    });
+    expect((await runner.usage()).projectId).toBe(project.id);
+    await h.client.resumeProject(project.id);
+    await h.client.revokeKey(project.id, key.id);
+    expect(await code(runner.projectCapabilities())).toBe('unauthenticated');
+  });
+
   it('runs a capability and records usage in units', async () => {
     const { project, runner } = await projectWithKey();
     const run = await runner.runToCompletion('run-00000001', echo('hello'));
@@ -337,6 +353,53 @@ describe('accounts, sign-in and ownership', () => {
       setCookie: (value: string) => (cookie = value),
     };
   }
+
+  it('describes access only for the project authenticated by the key, without caching the result', async () => {
+    const echo = textEchoBinding({ available: false });
+    const h = await startHarness({
+      capabilities: [
+        {
+          ...echo,
+          capability: {
+            ...echo.capability,
+            describeAccess: ({ ownerId }, available) => ({ member: ownerId !== undefined, available }),
+          },
+        },
+        confirmedAddBinding(),
+      ],
+    });
+    try {
+      const member = browser(h).client;
+      await member.signUp('member@example.com', PASSWORD);
+      expect(await code(member.projectCapabilities())).toBe('forbidden');
+      const owned = await member.createProject('owned');
+      const operated = await h.client.createProject('operated');
+      const key = await member.issueKey(owned.id, 'backend');
+      const other = await h.client.issueKey(operated.id, 'backend');
+      const client = h.client.withToken(key.secret);
+      const catalogue = await client.capabilities();
+      expect(catalogue.capabilities[0]).not.toHaveProperty('access');
+      const scoped = await client.projectCapabilities();
+      expect(scoped).toEqual({
+        ...catalogue,
+        capabilities: [
+          { ...catalogue.capabilities[0], access: { member: true, available: false } },
+          catalogue.capabilities[1],
+        ],
+      });
+      const response = await fetch(`${h.baseUrl}/v1/project/capabilities?projectId=${owned.id}`, {
+        headers: { authorization: `Bearer ${other.secret}` },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(await response.json()).toMatchObject({
+        capabilities: [{ access: { member: false, available: false } }, { id: CONFIRMED_ADD }],
+      });
+      expect(await client.capabilities()).toEqual(catalogue);
+    } finally {
+      await h.close();
+    }
+  });
 
   it('signs up, signs in and out, and refuses wrong passwords and duplicates', async () => {
     const h = await startHarness();

@@ -42,6 +42,64 @@ describe('web in an agent.run@1 request', () => {
     });
   });
 
+  it('reports effective web bounds and keeps unreported browser support distinct', async () => {
+    const expected = {
+      search: { allowed: true, defaultPerRun: 3, maxPerRun: 8 },
+      readPage: { allowed: true, defaultPerRun: 2, maxPerRun: 5 },
+    };
+    const request = await normalize({ browser: true });
+    expect(capability.describeAccess?.(operated, true)).toEqual({
+      web: { ...expected, browser: { allowed: false, reason: 'not_reported' } },
+    });
+    // An older host may still serve browser requests without advertising the port.
+    expect(() => capability.check?.(request, operated)).not.toThrow();
+    for (const browserConfigured of [true, false]) {
+      const known = createAgentRunCapability({
+        ...models,
+        web: 'operator-projects',
+        browserConfigured,
+      });
+      expect(known.describeAccess?.(operated, true)).toEqual({
+        web: {
+          ...expected,
+          browser: browserConfigured
+            ? { allowed: true }
+            : { allowed: false, reason: 'deployment_disabled' },
+        },
+      });
+      const check = () => known.check?.(request, operated);
+      if (browserConfigured) expect(check).not.toThrow();
+      else
+        expect(check).toThrow(
+          expect.objectContaining({
+            code: 'forbidden',
+            detail: { reason: 'deployment_disabled' },
+          }),
+        );
+      const textOnly = await known.normalize({ input: 'x', web: {} }, operated);
+      expect(() => known.check?.(textOnly, operated)).not.toThrow();
+    }
+  });
+
+  it('does not advertise a usable budget on a restricted or unavailable project', () => {
+    const disabled = createAgentRunCapability(models);
+    for (const [offer, scope, available, reason] of [
+      [capability, owned, true, 'project_restricted'],
+      [disabled, operated, true, 'deployment_disabled'],
+      [capability, operated, false, 'capability_unavailable'],
+    ] as const) {
+      const denied = { allowed: false, reason };
+      const blocked = { ...denied, defaultPerRun: 0, maxPerRun: 0 };
+      expect(offer.describeAccess?.(scope, available)).toEqual({
+        web: { search: blocked, readPage: blocked, browser: denied },
+      });
+      if (available)
+        expect(() => offer.normalize({ input: 'x', web: {} }, scope)).toThrow(
+          expect.objectContaining({ code: 'forbidden', detail: { reason } }),
+        );
+    }
+  });
+
   it('leaves a request without web as it was', () => {
     const request = { input: 'x', tools: [{ ...mine, name: 'web_search' }] };
     const before = createAgentRunCapability(models).normalize(request, owned);
@@ -700,11 +758,18 @@ describe('web and history on a host with the stand-in agent', () => {
   it('serves an operator’s project and refuses a member’s', async () => {
     const { owned, operated, run } = await setup();
     const asking = { input: 'mugs [fixture:search]', web: {} };
+    expect(await run(owned.id, 'run-web-invalid', { input: 'x', web: { pages: 6 } })).toMatchObject(
+      {
+        status: 400,
+        body: { error: { code: 'invalid_request' } },
+      },
+    );
     expect(await run(owned.id, 'run-web-member', asking)).toMatchObject({
-      status: 400,
+      status: 403,
       body: {
         error: {
-          code: 'invalid_request',
+          code: 'forbidden',
+          reason: 'project_restricted',
           message: 'web: this project may not look things up on the web',
         },
       },
@@ -845,13 +910,14 @@ describe('shared daily tools', () => {
       (await capability.normalize(raw, { ...member, connections: [{ ...profile, config: {} }] }))
         .builtins,
     ).toEqual({});
-    for (const connections of [
-      [],
-      [{ ...profile, kind: 'mcp' }],
-      [{ ...profile, config: { webSearch: true } }],
-      [{ ...profile, config: { readPage: true } }],
-    ])
+    for (const connections of [[], [{ ...profile, kind: 'mcp' }]])
       expect(() => capability.normalize(raw, { ...member, connections })).toThrow();
+    for (const config of [{ webSearch: true }, { readPage: true }]) {
+      const connections = [{ ...profile, config }];
+      expect(() => capability.normalize(raw, { ...member, connections })).toThrow(
+        expect.objectContaining({ code: 'forbidden', detail: { reason: 'project_restricted' } }),
+      );
+    }
   });
 
   it('refuses conflicting settings, unsupported hosts and invalid zones', () => {
