@@ -281,7 +281,7 @@ JSON`,
         title: 'Limits, failures and safe retries',
         text: `Repeat a request that timed out exactly as it was, with the same id. The same id and body return the run that already exists, so the work is not done twice. Use a new id when you want it done again.
 
-\`quota_exceeded\` means nothing was started. Wait for a run to finish, or for the daily limit to reset at 00:00 UTC, and send the same request again. This holds for an answer too: the run keeps waiting until the \`expiresAt\` of its action. Runs you start are counted by the day as well, also those that fail.
+\`quota_exceeded\` on submission means nothing was started. Check \`error.reason\`, wait for active work to finish or for the daily allowance to reset at \`error.resetsAt\`, then resend the saved request. This holds for an answer too: the run keeps waiting until the \`expiresAt\` of its action. Runs you start are counted by the day as well, also those that fail.
 
 A model call counts also when it does not finish. Cancelled, it counts its prompt and the most it could have written; lost on the way, its prompt. Such units are an estimate, which \`usage.detail.estimatedUnits\` names.
 
