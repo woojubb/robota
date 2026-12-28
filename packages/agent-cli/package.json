@@ -1,6 +1,6 @@
 {
   "name": "@robota-sdk/agent-cli",
-  "version": "4.8.0",
+  "version": "4.8.1",
   "description": "robota — a coding-capable terminal agent built from the same foundation as the Robota SDK",
   "type": "module",
   "bin": {
@@ -156,7 +156,7 @@
     "@robota-sdk/agent-interface": "npm:@robota-sdk/agent-interface@3.8.1",
     "@robota-sdk/agent-keyring": "npm:@robota-sdk/agent-keyring@3.3.0",
     "@robota-sdk/agent-local-host": "workspace:^",
-    "@robota-sdk/agent-mcp": "npm:@robota-sdk/agent-mcp@3.4.1",
+    "@robota-sdk/agent-mcp": "npm:@robota-sdk/agent-mcp@3.5.0",
     "@robota-sdk/agent-organization-host": "workspace:^",
     "@robota-sdk/agent-os": "npm:@robota-sdk/agent-os@3.5.0",
     "@robota-sdk/agent-product": "npm:@robota-sdk/agent-product@4.3.0",
