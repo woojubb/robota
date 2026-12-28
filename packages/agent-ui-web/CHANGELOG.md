@@ -1,5 +1,10 @@
 # @robota-sdk/agent-ui-web
 
+## 3.6.3
+### Patch Changes
+
+- 652a0ca: Keep host attribution and failure diagnostics private when sending tool results to embedded MCP app views.
+
 ## 3.6.2
 ### Patch Changes
 

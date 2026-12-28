@@ -57,9 +57,14 @@ export interface IModelReply {
 }
 
 /** Match the exact message because a model can reuse call IDs. Never save the attachment. */
-interface IBrowserObservation {
+interface IFrameImage {
   message: Extract<TLoopMessage, { role: 'user' | 'tool' }>;
   jpeg: string;
+}
+
+interface IBrowserObservation extends IFrameImage {
+  /** Evidence only. Never use the prior frame to offer a tool or carry more than one pair. */
+  beforeClick?: IFrameImage;
 }
 
 /** One model call: the conversation so far, and the tools offered on this call (none on the last). */
@@ -226,7 +231,8 @@ export async function runAgentSegment(
       // already includes its image charge.
       const prompt =
         estimateTokens(JSON.stringify([request.instructions ?? '', messages, tools])) +
-        (observation ? estimateTokens(observation.jpeg) : 0);
+        (observation ? estimateTokens(observation.jpeg) : 0) +
+        (observation?.beforeClick ? estimateTokens(observation.beforeClick.jpeg) : 0);
       checkAllowance('agent.run', context.allowance, (usage?.units ?? 0) + prompt);
       await context.spending(addUsage(usage, estimatedUse(prompt)));
       if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled');
@@ -256,6 +262,14 @@ export async function runAgentSegment(
       const toolCalls = lastCall ? [] : reply.toolCalls;
       if (observation && (toolCalls.length !== 1 || toolCalls[0].name !== BROWSER_CLICK))
         await web?.close();
+      const beforeClick =
+        vision &&
+        request.web?.compareClick &&
+        observation?.message.role === 'tool' &&
+        toolCalls.length === 1 &&
+        toolCalls[0].name === BROWSER_CLICK
+          ? { message: observation.message, jpeg: observation.jpeg }
+          : undefined;
       observation = undefined;
       messages.push({
         role: 'assistant',
@@ -372,7 +386,12 @@ export async function runAgentSegment(
         if (!result) continue;
         const receipt = { role: 'tool' as const, ...result };
         messages.push(receipt);
-        if (freshJpeg) observation = { message: receipt, jpeg: freshJpeg };
+        if (freshJpeg)
+          observation = {
+            message: receipt,
+            jpeg: freshJpeg,
+            ...(beforeClick ? { beforeClick } : {}),
+          };
       }
     }
   } catch (error) {

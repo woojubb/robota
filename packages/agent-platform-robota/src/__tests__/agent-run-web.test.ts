@@ -15,7 +15,7 @@ import {
   type TModelCall,
 } from '../agent-loop.js';
 import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run.js';
-import { MAX_BROWSER_JPEG_CHARS, sourcesOf, stepsOf } from '../contract/index.js';
+import { estimateTokens, MAX_BROWSER_JPEG_CHARS, sourcesOf, stepsOf } from '../contract/index.js';
 import { capture } from './__fixtures__/browser-capture.js';
 import { RobotaAgentRun, agentRun, fixtureAgentRun } from '../index.js';
 import type { IHostedTools } from '../mcp-tools.js';
@@ -71,6 +71,14 @@ describe('web in an agent.run@1 request', () => {
       expect(() => normalize({}, { tools: [{ ...mine, name }] })).toThrow(
         new RegExp(`^tools: "${name}" `),
       );
+  });
+
+  it('requires an explicit visual browser and room for a click comparison', () => {
+    const compare = { browser: true, browserVision: true, compareClick: true };
+    expect(normalize(compare)).toMatchObject({ web: compare });
+    expect(() => normalize({ browser: true, compareClick: true })).toThrow(/compareClick/u);
+    expect(() => normalize({ ...compare, pages: 1 })).toThrow(/compareClick/u);
+    expect(() => normalize({ ...compare, compareClick: 1 })).toThrow(/compareClick/u);
   });
 
   it('keeps a custom click tool assigned to the caller without browser vision', async () => {
@@ -1191,6 +1199,95 @@ describe('browser views in a hosted run', () => {
     const history = JSON.stringify([done, model.seen]);
     expect(history).not.toContain(first);
     expect(history).not.toContain(capture.jpeg);
+  });
+
+  it.each([true, false])(
+    'pairs a successful click only for the next answer with compareClick=%s',
+    async (compareClick) => {
+      const first = paddedJpeg();
+      const { access } = interactive(first);
+      function action(name: string, args: Record<string, unknown>) {
+        return {
+          role: 'assistant',
+          content: '',
+          toolCalls: [
+            { id: 'same', type: 'function', function: { name, arguments: JSON.stringify(args) } },
+          ],
+        } as TUniversalMessage;
+      }
+      const replies = [
+        action('browser_open', { url: FOUND }),
+        action('browser_click', point[2]),
+        action('web_search', { query: 'mugs' }),
+        { role: 'assistant', content: 'Done.' } as TUniversalMessage,
+      ];
+      const chat = vi.fn(async (_messages: TUniversalMessage[]) => replies.shift()!);
+      const executor = new RobotaAgentRun({
+        createProvider: () => ({ name: 'stub', version: '1', chat }) as unknown as IAIProvider,
+        web: access,
+      });
+      const run = context();
+      const result = await executor.execute(
+        request({ input: FOUND, web: { ...web, browserVision: true, compareClick } }),
+        signal,
+        run.value,
+      );
+      const parts = (data: string) => [{ type: 'image_inline', mimeType: 'image/jpeg', data }];
+      expect(
+        chat.mock.calls.map(([messages]) =>
+          messages.filter((m) => m.role === 'tool').map((m) => m.parts),
+        ),
+      ).toEqual([
+        [],
+        [parts(first)],
+        [compareClick ? parts(first) : undefined, parts(capture.jpeg)],
+        [undefined, undefined, undefined],
+      ]);
+      expect(JSON.stringify([result, run.noted])).not.toContain(first);
+      expect(run.steps.filter((s) => s.capture)).toHaveLength(2);
+    },
+  );
+
+  it('meters the source again only after a successful comparison and refuses stale points', async () => {
+    const first = paddedJpeg();
+    const ending: TReply = { content: 'Done.', usage: { units: 0, status: 'unknown', detail: {} } };
+    async function compare(compareClick: boolean, x = 0) {
+      const run = context();
+      const model = scripted(look, { calls: [['pick', 'browser_click', { x, y: 0 }]] }, ending);
+      const call = vi.fn<TModelCall>(model.call);
+      const { access, click } = interactive(first);
+      const result = await runAgentSegment(
+        request({ input: FOUND, web: { ...web, browserVision: true, compareClick } }),
+        run.value,
+        call,
+        signal,
+        undefined,
+        access,
+      );
+      return { preflight: run.noted.at(-1)!.units, units: result.usage.units, call, click };
+    }
+    const single = await compare(false);
+    const pair = await compare(true);
+    expect(pair.preflight - single.preflight).toBe(estimateTokens(first));
+    expect(pair.units - single.units).toBe(estimateTokens(first));
+    const limited = context({ allowance: pair.preflight });
+    const model = scripted(look, { calls: [point] }, ending);
+    const { access, release } = interactive(first);
+    await expect(
+      runAgentSegment(
+        request({ input: FOUND, web: { ...web, browserVision: true, compareClick: true } }),
+        limited.value,
+        model.call,
+        signal,
+        undefined,
+        access,
+      ),
+    ).rejects.toMatchObject({ reason: 'agent.run/unit-limit', usage: { units: 20 } });
+    expect(model.seen).toHaveLength(2);
+    expect(release).toHaveBeenCalledOnce();
+    const stale = await compare(true, 1);
+    expect(stale.click).not.toHaveBeenCalled();
+    expect(stale.call.mock.calls[2][1].observation).toBeUndefined();
   });
 
   it('expires coordinates when another tool is requested, including in a batch with a click', async () => {

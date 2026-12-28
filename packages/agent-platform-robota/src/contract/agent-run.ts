@@ -138,6 +138,8 @@ export interface IAgentRunWeb {
   browser?: boolean;
   /** Let the model inspect public screenshots and select visible controls in this run only. */
   browserVision?: boolean;
+  /** Compare the public source and result once immediately after a successful visual click. */
+  compareClick?: boolean;
   /**
    * Words that must not leave with a search, such as the person's name and address. A search that holds
    * one, an email address or a phone number is not sent, and the agent is told so. "Kim" is not in

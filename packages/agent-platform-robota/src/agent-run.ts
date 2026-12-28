@@ -113,6 +113,7 @@ const webSchema = z
   .object({
     browser: z.boolean().optional(),
     browserVision: z.boolean().optional(),
+    compareClick: z.boolean().optional(),
     searches: z.number().int().min(0).max(MAX_WEB_SEARCHES).optional(),
     pages: z.number().int().min(0).max(MAX_WEB_PAGES).optional(),
     withhold: z
@@ -262,6 +263,11 @@ function webOf(
     throw new DomainError(
       'invalid_request',
       'web.browserVision requires browser access and a positive page limit',
+    );
+  if (web.compareClick && (!web.browserVision || (web.pages ?? DEFAULT_WEB_PAGES) < 2))
+    throw new DomainError(
+      'invalid_request',
+      'web.compareClick requires browser vision and at least two pages',
     );
   const reserved = [WEB_SEARCH, READ_PAGE];
   if (web.browser) {

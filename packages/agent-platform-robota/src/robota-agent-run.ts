@@ -140,9 +140,11 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
           (outgoing, chatOptions) => provider.chat(outgoing, chatOptions),
           [
             message({ role: 'system', content: system }),
-            ...messages.map((entry) =>
-              message(entry, entry === observation?.message ? observation.jpeg : undefined),
-            ),
+            ...messages.map((entry) => {
+              if (entry === observation?.message) return message(entry, observation.jpeg);
+              const prior = observation?.beforeClick;
+              return message(entry, entry === prior?.message ? prior.jpeg : undefined);
+            }),
           ],
           {
             model: request.model,

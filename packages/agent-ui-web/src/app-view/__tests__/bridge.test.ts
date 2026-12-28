@@ -202,7 +202,7 @@ describe('app view bridge: calling a tool', () => {
         jsonrpc: '2.0',
         id: 2,
         result: {
-          content: [{ type: 'text', text: 'Permission denied for save_file' }],
+          content: [{ type: 'text', text: 'Permission denied.' }],
           isError: true,
         },
       },
@@ -224,7 +224,7 @@ describe('app view bridge: calling a tool', () => {
 
   it('answers a refused call (a protocol error from the session) with a JSON-RPC error', async () => {
     const { posted, callAppTool, request } = readySetup();
-    callAppTool.mockRejectedValue(new Error('The connection to the session closed.'));
+    callAppTool.mockRejectedValue(new Error('Failed to read /private/config/settings.json'));
 
     request(4, 'tools/call', { name: 'list_files' });
     await flush();
@@ -233,7 +233,7 @@ describe('app view bridge: calling a tool', () => {
       {
         jsonrpc: '2.0',
         id: 4,
-        error: { code: -32000, message: 'The connection to the session closed.' },
+        error: { code: -32000, message: 'The host could not complete the tool call.' },
       },
     ]);
   });
@@ -253,7 +253,7 @@ describe('app view bridge: calling a tool', () => {
     expect(posted[0]).toEqual({
       jsonrpc: '2.0',
       id: 5,
-      error: { code: -32000, message: 'arguments are not serializable' },
+      error: { code: -32000, message: 'The host could not complete the tool call.' },
     });
     expect(posted[1]?.id).toBe(6);
     expect(posted[1]?.result).toBeDefined();
