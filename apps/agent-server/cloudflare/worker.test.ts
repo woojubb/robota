@@ -1,3 +1,4 @@
+import { MAX_BODY_BYTES } from '@robota-sdk/agent-platform/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OPERATOR, startWorker } from './stand-in.js';
@@ -132,10 +133,50 @@ it("tells a member's project of its account's day, by the limits of its variable
   expect(usage).toMatchObject({ account: { dailyUnitLimit: 12_345 }, sharedUsedUp: [] });
 });
 
-describe('looking things up on the web', () => {
-  const API = 'https://api.example';
-  const operator = { authorization: `Bearer ${OPERATOR}`, 'content-type': 'application/json' };
+const API = 'https://api.example';
+const operator = { authorization: `Bearer ${OPERATOR}`, 'content-type': 'application/json' };
 
+async function projectHeaders(
+  server: ReturnType<typeof startWorker>,
+  site: string,
+  headers: Record<string, string>,
+) {
+  const post = async (path: string, body: object) =>
+    (
+      await server.fetch(`${site}${path}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+      })
+    ).json();
+  const { id } = (await post('/v1/projects', { name: 'one' })) as { id: string };
+  const { secret } = (await post(`/v1/projects/${id}/keys`, { label: 'k' })) as {
+    secret: string;
+  };
+  return { authorization: `Bearer ${secret}`, 'content-type': 'application/json' };
+}
+
+it('accepts a proof of the largest submission through the hosted API and data store', async () => {
+  const server = startWorker();
+  const headers = await projectHeaders(server, API, operator);
+  const path = `${API}/v1/runs/run-boundary`;
+  const original = JSON.stringify({
+    capability: 'agent.run@1',
+    request: { input: 'hello' },
+  }).padEnd(MAX_BODY_BYTES);
+  const proof = `{"submission":${original}}`;
+  const submit = (body: string) => server.fetch(path, { method: 'PUT', headers, body });
+  const retire = (body: string) =>
+    server.fetch(`${path}/retire`, { method: 'POST', headers, body });
+  expect((await submit(original + ' ')).status).toBe(413);
+  expect((await submit(original)).status).toBe(202);
+  expect((await retire(proof + ' ')).status).toBe(413);
+  const response = await retire(proof);
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ present: true });
+});
+
+describe('looking things up on the web', () => {
   /** What a run that asks for web is answered, with a key of a project its maker just made. */
   async function askFor(
     server: ReturnType<typeof startWorker>,
@@ -143,21 +184,10 @@ describe('looking things up on the web', () => {
     headers: Record<string, string>,
     request: object,
   ) {
-    const post = async (path: string, body: object) =>
-      (
-        await server.fetch(`${site}${path}`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(body),
-        })
-      ).json();
-    const { id } = (await post('/v1/projects', { name: 'one' })) as { id: string };
-    const { secret } = (await post(`/v1/projects/${id}/keys`, { label: 'k' })) as {
-      secret: string;
-    };
+    const project = await projectHeaders(server, site, headers);
     const answer = await server.fetch(`${API}/v1/runs/run-12345678`, {
       method: 'PUT',
-      headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' },
+      headers: project,
       body: JSON.stringify({ capability: 'agent.run@1', request: { input: 'hi', ...request } }),
     });
     return { status: answer.status, body: await answer.json() };

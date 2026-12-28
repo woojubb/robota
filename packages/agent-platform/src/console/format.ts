@@ -127,14 +127,14 @@ export const REQUEST_ERRORS: Partial<
   not_found: [404, 'There is no such run in this project.', 'Check the id and the key.'],
   run_conflict: [
     409,
-    'The id was used with another body, or the answer is for an action that has passed.',
-    'Use a new id, or read the run again.',
+    'The id is retired, the request differs or the action has passed.',
+    'Check the pending action before answering again. On a submission or retirement conflict, leave the run untouched.',
   ],
   payload_too_large: [413, 'The body is too large.', 'Send less in one request.'],
   quota_exceeded: [
     429,
     'The project, your account or the capacity everyone shares is at its limit. Nothing was started.',
-    'If too many run at once, send the same request again when one has finished. If a limit of the day is reached, send it after 00:00 UTC.',
+    'If too many run at once, retry when one has finished. If a limit of the day is reached, retry after 00:00 UTC. A permanent retirement limit needs operator help.',
   ],
   internal: [500, 'Something failed on our side.', 'Repeat the request with the same id.'],
   capability_unavailable: [

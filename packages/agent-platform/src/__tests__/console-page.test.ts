@@ -687,6 +687,21 @@ describe('the guide', () => {
     },
   );
 
+  it('links retries to the v1 recovery example and distinguishes permanent retirement caps', async () => {
+    await guide();
+    const retry = document.getElementById('guide-ids')?.closest('section');
+    expect(retry?.querySelector('a[href="#/docs/v1-recovery"]')).toBeTruthy();
+    const example = document.getElementById('guide-v1-recovery')?.closest('section');
+    for (const field of ['/retire', 'submission', 'present', 'run_conflict', '/cancel', 'DELETE']) {
+      expect(example?.textContent).toContain(field);
+    }
+    expect(example?.querySelector('pre')?.textContent).toContain('v1-recovery.test.ts');
+    const limits = document.getElementById('guide-limits')?.closest('section');
+    for (const field of ['reason', 'resetsAt', 'project-retired-ids', 'service-retired-ids']) {
+      expect(limits?.textContent).toContain(field);
+    }
+  });
+
   it('says how long a run really waits for an answer, and so does the guide to the hosted one', async () => {
     const page = await guide();
     const project = await page.host.directory.createProject('waits');
