@@ -5,7 +5,7 @@ import { MAX_BROWSER_JPEG_CHARS, type IBrowserCapture } from './agent-run.js';
 const SENSITIVE_FIELD =
   /auth|credential|token|secret|password|passwd|session|signature|api[-_]?key|(?:^|[-_])(?:code|key|sid|jwt|sig|otp|ticket|action|nonce|state|expires?)(?:$|[-_])/i;
 const UNSAFE_PATH =
-  /(?:^|[/.;?&=_-])(?:sign[-_]?out|log[-_]?(?:out|in)|delete|remove|confirm|revoke|unsubscribe|checkout|submit|reset|activate|invite|authorize|callback|password|token|session|secret|oauth2?)(?:$|[/.;?&=_-])/i;
+  /(?:^|[/.;?&=_-])(?:sign[-_]?(?:out|in|up)|log[-_]?(?:out|in)|delete|remove|confirm|revoke|unsubscribe|check[-_]?out|pay(?:ments?)?|purchase|forms?|submit|reset|activate|invite|auth(?:orize)?|callback|credentials?|passwords?|passwd|otp|token|session|secret|oauth2?)(?:$|[/.;?&=_-])/i;
 const OPAQUE = /[a-z0-9]{32,}|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}/i;
 
 /** Address policy shared with the renderer. The host must still check DNS and every network hop. */
@@ -32,6 +32,28 @@ export function browserAddress(text: string, withhold: readonly string[] = []): 
   for (const [key] of url.searchParams) if (SENSITIVE_FIELD.test(key)) return undefined;
   if (privateKindIn(decoded, withhold)) return undefined;
   return url;
+}
+
+export interface IBrowserSearch {
+  action: string;
+  field: string;
+}
+
+/** Only the destination and the name of one empty field can survive an observed GET search form. */
+export function browserSearchForm(value: unknown, page: URL): IBrowserSearch | undefined {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 2) return;
+  const { action, field } = value as IBrowserSearch;
+  if (typeof field !== 'string' || !/^(?:q|query|search|s|keyword)$/u.test(field)) return;
+  const target = browserAddress(action);
+  if (
+    !target ||
+    target.origin !== page.origin ||
+    target.href !== action ||
+    action.includes('?') ||
+    !/^\/(?:[\w-]+\/)*search(?:\/|\.html|\.php)?$/u.test(target.pathname)
+  )
+    return;
+  return { action: target.href, field };
 }
 
 /** Verify the declared dimensions against the JPEG frame before displaying a bounded step. */

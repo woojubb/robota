@@ -64,7 +64,7 @@ function Days({ onActed }: { onActed: () => void }) {
               <Item
                 item={line.item}
                 preview={
-                  line.item.cause === 'answer'
+                  line.item.cause === 'answer' || line.item.cause === 'said'
                     ? browser?.find((p) => p.person === person && p.turn === line.item?.turn)
                     : undefined
                 }

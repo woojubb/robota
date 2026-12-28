@@ -4,8 +4,14 @@
  */
 export * from './agent-run.js';
 export * from './answer.js';
-export { browserAddress, validBrowserCapture } from './browser.js';
+export {
+  browserAddress,
+  browserSearchForm,
+  validBrowserCapture,
+  type IBrowserSearch,
+} from './browser.js';
 export * from './mcp-tools.js';
+export { pageAddress } from './page-address.js';
 export * from './read.js';
 export * from './start.js';
 export * from './tokens.js';

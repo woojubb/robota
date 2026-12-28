@@ -13,17 +13,38 @@ const TYPES = new Set([
   'image/webp',
   'image/avif',
 ]);
+const SCRIPT_TYPES = new Set(['text/javascript', 'application/javascript']);
+
 // The network boundary is the container's disabled egress. The only responses this browser can
-// consume are the supplied document and its same-origin stylesheets and raster images.
-const POLICY = [
-  "default-src 'none'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self'",
-  "base-uri 'self'",
-  "form-action 'none'",
-  "frame-ancestors 'none'",
-  'sandbox allow-same-origin',
-].join('; ');
+// consume are the supplied document and a closed set of same-origin resources.
+const policy = (scripts) =>
+  [
+    "default-src 'none'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self'",
+    "base-uri 'self'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "worker-src 'none'",
+    "frame-src 'none'",
+    "connect-src 'none'",
+    "script-src-attr 'none'",
+    scripts ? "script-src 'self' 'unsafe-inline'" : "script-src 'none'",
+    scripts ? 'sandbox allow-same-origin allow-scripts' : 'sandbox allow-same-origin',
+  ].join('; ');
+
+// Combine policies as independent requirements. The renderer never contacts reporting endpoints.
+function originalPolicy(policy) {
+  return policy
+    .split(',')
+    .map((part) =>
+      part
+        .split(';')
+        .filter((directive) => !/^report-(?:uri|to)(?:\s|$)/iu.test(directive.trim()))
+        .join(';'),
+    )
+    .join(',');
+}
 
 // The caller resolves and pins public addresses before fetching. This process never resolves a name.
 function address(value) {
@@ -36,35 +57,52 @@ function address(value) {
 }
 
 export function documentOf(input) {
-  const { url, html, offset, assets } = input ?? {};
+  const { url, html, offset, assets, scripts = false, policy: source = '' } = input ?? {};
+  if (typeof scripts !== 'boolean') return;
+  if (typeof source !== 'string' || source.length > 8192 || /[^\x20-\x7e]/u.test(source)) return;
   const target = address(url);
   if (!target || typeof html !== 'string' || !html.trim()) return;
   if (!Number.isInteger(offset) || offset < 0 || offset > 15) return;
-  if (!Array.isArray(assets) || assets.length > 8) return;
+  const { scriptAssets = [] } = input;
+  if (
+    !Array.isArray(assets) ||
+    !Array.isArray(scriptAssets) ||
+    assets.length + scriptAssets.length > 8
+  )
+    return;
+  if (!scripts && scriptAssets.length) return;
   const resources = new Map();
-  for (const item of assets) {
+  for (const [index, item] of [...assets, ...scriptAssets].entries()) {
     const asset = address(item?.url);
     if (typeof item?.contentType !== 'string') return;
     const type = item.contentType.split(';', 1)[0].trim().toLowerCase();
-    if (!asset || asset.origin !== target.origin || !TYPES.has(type)) return;
+    if (!asset || asset.origin !== target.origin) return;
+    if (!(index < assets.length ? TYPES : SCRIPT_TYPES).has(type)) return;
     asset.hash = '';
     if (resources.has(asset.href) || typeof item.base64 !== 'string') return;
     const body = Buffer.from(item.base64, 'base64');
     if (!body.length || body.toString('base64') !== item.base64) return;
     resources.set(asset.href, { contentType: type, body });
   }
-  return { url: target.href, html, offset, resources };
+  const csp = [policy(scripts), originalPolicy(source)].filter(Boolean).join(', ');
+  return { url: target.href, html, offset, resources, scripts, csp };
 }
 
-async function supply(context, page, { url, html, resources }) {
+async function supply(context, page, { url, html, resources, csp }) {
   const main = new URL(url);
   main.hash = '';
   let opened = false;
+  let requests = 0;
   let bytesLeft = 12 * 1024 * 1024;
   await context.routeWebSocket('**/*', (socket) => socket.close());
   await context.route('**/*', async (route) => {
     const request = route.request();
     const deny = () => route.abort('blockedbyclient');
+    // Even a document with no outbound access could otherwise keep requesting its own script.
+    if (++requests > 96) {
+      if (!page.isClosed()) await page.close().catch(() => undefined);
+      return;
+    }
     if (request.method() !== 'GET' || request.frame() !== page.mainFrame()) return deny();
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
     if (request.isNavigationRequest()) {
@@ -72,16 +110,22 @@ async function supply(context, page, { url, html, resources }) {
       opened = true;
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        headers: { ...headers, 'content-security-policy': POLICY, 'x-dns-prefetch-control': 'off' },
+        headers: {
+          ...headers,
+          'content-security-policy': csp,
+          'x-dns-prefetch-control': 'off',
+        },
         body: html,
       });
     }
     const asset = resources.get(request.url());
-    if (
-      !asset ||
-      request.resourceType() !== (asset.contentType === 'text/css' ? 'stylesheet' : 'image')
-    )
-      return deny();
+    if (!asset) return deny();
+    const kind = SCRIPT_TYPES.has(asset.contentType)
+      ? 'script'
+      : asset.contentType === 'text/css'
+        ? 'stylesheet'
+        : 'image';
+    if (request.resourceType() !== kind) return deny();
     bytesLeft -= asset.body.length;
     if (bytesLeft < 0) return deny();
     return route.fulfill({ ...asset, headers });
@@ -89,7 +133,11 @@ async function supply(context, page, { url, html, resources }) {
 }
 
 // Evaluated by the driver in the same viewport as the screenshot, with page scripts disabled.
-function visiblePage() {
+function visiblePage(top) {
+  if (!document.body || top >= (document.scrollingElement ?? document.documentElement).scrollHeight)
+    return null;
+  window.scrollTo({ top, behavior: 'instant' });
+
   const viewport = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
   const clips = new WeakMap();
   function clipOf(element, depth = 0) {
@@ -203,7 +251,83 @@ function visiblePage() {
     image = true;
     if (img.alt?.trim()) remember(img, img.alt.trim(), point);
   }
+  // Only expose the shape of a simple public search. No browser submission or field values.
+  function pointOf(control) {
+    if (!shown(control) || control.matches(':disabled') || control.closest('[inert],[hidden]'))
+      return;
+    if (
+      control.hasAttribute('formaction') ||
+      control.hasAttribute('formmethod') ||
+      control.hasAttribute('formenctype') ||
+      control.hasAttribute('formtarget') ||
+      control.hasAttribute('formnovalidate')
+    )
+      return;
+    const box = clipOf(control);
+    return box && hit(control, control.getBoundingClientRect(), box);
+  }
+
+  function searchForm() {
+    const forms = document.querySelectorAll('form');
+    if (!forms.length || forms.length > 32) return;
+    const fields = document.querySelectorAll('input,button,select,textarea,object,fieldset,output');
+    if (fields.length > 256) return;
+    const matches = [];
+    for (const form of forms) {
+      if (!(form instanceof HTMLFormElement)) continue;
+      // A named control can shadow a form property. Do not use its value as a method or destination.
+      const attr = (name) => Element.prototype.getAttribute.call(form, name);
+      if ((attr('method') ?? 'get').toLowerCase() !== 'get' || attr('target') !== null) continue;
+      const raw = attr('action');
+      if (!raw || raw.length > 1024 || /[?#\\\s]/u.test(raw)) continue;
+      const action = URL.parse(raw, document.baseURI);
+      if (
+        !action ||
+        action.protocol !== 'https:' ||
+        action.origin !== location.origin ||
+        action.username ||
+        action.password ||
+        !/\/search(?:\/|\.html|\.php)?$/u.test(action.pathname)
+      )
+        continue;
+
+      // Include associated controls outside the form and image inputs omitted by form.elements.
+      const controls = [];
+      for (const el of fields) {
+        if (el.form === form) controls.push(el);
+        if (controls.length > 2) break;
+      }
+      if (!controls.length || controls.length > 2) continue;
+      if (Reflect.get(HTMLFormElement.prototype, 'elements', form).length !== controls.length)
+        continue;
+      const field = controls.find(
+        (el) => el instanceof HTMLInputElement && ['text', 'search'].includes(el.type),
+      );
+      if (
+        !field ||
+        field.value ||
+        field.defaultValue ||
+        field.readOnly ||
+        !['', 'on', 'off'].includes(field.autocomplete) ||
+        !['q', 'query', 'search', 's', 'keyword'].includes(field.name) ||
+        field.hasAttribute('dirname') ||
+        !pointOf(field)
+      )
+        continue;
+      const button = controls.find((el) => el !== field);
+      if (button && (button.type !== 'submit' || button.name || !pointOf(button))) continue;
+      matches.push({ action: action.href, field: field.name, fieldEl: field, button });
+      if (matches.length > 1) return;
+    }
+    return matches[0];
+  }
+
+  const candidate = searchForm();
   document.adoptedStyleSheets = original;
+  const search =
+    candidate && pointOf(candidate.fieldEl) && (!candidate.button || pointOf(candidate.button))
+      ? { action: candidate.action, field: candidate.field }
+      : undefined;
   const links = [];
   for (const [a, { name, point }] of labels) {
     if (a.contains(document.elementFromPoint(point.x, point.y))) links.push({ name, url: a.href });
@@ -213,13 +337,13 @@ function visiblePage() {
     text: text.slice(0, 8000),
     links,
     image,
+    search,
     y: scrollY,
   };
 }
 
 // Keep the original layout. Chromium can downsample a viewport without navigating or reflowing.
-async function capture(page, y) {
-  const session = await page.context().newCDPSession(page);
+async function capture(session, y) {
   for (const [scale, quality] of [
     [1, 72],
     [0.75, 54],
@@ -240,6 +364,36 @@ async function capture(page, y) {
   throw new Error('Capture exceeds budget');
 }
 
+// Read native DOM APIs from an isolated world even if the page replaced its own JS globals.
+async function inspect(session, input) {
+  const { frameTree } = await session.send('Page.getFrameTree');
+  if (frameTree.frame.url !== input.url) return;
+  const { executionContextId } = await session.send('Page.createIsolatedWorld', {
+    frameId: frameTree.frame.id,
+  });
+  const evaluate = async (expression) => {
+    const { result, exceptionDetails } = await session.send('Runtime.evaluate', {
+      contextId: executionContextId,
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+      timeout: 2000,
+    });
+    if (exceptionDetails) throw new Error('Cannot inspect the document');
+    return result.value;
+  };
+  if (input.scripts) {
+    await evaluate(
+      'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))',
+    );
+    await session.send('Emulation.setScriptExecutionDisabled', { value: true });
+    // Suspending scripts changes Chromium's noscript visibility. Keep the fallback markup
+    // hidden, as it was when the document was parsed with scripts enabled.
+    await evaluate("document.querySelectorAll('noscript').forEach(node => node.remove())");
+  }
+  return evaluate(`(${visiblePage})(${input.offset * VIEW.height})`);
+}
+
 export async function render(input, signal) {
   signal.throwIfAborted();
   const home = await mkdtemp(join(tmpdir(), 'render-'));
@@ -248,6 +402,7 @@ export async function render(input, signal) {
     void browser?.close().catch(() => undefined);
   };
   try {
+    signal.throwIfAborted();
     browser = await chromium.launch({
       executablePath: process.env.CHROMIUM_PATH,
       headless: true,
@@ -263,6 +418,8 @@ export async function render(input, signal) {
         '--host-resolver-rules=MAP * ~NOTFOUND',
         '--disable-background-networking',
         '--no-pings',
+        '--disable-webgl',
+        '--js-flags=--jitless --max-old-space-size=96',
       ],
     });
     signal.addEventListener('abort', stop, { once: true });
@@ -270,7 +427,7 @@ export async function render(input, signal) {
     const context = await browser.newContext({
       viewport: VIEW,
       offline: true,
-      javaScriptEnabled: false,
+      javaScriptEnabled: input.scripts,
       serviceWorkers: 'block',
       acceptDownloads: false,
       reducedMotion: 'reduce',
@@ -279,22 +436,23 @@ export async function render(input, signal) {
     const page = await context.newPage();
     await supply(context, page, input);
     await page.goto(input.url, { timeout: 5000 });
-    const scrolled = await page.evaluate((top) => {
-      if (
-        !document.body ||
-        top >= (document.scrollingElement ?? document.documentElement).scrollHeight
-      )
-        return false;
-      window.scrollTo({ top, behavior: 'instant' });
-      return true;
-    }, input.offset * VIEW.height);
-    if (!scrolled || page.url() !== input.url) return;
-    const { title, text, links, image, y } = await page.evaluate(visiblePage);
-    if (!text && !image) return;
+    const session = await context.newCDPSession(page);
+    const view = await inspect(session, input);
+    if (!view || page.url() !== input.url) return;
+    const { title, text, links, image, search, y } = view;
+    if (!text && !image && !search) return;
     const allowed = links.filter((link) => address(link.url)).slice(0, 24);
-    const screenshot = await capture(page, y);
+    const screenshot = await capture(session, y);
     signal.throwIfAborted();
-    return { url: input.url, title, text, links: allowed, capture: screenshot };
+    if (page.url() !== input.url) return;
+    return {
+      url: input.url,
+      title,
+      text,
+      links: allowed,
+      capture: screenshot,
+      ...(search && { search }),
+    };
   } finally {
     signal.removeEventListener('abort', stop);
     try {

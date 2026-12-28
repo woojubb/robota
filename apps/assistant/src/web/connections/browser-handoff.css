@@ -1,0 +1,66 @@
+.visit-site {
+  margin-block: 0.5rem 0;
+  min-width: 0;
+  color: var(--ink);
+}
+.visit-site > .button {
+  max-width: 100%;
+  padding-inline: 0.75rem;
+  color: var(--action);
+  overflow-wrap: anywhere;
+}
+.visit-site > .button span {
+  font-size: 1.125rem;
+}
+.turn .visit-site > .button,
+.visit-site .dialog .button {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.visit-site .dialog {
+  text-align: start;
+}
+.visit-destination {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--sunk);
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.visit-destination bdi {
+  color: var(--ink-soft);
+  font: var(--text-note) var(--pd-mono);
+}
+.companions-code .visit-destination {
+  margin-bottom: 0.75rem;
+}
+.visit-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+.visit-site .visit-review ul {
+  display: grid;
+  gap: 0.5rem;
+  padding-inline-start: 1.25rem;
+  list-style: disc;
+}
+.visit-review ul li::marker {
+  color: var(--action);
+}
+
+@media (max-width: 380px) {
+  .visit-site .dialog {
+    width: calc(100vw - 1rem);
+    max-height: calc(100dvh - 1rem);
+    padding: 1rem;
+  }
+  .visit-review {
+    gap: 0.625rem;
+  }
+}

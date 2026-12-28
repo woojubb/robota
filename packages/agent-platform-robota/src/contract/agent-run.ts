@@ -36,7 +36,13 @@ export const READ_PAGE = 'read_page';
 export const BROWSER_OPEN = 'browser_open';
 export const BROWSER_FOLLOW = 'browser_follow';
 export const BROWSER_SCROLL = 'browser_scroll';
-export const BROWSER_TOOL_NAMES: readonly string[] = [BROWSER_OPEN, BROWSER_FOLLOW, BROWSER_SCROLL];
+export const BROWSER_SEARCH = 'browser_search';
+export const BROWSER_TOOL_NAMES: readonly string[] = [
+  BROWSER_OPEN,
+  BROWSER_FOLLOW,
+  BROWSER_SCROLL,
+  BROWSER_SEARCH,
+];
 export const MAX_BROWSER_JPEG_CHARS = 16_384;
 export const WEATHER_OBSERVATION = 'weather_observation';
 export const WEATHER_FORECAST = 'weather_forecast';

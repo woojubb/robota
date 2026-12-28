@@ -95,6 +95,7 @@
     "title": "Browser preview",
     "open": "Page opened",
     "follow": "Link followed",
+    "search": "Site search",
     "scroll": "Scrolled",
     "position": "{current} of {count}",
     "alt": "Screenshot of {site}, {position}",

@@ -203,8 +203,9 @@ describe('what a run is told', () => {
   it('offers browser views only to direct conversations with available web access', () => {
     const chat = ask({}, 1, 'Show me the page at https://museum.example/').request;
     expect(chat.web?.browser).toBe(true);
-    for (const name of ['browser_open', 'browser_follow', 'browser_scroll'])
+    for (const name of ['browser_open', 'browser_follow', 'browser_scroll', 'browser_search'])
       expect(chat.instructions).toContain(name);
+    expect(chat.instructions).toContain('Never ask for passwords');
     for (const other of [
       ask({}, 0).request,
       ask({}, 1, '@calendar check today').request,
