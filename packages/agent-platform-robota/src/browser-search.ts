@@ -21,9 +21,22 @@ function askedSite(before: string, after: string): string | undefined {
   return AFTER_SITE.exec(before)?.[1];
 }
 
+// Select the destination before validating the term. An invalid term cannot authorize a
+// fallback to another search service, even if the model repeats only a fragment of it.
+export function siteRequest(input: string) {
+  const match = QUOTED.exec(input.trim().replace(/[.!?]$/u, ''));
+  if (!match) return;
+  const site = askedSite(match[1].trim(), match[4].trim());
+  if (site && /^https:\/\//iu.test(site)) return { site, term: match[2] ?? match[3] };
+  return undefined;
+}
+
+export const CREDENTIAL_QUERY =
+  /\b(?:password|passcode|passwd|secret|otp|api[ -]?key|bearer|credentials?)\b|\bsk-|\ube44\ubc00\s*\ubc88\ud638|\uc778\uc99d\s*(?:\ubc88\ud638|\ucf54\ub4dc)|\ube44\ubc88/iu;
+
 const TOPIC = /^[\p{L}\p{N}][\p{L}\p{N} -]{0,79}$/u;
 const SENSITIVE =
-  /\b(?:password|passcode|passwd|secret|otp|api[ -]?key|session|token|pin|bearer|credentials?|passport|ssn|my (?:phone|email|address))\b|\bsk-|\ube44\ubc00\ubc88\ud638|\uc778\uc99d\ubc88\ud638|\ube44\ubc88|[a-z0-9-]{20}|\p{N}{5}|^[\p{N} -]+$/iu;
+  /\b(?:session|token|pin|passport|ssn|my (?:phone|email|address))\b|[a-z0-9-]{20}|\p{N}{5}|^[\p{N} -]+$/iu;
 
 export function publicSiteSearch(
   page: URL,
@@ -33,19 +46,17 @@ export function publicSiteSearch(
 ): { form: IBrowserSearch; url: URL } | undefined {
   const form = browserSearchForm(observed, page);
   if (!form || input.length > 1400 || /[\r\n]/u.test(input)) return;
-  const match = QUOTED.exec(input.trim().replace(/[.!?]$/u, ''));
-  if (!match) return;
-  const term = match[2] ?? match[3];
+  const request = siteRequest(input);
+  if (!request || browserAddress(request.site, withhold)?.href !== page.href) return;
+  const { term } = request;
+  if (!term || term !== term.trim() || !TOPIC.test(term)) return;
+  const normalized = term.normalize('NFKC');
   if (
-    !term ||
-    term !== term.trim() ||
-    !TOPIC.test(term) ||
-    SENSITIVE.test(term.normalize('NFKC')) ||
+    CREDENTIAL_QUERY.test(normalized) ||
+    SENSITIVE.test(normalized) ||
     privateKindIn(term, withhold)
   )
     return;
-  const site = askedSite(match[1].trim(), match[4].trim());
-  if (!site || browserAddress(site, withhold)?.href !== page.href) return;
   const target = new URL(form.action);
   target.searchParams.set(form.field, term);
   const url = browserAddress(target.href, withhold);

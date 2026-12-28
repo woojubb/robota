@@ -99,9 +99,11 @@ describe('a public site search', () => {
   });
 
   it('never derives a form target from a previous turn, page, or ordinary search', async () => {
-    for (const input of ['Search "tea"', 'Search "tea" on https://other.example.org/']) {
-      const { web, open, submit, browser } = site(input, 2);
-      await web.call('web_search', { query: 'Tea' }, signal);
+    const ordinary = site('Search "tea"', 2);
+    expect((await ordinary.web.call('web_search', { query: 'Tea' }, signal)).isError).toBe(false);
+    // The result is already public in the saved state. It still cannot authorize a different site.
+    const other = site('Search "tea" on https://other.example.org/', 2, 2, ordinary.web.use);
+    for (const { open, submit, browser } of [ordinary, other]) {
       expect((await open()).isError).toBe(false);
       expect((await submit()).isError).toBe(true);
       expect(browser).toHaveBeenCalledOnce();
@@ -132,6 +134,38 @@ describe('a public site search', () => {
       expect(browser).toHaveBeenCalledOnce();
       expect(spending).toHaveBeenCalledOnce();
     }
+  });
+
+  it('never forwards a site-specific request or a rejected credential through ordinary search', async () => {
+    for (const query of [
+      'password dummy value',
+      'my password is demo',
+      'OTP 5811',
+      '\ube44\ubc00\ubc88\ud638 test',
+      '\uc778\uc99d \ubc88\ud638 1234',
+      '\uc778\uc99d\ucf54\ub4dc 4321',
+      'api key dummy',
+    ]) {
+      const { web, search, spending } = site('Regular conversation');
+      expect((await web.call('web_search', { query }, signal)).isError).toBe(true);
+      expect(search).not.toHaveBeenCalled();
+      expect(spending).not.toHaveBeenCalled();
+
+      const local = site('Search "' + query + '" on ' + url);
+      expect((await local.open()).text).not.toContain('searchAvailable');
+      expect((await local.submit()).isError).toBe(true);
+      expect(local.web.tools.some(({ name }) => name === 'web_search')).toBe(false);
+      for (const value of [query, query.split(' ').at(-1)]) {
+        expect((await local.web.call('web_search', { query: value }, signal)).isError).toBe(true);
+      }
+      expect(local.search).not.toHaveBeenCalled();
+      expect(local.spending).toHaveBeenCalledOnce();
+    }
+    const local = site();
+    expect(local.web.tools.some(({ name }) => name === 'web_search')).toBe(false);
+    expect((await local.web.call('web_search', { query: 'green tea' }, signal)).isError).toBe(true);
+    expect(local.search).not.toHaveBeenCalled();
+    expect(local.spending).not.toHaveBeenCalled();
   });
 
   it('charges before dispatch, including failure, and enforces both existing budgets', async () => {
@@ -205,6 +239,7 @@ describe('a public site search', () => {
 
   it('uses the browser boundary for ordinary lookups in the same run', async () => {
     for (const path of [
+      'auth/login',
       'signin',
       'login',
       'checkout',

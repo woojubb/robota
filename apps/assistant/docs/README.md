@@ -98,7 +98,7 @@ that need external scripts, live data or a signed-in browser may show an incompl
 For an explicit site search, try `Search "gardens" on https://www.example.org/` with the
 actual address. Only a single visible, empty GET search field on that page qualifies. The
 quoted term goes to the site in the URL. Opening the page and searching use both views and
-one search. Ordinary questions can still trigger web search with no special wording.
+one search. A site-specific request cannot fall back to a separate search provider. Ordinary questions can still trigger web search with no special wording.
 
 For sign-in, checkout or private forms, type a single public HTTPS address in an unsent draft
 and choose **Continue in my browser**. Review the exact address before opening a new tab.

@@ -85,6 +85,8 @@ it('only offers a single explicit user destination, never a model-supplied desti
   const absent = () => expect(screen.queryByRole('button', { name: t.continue })).toBeNull();
   absent();
   for (const text of [
+    'https://auth.example.org/oauth/callback',
+    'https://example.org/auth/login?token=secret',
     'http://shop.example.org/login',
     'https://private.internal/login',
     'https://127.0.0.1/',
@@ -150,13 +152,18 @@ it('reviews only the current unsent address as a local visit, including sign-in 
   const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: thread.en.box.label });
   for (const address of [
     'https://login.example.org/',
+    'https://auth.example.org/login',
+    'https://example.org/auth/login',
+    'HTTPS://LOGIN.EXAMPLE.ORG/Sign-in',
     'https://shop.example.org/forms/contact',
     'https://checkout.example.org/start',
   ]) {
     fireEvent.change(box, { target: { value: address } });
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(button(t.continue));
-    expect(screen.getByRole('link', { name: t.visit }).getAttribute('href')).toBe(address);
+    expect(screen.getByRole('link', { name: t.visit }).getAttribute('href')).toBe(
+      new URL(address).href,
+    );
   }
   fireEvent.change(box, { target: { value: 'https://login.example.org/?token=secret' } });
   expect(screen.queryByRole('dialog')).toBeNull();

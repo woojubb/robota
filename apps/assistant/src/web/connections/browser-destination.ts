@@ -4,13 +4,14 @@ import type { IBrowserFrame } from '../../shared/contract';
 
 // Only in a person's browser, allow these conventional destinations by name. Never authorize a
 // renderer visit with a handoff address.
-const LOCAL_STEP = /^(?:log[-_]?in|sign[-_]?in|check[-_]?out|pay(?:ments?)?|forms?)$/iu;
+const LOCAL_STEP = /^(?:auth|log[-_]?in|sign[-_]?in|check[-_]?out|pay(?:ments?)?|forms?)$/iu;
 const QUERY = new Set(['client', 'lang', 'locale', 'page', 'q', 'query', 's', 'search', 'keyword']);
 
 export function checkedAddress(raw: string): URL | undefined {
   if (raw.length > 1024 || !/^https:\/\/[a-z0-9.-]+(?:\/[^#\\\s]*)?$/iu.test(raw)) return;
   const url = pageAddress(raw);
-  if (!url || (url.href !== raw && url.origin !== raw)) return;
+  const address = raw.replace(/^https:\/\/[^/]+/iu, (origin) => origin.toLowerCase());
+  if (!url || (url.href !== address && url.origin !== address)) return;
   for (const [name, value] of url.searchParams) {
     if (!QUERY.has(name) || !/^[\p{L}\p{M}\p{N} ._-]{1,120}$/u.test(value)) return;
   }
