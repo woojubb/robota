@@ -1,8 +1,7 @@
-// What a delivery asks the live site as a person would: a message that has to be answered, and a reminder a
-// minute or two ahead that has to stand in the conversation by itself, which shows that the real clock works.
-// Both belong to one account made for this check, opened with CHECK_TOKEN. Without the token only the health
-// route is read, and the answer says so.
+// Delivery verifies the web build and health without signing in. With CHECK_TOKEN it also checks a
+// conversation and a reminder on the service clock using an account made for that check.
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 import { askSite, fetchSite } from '@robota-sdk/service-kit/delivery';
 
@@ -15,6 +14,42 @@ const MINUTE_MS = 60_000;
 /** Refusals of a service that works and only has no room now. */
 const NO_ROOM = ['person_daily_limit', 'service_daily_limit', 'rate_limited'];
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// An unchanged store schema can still serve an old conversation UI. Only the local build names files.
+const readWeb = (name) => readFileSync(new URL(`../dist/web/${name}`, import.meta.url));
+
+export async function waitForApp(site, { read = readWeb, attempts = 30, every = 2_000 } = {}) {
+  const html = read('index.html');
+  const files = new Map([['/app', html]]);
+  let entry = false;
+  let style = false;
+  for (const [, attr, path] of html.toString().matchAll(/(src|href)="([^"]+\.(?:js|css))"/gu)) {
+    if (!/^\/assets\/[\w-]+\.(?:js|css)$/u.test(path) || !path.includes('-'))
+      throw new Error('Unexpected asset path in the Desk build');
+    entry ||= attr === 'src' && path.endsWith('.js');
+    style ||= attr === 'href' && path.endsWith('.css');
+    files.set(path, read(path.slice(1)));
+  }
+  if (!entry || !style) throw new Error('Missing script or stylesheet in the Desk build');
+
+  const signal = AbortSignal.timeout(60_000);
+  let pending;
+  for (let round = 0; round < attempts; round++) {
+    for (const [path, bytes] of files) {
+      pending = path;
+      const answer = await fetchSite(site + path, { signal, redirect: 'error' });
+      if (answer.status !== 200) {
+        await answer.body?.cancel();
+        break;
+      }
+      if (!bytes.equals(Buffer.from(await answer.arrayBuffer()))) break;
+      pending = undefined;
+    }
+    if (!pending) return;
+    if (round + 1 < attempts) await pause(every);
+  }
+  throw new Error(`Desk delivery could not verify ${pending}`);
+}
 
 /**
  * Whether a health answer is the assistant's. Only the assistant counts who is late: the visitor service,

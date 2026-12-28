@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { deliverWorker } from '@robota-sdk/service-kit/delivery';
 
-import { checkLive, isAssistant } from './live-check.mjs';
+import { checkLive, isAssistant, waitForApp } from './live-check.mjs';
 import { checkSearchRuntime } from './search-runtime.mjs';
 
 const { CHECK_TOKEN } = process.env;
@@ -35,5 +35,8 @@ await deliverWorker({
     help: 'docs/README.md, "Opening" and "Secrets and variables"',
   },
   before: () => console.log(checkSearchRuntime()),
-  check: ({ site }) => checkLive(site, CHECK_TOKEN, { requireAnswer }),
+  async check({ site }) {
+    await waitForApp(site);
+    return `app and assets match the build. ${await checkLive(site, CHECK_TOKEN, { requireAnswer })}`;
+  },
 });
