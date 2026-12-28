@@ -94,6 +94,16 @@ describe('looking things up from the executor', () => {
     ).toMatchObject({ web: 'operator-projects', projectWeb: true });
   });
 
+  it.each(['staging', 'production'] as const)(
+    'offers project owners a choice of web tools in %s',
+    (environment) => {
+      expect(webOffer(hosted(environment))).toMatchObject({
+        web: 'operator-projects',
+        projectWeb: true,
+      });
+    },
+  );
+
   it('cannot when nothing is set to search, and calls no model for it', async () => {
     const fetched = vi.fn();
     vi.stubGlobal('fetch', fetched);
