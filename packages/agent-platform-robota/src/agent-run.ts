@@ -12,6 +12,7 @@ import {
   AGENT_PROFILE_KIND,
   DAILY_FORTUNE,
   WEATHER_FORECAST,
+  WEATHER_OBSERVATION,
   APPROVAL_MODES,
   DEFAULT_MODEL_CALLS,
   DEFAULT_WEB_PAGES,
@@ -204,6 +205,8 @@ export interface IAgentRunOptions {
   web?: 'operator-projects';
   /** The executor has a city forecast port. */
   forecast?: boolean;
+  /** The executor has a current observation port. */
+  observation?: boolean;
 }
 
 /** Completes a request's `web`, or refuses it for a project that may not have it. */
@@ -259,11 +262,11 @@ export function createAgentRunCapability(
       }
       const { tools = [], web: _web, builtins: _builtins, ...rest } = parsed.data;
       const { web, builtins } = selectionOf(parsed.data, context);
-      if (builtins?.weather && !options.forecast)
-        throw new DomainError('invalid_request', 'Weather forecasts are not offered here');
+      if (builtins?.weather && !options.forecast && !options.observation)
+        throw new DomainError('invalid_request', 'City weather is unavailable here');
       for (const { name } of tools) {
         if (
-          (builtins?.weather && name === WEATHER_FORECAST) ||
+          (builtins?.weather && (name === WEATHER_FORECAST || name === WEATHER_OBSERVATION)) ||
           (builtins?.dailyFortune && name === DAILY_FORTUNE)
         )
           throw new DomainError(

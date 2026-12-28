@@ -32,6 +32,7 @@ export { McpSignInExecutor } from './mcp-sign-in.js';
 export { egressFetch } from './egress-fetch.js';
 export { isInternalName, pageAddress } from './page-address.js';
 export * from './web-access.js';
+export * from './lookup-router.js';
 export { McpToolsExecutor } from './mcp-tools.js';
 export { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';
 export { RobotaAgentRun, type IRobotaAgentRunConfig } from './robota-agent-run.js';
@@ -62,7 +63,11 @@ export function agentRun(
   options: IAgentRunOptions & { provider: IRobotaAgentRunConfig },
 ): ICapabilityBinding {
   return defineBinding(
-    createAgentRunCapability({ ...options, forecast: !!options.provider.forecast }),
+    createAgentRunCapability({
+      ...options,
+      forecast: !!options.provider.forecast,
+      observation: !!options.provider.observation,
+    }),
     new RobotaAgentRun(options.provider),
   );
 }
@@ -75,6 +80,7 @@ export function fixtureAgentRun(delayMs = 0): ICapabilityBinding {
       defaultModel: 'fixture-echo',
       web: 'operator-projects',
       forecast: true,
+      observation: true,
     }),
     new FixtureAgentRun(delayMs),
   );

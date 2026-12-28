@@ -23,7 +23,7 @@ import { modelFailure } from './model-failure.js';
 import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
-import type { IWebAccess, IWebSource, TForecast } from './web-access.js';
+import type { IWebAccess, IWebSource, IWeatherAccess } from './web-access.js';
 import { createWebTools, type IWebTools, type IWebUse } from './web-tools.js';
 import {
   DEFAULT_OUTPUT_TOKENS,
@@ -116,7 +116,7 @@ export async function runAgentSegment(
   signal: AbortSignal,
   hosted?: IHostedTools,
   webAccess?: IWebAccess,
-  forecast?: TForecast,
+  weather?: IWeatherAccess,
 ): Promise<TExecutionOutcome<IAgentRunResult>> {
   const saved = context.state as IAgentRunState | undefined;
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
@@ -126,10 +126,10 @@ export async function runAgentSegment(
     (request.web && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune
       ? createWebTools(request.web ? webAccess : undefined, {
           bounds: request.web ?? { searches: request.builtins?.weather ? 2 : 0, pages: 0 },
-          // A page-only profile can independently enable city forecasts without enabling free-form search.
-          forecastOnly: !!request.agentProfile && request.web?.searches === 0,
+          // A page-only profile can independently enable city weather without enabling free-form search.
+          weatherOnly: !!request.agentProfile && request.web?.searches === 0,
           withhold: request.web?.withhold ?? [],
-          forecast: request.builtins?.weather ? forecast : undefined,
+          weather: request.builtins?.weather ? weather : undefined,
           fortuneZone: request.builtins?.dailyFortune
             ? (request.builtins.timeZone ?? 'Asia/Seoul')
             : undefined,
@@ -150,7 +150,6 @@ export async function runAgentSegment(
   );
   for (const { name, server, toolName, destination, requireApproval } of hosted?.tools ?? [])
     offers.set(name, { kind: 'mcp', server, toolName, destination, approval: requireApproval });
-  for (const tool of web?.tools ?? []) offers.set(tool.name, { kind: 'web' });
   const offered: IAgentTool[] = [
     ...request.tools.map((tool) => ({
       ...tool,
@@ -161,7 +160,6 @@ export async function runAgentSegment(
       description,
       parameters,
     })),
-    ...(web?.tools ?? []),
   ];
 
   let modelCalls: number;
@@ -196,7 +194,8 @@ export async function runAgentSegment(
       if (modelCalls > 0 && tooLarge({ messages, modelCalls })) throw conversationTooLarge();
       // The last allowed call is made without tools, so the agent answers with what it has.
       const lastCall = modelCalls === request.maxModelCalls - 1;
-      const tools = lastCall ? [] : offered;
+      const webTools = web?.tools ?? [];
+      const tools = lastCall ? [] : [...offered, ...webTools];
       const prompt = estimateTokens(JSON.stringify([request.instructions ?? '', messages, tools]));
       checkAllowance('agent.run', context.allowance, (usage?.units ?? 0) + prompt);
       await context.spending(addUsage(usage, estimatedUse(prompt)));
@@ -251,7 +250,9 @@ export async function runAgentSegment(
       const runHere: { call: ILoopToolCall; args: Record<string, unknown>; server?: string }[] = [];
       for (const call of toolCalls) {
         const parsed = parseArguments(call.arguments);
-        const offer = offers.get(call.name);
+        const offer: TOffer | undefined = webTools.some(({ name }) => name === call.name)
+          ? { kind: 'web' }
+          : offers.get(call.name);
         const server = offer?.kind === 'mcp' ? offer.server : undefined;
         const judged = judgedCall(call.name, parsed, offer);
         // What a function tool's project gets is what the step shows; a refused call shows what was sent.
