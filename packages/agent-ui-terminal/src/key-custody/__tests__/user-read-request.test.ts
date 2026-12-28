@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { isUserReadRequest } from '../key-custody-port.js';
+import { isUserReadRequest } from '../../noninteractive.js';
 import { mintUserReadRequest } from '../user-read-request-mint.js';
 
 import type { TReadPurpose, TUserReadRequest } from '../key-custody-port.js';
