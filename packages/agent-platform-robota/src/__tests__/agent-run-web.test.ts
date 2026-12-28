@@ -76,7 +76,7 @@ describe('web in an agent.run@1 request', () => {
   it('keeps a custom click tool assigned to the caller without browser vision', async () => {
     const name = 'browser_click';
     for (const web of [{ browser: true }, { browser: true, browserVision: false }]) {
-      const req = normalize(web, { tools: [{ ...mine, name }] });
+      const req = await normalize(web, { tools: [{ ...mine, name }] });
       const model = scripted({ calls: [['custom', name, {}]] });
       const result = await runAgentSegment(
         req,
