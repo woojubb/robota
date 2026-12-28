@@ -141,7 +141,7 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
           [
             message({ role: 'system', content: system }),
             ...messages.map((entry) =>
-              message(entry, entry === observation?.receipt ? observation.jpeg : undefined),
+              message(entry, entry === observation?.message ? observation.jpeg : undefined),
             ),
           ],
           {
@@ -177,11 +177,19 @@ function message(
   jpeg?: string,
 ): TUniversalMessage {
   const base = { id: crypto.randomUUID(), timestamp: new Date(), state: 'complete' as const };
+  const image = jpeg
+    ? { type: 'image_inline' as const, mimeType: 'image/jpeg', data: jpeg }
+    : undefined;
   switch (entry.role) {
     case 'system':
       return { ...base, role: 'system', content: entry.content };
     case 'user':
-      return { ...base, role: 'user', content: entry.content };
+      return {
+        ...base,
+        role: 'user',
+        content: entry.content,
+        ...(image ? { parts: [{ type: 'text', text: entry.content }, image] } : {}),
+      };
     case 'assistant':
       return {
         ...base,
@@ -204,7 +212,7 @@ function message(
         content: entry.content,
         toolCallId: entry.toolCallId,
         name: entry.name,
-        ...(jpeg ? { parts: [{ type: 'image_inline', mimeType: 'image/jpeg', data: jpeg }] } : {}),
+        ...(image ? { parts: [image] } : {}),
       };
   }
 }
