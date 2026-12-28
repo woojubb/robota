@@ -95,7 +95,7 @@ describe('the live check', () => {
       { items: [answer, reminder] },
     ]);
     expect(await checkLive(live.url, 'token', { every: 1, requireAnswer: true })).toMatch(
-      /^answered; a reminder came \d+ s after its time\. Temporary search disabled\. Live weather and temporary search not exercised\.$/u,
+      /^answered; a reminder came \d+ s after its time\. Temporary search disabled\. Live chat search, weather and temporary search not exercised\.$/u,
     );
     expect(live.entry()).toMatchObject({ kind: 'remind' });
     expect(live.seen.at(-1)).toBe('DELETE /api/me/agenda/e1');
@@ -170,7 +170,7 @@ describe('the live check', () => {
     const live = await site([]);
     const evidence = await checkLive(live.url, undefined);
     expect(evidence).toContain('nothing was said');
-    expect(evidence).toContain('Live weather and temporary search not exercised');
+    expect(evidence).toContain('Live chat search, weather and temporary search not exercised');
     expect(live.seen).toEqual(['GET /api/health']);
   });
 

@@ -26,7 +26,7 @@
       {
         "heading": "Temporary web search",
         "paragraphs": [
-          "If you sign in and agree to the search restrictions, you can run up to {temporarySearchesPerDay} temporary searches per day, subject to a shared daily limit.",
+          "Some versions of Desk offer a separate temporary web search. Where available, you can sign in and agree to the search restrictions to run up to {temporarySearchesPerDay} searches per day, subject to a shared daily limit.",
           "All use restrictions in section 3(b) of the Brave Search API terms linked below apply to your use of this feature. View results only in this window. Never save, cache, compile, adapt, redistribute, resell or sublicense them, or use them to build, evaluate, train or improve AI.",
           "Do not bypass limits, reverse engineer the service or make unauthorized integrations. Respect the law and the rights of others. Harmful uses are prohibited. Stop using the service and keep no results when access ends."
         ],
@@ -117,7 +117,7 @@
           "Vercel (AI Gateway) and, behind it, the model company Anthropic process the same parts to write the answer. We send them with the setting that they are not kept afterwards.",
           "For web lookups in a conversation, Parallel or Perplexity get search words through the same gateway. Desk leaves out your email address and the names it knows.",
           "For weather in South Korea, the Korea Meteorological Administration (KMA) receives the requested city’s grid coordinates and the time of the weather report. MET Norway may receive the city’s coordinates for a fallback forecast. Desk reports missing observations as an error and never substitutes a forecast.",
-          "Brave receives only the query you submit in temporary web search. Desk counts requests. Your query and results stay out of AI requests and saved records and disappear when you close the search window.",
+          "If your version of Desk offers temporary web search and you choose to use it, Brave receives only the query you submit there. Desk counts requests. Your query and results stay out of AI requests and saved records and disappear when you close the search window.",
           "The maker of your browser, which is Google, Mozilla, Microsoft or Apple, delivers the notifications. We encrypt the text, so they cannot read it."
         ]
       },

@@ -236,6 +236,9 @@ describe('the set is run', () => {
     const [first] = [...fake.runs.values()];
     expect(first?.request).not.toHaveProperty('web');
     expect(first?.request).not.toHaveProperty('builtins');
+    expect(first?.request.tools).toEqual(
+      expect.arrayContaining(contract.webLookupTools({ searches: 2, pages: 2 })),
+    );
     expect(outputsOf(first, 0)[0]?.output).toContain('"url":"https://a.example"');
     // It had read from the web by then.
     expect(outputsOf(first, 1)[0]?.isError).toBe(true);

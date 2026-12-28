@@ -25,29 +25,6 @@ const CASE_MS = 180_000;
 const MINUTE_MS = 60_000;
 const SEARCHES = 2;
 
-/** The web as the platform offers it, played by the case. */
-const WEB_TOOLS = [
-  {
-    name: 'web_search',
-    description:
-      'Search the web for something you do not know or that may have changed. The query goes to an outside company, so never put a name, an address or anything else private of the person in it.',
-    parameters: {
-      type: 'object',
-      properties: { query: { type: 'string', description: 'What to look for, in one line' } },
-      required: ['query'],
-    },
-  },
-  {
-    name: 'read_page',
-    description: 'Read the text of a web page that web_search returned or that the person wrote.',
-    parameters: {
-      type: 'object',
-      properties: { url: { type: 'string', description: 'The address of the page' } },
-      required: ['url'],
-    },
-  },
-];
-
 const dense = (text) => String(text).replace(/\s+/gu, '');
 const includes = (text, word) => dense(text).includes(dense(word));
 
@@ -185,7 +162,7 @@ async function converse(one, { core, ports }, composed, { platform, contract, an
   const refs = agent.refs(composed.refs);
   const { web, builtins, ...request } = composed.request;
   const played = [
-    ...(web ? WEB_TOOLS : []),
+    ...(web ? contract.webLookupTools(web) : []),
     ...(builtins?.weather ? [contract.forecastTool, contract.observationTool] : []),
     ...(builtins?.dailyFortune ? [contract.fortuneTool] : []),
   ];
