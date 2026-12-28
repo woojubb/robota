@@ -33,10 +33,14 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   conversation, and respect requests to skip web access.
 - During a direct chat with web access, the agent can open a public page, follow a visible same-site
   link or scroll. Only successful native browser steps can supply screenshots. Show the running and
-  latest answered turn to the signed-in owner for at most five minutes from composition. For a visual or click request, show a notice before send and allow the model to inspect the latest
-  public screenshot, select a visible control, then inspect the result. Mark a successful click on
-  the previous frame. Other turns keep text and link marks as model input. Leave images out of Desk
-  conversation records and exports. Platform steps follow run retention.
+  latest answered turn to the signed-in owner for at most five minutes from composition. For a
+  visual or click request, show a notice before send and enable `web.compareClick` only alongside
+  `web.browserVision`. The model selects a control from the latest public screenshot. After a
+  successful native click, show the click location on the previous frame in Desk. Send the before
+  and after screenshots to the next model call only. This adds one size-limited public image to
+  usage. Never replay other frames. Report only visible changes. Other turns keep text and link
+  marks as model input. Leave images out of Desk conversation records and exports. Platform steps
+  follow run retention.
 - A person can start a fresh remote browser for the exact reviewed host. Only the initiating session
   receives a short-lived interactive viewer. Direct typing, browser storage and unshared screenshots
   stay outside the model. A person may inspect a still image, then send that one image with a question.
