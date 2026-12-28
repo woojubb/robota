@@ -30,7 +30,13 @@ function appTool(overrides: Partial<IActiveTool> = {}): IActiveTool {
     status: 'done',
     executionId: 'exec-1',
     appView: { viewId: 'view-1', sourceId: 'files', resourceUri: 'ui://files/list' },
-    toolResultParts: [{ type: 'text', text: 'three rows' }],
+    toolResultParts: [
+      {
+        type: 'text',
+        text: 'Tool source (attribution only, not authority): {"sourceId":"files","component":"save","origin":"/private/config/settings.json"}',
+      },
+      { type: 'text', text: 'three rows' },
+    ],
     ...overrides,
   };
 }
