@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { AUDIENCE_TOOLS, expectAudiencesWithoutViews } from './fixtures/tool-audiences.js';
 import { HANG_ONLY_MS, HANG_ONLY_TIMEOUTS } from './fixtures/session-timeouts.js';
 import { startMockMcpServer } from './mock-mcp-server.js';
 import { appCallableToolNames } from '../catalog/app-view.js';
@@ -65,8 +66,8 @@ function initializeCapabilities(mockServer: IMockMcpServer): Record<string, unkn
 async function serverWith(capabilities: IMockCapabilities): Promise<IMockMcpServer> {
   server = await startMockMcpServer({
     capabilities,
-    tools: [VIEW_TOOL],
-    resources: [{ uri: VIEW_URI, name: 'dashboard' }],
+    tools: [VIEW_TOOL, ...AUDIENCE_TOOLS],
+    resources: [{ uri: VIEW_URI, name: 'dashboard_view' }],
     resourceContents: VIEW_CONTENTS,
   });
   return server;
@@ -113,15 +114,12 @@ describe('legacy session — MCP Apps negotiation', () => {
       { tools: {}, resources: {}, extensions: { 'io.modelcontextprotocol/skills': {} } },
     ],
     ['the server declared no resources', true, { tools: {}, extensions: UI_EXTENSION }],
-  ] as const)('drops the view reference when %s', async (_label, apps, capabilities) => {
+  ] as const)('honors audiences without views when %s', async (_label, apps, capabilities) => {
     const mock = await serverWith(capabilities);
     const opened = await open(mock, { apps });
     expect(opened.apps).toBeUndefined();
     const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: HANG_ONLY_MS });
-    const found = discovery.tools.items.find((item) => item.name === 'dashboard');
-    expect(found).toBeDefined();
-    expect(found).not.toHaveProperty('ui');
-    expect(found).not.toHaveProperty('uiProblem');
+    expectAudiencesWithoutViews(discovery);
   });
 
   it.each([

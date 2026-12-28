@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { AUDIENCE_TOOLS, expectAudiencesWithoutViews } from './fixtures/tool-audiences.js';
 import { openMcpSession } from '../client/session.js';
 import { admitHttpEndpoint, constructStreamableHttpTransport } from '../client/transport.js';
 
@@ -56,6 +57,7 @@ async function open(options: IFixtureOptions): Promise<IMCPSession> {
             inputSchema: { type: 'object', properties: {} },
             _meta: { ui: { resourceUri: VIEW_URI } },
           },
+          ...AUDIENCE_TOOLS,
         ],
       };
     } else if (message.method === 'resources/list') {
@@ -139,13 +141,11 @@ describe('pinned session — MCP Apps negotiation', () => {
     ['the host did not opt in', false, { tools: {}, resources: {}, extensions: UI_EXTENSION }],
     ['the server declared no extension', true, { tools: {}, resources: {} }],
     ['the server declared no resources', true, { tools: {}, extensions: UI_EXTENSION }],
-  ] as const)('drops the view reference when %s', async (_label, apps, capabilities) => {
+  ] as const)('honors audiences without views when %s', async (_label, apps, capabilities) => {
     const opened = await open({ apps, capabilities });
     expect(opened.apps).toBeUndefined();
     const discovery = await opened.discover({ maxPages: 2, perRequestTimeoutMs: 5_000 });
-    expect(discovery.tools.items[0]).toBeDefined();
-    expect(discovery.tools.items[0]).not.toHaveProperty('ui');
-    expect(discovery.tools.items[0]).not.toHaveProperty('uiProblem');
+    expectAudiencesWithoutViews(discovery);
   });
 
   it('merges the UI declaration with the Skills extension a host selected', async () => {

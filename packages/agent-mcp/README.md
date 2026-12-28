@@ -93,9 +93,10 @@ optional directory reads are not provided by this wire view.
 ### Opt-in MCP Apps
 
 A host that can show a tool's view in an isolated frame passes `apps: true` to `openMcpSession`.
-`session.apps` is then true only when the server also declared the UI extension and resources, and
-tool UI metadata is kept in discovery only then. A view is display data: it grants no tool authority,
-and a missing or invalid one never changes the model-facing tool result.
+`session.apps` is then true only when the server also declared the UI extension and resources, so
+discovery can include view references and diagnostics. Every host honors valid audience restrictions,
+including hosts without views. App-only tools stay out of the model catalog even if the view is
+missing or invalid. A view grants no tool authority and never changes the model-facing tool result.
 
 ## Installation
 
