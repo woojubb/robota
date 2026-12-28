@@ -79,6 +79,18 @@ again, and the assistant keeps its data and runs on where nobody can open it. **
 and nothing by hand (**Undo** in [the server's runbook](../../agent-server/docs/README.md)): it gives the hostname
 back by itself.
 
+## Verifying search before delivery
+
+Desk's tests and delivery preflight run the temporary search adapter with native fetch in workerd
+using the Worker's compatibility date and flags. A synthetic provider checks the request and counts
+each outbound attempt, including redirects. Missing execution and extra hops fail delivery even if
+no search key is available. Keep the test runtime at least as new as the configured date.
+
+This check uses a fixture token and cannot verify a real subscription. The live health and reminder
+checks also do not exercise search or weather. For provider changes, record separate signed-in Desk
+checks for observed time, forecast date, missing observations and temporary search. Record the result
+count and clearing on close, without storing query text, search results or credentials.
+
 ## Secrets and variables
 
 Secrets are set with `wrangler secret put <NAME>` (`--env staging` for staging):

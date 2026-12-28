@@ -60,7 +60,7 @@ export async function checkLive(site, token, { every = 1_000, requireAnswer = fa
   if (!isAssistant(health.body)) throw new Error(`another service answers at ${site}`);
   if (!token) {
     if (requireAnswer) throw new Error('a check token is required for a live answer');
-    return 'healthy; without a check token nothing was said';
+    return 'healthy; without a check token nothing was said. Live weather and temporary search not exercised.';
   }
 
   const cookie = await openSession(site, token);
@@ -151,5 +151,9 @@ export async function checkLive(site, token, { every = 1_000, requireAnswer = fa
   await ask('DELETE', `/agenda/${id}`);
   if (requireAnswer && answered !== 'answered')
     throw new Error(`the live answer did not arrive: ${answered}`);
-  return `${answered === 'answered' ? 'answered' : `no room for an answer (${answered})`}; a reminder came ${late} s after its time`;
+  const search = start.body.temporarySearch === true ? 'enabled' : 'disabled';
+  return (
+    `${answered === 'answered' ? 'answered' : `no room for an answer (${answered})`}; a reminder came ${late} s after its time. ` +
+    `Temporary search ${search}. Live weather and temporary search not exercised.`
+  );
 }

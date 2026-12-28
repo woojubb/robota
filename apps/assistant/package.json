@@ -31,9 +31,11 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^4.7.0",
+    "esbuild": "0.28.2",
     "jsdom": "^25.0.1",
     "vite": "^7.3.8",
-    "vitest": "^4.1.12"
+    "vitest": "^4.1.12",
+    "workerd": "1.20261217.1"
   },
   "engines": {
     "node": ">=22.13.0"
