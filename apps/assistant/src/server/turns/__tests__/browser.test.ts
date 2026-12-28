@@ -1,3 +1,4 @@
+import { BROWSER_TOOL_NAMES, webLookupTools } from '@robota-sdk/agent-platform-robota/contract';
 import { expect, it } from 'vitest';
 
 import { capture } from '../../../shared/__tests__/browser-capture';
@@ -18,15 +19,21 @@ const result = (id: string, name = 'browser_open') => ({
 
 async function browsing(enabled = true) {
   const s = stage();
-  const { compose } = s.ports.agent;
-  s.ports.agent.compose = (input) => {
-    const prepared = compose(input);
-    prepared.request.web = { browser: enabled, pages: 3, searches: 1 };
-    return prepared;
-  };
+  if (!enabled) {
+    const { compose } = s.ports.agent;
+    s.ports.agent.compose = (input) => {
+      const prepared = compose(input);
+      if (prepared.request.web) delete prepared.request.web.browser;
+      return prepared;
+    };
+  }
   s.platform.state.script = () => [{ pause: true }, { output: 'Done.' }];
   async function ask(id: string) {
-    const body = { text: 'Read this page', id, at: new Date(s.world.now).toISOString() };
+    const body = {
+      text: 'Show me https://tea.example.org/leaf',
+      id,
+      at: new Date(s.world.now).toISOString(),
+    };
     expect((await s.request('POST /messages', { body })).status).toBe(200);
     await s.calm();
     const run = [...s.platform.runs.values()].at(-1);
@@ -46,6 +53,13 @@ async function browsing(enabled = true) {
 
 it('shows native results on the working turn, then only beside its answer, outside the stored conversation', async () => {
   const { s, run, later, changes, ask } = await browsing();
+  const web = run.request.web;
+  if (!web?.browser || !web.pages || !web.searches)
+    throw new Error('No browser grant on the submitted run');
+  expect(web.pages).toBe(2);
+  expect(
+    webLookupTools({ ...web, pages: web.pages, searches: web.searches }).map(({ name }) => name),
+  ).toEqual(expect.arrayContaining([...BROWSER_TOOL_NAMES]));
   run.steps.push(call('a'), result('a'));
   await later();
   const working = await changes();
@@ -62,12 +76,13 @@ it('shows native results on the working turn, then only beside its answer, outsi
   const next = await changes();
   expect(next.rev).toBeGreaterThan(working.rev);
   expect(next.browser?.[0]?.frames.map((f) => f.action)).toEqual(['open', 'scroll']);
+  // Extra results beyond the submitted page budget cannot inject an additional preview.
   run.steps.push(call('c', 'browser_follow'), result('c', 'browser_follow'));
   s.platform.resume(run.id);
   await later();
   const answer = await changes();
   expect(answer.turn).toBeUndefined();
-  expect(answer.browser?.[0]?.frames.map((f) => f.action)).toEqual(['open', 'scroll', 'follow']);
+  expect(answer.browser?.[0]?.frames.map((f) => f.action)).toEqual(['open', 'scroll']);
   expect((await s.request<IStart>('GET /start')).body.browser).toEqual(answer.browser);
   for (const route of ['GET /thread', 'GET /export']) {
     const response = await s.request(route);
