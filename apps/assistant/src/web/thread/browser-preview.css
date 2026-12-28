@@ -39,7 +39,19 @@
   background: var(--surface);
   cursor: zoom-in;
 }
-.browser-open span {
+.browser-picture {
+  position: relative;
+  display: block;
+}
+.browser-picture svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--action);
+}
+.browser-open > span:not(.browser-picture) {
   display: block;
   padding: 0.5rem;
   color: var(--action);
@@ -63,5 +75,7 @@
 }
 .browser-full img {
   max-height: 68dvh;
+}
+.browser-full .browser-picture {
   margin-bottom: 0.75rem;
 }

@@ -92,8 +92,14 @@ back by itself.
 ## Browser views in a conversation
 
 Ask to see a public HTTPS page or to follow a link on it. Desk can also search for the page first.
-Two page views per answer are shared with ordinary page reading. Each browser action loads a fresh,
-isolated view. Inline scripts and selected scripts from the same site can run offline. Sites
+Two page views per answer are shared with ordinary page reading. For a visual request like
+`Look at https://www.iana.org/ and click Domain Names`, Desk shows a notice as you type.
+The model can inspect the latest screenshot of the isolated public page and choose one of
+its visible links or non-form buttons. A click uses the same tab. A link destination loads
+in a fresh view after the usual address checks. A changed, unavailable or expired control
+cannot be clicked. Opening and clicking use both views. On success, choose **Previous** to
+see the click location and **Next** for the result. The AI cannot see your device screen.
+Other browser actions start a fresh view. Inline scripts and selected scripts from the same site can run offline. Sites
 that need external scripts, live data or a signed-in browser may show an incomplete view.
 For an explicit site search, try `Search "gardens" on https://www.example.org/` with the
 actual address. Only a single visible, empty GET search field on that page qualifies. The
@@ -113,7 +119,7 @@ the browser.
 
 Roll out the platform and its containers before sending the optional browser field. Revert the Desk
 opt-in first if needed. On a signed-in test account, ask to see a public page and follow one visible
-link. Check a decoded frame while the answer is in progress and two distinct frames after it completes
+link. Ask to click a visible link by position and verify the marker on the earlier view. Check a decoded frame while the answer is in progress and two distinct frames after it completes
 without a reload. Verify navigation and expiry. A tab opened in the background must revalidate
 the views when first shown. A deployment does not replace the code already running in an open tab.
 A blocked address must produce no preview. Check that a second user's conversation stays separate.

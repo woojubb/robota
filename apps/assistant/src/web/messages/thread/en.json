@@ -94,6 +94,9 @@
   "browser": {
     "title": "Browser preview",
     "open": "Page opened",
+    "click": "After click",
+    "clicked": "Click location",
+    "vision": "For visual tasks, the AI may see screenshots of public pages in the remote browser. Your device screen stays private.",
     "follow": "Link followed",
     "search": "Site search",
     "scroll": "Scrolled",
