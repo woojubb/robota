@@ -43,6 +43,19 @@ function setup(browserVision = true, pages = 2, use?: IWebUse) {
 }
 
 describe('visual browser interactions', () => {
+  it('reports a missing view without assuming the click failed or replaying it', async () => {
+    const { open, tap, click, offered } = setup();
+    await open();
+    click.mockResolvedValueOnce({ refused: 'render-unavailable' });
+    const result = await tap();
+    expect(result.isError).toBe(true);
+    expect(result.capture).toBeUndefined();
+    expect(result.text).toMatch(/view.*do not repeat/i);
+    expect(result.text).not.toContain('could not be reached');
+    expect(offered()).toBeUndefined();
+    expect(click).toHaveBeenCalledOnce();
+  });
+
   it('requires explicit operator browser access and reserves the native tool name', () => {
     const normalize = createAgentRunCapability({
       models: ['a'],
