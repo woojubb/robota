@@ -194,7 +194,8 @@ export async function runAgentSegment(
       if (modelCalls > 0 && tooLarge({ messages, modelCalls })) throw conversationTooLarge();
       // The last allowed call is made without tools, so the agent answers with what it has.
       const lastCall = modelCalls === request.maxModelCalls - 1;
-      const webTools = web?.tools ?? [];
+      // A persisted request may own a name that became a built-in after admission.
+      const webTools = web?.tools.filter(({ name }) => !offers.has(name)) ?? [];
       const tools = lastCall ? [] : [...offered, ...webTools];
       const prompt = estimateTokens(JSON.stringify([request.instructions ?? '', messages, tools]));
       checkAllowance('agent.run', context.allowance, (usage?.units ?? 0) + prompt);

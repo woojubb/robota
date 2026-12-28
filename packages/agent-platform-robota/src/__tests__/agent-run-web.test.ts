@@ -939,6 +939,26 @@ describe('shared daily tools', () => {
     expect(later.seen[0].offered).toContain('weather_observation');
   });
 
+  it('preserves a caller tool accepted before the observation built-in was introduced', async () => {
+    const name = 'weather_observation';
+    const model = scripted({ calls: [['original', name, { city: 'seoul' }]] });
+    const observation = vi.fn();
+    const waiting = await runAgentSegment(
+      request({ tools: [{ ...mine, name }], web: undefined, builtins: { weather: true } }),
+      context().value,
+      model.call,
+      signal,
+      undefined,
+      undefined,
+      { observation },
+    );
+    expect(model.seen[0].offered).toEqual([name]);
+    expect(observation).not.toHaveBeenCalled();
+    expect(waiting).toMatchObject({
+      action: { toolCalls: [{ id: 'original', name, arguments: { city: 'seoul' } }] },
+    });
+  });
+
   it('treats an observation with an unusable source as unavailable', async () => {
     const model = scripted({ calls: [['now', 'weather_observation', { city: 'seoul' }]] });
     const ctx = context();

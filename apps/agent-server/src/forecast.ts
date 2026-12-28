@@ -2,7 +2,7 @@ import { routeLookup, type TForecast } from '@robota-sdk/agent-platform-robota';
 import {
   HOUR,
   KST,
-  KMA_URL,
+  KMA,
   PUBLICATION_DELAY,
   local,
   validDegrees,
@@ -16,10 +16,6 @@ import {
 } from './weather-source.js';
 
 const LICENSE = 'https://creativecommons.org/licenses/by/4.0/';
-const KMA = {
-  title: 'Korea Meteorological Administration · short-term forecast',
-  url: KMA_URL,
-};
 const MET = {
   title: 'MET Norway · forecast summary · CC BY 4.0',
   url: 'https://api.met.no/weatherapi/locationforecast/2.0/documentation',

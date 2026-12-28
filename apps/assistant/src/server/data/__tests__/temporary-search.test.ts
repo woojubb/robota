@@ -89,6 +89,17 @@ describe('temporary search', () => {
     expect(await search(query)).toEqual(results);
   });
 
+  it('allows empty web results and descriptions without mistaking them for outages', async () => {
+    const empty = createTemporarySearch('fixture', async () =>
+      Response.json({ type: 'search', web: null }),
+    );
+    expect(await empty(query)).toEqual([]);
+    const hit = createTemporarySearch('fixture', async () =>
+      Response.json({ web: { results: [{ ...result, description: null }] } }),
+    );
+    expect(await hit(query)).toEqual([{ ...result, description: '' }]);
+  });
+
   it('rejects invalid, oversized or failed responses without exposing them', async () => {
     for (const response of [
       Response.json({ unrelated: 'private' }),

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { createObservation } from './observation.js';
 import { createForecast } from './forecast.js';
 
 const now = Date.parse('2026-06-30T14:40:00Z'); // 23:40 in Korea
@@ -92,6 +93,40 @@ describe('Korean forecasts', () => {
     expect(result.text).toContain('Full day: 24/24 hours');
     expect(result.text).toContain('Precipitation data: 23/24 hours');
     expect(result.text).toContain('05:00 12°C precipitation unknown');
+  });
+
+  it('credits the shared KMA page accurately even when citations are deduplicated by URL', async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(kma())
+      .mockResolvedValueOnce(
+        Response.json({
+          response: {
+            header: { resultCode: '00' },
+            body: {
+              items: {
+                item: [
+                  {
+                    baseDate: '20260630',
+                    baseTime: '2300',
+                    nx: 60,
+                    ny: 127,
+                    category: 'T1H',
+                    obsrValue: '17',
+                  },
+                ],
+              },
+            },
+          },
+        }),
+      );
+    const options = { kmaKey, fetch, now: () => now };
+    const predicted = await createForecast(options)('seoul', 'today', signal);
+    const measured = await createObservation(options)('seoul', signal);
+    expect(predicted.source).toEqual(measured.source);
+    expect(measured.source.title).toBe('Korea Meteorological Administration · city weather');
+    expect(measured.text).toContain('observed');
+    expect(predicted.text).toContain('forecast only');
   });
 
   it('uses the last available domestic cycle covering this evening, with a decoded key, never the next day alone', async () => {

@@ -35,7 +35,11 @@ const CITIES: Record<TCity, TPoint> = {
 export const HOUR = 3_600_000;
 export const KST = 9 * HOUR;
 
-export const KMA_URL = 'https://www.data.go.kr/data/15084084/openapi.do';
+/** One portal covers both operations. Readers display each source URL only once. */
+export const KMA = {
+  title: 'Korea Meteorological Administration · city weather',
+  url: 'https://www.data.go.kr/data/15084084/openapi.do',
+};
 export const PUBLICATION_DELAY = 10 * 60_000;
 export const isCity = (city: string): city is TCity => Object.hasOwn(CITIES, city);
 export const local = (time: number) => new Date(time + KST).toISOString().slice(0, 16);

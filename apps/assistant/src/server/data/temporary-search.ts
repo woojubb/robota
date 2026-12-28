@@ -28,11 +28,13 @@ async function readResults(response: Response): Promise<ITemporaryResult[]> {
     }
     text += decoder.decode(value, { stream: true });
   }
-  const data = JSON.parse(text + decoder.decode()) as { web?: { results?: unknown } };
+  const data = JSON.parse(text + decoder.decode()) as { web?: { results?: unknown } | null };
+  if (data.web === null) return [];
   const results = data.web?.results;
   if (!Array.isArray(results)) throw new Error('Invalid search response');
   return results.slice(0, COUNT).flatMap((entry: Partial<ITemporaryResult> | null) => {
-    const { title, url, description = '' } = entry ?? {};
+    const { title, url } = entry ?? {};
+    const description = entry?.description ?? '';
     if (
       typeof url !== 'string' ||
       url.length > 2048 ||

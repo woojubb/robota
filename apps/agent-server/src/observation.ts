@@ -2,7 +2,7 @@ import { routeLookup, type TObservation } from '@robota-sdk/agent-platform-robot
 
 import {
   HOUR,
-  KMA_URL,
+  KMA as source,
   PUBLICATION_DELAY,
   isCity,
   kmaRows,
@@ -13,10 +13,6 @@ import {
   type TPoint,
 } from './weather-source.js';
 
-const source = {
-  title: 'Korea Meteorological Administration · weather observation',
-  url: KMA_URL,
-};
 // Observation weather codes differ from those used by the village forecast.
 const precipitation = [
   'none',
