@@ -4,6 +4,8 @@ import { join } from 'node:path';
 
 import { chromium } from 'playwright-core';
 
+import { visibleControls } from './controls.mjs';
+
 const VIEW = { width: 640, height: 480 };
 const TYPES = new Set([
   'text/css',
@@ -17,7 +19,7 @@ const SCRIPT_TYPES = new Set(['text/javascript', 'application/javascript']);
 
 // The network boundary is the container's disabled egress. The only responses this browser can
 // consume are the supplied document and a closed set of same-origin resources.
-const policy = (scripts) =>
+const policy = (scripts, clickHashes) =>
   [
     "default-src 'none'",
     "style-src 'self' 'unsafe-inline'",
@@ -28,7 +30,12 @@ const policy = (scripts) =>
     "worker-src 'none'",
     "frame-src 'none'",
     "connect-src 'none'",
-    "script-src-attr 'none'",
+    // Match only the inline click code the caller observed. A site's own CSP still
+    // applies independently and can deny these handlers.
+    clickHashes.length
+      ? "script-src-attr 'unsafe-hashes' " +
+        clickHashes.map((hash) => "'sha256-" + hash + "'").join(' ')
+      : "script-src-attr 'none'",
     scripts ? "script-src 'self' 'unsafe-inline'" : "script-src 'none'",
     scripts ? 'sandbox allow-same-origin allow-scripts' : 'sandbox allow-same-origin',
   ].join('; ');
@@ -63,7 +70,15 @@ export function documentOf(input) {
   const target = address(url);
   if (!target || typeof html !== 'string' || !html.trim()) return;
   if (!Number.isInteger(offset) || offset < 0 || offset > 15) return;
-  const { scriptAssets = [] } = input;
+  const { scriptAssets = [], interactive = false, clickHashes = [] } = input;
+  if (typeof interactive !== 'boolean') return;
+  if (
+    !Array.isArray(clickHashes) ||
+    clickHashes.length > 32 ||
+    (clickHashes.length && (!scripts || !interactive)) ||
+    clickHashes.some((hash) => typeof hash !== 'string' || !/^[A-Za-z0-9+/]{43}=$/u.test(hash))
+  )
+    return;
   if (
     !Array.isArray(assets) ||
     !Array.isArray(scriptAssets) ||
@@ -84,11 +99,11 @@ export function documentOf(input) {
     if (!body.length || body.toString('base64') !== item.base64) return;
     resources.set(asset.href, { contentType: type, body });
   }
-  const csp = [policy(scripts), originalPolicy(source)].filter(Boolean).join(', ');
-  return { url: target.href, html, offset, resources, scripts, csp };
+  const csp = [policy(scripts, clickHashes), originalPolicy(source)].filter(Boolean).join(', ');
+  return { url: target.href, html, offset, resources, scripts, csp, interactive };
 }
 
-async function supply(context, page, { url, html, resources, csp }) {
+async function supply(context, page, { url, html, resources, csp }, navigation) {
   const main = new URL(url);
   main.hash = '';
   let opened = false;
@@ -106,6 +121,12 @@ async function supply(context, page, { url, html, resources, csp }) {
     if (request.method() !== 'GET' || request.frame() !== page.mainFrame()) return deny();
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
     if (request.isNavigationRequest()) {
+      // A 204 prevents both a network fetch and a document replacement. A navigation
+      // is only a candidate for the host to recheck after the trusted click is confirmed.
+      if (opened && navigation.active) {
+        navigation.requests.push(request.url());
+        return route.fulfill({ status: 204, headers });
+      }
       if (opened || request.url() !== main.href) return deny();
       opened = true;
       return route.fulfill({
@@ -136,7 +157,7 @@ async function supply(context, page, { url, html, resources, csp }) {
 function visiblePage(top) {
   if (!document.body || top >= (document.scrollingElement ?? document.documentElement).scrollHeight)
     return null;
-  window.scrollTo({ top, behavior: 'instant' });
+  if (top !== undefined) window.scrollTo({ top, behavior: 'instant' });
 
   const viewport = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
   const clips = new WeakMap();
@@ -365,7 +386,7 @@ async function capture(session, y) {
 }
 
 // Read native DOM APIs from an isolated world even if the page replaced its own JS globals.
-async function inspect(session, input) {
+async function inspector(session, input) {
   const { frameTree } = await session.send('Page.getFrameTree');
   if (frameTree.frame.url !== input.url) return;
   const { executionContextId } = await session.send('Page.createIsolatedWorld', {
@@ -382,25 +403,99 @@ async function inspect(session, input) {
     if (exceptionDetails) throw new Error('Cannot inspect the document');
     return result.value;
   };
-  if (input.scripts) {
+  return evaluate;
+}
+
+function reader(input, page, session, evaluate, navigation) {
+  let previous;
+  const pause = async () => {
     await evaluate(
       'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))',
     );
     await session.send('Emulation.setScriptExecutionDisabled', { value: true });
-    // Suspending scripts changes Chromium's noscript visibility. Keep the fallback markup
-    // hidden, as it was when the document was parsed with scripts enabled.
-    await evaluate("document.querySelectorAll('noscript').forEach(node => node.remove())");
+  };
+  async function view(top) {
+    if (input.scripts) {
+      // Suspending scripts changes Chromium's noscript visibility. Keep the fallback markup
+      // hidden, as it was when the document was parsed with scripts enabled.
+      await evaluate("document.querySelectorAll('noscript').forEach(node => node.remove())");
+    }
+    const value = await evaluate(`(${visiblePage})(${top})`);
+    if (!value || page.url() !== input.url) return;
+    const { title, text, links, image, search, y } = value;
+    const allowed = links.filter((link) => address(link.url)).slice(0, 24);
+    const screenshot = await capture(session, y);
+    const hrefs = allowed.map((link) => link.url);
+    const targets = input.interactive
+      ? await evaluate(
+          `(${visibleControls})(${screenshot.width / VIEW.width},${JSON.stringify(hrefs)})`,
+        )
+      : undefined;
+    if (page.url() !== input.url || (!text && !image && !search && !targets?.length)) return;
+    previous = { y, screenshot, hrefs };
+    return {
+      url: input.url,
+      title,
+      text,
+      links: allowed,
+      capture: screenshot,
+      ...(search && { search }),
+      ...(targets && { targets }),
+    };
   }
-  return evaluate(`(${visiblePage})(${input.offset * VIEW.height})`);
+
+  async function click(index) {
+    const { y, screenshot, hrefs } = previous;
+    if (page.url() !== input.url || (await evaluate('scrollY')) !== y) return;
+    const current = await capture(session, y);
+    if (screenshot.jpeg !== current.jpeg) return;
+    const point = await evaluate(`globalThis.armClick(${index})`);
+    if (!point || page.url() !== input.url) return;
+    const { left, top, href } = point;
+    if (href && (!hrefs.includes(href) || new URL(href).origin !== new URL(input.url).origin))
+      return;
+    navigation.active = true;
+    navigation.requests = [];
+    try {
+      await session.send('Emulation.setScriptExecutionDisabled', { value: false });
+      await page.mouse.click(left, top);
+      if (!(await evaluate('globalThis.finishClick()'))) return;
+      // Let the navigation interceptor observe the requested destination before returning.
+      await pause();
+      if (page.url() !== input.url) return;
+      if (navigation.requests.length) {
+        return navigation.requests.length === 1 && href && navigation.requests[0] === href
+          ? { follow: href }
+          : undefined;
+      }
+      return await view();
+    } finally {
+      navigation.active = false;
+    }
+  }
+  return {
+    view: async () => {
+      if (input.scripts) await pause();
+      return view(input.offset * VIEW.height);
+    },
+    click,
+  };
 }
 
-export async function render(input, signal) {
+export async function openTab(input, signal) {
   signal.throwIfAborted();
   const home = await mkdtemp(join(tmpdir(), 'render-'));
   let browser;
-  const stop = () => {
-    void browser?.close().catch(() => undefined);
-  };
+  let closing;
+  const close = () =>
+    (closing ??= (async () => {
+      try {
+        await browser?.close();
+      } finally {
+        await rm(home, { recursive: true, force: true });
+      }
+    })());
+  const stop = () => void close().catch(() => {});
   try {
     signal.throwIfAborted();
     browser = await chromium.launch({
@@ -434,31 +529,18 @@ export async function render(input, signal) {
       locale: 'ko-KR',
     });
     const page = await context.newPage();
-    await supply(context, page, input);
+    const navigation = { active: false, requests: [] };
+    await supply(context, page, input, navigation);
     await page.goto(input.url, { timeout: 5000 });
     const session = await context.newCDPSession(page);
-    const view = await inspect(session, input);
-    if (!view || page.url() !== input.url) return;
-    const { title, text, links, image, search, y } = view;
-    if (!text && !image && !search) return;
-    const allowed = links.filter((link) => address(link.url)).slice(0, 24);
-    const screenshot = await capture(session, y);
+    const evaluate = await inspector(session, input);
+    if (!evaluate) return { view: async () => undefined, close };
+    return { ...reader(input, page, session, evaluate, navigation), close };
+  } catch (error) {
+    await close();
     signal.throwIfAborted();
-    if (page.url() !== input.url) return;
-    return {
-      url: input.url,
-      title,
-      text,
-      links: allowed,
-      capture: screenshot,
-      ...(search && { search }),
-    };
+    throw error;
   } finally {
     signal.removeEventListener('abort', stop);
-    try {
-      await browser?.close();
-    } finally {
-      await rm(home, { recursive: true, force: true });
-    }
   }
 }

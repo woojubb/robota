@@ -34,6 +34,48 @@ export function browserAddress(text: string, withhold: readonly string[] = []): 
   return url;
 }
 
+/** A hit-tested control in the displayed JPEG, with its origin at the upper left. */
+export interface IBrowserTarget {
+  x: number;
+  y: number;
+  kind: 'button' | 'link';
+}
+
+/** A malformed or ambiguous target set leaves the observation view-only. */
+export function checkedBrowserTargets(value: unknown, capture: IBrowserCapture): IBrowserTarget[] {
+  if (
+    !Array.isArray(value) ||
+    value.length > 24 ||
+    !Number.isInteger(capture.width) ||
+    !Number.isInteger(capture.height)
+  )
+    return [];
+  const targets: IBrowserTarget[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return [];
+    const fields = Object.keys(item);
+    if (
+      fields.length !== 3 ||
+      fields.some((name) => name !== 'x' && name !== 'y' && name !== 'kind')
+    )
+      return [];
+    const { x, y, kind } = item as IBrowserTarget;
+    if (
+      !Number.isInteger(x) ||
+      x < 0 ||
+      x >= capture.width ||
+      !Number.isInteger(y) ||
+      y < 0 ||
+      y >= capture.height ||
+      (kind !== 'button' && kind !== 'link') ||
+      targets.some((target) => target.x === x && target.y === y)
+    )
+      return [];
+    targets.push({ x, y, kind });
+  }
+  return targets;
+}
+
 export interface IBrowserSearch {
   action: string;
   field: string;

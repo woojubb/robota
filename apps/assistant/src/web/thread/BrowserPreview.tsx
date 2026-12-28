@@ -41,20 +41,39 @@ export function BrowserPreview({ preview }: { preview: IBrowserPreview }) {
     !validBrowserCapture(frame.capture) ||
     typeof frame.site !== 'string' ||
     typeof frame.title !== 'string' ||
-    !['open', 'follow', 'scroll', 'search'].includes(frame.action)
+    !['open', 'follow', 'scroll', 'search', 'click'].includes(frame.action)
   )
     return null;
 
   const destination = previewDestination(frame);
   const position = fill(t.position, { current: index + 1, count: frames.length });
   const { jpeg, width, height } = frame.capture;
+  const point = frame.clicked;
   const picture = (
-    <img
-      src={`data:image/jpeg;base64,${jpeg}`}
-      width={width}
-      height={height}
-      alt={fill(t.alt, { site: frame.site, position })}
-    />
+    <span className="browser-picture">
+      <img
+        src={`data:image/jpeg;base64,${jpeg}`}
+        width={width}
+        height={height}
+        alt={fill(t.alt, { site: frame.site, position })}
+      />
+      {point &&
+      frames[index + 1]?.action === 'click' &&
+      Number.isInteger(point.x) &&
+      Number.isInteger(point.y) &&
+      point.x >= 0 &&
+      point.x < width &&
+      point.y >= 0 &&
+      point.y < height ? (
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t.clicked}>
+          <g transform={`translate(${point.x + 0.5} ${point.y + 0.5})`}>
+            <circle r={width / 58} fill="none" stroke="white" strokeWidth={width / 128} />
+            <circle r={width / 58} fill="none" stroke="currentColor" strokeWidth={width / 245} />
+            <circle r={width / 230} fill="currentColor" />
+          </g>
+        </svg>
+      ) : null}
+    </span>
   );
   const controls = (
     <div className="browser-controls">

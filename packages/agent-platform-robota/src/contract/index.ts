@@ -7,6 +7,8 @@ export * from './answer.js';
 export {
   browserAddress,
   browserSearchForm,
+  checkedBrowserTargets,
+  type IBrowserTarget,
   validBrowserCapture,
   type IBrowserSearch,
 } from './browser.js';

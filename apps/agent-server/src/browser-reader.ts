@@ -1,8 +1,10 @@
 /** Public GETs run here. The isolated Chromium process receives a closed set of resources and no keys. */
+import { createHash } from 'node:crypto';
 import type { IEgressDeps } from '@robota-sdk/agent-core/node';
 import type { IBrowserPage, TBrowserReader } from '@robota-sdk/agent-platform-robota';
 import {
   browserAddress,
+  checkedBrowserTargets,
   browserSearchForm,
   validBrowserCapture,
 } from '@robota-sdk/agent-platform-robota/contract';
@@ -24,14 +26,31 @@ interface IResource {
 }
 
 /** Pages can run their own code, but cannot request additional resources through the renderer. */
-export function resources(html: string, at: URL, allow: (target: URL) => boolean, policy = '') {
+export function resources(
+  html: string,
+  at: URL,
+  allow: (target: URL) => boolean,
+  policy = '',
+  interactive = false,
+) {
   const assets: IResource[] = [];
+  const clickHashes = new Set<string>();
   const considered = new Set<string>();
   const safePolicy = /^[ -~]{0,8192}$/u.test(policy);
   let scripts = false;
   let attempts = 0;
   const parser = new Parser({
     onopentag(name, attrs) {
+      if (
+        interactive &&
+        safePolicy &&
+        attrs.onclick &&
+        clickHashes.size < 32 &&
+        attrs.onclick.length <= 4096
+      ) {
+        scripts = true;
+        clickHashes.add(createHash('sha256').update(attrs.onclick).digest('base64'));
+      }
       const css = name === 'link' && attrs.rel?.toLowerCase() === 'stylesheet';
       const script = name === 'script';
       if (script) {
@@ -52,7 +71,13 @@ export function resources(html: string, at: URL, allow: (target: URL) => boolean
   parser.end(html);
   return {
     assets,
-    options: scripts ? { scripts: true, ...(policy ? { policy } : {}) } : {},
+    options: scripts
+      ? {
+          scripts: true,
+          ...(clickHashes.size ? { clickHashes: [...clickHashes] } : {}),
+          ...(policy ? { policy } : {}),
+        }
+      : {},
   };
 }
 
@@ -92,7 +117,26 @@ function checked(value: unknown, url: string): IBrowserPage {
 
 export function browserReader(token: string, deps: IEgressDeps = {}, send = fetch): TBrowserReader {
   const read = publicPages(deps);
-  return async (url, { signal, offset, withhold }) => {
+  async function dispatch(body: string, bounded: AbortSignal): Promise<unknown> {
+    bounded.throwIfAborted();
+    const answer = await send(RENDER, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      redirect: 'error',
+      body,
+      signal: bounded,
+    });
+    if (!answer.ok) {
+      await answer.body?.cancel();
+      throw new Refused('unreachable');
+    }
+    const { bytes, more } = await bodyOf(answer, 160_000);
+    bounded.throwIfAborted();
+    if (more) throw new Refused('too-large');
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  const open: TBrowserReader = async (url, { signal, offset, withhold, interactive }) => {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(40_000)]);
     const allow = (target: URL) =>
       target.origin === url.origin && !!browserAddress(target.href, withhold);
@@ -111,7 +155,7 @@ export function browserReader(token: string, deps: IEgressDeps = {}, send = fetc
         'text/html',
       );
       const load = AbortSignal.any([bounded, AbortSignal.timeout(3000)]);
-      const { assets, options } = resources(html, at, allow, policy);
+      const { assets, options } = resources(html, at, allow, policy, interactive);
       const fetched = await Promise.all(
         assets.map(async ({ url: resource, types }) => {
           const part = await read(
@@ -132,29 +176,88 @@ export function browserReader(token: string, deps: IEgressDeps = {}, send = fetc
         url: at.href,
         html,
         offset,
+        ...(interactive ? { interactive: true } : {}),
         ...options,
         assets: parts.filter((part) => !JS.includes(part.contentType)),
         ...(scriptAssets.length ? { scriptAssets } : {}),
       });
       if (Buffer.byteLength(body) > 12 * 1024 * 1024) throw new Refused('too-large');
-      const answer = await send(RENDER, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-        redirect: 'error',
-        body,
-        signal: bounded,
-      });
-      if (!answer.ok) {
-        await answer.body?.cancel();
-        throw new Refused('unreachable');
-      }
-      const { bytes, more } = await bodyOf(answer, 160_000);
-      bounded.throwIfAborted();
-      if (more) throw new Refused('too-large');
-      return checked(JSON.parse(new TextDecoder().decode(bytes)), at.href);
+      const value = await dispatch(body, bounded);
+      const page = checked(value, at.href);
+      return interactive ? attach(page, value, withhold) : page;
     } catch (error) {
       signal.throwIfAborted();
       return { refused: error instanceof Refused ? error.refusal : 'unreachable' };
     }
   };
+
+  // Only this per-view closure holds the one-use server capability. Neither model arguments
+  // nor persisted navigation state can select a different tab.
+  async function attach(
+    page: IBrowserPage,
+    value: unknown,
+    withhold?: readonly string[],
+  ): Promise<IBrowserPage> {
+    const frame = (value as { interaction?: { handle?: unknown; targets?: unknown } }).interaction;
+    const handle = frame?.handle;
+    if (typeof handle !== 'string' || !/^[a-f0-9]{64}$/u.test(handle)) return page;
+    const targets = checkedBrowserTargets(frame?.targets, page.capture);
+    const drop = async () => {
+      // Renderer expiry also protects a cancelled run or a lost release response.
+      try {
+        await dispatch(JSON.stringify({ release: handle }), AbortSignal.timeout(1500));
+      } catch {
+        return;
+      }
+    };
+    if (!targets.length) {
+      await drop();
+      return page;
+    }
+    let consumed = false;
+    const previous = new URL(page.url);
+    const links = new Set(page.links.map((link) => link.url));
+    page.interaction = {
+      targets,
+      async release() {
+        if (consumed) return;
+        consumed = true;
+        await drop();
+      },
+      async click(x, y, signal) {
+        const target = targets.find((t) => t.x === x && t.y === y);
+        if (consumed || !target) return { refused: 'not-allowed' };
+        consumed = true;
+        try {
+          const bounded = AbortSignal.any([signal, AbortSignal.timeout(40_000)]);
+          const result = await dispatch(JSON.stringify({ click: { handle, x, y } }), bounded);
+          bounded.throwIfAborted();
+          if (result && typeof result === 'object' && 'follow' in result) {
+            const address = result.follow;
+            const to = typeof address === 'string' ? browserAddress(address, withhold) : undefined;
+            if (
+              target.kind !== 'link' ||
+              Object.keys(result).length !== 1 ||
+              !to ||
+              to.origin !== previous.origin ||
+              !links.has(to.href) ||
+              to.href === previous.href
+            )
+              return { refused: 'not-allowed' };
+            // The isolated renderer never handles live navigation. Reapply the full public
+            // reader policy including robots, pinned addresses and every redirect.
+            return await open(to, { offset: 0, signal: bounded, withhold, interactive: true });
+          }
+          if (target.kind !== 'button') return { refused: 'not-allowed' };
+          return attach(checked(result, previous.href), result, withhold);
+        } catch (error) {
+          await drop();
+          signal.throwIfAborted();
+          return { refused: error instanceof Refused ? error.refusal : 'unreachable' };
+        }
+      },
+    };
+    return page;
+  }
+  return open;
 }

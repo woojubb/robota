@@ -37,11 +37,13 @@ export const BROWSER_OPEN = 'browser_open';
 export const BROWSER_FOLLOW = 'browser_follow';
 export const BROWSER_SCROLL = 'browser_scroll';
 export const BROWSER_SEARCH = 'browser_search';
+export const BROWSER_CLICK = 'browser_click';
 export const BROWSER_TOOL_NAMES: readonly string[] = [
   BROWSER_OPEN,
   BROWSER_FOLLOW,
   BROWSER_SCROLL,
   BROWSER_SEARCH,
+  BROWSER_CLICK,
 ];
 export const MAX_BROWSER_JPEG_CHARS = 16_384;
 export const WEATHER_OBSERVATION = 'weather_observation';
@@ -134,6 +136,8 @@ export interface IAgentRunWeb {
   pages?: number;
   /** Explicitly permit read-only browser views, sharing the page limit. Off by default. */
   browser?: boolean;
+  /** Let the model inspect public screenshots and select visible controls in this run only. */
+  browserVision?: boolean;
   /**
    * Words that must not leave with a search, such as the person's name and address. A search that holds
    * one, an email address or a phone number is not sent, and the agent is told so. "Kim" is not in
