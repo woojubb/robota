@@ -25,8 +25,8 @@ import { modelFailure } from './model-failure.js';
 import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
-import type { IWebAccess, IWebSource, IWeatherAccess } from './web-access.js';
-import { createWebTools, type IWebTools, type IWebUse } from './web-tools.js';
+import type { IWebAccess, IWebSource, IWebUse, IWeatherAccess } from './web-access.js';
+import { createWebTools, type IWebTools } from './web-tools.js';
 import {
   DEFAULT_OUTPUT_TOKENS,
   estimatedUse,
