@@ -33,6 +33,7 @@ import {
   type IWeatherAccess,
   type TWebCharge,
 } from './web-access.js';
+import { projectQuery } from './project-web-execution.js';
 import { privateKindIn } from './contract/withheld-words.js';
 
 export interface IWebTools {
@@ -43,6 +44,8 @@ export interface IWebTools {
 }
 
 interface IWebToolsOptions {
+  /** Only project web runs use an owner-revocable grant and a query scoped to this turn. */
+  checkGrant?: () => Promise<void>;
   weather?: IWeatherAccess;
   weatherOnly?: boolean;
   fortuneZone?: string;
@@ -111,8 +114,20 @@ export function createWebTools(
   access: IWebAccess | undefined,
   options: IWebToolsOptions,
 ): IWebTools {
-  const { bounds, withhold, said, spending } = options;
-  const siteOnly = bounds.browser && !!siteRequest(options.currentInput ?? '');
+  const { bounds, withhold, said, spending, checkGrant } = options;
+  const projectWeb = !!checkGrant;
+  const publicOnly = !!projectWeb || bounds.browser;
+  const recordCharge = (charge: TWebCharge) =>
+    spending({
+      ...charge,
+      ...(projectWeb && charge.chargeMicroUsd !== undefined
+        ? { webChargeMicroUsd: charge.chargeMicroUsd }
+        : {}),
+      ...(projectWeb && charge.unstatedCharges !== undefined
+        ? { webUnstatedCharges: charge.unstatedCharges }
+        : {}),
+    });
+  const siteOnly = publicOnly && !!siteRequest(options.currentInput ?? '');
   const use: IWebUse = structuredClone(
     options.use ?? { searches: 0, pages: 0, refused: 0, found: [] },
   );
@@ -122,32 +137,49 @@ export function createWebTools(
     if (!access) return failed('Search is disabled.');
     if (use.searches >= bounds.searches)
       return failed('No searches are left in this run. Say which facts you could not verify.');
-    const query = typeof args.query === 'string' ? oneLine(args.query) : '';
-    if (query === '' || query.length > MAX_QUERY_CHARS)
+    const proposed = typeof args.query === 'string' ? oneLine(args.query) : '';
+    if (proposed === '' || proposed.length > MAX_QUERY_CHARS)
       return failed(`Give a "query" of 1 to ${MAX_QUERY_CHARS} characters.`);
+    const query = projectWeb
+      ? projectQuery(options.currentInput ?? '', proposed.normalize('NFKC'))
+      : proposed;
+    if (!query) return failed('Use a public phrase copied exactly from the current question.');
     const normalized = query.normalize('NFKC');
-    if (bounds.browser && (PRIVATE_QUERY.test(normalized) || CREDENTIAL_QUERY.test(normalized)))
+    if (publicOnly && (PRIVATE_QUERY.test(normalized) || CREDENTIAL_QUERY.test(normalized)))
       return failed('Search only for a public topic. Leave out links and credentials.');
     const withheld = privateKindIn(query, withhold);
     if (withheld)
       return failed(`Nothing was sent: the query holds ${withheld}. Search again without it.`);
     stopWhenCancelled(signal);
     use.searches += 1;
-    await spending({ webSearches: 1 });
+    await spending({ webSearches: 1, ...(projectWeb ? { webLookupSearches: 1 } : {}) });
     stopWhenCancelled(signal);
     let results: IWebResult[];
     let charge: TWebCharge | undefined;
     try {
-      ({ results, charge } = await access.search(query, { limit: MAX_RESULTS, signal }));
+      ({ results, charge } = await access.search(query, {
+        limit: MAX_RESULTS,
+        signal,
+        ...(checkGrant ? { beforeAttempt: checkGrant } : {}),
+      }));
     } catch (error) {
-      await spending(error instanceof WebSearchError ? error.charge : { unstatedCharges: 1 });
+      if (error instanceof WebSearchError && error.interruption) {
+        if (Object.keys(error.charge).length) await recordCharge(error.charge);
+        stopWhenCancelled(signal);
+        throw error.interruption.cause;
+      }
+      await recordCharge(error instanceof WebSearchError ? error.charge : { unstatedCharges: 1 });
       stopWhenCancelled(signal);
       return failed(
         'The search did not work. Do not guess current facts. If you cannot verify them, say so.',
       );
     }
-    if (charge) await spending(charge);
-    const shown = results.slice(0, MAX_RESULTS).flatMap(shownResult);
+    if (charge) await recordCharge(charge);
+    stopWhenCancelled(signal);
+    const shown = results
+      .slice(0, MAX_RESULTS)
+      .filter(({ url }) => !projectWeb || browserAddress(url, withhold))
+      .flatMap(shownResult);
     if (shown.length === 0)
       return { text: 'The search found nothing. Other words may.', isError: false };
     use.found = [...new Set([...use.found, ...shown.map((result) => result.url)])];
@@ -189,10 +221,12 @@ export function createWebTools(
     const target = rendered
       ? browserDestination(name, args, use, options.currentInput ?? '', withhold, previous?.targets)
       : undefined;
-    const url = rendered ? target?.url : openableAddress(asked, { found: use.found, said: said() });
+    const url = rendered
+      ? target?.url
+      : openableAddress(asked, { found: use.found, said: said(), httpsOnly: !!projectWeb });
     if (
       !url ||
-      (!rendered && bounds.browser && (/[#\\]/u.test(asked) || !browserAddress(url.href, withhold)))
+      (!rendered && publicOnly && (/[#\\]/u.test(asked) || !browserAddress(url.href, withhold)))
     ) {
       use.refused += 1;
       if (name === BROWSER_CLICK)
@@ -214,7 +248,11 @@ export function createWebTools(
     stopWhenCancelled(signal);
     use.pages += 1;
     if (siteSearch) use.searches += 1;
-    await spending({ webPages: 1, ...(siteSearch ? { webSearches: 1 } : {}) });
+    await spending({
+      webPages: 1,
+      ...(siteSearch ? { webSearches: 1, ...(projectWeb ? { webLookupSearches: 1 } : {}) } : {}),
+      ...(projectWeb && rendered ? { webBrowserPages: 1 } : {}),
+    });
     stopWhenCancelled(signal);
     if (target && browser) {
       const interactive = vision && use.pages < bounds.pages;
@@ -268,15 +306,15 @@ export function createWebTools(
       page = await access.readPage(url, {
         maxChars: MAX_PAGE_CHARS,
         signal,
-        ...(bounds.browser ? { browserWithhold: withhold } : {}),
+        ...(publicOnly ? { browserWithhold: withhold } : {}),
       });
     } catch {
       stopWhenCancelled(signal);
       page = { refused: 'unreachable' };
     }
+    stopWhenCancelled(signal);
     if ('refused' in page) return failed(REFUSED[page.refused]);
-    if (bounds.browser && !browserAddress(page.url, withhold))
-      return failed(REFUSED['not-allowed']);
+    if (publicOnly && !browserAddress(page.url, withhold)) return failed(REFUSED['not-allowed']);
     const text = page.text.trim();
     if (text === '') return failed(REFUSED.empty);
     // A redirect may lead to an address that is not one to show.
@@ -293,7 +331,7 @@ export function createWebTools(
     };
   };
 
-  const weatherLimit = options.weatherOnly ? 2 : bounds.searches;
+  const weatherLimit = projectWeb || options.weatherOnly ? 2 : bounds.searches;
   const { forecast, observation } = options.weather ?? {};
   function observationError() {
     use.observationUnavailable = true;
@@ -324,10 +362,12 @@ export function createWebTools(
       ? observation && (() => observation(city, signal))
       : forecast && (() => forecast(city, day, signal));
     if (!lookup) return failed('Tool is not available.');
-    if (use.searches >= weatherLimit)
+    const count = projectWeb ? (use.weather ?? 0) : use.searches;
+    if (count >= weatherLimit)
       return measured ? observationError() : failed('No forecast lookups left.');
     stopWhenCancelled(signal);
-    use.searches++;
+    if (projectWeb) use.weather = count + 1;
+    else use.searches++;
     await spending({ webSearches: 1 });
     stopWhenCancelled(signal);
     try {
@@ -353,7 +393,7 @@ export function createWebTools(
   }
 
   const tools = [
-    ...(access ? webLookupTools({ ...bounds, browser: !!browser }) : []),
+    ...(access ? webLookupTools({ ...bounds, browser: !!browser, projectWeb: !!projectWeb }) : []),
     ...(observation && weatherLimit > 0 ? [observationTool] : []),
     ...(forecast && weatherLimit > 0 ? [forecastTool] : []),
     ...(options.fortuneZone ? [fortuneTool] : []),

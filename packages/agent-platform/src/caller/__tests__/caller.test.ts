@@ -5,7 +5,21 @@ import type { IRunView } from '../../contracts/index.js';
 import { startHarness } from '../../__tests__/helpers.js';
 import { CONFIRMED_ADD, confirmedAddBinding } from '../../__tests__/toy.js';
 import { createCaller, type ICall } from '../caller.js';
+import { isFinal } from '../outside.js';
 import { createLeftovers, type ILeftover, type TLeftoverStep } from '../leftovers.js';
+
+it('stops retrying an explicit project or deployment denial and preserves other retry policies', () => {
+  for (const reason of ['project_restricted', 'deployment_disabled']) {
+    expect(isFinal(new PlatformApiError('forbidden', 403, 'Unavailable option', { reason }))).toBe(
+      true,
+    );
+    expect(isFinal(new PlatformApiError('internal', 500, 'Recovery pending', { reason }))).toBe(
+      false,
+    );
+  }
+  expect(isFinal(new PlatformApiError('forbidden', 403, 'Check credentials'))).toBe(false);
+  expect(isFinal(new PlatformApiError('project_suspended', 403, 'Suspended'))).toBe(false);
+});
 
 it('recovers a kept request and action after lost receipts against the run service', async () => {
   const service = await startHarness({ capabilities: [confirmedAddBinding()] });

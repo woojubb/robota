@@ -2,6 +2,12 @@
 
 This package provides the platform contract, client, ledger, and storage adapters. The behavior and design reasons are in [docs/SPEC.md](docs/SPEC.md).
 
+## Check project access before submitting
+
+`GET /v1/capabilities` describes the deployment. For project-specific options, call `GET /v1/project/capabilities` with the same bearer key your backend uses to submit runs, or call `client.projectCapabilities()`. The key selects the project. Keep the result private and fetch it again after a policy change.
+
+Each capability reports executor availability in `available` and may describe its project-specific options in `access`. Missing `access` leaves permissions unknown. Check the submission response even after discovery. HTTP 403 `forbidden` can identify a restricted project option (`error.reason` equals `project_restricted`) or a feature disabled on this deployment (`deployment_disabled`). A suspended project receives HTTP 403 `project_suspended`. An invalid request still returns HTTP 400.
+
 ## Recover a run over HTTP v1
 
 Open `#/docs/v1-recovery` in Console. The [HTTP example](src/__tests__/v1-recovery.test.ts) uses a temporary project, the public client, a local server and a confirmation capability supplied only by the test. The [durable caller example](src/caller/__tests__/caller.test.ts) exercises a lost submission and a lost answer. Run both from a checkout with workspace dependencies installed.

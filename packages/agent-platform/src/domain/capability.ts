@@ -29,6 +29,8 @@ export interface ICapability<TRequest = unknown> {
   check?(request: TRequest, context: ICapabilityContext): void;
   /** The public description; include `example`, a valid request, so a generic console can offer it. */
   describe(): Record<string, unknown>;
+  /** Describe this project's options without returning identifiers, connection settings or credentials. */
+  describeAccess?(context: ICapabilityContext, available: boolean): Record<string, unknown>;
   /**
    * Validate a caller's answer to an action this capability's executor asked (`actionRequest`). A
    * capability without it never waits for its caller, and answers to its runs are refused.

@@ -367,7 +367,7 @@ describe('an impatient person', () => {
 });
 
 describe('agent profiles', () => {
-  async function setup() {
+  async function setup(operator = false) {
     const binding = textEchoBinding();
     const page = await browser({
       capabilities: [
@@ -396,6 +396,15 @@ describe('agent profiles', () => {
               { key: 'counter', type: 'boolean', label: 'Counter' },
               { key: 'timeZone', type: 'text', label: 'Time zone' },
               { key: 'paid', type: 'boolean', label: 'Paid search', operatorOnly: true },
+              { key: 'lookup', type: 'boolean', label: 'Lookup' },
+              { key: 'reader', type: 'boolean', label: 'Reader', memberOnly: true },
+              {
+                key: 'consent',
+                memberConsentFor: ['lookup', 'reader'],
+                type: 'boolean',
+                label: 'Allow external lookups',
+                help: 'A query may leave this project and incur charges.',
+              },
             ],
             secrets: { enabled: false, label: 'Secrets', help: '', example: '' },
           }),
@@ -404,6 +413,10 @@ describe('agent profiles', () => {
       ],
     });
     await page.signUp();
+    if (operator) {
+      await page.host.accounts.setRole((await page.client.account()).id, 'admin');
+      await page.client.openSession(EMAIL, PASSWORD);
+    }
     const { id } = await page.client.createProject('Tools');
     await page.client.putConnection(id, 'remote', {
       kind: 'demo',
@@ -453,6 +466,86 @@ describe('agent profiles', () => {
     await go(`#/projects/${id}/connections`, 'Add connection');
     expect(main()).toContain('remote');
     expect(main()).not.toContain('morning');
+  });
+
+  it('explains opt-in on the checkbox and lets the owner enable, revoke and delete it', async () => {
+    const { page, id, tools } = await setup();
+    await page.client.putConnection(id, 'catalog', { kind: 'profile', config: { clock: true } });
+    await page.load(tools);
+    await showing('catalog');
+    button('Edit').click();
+    const consent = control('Allow external lookups');
+    expect(consent.checked).toBe(false);
+    const description = document.getElementById(consent.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toBe('A query may leave this project and incur charges.');
+    consent.click();
+    button('Save profile').click();
+    await showing('Allow external lookupsOn');
+    await page.load(tools);
+    await showing('Allow external lookupsOn');
+    button('Edit').click();
+    expect(control('Allow external lookups').checked).toBe(true);
+    control('Allow external lookups').click();
+    button('Save profile').click();
+    await showing('Allow external lookupsOff');
+    const time = vi.spyOn(performance, 'now').mockReturnValue(0);
+    button('Delete').click();
+    time.mockReturnValue(1_000);
+    button('Delete for good').click();
+    time.mockRestore();
+    await showing('No agent profiles yet.');
+    expect((await page.client.listConnections(id)).map(({ name }) => name)).toEqual(['remote']);
+  });
+
+  it('marks unconsented tools as inactive and never lists a consent switch as a tool', async () => {
+    const { page, id, tools, playground } = await setup();
+    const profile = { kind: 'profile', config: { lookup: true, reader: true } };
+    await page.client.putConnection(id, 'draft', profile);
+    await page.client.putConnection(id, 'active', {
+      ...profile,
+      config: { ...profile.config, consent: true },
+    });
+    await page.load(tools);
+    await showing('draft');
+    expect(main()).toContain('LookupNeeds consent');
+    expect(main()).toContain('ReaderNeeds consent');
+    await go(playground, 'Edit as JSON');
+    const select = control<HTMLSelectElement>('Agent profile');
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'No profile',
+      'active — Lookup, Reader',
+      'draft — Needs consent',
+    ]);
+  });
+
+  it('does not advertise a saved selection after the host restricts its use', async () => {
+    const { page, id, tools, playground } = await setup();
+    // Simulate a configuration saved while the project still had this option.
+    await page.host.directory.putConnection(id, 'earlier', {
+      kind: 'profile',
+      config: { paid: true, removedSwitch: true },
+    });
+    await page.load(tools);
+    await showing('earlier');
+    expect(main()).toContain('Paid searchUnavailable');
+    expect(main()).not.toContain('removedSwitch');
+    await go(playground, 'Edit as JSON');
+    expect(control<HTMLSelectElement>('Agent profile').options[1]?.textContent).toBe(
+      'earlier — Unavailable',
+    );
+  });
+
+  it('keeps operator profile tools independent of member consent', async () => {
+    const { page, id, playground } = await setup(true);
+    button('Add agent profile').click();
+    expect(control('Lookup').disabled).toBe(false);
+    expect(main()).not.toContain('Allow external lookups');
+    expect(main()).not.toContain('Reader');
+    await page.client.putConnection(id, 'catalog', { kind: 'profile', config: { lookup: true } });
+    await go(playground, 'Edit as JSON');
+    expect(control<HTMLSelectElement>('Agent profile').options[1]?.textContent).toBe(
+      'catalog — Lookup',
+    );
   });
 
   it('selects one profile separately from remote tools and omits only unmodified sample tools', async () => {
@@ -677,7 +770,8 @@ describe('the guide', () => {
           env: { PATH: process.env.PATH, HOME: home, NO_PROXY: '127.0.0.1' },
         });
         const answers = stdout.split(/\n(?=\{)/).map((line) => JSON.parse(line) as { id?: string });
-        const [, submitted, read] = answers;
+        const [catalogue, submitted, read] = answers;
+        expect(catalogue).toMatchObject({ contract: 'v1', capabilities: [{ id: TEXT_ECHO }] });
         expect(submitted?.id).toMatch(/^run-/);
         expect(read).toMatchObject({ id: submitted?.id, capability: TEXT_ECHO });
       } finally {
@@ -686,6 +780,17 @@ describe('the guide', () => {
       }
     },
   );
+
+  it('distinguishes public availability from project access and explains policy refusals', async () => {
+    await guide();
+    const discovery = document.getElementById('guide-discovery')?.closest('section');
+    for (const field of ['/v1/capabilities', '/v1/project/capabilities', 'access']) {
+      expect(discovery?.textContent).toContain(field);
+    }
+    for (const reason of ['project_restricted', 'deployment_disabled']) {
+      expect(main()).toContain(reason);
+    }
+  });
 
   it('links retries to the v1 recovery example and distinguishes permanent retirement caps', async () => {
     await guide();
@@ -752,6 +857,31 @@ describe('how a run ended', () => {
     return [...document.querySelectorAll('.timeline > li')].map((entry) => entry.textContent);
   };
   const usage = { units: 1, detail: {}, status: 'reported' as const };
+
+  it('shows lookup and browser counts alongside reported charges and unstated charges', async () => {
+    await ended([], () => ({
+      result: { output: 'Done' },
+      usage: {
+        ...usage,
+        detail: {
+          webLookupSearches: 3,
+          webPages: 2,
+          webBrowserPages: 1,
+          webChargeMicroUsd: 1200,
+          webUnstatedCharges: 1,
+        },
+      },
+    }));
+    const shown = document.querySelector('.run-page .facts')?.textContent;
+    for (const value of [
+      'web lookup searches 3',
+      'web pages 2',
+      'web browser pages 1',
+      'web charge micro usd 1,200',
+      'web unstated charges 1',
+    ])
+      expect(shown).toContain(value);
+  });
 
   it('shows each text once when the result holds all that was said', async () => {
     const output = 'Let me look.\n\nIt arrives on Friday.';

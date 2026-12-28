@@ -8,6 +8,7 @@ import { CapabilityRegistry } from '../application/capabilities/registry.js';
 import { Ledger } from '../application/ledger.js';
 import { RunService } from '../application/run-service.js';
 import { PlatformApiError } from '../client/client.js';
+import { DomainError } from '../kernel/errors.js';
 import type { ISettlement } from '../domain/run.js';
 import { startHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
@@ -312,6 +313,55 @@ describe.each(STORAGES)('deleting runs over %s storage', (_name, make) => {
     ).rejects.toMatchObject({ code: 'run_conflict' });
     expect(await service.retire(project, runId, { submission: body })).toEqual({ present: true });
   });
+
+  it.each(['project_restricted', 'deployment_disabled'])(
+    'fences a %s submission without treating a directory refusal as a capability decision',
+    async (reason) => {
+      const { directory, ledger, id, get } = await world();
+      const project = await directory.getProject(id);
+      const denied = new DomainError('forbidden', 'Tool restricted', { reason });
+      let restriction: 'directory' | 'capability' | undefined;
+      const service = new RunService({
+        intake: ledger,
+        connections: async () => {
+          if (restriction === 'directory') throw denied;
+          return [];
+        },
+        capabilities: new CapabilityRegistry([
+          {
+            capability: {
+              ...textEcho,
+              normalize(raw, context) {
+                if (restriction === 'capability') throw denied;
+                return textEcho.normalize(raw, context);
+              },
+            },
+            isAvailable: () => true,
+          },
+        ]),
+        dispatcher: { dispatch: async () => undefined },
+      });
+      const submission = { capability: TEXT_ECHO, request: { text: 'hello' } };
+      const foreign = { ...submission, request: { text: 'other' } };
+      const original = await service.submit(project, 'run-foreign', foreign);
+      restriction = 'directory';
+      await expect(service.retire(project, 'run-lookup', { submission })).rejects.toBe(denied);
+      restriction = 'capability';
+      await expect(service.submit(project, 'run-denied', submission)).rejects.toBe(denied);
+      await expect(service.retire(project, 'run-foreign', { submission })).rejects.toMatchObject({
+        code: 'run_conflict',
+      });
+      expect(await get('run-foreign')).toEqual(original.run);
+      expect(await service.retire(project, 'run-denied', { submission })).toEqual({
+        present: false,
+      });
+      restriction = undefined;
+      await expect(service.submit(project, 'run-denied', submission)).rejects.toMatchObject({
+        code: 'run_conflict',
+      });
+      expect((await service.submit(project, 'run-lookup', submission)).created).toBe(true);
+    },
+  );
 
   it('does not turn an unexpected normalization failure into an absent fence', async () => {
     const storage = make();

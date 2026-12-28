@@ -26,7 +26,8 @@ export interface IErrorBody {
     code: TErrorCode;
     message: string;
     /**
-     * On `quota_exceeded`: which limit, one of `LIMIT_REASONS` or a name of the deployment's own.
+     * On `quota_exceeded`, the limit from `LIMIT_REASONS` or the deployment.
+     * On `forbidden`, an option may be `project_restricted` or `deployment_disabled`.
      */
     reason?: string;
     /** When a daily limit starts over. Absent: a concurrency limit may clear or a permanent cap needs intervention. */
@@ -313,6 +314,8 @@ export interface ICapabilityView {
   available: boolean;
   /** The capability's own description; `example`, when present, is a valid request. */
   detail: Record<string, unknown>;
+  /** Project discovery only. A capability that omits this field makes no access claim. */
+  access?: Record<string, unknown>;
 }
 
 export interface ICapabilitiesView {
@@ -389,7 +392,15 @@ export interface IConnectionField {
   choices?: string[];
   /** Only an operator-owned project can enable this switch. */
   operatorOnly?: boolean;
+  /** Only projects owned by an account can enable this switch. */
+  memberOnly?: boolean;
+  /** Member consent switch for these settings. A selection alone cannot grant permission. */
+  memberConsentFor?: string[];
 }
+
+/** Owner consent records belong only to projects with an account owner. */
+export const isMemberField = (field: IConnectionField): boolean =>
+  field.memberOnly === true || field.memberConsentFor !== undefined;
 
 export interface IConnectionKindView {
   kind: string;

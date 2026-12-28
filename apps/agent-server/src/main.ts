@@ -18,7 +18,8 @@ import {
 } from '@robota-sdk/agent-platform-robota';
 
 import type { IServerConfig } from './config.js';
-import { bindings, composeExecutor, mcpEgress, webOffer } from './executor.js';
+import { bindings, composeExecutor, mcpEgress } from './executor.js';
+import { webOffer } from './web-offer.js';
 import { report, serve, type IComposed } from './serve.js';
 
 const CONSOLE_TITLE = 'Robota Platform';
@@ -27,8 +28,8 @@ const CONSOLE_TITLE = 'Robota Platform';
  * Projects define MCP servers once and their agent runs name them; a server behind OAuth is signed in
  * from the console, with discovery and token calls through the same egress.
  */
-const CONNECTION_KINDS = [
-  createAgentProfileKind(),
+const connectionKinds = (config: IServerConfig) => [
+  createAgentProfileKind(webOffer(config)),
   createMcpConnectionKind({ signIn: { fetch: egressFetch(mcpEgress), clientName: CONSOLE_TITLE } }),
 ];
 
@@ -85,7 +86,7 @@ function compose(config: IServerConfig): IComposed {
           mcpToolsOffer(() => true),
           mcpSignInOffer(() => true),
         ],
-        connectionKinds: CONNECTION_KINDS,
+        connectionKinds: connectionKinds(config),
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
         consoleTitle: CONSOLE_TITLE,
@@ -101,7 +102,7 @@ function compose(config: IServerConfig): IComposed {
       const host = createStandaloneHost({
         directory: { lockConnectionKinds: true },
         capabilities: bindings(config),
-        connectionKinds: CONNECTION_KINDS,
+        connectionKinds: connectionKinds(config),
         operatorTokens: config.operatorTokens,
         ...(config.sessionSecret ? { sessionSecret: config.sessionSecret } : {}),
         ...(config.connectionKeys ? { connectionKeys: config.connectionKeys } : {}),

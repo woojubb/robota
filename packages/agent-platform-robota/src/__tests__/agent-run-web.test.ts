@@ -14,6 +14,7 @@ import {
   type TLoopMessage,
   type TModelCall,
 } from '../agent-loop.js';
+import { createAgentProfileKind, permitsProjectWeb } from '../agent-profile.js';
 import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run.js';
 import { estimateTokens, MAX_BROWSER_JPEG_CHARS, sourcesOf, stepsOf } from '../contract/index.js';
 import { capture } from './__fixtures__/browser-capture.js';
@@ -40,6 +41,64 @@ describe('web in an agent.run@1 request', () => {
     expect(normalize({ searches: 8, withhold: ['Ann Lee'] })).toMatchObject({
       web: { searches: 8, pages: 2, withhold: ['Ann Lee'] },
     });
+  });
+
+  it('reports effective web bounds and keeps unreported browser support distinct', async () => {
+    const expected = {
+      search: { allowed: true, defaultPerRun: 3, maxPerRun: 8 },
+      readPage: { allowed: true, defaultPerRun: 2, maxPerRun: 5 },
+    };
+    const request = await normalize({ browser: true });
+    expect(capability.describeAccess?.(operated, true)).toEqual({
+      web: { ...expected, browser: { allowed: false, reason: 'not_reported' } },
+    });
+    // An older host may still serve browser requests without advertising the port.
+    expect(() => capability.check?.(request, operated)).not.toThrow();
+    for (const browserConfigured of [true, false]) {
+      const known = createAgentRunCapability({
+        ...models,
+        web: 'operator-projects',
+        browserConfigured,
+      });
+      expect(known.describeAccess?.(operated, true)).toEqual({
+        web: {
+          ...expected,
+          browser: browserConfigured
+            ? { allowed: true }
+            : { allowed: false, reason: 'deployment_disabled' },
+        },
+      });
+      const check = () => known.check?.(request, operated);
+      if (browserConfigured) expect(check).not.toThrow();
+      else
+        expect(check).toThrow(
+          expect.objectContaining({
+            code: 'forbidden',
+            detail: { reason: 'deployment_disabled' },
+          }),
+        );
+      const textOnly = await known.normalize({ input: 'x', web: {} }, operated);
+      expect(() => known.check?.(textOnly, operated)).not.toThrow();
+    }
+  });
+
+  it('does not advertise a usable budget on a restricted or unavailable project', () => {
+    const disabled = createAgentRunCapability(models);
+    for (const [offer, scope, available, reason] of [
+      [capability, owned, true, 'project_restricted'],
+      [disabled, operated, true, 'deployment_disabled'],
+      [capability, operated, false, 'capability_unavailable'],
+    ] as const) {
+      const denied = { allowed: false, reason };
+      const blocked = { ...denied, defaultPerRun: 0, maxPerRun: 0 };
+      expect(offer.describeAccess?.(scope, available)).toEqual({
+        web: { search: blocked, readPage: blocked, browser: denied },
+      });
+      if (available)
+        expect(() => offer.normalize({ input: 'x', web: {} }, scope)).toThrow(
+          expect.objectContaining({ code: 'forbidden', detail: { reason } }),
+        );
+    }
   });
 
   it('leaves a request without web as it was', () => {
@@ -107,6 +166,166 @@ describe('web in an agent.run@1 request', () => {
       expect(() =>
         createAgentRunCapability(models).normalize({ input: 'x', web: {} }, context),
       ).toThrow(refusal);
+  });
+});
+
+describe('project web consent', () => {
+  const options = {
+    models: ['a'],
+    defaultModel: 'a',
+    web: 'operator-projects' as const,
+    projectWeb: true,
+    browserConfigured: true,
+  };
+  const capability = createAgentRunCapability(options);
+  const grant = { webSearch: true, readPage: true, webBrowser: true, projectWebConsent: true };
+  const profile = (name: string, config: Record<string, unknown> = grant) => ({
+    kind: 'agent-profile',
+    name,
+    config,
+  });
+  const member = { projectId: 'p_test', ownerId: 'acc_test', connections: [profile('research')] };
+  const forbidden = expect.objectContaining({
+    code: 'forbidden',
+    detail: { reason: 'project_restricted' },
+  });
+  const input = 'Find a public source.';
+
+  it('makes external transfer and paid shared usage explicit before a project opts in', () => {
+    const kind = createAgentProfileKind(options);
+    const fields = kind.describe().fields;
+    const consent = fields.find((f) => f.key === 'projectWebConsent');
+    expect(consent?.memberConsentFor).toEqual(['webSearch', 'readPage', 'webBrowser']);
+    expect(consent?.help).toMatch(/project key/i);
+    expect(consent?.help).toMatch(/external/i);
+    expect(consent?.help).toMatch(/charg/i);
+    expect(kind.normalize(grant, undefined).config).toEqual(grant);
+    expect(() => kind.normalize({ webBrowser: true }, undefined)).toThrow(/readPage/);
+    expect(() => kind.normalize({ projectWebConsent: 'true' }, undefined)).toThrow();
+    const inactive = kind.normalize({ webSearch: true }, undefined).config;
+    expect(permitsProjectWeb(inactive, { searches: 1, pages: 0 })).toBe(false);
+    expect(
+      createAgentProfileKind()
+        .describe()
+        .fields.find((f) => f.key === 'webSearch')?.operatorOnly,
+    ).toBe(true);
+  });
+
+  it('discloses configured search recipients before granting shared access', () => {
+    const recipients = 'Search service and its fallback';
+    const hosted = createAgentProfileKind({ ...options, searchRecipients: recipients });
+    const generic = createAgentProfileKind(options);
+    const help = (kind: typeof hosted, key: string) =>
+      kind.describe().fields.find((field) => field.key === key)?.help;
+    for (const key of ['webSearch', 'projectWebConsent']) {
+      expect(help(hosted, key)).toContain(recipients);
+      expect(help(generic, key)).not.toContain(recipients);
+      expect(help(generic, key)).toMatch(/external/);
+    }
+  });
+
+  it('normalizes only the authorized profile and avoids activating unrestricted web on older executors', async () => {
+    const named = await capability.normalize({ input, agentProfile: 'research' }, member);
+    expect(named.projectWeb).toEqual({ profile: 'research', searches: 1, pages: 2, browser: true });
+    expect(named).not.toHaveProperty('web');
+    expect(named.builtins).toEqual({});
+    const web = { searches: 0, pages: 1, withhold: ['name'] };
+    const direct = await capability.normalize({ input, web }, member);
+    expect(direct.projectWeb).toEqual({ profile: 'research', ...web });
+    expect(direct).not.toHaveProperty('web');
+    expect(() => capability.normalize({ input, projectWeb: named.projectWeb }, member)).toThrow(
+      /projectWeb/,
+    );
+    expect(() =>
+      capability.normalize({ input, web: { withhold: ['x'.repeat(65)] } }, member),
+    ).toThrow(/withhold/);
+    expect(capability.describeAccess?.(member, true)).toEqual({
+      web: {
+        search: { allowed: true, defaultPerRun: 1, maxPerRun: 1 },
+        readPage: { allowed: true, defaultPerRun: 2, maxPerRun: 2 },
+        browser: { allowed: true },
+      },
+    });
+  });
+
+  it('resolves a single consenting profile deterministically without mixing tools or borrowing consent', async () => {
+    const search = { webSearch: true, projectWebConsent: true };
+    const profiles = [
+      profile('z', search),
+      profile('read', { readPage: true, projectWebConsent: true }),
+      profile('a', search),
+      profile('inactive', { webSearch: true }),
+      { ...profile('other'), kind: 'mcp' },
+    ];
+    for (const connections of [profiles, [...profiles].reverse()]) {
+      const scope = { ...member, connections };
+      const admitted = await capability.normalize({ input, web: { searches: 1 } }, scope);
+      expect(admitted.projectWeb).toEqual({ profile: 'a', searches: 1, pages: 0 });
+      expect(() => capability.normalize({ input, web: { searches: 1, pages: 1 } }, scope)).toThrow(
+        forbidden,
+      );
+      expect(() => capability.normalize({ input, agentProfile: 'inactive' }, scope)).toThrow(
+        forbidden,
+      );
+      expect(() => capability.normalize({ input, web: { browser: true } }, scope)).toThrow(
+        forbidden,
+      );
+    }
+    const scope = {
+      ...member,
+      connections: [profile('off', { ...grant, projectWebConsent: false })],
+    };
+    expect(() => capability.normalize({ input, web: { searches: 3, pages: 2 } }, scope)).toThrow(
+      forbidden,
+    );
+    expect(capability.describeAccess?.(scope, true)).toMatchObject({
+      web: {
+        search: { allowed: false, maxPerRun: 0 },
+        readPage: { allowed: false },
+        browser: { allowed: false },
+      },
+    });
+  });
+
+  it('checks the deployment and per-run limits separately from project consent', () => {
+    for (const web of [{ searches: 2 }, { pages: 3 }, { browser: true, pages: 0 }]) {
+      expect(() => capability.normalize({ input, web }, member)).toThrow(
+        expect.objectContaining({ code: 'invalid_request' }),
+      );
+    }
+    const off = createAgentRunCapability({ ...options, projectWeb: false });
+    expect(() => off.normalize({ input, web: {} }, member)).toThrow(forbidden);
+    const noPort = createAgentRunCapability({ models: ['a'], defaultModel: 'a', projectWeb: true });
+    expect(() => noPort.normalize({ input, web: {} }, member)).toThrow(
+      expect.objectContaining({ code: 'forbidden', detail: { reason: 'deployment_disabled' } }),
+    );
+    for (const browserConfigured of [false, undefined]) {
+      const host = createAgentRunCapability({ ...options, browserConfigured });
+      expect(host.describeAccess?.(member, true)).toMatchObject({
+        web: { browser: { allowed: false } },
+      });
+      expect(() => host.normalize({ input, web: { browser: true } }, member)).toThrow(
+        expect.objectContaining({ code: 'forbidden' }),
+      );
+    }
+  });
+
+  it('rechecks a saved grant strictly before external work', () => {
+    const requested = { searches: 1, pages: 2, browser: true };
+    expect(permitsProjectWeb(grant, requested)).toBe(true);
+    for (const key of Object.keys(grant)) {
+      expect(permitsProjectWeb({ ...grant, [key]: false }, requested)).toBe(false);
+      expect(permitsProjectWeb({ ...grant, [key]: 'true' }, requested)).toBe(false);
+    }
+    for (const change of [
+      { searches: 2 },
+      { pages: 3 },
+      { pages: -1 },
+      { searches: 0.5 },
+      { pages: 0 },
+    ])
+      expect(permitsProjectWeb(grant, { ...requested, ...change })).toBe(false);
+    expect(permitsProjectWeb({ ...grant, unexpected: true }, requested)).toBe(false);
   });
 });
 
@@ -656,9 +875,10 @@ describe('web on the Robota executor', () => {
 });
 
 describe('web and history on a host with the stand-in agent', () => {
-  async function setup() {
+  async function setup(projectWeb = false) {
     const host = createStandaloneHost({
-      capabilities: [fixtureAgentRun()],
+      capabilities: [fixtureAgentRun(0, projectWeb)],
+      connectionKinds: [createAgentProfileKind({ projectWeb })],
       operatorTokens: ['operator-token-for-tests'],
     });
     const { id: owner } = await host.accounts.create('ada@example.com', 'correct horse battery');
@@ -690,21 +910,49 @@ describe('web and history on a host with the stand-in agent', () => {
       if (submitted.status >= 400) return submitted;
       return { status: submitted.status, body: await settled(projectId, runId) };
     };
-    return { owned, operated, call, run, settled };
+    return { host, owned, operated, call, run, settled };
   }
   const named = (run: IRunView) =>
     (run.steps as { type: string; name?: string }[]).map(
       (step) => `${step.type}${step.name ? `:${step.name}` : ''}`,
     );
 
+  it('uses the saved member grant through the real ledger and returns only observed sources', async () => {
+    const { host, owned, run } = await setup(true);
+    await host.directory.putConnection(owned.id, 'research', {
+      kind: 'agent-profile',
+      config: { webSearch: true, readPage: true, projectWebConsent: true },
+    });
+    const request = { input: 'public gardens [fixture:search]', agentProfile: 'research' };
+    const { body } = await run(owned.id, 'run-member-lookup', request);
+    expect(body).toMatchObject({
+      status: 'succeeded',
+      usage: { detail: { webLookupSearches: 1, webPages: 1 } },
+    });
+    expect(sourcesOf(body).map((source) => source.url)).toContain(
+      'https://example.com/fixture/first',
+    );
+    await host.directory.deleteConnection(owned.id, 'research');
+    expect(
+      (await run(owned.id, 'run-member-after', { input: request.input, web: {} })).status,
+    ).toBe(403);
+  });
+
   it('serves an operator’s project and refuses a member’s', async () => {
     const { owned, operated, run } = await setup();
     const asking = { input: 'mugs [fixture:search]', web: {} };
+    expect(await run(owned.id, 'run-web-invalid', { input: 'x', web: { pages: 6 } })).toMatchObject(
+      {
+        status: 400,
+        body: { error: { code: 'invalid_request' } },
+      },
+    );
     expect(await run(owned.id, 'run-web-member', asking)).toMatchObject({
-      status: 400,
+      status: 403,
       body: {
         error: {
-          code: 'invalid_request',
+          code: 'forbidden',
+          reason: 'project_restricted',
           message: 'web: this project may not look things up on the web',
         },
       },
@@ -845,13 +1093,14 @@ describe('shared daily tools', () => {
       (await capability.normalize(raw, { ...member, connections: [{ ...profile, config: {} }] }))
         .builtins,
     ).toEqual({});
-    for (const connections of [
-      [],
-      [{ ...profile, kind: 'mcp' }],
-      [{ ...profile, config: { webSearch: true } }],
-      [{ ...profile, config: { readPage: true } }],
-    ])
+    for (const connections of [[], [{ ...profile, kind: 'mcp' }]])
       expect(() => capability.normalize(raw, { ...member, connections })).toThrow();
+    for (const config of [{ webSearch: true }, { readPage: true }]) {
+      const connections = [{ ...profile, config }];
+      expect(() => capability.normalize(raw, { ...member, connections })).toThrow(
+        expect.objectContaining({ code: 'forbidden', detail: { reason: 'project_restricted' } }),
+      );
+    }
   });
 
   it('refuses conflicting settings, unsupported hosts and invalid zones', () => {

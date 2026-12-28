@@ -1,5 +1,6 @@
 import type { IAccountState, IDayUsage, IMemberUsage } from '../../application/services.js';
 import type { ICapabilityOffer } from '../../application/ports.js';
+import type { ICapabilityContext } from '../../domain/capability.js';
 import type {
   IAccountView,
   ICapabilityView,
@@ -74,12 +75,21 @@ export const usageView = (
   ...member,
 });
 
-export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({
-  id: offer.capability.id,
-  unit: offer.capability.unit,
-  available: offer.isAvailable(),
-  detail: offer.capability.describe(),
-});
+export function capabilityView(
+  offer: ICapabilityOffer,
+  context?: ICapabilityContext,
+): ICapabilityView {
+  const { capability } = offer;
+  const view: ICapabilityView = {
+    id: capability.id,
+    unit: capability.unit,
+    available: offer.isAvailable(),
+    detail: capability.describe(),
+  };
+  if (context && capability.describeAccess)
+    view.access = capability.describeAccess(context, view.available);
+  return view;
+}
 
 export const connectionView = (connection: TConnectionSummary): IConnectionView => ({
   name: connection.name,

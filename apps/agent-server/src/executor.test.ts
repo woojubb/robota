@@ -3,7 +3,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readConfig, type IServerConfig } from './config.js';
-import { bindings, webOffer } from './executor.js';
+import { bindings } from './executor.js';
+import { webOffer } from './web-offer.js';
 import { answer, env, hosted } from './stand-in.js';
 
 const { query, first } = JSON.parse(
@@ -83,6 +84,14 @@ describe('looking things up from the executor', () => {
     ).toEqual({
       web: 'operator-projects',
     });
+  });
+
+  it('requires host opt-in as well as a configured service for ordinary projects', () => {
+    const opted = { ...env, ROBOTA_SERVER_PROJECT_WEB: '1' };
+    expect(webOffer(readConfig(opted))).toEqual({});
+    expect(
+      webOffer(readConfig({ ...opted, ROBOTA_SERVER_SEARXNG_URL: 'https://search.example.org' })),
+    ).toMatchObject({ web: 'operator-projects', projectWeb: true });
   });
 
   it('cannot when nothing is set to search, and calls no model for it', async () => {

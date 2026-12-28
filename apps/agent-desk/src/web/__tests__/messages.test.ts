@@ -63,6 +63,14 @@ describe('message files', () => {
     }
   });
 
+  it('names both optional search recipients before project owners consent', () => {
+    for (const document of [legalEn.privacy, legalKo.privacy]) {
+      const text = JSON.stringify(document);
+      expect(text).toContain('Parallel');
+      expect(text).toContain('Perplexity');
+    }
+  });
+
   it('state in the privacy policy how long conversations are really kept', () => {
     expect(JSON.stringify(legalEn.privacy)).toContain(`: ${LIMITS.conversationDays} days`);
     expect(JSON.stringify(legalKo.privacy)).toMatch(

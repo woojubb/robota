@@ -20,6 +20,8 @@ export interface IBrowserPosition {
 /** What a run has used of the web, kept with it while it waits for its caller. */
 export interface IWebUse {
   searches: number;
+  /** Project profiles keep their original weather allowance when web lookup is enabled. */
+  weather?: number;
   pages: number;
   /** Addresses it asked for that may not be opened. */
   refused: number;
@@ -58,6 +60,8 @@ export class WebSearchError extends Error {
   constructor(
     message: string,
     readonly charge: TWebCharge,
+    /** A permission check interrupted the lookup. Only earlier attempts could have incurred charges. */
+    readonly interruption?: { cause: unknown },
   ) {
     super(message);
   }
@@ -69,7 +73,12 @@ export class WebSearchError extends Error {
  */
 export type TWebSearch = (
   query: string,
-  options: { limit: number; signal: AbortSignal },
+  options: {
+    limit: number;
+    signal: AbortSignal;
+    /** Recheck before each external attempt, including fallback to another recipient. */
+    beforeAttempt?: () => Promise<void>;
+  },
 ) => Promise<{ results: IWebResult[]; charge?: TWebCharge }>;
 
 /** Why a page was not read; `not-allowed` is an address, or a redirect, the host may not reach. */

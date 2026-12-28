@@ -60,6 +60,7 @@
     ]
   },
   "privacy": {
+    "updated": "Effective December 29, 2026",
     "title": "Privacy policy",
     "intro": "What Robota Platform and Robota Front Desk keep about you, why, for how long, and how to have it deleted. We do not sell personal data, show ads, or use tracking cookies in these services.",
     "sections": [
@@ -105,7 +106,8 @@
         ],
         "items": [
           "Cloudflare: hosting, storage and email delivery.",
-          "Vercel (AI Gateway) and, behind it, Anthropic as the only model provider: the text of a conversation, the agent's instructions and the passages it looked up, to write the answer. We send it with the setting that they do not keep it afterwards."
+          "Vercel (AI Gateway) and, behind it, Anthropic as the only model provider: the text of a conversation, the agent's instructions and the passages it looked up, to write the answer. We send it with the setting that they do not keep it afterwards.",
+          "Optional web tools on Robota Platform. When a project owner enables them, public search terms go through Vercel AI Gateway to Parallel and may also go to Perplexity. Each search service applies its own retention policy. To read or render a public page, Robota requests the address from that site. Search results and page excerpts can enter the model context and run history. Disable the tools in Agent tools to stop future lookups."
         ]
       },
       {
