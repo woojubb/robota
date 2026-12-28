@@ -56,6 +56,71 @@ describe('project connections through the gateway', () => {
     ]);
   });
 
+  it('uses the same private project scope for discovery and admission without sharing settings in the catalogue', async () => {
+    const binding = connectionReadBinding();
+    const scopes: ICapabilityContext[] = [];
+    h = await startHarness({
+      capabilities: [
+        {
+          ...binding,
+          capability: {
+            ...binding.capability,
+            describeAccess(context) {
+              scopes.push(context);
+              return {
+                connected: context.connections.some(
+                  (entry) => entry.config?.endpoint === demo.config.endpoint,
+                ),
+              };
+            },
+            normalize(raw, context) {
+              scopes.push(context);
+              return binding.capability.normalize(raw, context);
+            },
+          },
+        },
+      ],
+      connectionKinds: [demoConnectionKind],
+    });
+    const { id: ownerId } = await h.host.accounts.create(
+      'member@example.com',
+      'correct horse battery',
+    );
+    const owned = await h.host.directory.createProject('owned', {}, ownerId);
+    const other = await h.client.createProject('other');
+    const ownKey = await h.client.issueKey(owned.id, 'member');
+    const runner = h.client.withToken(ownKey.secret);
+    const outsider = h.client.withToken((await h.client.issueKey(other.id, 'other')).secret);
+    const publicView = await runner.capabilities();
+    expect(scopes).toEqual([]);
+    const expected = (connected: boolean) => ({
+      ...publicView,
+      capabilities: [{ ...publicView.capabilities[0], access: { connected } }],
+    });
+    await h.client.putConnection(owned.id, 'service', demo);
+    expect(await runner.projectCapabilities()).toEqual(expected(true));
+    await runner.runToCompletion('run-my-service', {
+      capability: CONNECTION_READ,
+      request: { name: 'service' },
+    });
+    const scope = {
+      projectId: owned.id,
+      ownerId,
+      connections: [{ name: 'service', kind: demo.kind, config: demo.config }],
+    };
+    expect(scopes).toEqual([scope, scope]);
+    expect(await outsider.projectCapabilities()).toEqual(expected(false));
+    await h.client.putConnection(owned.id, 'service', {
+      ...demo,
+      config: { endpoint: 'https://new.example' },
+    });
+    expect(await runner.projectCapabilities()).toEqual(expected(false));
+    await h.client.deleteConnection(owned.id, 'service');
+    expect(await runner.projectCapabilities()).toEqual(expected(false));
+    expect(scopes.at(-1)?.connections).toEqual([]);
+    expect(await runner.capabilities()).toEqual(publicView);
+  });
+
   it('checks restricted switches against project ownership, even for operator writes', async () => {
     h = await startHarness({
       connectionKinds: [
