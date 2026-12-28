@@ -13,6 +13,8 @@ export interface IProductDefinitionInputs {
 export interface IProviderAdditions {
   /** Definitions the entry adds; the product's own set stays the product's and is not marked caller-supplied. */
   readonly definitions: (inputs: IProductDefinitionInputs) => readonly TProviderDefinition[];
+  /** Help for a direct program the executable itself handles before starting a session. */
+  readonly directSessionHelp?: string;
   /** Environment variables those definitions are composed from; every child and restart environment carries them. */
   readonly childEnvironment?: readonly string[];
 }

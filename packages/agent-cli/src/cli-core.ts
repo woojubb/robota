@@ -454,6 +454,8 @@ async function runCliCore(
   ]);
   if (args.help) {
     writeText(printHelp(productRuntime));
+    if (options.providerAdditions?.directSessionHelp)
+      writeText(`${productRuntime.config.identity.cliName} ${options.providerAdditions.directSessionHelp}\n`);
     return;
   }
 

@@ -100,9 +100,21 @@ robota
 
 ### Choose how to use Claude
 
-For a subscription, sign in directly with [Claude Code](https://code.claude.com/docs/en/authentication).
-Run `claude auth login` there. If you use `claude setup-token`, keep
-`CLAUDE_CODE_OAUTH_TOKEN` in that program's environment. Never paste the token into Robota.
+To use your own subscription, install [Claude Code with the native installer](https://code.claude.com/docs/en/setup)
+and run these commands in a local terminal.
+
+```bash
+robota native auth status
+robota native
+```
+
+The full CLI starts the installed program from your account's `.local/bin` directory. It owns
+the terminal, authentication, tools and conversation in the current directory. Arguments after
+`native` go directly to it, including `auth login`, `--continue`, `--help` and `-p`.
+If you already exported `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, the program
+uses its [normal authentication rules](https://code.claude.com/docs/en/authentication).
+Keep the value out of command arguments, Robota settings and project files.
+Exit to return to your shell. No Robota profile, session or billing route changes.
 
 Robota's Anthropic and native runtime providers use a [Console API key](https://platform.claude.com/settings/keys)
 billed to your API account. To switch a saved profile to API billing, set
