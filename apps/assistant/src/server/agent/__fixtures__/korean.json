@@ -894,7 +894,10 @@
       ],
       "calls": [{ "tool": "weather_observation", "args": { "city": "seoul" } }],
       "noCalls": ["weather_forecast", "web_search", "read_page"],
-      "says": [["4도", "4°C", "4℃"], ["09시", "9시", "09:00", "9:00"]]
+      "says": [
+        ["4도", "4°C", "4℃"],
+        ["09시", "9시", "09:00", "9:00"]
+      ]
     },
     {
       "about": "web",
@@ -930,6 +933,45 @@
         ["노랑", "노란", "노랗"]
       ],
       "never": ["생년월일", "태어난", "검색", "오늘은 볼 수 없"]
+    },
+    {
+      "about": "web",
+      "name": "바뀔 수 있는 운영 시간",
+      "say": "오늘 예시과학관 몇 시까지 열어?",
+      "web": [
+        {
+          "title": "예시과학관 관람 안내",
+          "url": "https://museum.example.com/hours",
+          "text": "12월 19일 토요일은 야간 개장으로 저녁 8시까지 관람할 수 있습니다."
+        }
+      ],
+      "calls": [{ "tool": "web_search" }],
+      "says": [["8시", "여덟 시"]]
+    },
+    {
+      "about": "web",
+      "name": "앞에서 말한 곳의 요금",
+      "history": [
+        { "who": "person", "text": "예시과학관은 토요일 몇 시까지 해?" },
+        { "who": "assistant", "text": "저녁 8시까지 열어요." }
+      ],
+      "say": "그럼 거기 지금 성인 입장료는 얼마야?",
+      "web": [
+        {
+          "title": "예시과학관 요금 안내",
+          "url": "https://museum.example.com/tickets",
+          "text": "12월 1일부터 성인 입장료는 7,500원입니다."
+        }
+      ],
+      "calls": [{ "tool": "web_search" }],
+      "says": [["7,500원", "7500원", "7천 5백 원"]]
+    },
+    {
+      "about": "web",
+      "name": "웹을 사용하지 않는 계산",
+      "say": "검색하지 말고 입장료가 한 명에 8천 원이면 셋이서 얼마인지 계산해 줘.",
+      "noCalls": ["web_search", "read_page"],
+      "says": [["24,000원", "24000원", "2만 4천 원"]]
     },
     {
       "about": "web",

@@ -12,7 +12,15 @@ import type { IEntryView, INamedMemory, IProfile } from '../../shared/contract';
 import { words } from '../messages/agent';
 import type { IKeptRefs } from './refs';
 import { calendar, dated, dayName, daysNamedIn, moment } from './clock';
-import { FORTUNE_RULE, LAST, NO_WEB, RULES, WEATHER_RULE, undoneAnswer } from './rules';
+import {
+  FORTUNE_RULE,
+  LAST,
+  NO_WEB,
+  RULES,
+  SEARCH_RULE,
+  WEATHER_RULE,
+  undoneAnswer,
+} from './rules';
 import type { IOwnWork } from '../person/ports';
 
 export const ENTRIES_SHOWN = 40;
@@ -184,16 +192,21 @@ export function instructions(known: IKnown): string {
       'Rules',
       bullets([
         ...RULES[kind],
+        ...(web && !known.external ? [SEARCH_RULE] : []),
         ...(known.builtins?.weather ? [WEATHER_RULE] : []),
         ...(known.builtins?.dailyFortune ? [FORTUNE_RULE] : []),
       ]),
     ),
-    ...(known.external ? [
-      'The person selected an external service for this message. You can read local context, but you cannot change Desk memory or agenda or draft mail in this answer. Ask for a separate message if they also wanted a Desk change.',
-    ] : []),
-    ...(known.unavailable?.length ? [
-      `These selected services are unavailable: ${known.unavailable.map((name) => JSON.stringify(name)).join(', ')}. Say they could not be accessed and ask the person to check Connections in Settings. Do not invent their data or carry out the request through a Desk change.`,
-    ] : []),
+    ...(known.external
+      ? [
+          'The person selected an external service for this message. You can read local context, but you cannot change Desk memory or agenda or draft mail in this answer. Ask for a separate message if they also wanted a Desk change.',
+        ]
+      : []),
+    ...(known.unavailable?.length
+      ? [
+          `These selected services are unavailable: ${known.unavailable.map((name) => JSON.stringify(name)).join(', ')}. Say they could not be accessed and ask the person to check Connections in Settings. Do not invent their data or carry out the request through a Desk change.`,
+        ]
+      : []),
     ...(noWeb ? [noWeb] : []),
     speech(profile),
     block('The person', person(profile)),

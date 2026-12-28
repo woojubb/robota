@@ -9,3 +9,4 @@ export * from './read.js';
 export * from './start.js';
 export * from './tokens.js';
 export { forecastTool, fortuneTool, observationTool } from './daily.js';
+export { webLookupTools } from './web.js';

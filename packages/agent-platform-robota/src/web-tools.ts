@@ -1,6 +1,7 @@
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
 import { forecastTool, fortuneTool, observationTool } from './contract/daily.js';
+import { MAX_QUERY_CHARS, webLookupTools } from './contract/web.js';
 import { fortune } from './daily-tools.js';
 import {
   DAILY_FORTUNE,
@@ -66,7 +67,6 @@ interface IWebToolsOptions {
 
 const MAX_RESULTS = 6;
 const MAX_RESULT_CHARS = 600;
-const MAX_QUERY_CHARS = 256;
 const MAX_PAGE_CHARS = 8_000;
 /** Each refusal looked through everything the person wrote, so a run gets only so many. */
 const MAX_REFUSED = 10;
@@ -105,7 +105,7 @@ export function createWebTools(
   const search = async (args: Record<string, unknown>, signal: AbortSignal) => {
     if (!access) return failed('Search is disabled.');
     if (use.searches >= bounds.searches)
-      return failed('No searches are left in this run. Answer with what you have.');
+      return failed('No searches are left in this run. Say which facts you could not verify.');
     const query = typeof args.query === 'string' ? oneLine(args.query) : '';
     if (query === '' || query.length > MAX_QUERY_CHARS)
       return failed(`Give a "query" of 1 to ${MAX_QUERY_CHARS} characters.`);
@@ -124,7 +124,7 @@ export function createWebTools(
       await spending(error instanceof WebSearchError ? error.charge : { unstatedCharges: 1 });
       stopWhenCancelled(signal);
       return failed(
-        'The search did not work. Try once more, or answer with what you know and say that you could not look it up.',
+        'The search did not work. Do not guess current facts. If you cannot verify them, say so.',
       );
     }
     if (charge) await spending(charge);
@@ -243,8 +243,7 @@ export function createWebTools(
   }
 
   const tools = [
-    ...(access && bounds.searches > 0 ? [searchTool(bounds.searches)] : []),
-    ...(access && bounds.pages > 0 ? [pageTool(bounds.pages)] : []),
+    ...(access ? webLookupTools(bounds) : []),
     ...(observation && weatherLimit > 0 ? [observationTool] : []),
     ...(forecast && weatherLimit > 0 ? [forecastTool] : []),
     ...(options.fortuneZone ? [fortuneTool] : []),
@@ -267,31 +266,6 @@ export function createWebTools(
     },
   };
 }
-
-const searchTool = (most: number): IAgentTool => ({
-  name: WEB_SEARCH,
-  description: `Search the web for something you do not know or that may have changed. The query goes to an outside company, so never put a name, an address or anything else private of the person in it. At most ${most} in this run.`,
-  parameters: {
-    type: 'object',
-    properties: {
-      query: {
-        type: 'string',
-        description: `What to look for, one line of at most ${MAX_QUERY_CHARS} characters`,
-      },
-    },
-    required: ['query'],
-  },
-});
-
-const pageTool = (most: number): IAgentTool => ({
-  name: READ_PAGE,
-  description: `Read the text of a web page. It opens only an address that ${WEB_SEARCH} returned in this run or that the person wrote, exactly as it stands there. At most ${most} in this run.`,
-  parameters: {
-    type: 'object',
-    properties: { url: { type: 'string', description: 'The address of the page' } },
-    required: ['url'],
-  },
-});
 
 /** A result as the agent reads it; none where its address could not be opened, shown or linked. */
 function shownResult({ title, url, text, publishedAt }: IWebResult): IWebResult[] {

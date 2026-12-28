@@ -1,6 +1,8 @@
 import { createPushKeys } from '@robota-sdk/service-kit';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { TEMPORARY_SEARCH_TERMS } from '../../../shared/contract';
+import { stage } from '../../__tests__/stage';
 import { readStopToken } from '../../api/stop-tokens';
 import { CHECK_ADDRESS } from '../../directory/people';
 import type { IEnv } from '../../env';
@@ -36,6 +38,56 @@ function setting(directory: Record<string, (...input: never[]) => unknown> = {})
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe('the separate temporary search', () => {
+  const route = 'POST /temporary-search';
+  const body = { query: 'parks', terms: TEMPORARY_SEARCH_TERMS };
+  const key = { BRAVE_SEARCH_KEY: 'fixture' };
+
+  function open(options: Partial<IEnv>) {
+    const take = vi.fn(async () => true);
+    const { env } = setting({ take });
+    const send = vi.fn(async () => Response.json({ web: { results: [] } }));
+    vi.stubGlobal('fetch', send);
+    const host = createHost(
+      { ...env, ...options },
+      () => owner,
+      () => undefined,
+    );
+    return { ...stage({ host }), take, send };
+  }
+
+  it.each([
+    ['no configuration', {}],
+    ['only a key', key],
+    ['only the switch', { TEMPORARY_SEARCH: '1' }],
+    ['a blank key', { TEMPORARY_SEARCH: '1', BRAVE_SEARCH_KEY: '  ' }],
+    ['an explicit off switch', { TEMPORARY_SEARCH: '0', ...key }],
+    ['another truthy value', { TEMPORARY_SEARCH: 'true', ...key }],
+  ] as const)('hides the viewer and refuses a stale page with %s', async (_, options) => {
+    const { request, core, take, send } = open(options);
+    expect((await request('GET /start')).body).not.toHaveProperty('temporarySearch');
+    expect(await request(route, { body })).toMatchObject({
+      status: 503,
+      body: { error: { code: 'unavailable' } },
+    });
+    expect(core.today('temporarySearches')).toBe(0);
+    expect(take).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('allows a configured host to opt in and still requires consent before counting a search', async () => {
+    const { request, core, take, send } = open({ TEMPORARY_SEARCH: '1', ...key });
+    expect((await request('GET /start')).body).toHaveProperty('temporarySearch', true);
+    expect((await request(route, { body: { query: body.query } })).status).toBe(400);
+    expect(take).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(await request(route, { body })).toEqual({ status: 200, body: { results: [] } });
+    expect(core.today('temporarySearches')).toBe(1);
+    expect(take).toHaveBeenCalledExactlyOnceWith('temporarySearches');
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('the world of an object', () => {
   it('knows its person by two ids, and nobody before anybody signed in', () => {

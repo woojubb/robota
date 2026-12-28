@@ -4,6 +4,16 @@ A Cloudflare Worker with two kinds of SQLite-backed Durable Objects: one `Direct
 `Person` for everything of each person. Every answer is a run on the hosted Robota platform, reached through
 its public HTTP API with a project key. What the service promises is in [SPEC.md](SPEC.md).
 
+## Current information in chat
+
+Ask a question such as “How late is the museum open on Wednesday?” and name the museum in
+the conversation. Desk can check the web on its own and show sources below the answer.
+Follow up with “How much is admission now?” in the same thread. A calculation or greeting
+needs no search. Ask to stay offline to request an answer without a lookup.
+
+This uses the platform project's web access and shared lookup allowance. The separate
+temporary viewer is disabled by default. Its credentials never enable agent searches.
+
 ## Finding a past message
 
 In Conversation, choose the magnifying glass **Find in conversation**, enter a phrase and press Enter.
@@ -81,15 +91,22 @@ back by itself.
 
 ## Verifying search before delivery
 
-Desk's tests and delivery preflight run the temporary search adapter with native fetch in workerd
+The Korean conversation suite uses the executor's web tool descriptions and fixture results.
+The agent server tests use native Node fetch against a loopback gateway to check delivery,
+redirect refusal and provider fallback. Both checks are independent of live subscriptions.
+In a signed-in browser, ask a current public question without mentioning search. Check for
+a lookup and relevant source links, then repeat with a follow-up. A simple calculation and
+a request to stay offline should show no lookup or new sources.
+
+Desk's tests and delivery preflight run the optional temporary search adapter with native fetch in workerd
 using the Worker's compatibility date and flags. A synthetic provider checks the request and counts
 each outbound attempt, including redirects. Missing execution and extra hops fail delivery even if
 no search key is available. Keep the test runtime at least as new as the configured date.
 
 This check uses a fixture token and cannot verify a real subscription. The live health and reminder
 checks also do not exercise search or weather. For provider changes, record separate signed-in Desk
-checks for observed time, forecast date, missing observations and temporary search. Record the result
-count and clearing on close, without storing query text, search results or credentials.
+checks for observed time, forecast date and missing observations. If the temporary viewer is enabled,
+check the result count and clearing on close. Keep queries, result bodies and credentials out of reports.
 
 ## Secrets and variables
 
@@ -97,7 +114,7 @@ Secrets are set with `wrangler secret put <NAME>` (`--env staging` for staging):
 
 | Name               | What                                                                                         |
 | ------------------ | -------------------------------------------------------------------------------------------- |
-| `BRAVE_SEARCH_KEY` | Optional subscription for the separate signed-in temporary search dialog. Set only on this Worker. |
+| `BRAVE_SEARCH_KEY` | Optional key for the signed-in viewer on this Worker. Also requires the variable `TEMPORARY_SEARCH=1`. |
 | `PLATFORM_KEY`     | A key of a platform project made by the operator; only such a project may search the web.    |
 | `SESSION_SECRET`   | At least 32 characters; signs codes, sessions and the links that stop mails.                 |
 | `PUSH_PRIVATE_KEY` | The private half of `PUSH_PUBLIC_KEY`. A new pair ends every browser's notifications.        |

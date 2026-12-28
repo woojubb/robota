@@ -84,6 +84,7 @@ describe('the web tools an agent is offered', () => {
 
   it('tell the model where a query goes and which addresses open', () => {
     const [search, read] = setup().web.tools;
+    expect(search?.description).toContain('current public facts');
     expect(search?.description).toMatch(/outside.*never.*private/);
     expect(read?.description).toMatch(/only.*returned.*person wrote/);
   });
@@ -203,6 +204,7 @@ describe('web_search', () => {
     });
     const outcome = await look();
     expect(outcome).toEqual({ text: expect.stringMatching(/did not work/), isError: true });
+    expect(outcome.text).toContain('Do not guess');
     expect(outcome.text).not.toMatch(/s3cret|search\.example|401/);
     expect(web.use.searches).toBe(1);
     // It may have been charged all the same, and nobody said.
