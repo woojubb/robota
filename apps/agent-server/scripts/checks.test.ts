@@ -94,6 +94,18 @@ describe('the delivered retirement route', () => {
     },
   );
 
+  it('keeps upstream failure details out of delivery logs and billing exceptions', async () => {
+    const { api, key } = await platform();
+    const send = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/retire')) throw new Error('private/model-billing');
+      return send(url, init);
+    });
+    await expect(checkDelivered('production', api, key)).rejects.toThrow(
+      new Error('Retirement check failed at 131087 bytes (no HTTP response)'),
+    );
+  });
+
   it.each([
     [131_087, 413, 'payload_too_large'],
     [131_087, 400, 'invalid_request'],
