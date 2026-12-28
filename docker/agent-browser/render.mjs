@@ -387,6 +387,9 @@ async function inspect(session, input) {
       'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))',
     );
     await session.send('Emulation.setScriptExecutionDisabled', { value: true });
+    // Suspending scripts changes Chromium's noscript visibility. Keep the fallback markup
+    // hidden, as it was when the document was parsed with scripts enabled.
+    await evaluate("document.querySelectorAll('noscript').forEach(node => node.remove())");
   }
   return evaluate(`(${visiblePage})(${input.offset * VIEW.height})`);
 }

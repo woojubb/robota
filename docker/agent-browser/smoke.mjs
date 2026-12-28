@@ -100,9 +100,12 @@ try {
       if (window.open('about:blank')) document.body.append('Unexpected popup');
       fetch('/app.js').then(() => document.body.append('Unexpected request')).catch(() => {});
     </script>
+    <noscript><p>Unexpected fallback asking to enable JavaScript</p></noscript>
     <script src="/app.js"></script>
     <img src="/absent" onerror="document.body.append('Unexpected handler')">
     <iframe srcdoc="bad"></iframe>`;
+  const staticPage = await submit({ html: '<noscript><p>Static fallback</p></noscript>' });
+  assert.match(staticPage.text, /Static fallback/);
   const dynamic = await submit({ html: client, scriptAssets: [bundle], scripts: true });
   assert.equal(dynamic.title, 'Client page');
   assert.match(dynamic.text, /Rendered link/);
