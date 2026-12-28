@@ -12,6 +12,7 @@ import { createDefaultTools } from '@robota-sdk/agent-tools/defaults';
 import { installCliDiagnostics } from './bootstrap-diagnostics.js';
 import { leaveServePipesWhenIdle } from './modes/unread-pipe.js';
 import { hardenProductProcess } from './process-hardening.js';
+import { serveInternalRootBroker } from './startup/workspace-root-broker-serve.js';
 import { resolveCliRuntimeContext } from './startup/product-bootstrap.js';
 import { startCliCore } from './cli-core.js';
 import { createHeadlessWorkerComposition, headlessStartOptions } from './headless-composition.js';
@@ -25,7 +26,16 @@ import { writeForProgram } from './terminal-output/for-program.js';
 hardenProductProcess();
 leaveServePipesWhenIdle(process.argv.slice(2));
 
-if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
+function reportFailure(error: unknown): void {
+  writeForProgram('launcher-log', `${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+}
+
+// The compiled host re-enters its own executable to serve the workspace trust store.
+const broker = serveInternalRootBroker(process.argv);
+if (broker !== undefined) {
+  void broker.catch(reportFailure);
+} else if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
   // The served parent's child re-executes process.execPath; this private route must survive bundling.
   try {
     const runtime = resolveCliRuntimeContext(headlessStartOptions);
@@ -36,8 +46,7 @@ if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
     assertLocalWorkerPosture(runtime.environment);
     runSubagentWorkerMain(createHeadlessWorkerComposition(runtime));
   } catch (error) {
-    writeForProgram('launcher-log', `${error instanceof Error ? error.message : String(error)}\n`);
-    process.exitCode = 1;
+    reportFailure(error);
   }
 } else {
   try {
@@ -66,13 +75,7 @@ if (isSubagentWorkerModeArgv(optionArgv(process.argv))) {
         { ...headlessStartOptions, productRuntime },
         createNodeFrameworkHost({ createDefaultTools }),
         createDefaultBackgroundTaskRunners,
-      ).catch((error) => {
-        writeForProgram(
-          'launcher-log',
-          `${error instanceof Error ? error.message : String(error)}\n`,
-        );
-        process.exitCode = 1;
-      });
+      ).catch(reportFailure);
     }
   } catch (error) {
     writeForProgram('launcher-log', `${error instanceof Error ? error.message : String(error)}\n`);
