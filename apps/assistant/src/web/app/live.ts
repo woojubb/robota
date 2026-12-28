@@ -26,7 +26,8 @@ export interface ILive {
 const isSignedOut = (error: unknown) => failureOf(error) === 'signed_out';
 
 export function createLive(start: IStart, deps: { call: TCall; signedOut(): void }): ILive {
-  const kept = openKept(start.person);
+  const { person } = start;
+  const kept = openKept(person);
   const listeners = new Set<() => void>();
   let known = fromStart(start);
   let wanted = start.lists;
@@ -44,7 +45,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
       throw error;
     }
   }) as TCall;
-  const headers = namedAs(start.person);
+  const headers = namedAs(person);
 
   let desk: IDesk;
   const compose = (): IDesk => ({
@@ -70,6 +71,27 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
   outbox.arrived(known.rev, new Set(known.items.map(({ id }) => id)));
   desk = compose();
 
+  // An offline or background page might never receive the server's expiry change.
+  let expiry: ReturnType<typeof setTimeout> | undefined;
+  let resumingViews = false;
+  function expireViews(dropAll = false) {
+    clearTimeout(expiry);
+    if (!known.browser) return;
+    const now = Date.now();
+    const remaining = dropAll ? [] : known.browser.filter((p) => p.person === person && p.expiresAt > now);
+    if (remaining.length !== known.browser.length) {
+      known = { ...known, browser: remaining.length ? remaining : undefined };
+      publish();
+    }
+    if (remaining.length) {
+      const next = Math.min(...remaining.map((p) => p.expiresAt));
+      expiry = setTimeout(() => expireViews(), next - now);
+    }
+  }
+  const hideViews = () => {
+    if (known.browser) resumingViews = true;
+    expireViews(true);
+  };
   const visible = () => document.visibilityState === 'visible';
   const reader = createReader({
     read,
@@ -89,13 +111,18 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
     const changes = await deps.call('GET /changes', {
       query: {
         after: String(known.rev),
-        wait: String(waitSeconds),
+        wait: String(resumingViews && visible() ? 0 : waitSeconds),
         looking: visible() ? '1' : '0',
       },
       signal,
     });
+    if (signal.aborted) return false;
     const news = changes.rev !== known.rev;
     known = withChanges(known, changes);
+    if (visible()) {
+      resumingViews = false;
+      expireViews();
+    } else hideViews();
     wanted = changes.lists;
     outbox.arrived(known.rev, new Set(changes.items.map(({ id }) => id)));
     publish();
@@ -168,6 +195,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
   }
 
   const wake = () => {
+    if (!visible()) hideViews();
     reader.wake();
     outbox.wake();
   };
@@ -179,14 +207,18 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
       return () => listeners.delete(listener);
     },
     begin() {
+      expireViews(!visible());
       reader.begin();
       outbox.begin();
       document.addEventListener('visibilitychange', wake);
       addEventListener('focus', wake);
+      addEventListener('pagehide', hideViews);
       addEventListener('online', wake);
       return () => {
         document.removeEventListener('visibilitychange', wake);
         removeEventListener('focus', wake);
+        removeEventListener('pagehide', hideViews);
+        clearTimeout(expiry);
         removeEventListener('online', wake);
         reader.stop();
         outbox.stop();
@@ -198,7 +230,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
       signedOut: deps.signedOut,
       async signOut() {
         // First here, so that the browser shows nothing of the person whatever else fails.
-        await unsubscribe(start.person).catch(() => undefined);
+        await unsubscribe(person).catch(() => undefined);
         try {
           await ask('DELETE', '/session', { headers });
         } catch (error) {
@@ -210,7 +242,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
       async leave(confirm) {
         // Here the service may still refuse, and then everything stays as it was.
         await ask('DELETE', '/account', { body: { confirm }, headers });
-        await unsubscribe(start.person).catch(() => undefined);
+        await unsubscribe(person).catch(() => undefined);
         leaveNothing();
       },
       say: (text) => outbox.add(text),

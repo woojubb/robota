@@ -44,6 +44,7 @@ export function withChanges(known: IKnown, changes: IChanges): IKnown {
     items: here.length > 0 ? put(known.items, here) : known.items,
     before: before.length > 0 ? latest(known.before, before) : known.before,
     turn: changes.turn,
+    browser: changes.browser,
     next: changes.next,
     messagesLeft: changes.messagesLeft,
   };

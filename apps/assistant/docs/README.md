@@ -89,6 +89,21 @@ again, and the assistant keeps its data and runs on where nobody can open it. **
 and nothing by hand (**Undo** in [the server's runbook](../../agent-server/docs/README.md)): it gives the hostname
 back by itself.
 
+## Browser views in a conversation
+
+Ask to see a public HTTPS page or to follow a link on it. Desk can also search for the page first.
+Two page views per answer are shared with ordinary page reading. Each browser action loads a fresh,
+read-only view. Site scripts, forms and sign-in are unavailable. A preview may omit images or styling.
+Use the previous and next buttons to inspect the steps or enlarge the screenshot. Previews expire
+within five minutes, earlier if the conversation changes or the service restarts. Platform run
+records can include screenshots until deletion. Named connections and scheduled turns do not get
+the browser.
+
+Roll out the platform and its containers before sending the optional browser field. Revert the Desk
+opt-in first if needed. On a signed-in test account, ask to see a public page and follow one visible
+link. Check two distinct decoded frames, the destination in the answer, navigation and expiry.
+A blocked address must produce no preview. Check that a second user's conversation stays separate.
+
 ## Verifying search before delivery
 
 The Korean conversation suite uses the executor's web tool descriptions and fixture results.

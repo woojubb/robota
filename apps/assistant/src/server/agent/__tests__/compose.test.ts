@@ -30,7 +30,7 @@ interface IRequest {
   input: string;
   history?: { role: string; content: string }[];
   tools: { name: string }[];
-  web?: { searches: number; pages: number; withhold: string[] };
+  web?: { searches: number; pages: number; browser?: boolean; withhold: string[] };
   builtins?: IAgentBuiltins;
   maxModelCalls: number;
   maxOutputTokens: number;
@@ -190,6 +190,7 @@ describe('what a run is told', () => {
     expect(request.web).toEqual({
       searches: 2,
       pages: 2,
+      browser: true,
       withhold: ['jiwoo@example.com', 'Minsu', 'x'.repeat(64)],
     });
     const none = ask({}, 0);
@@ -197,6 +198,22 @@ describe('what a run is told', () => {
     expect(none.request.web).toBeUndefined();
     expect(none.request.instructions).toContain('searches for today are used up');
     expect(ask({}, 1).request.web?.searches).toBe(1);
+  });
+
+  it('offers browser views only to direct conversations with available web access', () => {
+    const chat = ask({}, 1, 'Show me the page at https://museum.example/').request;
+    expect(chat.web?.browser).toBe(true);
+    for (const name of ['browser_open', 'browser_follow', 'browser_scroll'])
+      expect(chat.instructions).toContain(name);
+    for (const other of [
+      ask({}, 0).request,
+      ask({}, 1, '@calendar check today').request,
+      own('look'),
+      own('briefing'),
+    ]) {
+      expect(other.web?.browser).toBeUndefined();
+      expect(other.instructions).not.toContain('browser_open');
+    }
   });
 
   it('guides ordinary questions and follow-ups only when a public lookup is available', () => {

@@ -245,7 +245,16 @@ export function createCompose(
         ...companionServices.flatMap(({ tools: local }) => local),
       ],
       ...(mcpServers.length > 0 ? { mcpServers } : {}),
-      ...(searches > 0 ? { web: { searches, pages: PAGES, withhold: withhold() } } : {}),
+      ...(searches > 0
+        ? {
+            web: {
+              searches,
+              pages: PAGES,
+              withhold: withhold(),
+              ...(!external && !own ? { browser: true } : {}),
+            },
+          }
+        : {}),
       maxModelCalls: kind.maxModelCalls,
       maxOutputTokens: kind.maxOutputTokens,
     };

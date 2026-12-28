@@ -8,6 +8,7 @@ import { voiceFor, words } from '../messages/thread';
 import type { ICore } from '../person/core';
 import type { INewItem, IPorts, TCardRef } from '../person/ports';
 import { isUsedUp } from './amounts';
+import type { TPreviews } from './browser';
 import type { TDrops } from './drops';
 import type { TInput } from './input';
 import { addressesIn, failureOf, foundBy, readsWeb, shownSources, wasLeftAlone } from './run';
@@ -29,6 +30,7 @@ export function createEnds(
   store: TStore,
   drops: TDrops,
   input: TInput,
+  previews: TPreviews,
 ) {
   const own = () => voiceFor(ports.profile.get());
   /** While all there is are cards nothing was done yet, and the words must not say that it was. */
@@ -38,10 +40,13 @@ export function createEnds(
   }
 
   /** Every end is one step of the database, and none when somebody else ended the turn meanwhile. */
-  function end(turn: ITurn, how: () => void): void {
+  function end(turn: ITurn, how: () => void, result?: TAgentRun): void {
     core.change(() => {
       if (!store.still(turn)) return;
+      const succeeded = result?.status === 'succeeded' && result.id === turn.run;
+      if (succeeded) previews.observe(turn, result);
       how();
+      previews.end(turn, succeeded && store.byId(turn.id)?.state === 'done');
       if (turn.lane === 'asked') input.begin();
     });
   }
@@ -218,7 +223,7 @@ export function createEnds(
         if (run.status === 'succeeded') succeed(turn, run);
         else if (again) renew(turn);
         else fail(turn, failureOf(run));
-      });
+      }, run);
       return !again;
     },
 

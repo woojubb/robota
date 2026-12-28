@@ -158,6 +158,20 @@ describe('a request of a person', () => {
     expect(only(s.objects.values()).asked).toHaveLength(1);
   });
 
+  it('withholds browser views if the session ended while a request was open', async () => {
+    const s = setting();
+    const a = s.browser();
+    await a.signIn('a@example.org');
+    const object = only(s.objects.values());
+    object.request = async () => {
+      await a.ask('DELETE /api/session');
+      return { status: 200, body: { browser: ['private view'] } };
+    };
+    const answer = await a.ask('GET /api/me/changes?after=0&wait=0');
+    expect(answer.status).toBe(401);
+    expect(JSON.stringify(answer.json)).not.toContain('private view');
+  });
+
   it('answers a page that was opened for somebody else as signed out, and changes nothing', async () => {
     const s = setting();
     const shared = s.browser();

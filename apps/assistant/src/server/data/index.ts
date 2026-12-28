@@ -41,6 +41,7 @@ export function createData(
       items,
       more,
       ...(turn ? { turn } : {}),
+      ...ports.previews.view(),
       ...(next ? { next } : {}),
       lists,
       messagesLeft: messagesLeft(core),

@@ -91,6 +91,19 @@
     "answering": "I am answering them right now. Please press again once the answer is there.",
     "more": "{count} of your messages go together."
   },
+  "browser": {
+    "title": "Browser preview",
+    "open": "Page opened",
+    "follow": "Link followed",
+    "scroll": "Scrolled",
+    "position": "{current} of {count}",
+    "alt": "Screenshot of {site}, {position}",
+    "temporary": "These previews disappear within five minutes.",
+    "expand": "Enlarge screenshot",
+    "previous": "Previous",
+    "next": "Next",
+    "close": "Close"
+  },
   "temporary": {
     "title": "Temporary web search",
     "hint": "Brave receives the words you submit here. Your query and results stay out of chat, AI requests and saved records. Leave out personal details.",

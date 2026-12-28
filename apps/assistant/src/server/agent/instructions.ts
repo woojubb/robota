@@ -13,6 +13,7 @@ import { words } from '../messages/agent';
 import type { IKeptRefs } from './refs';
 import { calendar, dated, dayName, daysNamedIn, moment } from './clock';
 import {
+  BROWSER_RULE,
   FORTUNE_RULE,
   LAST,
   NO_WEB,
@@ -193,6 +194,7 @@ export function instructions(known: IKnown): string {
       bullets([
         ...RULES[kind],
         ...(web && !known.external ? [SEARCH_RULE] : []),
+        ...(web && !known.external && !own ? [BROWSER_RULE] : []),
         ...(known.builtins?.weather ? [WEATHER_RULE] : []),
         ...(known.builtins?.dailyFortune ? [FORTUNE_RULE] : []),
       ]),
