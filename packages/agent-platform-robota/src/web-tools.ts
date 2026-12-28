@@ -1,9 +1,11 @@
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
+import { browserDestination, browserView } from './browser-page.js';
 import { forecastTool, fortuneTool, observationTool } from './contract/daily.js';
 import { MAX_QUERY_CHARS, webLookupTools } from './contract/web.js';
 import { fortune } from './daily-tools.js';
 import {
+  BROWSER_TOOL_NAMES,
   DAILY_FORTUNE,
   FORECAST_CITIES,
   WEATHER_FORECAST,
@@ -11,37 +13,21 @@ import {
   READ_PAGE,
   WEB_SEARCH,
   type IAgentTool,
-  type IWebSource,
 } from './agent-run.js';
-import { openableAddress, pageAddress } from './page-address.js';
+import { openableAddress, pageAddress } from './contract/page-address.js';
 import {
   WebSearchError,
   type IWebAccess,
+  type IWebUse,
+  type IWebSource,
+  type IWebOutcome,
   type IWebPage,
   type IWebResult,
   type TPageRefusal,
   type IWeatherAccess,
   type TWebCharge,
 } from './web-access.js';
-import { privateKindIn } from './withheld-words.js';
-
-/** What a run has used of the web, kept with it while it waits for its caller. */
-export interface IWebUse {
-  searches: number;
-  pages: number;
-  /** Addresses it asked for that may not be opened. */
-  refused: number;
-  /** The addresses its searches returned. */
-  found: string[];
-  /** Keep later rounds from substituting another lookup for a missing observation. */
-  observationUnavailable?: boolean;
-}
-
-export interface IWebOutcome {
-  text: string;
-  isError: boolean;
-  sources?: IWebSource[];
-}
+import { privateKindIn } from './contract/withheld-words.js';
 
 export interface IWebTools {
   tools: IAgentTool[];
@@ -54,7 +40,9 @@ interface IWebToolsOptions {
   weatherOnly?: boolean;
   fortuneZone?: string;
   /** The most of each the run may make; 0 leaves the tool out. */
-  bounds: { searches: number; pages: number };
+  bounds: { searches: number; pages: number; browser?: boolean };
+  /** Only this turn can authorize a new browser address. */
+  currentInput?: string;
   /** Words that must not leave with a search. */
   withhold: readonly string[];
   /** What the person wrote in the conversation. */
@@ -139,18 +127,28 @@ export function createWebTools(
     };
   };
 
-  const read = async (args: Record<string, unknown>, signal: AbortSignal) => {
+  const browser = bounds.browser && bounds.pages > 0 ? access?.browser : undefined;
+  const read = async (name: string, args: Record<string, unknown>, signal: AbortSignal) => {
     if (!access) return failed('Page access is disabled.');
     if (use.pages >= bounds.pages)
       return failed('No pages are left to read in this run. Answer with what you have.');
     if (use.refused >= MAX_REFUSED)
       return failed(
-        `${READ_PAGE} is closed for this run: too many addresses were refused. Answer with what you have.`,
+        `${name} is closed for this run: too many addresses were refused. Answer with what you have.`,
       );
     const asked = typeof args.url === 'string' ? args.url : '';
-    const url = openableAddress(asked, { found: use.found, said: said() });
+    const rendered = name !== READ_PAGE;
+    if (rendered && !browser) return failed('Browser access is disabled.');
+    const target = rendered
+      ? browserDestination(name, args, use, options.currentInput ?? '', withhold)
+      : undefined;
+    const url = rendered ? target?.url : openableAddress(asked, { found: use.found, said: said() });
     if (!url) {
       use.refused += 1;
+      if (rendered)
+        return failed(
+          'View refused. Use a public HTTPS URL from the current user message or search, a current link number, or a valid scroll direction.',
+        );
       return failed(
         `This address was not opened. Only an address that ${WEB_SEARCH} returned in this run, or that the person wrote, can be opened, exactly as it stands there.`,
       );
@@ -159,6 +157,20 @@ export function createWebTools(
     use.pages += 1;
     await spending({ webPages: 1 });
     stopWhenCancelled(signal);
+    if (target && browser) {
+      try {
+        const view = await browser(new URL(url), { signal, offset: target.offset, withhold });
+        stopWhenCancelled(signal);
+        if ('refused' in view) return failed(REFUSED[view.refused]);
+        const next = browserView(name, target, view, withhold);
+        if (!next) return failed('The browser could not return a safe view.');
+        use.position = next.position;
+        return next.result;
+      } catch {
+        stopWhenCancelled(signal);
+        return failed(REFUSED.unreachable);
+      }
+    }
     let page: IWebPage | { refused: TPageRefusal };
     try {
       page = await access.readPage(url, { maxChars: MAX_PAGE_CHARS, signal });
@@ -243,7 +255,7 @@ export function createWebTools(
   }
 
   const tools = [
-    ...(access ? webLookupTools(bounds) : []),
+    ...(access ? webLookupTools({ ...bounds, browser: !!browser }) : []),
     ...(observation && weatherLimit > 0 ? [observationTool] : []),
     ...(forecast && weatherLimit > 0 ? [forecastTool] : []),
     ...(options.fortuneZone ? [fortuneTool] : []),
@@ -258,7 +270,7 @@ export function createWebTools(
     use,
     async call(name, args, signal) {
       if (name === WEB_SEARCH) return search(args, signal);
-      if (name === READ_PAGE) return read(args, signal);
+      if (name === READ_PAGE || BROWSER_TOOL_NAMES.includes(name)) return read(name, args, signal);
       if (name === WEATHER_FORECAST || name === WEATHER_OBSERVATION)
         return weather(name, args, signal);
       if (name === DAILY_FORTUNE && options.fortuneZone) return fortune(args, options.fortuneZone);

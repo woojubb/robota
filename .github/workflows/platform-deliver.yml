@@ -102,6 +102,13 @@ jobs:
           install: 'false'
       - if: ${{ steps.plan.outputs.platform == 'true' || steps.full.outputs.platform == 'true' }}
         run: pnpm install --frozen-lockfile --filter robota-agent-server...
+      - name: Verify the isolated browser image before delivery
+        if: ${{ github.job == 'staging' && (steps.plan.outputs.platform == 'true' || steps.full.outputs.platform == 'true') }}
+        run: |
+          if test -f docker/agent-browser/Dockerfile; then
+            docker build -t robota-browser-check docker/agent-browser
+            docker run --rm --network none --entrypoint node robota-browser-check /opt/agent-browser/smoke.mjs
+          fi
       - if: ${{ steps.plan.outputs.platform == 'true' || steps.full.outputs.platform == 'true' }}
         run: pnpm --filter robota-agent-server deliver --env=${{ github.job }}
         env:

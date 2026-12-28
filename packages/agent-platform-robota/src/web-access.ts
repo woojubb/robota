@@ -4,8 +4,35 @@
  * stops when its signal aborts, and may throw; a failure is told to the agent and never ends its run.
  */
 
-import type { IWebSource } from './contract/agent-run.js';
+import type { IBrowserCapture, IWebSource } from './contract/agent-run.js';
 export type { IWebSource } from './contract/agent-run.js';
+
+/** Everything needed to navigate after the caller answers. No pixels or live browser session. */
+export interface IBrowserPosition {
+  url: string;
+  offset: number;
+  links: string[];
+}
+
+/** What a run has used of the web, kept with it while it waits for its caller. */
+export interface IWebUse {
+  searches: number;
+  pages: number;
+  /** Addresses it asked for that may not be opened. */
+  refused: number;
+  /** The addresses its searches returned. */
+  found: string[];
+  position?: IBrowserPosition;
+  /** Keep later rounds from substituting another lookup for a missing observation. */
+  observationUnavailable?: boolean;
+}
+
+export interface IWebOutcome {
+  text: string;
+  isError: boolean;
+  sources?: IWebSource[];
+  capture?: IBrowserCapture;
+}
 
 export interface IWebResult {
   title: string;
@@ -78,7 +105,23 @@ export interface IWeatherAccess {
   observation?: TObservation;
 }
 
+/** A read-only viewport. Only ordinary links may be offered, never controls or form actions. */
+export interface IBrowserPage {
+  url: string;
+  title: string;
+  text: string;
+  links: { name: string; url: string }[];
+  capture: IBrowserCapture;
+}
+
+/** The host isolates rendering and enforces public egress on every request and redirect. */
+export type TBrowserReader = (
+  url: URL,
+  options: { signal: AbortSignal; offset: number; withhold?: readonly string[] },
+) => Promise<IBrowserPage | { refused: TPageRefusal }>;
+
 export interface IWebAccess {
   search: TWebSearch;
   readPage: TWebPageReader;
+  browser?: TBrowserReader;
 }

@@ -35,27 +35,42 @@ const HEADERS = {
   accept: TYPES.join(','),
 };
 
-class Refused extends Error {
+export class Refused extends Error {
   constructor(readonly refusal: TPageRefusal) {
     super(refusal);
   }
 }
 
-export function webPageReader(deps: IEgressDeps = {}): TWebPageReader {
+/** Apply the same robots and pinned-address checks to text pages, browser pages and their assets. */
+export function publicPages(deps: IEgressDeps) {
   /** What the sites a run reads ask for, read once: a run hands all its pages the one signal it stops by. */
   const rulesInRun = new WeakMap<AbortSignal, Map<string, Promise<ISiteRule[]>>>();
-  return async (url, { maxChars, signal }) => {
+  return async function read<T>(
+    url: URL,
+    signal: AbortSignal,
+    take: (answer: Response, at: URL) => Promise<T>,
+    allow?: (target: URL) => boolean,
+    accept?: string,
+  ): Promise<T> {
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(PAGE_MS)]);
     const rules = rulesInRun.get(signal) ?? new Map<string, Promise<ISiteRule[]>>();
     rulesInRun.set(signal, rules);
     const admit = async (target: URL) => {
+      if (allow && !allow(target)) throw new Refused('not-allowed');
       const { origin } = target;
-      const asked = rules.get(origin) ?? rulesOf(origin, deps, bounded);
+      const asked = rules.get(origin) ?? rulesOf(origin, deps, bounded, allow);
       rules.set(origin, asked);
       if (!mayRead(await asked, target)) throw new Refused('not-allowed');
     };
+    return ask(url, deps, bounded, take, admit, accept);
+  };
+}
+
+export function webPageReader(deps: IEgressDeps = {}): TWebPageReader {
+  const read = publicPages(deps);
+  return async (url, { maxChars, signal }) => {
     try {
-      return await ask(url, deps, bounded, (answer, at) => pageOf(answer, at, maxChars), admit);
+      return await read(url, signal, (answer, at) => pageOf(answer, at, maxChars));
     } catch (error) {
       signal.throwIfAborted();
       return { refused: error instanceof Refused ? error.refusal : 'unreachable' };
@@ -68,6 +83,7 @@ async function rulesOf(
   origin: string,
   deps: IEgressDeps,
   signal: AbortSignal,
+  allow?: (target: URL) => boolean,
 ): Promise<ISiteRule[]> {
   const bounded = AbortSignal.any([signal, AbortSignal.timeout(RULES_MS)]);
   const read = async (answer: Response) => {
@@ -77,7 +93,12 @@ async function rulesOf(
     const whole = Math.max(text.lastIndexOf('\n'), text.lastIndexOf('\r')) + 1;
     return rulesFor(more ? text.slice(0, whole) : text, READER);
   };
-  return ask(new URL('/robots.txt', origin), deps, bounded, read).catch(() => []);
+  return ask(new URL('/robots.txt', origin), deps, bounded, read, async (target) => {
+    if (allow && !allow(target)) throw new Refused('not-allowed');
+  }).catch((error) => {
+    if (allow && error instanceof Refused && error.refusal === 'not-allowed') throw error;
+    return [];
+  });
 }
 
 /** One GET, followed where it leads while each address may be asked, and what `take` makes of its answer. */
@@ -87,6 +108,7 @@ async function ask<T>(
   signal: AbortSignal,
   take: (answer: Response, at: URL) => Promise<T>,
   admit?: (url: URL) => Promise<void>,
+  accept = HEADERS.accept,
 ): Promise<T> {
   let next = from;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
@@ -94,7 +116,13 @@ async function ask<T>(
     const url = pageAddress(next.href);
     if (!url || url.href.length > MAX_ADDRESS_CHARS) throw new Refused('not-allowed');
     await admit?.(url);
-    const exchange = await openEgressExchange(url, { headers: HEADERS }, {}, deps, signal);
+    const exchange = await openEgressExchange(
+      url,
+      { headers: { ...HEADERS, accept } },
+      {},
+      deps,
+      signal,
+    );
     if (!('response' in exchange))
       throw new Refused(exchange.reason === 'unresolvable' ? 'unreachable' : 'not-allowed');
     try {
@@ -110,13 +138,24 @@ async function ask<T>(
   throw new Refused('unreachable');
 }
 
-async function pageOf(answer: Response, at: URL, maxChars: number): Promise<IWebPage> {
+async function pageBody(answer: Response) {
   const stated = answer.headers.get('content-type') ?? '';
   const type = stated.split(';')[0]?.trim().toLowerCase() ?? '';
   if (!TYPES.includes(type)) throw new Refused('not-text');
   if (Number(answer.headers.get('content-length')) > PAGE_BYTES) throw new Refused('too-large');
   const { bytes, more } = await bodyOf(answer, PAGE_BYTES);
   if (more) throw new Refused('too-large');
+  return { type, bytes, stated };
+}
+
+export async function browserHtml(answer: Response): Promise<string> {
+  const { type, bytes, stated } = await pageBody(answer);
+  if (type !== 'text/html') throw new Refused('not-text');
+  return decoded(bytes, stated, charsetIn(bytes));
+}
+
+async function pageOf(answer: Response, at: URL, maxChars: number): Promise<IWebPage> {
+  const { type, bytes, stated } = await pageBody(answer);
   const { title, text, truncated } =
     type === 'text/html'
       ? extractHtml(decoded(bytes, stated, charsetIn(bytes)), maxChars)

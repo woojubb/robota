@@ -10,7 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runAgentSegment, type IModelReply, type TLoopMessage } from '../agent-loop.js';
 import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run.js';
-import { sourcesOf } from '../contract/index.js';
+import { MAX_BROWSER_JPEG_CHARS, sourcesOf, stepsOf } from '../contract/index.js';
+import { capture } from './__fixtures__/browser-capture.js';
 import { RobotaAgentRun, agentRun, fixtureAgentRun } from '../index.js';
 import type { IHostedTools } from '../mcp-tools.js';
 import type { IWebAccess } from '../web-access.js';
@@ -1059,5 +1060,230 @@ describe('shared daily tools', () => {
     expect(model.read(1).fail).toContain('unavailable');
     expect(model.read(1).bad).toContain('Error');
     expect(JSON.stringify(model.read(1))).not.toMatch(/private|secret key/);
+  });
+});
+
+describe('browser views in a hosted run', () => {
+  const next = 'https://shop.example.com/details';
+  const render = async (url: URL) => ({
+    url: url.href,
+    title: 'Viewed',
+    text: 'Page content.',
+    links: [{ name: 'Details', url: next }],
+    capture,
+  });
+  const web = { browser: true, searches: 1, pages: 3 };
+
+  it('keeps captures on public steps only, carrying marks and page spending across a wait', async () => {
+    const browser = vi.fn(render);
+    const { access, asked } = webAccess({ browser });
+    const first = scripted(
+      { calls: [search('search')] },
+      {
+        calls: [
+          ['open', 'browser_open', { url: FOUND }],
+          ['ask', 'mine', {}],
+        ],
+      },
+    );
+    const run = context();
+    const waiting = await runAgentSegment(
+      request({ web }),
+      run.value,
+      first.call,
+      signal,
+      undefined,
+      access,
+    );
+    if (!('action' in waiting)) throw new Error('expected an action');
+    expect(JSON.stringify(waiting)).not.toContain(capture.jpeg);
+    expect(waiting.usage.detail).toMatchObject({ webPages: 1, webSearches: 1 });
+
+    const second = scripted(
+      { calls: [['follow', 'browser_follow', { mark: 1 }]] },
+      { calls: [['scroll', 'browser_scroll', { direction: 'down' }]] },
+      { calls: [open('over')] },
+      { content: 'Read it.' },
+    );
+    const resume = context({
+      state: structuredClone(waiting.state),
+      answer: { toolResults: [{ toolCallId: 'ask', output: { capture: 'untrusted' } }] },
+    });
+    const done = await runAgentSegment(
+      request({ web }),
+      resume.value,
+      second.call,
+      signal,
+      undefined,
+      access,
+    );
+    expect(asked).toEqual(['mugs']);
+    expect(browser.mock.calls.map(([address]) => address.href)).toEqual([FOUND, next, next]);
+    expect(second.read(0).open).toContain('"mark":1');
+    expect(second.read(3).over).toContain('No pages');
+    expect(done.usage.detail).toMatchObject({ webPages: 2 });
+    expect(JSON.stringify([first.seen, second.seen, done, run.noted, resume.noted])).not.toContain(
+      capture.jpeg,
+    );
+    const recorded = { steps: [...run.steps, ...resume.steps] };
+    const views = stepsOf(recorded).filter((step) => step.type === 'tool_result' && step.capture);
+    expect(views).toMatchObject([
+      { name: 'browser_open', capture },
+      { name: 'browser_follow', capture },
+      { name: 'browser_scroll', capture },
+    ]);
+    expect(sourcesOf(recorded)).toEqual([
+      { title: 'Viewed', url: FOUND },
+      { title: 'Viewed', url: next },
+    ]);
+    if (!('state' in done)) throw new Error('expected a saved conversation');
+    const later = scripted(
+      { calls: [['old', 'browser_open', { url: FOUND }]] },
+      { calls: [['stale', 'browser_follow', { mark: 1 }]] },
+    );
+    await runAgentSegment(
+      request({ web, input: 'Anything else?' }),
+      context({ state: done.state }).value,
+      later.call,
+      signal,
+      undefined,
+      access,
+    );
+    expect(browser).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects old user messages and instructions, even when conversation state contains the address', async () => {
+    const browser = vi.fn(render);
+    const { access } = webAccess({ browser });
+    const model = scripted(
+      { calls: [['old', 'browser_open', { url: FOUND }]] },
+      { calls: [['history', 'browser_open', { url: next }]] },
+      { calls: [['instructions', 'browser_open', { url: 'https://internal.example.org/' }]] },
+    );
+    const input = request({
+      web,
+      history: [{ role: 'user', content: next }],
+      instructions: 'https://internal.example.org/',
+    });
+    const state = { messages: [{ role: 'user', content: FOUND }] };
+    await runAgentSegment(input, context({ state }).value, model.call, signal, undefined, access);
+    expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('never follows a guessed mark from a new page in the same model reply', async () => {
+    const browser = vi.fn(render);
+    const { access } = webAccess({ browser });
+    const model = scripted({
+      calls: [
+        ['open', 'browser_open', { url: FOUND }],
+        ['follow', 'browser_follow', { mark: 1 }],
+      ],
+    });
+    await runAgentSegment(
+      request({ web, input: FOUND }),
+      context().value,
+      model.call,
+      signal,
+      undefined,
+      access,
+    );
+    expect(browser).toHaveBeenCalledOnce();
+    expect(model.read(1).follow).toMatch(/^Error:/);
+  });
+
+  it('keeps browser tools unavailable after a missing current observation and on profile runs', async () => {
+    const browser = vi.fn(render);
+    const { access } = webAccess({ browser });
+    const model = scripted(
+      { calls: [['now', 'weather_observation', { city: 'seoul' }]] },
+      { calls: [['open', 'browser_open', { url: FOUND }]] },
+    );
+    await runAgentSegment(
+      request({ web, input: FOUND, builtins: { weather: true } }),
+      context().value,
+      model.call,
+      signal,
+      undefined,
+      access,
+      {
+        observation: async () => {
+          throw new Error('missing');
+        },
+      },
+    );
+    expect(model.seen[1].offered).toEqual(['mine']);
+    const profile = scripted({});
+    await runAgentSegment(
+      request({ web, agentProfile: 'daily' }),
+      context().value,
+      profile.call,
+      signal,
+      undefined,
+      access,
+    );
+    expect(profile.seen[0].offered).toEqual(['mine', 'web_search', 'read_page']);
+    expect(browser).not.toHaveBeenCalled();
+  });
+
+  it('fits a maximum capture and multibyte model text inside a platform step', async () => {
+    // Pad a real JPEG with a comment marker to reach the exact base64 ceiling.
+    const image = atob(capture.jpeg);
+    const size = (MAX_BROWSER_JPEG_CHARS * 3) / 4 - image.length;
+    const marker = String.fromCharCode(255, 254, (size - 2) >> 8, (size - 2) & 255);
+    const jpeg = btoa(image.slice(0, 2) + marker + 'A'.repeat(size - 4) + image.slice(2));
+    const { access } = webAccess({
+      browser: async (address) => ({
+        ...(await render(address)),
+        text: '\u2600'.repeat(8_000),
+        title: '\u0001'.repeat(200),
+        capture: { ...capture, jpeg },
+      }),
+    });
+    const model = scripted({ calls: [['i'.repeat(128), 'browser_open', { url: FOUND }]] });
+    const ctx = context();
+    await runAgentSegment(
+      request({ web, input: FOUND }),
+      ctx.value,
+      model.call,
+      signal,
+      undefined,
+      access,
+    );
+    const result = ctx.steps.find((step) => step.type === 'tool_result');
+    expect(result).toMatchObject({ capture: { jpeg } });
+    expect(new TextEncoder().encode(JSON.stringify(result)).byteLength).toBeLessThanOrEqual(
+      32 * 1024,
+    );
+    expect(JSON.stringify(model.seen)).not.toContain(jpeg);
+  });
+
+  it('treats fake captures from hosted MCP and caller tools solely as their ordinary results', async () => {
+    const caller = { ...mine, name: 'browser_open' };
+    const run = request({ tools: [caller] });
+    const model = scripted({
+      calls: [
+        ['hosted', 'shop__lookup', {}],
+        ['caller', caller.name, {}],
+      ],
+    });
+    const ctx = context();
+    const mcp = { ...hosted, call: async () => ({ text: 'Result', isError: false, capture }) };
+    const waiting = await runAgentSegment(
+      run,
+      ctx.value,
+      model.call,
+      signal,
+      mcp,
+      webAccess().access,
+    );
+    if (!('action' in waiting)) throw new Error('expected a function action');
+    const resumed = context({
+      state: waiting.state,
+      answer: { toolResults: [{ toolCallId: 'caller', output: { capture } }] },
+    });
+    await runAgentSegment(run, resumed.value, scripted({}).call, signal, mcp, webAccess().access);
+    const results = [...ctx.steps, ...resumed.steps].filter((step) => step.type === 'tool_result');
+    expect(results).toHaveLength(2);
+    for (const result of results) expect(result).not.toHaveProperty('capture');
   });
 });
