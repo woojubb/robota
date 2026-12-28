@@ -68,6 +68,36 @@ async function checkSameTab(submit, send) {
   assert.deepEqual(await send(click(page, 0)), { follow: 'https://page.invalid/same' });
   const base = await submit({ ...control, html: '<base target="_blank">' + links });
   assert.equal(base.interaction, undefined);
+  // A large catalog still has only a handful of clickable entries in the viewport.
+  const row =
+    '<tr><td><a href="/other">Other item</a></td><td>Distribution</td>' +
+    '<td>Archive</td><td>Build</td><td>Platform</td><td>' +
+    'a'.repeat(160) +
+    '</td></tr>';
+  const catalog = await submit({
+    ...control,
+    assets: [],
+    html:
+      '<!doctype html><h1>Catalog</h1><a href="/item">Latest item</a>' +
+      '<div hidden><table>' +
+      row.repeat(11000) +
+      '</table></div>',
+  });
+  assert.match(catalog.text, /Latest item/);
+  assert.doesNotMatch(catalog.text, /Other item/);
+  assert.equal(catalog.interaction?.targets.length, 1);
+  assert.deepEqual(await send(click(catalog, 0)), { follow: 'https://page.invalid/item' });
+  const changed = await submit({
+    ...control,
+    html: `<a href="/same" target="_self">Current tab</a><script>
+      document.querySelector('a').addEventListener('pointerdown', () => {
+        const base = document.createElement('base');
+        base.target = '_blank';
+        document.head.append(base);
+      });
+    </script>`,
+  });
+  await send(click(changed, 0), 422);
 }
 
 async function checkSequence(submit, send) {
