@@ -19,12 +19,9 @@ import {
   type TRunStatus,
 } from '@robota-sdk/agent-platform/client';
 
-import { runDefaults } from '../agent-run-defaults.js';
+import { requestSchema, runDefaults } from '../agent-run-request.js';
 import {
   AGENT_RUN,
-  MAX_MODEL_CALLS,
-  MAX_RUN_INSTRUCTIONS_CHARS,
-  MAX_RUN_OUTPUT_TOKENS,
   type IAgentRunAction,
   type IAgentRunAnswer,
   type IAgentRunRequest,
@@ -85,8 +82,24 @@ export function outputsOf(run: IFakeRun | undefined, action = 0): IAgentToolOutp
 const CREATED_AT = '2026-12-19T00:00:00.000Z';
 const EXPIRES_AT = '2026-12-19T00:56:00.000Z';
 
-function retryKey(body: ISubmitRunBody): string {
-  const request = body.request as IAgentRunRequest;
+interface IAgentSubmission {
+  body: ISubmitRunBody;
+  request: IAgentRunRequest;
+}
+
+function agentSubmission(encoded: string): IAgentSubmission | undefined {
+  let body: ISubmitRunBody;
+  try {
+    body = parseSubmitRun(JSON.parse(encoded));
+  } catch {
+    return undefined;
+  }
+  if (body.capability !== AGENT_RUN) return undefined;
+  const parsed = requestSchema.safeParse(body.request);
+  return parsed.success ? { body, request: parsed.data } : undefined;
+}
+
+function retryKey({ body, request }: IAgentSubmission): string {
   return stableStringify({ ...body, request: { ...request, ...runDefaults(request) } });
 }
 
@@ -241,19 +254,14 @@ export function fakePlatform(
     }
     if (method === 'PUT' && !match[2]) {
       state.putCalls += 1;
-      let body: ISubmitRunBody;
-      try {
-        body = parseSubmitRun(JSON.parse(String(init?.body)));
-      } catch {
-        return refusal(400, 'invalid_request', 'Invalid submission');
-      }
+      const submission = agentSubmission(String(init?.body));
+      if (!submission) return refusal(400, 'invalid_request', 'Invalid submission');
+      const { body, request } = submission;
       if (retired.has(id)) return refusal(409, 'run_conflict', 'id retired');
       const existing = runs.get(id);
       if (existing) {
-        if (
-          !body.request ||
-          retryKey(JSON.parse(existing.body) as ISubmitRunBody) !== retryKey(body)
-        )
+        const first = agentSubmission(existing.body);
+        if (!first || retryKey(first) !== retryKey(submission))
           return refusal(409, 'run_conflict', 'id used');
         return reply(200, view(existing));
       }
@@ -261,16 +269,6 @@ export function fakePlatform(
         state.refuseQuota -= 1;
         return refusal(429, 'quota_exceeded', 'too many runs', state.quota);
       }
-      if (body.capability !== AGENT_RUN) return refusal(400, 'invalid_request', 'capability');
-      const request = body.request as IAgentRunRequest;
-      if (!request) return refusal(400, 'invalid_request', 'request: required');
-      const { instructions = '', maxModelCalls = 1, maxOutputTokens = 1 } = request;
-      if (typeof request.input !== 'string' || request.input === '')
-        return refusal(400, 'invalid_request', 'input: required');
-      if (instructions.length > MAX_RUN_INSTRUCTIONS_CHARS)
-        return refusal(400, 'invalid_request', 'instructions: too long');
-      if (maxModelCalls > MAX_MODEL_CALLS || maxOutputTokens > MAX_RUN_OUTPUT_TOKENS)
-        return refusal(400, 'invalid_request', 'bounds');
       const run: IFakeRun = {
         id,
         status: 'queued',
@@ -298,13 +296,14 @@ export function fakePlatform(
       if (retired.has(id) && retired.get(id) !== identity)
         return refusal(409, 'run_conflict', 'id retired by another request');
       const existing = runs.get(id);
-      if (
-        existing &&
-        ('submission' in proof
-          ? stableStringify({ submission: JSON.parse(existing.body) }) !== identity
-          : proof.legacy.capability !== AGENT_RUN || existing.endUserId !== proof.legacy.endUserId)
-      )
-        return refusal(409, 'run_conflict', 'id used');
+      if (existing) {
+        const first = agentSubmission(existing.body);
+        const matches =
+          'submission' in proof
+            ? first && stableStringify({ submission: first.body }) === identity
+            : proof.legacy.capability === AGENT_RUN && existing.endUserId === proof.legacy.endUserId;
+        if (!matches) return refusal(409, 'run_conflict', 'id used');
+      }
       retired.set(id, identity);
       return reply(200, { present: existing !== undefined });
     }

@@ -74,6 +74,23 @@ function runAt(host: Awaited<ReturnType<typeof endpoint>>, id: string) {
   };
 }
 
+it('treats an occupied id without a stored proof as a conflict', async () => {
+  const fake = fakePlatform();
+  const id = 'unknown-owner';
+  const call = runAt(
+    { fetch: fake.fetch, base: 'https://example.test', key: 'test', close: () => {} },
+    id,
+  );
+  const body = { capability: AGENT_RUN, request: { input: 'hello' } };
+  expect(await call('PUT', body)).toEqual([202, undefined]);
+  const existing = fake.runs.get(id);
+  if (!existing) throw new Error('missing run');
+  existing.body = 'unavailable';
+  expect(await call('PUT', body)).toEqual([409, 'run_conflict']);
+  expect(await call('POST', { submission: body })).toEqual([409, 'run_conflict']);
+  expect(await call('GET')).toEqual([200, undefined]);
+});
+
 describe.each(['node', 'stand-in'] as const)('v1 retirement through %s', (kind) => {
   it.each([undefined, 102_400])(
     'accepts the proof for every allowed body at limit %s',
@@ -104,6 +121,22 @@ describe.each(['node', 'stand-in'] as const)('v1 retirement through %s', (kind) 
     try {
       const call = runAt(host, 'legacy-proof');
       expect(await call('POST', proof)).toEqual([413, 'payload_too_large']);
+    } finally {
+      await host.close();
+    }
+  });
+
+  it('refuses invalid defaults before comparing a retry to a valid request', async () => {
+    const host = await endpoint(kind);
+    try {
+      const call = runAt(host, 'null-defaults');
+      const body = { capability: AGENT_RUN, request: { input: 'hello' } };
+      expect(await call('PUT', body)).toEqual([202, undefined]);
+      for (const key of ['tools', 'connections', 'mcpServers', 'maxModelCalls']) {
+        const invalid = { ...body, request: { ...body.request, [key]: null } };
+        expect(await call('PUT', invalid), key).toEqual([400, 'invalid_request']);
+      }
+      expect(await call('POST', { submission: body })).toEqual([200, true]);
     } finally {
       await host.close();
     }
