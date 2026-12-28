@@ -1,6 +1,6 @@
 /** MCP stdio discovery and calls under the local owner's exact executable authority. */
 import {
-  MCPActivationAdmissionService, MCPDefinitionRegistry, buildCatalog, openMcpSession,
+  MCPActivationAdmissionService, MCPDefinitionRegistry, isMCPToolVisibleToModel, openMcpSession,
   type IMCPDiscovery,
 } from '@robota-sdk/agent-mcp';
 import { createStdioAdapter } from '@robota-sdk/agent-mcp/node';
@@ -130,33 +130,21 @@ async function withSession<T>(
   finally { await session.close(); }
 }
 
-export function selectDeskReadTools(service: IDeskLocalService, discovery: IMCPDiscovery): IDeskReadTool[] {
+function selectDeskReadTools(service: IDeskLocalService, discovery: IMCPDiscovery): IDeskReadTool[] {
   if (discovery.tools.state.kind !== 'supported')
     throw new Error('The local MCP server has no tools capability.');
   const tools: IDeskReadTool[] = [];
   for (const selected of service.readOnlyTools) {
     const found = discovery.tools.items.filter((tool) => tool.name === selected);
-    if (found.length !== 1) throw new Error('A declared local MCP tool is unavailable.');
-    const tool = found[0]!;
+    const tool = found[0];
+    if (found.length !== 1 || !tool || !isMCPToolVisibleToModel(tool))
+      throw new Error('A declared local MCP tool is unavailable.');
     if (tool.annotations?.readOnlyHint === false || tool.annotations?.destructiveHint === true)
       throw new Error('A declared local MCP tool is not read-only.');
     const inputSchema = tool.inputSchema as Record<string, unknown>;
     if (inputSchema['type'] !== 'object' || !safeSchema(inputSchema) ||
         Buffer.byteLength(JSON.stringify(inputSchema), 'utf8') > MAX_SCHEMA_BYTES)
       throw new Error('A local MCP tool schema is unsupported.');
-    if (tool.ui !== undefined) {
-      // Only this validated manifest entry may contribute to the model catalog.
-      const catalog = buildCatalog([{
-        serverId: service.alias, origin: 'local', transport: 'stdio',
-        discovery: {
-          identity: discovery.identity,
-          tools: { ...discovery.tools, items: [tool], state: { ...discovery.tools.state, count: 1 } },
-          prompts: { state: { kind: 'unsupported' }, items: [], pages: 0 },
-          resources: { state: { kind: 'unsupported' }, items: [], pages: 0 },
-        },
-      }]);
-      if (catalog.adopted.length + catalog.adapted.length !== 1) throw new Error('A declared local MCP tool is unavailable.');
-    }
     tools.push({
       name: selected,
       description: typeof tool.description === 'string'

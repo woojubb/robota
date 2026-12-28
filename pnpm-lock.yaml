@@ -1641,8 +1641,8 @@ importers:
         specifier: workspace:^
         version: link:../agent-local-host
       '@robota-sdk/agent-mcp':
-        specifier: npm:@robota-sdk/agent-mcp@3.4.1
-        version: 3.4.1
+        specifier: npm:@robota-sdk/agent-mcp@3.5.0
+        version: 3.5.0
       '@robota-sdk/agent-organization-host':
         specifier: workspace:^
         version: link:../agent-organization-host
@@ -5780,8 +5780,8 @@ packages:
     resolution: {integrity: sha512-gFpxeOiDkvzogxH5fwIiDcQ60BcYBJQcH8CPcWBiPzOFO9Wj/jubdM7aVZEVZRVTs0BVjcsLcVzOn3B6Jl135Q==}
     engines: {node: '>=22.12.0'}
 
-  '@robota-sdk/agent-mcp@3.4.1':
-    resolution: {integrity: sha512-llKw4il+RSaJ7k9FPcOfAH/otoODGVsl7ZRGTxmEwFrgf3CC5Vf6IeLjdaR2CXF4a1Qm10lWmNG/Gail4Pip+A==}
+  '@robota-sdk/agent-mcp@3.5.0':
+    resolution: {integrity: sha512-hm1o/8rxNEQCy4LY3dyNXclc8LKe20BwmUeaJaQyhnfz5bUzfP4NBL5PGYMklUigRRLXuTWHZr15pWHPtVSCfg==}
     engines: {node: '>=22.12.0'}
 
   '@robota-sdk/agent-organization@3.2.1':
@@ -16711,7 +16711,7 @@ snapshots:
 
   '@robota-sdk/agent-keyring@3.3.0': {}
 
-  '@robota-sdk/agent-mcp@3.4.1':
+  '@robota-sdk/agent-mcp@3.5.0':
     dependencies:
       '@modelcontextprotocol/client': 2.4.0
       '@modelcontextprotocol/core': 2.4.0
