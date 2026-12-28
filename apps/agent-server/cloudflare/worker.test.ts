@@ -136,7 +136,7 @@ it("tells a member's project of its account's day, by the limits of its variable
 const API = 'https://api.example';
 const operator = { authorization: `Bearer ${OPERATOR}`, 'content-type': 'application/json' };
 
-async function projectHeaders(
+async function createProject(
   server: ReturnType<typeof startWorker>,
   site: string,
   headers: Record<string, string>,
@@ -153,7 +153,11 @@ async function projectHeaders(
   const { secret } = (await post(`/v1/projects/${id}/keys`, { label: 'k' })) as {
     secret: string;
   };
-  return { authorization: `Bearer ${secret}`, 'content-type': 'application/json' };
+  return { id, headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' } };
+}
+
+async function projectHeaders(...args: Parameters<typeof createProject>) {
+  return (await createProject(...args)).headers;
 }
 
 it('accepts a proof of the largest submission through the hosted API and data store', async () => {
@@ -239,7 +243,64 @@ describe('looking things up on the web', () => {
     expect((await put({ ...submission, request: { input: 'hello' } })).status).toBe(409);
   });
 
-  it('is for the projects an operator made, and refused to those of members', async () => {
+  it('requires one current grant from the right project for each shared lookup', async () => {
+    const server = startWorker({ WEB_SEARCH: 'vercel-ai-gateway', PROJECT_WEB: '1', BROWSER: {} });
+    const member = await signedUp(server);
+    const { id, headers } = await createProject(server, SITE, member);
+    const another = await projectHeaders(server, SITE, member);
+    const profile = `${SITE}/v1/projects/${id}/connections/research`;
+    const save = (projectWebConsent: boolean) =>
+      server.fetch(profile, {
+        method: 'PUT',
+        headers: member,
+        body: JSON.stringify({
+          kind: 'agent-profile',
+          config: { webSearch: true, readPage: true, webBrowser: true, projectWebConsent },
+        }),
+      });
+    const submit = (run: string, fields: object, key = headers) =>
+      server.fetch(`${API}/v1/runs/${run}`, {
+        method: 'PUT',
+        headers: key,
+        body: JSON.stringify({
+          capability: 'agent.run@1',
+          request: { input: 'public facts', ...fields },
+        }),
+      });
+    const access = async () => {
+      const response = await server.fetch(`${API}/v1/project/capabilities`, { headers });
+      expect(response.status).toBe(200);
+      const view = (await response.json()) as ICapabilitiesView;
+      return view.capabilities.find((entry) => entry.id === 'agent.run@1')?.access?.web;
+    };
+    expect((await save(false)).status).toBe(200);
+    const named = { agentProfile: 'research' };
+    expect((await submit('run-draft', named)).status).toBe(403);
+    expect((await save(true)).status).toBe(200);
+    expect(await access()).toMatchObject({
+      search: { allowed: true, maxPerRun: 1 },
+      readPage: { allowed: true, maxPerRun: 2 },
+      browser: { allowed: true },
+    });
+    expect((await submit('run-other', WEB, another)).status).toBe(403);
+    expect((await submit('run-excess', { web: { searches: 2 } })).status).toBe(400);
+    expect(
+      (await submit('run-visual', { web: { browser: true, browserVision: true } })).status,
+    ).toBe(403);
+    expect((await submit('run-consent', named)).status).toBe(202);
+    expect(
+      (await submit('run-direct', { web: { searches: 1, pages: 2, browser: true } })).status,
+    ).toBe(202);
+    expect((await save(false)).status).toBe(200);
+    expect(await access()).toMatchObject({
+      search: { allowed: false },
+      readPage: { allowed: false },
+      browser: { allowed: false },
+    });
+    expect((await submit('run-withdrawn', WEB)).status).toBe(403);
+  });
+
+  it('keeps web off for members when a host has not opted in', async () => {
     const server = startWorker({ WEB_SEARCH: 'vercel-ai-gateway' });
     expect((await askFor(server, API, operator, WEB)).status).toBeLessThan(300);
     const member = await signedUp(server);

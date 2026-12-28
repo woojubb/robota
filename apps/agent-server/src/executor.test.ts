@@ -85,6 +85,14 @@ describe('looking things up from the executor', () => {
     });
   });
 
+  it('requires host opt-in as well as a configured service for ordinary projects', () => {
+    const opted = { ...env, ROBOTA_SERVER_PROJECT_WEB: '1' };
+    expect(webOffer(readConfig(opted))).toEqual({});
+    expect(
+      webOffer(readConfig({ ...opted, ROBOTA_SERVER_SEARXNG_URL: 'https://search.example.org' })),
+    ).toMatchObject({ web: 'operator-projects', projectWeb: true });
+  });
+
   it('cannot when nothing is set to search, and calls no model for it', async () => {
     const fetched = vi.fn();
     vi.stubGlobal('fetch', fetched);
