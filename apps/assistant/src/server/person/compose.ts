@@ -95,6 +95,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   Object.assign(ports, {
     thread: thread.port,
     turns: turns.port,
+    previews: turns.previews,
     own: own.port,
     agenda: agenda.port,
     memory: memory.port,
@@ -129,6 +130,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     },
     sessionEnded(session) {
       if (isOpened()) {
+        turns.previews.clear();
         connections.sessionEnded(session);
         delivery.port.sessionEnded(session);
       }

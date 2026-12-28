@@ -15,6 +15,7 @@ import type { TErrorCode } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts } from '../person/ports';
 import { isUsedUp } from './amounts';
+import type { TPreviews } from './browser';
 import type { TDrops } from './drops';
 import type { TEnds } from './ends';
 import { PATIENCE_MS, type TInput } from './input';
@@ -37,6 +38,7 @@ export interface IDriveParts {
   store: TStore;
   input: TInput;
   ends: TEnds;
+  previews: TPreviews;
   drops: TDrops;
   closed: () => boolean;
   /** Longer than any one call takes: then the alarm looks whether somebody still works on the turn. */
@@ -177,6 +179,7 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
         currentConnections(turn),
       refresh: ends.refresh,
       ready(turn, run) {
+        parts.previews.observe(turn, run);
         const action = run.action;
         if (!action) return true;
         const calls = askedOf(run)?.toolCalls ?? [];
@@ -239,7 +242,8 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
       moved(turn, run) {
         const now = doingOf(run, (tool) => ports.agent.doing(tool));
         const steps = stepsOf(run).length;
-        if (turn.reason || now.doing !== turn.doing || now.query !== turn.query || turn.tries > 0)
+        const captured = parts.previews.observe(turn, run);
+        if (captured || turn.reason || now.doing !== turn.doing || now.query !== turn.query || turn.tries > 0)
           write(turn, {
             reason: null,
             doing: now.doing,

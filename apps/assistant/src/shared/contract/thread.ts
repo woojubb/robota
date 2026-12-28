@@ -1,3 +1,5 @@
+import type { IBrowserCapture } from '@robota-sdk/agent-platform-robota/contract';
+
 import type { IActionView } from './actions';
 import type { IEntryView } from './agenda';
 import type { TErrorCode } from './errors';
@@ -72,7 +74,24 @@ export interface ITurnView {
   reason?: TErrorCode;
 }
 
+export interface IBrowserFrame {
+  action: 'open' | 'follow' | 'scroll';
+  site: string;
+  title: string;
+  capture: IBrowserCapture;
+}
+
+/** A transient projection of the person's run. Never part of a message, export or browser storage. */
+export interface IBrowserPreview {
+  person: string;
+  turn: string;
+  expiresAt: number;
+  frames: IBrowserFrame[];
+}
+
 export interface IChanges {
+  /** Remaining lifetime at the server snapshot. Browser and server clocks can disagree. */
+  browser?: (Omit<IBrowserPreview, 'expiresAt'> & { remainingMs: number })[];
   /** The order of change: ask for what came after it. */
   rev: number;
   items: IItem[];

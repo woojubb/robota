@@ -7,6 +7,16 @@ const positions = (known: { items: readonly { pos: number }[] }) =>
   known.items.map(({ pos }) => pos);
 
 describe('what the page knows', () => {
+  it('counts request time against browser previews and does not extend them on a replay', () => {
+    const now = performance.now();
+    const browser = [{ person: 'p1', turn: 't', remainingMs: 5000, frames: [] }];
+    const first = fromStart({ ...start({ browser }), requestedAt: now - 1500 });
+    expect(first.browser?.[0]?.expiresAt).toBeCloseTo(now + 3500);
+    const next = withChanges(first, changes({ browser }), now);
+    expect(next.browser?.[0]?.expiresAt).toBeCloseTo(now + 3500);
+    expect(withChanges(next, changes({ browser }), now - 6000).browser).toBeUndefined();
+  });
+
   it('puts new and changed items in their place by position', () => {
     const before = fromStart(start({ items: [item(4), item(2)] }));
     const after = withChanges(before, changes({ items: [item(6), item(4, { text: 'changed' })] }));

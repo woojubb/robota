@@ -91,6 +91,19 @@
     "answering": "지금 답하고 있어서 지울 수 없어요. 답이 끝난 뒤에 다시 눌러 주세요.",
     "more": "내 말 {count}개가 함께 지워져요."
   },
+  "browser": {
+    "title": "브라우저 미리보기",
+    "open": "페이지 열기",
+    "follow": "링크 이동",
+    "scroll": "스크롤",
+    "position": "{current} / {count}",
+    "alt": "{site} 화면 캡처, {position}",
+    "temporary": "미리보기는 5분 안에 사라져요.",
+    "expand": "화면 크게 보기",
+    "previous": "이전",
+    "next": "다음",
+    "close": "닫기"
+  },
   "temporary": {
     "title": "임시 웹 검색",
     "hint": "검색하기를 누르면 검색어를 Brave에 보내요. Desk는 검색어와 결과를 저장하거나 AI에 보내지 않아요. 개인정보는 입력하지 마세요.",

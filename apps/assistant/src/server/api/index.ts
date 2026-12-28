@@ -118,6 +118,11 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
       body,
       session,
     });
+    // A long poll can outlive the session that opened it. Check again before sending its images.
+    if (answer.body && typeof answer.body === 'object' && 'browser' in answer.body) {
+      const current = await directory.getSession(session, now());
+      if (current?.userId !== who.userId) return refuse('signed_out');
+    }
     if (route === 'GET /export' && answer.status === 200) return download(answer.body, now());
     const kept = KEEPS_COOKIE.has(route) ? cookies.renew(request, url) : undefined;
     return json(answer.body, answer.status, kept ? { 'set-cookie': kept } : {});

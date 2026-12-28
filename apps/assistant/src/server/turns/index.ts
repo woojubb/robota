@@ -7,6 +7,7 @@ import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
 import type { IHost, IPorts, ITurns } from '../person/ports';
 import { isUsedUp, messagesLeft } from './amounts';
+import { createPreviews } from './browser';
 import { createDrive } from './drive';
 import { createDrops } from './drops';
 import { createEnds } from './ends';
@@ -32,7 +33,8 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
   // Leaving stops callers, but the runs they left must still be settled and deleted.
   const drops = createDrops(core, host, () => false, LOOK_AGAIN_MS);
   const input = createInput(core, ports, store);
-  const ends = createEnds(core, ports, store, drops, input);
+  const previews = createPreviews(core, host, store, ports);
+  const ends = createEnds(core, ports, store, drops, input, previews);
   const parts = {
     core,
     ports,
@@ -40,6 +42,7 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
     store,
     input,
     ends,
+    previews,
     drops,
     closed,
     lookAgainMs: LOOK_AGAIN_MS,
@@ -114,7 +117,10 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
 
     async close(): Promise<boolean> {
       leaving = true;
+      previews.clear();
       await Promise.all([drives.asked.idle(), drives.own.idle()]);
+      // A final platform response could arrive while the callers were winding down.
+      previews.clear();
       core.change(() => {
         for (const lane of LANES) {
           const turn = store.open(lane);
@@ -214,13 +220,14 @@ export function createTurns(core: ICore, ports: IPorts, host: IHost) {
     },
     wakeAt() {
       if (leaving) return undefined;
-      const times = [store.nextTry(), drops.nextTry()].filter((at) => at !== undefined);
+      const times = [store.nextTry(), drops.nextTry(), previews.wakeAt()].filter((at) => at !== undefined);
       return times.length > 0 ? Math.min(...times) : undefined;
     },
     onWake(now) {
       for (const lane of LANES) drives[lane].wake(now);
       drops.wake(now);
+      previews.expire(now);
     },
   } satisfies IFeature;
-  return { port, feature };
+  return { port, feature, previews };
 }

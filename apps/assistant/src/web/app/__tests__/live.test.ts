@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { capture } from '../../../shared/__tests__/browser-capture';
 import type { IStart } from '../../../shared/contract';
 import { CallError } from '../client';
 import { PERSON_HEADER } from '../../../shared/contract';
@@ -280,5 +281,52 @@ describe('the desk of a person', () => {
     );
     await live.actions.call('GET /memories').catch(() => undefined);
     expect(out).toHaveBeenCalledTimes(1);
+  });
+
+  function previews() {
+    return [
+      {
+        person: 'p1',
+        turn: 't',
+        remainingMs: 5_000,
+        frames: [{ action: 'open' as const, title: 'Tea', site: 'tea.example.org', capture }],
+      },
+    ];
+  }
+
+  it.each([-600000, 600000])(
+    'expires offline views independently of a %i ms wall-clock skew',
+    async (skew) => {
+      const browser = previews();
+      vi.setSystemTime(Date.now() + skew);
+      const { live } = open({ browser }, { 'GET /changes': once(changes({ browser })) });
+      expect(live.desk().browser).toHaveLength(1);
+      await settle();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(live.desk().browser).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(live.desk().browser).toBeUndefined();
+    },
+  );
+
+  it('drops the live view when hidden and ignores a late, aborted response', async () => {
+    const browser = previews();
+    let finish: (() => void) | undefined;
+    const { live } = open(
+      { browser },
+      {
+        'GET /changes': () =>
+          new Promise((resolve) => {
+            finish = () => resolve(changes({ browser }));
+          }),
+      },
+    );
+    await settle();
+    expect(live.desk().browser).toHaveLength(1);
+    hide('hidden');
+    hide('visible');
+    finish?.();
+    await settle();
+    expect(live.desk().browser).toBeUndefined();
   });
 });

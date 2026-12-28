@@ -31,6 +31,10 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 - Desk looks up changing public facts in conversation, including follow-ups. It prefers primary sources
   and identifies what it could not verify. Leave ordinary conversation and private tasks local to the
   conversation, and respect requests to skip web access.
+- During a direct chat with web access, the agent can open a public page, follow a visible same-site
+  link or scroll. Only successful native browser steps can supply screenshots. Show the running and
+  latest answered turn to the signed-in owner for at most five minutes from composition. Leave images
+  out of the model, Desk conversation records and exports. Platform steps follow run retention.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
   name that is also an everyday word may leave where it stands alone.
 - City observations and forecasts use the search allowance and credit their sources. Providers receive

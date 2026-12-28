@@ -7,6 +7,7 @@ import { nextDay } from '../app/times';
 import { fill, useLocale, useWords } from '../app/words';
 import { words } from '../messages/thread';
 import { Button } from '../ui';
+import { BrowserPreview } from './BrowserPreview';
 import { whenWords } from './line';
 
 type TThreadWords = typeof words.ko;
@@ -44,7 +45,8 @@ interface ITurnLineProps {
 
 export function TurnLine({ turn, onActed }: ITurnLineProps) {
   const t = useWords(words);
-  const { items, call, refresh } = useDesk();
+  const { items, call, refresh, person, browser } = useDesk();
+  const preview = browser?.find((p) => p.person === person && p.turn === turn.id);
   const [asked, setAsked] = useState<'no' | 'yes' | 'failed'>('no');
   const said = useTurnWords(turn);
   // A failure can stand in the conversation as the assistant's own words.
@@ -73,6 +75,9 @@ export function TurnLine({ turn, onActed }: ITurnLineProps) {
           {turn.state === 'working' ? t.stop : t.stopWaiting}
         </Button>
       )}
+      {preview && turn.state === 'working' && asked !== 'yes' ? (
+        <BrowserPreview key={preview.turn} preview={preview} />
+      ) : null}
       {asked === 'failed' ? <p role="alert">{t.actFailed}</p> : null}
     </div>
   );

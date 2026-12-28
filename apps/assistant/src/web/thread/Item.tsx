@@ -2,7 +2,7 @@
 import { oneLine } from '@robota-sdk/service-kit/web';
 import { memo, useState } from 'react';
 
-import type { IEntryInput, IItem, INamedMemory } from '../../shared/contract';
+import type { IBrowserPreview, IEntryInput, IItem, INamedMemory } from '../../shared/contract';
 import { ActionCard } from '../actions';
 import { McpCard } from '../actions/McpCard';
 import { EntryCard } from '../agenda';
@@ -11,6 +11,7 @@ import { fill, useWords } from '../app/words';
 import { words } from '../messages/thread';
 import { PushCard } from '../push';
 import { Button, Icon } from '../ui';
+import { BrowserPreview } from './BrowserPreview';
 import { OutLink, Said } from './Said';
 
 const SOURCES_FIRST = 4;
@@ -68,12 +69,13 @@ function entryFrom(asked: string): Partial<IEntryInput> {
 
 interface IItemProps {
   item: IItem;
+  preview?: IBrowserPreview;
   /** What the person had said before it, when it promises something the agenda does not hold. */
   asked?: string;
   onPutOnAgenda: (entry: Partial<IEntryInput>) => void;
 }
 
-function Assistant({ item, asked = '', onPutOnAgenda }: IItemProps) {
+function Assistant({ item, preview, asked = '', onPutOnAgenda }: IItemProps) {
   const t = useWords(words);
   const { text, noted = [], sources = [], cards = [] } = item;
   // What was just made stands below as new.
@@ -82,6 +84,7 @@ function Assistant({ item, asked = '', onPutOnAgenda }: IItemProps) {
     <>
       {used.length > 0 ? <Memories label={t.fromMemory} memories={used} /> : null}
       {sources.length > 0 ? <p className="did">{t.fromWeb}</p> : null}
+      {preview ? <BrowserPreview key={preview.turn} preview={preview} /> : null}
       {text ? <Said text={text} /> : null}
       {sources.length > 0 ? <Sources sources={sources} /> : null}
       {item.cut ? <p className="remark">{t.cut}</p> : null}

@@ -126,6 +126,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
         if (actions.length > 0) ports.actions.forget(actions.map((row) => textOf(row, 'ref')));
         if (approvals.length > 0)
           ports.mcpApprovals.forget(approvals.map((row) => textOf(row, 'ref')));
+        if (removed.length > 0) ports.previews.prune();
         return removed.length;
       });
     },
@@ -245,6 +246,7 @@ export function createThread(core: ICore, ports: IPorts, _host: IHost) {
     return {
       ...changedAfter(after),
       ...(turn ? { turn } : {}),
+      ...ports.previews.view(),
       ...(next ? { next } : {}),
       messagesLeft: messagesLeft(core),
       lists: { agenda, memory, profile },

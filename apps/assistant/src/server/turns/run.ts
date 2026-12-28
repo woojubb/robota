@@ -14,6 +14,7 @@ import { cut, oneLine, visible } from '@robota-sdk/service-kit';
 
 import type { TDoing, TErrorCode } from '../../shared/contract';
 import type { TToolDoing } from '../person/feature';
+import { isBrowserTool } from './browser';
 
 const MAX_SOURCES = 8;
 const TITLE_CHARS = 200;
@@ -23,6 +24,7 @@ const QUERY_CHARS = 200;
 type TCall = Exclude<TAgentStep, { type: 'message' }>;
 /** The platform's own tools; a page that was read says more than a list of results. */
 const ofWeb = ({ name }: TCall): boolean =>
+  isBrowserTool(name) ||
   name === WEB_SEARCH ||
   name === READ_PAGE ||
   name === WEATHER_FORECAST ||
@@ -92,6 +94,7 @@ export function doingOf(
   const web = open.find(ofWeb);
   if (open.some(({ name }) => /^(companion|personal)_/u.test(name))) return { doing: 'reading' };
   if (
+    (web && isBrowserTool(web.name)) ||
     web?.name === READ_PAGE ||
     web?.name === WEATHER_FORECAST ||
     web?.name === WEATHER_OBSERVATION
