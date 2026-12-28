@@ -497,6 +497,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
           // A search costs money that a project's units do not count, and its words go to companies that
           // people who signed up were never told about.
           ...(env.WEB_SEARCH || env.SEARXNG_URL ? { web: 'operator-projects' as const } : {}),
+          browserConfigured: !!env.BROWSER && env.EXECUTOR_MODE !== 'fixture',
         },
         () => true,
       ),

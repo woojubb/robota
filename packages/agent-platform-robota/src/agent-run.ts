@@ -29,6 +29,8 @@ import {
   MAX_RUN_OUTPUT_TOKENS,
   MAX_TOOLS,
   MAX_TOOL_OUTPUT_CHARS,
+  MAX_WEB_PAGES,
+  MAX_WEB_SEARCHES,
   READ_PAGE,
   WEB_SEARCH,
   outputText,
@@ -104,14 +106,22 @@ export interface IAgentRunOptions {
    * search costs money no unit counts, and its words go to another company.
    */
   web?: 'operator-projects';
+  /** A remote executor may not report its browser. Only an explicit false rules it out. */
+  browserConfigured?: boolean;
   /** The executor has a city forecast port. */
   forecast?: boolean;
   /** The executor has a current observation port. */
   observation?: boolean;
 }
 
-function operatorAccess(options: IAgentRunOptions, context: ICapabilityContext): boolean {
-  return options.web === 'operator-projects' && context.ownerId === undefined;
+function webRestriction(options: IAgentRunOptions, scope: Pick<ICapabilityContext, 'ownerId'>) {
+  if (scope.ownerId !== undefined) return 'project_restricted';
+  return options.web === 'operator-projects' ? undefined : 'deployment_disabled';
+}
+
+function browserRestriction(options: IAgentRunOptions) {
+  if (options.browserConfigured === undefined) return 'not_reported';
+  return options.browserConfigured ? undefined : 'deployment_disabled';
 }
 
 function checkVisualInput(
@@ -120,7 +130,7 @@ function checkVisualInput(
   context: ICapabilityContext,
 ): void {
   if (!request.visualInput) return;
-  if (!operatorAccess(options, context))
+  if (webRestriction(options, context))
     throw new DomainError('invalid_request', 'visualInput: this project may not send screenshots');
   if (
     !request.input.trim() ||
@@ -147,8 +157,6 @@ function webOf(
   context: ICapabilityContext,
 ): Pick<IAgentRunRunRequest, 'web'> {
   if (!web) return {};
-  if (!operatorAccess(options, context))
-    throw new DomainError('invalid_request', 'web: this project may not look things up on the web');
   if (web.browserVision && (!web.browser || web.pages === 0))
     throw new DomainError(
       'invalid_request',
@@ -170,6 +178,11 @@ function webOf(
       'invalid_request',
       `tools: "${clash.name}" is the name of a tool that web brings`,
     );
+  const reason = webRestriction(options, context);
+  if (reason)
+    throw new DomainError('forbidden', 'web: this project may not look things up on the web', {
+      reason,
+    });
   const { searches = DEFAULT_WEB_SEARCHES, pages = DEFAULT_WEB_PAGES } = web;
   return { web: { ...web, searches, pages } };
 }
@@ -230,7 +243,12 @@ export function createAgentRunCapability(
         maxModelCalls,
       };
     },
-    check({ tools }) {
+    check({ tools, web }) {
+      // A renderer can be removed after a run was accepted. Its original proof must still normalize.
+      if (web?.browser && browserRestriction(options) === 'deployment_disabled')
+        throw new DomainError('forbidden', 'web.browser: this deployment has no browser', {
+          reason: 'deployment_disabled',
+        });
       tools.forEach(({ name, parameters }, index) => {
         const [first] = offeredParameters(parameters).refused;
         if (!first) return;
@@ -267,6 +285,21 @@ export function createAgentRunCapability(
         );
       }
       return parsed.data as IAgentRunAnswer;
+    },
+    describeAccess(scope, available) {
+      const reason = available ? webRestriction(options, scope) : 'capability_unavailable';
+      const bounds = (defaultPerRun: number, maxPerRun: number) =>
+        reason
+          ? { allowed: false, reason, defaultPerRun: 0, maxPerRun: 0 }
+          : { allowed: true, defaultPerRun, maxPerRun };
+      const browserReason = reason ?? browserRestriction(options);
+      return {
+        web: {
+          search: bounds(DEFAULT_WEB_SEARCHES, MAX_WEB_SEARCHES),
+          readPage: bounds(DEFAULT_WEB_PAGES, MAX_WEB_PAGES),
+          browser: browserReason ? { allowed: false, reason: browserReason } : { allowed: true },
+        },
+      };
     },
     describe: () => ({
       models: options.models,

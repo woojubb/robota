@@ -194,34 +194,32 @@ describe('looking things up on the web', () => {
   }
   const WEB = { web: { searches: 1, pages: 1 } };
 
-  it.each([false, true])(
-    'reports project access before a run with browser configured %s',
-    async (browser) => {
-      const server = startWorker({
-        WEB_SEARCH: 'vercel-ai-gateway',
-        ...(browser ? { BROWSER: {} } : {}),
-      });
-      const access = async (headers: Record<string, string>) => {
-        const response = await server.fetch(`${API}/v1/project/capabilities`, { headers });
-        expect(response.status).toBe(200);
-        const view = (await response.json()) as ICapabilitiesView;
-        return view.capabilities.find((entry) => entry.id === 'agent.run@1')?.access?.web;
-      };
-      const member = await projectHeaders(server, SITE, await signedUp(server));
-      const denied = { allowed: false, reason: 'project_restricted' };
-      expect(await access(member)).toMatchObject({
-        search: denied,
-        readPage: denied,
-        browser: denied,
-      });
-      const operated = await projectHeaders(server, API, operator);
-      expect(await access(operated)).toMatchObject({
-        search: { allowed: true, defaultPerRun: 3, maxPerRun: 8 },
-        readPage: { allowed: true, defaultPerRun: 2, maxPerRun: 5 },
-        browser: browser ? { allowed: true } : { allowed: false, reason: 'deployment_disabled' },
-      });
-    },
-  );
+  it.each([
+    { host: 'no binding', env: {}, browser: false },
+    { host: 'browser binding', env: { BROWSER: {} }, browser: true },
+    { host: 'fixture executor', env: { BROWSER: {}, EXECUTOR_MODE: 'fixture' }, browser: false },
+  ])('reports project access before a run with $host', async ({ env, browser }) => {
+    const server = startWorker({ WEB_SEARCH: 'vercel-ai-gateway', ...env });
+    const access = async (headers: Record<string, string>) => {
+      const response = await server.fetch(`${API}/v1/project/capabilities`, { headers });
+      expect(response.status).toBe(200);
+      const view = (await response.json()) as ICapabilitiesView;
+      return view.capabilities.find((entry) => entry.id === 'agent.run@1')?.access?.web;
+    };
+    const member = await projectHeaders(server, SITE, await signedUp(server));
+    const denied = { allowed: false, reason: 'project_restricted' };
+    expect(await access(member)).toMatchObject({
+      search: denied,
+      readPage: denied,
+      browser: denied,
+    });
+    const operated = await projectHeaders(server, API, operator);
+    expect(await access(operated)).toMatchObject({
+      search: { allowed: true, defaultPerRun: 3, maxPerRun: 8 },
+      readPage: { allowed: true, defaultPerRun: 2, maxPerRun: 5 },
+      browser: browser ? { allowed: true } : { allowed: false, reason: 'deployment_disabled' },
+    });
+  });
 
   it('still fences an absent ID when the web request was refused before admission', async () => {
     const server = startWorker({ WEB_SEARCH: 'vercel-ai-gateway' });

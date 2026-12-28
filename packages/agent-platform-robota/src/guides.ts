@@ -304,6 +304,24 @@ An agent makes at most \`maxModelCalls\` model calls, ${bounds.defaultModelCalls
           },
         ],
       },
+      {
+        title: 'Check web access before a run',
+        text: `From your backend, use the same project key you will use for the run. Find \`agent.run@1\` in \`capabilities\` and check \`access.web\`. The public catalogue describes the server. A saved profile selects tools within your project’s permissions.
+
+Check \`allowed\` on \`search\`, \`readPage\` and \`browser\` separately. For searches and page reads, \`defaultPerRun\` and \`maxPerRun\` describe one run, including any pauses. Check \`GET /v1/usage\` for project quotas. Browser views use the page allowance. Searches can send queries to external services and incur charges.
+
+A disabled tool includes a \`reason\`. Only operator-created projects can use hosted web tools (\`project_restricted\`). The host may have disabled a tool (\`deployment_disabled\`) or be unable to run the agent (\`capability_unavailable\`). Treat \`not_reported\` or missing access data as unconfirmed. A denied request returns HTTP 403 with \`error.reason\`. Correct malformed requests on HTTP 400.
+
+If hosted lookup is unavailable, omit \`web\`. Follow “Give the agent your tool” and replace \`find_order\` with a function such as \`search_catalog\` in \`request.tools\`. Validate each query before sending it anywhere. Return the matching source URLs with the tool output. An approved MCP connection can also provide tools.`,
+        code: [
+          {
+            title: 'Check web access',
+            language: 'bash',
+            source: `curl "{{api}}/v1/project/capabilities" \\
+  -H "Authorization: Bearer {{key}}"`,
+          },
+        ],
+      },
     ],
   };
 }
