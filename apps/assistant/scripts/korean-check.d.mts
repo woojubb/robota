@@ -105,6 +105,7 @@ export function runSet(set: {
     | 'answerWith'
     | 'startAgentRun'
     | 'isOver'
+    | 'webLookupTools'
     | 'forecastTool'
     | 'observationTool'
     | 'fortuneTool'

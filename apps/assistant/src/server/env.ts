@@ -11,6 +11,8 @@ export interface IEnv {
   SAY_LIMITER?: RateLimit;
   API_LIMITER?: RateLimit;
   MAIL_LIMITER?: RateLimit;
+  /** Only "1" enables the separate viewer. A stored key alone must never opt a host in. */
+  TEMPORARY_SEARCH?: string;
   /** Only for transient signed-in searches, never a platform run. */
   BRAVE_SEARCH_KEY?: string;
   PLATFORM_URL: string;

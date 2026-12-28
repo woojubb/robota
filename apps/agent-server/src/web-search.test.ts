@@ -1,4 +1,7 @@
+import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { text } from 'node:stream/consumers';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -127,6 +130,54 @@ describe('a search through the gateway', () => {
     ]);
     expect(logged.join()).not.toContain(query);
   });
+
+  it.each([302, 307])(
+    'refuses a %i in native fetch and sends only the fallback to the gateway',
+    async (status) => {
+      const calls: { path?: string; key?: string; body: string }[] = [];
+      const server = createServer(async (request, response) => {
+        calls.push({
+          path: request.url,
+          key: request.headers.authorization,
+          body: await text(request),
+        });
+        // A same-origin redirect would keep the authorization header and a 307 also the query.
+        if (calls.length === 1) response.writeHead(status, { location: '/leak' }).end();
+        else
+          response
+            .writeHead(200, { 'content-type': 'application/json' })
+            .end(JSON.stringify(second));
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      try {
+        const address = server.address();
+        if (!address || typeof address === 'string') throw new Error('Expected a loopback address');
+        const run = gatewayWebSearch({
+          apiKey: KEY,
+          model: 'anthropic/claude-haiku-5.5',
+          routing: ROUTING,
+          fetch: (url, init) => {
+            if (String(url) !== 'https://ai-gateway.vercel.sh/v4/ai/language-model')
+              throw new Error('Unexpected endpoint');
+            return fetch(`http://127.0.0.1:${address.port}/gateway`, init);
+          },
+          report: vi.fn(),
+        });
+        const answer = await run(query, { signal: new AbortController().signal, limit: 1 });
+        expect(calls.map((call) => call.path)).toEqual(['/gateway', '/gateway']);
+        for (const call of calls) expect(call.key).toBe(`Bearer ${KEY}`);
+        expect(calls.map((call) => JSON.parse(call.body).tools[0].id)).toEqual([
+          'gateway.parallel_search',
+          'gateway.perplexity_search',
+        ]);
+        expect(answer.results[0]?.title).toBe(second.content[1].result.results[0].title);
+        expect(answer.charge).toEqual({ chargeMicroUsd: 5_791, unstatedCharges: 1 });
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    },
+  );
 
   it('says what it was charged, over both services, and for which of them nobody said', async () => {
     const unpriced = structuredClone(none(first));
