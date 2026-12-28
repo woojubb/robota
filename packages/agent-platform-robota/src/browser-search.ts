@@ -38,6 +38,11 @@ const TOPIC = /^[\p{L}\p{N}][\p{L}\p{N} -]{0,79}$/u;
 const SENSITIVE =
   /\b(?:session|token|pin|passport|ssn|my (?:phone|email|address))\b|[a-z0-9-]{20}|\p{N}{5}|^[\p{N} -]+$/iu;
 
+/** Shared by explicit site searches and project-scoped general searches. */
+export function sensitiveTopic(normalized: string): boolean {
+  return CREDENTIAL_QUERY.test(normalized) || SENSITIVE.test(normalized);
+}
+
 export function publicSiteSearch(
   page: URL,
   observed: IBrowserSearch | undefined,
@@ -51,12 +56,7 @@ export function publicSiteSearch(
   const { term } = request;
   if (!term || term !== term.trim() || !TOPIC.test(term)) return;
   const normalized = term.normalize('NFKC');
-  if (
-    CREDENTIAL_QUERY.test(normalized) ||
-    SENSITIVE.test(normalized) ||
-    privateKindIn(term, withhold)
-  )
-    return;
+  if (sensitiveTopic(normalized) || privateKindIn(term, withhold)) return;
   const target = new URL(form.action);
   target.searchParams.set(form.field, term);
   const url = browserAddress(target.href, withhold);

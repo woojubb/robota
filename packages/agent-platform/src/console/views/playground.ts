@@ -18,7 +18,7 @@ import { asWords } from '../format.js';
 import { insist } from '../insist.js';
 import { apiUrl, client, endSession, errorText, guard, isSessionEnd, state } from '../state.js';
 import { refusal, runFacts, runPageOf, timeline, unconfirmed } from '../timeline.js';
-import { connectionKindsOf, needsConsent, visibleFields } from './connections.js';
+import { connectionKindsOf, selectionRestriction, visibleFields } from './connections.js';
 
 const sampleOf = (capability: ICapabilityView | undefined): Record<string, unknown> => {
   const value = capability?.detail.example;
@@ -120,14 +120,13 @@ function requestForm(
           (spec) =>
             spec.type === 'boolean' && !spec.memberConsentFor && entry.config[spec.key] === true,
         );
-        const enabled = selected
-          .filter((spec) => !needsConsent(fields, entry.config, spec.key))
-          .map((spec) => spec.label);
-        if (enabled.length < selected.length) enabled.push('Needs consent');
+        const labels = selected.map(
+          (spec) => selectionRestriction(project, fields, entry.config, spec.key) ?? spec.label,
+        );
         return el(
           'option',
           { value: entry.name },
-          `${entry.name} — ${enabled.join(', ') || 'No tools'}`,
+          `${entry.name} — ${[...new Set(labels)].join(', ') || 'No tools'}`,
         );
       }),
     );

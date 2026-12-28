@@ -875,9 +875,10 @@ describe('web on the Robota executor', () => {
 });
 
 describe('web and history on a host with the stand-in agent', () => {
-  async function setup() {
+  async function setup(projectWeb = false) {
     const host = createStandaloneHost({
-      capabilities: [fixtureAgentRun()],
+      capabilities: [fixtureAgentRun(0, projectWeb)],
+      connectionKinds: [createAgentProfileKind({ projectWeb })],
       operatorTokens: ['operator-token-for-tests'],
     });
     const { id: owner } = await host.accounts.create('ada@example.com', 'correct horse battery');
@@ -909,12 +910,33 @@ describe('web and history on a host with the stand-in agent', () => {
       if (submitted.status >= 400) return submitted;
       return { status: submitted.status, body: await settled(projectId, runId) };
     };
-    return { owned, operated, call, run, settled };
+    return { host, owned, operated, call, run, settled };
   }
   const named = (run: IRunView) =>
     (run.steps as { type: string; name?: string }[]).map(
       (step) => `${step.type}${step.name ? `:${step.name}` : ''}`,
     );
+
+  it('uses the saved member grant through the real ledger and returns only observed sources', async () => {
+    const { host, owned, run } = await setup(true);
+    await host.directory.putConnection(owned.id, 'research', {
+      kind: 'agent-profile',
+      config: { webSearch: true, readPage: true, projectWebConsent: true },
+    });
+    const request = { input: 'public gardens [fixture:search]', agentProfile: 'research' };
+    const { body } = await run(owned.id, 'run-member-lookup', request);
+    expect(body).toMatchObject({
+      status: 'succeeded',
+      usage: { detail: { webLookupSearches: 1, webPages: 1 } },
+    });
+    expect(sourcesOf(body).map((source) => source.url)).toContain(
+      'https://example.com/fixture/first',
+    );
+    await host.directory.deleteConnection(owned.id, 'research');
+    expect(
+      (await run(owned.id, 'run-member-after', { input: request.input, web: {} })).status,
+    ).toBe(403);
+  });
 
   it('serves an operator’s project and refuses a member’s', async () => {
     const { owned, operated, run } = await setup();

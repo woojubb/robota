@@ -2,6 +2,7 @@ import type { IExecutionContext } from '@robota-sdk/agent-platform';
 import { expect, it, vi } from 'vitest';
 import { runAgentSegment, type TModelCall } from '../agent-loop.js';
 import { AGENT_PROFILE_KIND, type IAgentRunRunRequest } from '../agent-run.js';
+import { RobotaAgentRun } from '../robota-agent-run.js';
 import { sourcesOf } from '../contract/read.js';
 import { WebSearchError, type IWebAccess } from '../web-access.js';
 import { capture } from './__fixtures__/browser-capture.js';
@@ -83,7 +84,9 @@ function example() {
         })),
       };
     });
-    return runAgentSegment(request, context, model, controller.signal, undefined, access);
+    return runAgentSegment(request, context, model, controller.signal, undefined, access, {
+      forecast: async () => ({ text: 'Sunny', source: { title: 'Forecast', url: page } }),
+    });
   };
   return { access, config, context, controller, model, request, run, steps };
 }
@@ -191,4 +194,139 @@ it('does not call a page reader when cancelled during a permission check', async
   };
   await expect(run([read(page)])).rejects.toMatchObject({ code: 'cancelled' });
   expect(access.readPage).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['Find https://example.org/archive#marble', 'marble'],
+  ['Find https://example.org/private?key=marble', 'marble'],
+  ['Search marble@example.org', 'marble'],
+  ['My api_key is marble', 'marble'],
+  ['My token is marble', 'marble'],
+  ['Please search "marble" on https://example.org/', 'marble'],
+  ['Call 202 555 0100 about the order', '555'],
+])(
+  'keeps a fragment of sensitive or site-specific input out of general search (%s)',
+  async (input, query) => {
+    const { request, run, access } = example();
+    request.input = input;
+    await run([search(query)]);
+    expect(access.search).not.toHaveBeenCalled();
+  },
+);
+
+it('rejects an invented address and drops a redirect that does not pass the public URL check', async () => {
+  const { request, run, access, steps } = example();
+  request.input = page;
+  access.readPage.mockResolvedValueOnce({
+    url: page + '?session=redacted',
+    title: 'Private',
+    text: 'Personal',
+    cut: false,
+  });
+  await run([read('https://invented.example/'), read(page)]);
+  expect(access.readPage.mock.calls.map(([url]) => url.href)).toEqual([page]);
+  expect(access.readPage.mock.calls[0]?.[1].browserWithhold).toEqual([]);
+  expect(sourcesOf({ steps })).toEqual([]);
+  expect(JSON.stringify(steps)).not.toContain('Personal');
+});
+
+it('fails queued work when the deployment has stopped offering shared service', async () => {
+  const { request, context, controller, access } = example();
+  const createProvider = vi.fn((): never => {
+    throw new Error('A disabled service must be refused before provider setup');
+  });
+  const host = new RobotaAgentRun({ createProvider, web: access });
+  await expect(host.execute(request, controller.signal, context)).rejects.toMatchObject({
+    reason: 'agent.run/web-unsupported',
+  });
+  expect(createProvider).not.toHaveBeenCalled();
+});
+
+it('keeps member weather usage separate from a paid search across a caller pause', async () => {
+  const { request, context, run, access } = example();
+  request.builtins = { weather: true };
+  request.tools = [{ name: 'ask', description: 'Ask', parameters: { type: 'object' } }];
+  const forecast = { name: 'weather_forecast', args: { city: 'seoul' } };
+  const first = await run([forecast, { name: 'ask', args: {} }]);
+  expect(first.usage.detail).toMatchObject({ webSearches: 1 });
+  expect(first.usage.detail).not.toHaveProperty('webLookupSearches');
+  context.state = first.state;
+  context.answer = { toolResults: [{ toolCallId: '1', output: 'yes' }] };
+  const second = await run([forecast, forecast, search('news')]);
+  expect(second.usage.detail).toMatchObject({ webSearches: 2, webLookupSearches: 1 });
+  expect(access.search).toHaveBeenCalledTimes(1);
+});
+
+it('rechecks consent after a pending usage reservation and before external IO', async () => {
+  const { context, config, run, access } = example();
+  context.spending = async (usage) => {
+    if (usage.detail.webLookupSearches) config.projectWebConsent = false;
+  };
+  await expect(run([search('news')])).rejects.toMatchObject({
+    reason: 'agent.run/web-revoked',
+    usage: { units: 1, detail: { chargeMicroUsd: 2 } },
+  });
+  expect(access.search).not.toHaveBeenCalled();
+});
+
+it('counts an explicitly requested site search once without allowing general search or screenshots', async () => {
+  const { request, access, model, run } = example();
+  request.input = 'Search "ocean" on ' + page;
+  request.projectWeb = { ...grant, browser: true };
+  access.browser.mockImplementation(async (url) => ({
+    url: url.href,
+    title: 'On site',
+    text: 'News',
+    links: [],
+    capture,
+    search: { action: 'https://example.org/search', field: 'q' },
+  }));
+  const siteSearch = { name: 'browser_search', args: {} };
+  const done = await run([open], [siteSearch, search('ocean')], [siteSearch]);
+  expect(access.search).not.toHaveBeenCalled();
+  expect(access.browser.mock.calls.map(([url]) => url.href)).toEqual([
+    page,
+    'https://example.org/search?q=ocean',
+  ]);
+  expect(done.usage.detail).toMatchObject({
+    webLookupSearches: 1,
+    webSearches: 1,
+    webPages: 2,
+    webBrowserPages: 2,
+  });
+  for (const [, options] of model.mock.calls) {
+    expect(options.tools.map((tool) => tool.name)).not.toContain('web_search');
+    expect(options.tools.map((tool) => tool.description).join(' ')).not.toMatch(
+      /screenshot|show that view/i,
+    );
+  }
+});
+
+it('cannot send caller headers, private URLs, or site searches with page-only permission', async () => {
+  const { request, access, run, config } = example();
+  config.webSearch = false;
+  const privateUrl = page + '?signature=short';
+  request.input = 'Search "ocean" on ' + page;
+  request.projectWeb = { ...grant, searches: 0, browser: true };
+  const headers = { Authorization: 'private' };
+  access.browser.mockResolvedValueOnce({
+    url: page,
+    title: 'On site',
+    text: 'News',
+    links: [],
+    capture,
+    search: { action: 'https://example.org/search', field: 'q' },
+  });
+  await run(
+    [{ name: 'browser_open', args: { url: page, headers } }],
+    [open],
+    [{ name: 'browser_search', args: {} }, read(privateUrl)],
+    [{ name: 'read_page', args: { url: page, headers } }],
+  );
+  expect(access.search).not.toHaveBeenCalled();
+  expect(access.browser.mock.calls.map(([url]) => url.href)).toEqual([page]);
+  expect(access.readPage.mock.calls.map(([url]) => url.href)).toEqual([page]);
+  expect(JSON.stringify([access.browser.mock.calls, access.readPage.mock.calls])).not.toContain(
+    'private',
+  );
 });

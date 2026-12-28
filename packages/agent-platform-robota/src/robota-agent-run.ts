@@ -39,6 +39,8 @@ export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig, IWeatherA
   mcpEgress?: () => IMCPHttpEgress;
   /** How a run with `web` searches and reads pages. Without it, such a run fails before it begins. */
   web?: IWebAccess;
+  /** Can be turned off independently of operator access while member runs are pending. */
+  projectWeb?: boolean;
 }
 
 /**
@@ -60,6 +62,10 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
     signal: AbortSignal,
     context: IExecutionContext,
   ): Promise<TExecutionOutcome<IAgentRunResult>> {
+    if (request.projectWeb && this.config.projectWeb !== true)
+      throw new ExecutionError('unavailable', 'Project web access is disabled', {
+        reason: 'agent.run/web-unsupported',
+      });
     const provider = this.config.createProvider?.(request.model);
     if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
     const { web, forecast, observation } = this.config;

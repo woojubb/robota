@@ -58,15 +58,21 @@ export const visibleFields = (
 ): IConnectionField[] =>
   project.ownerId === undefined ? kind.fields.filter((spec) => !isMemberField(spec)) : kind.fields;
 
-/** A profile may retain a draft selection while its owner has not granted consent. */
-export function needsConsent(
+/** A saved choice can outlive a permission or precede the owner's consent. */
+export function selectionRestriction(
+  project: IProjectView,
   fields: IConnectionField[],
   config: IConnectionView['config'],
   key: string,
-): boolean {
-  return fields.some(
-    (field) => field.memberConsentFor?.includes(key) && config[field.key] !== true,
-  );
+): string | undefined {
+  if (
+    project.ownerId !== undefined &&
+    fields.some((field) => field.key === key && field.operatorOnly)
+  )
+    return 'Unavailable';
+  if (fields.some((field) => field.memberConsentFor?.includes(key) && config[field.key] !== true))
+    return 'Needs consent';
+  return undefined;
 }
 
 /** An agent profile is a named connection, chosen once per request, apart from remote servers. */
@@ -116,7 +122,7 @@ export async function connections(project: IProjectView, tab: TTab): Promise<HTM
     const describe = (key: string, value: unknown): string => {
       if (typeof value !== 'boolean') return summary(value);
       if (!value) return 'Off';
-      return needsConsent(fields, connection.config, key) ? 'Needs consent' : 'On';
+      return selectionRestriction(project, fields, connection.config, key) ?? 'On';
     };
     for (const tester of testersOf(connection.kind)) {
       const test = el(
@@ -190,7 +196,7 @@ export async function connections(project: IProjectView, tab: TTab): Promise<HTM
         { class: 'facts' },
         ...Object.entries(connection.config).flatMap(([key, value]) => {
           const spec = fields.find((entry) => entry.key === key);
-          if (!spec && kind?.fields.some((entry) => entry.key === key)) return [];
+          if (!spec && (profiles || kind?.fields.some((entry) => entry.key === key))) return [];
           return [el('dt', {}, spec?.label ?? key), el('dd', {}, describe(key, value))];
         }),
         !secretless && el('dt', {}, kind?.secrets.label ?? 'Secrets'),

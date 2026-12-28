@@ -20,6 +20,8 @@ export interface IBrowserPosition {
 /** What a run has used of the web, kept with it while it waits for its caller. */
 export interface IWebUse {
   searches: number;
+  /** Project profiles keep their original weather allowance when web lookup is enabled. */
+  weather?: number;
   pages: number;
   /** Addresses it asked for that may not be opened. */
   refused: number;

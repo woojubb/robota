@@ -518,6 +518,23 @@ describe('agent profiles', () => {
     ]);
   });
 
+  it('does not advertise a saved selection after the host restricts its use', async () => {
+    const { page, id, tools, playground } = await setup();
+    // Simulate a configuration saved while the project still had this option.
+    await page.host.directory.putConnection(id, 'earlier', {
+      kind: 'profile',
+      config: { paid: true, removedSwitch: true },
+    });
+    await page.load(tools);
+    await showing('earlier');
+    expect(main()).toContain('Paid searchUnavailable');
+    expect(main()).not.toContain('removedSwitch');
+    await go(playground, 'Edit as JSON');
+    expect(control<HTMLSelectElement>('Agent profile').options[1]?.textContent).toBe(
+      'earlier — Unavailable',
+    );
+  });
+
   it('keeps operator profile tools independent of member consent', async () => {
     const { page, id, playground } = await setup(true);
     button('Add agent profile').click();
