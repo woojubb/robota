@@ -116,8 +116,8 @@ export const REQUEST_ERRORS: Partial<
   ],
   forbidden: [
     403,
-    'A project key may not do this.',
-    'A key works with runs and usage. Do the rest in the console.',
+    'The credential or project cannot use this operation or option.',
+    'Check the required credential. If reason is project_restricted, omit the restricted option. If it is deployment_disabled, the service does not offer that option here.',
   ],
   project_suspended: [
     403,

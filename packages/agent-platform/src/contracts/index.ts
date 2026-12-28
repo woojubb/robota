@@ -26,7 +26,8 @@ export interface IErrorBody {
     code: TErrorCode;
     message: string;
     /**
-     * On `quota_exceeded`: which limit, one of `LIMIT_REASONS` or a name of the deployment's own.
+     * On `quota_exceeded`, the limit from `LIMIT_REASONS` or the deployment.
+     * On `forbidden`, an option may be `project_restricted` or `deployment_disabled`.
      */
     reason?: string;
     /** When a daily limit starts over. Absent: a concurrency limit may clear or a permanent cap needs intervention. */
@@ -313,6 +314,8 @@ export interface ICapabilityView {
   available: boolean;
   /** The capability's own description; `example`, when present, is a valid request. */
   detail: Record<string, unknown>;
+  /** Project discovery only. A capability that omits this field makes no access claim. */
+  access?: Record<string, unknown>;
 }
 
 export interface ICapabilitiesView {

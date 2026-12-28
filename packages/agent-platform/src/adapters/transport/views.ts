@@ -74,12 +74,23 @@ export const usageView = (
   ...member,
 });
 
-export const capabilityView = (offer: ICapabilityOffer): ICapabilityView => ({
-  id: offer.capability.id,
-  unit: offer.capability.unit,
-  available: offer.isAvailable(),
-  detail: offer.capability.describe(),
-});
+export function capabilityView(offer: ICapabilityOffer, project?: IProject): ICapabilityView {
+  const { capability } = offer;
+  const view: ICapabilityView = {
+    id: capability.id,
+    unit: capability.unit,
+    available: offer.isAvailable(),
+    detail: capability.describe(),
+  };
+  if (project && capability.describeAccess) {
+    const { id: projectId, ownerId } = project;
+    view.access = capability.describeAccess(
+      { projectId, ...(ownerId !== undefined ? { ownerId } : {}) },
+      view.available,
+    );
+  }
+  return view;
+}
 
 export const connectionView = (connection: TConnectionSummary): IConnectionView => ({
   name: connection.name,

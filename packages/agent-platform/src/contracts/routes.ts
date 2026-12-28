@@ -77,6 +77,7 @@ export const MANAGEMENT_ROUTES = {
 
 /** What a project's backend calls with its key. */
 export const RUN_ROUTES = {
+  projectCapabilities: route('GET', '/v1/project/capabilities', 'project'),
   usage: route('GET', '/v1/usage', 'project'),
   runPut: route('PUT', '/v1/runs/:runId', 'project'),
   runGet: route('GET', '/v1/runs/:runId', 'project'),

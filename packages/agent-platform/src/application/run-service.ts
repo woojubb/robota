@@ -12,7 +12,7 @@ import {
 import type { ICapabilityContext } from '../domain/capability.js';
 import type { IProject, IRun } from '../domain/records.js';
 import { parseSubmitRun } from '../contracts/schemas.js';
-import { DomainError } from '../kernel/errors.js';
+import { DomainError, isOptionRefusal } from '../kernel/errors.js';
 import { sha256Hex, stableStringify } from '../kernel/ids.js';
 import type { CapabilityRegistry } from './capabilities/registry.js';
 import {
@@ -53,7 +53,16 @@ export class RunService {
       ...(project.ownerId ? { ownerId: project.ownerId } : {}),
       connections,
     };
-    const request = await capability.normalize(body.request, context);
+    let request: unknown;
+    try {
+      request = await capability.normalize(body.request, context);
+    } catch (error) {
+      // Only a definitive capability refusal can stand in for a missing digest during retirement.
+      // A permission failure while loading connections must still fail the lookup.
+      if (error instanceof DomainError && isOptionRefusal(error.code, error.detail.reason))
+        return { refusal: error };
+      throw error;
+    }
     const { previousRunId: previous, endUserId } = body;
     const requestDigest = await sha256Hex(
       stableStringify([
@@ -73,8 +82,9 @@ export class RunService {
   ): Promise<{ run: IRun; created: boolean }> {
     if (!RUN_ID_PATTERN.test(runId))
       throw new DomainError('invalid_request', `runId: ${RUN_ID_RULE}`);
-    const { capability, request, requestDigest, context, previous, endUserId } =
-      await this.normalized(project, body);
+    const normalized = await this.normalized(project, body);
+    if (normalized.refusal) throw normalized.refusal;
+    const { capability, request, requestDigest, context, previous, endUserId } = normalized;
     const submissionIdentity = await sha256Hex(stableStringify(['submission', body]));
     try {
       capability.check?.(request, context);

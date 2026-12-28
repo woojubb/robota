@@ -677,7 +677,8 @@ describe('the guide', () => {
           env: { PATH: process.env.PATH, HOME: home, NO_PROXY: '127.0.0.1' },
         });
         const answers = stdout.split(/\n(?=\{)/).map((line) => JSON.parse(line) as { id?: string });
-        const [, submitted, read] = answers;
+        const [catalogue, submitted, read] = answers;
+        expect(catalogue).toMatchObject({ contract: 'v1', capabilities: [{ id: TEXT_ECHO }] });
         expect(submitted?.id).toMatch(/^run-/);
         expect(read).toMatchObject({ id: submitted?.id, capability: TEXT_ECHO });
       } finally {
@@ -686,6 +687,17 @@ describe('the guide', () => {
       }
     },
   );
+
+  it('distinguishes public availability from project access and explains policy refusals', async () => {
+    await guide();
+    const discovery = document.getElementById('guide-discovery')?.closest('section');
+    for (const field of ['/v1/capabilities', '/v1/project/capabilities', 'access']) {
+      expect(discovery?.textContent).toContain(field);
+    }
+    for (const reason of ['project_restricted', 'deployment_disabled']) {
+      expect(main()).toContain(reason);
+    }
+  });
 
   it('links retries to the v1 recovery example and distinguishes permanent retirement caps', async () => {
     await guide();

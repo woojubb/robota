@@ -20,6 +20,13 @@ export interface IErrorDetail {
   resetsAt?: string;
 }
 
+/** Only an explicit option policy makes a forbidden submission definitive for retries and cleanup. */
+export function isOptionRefusal(code: string, reason?: string): boolean {
+  return (
+    code === 'forbidden' && (reason === 'project_restricted' || reason === 'deployment_disabled')
+  );
+}
+
 export class DomainError extends Error {
   constructor(
     readonly code: TErrorCode,

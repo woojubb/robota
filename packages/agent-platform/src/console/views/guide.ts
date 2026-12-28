@@ -80,7 +80,7 @@ function sharedSections(): ISection[] {
           title: 'Put the key in your shell once',
           source: `export ${KEY_PLACEHOLDER.slice(1)}="your project key"
 
-curl "{{api}}/v1/usage" \\
+curl "{{api}}/v1/project/capabilities" \\
   -H "Authorization: Bearer {{key}}"`,
         }),
         words(
@@ -316,7 +316,12 @@ function discovery(): ISection {
     id: 'discovery',
     title: 'What runs here',
     content: [
-      words('`GET /v1/capabilities` needs no key and lists this with an example request for each.'),
+      words(
+        '`GET /v1/capabilities` lists the capabilities this service offers and gives example requests. This public list is the same for everyone.',
+      ),
+      words(
+        'Send `GET /v1/project/capabilities` from your server with a project key. Check `available` for executor availability and `access` for options that the capability reports for your project. If `access` is missing, permissions are unknown. The service checks them again when you submit.',
+      ),
       table(
         ['Capability', 'Counted in', 'Now'],
         state.capabilities.map((capability) => [

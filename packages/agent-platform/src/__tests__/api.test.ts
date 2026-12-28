@@ -362,7 +362,10 @@ describe('accounts, sign-in and ownership', () => {
           ...echo,
           capability: {
             ...echo.capability,
-            describeAccess: ({ ownerId }, available) => ({ member: ownerId !== undefined, available }),
+            describeAccess: ({ ownerId }, available) => ({
+              member: ownerId !== undefined,
+              available,
+            }),
           },
         },
         confirmedAddBinding(),

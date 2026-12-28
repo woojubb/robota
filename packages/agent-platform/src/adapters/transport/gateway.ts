@@ -219,6 +219,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const waitMs = (ctx: IContext): number =>
     Math.min(Math.max(0, number(ctx.url, 'wait', 0)), WAIT_MAX_SECONDS) * 1000;
 
+  const catalogue = (scope?: IProject): ICapabilitiesView => ({
+    contract: CONTRACT_VERSION,
+    capabilities: deps.capabilities.list().map((offer) => capabilityView(offer, scope)),
+    connectionKinds: (deps.connectionKinds ?? []).map((kind) => ({
+      kind: kind.kind,
+      ...kind.describe(),
+    })),
+  });
+
   const system: Record<keyof typeof SYSTEM_ROUTES, THandler> = {
     health: () => json(200, { ok: true }),
     ready: async () => {
@@ -230,17 +239,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         ),
       });
     },
-    capabilities: () => {
-      const view: ICapabilitiesView = {
-        contract: CONTRACT_VERSION,
-        capabilities: deps.capabilities.list().map(capabilityView),
-        connectionKinds: (deps.connectionKinds ?? []).map((kind) => ({
-          kind: kind.kind,
-          ...kind.describe(),
-        })),
-      };
-      return json(200, view);
-    },
+    capabilities: () => json(200, catalogue()),
   };
 
   const sessionCookie = (ctx: IContext, value: string, maxAge: number): string => {
@@ -557,8 +556,9 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       );
       if (restricted && (await deps.directory.getProject(projectId)).ownerId !== undefined)
         throw new DomainError(
-          'invalid_request',
+          'forbidden',
           `config.${restricted.key}: only operator projects can enable this option`,
+          { reason: 'project_restricted' },
         );
       const saved = await deps.directory.putConnection(projectId, ctx.params.name ?? '', {
         kind: kind.kind,
@@ -804,6 +804,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
 
   const runs: Record<keyof typeof RUN_ROUTES, THandler> = {
+    projectCapabilities: (ctx) => {
+      const scope = project(ctx);
+      if (scope.status === 'suspended')
+        throw new DomainError('project_suspended', 'This project is suspended');
+      return json(200, catalogue(scope));
+    },
     usage: async (ctx) => json(200, await usageOf(project(ctx))),
     runPut: async (ctx) => {
       deps.sweeper?.sweepIfDue();
