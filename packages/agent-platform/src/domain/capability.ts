@@ -1,4 +1,4 @@
-import type { IConnectionField, IConnectionKindView } from '../contracts/index.js';
+import type { IConnectionKindView } from '../contracts/index.js';
 import type { IConnectionAttention } from './records.js';
 
 /**
@@ -37,10 +37,6 @@ export interface ICapability<TRequest = unknown> {
    */
   normalizeAnswer?(raw: unknown, actionRequest: unknown): unknown;
 }
-
-/** Owner consent records belong only to projects with an account owner. */
-export const isMemberField = (field: IConnectionField): boolean =>
-  field.memberOnly === true || field.memberConsentFor !== undefined;
 
 /**
  * A kind of connection a project can define, such as an MCP server. The kit stores connections of any

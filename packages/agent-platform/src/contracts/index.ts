@@ -398,6 +398,10 @@ export interface IConnectionField {
   memberConsentFor?: string[];
 }
 
+/** Owner consent records belong only to projects with an account owner. */
+export const isMemberField = (field: IConnectionField): boolean =>
+  field.memberOnly === true || field.memberConsentFor !== undefined;
+
 export interface IConnectionKindView {
   kind: string;
   title: string;

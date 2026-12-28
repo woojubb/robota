@@ -2,11 +2,10 @@ import { AccountMail } from '../../application/account-mail.js';
 import { isWellFormedEmail } from '../../application/accounts.js';
 import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
-import {
-  isMemberField,
-  type ICapabilityContext,
-  type IConnectionKind,
-  type ISignInOutcome,
+import type {
+  ICapabilityContext,
+  IConnectionKind,
+  ISignInOutcome,
 } from '../../domain/capability.js';
 import type { IProject, TConnectionSummary } from '../../domain/records.js';
 import { derivedSecretBox, type ISecretBox } from '../../kernel/secret-box.js';
@@ -33,6 +32,7 @@ import type {
 } from '../../application/services.js';
 import type { ISweeper } from '../../application/sweeper.js';
 import {
+  isMemberField,
   CONTRACT_VERSION,
   ID_PATTERN,
   MANAGEMENT_ROUTES,

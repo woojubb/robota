@@ -5,13 +5,13 @@
  */
 import {
   TERMINAL_RUN_STATUSES,
+  isMemberField,
   type ICapabilityView,
   type IConnectionField,
   type IConnectionKindView,
   type IConnectionView,
   type IProjectView,
 } from '../../contracts/index.js';
-import { isMemberField } from '../../domain/capability.js';
 import { confirmButton } from '../confirm.js';
 import { check, el, field, instant, link } from '../dom.js';
 import { count } from '../format.js';
