@@ -26,6 +26,14 @@ export async function checkProjectWeb(
     });
 }
 
+// The general digit guard also matches compact calendar dates. Defer to the existing
+// date/phone distinction, while checking the original text for credentials and withheld words.
+function sensitivePhrase(text: string): boolean {
+  return sensitiveTopic(
+    text.replace(/\b(?:19|20)\d{6}\b/gu, (part) => (privateKindIn(part, []) ? part : 'date')),
+  );
+}
+
 /**
  * The model selects a phrase from the current question. Send the user's spelling, so a tool result,
  * private instructions or earlier messages cannot inject their own text into an outbound query.
@@ -33,18 +41,23 @@ export async function checkProjectWeb(
 export function projectQuery(input: string, query: string): string | undefined {
   if (!query) return;
   const question = input.normalize('NFKC').replace(/\s+/gu, ' ');
-  // A word from a private link or email is not a public topic just because it appears in the input.
-  const visible = question
-    .split(' ')
-    .map((word) => (/[@=#\\/]/u.test(word) ? '' : word))
-    .join(' ');
+  // Check credential labels before dropping assignments. Removing 'password=' first would
+  // authorize its value, including any later words of a quoted password.
+  const words = question
+    .replace(/ ?([@=]) ?/gu, '$1')
+    .replace(/@[\p{L}\p{N}-]+(?: ?\. ?[\p{L}\p{N}-]+)+/gu, (host) => host.replaceAll(' ', ''))
+    .split(' ');
+  const labels = words.filter((word) => !/^https?:\/\//iu.test(word)).join(' ');
   if (
-    sensitiveTopic(visible.replace(/[_-]/gu, ' ')) ||
-    privateKindIn(visible, []) ||
-    /\p{Default_Ignorable_Code_Point}/u.test(visible) ||
-    sensitiveTopic(query)
+    sensitivePhrase(labels.replace(/[._-]/gu, ' ')) ||
+    /\p{Default_Ignorable_Code_Point}/u.test(question) ||
+    sensitivePhrase(query)
   )
     return;
+  // Spaced addresses and assignments are now each a single field. Mask the complete field
+  // so neither side can be selected and the model cannot join phrases across it.
+  const visible = words.map((word) => (/[@=#\\/]/u.test(word) ? '' : word)).join(' ');
+  if (privateKindIn(visible, [])) return;
   const folded = visible.toLowerCase();
   const target = query.toLowerCase();
   for (let at = folded.indexOf(target); at !== -1; at = folded.indexOf(target, at + 1)) {

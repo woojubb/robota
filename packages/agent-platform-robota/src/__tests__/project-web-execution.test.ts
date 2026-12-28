@@ -201,6 +201,15 @@ it.each([
   ['Find https://example.org/private?key=marble', 'marble'],
   ['Search marble@example.org', 'marble'],
   ['My api_key is marble', 'marble'],
+  ['My api_key= marble', 'marble'],
+  ['My password= marble', 'marble'],
+  ['contact marble @ example.org', 'marble'],
+  ['contact marble @ example.org', 'example'],
+  ['My password= "red marble"', 'marble'],
+  ['Token=\nmarble', 'marble'],
+  ['API-KEY\uFF1D\u00A0marble', 'marble'],
+  ['My session_id= marble', 'marble'],
+  ['Contact marble@ example.org', 'example'],
   ['My token is marble', 'marble'],
   ['Please search "marble" on https://example.org/', 'marble'],
   ['Call 202 555 0100 about the order', '555'],
@@ -213,6 +222,13 @@ it.each([
     expect(access.search).not.toHaveBeenCalled();
   },
 );
+
+it('allows a public phrase beside a private address without making its fragments searchable', async () => {
+  const { request, run, access } = example();
+  request.input = 'Find ocean news and contact marble @ example.org';
+  await run([search('marble'), search('example'), search('ocean news')]);
+  expect(access.search.mock.calls.map(([query]) => query)).toEqual(['ocean news']);
+});
 
 it('rejects an invented address and drops a redirect that does not pass the public URL check', async () => {
   const { request, run, access, steps } = example();
@@ -329,4 +345,24 @@ it('cannot send caller headers, private URLs, or site searches with page-only pe
   expect(JSON.stringify([access.browser.mock.calls, access.readPage.mock.calls])).not.toContain(
     'private',
   );
+});
+
+it.each(['KOSPI', '20261219 KOSPI'])(
+  'allows the public topic %s beside a compact date',
+  async (topic) => {
+    const { request, run, access } = example();
+    request.input = 'What is the 20261219 KOSPI close?';
+    await run([search(topic)]);
+    expect(access.search.mock.calls.map(([query]) => query)).toEqual([topic]);
+  },
+);
+
+it.each([
+  ['My password = 20261219', '20261219'],
+  ['Contact marble @ example . org', 'org'],
+])('keeps private labels and spaced domain fragments protected (%s)', async (input, query) => {
+  const { request, run, access } = example();
+  request.input = input;
+  await run([search(query)]);
+  expect(access.search).not.toHaveBeenCalled();
 });

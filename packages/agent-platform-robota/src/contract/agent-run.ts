@@ -80,7 +80,7 @@ export const FORECAST_CITIES = [
 ] as const;
 
 export interface IAgentBuiltins {
-  /** City observations and forecasts available on this host. Shares the search limit when web is also selected. */
+  /** City observations and forecasts available on this host. Shares an operator search budget. Member grants keep a separate weather allowance. */
   weather?: boolean;
   /** A local reading for entertainment. No personal details or network access. */
   dailyFortune?: boolean;
