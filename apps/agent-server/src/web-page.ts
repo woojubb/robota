@@ -19,6 +19,9 @@ import { mayRead, rulesFor, type ISiteRule } from './robots.js';
 /** For everything one page takes: redirects, the rules of its site and its text. */
 const PAGE_MS = 10_000;
 const PAGE_BYTES = 3_000_000;
+// A rendered index can be larger than a text read. The separate renderer envelope still bounds
+// the serialized document together with all of its assets.
+const BROWSER_HTML_BYTES = 4_000_000;
 /** A site slow to say its rules does not use up the time of the page. */
 const RULES_MS = 2_000;
 const RULES_BYTES = 512_000;
@@ -142,24 +145,25 @@ async function ask<T>(
   throw new Refused('unreachable');
 }
 
-async function pageBody(answer: Response) {
+async function pageBody(answer: Response, purpose: 'render' | 'read') {
   const stated = answer.headers.get('content-type') ?? '';
   const type = stated.split(';')[0]?.trim().toLowerCase() ?? '';
-  if (!TYPES.includes(type)) throw new Refused('not-text');
-  if (Number(answer.headers.get('content-length')) > PAGE_BYTES) throw new Refused('too-large');
-  const { bytes, more } = await bodyOf(answer, PAGE_BYTES);
+  if (purpose === 'render' ? type !== 'text/html' : !TYPES.includes(type))
+    throw new Refused('not-text');
+  const limit = purpose === 'render' ? BROWSER_HTML_BYTES : PAGE_BYTES;
+  if (Number(answer.headers.get('content-length')) > limit) throw new Refused('too-large');
+  const { bytes, more } = await bodyOf(answer, limit);
   if (more) throw new Refused('too-large');
   return { type, bytes, stated };
 }
 
 export async function browserHtml(answer: Response): Promise<string> {
-  const { type, bytes, stated } = await pageBody(answer);
-  if (type !== 'text/html') throw new Refused('not-text');
+  const { bytes, stated } = await pageBody(answer, 'render');
   return decoded(bytes, stated, charsetIn(bytes));
 }
 
 async function pageOf(answer: Response, at: URL, maxChars: number): Promise<IWebPage> {
-  const { type, bytes, stated } = await pageBody(answer);
+  const { type, bytes, stated } = await pageBody(answer, 'read');
   const { title, text, truncated } =
     type === 'text/html'
       ? extractHtml(decoded(bytes, stated, charsetIn(bytes)), maxChars)

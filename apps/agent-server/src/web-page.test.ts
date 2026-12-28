@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { rulesFor } from './robots.js';
-import { webPageReader } from './web-page.js';
+import { browserHtml, webPageReader } from './web-page.js';
 
 vi.mock('./robots.js', async (original) => {
   const actual = await original<typeof import('./robots.js')>();
@@ -370,5 +370,24 @@ describe("a site's own rules", () => {
     });
     expect(await read('https://museum.example/')).toMatchObject({ title: 'Opening hours' });
     expect(sent.map(({ url }) => url)).not.toContain('https://platform-data.internal/');
+  });
+});
+
+describe('isolated browser HTML input', () => {
+  it('accepts the full bounded HTML document for rendering', async () => {
+    const document = ARTICLE.padEnd(4_000_000);
+    const body = await browserHtml(html(document));
+    expect(body.length).toBe(document.length);
+    expect(body.startsWith(ARTICLE)).toBe(true);
+  });
+
+  it('refuses both declared and streamed overflow before rendering', async () => {
+    const declared = html(ARTICLE);
+    declared.headers.set('content-length', '4000001');
+    await expect(browserHtml(declared)).rejects.toMatchObject({ refusal: 'too-large' });
+    expect(declared.bodyUsed).toBe(false);
+    await expect(browserHtml(html(ARTICLE.padEnd(4_000_001)))).rejects.toMatchObject({
+      refusal: 'too-large',
+    });
   });
 });
