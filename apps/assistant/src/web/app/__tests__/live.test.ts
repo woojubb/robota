@@ -309,6 +309,38 @@ describe('the desk of a person', () => {
     },
   );
 
+  it('revalidates a preview from a hidden start on first visibility even at the same revision', async () => {
+    hide('hidden');
+    const browser = previews();
+    const { live, of } = open(
+      { browser },
+      { 'GET /changes': once(changes({ rev: 10, browser })) },
+    );
+    await settle();
+    expect(live.desk().browser).toBeUndefined();
+    expect(of('GET /changes')).toHaveLength(0);
+    hide('visible');
+    await settle();
+    expect(of('GET /changes').map(([, input]) => input?.query)).toEqual([
+      { after: '10', wait: '0', looking: '1' },
+    ]);
+    expect(live.desk().browser).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(live.desk().browser).toBeUndefined();
+  });
+
+  it('never restores a discarded preview when the server has withdrawn it', async () => {
+    hide('hidden');
+    const { live } = open(
+      { browser: previews() },
+      { 'GET /changes': once(changes({ rev: 10 })) },
+    );
+    hide('visible');
+    expect(live.desk().browser).toBeUndefined();
+    await settle();
+    expect(live.desk().browser).toBeUndefined();
+  });
+
   it('drops the live view when hidden and ignores a late, aborted response', async () => {
     const browser = previews();
     let finish: (() => void) | undefined;
