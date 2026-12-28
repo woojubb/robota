@@ -100,7 +100,13 @@ export function createScreen(core: ICore, host: IHost, browser: IRemoteBrowser, 
       if (!before) return { status: 'stale' };
       if (request.action === 'click') {
         if (!before.point) return { status: 'stale' };
-        const clicked = await browser.click(lease.provider, before.capture, before.point, current);
+        const clicked = await browser.click(
+          lease.provider,
+          before.capture,
+          before.point,
+          current,
+          active,
+        );
         if (!(await current()) || !active()) return { status: 'closed' };
         return { status: clicked ? 'clicked' : 'stale' };
       }

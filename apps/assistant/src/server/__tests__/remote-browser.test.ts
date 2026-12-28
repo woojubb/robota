@@ -19,6 +19,7 @@ function channel() {
   const target = new EventTarget();
   const tree = { url: address.href, loaderId: 'page1', id: 'p' };
   const called: string[] = [];
+  const hook = { pixels: capture.jpeg, afterCapture: () => {} };
   const socket = Object.assign(target, {
     accept: vi.fn(),
     close: vi.fn(),
@@ -39,14 +40,15 @@ function channel() {
                 },
               }
             : method === 'Page.captureScreenshot'
-              ? { data: capture.jpeg }
+              ? { data: hook.pixels }
               : {};
+      if (method === 'Page.captureScreenshot') hook.afterCapture();
       queueMicrotask(() =>
         target.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ id, result }) })),
       );
     }),
   });
-  return { socket, tree, called };
+  return { socket, tree, called, hook };
 }
 
 function mock(url = viewer) {
@@ -154,9 +156,17 @@ it('confines review to the same document and one guarded pointer pair', async ()
   const first = await remote.snapshot(id);
   expect(first).toEqual(capture);
   tree.loaderId = 'page2';
-  expect(await remote.click(id, first, point, current)).toBe(false);
+  expect(await remote.click(id, first, point, current, () => true)).toBe(false);
   const second = await remote.snapshot(id);
-  expect(await remote.click(id, second, point, async () => false)).toBe(false);
+  expect(
+    await remote.click(
+      id,
+      second,
+      point,
+      async () => false,
+      () => true,
+    ),
+  ).toBe(false);
   expect(called).not.toContain('Input.dispatchMouseEvent');
   const revoked = await remote.snapshot(id);
   expect(
@@ -165,12 +175,13 @@ it('confines review to the same document and one guarded pointer pair', async ()
       revoked,
       point,
       vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false),
+      () => true,
     ),
   ).toBe(false);
   expect(called).not.toContain('Input.dispatchMouseEvent');
   const last = await remote.snapshot(id);
-  expect(await remote.click(id, last, point, current)).toBe(true);
-  expect(await remote.click(id, last, point, current)).toBe(false);
+  expect(await remote.click(id, last, point, current, () => true)).toBe(true);
+  expect(await remote.click(id, last, point, current, () => true)).toBe(false);
   expect(called.filter((v) => v === 'Input.dispatchMouseEvent')).toHaveLength(2);
   tree.url = 'https://other.example.org/';
   await expect(remote.snapshot(id)).rejects.toThrow('unavailable');
@@ -191,3 +202,29 @@ it('does not reinstall a stopped tab after a late launch', async () => {
   await expect(remote.view(sessionId, address)).rejects.toThrow('unavailable');
   await expect(remote.snapshot(sessionId)).rejects.toThrow('unavailable');
 });
+
+it.each(['navigation', 'pixels', 'afterCapture', 'lease'])(
+  'refuses a change during the last verification (%s)',
+  async (what) => {
+    const { remote, tree, called, hook } = mock();
+    const id = await remote.acquire(address.hostname);
+    await remote.view(id, address);
+    const frame = await remote.snapshot(id);
+    let checks = 0;
+    const before = async () => {
+      if (++checks === 2) {
+        if (what === 'navigation') tree.loaderId = 'changed';
+        if (what === 'pixels') hook.pixels = 'different';
+      }
+      return true;
+    };
+    if (what === 'afterCapture')
+      hook.afterCapture = () => {
+        tree.loaderId = 'changed';
+      };
+    expect(await remote.click(id, frame, { x: 0, y: 0 }, before, () => what !== 'lease')).toBe(
+      false,
+    );
+    expect(called).not.toContain('Input.dispatchMouseEvent');
+  },
+);

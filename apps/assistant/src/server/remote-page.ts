@@ -125,7 +125,7 @@ async function picture(send: TSend, origin: string, match?: IView): Promise<IVie
       ])) {
         const capture = { jpeg, width, height };
         if (!validBrowserCapture(capture)) continue;
-        if (!match && (await state(send, origin)).document !== current.document) throw lost();
+        if ((await state(send, origin)).document !== current.document) throw lost();
         return { ...current, capture, scale, quality };
       }
     }
@@ -177,15 +177,18 @@ export function remotePage(
       capture: IBrowserCapture,
       point: { x: number; y: number },
       current: () => Promise<boolean>,
+      active: () => boolean,
     ) {
       const expected = previous;
       previous = undefined;
       if (!expected || expected.capture !== capture || !pointIn(point, capture)) return false;
+      if (ended || !(await current()) || !active()) return false;
       return connected(async (send) => {
-        if (ended || !(await current())) return false;
+        if (ended || !(await current()) || !active()) return false;
+        // No directory round trip between the last frame check and pointer down. A live page
+        // can still change after that observation. A click receipt never proves a site outcome.
         const fresh = await picture(send, origin, expected).catch(() => undefined);
-        if (!fresh || fresh.capture.jpeg !== capture.jpeg || ended || !(await current()) || ended)
-          return false;
+        if (!fresh || fresh.capture.jpeg !== capture.jpeg || ended || !active()) return false;
         const mouse = {
           x: ((point.x + 0.5) / capture.width) * fresh.viewport.clientWidth,
           y: ((point.y + 0.5) / capture.height) * fresh.viewport.clientHeight,

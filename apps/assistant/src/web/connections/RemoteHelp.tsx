@@ -1,6 +1,7 @@
 /** Keep private review state local to the live tab. Never queue a request or replay a click. */
 import { validBrowserCapture } from '@robota-sdk/agent-platform-robota/contract';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 
 import { pointIn } from '../../shared/browser-point';
 import type { TRemoteAnswer, TRemoteRequest } from '../../shared/remote-browser';
@@ -13,7 +14,15 @@ import { BrowserPicture } from '../ui/BrowserPicture';
 type TTask = Exclude<TRemoteRequest, { action: 'start' | 'stop' }>;
 type TShot = Extract<TRemoteAnswer, { status: 'captured' }>;
 type TAdvice = Extract<TRemoteAnswer, { status: 'advised' }>;
-type TNotice = 'clicked' | 'stale' | 'closed' | 'limit' | 'busy' | 'unavailable' | 'uncertain';
+type TNotice =
+  | 'clicked'
+  | 'stale'
+  | 'closed'
+  | 'limit'
+  | 'busy'
+  | 'unavailable'
+  | 'captureUncertain'
+  | 'uncertain';
 const MAX_CHARS = 500;
 
 interface IRemoteHelp {
@@ -42,7 +51,7 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
     [],
   );
 
-  function resume(message?: TNotice) {
+  function reset(message?: TNotice) {
     current.current?.abort();
     current.current = undefined;
     wait(undefined);
@@ -53,25 +62,45 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
     show(message);
   }
 
+  // A timeout cannot cancel work that may already be running in the remote browser.
+  // Keep its live input inaccessible until the person ends that particular session.
+  const locked = notice === 'closed' || notice === 'captureUncertain' || notice === 'uncertain';
+  const touchingTab = pending === 'snapshot' || pending === 'click';
   const point = shot && pointIn(advice?.point, shot.capture) ? advice.point : undefined;
   const canShare = decoded && instruction.trim().length > 0 && instruction.length <= MAX_CHARS;
   async function run(request: TTask) {
-    if (current.current || performance.now() >= expires || notice === 'closed') return;
+    if (current.current || performance.now() >= expires || locked) return;
     const controller = new AbortController();
     current.current = controller;
-    wait(request.action);
-    show(undefined);
-    // Once dispatched, a lost click response cannot tell us whether the page changed.
-    const failure = request.action === 'click' ? 'uncertain' : 'unavailable';
+    // Make the viewer inert before starting a capture, even on a fast response.
+    flushSync(() => {
+      wait(request.action);
+      show(undefined);
+    });
+    if (current.current !== controller) return;
+    const failure =
+      request.action === 'click'
+        ? 'uncertain'
+        : request.action === 'snapshot'
+          ? 'captureUncertain'
+          : 'unavailable';
+    const timer = window.setTimeout(
+      () => {
+        if (current.current === controller) reset(failure);
+      },
+      request.action === 'assist' ? 45_000 : 15_000,
+    );
+    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
     try {
       const result = await call('POST /remote-browser', {
         body: request,
-        signal: AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(request.action === 'assist' ? 45_000 : 15_000),
-        ]),
+        signal: controller.signal,
       });
-      if (current.current !== controller || performance.now() >= expires) return;
+      if (current.current !== controller) return;
+      if (performance.now() >= expires) {
+        reset('closed');
+        return;
+      }
       if (
         result.status === 'captured' &&
         request.action === 'snapshot' &&
@@ -89,18 +118,19 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
         write('');
         setAdvice(result);
       } else if (result.status === 'clicked' && request.action === 'click') {
-        resume('clicked');
+        reset('clicked');
       } else if (
         result.status === 'stale' ||
         result.status === 'closed' ||
         result.status === 'busy' ||
         result.status === 'limit'
       ) {
-        resume(result.status);
-      } else resume(failure);
+        reset(result.status);
+      } else reset(failure);
     } catch {
-      if (current.current === controller) resume(failure);
+      if (current.current === controller) reset(failure);
     } finally {
+      clearTimeout(timer);
       if (current.current === controller) {
         current.current = undefined;
         wait(undefined);
@@ -113,16 +143,14 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
     <>
       <section className="remote-help" aria-label={t.title}>
         {notice ? <p role={notice === 'clicked' ? 'status' : 'alert'}>{t[notice]}</p> : null}
-        {notice !== 'closed' &&
+        {!locked &&
           (reviewing ? (
             <>
               <div className="remote-help-actions">
                 <strong role="status">{pending ? t[pending] : t.title}</strong>
-                <Button onClick={() => resume()} disabled={pending === 'click'}>
-                  {t.resume}
-                </Button>
+                {!touchingTab ? <Button onClick={() => reset()}>{t.resume}</Button> : null}
               </div>
-              {shot ? (
+              {shot && !touchingTab ? (
                 <div className="remote-review-layout">
                   <BrowserPicture
                     capture={shot.capture}
@@ -139,7 +167,12 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
                           }
                         : undefined
                     }
-                    decoded={(ok) => (ok ? setDecoded(true) : resume('unavailable'))}
+                    decoded={(ok) => {
+                      if (!current.current) {
+                        if (ok) setDecoded(true);
+                        else reset('unavailable');
+                      }
+                    }}
                   />
                   <div className="remote-instructions">
                     {advice ? (
@@ -207,7 +240,7 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
             </div>
           ))}
       </section>
-      {children(reviewing || notice === 'closed')}
+      {children(reviewing || locked)}
     </>
   );
 }

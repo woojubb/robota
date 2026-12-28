@@ -112,6 +112,7 @@ it('only shares one exact reviewed frame, then waits for human confirmation of t
     capture,
     point,
     expect.any(Function),
+    expect.any(Function),
   );
   expect(browser.click.mock.calls[0]?.[1]).toBe(capture);
   expect(await send('click', { frame })).toEqual({ status: 'stale' });
@@ -302,6 +303,7 @@ it('discards a pending model result on stop even when another session has opened
     'different-id',
     capture,
     point,
+    expect.any(Function),
     expect.any(Function),
   );
 });

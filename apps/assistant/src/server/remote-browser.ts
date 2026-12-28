@@ -12,6 +12,7 @@ export interface IRemoteBrowser {
     capture: IBrowserCapture,
     point: { x: number; y: number },
     current: () => Promise<boolean>,
+    active: () => boolean,
   ): Promise<boolean>;
   close(id: string): Promise<void>;
 }
@@ -74,8 +75,8 @@ export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | u
     async snapshot(id) {
       return (tabs.get(id) ?? unavailable()).snapshot();
     },
-    async click(id, capture, point, current) {
-      return (tabs.get(id) ?? unavailable()).click(capture, point, current);
+    async click(id, capture, point, current, active) {
+      return (tabs.get(id) ?? unavailable()).click(capture, point, current, active);
     },
     async close(id) {
       opening.delete(id);

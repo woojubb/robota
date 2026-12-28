@@ -29,7 +29,7 @@ const tap = async (name: string) => {
 };
 const live = () => screen.getByTitle<HTMLIFrameElement>(words.en.remote.viewer);
 const answers = {
-  start: { status: 'open', viewer, remainingMs: 12_000 },
+  start: { status: 'open', viewer, remainingMs: 60_000 },
   stop: { status: 'closed' },
   snapshot: { status: 'captured', frame, capture },
   assist: { status: 'advised', point, text },
@@ -177,28 +177,25 @@ it('does not send a frame if decoding fails', async () => {
   expect(calls).toHaveLength(2);
 });
 
-it.each(['snapshot', 'assist'] as const)(
-  'drops a late %s after returning to manual control',
-  async (action) => {
-    let finish: (answer: TRemoteAnswer) => void = () => {};
-    const waiting = new Promise<TRemoteAnswer>((resolve) => {
-      finish = resolve;
-    });
-    const { calls, current } = await opened({ [action]: () => waiting });
-    const t = words.en.help;
-    if (action === 'assist') await prepare();
-    await tap(action === 'assist' ? t.send : t.capture);
-    const running = calls.at(-1);
-    expect(running?.signal?.aborted).toBe(false);
-    await tap(t.resume);
-    expect(running?.signal?.aborted).toBe(true);
-    await act(async () => finish(answers[action]));
-    expect(screen.queryByRole('img')).toBeNull();
-    expect(screen.queryByText(text)).toBeNull();
-    expect(live()).toBe(current);
-    expect(current.hasAttribute('inert')).toBe(false);
-  },
-);
+it('drops late advice after returning to manual control', async () => {
+  let finish: (answer: TRemoteAnswer) => void = () => {};
+  const waiting = new Promise<TRemoteAnswer>((resolve) => {
+    finish = resolve;
+  });
+  const { calls, current } = await opened({ assist: () => waiting });
+  const t = words.en.help;
+  await prepare();
+  await tap(t.send);
+  const running = calls.at(-1);
+  expect(running?.signal?.aborted).toBe(false);
+  await tap(t.resume);
+  expect(running?.signal?.aborted).toBe(true);
+  await act(async () => finish(answers.assist));
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(screen.queryByText(text)).toBeNull();
+  expect(live()).toBe(current);
+  expect(current.hasAttribute('inert')).toBe(false);
+});
 
 it.each(['no-point', 'outside', 'fractional'] as const)(
   'cannot authorize a click for %s advice',
@@ -235,7 +232,7 @@ it.each(['stale', 'lost'] as const)(
     expect(screen.getByRole('alert').textContent).toContain(
       reason === 'lost' ? t.uncertain : t.stale,
     );
-    expect(current.hasAttribute('inert')).toBe(false);
+    expect(current.hasAttribute('inert')).toBe(reason === 'lost');
     expect(screen.queryByRole('button', { name: t.clickOnce })).toBeNull();
     expect(calls).toHaveLength(4);
   },
@@ -247,7 +244,9 @@ it.each(['busy', 'limit', 'closed', 'unavailable'] as const)(
     const { calls } = await opened({ snapshot: () => ({ status }) });
     const t = words.en.help;
     await tap(t.capture);
-    expect(screen.getByRole('alert').textContent).toContain(t[status]);
+    expect(screen.getByRole('alert').textContent).toContain(
+      status === 'unavailable' ? t.captureUncertain : t[status],
+    );
     expect(calls).toHaveLength(2);
     await tap(words.en.remote.end);
     expect(calls.at(-1)?.body).toMatchObject({ action: 'stop' });
@@ -264,7 +263,7 @@ it('keeps manual input paused during a dispatched click and discards delivery af
   await prepare();
   await tap(t.send);
   await tap(t.clickOnce);
-  expect(button(t.resume).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: t.resume })).toBeNull();
   expect(current.hasAttribute('inert')).toBe(true);
   const dispatch = calls.at(-1);
   await tap(words.en.remote.end);
@@ -292,4 +291,76 @@ it('drops a pending review on tab hide and never restores the screenshot', async
     'snapshot',
     'stop',
   ]);
+});
+
+function onlyEnd(iframe: HTMLIFrameElement) {
+  const dialog = screen.getByRole('dialog');
+  expect(iframe.hasAttribute('inert')).toBe(true);
+  expect(dialog.querySelectorAll('button')).toHaveLength(1);
+  expect(button(words.en.remote.end).disabled).toBe(false);
+}
+
+it('pauses input before dispatch and only offers manual control after a completed snapshot', async () => {
+  const t = words.en.help;
+  let finish: (reply: TRemoteAnswer) => void = () => {};
+  const pending = new Promise<TRemoteAnswer>((resolve) => {
+    finish = resolve;
+  });
+  let pausedAtDispatch = false;
+  const { current } = await opened({
+    snapshot: () => {
+      pausedAtDispatch = live().hasAttribute('inert');
+      return pending;
+    },
+  });
+  await tap(t.capture);
+  expect(pausedAtDispatch).toBe(true);
+  onlyEnd(current);
+  await act(async () => finish(answers.snapshot));
+  expect(current.hasAttribute('inert')).toBe(true);
+  await tap(t.resume);
+  expect(current.hasAttribute('inert')).toBe(false);
+});
+
+it.each(['snapshot', 'click'] as const)(
+  'does not re-enable input after %s times out, even on late success',
+  async (action) => {
+    const t = words.en.help;
+    let finish: (reply: TRemoteAnswer) => void = () => {};
+    const pending = new Promise<TRemoteAnswer>((resolve) => {
+      finish = resolve;
+    });
+    const { current, calls } = await opened({ [action]: () => pending });
+    if (action === 'click') {
+      await prepare();
+      await tap(t.send);
+    }
+    await tap(action === 'snapshot' ? t.capture : t.clickOnce);
+    const dispatch = calls.at(-1);
+    onlyEnd(current);
+    await act(async () => {
+      vi.advanceTimersByTime(15_001);
+    });
+    expect(dispatch?.signal?.aborted).toBe(true);
+    expect(screen.getByRole('alert').textContent).toContain(
+      action === 'snapshot' ? t.captureUncertain : t.uncertain,
+    );
+    onlyEnd(current);
+    await act(async () => finish(answers[action]));
+    onlyEnd(current);
+    expect(screen.queryByRole('img')).toBeNull();
+    await tap(words.en.remote.end);
+    expect(calls.at(-1)?.body).toMatchObject({ action: 'stop' });
+  },
+);
+
+it('only offers End when the snapshot reply was lost', async () => {
+  const { current } = await opened({
+    snapshot: () => {
+      throw new Error('offline');
+    },
+  });
+  await tap(words.en.help.capture);
+  onlyEnd(current);
+  expect(screen.getByRole('alert').textContent).toContain(words.en.help.captureUncertain);
 });

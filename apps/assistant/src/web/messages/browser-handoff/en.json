@@ -52,11 +52,12 @@
     "caution": "Check the marked spot and what clicking it will do.",
     "clickOnce": "Click marked spot once",
     "clicked": "One click was sent. Check the live page for the result.",
-    "uncertain": "This click may have gone through. Check the page before taking any further action.",
+    "uncertain": "The click may still go through. End this session and check the site before repeating the action.",
     "stale": "The screen or suggestion expired or changed. Check the live page before requesting help again.",
     "unavailable": "This screen could not be checked. Continue manually or open the site in your own browser.",
     "closed": "This session has closed. End this view and check the site in your own browser.",
     "busy": "The remote browser is busy. Check the live page before continuing.",
-    "limit": "The help limit has been reached. You can still use the browser yourself."
+    "limit": "The help limit has been reached. You can still use the browser yourself.",
+    "captureUncertain": "The capture may still be running. Input is locked to protect what you type. End this session."
   }
 }
