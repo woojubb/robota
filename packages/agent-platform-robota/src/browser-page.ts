@@ -6,15 +6,7 @@ import {
 } from './contract/agent-run.js';
 import { browserAddress, validBrowserCapture } from './contract/browser.js';
 import { openableAddress } from './contract/page-address.js';
-import type { IBrowserPage } from './web-access.js';
-import type { IWebUse, IWebOutcome } from './web-tools.js';
-
-/** Everything needed to navigate after the caller answers. No pixels or live browser session. */
-export interface IBrowserPosition {
-  url: string;
-  offset: number;
-  links: string[];
-}
+import type { IBrowserPage, IBrowserPosition, IWebUse, IWebOutcome } from './web-access.js';
 
 interface IDestination {
   url: URL;

@@ -1,12 +1,11 @@
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
-import { browserDestination, browserView, type IBrowserPosition } from './browser-page.js';
+import { browserDestination, browserView } from './browser-page.js';
 import { forecastTool, fortuneTool, observationTool } from './contract/daily.js';
 import { MAX_QUERY_CHARS, webLookupTools } from './contract/web.js';
 import { fortune } from './daily-tools.js';
 import {
   BROWSER_TOOL_NAMES,
-  type IBrowserCapture,
   DAILY_FORTUNE,
   FORECAST_CITIES,
   WEATHER_FORECAST,
@@ -14,12 +13,14 @@ import {
   READ_PAGE,
   WEB_SEARCH,
   type IAgentTool,
-  type IWebSource,
 } from './agent-run.js';
 import { openableAddress, pageAddress } from './contract/page-address.js';
 import {
   WebSearchError,
   type IWebAccess,
+  type IWebUse,
+  type IWebSource,
+  type IWebOutcome,
   type IWebPage,
   type IWebResult,
   type TPageRefusal,
@@ -27,26 +28,6 @@ import {
   type TWebCharge,
 } from './web-access.js';
 import { privateKindIn } from './contract/withheld-words.js';
-
-/** What a run has used of the web, kept with it while it waits for its caller. */
-export interface IWebUse {
-  searches: number;
-  pages: number;
-  /** Addresses it asked for that may not be opened. */
-  refused: number;
-  /** The addresses its searches returned. */
-  found: string[];
-  position?: IBrowserPosition;
-  /** Keep later rounds from substituting another lookup for a missing observation. */
-  observationUnavailable?: boolean;
-}
-
-export interface IWebOutcome {
-  text: string;
-  isError: boolean;
-  sources?: IWebSource[];
-  capture?: IBrowserCapture;
-}
 
 export interface IWebTools {
   tools: IAgentTool[];
