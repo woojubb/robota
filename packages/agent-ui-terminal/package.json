@@ -22,6 +22,22 @@
         }
       }
     },
+    "./noninteractive": {
+      "source": "./src/noninteractive.ts",
+      "browser": null,
+      "node": {
+        "import": {
+          "types": "./dist/node/noninteractive.d.ts",
+          "default": "./dist/node/noninteractive.js"
+        }
+      },
+      "default": {
+        "import": {
+          "types": "./dist/node/noninteractive.d.ts",
+          "default": "./dist/node/noninteractive.js"
+        }
+      }
+    },
     "./package.json": "./package.json"
   },
   "engines": {

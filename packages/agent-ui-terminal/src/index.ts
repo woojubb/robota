@@ -26,7 +26,7 @@ export type { IScreenReaderPacingOverrides } from './screen-reader-pacing.js';
 export type { ITuiCliAdapter } from './tui-cli-adapter.js';
 // The product implements the port and checks each request with the guard; the mint that
 // makes the requests is not exported.
-export { isUserReadRequest } from './key-custody/key-custody-port.js';
+export { isUserReadRequest, sanitizeThemeProse } from './noninteractive.js';
 export type {
   IKeyCustodyPort,
   TReadability,
@@ -44,12 +44,7 @@ export { createThemeCataloguePort, createThemeRegistry } from './theme/theme-reg
 // accessor comes from the module that USES it rather than from the data module, which the
 // anti-drift floor forbids naming outside `src/theme/`.
 export { listBuiltInThemes } from './theme/theme-registry.js';
-export {
-  escapeThemeText,
-  parseThemeDocument,
-  quoteThemeText,
-  sanitizeThemeProse,
-} from './theme/theme-document.js';
+export { escapeThemeText, parseThemeDocument, quoteThemeText } from './theme/theme-document.js';
 export type {
   IThemeCataloguePortOptions,
   IThemeRegistry,

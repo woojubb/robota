@@ -21,6 +21,16 @@ Ctrl+U clears both filters. A session still requires its usual trust checks befo
 
 ## Entry points
 
+A host that only needs safe single-line diagnostics and read-request validation can import both
+helpers without loading the interactive renderer.
+
+```typescript
+import { isUserReadRequest, sanitizeThemeProse } from '@robota-sdk/agent-ui-terminal/noninteractive';
+```
+
+The validator recognizes requests created by user actions in the same package instance. Copying
+the fields of a request does not transfer that authority. Use the main entry for interactive sessions.
+
 ```typescript
 import { renderApp, createDefaultTuiCliAdapter } from '@robota-sdk/agent-ui-terminal';
 ```
