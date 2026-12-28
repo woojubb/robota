@@ -43,10 +43,31 @@ export async function checkClicks(submit, send, advance) {
   await send({ release: 'unknown' }, 400);
   await send({ click: { handle: '0'.repeat(64), x: 1, y: 1 } }, 422);
   await checkInline(submit, send);
+  await checkSameTab(submit, send);
   await checkSequence(submit, send);
   await checkLifetime(submit, send, advance);
   await checkCoordinates(submit, send);
   await checkReplaced(submit, send);
+}
+
+async function checkSameTab(submit, send) {
+  const links = `
+    <a href="/same" target="_self">Current tab</a>
+    <a href="/case" target="_SeLf">Current tab again</a>
+    <a href="/named" target="another">Named window</a>
+    <a href="/blank" target="_blank">New window</a>
+    <a href="/parent" target="_parent">Parent window</a>
+    <a href="/extra" target="_self ">Other target</a>
+    <a href="/file" target="_self" download>Save a file</a>
+    <a href="https://other.invalid/page" target="_self">Another site</a>`;
+  const page = await submit({ ...control, html: links });
+  assert.deepEqual(
+    page.interaction?.targets.map((t) => t.kind),
+    ['link', 'link'],
+  );
+  assert.deepEqual(await send(click(page, 0)), { follow: 'https://page.invalid/same' });
+  const base = await submit({ ...control, html: '<base target="_blank">' + links });
+  assert.equal(base.interaction, undefined);
 }
 
 async function checkSequence(submit, send) {

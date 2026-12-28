@@ -32,9 +32,10 @@ export function visibleControls(scale, links) {
 
   function destination(element) {
     if (!(element instanceof HTMLAnchorElement)) return undefined;
+    const target = element.getAttribute('target');
     if (
       element.hasAttribute('download') ||
-      element.hasAttribute('target') ||
+      (target !== null && target.toLowerCase() !== '_self') ||
       element.hasAttribute('ping') ||
       document.querySelector('base[target]')
     )
