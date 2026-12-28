@@ -18,7 +18,7 @@ import { asWords } from '../format.js';
 import { insist } from '../insist.js';
 import { apiUrl, client, endSession, errorText, guard, isSessionEnd, state } from '../state.js';
 import { refusal, runFacts, runPageOf, timeline, unconfirmed } from '../timeline.js';
-import { connectionKindsOf } from './connections.js';
+import { connectionKindsOf, needsConsent, visibleFields } from './connections.js';
 
 const sampleOf = (capability: ICapabilityView | undefined): Record<string, unknown> => {
   const value = capability?.detail.example;
@@ -110,14 +110,20 @@ function requestForm(
   );
   if (kind) {
     const profiles = connections.filter((entry) => entry.kind === kind.kind);
+    const fields = visibleFields(project, kind);
     const choose = el(
       'select',
       { name: name('agentProfile') },
       el('option', { value: '' }, 'No profile'),
       ...profiles.map((entry) => {
-        const enabled = kind.fields
-          .filter((spec) => spec.type === 'boolean' && entry.config[spec.key] === true)
+        const selected = fields.filter(
+          (spec) =>
+            spec.type === 'boolean' && !spec.memberConsentFor && entry.config[spec.key] === true,
+        );
+        const enabled = selected
+          .filter((spec) => !needsConsent(fields, entry.config, spec.key))
           .map((spec) => spec.label);
+        if (enabled.length < selected.length) enabled.push('Needs consent');
         return el(
           'option',
           { value: entry.name },

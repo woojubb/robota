@@ -11,6 +11,7 @@ import {
   type IConnectionView,
   type IProjectView,
 } from '../../contracts/index.js';
+import { isMemberField } from '../../domain/capability.js';
 import { confirmButton } from '../confirm.js';
 import { check, el, field, instant, link } from '../dom.js';
 import { count } from '../format.js';
@@ -51,6 +52,23 @@ export function connectionKindsOf(capability: ICapabilityView | undefined): stri
 
 type TTab = 'connections' | 'tools';
 
+export const visibleFields = (
+  project: IProjectView,
+  kind: IConnectionKindView,
+): IConnectionField[] =>
+  project.ownerId === undefined ? kind.fields.filter((spec) => !isMemberField(spec)) : kind.fields;
+
+/** A profile may retain a draft selection while its owner has not granted consent. */
+export function needsConsent(
+  fields: IConnectionField[],
+  config: IConnectionView['config'],
+  key: string,
+): boolean {
+  return fields.some(
+    (field) => field.memberConsentFor?.includes(key) && config[field.key] !== true,
+  );
+}
+
 /** An agent profile is a named connection, chosen once per request, apart from remote servers. */
 function isProfile(kind: string): boolean {
   return state.capabilities.some((entry) => entry.detail.agentProfileKind === kind);
@@ -90,12 +108,16 @@ export async function connections(project: IProjectView, tab: TTab): Promise<HTM
   add.onclick = () => open();
   const kindOf = (kind: string) => kinds.find((entry) => entry.kind === kind);
   const kindTitle = (kind: string) => kindOf(kind)?.title ?? kind;
-  const labelOf = (kind: string, key: string) =>
-    kindOf(kind)?.fields.find((entry) => entry.key === key)?.label ?? key;
   const card = (connection: IConnectionView): HTMLElement => {
     const actions = el('div', { class: 'row tight' });
     const kind = kindOf(connection.kind);
     const secretless = kind?.secrets.enabled === false;
+    const fields = kind ? visibleFields(project, kind) : [];
+    const describe = (key: string, value: unknown): string => {
+      if (typeof value !== 'boolean') return summary(value);
+      if (!value) return 'Off';
+      return needsConsent(fields, connection.config, key) ? 'Needs consent' : 'On';
+    };
     for (const tester of testersOf(connection.kind)) {
       const test = el(
         'button',
@@ -166,10 +188,11 @@ export async function connections(project: IProjectView, tab: TTab): Promise<HTM
       el(
         'dl',
         { class: 'facts' },
-        ...Object.entries(connection.config).flatMap(([key, value]) => [
-          el('dt', {}, labelOf(connection.kind, key)),
-          el('dd', {}, typeof value === 'boolean' ? (value ? 'On' : 'Off') : summary(value)),
-        ]),
+        ...Object.entries(connection.config).flatMap(([key, value]) => {
+          const spec = fields.find((entry) => entry.key === key);
+          if (!spec && kind?.fields.some((entry) => entry.key === key)) return [];
+          return [el('dt', {}, spec?.label ?? key), el('dd', {}, describe(key, value))];
+        }),
         !secretless && el('dt', {}, kind?.secrets.label ?? 'Secrets'),
         !secretless &&
           el(
@@ -329,19 +352,24 @@ function form(
   const render = () => {
     const current = kind();
     const config = existing && existing.kind === current.kind ? existing.config : {};
-    const controls = current.fields.map((spec) => {
+    const controls = visibleFields(project, current).map((spec, index) => {
       const control = input(spec, config[spec.key]);
       const restricted = spec.operatorOnly && project.ownerId !== undefined;
       if (restricted) control.disabled = true;
       const help = restricted ? 'Available only to operator projects.' : spec.help;
       const toggle = spec.type === 'boolean' && control instanceof HTMLInputElement;
       if (restricted && toggle) control.checked = false;
+      const hint =
+        toggle && help
+          ? el('small', { id: `connection-hint-${index}`, class: 'muted' }, help)
+          : null;
+      if (hint) control.setAttribute('aria-describedby', hint.id);
       return {
         folded: !profiles && spec.required !== true && spec.type !== 'choice',
         filled: config[spec.key] !== undefined,
         label: spec.label.toLowerCase(),
         node: toggle
-          ? el('div', {}, check(control, spec.label), help && el('small', { class: 'muted' }, help))
+          ? el('div', {}, check(control, spec.label), hint)
           : field(
               `${spec.label}${spec.required || spec.type === 'choice' ? '' : ' (optional)'}`,
               control,

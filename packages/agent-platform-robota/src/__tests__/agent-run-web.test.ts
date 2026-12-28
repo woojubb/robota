@@ -195,6 +195,7 @@ describe('project web consent', () => {
     const kind = createAgentProfileKind(options);
     const fields = kind.describe().fields;
     const consent = fields.find((f) => f.key === 'projectWebConsent');
+    expect(consent?.memberConsentFor).toEqual(['webSearch', 'readPage', 'webBrowser']);
     expect(consent?.help).toMatch(/project key/i);
     expect(consent?.help).toMatch(/external/i);
     expect(consent?.help).toMatch(/charg/i);
@@ -208,6 +209,19 @@ describe('project web consent', () => {
         .describe()
         .fields.find((f) => f.key === 'webSearch')?.operatorOnly,
     ).toBe(true);
+  });
+
+  it('discloses configured search recipients before granting shared access', () => {
+    const recipients = 'Search service and its fallback';
+    const hosted = createAgentProfileKind({ ...options, searchRecipients: recipients });
+    const generic = createAgentProfileKind(options);
+    const help = (kind: typeof hosted, key: string) =>
+      kind.describe().fields.find((field) => field.key === key)?.help;
+    for (const key of ['webSearch', 'projectWebConsent']) {
+      expect(help(hosted, key)).toContain(recipients);
+      expect(help(generic, key)).not.toContain(recipients);
+      expect(help(generic, key)).toMatch(/external/);
+    }
   });
 
   it('normalizes only the authorized profile and avoids activating unrestricted web on older executors', async () => {

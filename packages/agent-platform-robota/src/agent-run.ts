@@ -6,7 +6,14 @@ import {
 } from '@robota-sdk/agent-platform';
 import { z } from 'zod';
 import { requestSchema, runDefaults } from './agent-run-request.js';
-import { selectionOf } from './agent-profile.js';
+import {
+  PROJECT_PAGES,
+  PROJECT_SEARCHES,
+  projectWebFor,
+  projectWebGrants,
+  selectionOf,
+  type IProjectWeb,
+} from './agent-profile.js';
 
 import {
   AGENT_RUN,
@@ -60,6 +67,8 @@ export interface IAgentRunRunRequest extends IAgentRunRequest {
   mcpServers: IAgentMcpServer[];
   connections: string[];
   web?: IAgentRunWeb & { searches: number; pages: number };
+  /** Server-only grant. An older executor must never see it as unrestricted operator web access. */
+  projectWeb?: IProjectWeb;
   maxModelCalls: number;
 }
 
@@ -101,11 +110,10 @@ const answerSchema = z
 export interface IAgentRunOptions {
   models: string[];
   defaultModel: string;
-  /**
-   * Who may ask for `web` or send `visualInput`: the projects an operator made. Absent: the deployment offers it to nobody. A
-   * search costs money no unit counts, and its words go to another company.
-   */
+  /** The deployment hosts web tools and permits operator projects to send visual input. */
   web?: 'operator-projects';
+  /** Extend hosted web tools to consenting member profiles. Visual access stays operator-only. */
+  projectWeb?: boolean;
   /** A remote executor may not report its browser. Only an explicit false rules it out. */
   browserConfigured?: boolean;
   /** The executor has a city forecast port. */
@@ -115,7 +123,7 @@ export interface IAgentRunOptions {
 }
 
 function webRestriction(options: IAgentRunOptions, scope: Pick<ICapabilityContext, 'ownerId'>) {
-  if (scope.ownerId !== undefined) return 'project_restricted';
+  if (scope.ownerId !== undefined && !options.projectWeb) return 'project_restricted';
   return options.web === 'operator-projects' ? undefined : 'deployment_disabled';
 }
 
@@ -124,13 +132,19 @@ function browserRestriction(options: IAgentRunOptions) {
   return options.browserConfigured ? undefined : 'deployment_disabled';
 }
 
+function denyWeb(reason: string): never {
+  throw new DomainError('forbidden', 'web: this project may not look things up on the web', {
+    reason,
+  });
+}
+
 function checkVisualInput(
   request: IAgentRunRequest,
   options: IAgentRunOptions,
   context: ICapabilityContext,
 ): void {
   if (!request.visualInput) return;
-  if (webRestriction(options, context))
+  if (context.ownerId !== undefined || options.web !== 'operator-projects')
     throw new DomainError('invalid_request', 'visualInput: this project may not send screenshots');
   if (
     !request.input.trim() ||
@@ -155,7 +169,8 @@ function webOf(
   tools: readonly IAgentTool[],
   options: IAgentRunOptions,
   context: ICapabilityContext,
-): Pick<IAgentRunRunRequest, 'web'> {
+  profile?: string,
+): Pick<IAgentRunRunRequest, 'web' | 'projectWeb'> {
   if (!web) return {};
   if (web.browserVision && (!web.browser || web.pages === 0))
     throw new DomainError(
@@ -179,10 +194,15 @@ function webOf(
       `tools: "${clash.name}" is the name of a tool that web brings`,
     );
   const reason = webRestriction(options, context);
-  if (reason)
-    throw new DomainError('forbidden', 'web: this project may not look things up on the web', {
-      reason,
-    });
+  if (reason) denyWeb(reason);
+  if (context.ownerId !== undefined) {
+    if (web.browserVision || web.compareClick) denyWeb('project_restricted');
+    const projectWeb = projectWebFor(context, web, profile);
+    if (!projectWeb) denyWeb('project_restricted');
+    const disabled = browserRestriction(options);
+    if (projectWeb.browser && disabled) denyWeb(disabled);
+    return { projectWeb };
+  }
   const { searches = DEFAULT_WEB_SEARCHES, pages = DEFAULT_WEB_PAGES } = web;
   return { web: { ...web, searches, pages } };
 }
@@ -234,7 +254,7 @@ export function createAgentRunCapability(
       }
       return {
         ...rest,
-        ...webOf(web, tools, options, context),
+        ...webOf(web, tools, options, context, parsed.data.agentProfile),
         ...(builtins ? { builtins } : {}),
         model,
         tools,
@@ -288,15 +308,24 @@ export function createAgentRunCapability(
     },
     describeAccess(scope, available) {
       const reason = available ? webRestriction(options, scope) : 'capability_unavailable';
-      const bounds = (defaultPerRun: number, maxPerRun: number) =>
-        reason
-          ? { allowed: false, reason, defaultPerRun: 0, maxPerRun: 0 }
+      const member = scope.ownerId !== undefined;
+      const grants = member && !reason ? projectWebGrants(scope) : [];
+      const restriction = (tool: 'searches' | 'pages' | 'browser') =>
+        reason ??
+        (member && !grants.some((grant) => grant[tool]) ? 'project_restricted' : undefined);
+      const bounds = (tool: 'searches' | 'pages', defaultPerRun: number, maxPerRun: number) => {
+        const refusal = restriction(tool);
+        if (refusal) return { allowed: false, reason: refusal, defaultPerRun: 0, maxPerRun: 0 };
+        const limit = tool === 'searches' ? PROJECT_SEARCHES : PROJECT_PAGES;
+        return member
+          ? { allowed: true, defaultPerRun: limit, maxPerRun: limit }
           : { allowed: true, defaultPerRun, maxPerRun };
-      const browserReason = reason ?? browserRestriction(options);
+      };
+      const browserReason = restriction('browser') ?? browserRestriction(options);
       return {
         web: {
-          search: bounds(DEFAULT_WEB_SEARCHES, MAX_WEB_SEARCHES),
-          readPage: bounds(DEFAULT_WEB_PAGES, MAX_WEB_PAGES),
+          search: bounds('searches', DEFAULT_WEB_SEARCHES, MAX_WEB_SEARCHES),
+          readPage: bounds('pages', DEFAULT_WEB_PAGES, MAX_WEB_PAGES),
           browser: browserReason ? { allowed: false, reason: browserReason } : { allowed: true },
         },
       };

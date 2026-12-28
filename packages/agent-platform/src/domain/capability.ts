@@ -1,4 +1,4 @@
-import type { IConnectionKindView } from '../contracts/index.js';
+import type { IConnectionField, IConnectionKindView } from '../contracts/index.js';
 import type { IConnectionAttention } from './records.js';
 
 /**
@@ -30,16 +30,17 @@ export interface ICapability<TRequest = unknown> {
   /** The public description; include `example`, a valid request, so a generic console can offer it. */
   describe(): Record<string, unknown>;
   /** Describe this project's options without returning identifiers, connection settings or credentials. */
-  describeAccess?(
-    scope: Pick<ICapabilityContext, 'projectId' | 'ownerId'>,
-    available: boolean,
-  ): Record<string, unknown>;
+  describeAccess?(context: ICapabilityContext, available: boolean): Record<string, unknown>;
   /**
    * Validate a caller's answer to an action this capability's executor asked (`actionRequest`). A
    * capability without it never waits for its caller, and answers to its runs are refused.
    */
   normalizeAnswer?(raw: unknown, actionRequest: unknown): unknown;
 }
+
+/** Owner consent records belong only to projects with an account owner. */
+export const isMemberField = (field: IConnectionField): boolean =>
+  field.memberOnly === true || field.memberConsentFor !== undefined;
 
 /**
  * A kind of connection a project can define, such as an MCP server. The kit stores connections of any

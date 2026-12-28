@@ -392,6 +392,10 @@ export interface IConnectionField {
   choices?: string[];
   /** Only an operator-owned project can enable this switch. */
   operatorOnly?: boolean;
+  /** Only projects owned by an account can enable this switch. */
+  memberOnly?: boolean;
+  /** Member consent switch for these settings. A selection alone cannot grant permission. */
+  memberConsentFor?: string[];
 }
 
 export interface IConnectionKindView {

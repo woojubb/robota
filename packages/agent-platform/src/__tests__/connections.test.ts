@@ -129,7 +129,11 @@ describe('project connections through the gateway', () => {
           describe: () => ({
             title: 'Options',
             description: 'Public configuration only.',
-            fields: [{ key: 'paid', label: 'Paid', type: 'boolean', operatorOnly: true }],
+            fields: [
+              { key: 'paid', label: 'Paid', type: 'boolean', operatorOnly: true },
+              { key: 'read', label: 'Read', type: 'boolean', memberOnly: true },
+              { key: 'consent', label: 'Consent', type: 'boolean', memberConsentFor: ['read'] },
+            ],
             secrets: { enabled: false, label: '', help: '', example: '' },
           }),
           normalize: (config) => ({ config }),
@@ -151,6 +155,15 @@ describe('project connections through the gateway', () => {
     expect(
       await code(h.client.putConnection(operated.id, 'a', { ...options, secrets: { k: 'x' } })),
     ).toBe('invalid_request');
+    for (const key of ['read', 'consent']) {
+      const selection = { ...options, config: { [key]: true } };
+      await expect(h.client.putConnection(operated.id, 'a', selection)).rejects.toMatchObject({
+        code: 'forbidden',
+        status: 403,
+        reason: 'project_restricted',
+      });
+      expect(await code(h.client.putConnection(owned.id, 'a', selection))).toBe('ok');
+    }
     expect(await code(h.client.putConnection(operated.id, 'a', options))).toBe('ok');
     expect(
       await code(h.client.putConnection(owned.id, 'a', { ...options, config: { paid: false } })),

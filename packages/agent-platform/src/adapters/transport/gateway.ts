@@ -2,7 +2,12 @@ import { AccountMail } from '../../application/account-mail.js';
 import { isWellFormedEmail } from '../../application/accounts.js';
 import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
-import type { IConnectionKind, ISignInOutcome } from '../../domain/capability.js';
+import {
+  isMemberField,
+  type ICapabilityContext,
+  type IConnectionKind,
+  type ISignInOutcome,
+} from '../../domain/capability.js';
 import type { IProject, TConnectionSummary } from '../../domain/records.js';
 import { derivedSecretBox, type ISecretBox } from '../../kernel/secret-box.js';
 import type { IAccountState } from '../../application/services.js';
@@ -219,7 +224,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const waitMs = (ctx: IContext): number =>
     Math.min(Math.max(0, number(ctx.url, 'wait', 0)), WAIT_MAX_SECONDS) * 1000;
 
-  const catalogue = (scope?: IProject): ICapabilitiesView => ({
+  const catalogue = (scope?: ICapabilityContext): ICapabilitiesView => ({
     contract: CONTRACT_VERSION,
     capabilities: deps.capabilities.list().map((offer) => capabilityView(offer, scope)),
     connectionKinds: (deps.connectionKinds ?? []).map((kind) => ({
@@ -551,15 +556,22 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       if (secrets.enabled === false && input.secrets && Object.keys(input.secrets).length)
         throw new DomainError('invalid_request', 'This connection does not take credentials');
       const normalized = kind.normalize(input.config, input.secrets);
-      const restricted = fields.find(
-        (field) => field.operatorOnly && normalized.config[field.key] === true,
+      const selected = fields.filter(
+        (field) =>
+          normalized.config[field.key] === true && (field.operatorOnly || isMemberField(field)),
       );
-      if (restricted && (await deps.directory.getProject(projectId)).ownerId !== undefined)
-        throw new DomainError(
-          'forbidden',
-          `config.${restricted.key}: only operator projects can enable this option`,
-          { reason: 'project_restricted' },
+      if (selected.length > 0) {
+        const member = (await deps.directory.getProject(projectId)).ownerId !== undefined;
+        const restricted = selected.find((field) =>
+          member ? field.operatorOnly : isMemberField(field),
         );
+        if (restricted)
+          throw new DomainError(
+            'forbidden',
+            `config.${restricted.key}: only ${member ? 'operator' : 'member'} projects can enable this option`,
+            { reason: 'project_restricted' },
+          );
+      }
       const saved = await deps.directory.putConnection(projectId, ctx.params.name ?? '', {
         kind: kind.kind,
         config: normalized.config,
@@ -804,11 +816,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
 
   const runs: Record<keyof typeof RUN_ROUTES, THandler> = {
-    projectCapabilities: (ctx) => {
-      const scope = project(ctx);
-      if (scope.status === 'suspended')
+    projectCapabilities: async (ctx) => {
+      const found = project(ctx);
+      if (found.status === 'suspended')
         throw new DomainError('project_suspended', 'This project is suspended');
-      return json(200, catalogue(scope));
+      return json(200, catalogue(await deps.runs.capabilityContext(found)));
     },
     usage: async (ctx) => json(200, await usageOf(project(ctx))),
     runPut: async (ctx) => {

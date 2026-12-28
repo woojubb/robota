@@ -40,6 +40,15 @@ export interface IRunServiceDeps {
 export class RunService {
   constructor(private readonly deps: IRunServiceDeps) {}
 
+  /** Discovery and admission must see the same project and only its current public settings. */
+  async capabilityContext(project: IProject): Promise<ICapabilityContext> {
+    return {
+      projectId: project.id,
+      ...(project.ownerId !== undefined ? { ownerId: project.ownerId } : {}),
+      connections: (await this.deps.connections?.(project.id)) ?? [],
+    };
+  }
+
   private async normalized(project: IProject, body: ISubmitRunBody, forRetirement = false) {
     const capability = forRetirement
       ? this.deps.capabilities.requireKnown(body.capability)
@@ -47,12 +56,7 @@ export class RunService {
     if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
       throw new DomainError('invalid_request', `previousRunId: ${RUN_ID_RULE}`);
     if (body.endUserId !== undefined) checkEndUserId(body.endUserId);
-    const connections = (await this.deps.connections?.(project.id)) ?? [];
-    const context = {
-      projectId: project.id,
-      ...(project.ownerId ? { ownerId: project.ownerId } : {}),
-      connections,
-    };
+    const context = await this.capabilityContext(project);
     let request: unknown;
     try {
       request = await capability.normalize(body.request, context);

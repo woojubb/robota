@@ -21,7 +21,7 @@ import {
 
 const run = promisify(execFile);
 const MODELS = { models: ['a'], defaultModel: 'a' };
-const agentRun = createAgentRunCapability({ ...MODELS, forecast: true });
+const agentRun = createAgentRunCapability({ ...MODELS, forecast: true, web: 'operator-projects' });
 const agentTurn = createAgentTurnCapability(MODELS);
 const guideOf = (capability: ICapability<never>) =>
   capability.describe().guide as unknown as ICapabilityGuide;
@@ -128,6 +128,37 @@ describe('what the agent capabilities say about themselves', () => {
     });
   });
 
+  it('uses one opted-in profile to authorize the published project lookup', () => {
+    const codes = codesOf(guide.steps);
+    const { request } = JSON.parse(sample(codes, 'Request body for one web search')) as {
+      request: unknown;
+    };
+    const capability = createAgentRunCapability({
+      ...MODELS,
+      web: 'operator-projects',
+      projectWeb: true,
+    });
+    const config = { webSearch: true, readPage: true, projectWebConsent: true };
+    const context = {
+      projectId: 'p_test',
+      ownerId: 'account',
+      connections: [
+        {
+          kind: 'agent-profile',
+          name: 'research',
+          config,
+        },
+      ],
+    };
+    expect(capability.normalize(request, context)).toMatchObject({
+      projectWeb: { profile: 'research', searches: 1, pages: 2 },
+    });
+    config.projectWebConsent = false;
+    expect(() => capability.normalize(request, context)).toThrow(
+      expect.objectContaining({ code: 'forbidden' }),
+    );
+  });
+
   it('gives a JavaScript program that serves its own tool as it stands', async () => {
     const source = sample(codesOf(guide.steps), 'agent.mjs');
     const { stdout } = await program(process.execPath, 'agent.mjs', source);
@@ -221,7 +252,13 @@ describe('what the agent capabilities say about themselves', () => {
   });
 
   it('names only failure reasons the code can give', () => {
-    const sources = ['model-failure', 'mcp-tools', 'agent-loop', 'length-bound']
+    const sources = [
+      'model-failure',
+      'mcp-tools',
+      'agent-loop',
+      'length-bound',
+      'project-web-execution',
+    ]
       .map((name) => readFileSync(new URL(`../${name}.ts`, import.meta.url), 'utf8'))
       .join('\n');
     const named = new Set(JSON.stringify(guide).match(/(?<=agent\.run\/)[a-z-]+/g));

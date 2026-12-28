@@ -191,7 +191,7 @@ export function agentRunGuide(bounds: {
       },
       {
         title: 'Use a saved agent profile',
-        text: 'Open Agent tools in your project, choose Add agent profile and name it `morning`. Enable City weather and Daily fortune and save. Select `morning` in the Playground or send its name as `agentProfile` with a new run. Each new run uses the settings saved in that project at submission. A run waiting for an answer keeps its original selection.\n\n`weather_forecast` covers today and tomorrow in supported Korean cities where the host offers forecasts. It uses the city area and reports the available hours in Korean time. Where the host offers observations, `weather_observation` reports measured conditions and the observation time. A missing observation is an error even if a forecast exists. `daily_fortune` generates a playful reading locally using the profile time zone (default `Asia/Seoul`). Web search and page reading require an eligible operator project. A profile cannot grant that access.\n\nUse a profile on its own without `builtins` or `web`. You can still supply your own functions under distinct names. Built-in tools run on the server and need no tool results from your program.',
+        text: 'Open Agent tools in your project, choose Add agent profile and name it `morning`. Enable City weather and Daily fortune and save. Select `morning` in the Playground or send its name as `agentProfile` with a new run. Each new run uses the settings saved in that project at submission. A waiting run keeps its selection. Revoking web access stops further lookups.\n\n`weather_forecast` covers today and tomorrow in supported Korean cities where the host offers forecasts. It uses the city area and reports the available hours in Korean time. Where the host offers observations, `weather_observation` reports measured conditions and the observation time. A missing observation is an error even if a forecast exists. `daily_fortune` generates a playful reading locally using the profile time zone (default `Asia/Seoul`). For web tools, follow “Check web access before a run” to review provider charges and enable the project.\n\nUse a profile on its own without `builtins` or `web`. You can still supply your own functions under distinct names. Built-in tools run on the server and need no tool results from your program.',
         code: [
           {
             title: 'Request body for a saved profile',
@@ -306,19 +306,34 @@ An agent makes at most \`maxModelCalls\` model calls, ${bounds.defaultModelCalls
       },
       {
         title: 'Check web access before a run',
-        text: `From your backend, use the same project key you will use for the run. Find \`agent.run@1\` in \`capabilities\` and check \`access.web\`. The public catalogue describes the server. A saved profile selects tools within your project’s permissions.
+        text: `In Agent tools, add a profile named \`research\`. Choose Web search and Read pages. On hosts that offer it, Read-only browser requires Read pages. To enable these tools, select “Allow web access for this project” and save. All project keys can now request those tools directly. Search providers receive queries and public sites receive requests. The shared service pays provider charges. A lookup may require several provider attempts. Leave consent off to keep web access disabled.
 
-Check \`allowed\` on \`search\`, \`readPage\` and \`browser\` separately. For searches and page reads, \`defaultPerRun\` and \`maxPerRun\` describe one run, including any pauses. Check \`GET /v1/usage\` for project quotas. Browser views use the page allowance. Searches can send queries to external services and incur charges.
+From your backend, use the run’s project key to read \`GET /v1/project/capabilities\`. Find \`agent.run@1\` in \`capabilities\` and check \`access.web\`. Read \`allowed\` on \`search\`, \`readPage\` and \`browser\` separately. One saved profile must allow the full request. Use \`agentProfile\` to select it by name or request \`web\` directly. Direct requests use the first matching profile by name. Set an unused bound to zero. Request browser views explicitly with \`web.browser\` when using \`web\`.
 
-A disabled tool includes a \`reason\`. Only operator-created projects can use hosted web tools (\`project_restricted\`). The host may have disabled a tool (\`deployment_disabled\`) or be unable to run the agent (\`capability_unavailable\`). Treat \`not_reported\` or missing access data as unconfirmed. A denied request returns HTTP 403 with \`error.reason\`. Correct malformed requests on HTTP 400.
+For member projects, one run can perform one search and read two public pages, including browser views and work after a pause. Check \`defaultPerRun\` and \`maxPerRun\` for your project and \`GET /v1/usage\` for quotas. Put a short public search phrase or a public HTTPS link in the current input. Keep personal data and credentials out of it. Use source links from tool result steps.
 
-If hosted lookup is unavailable, omit \`web\`. Follow “Give the agent your tool” and replace \`find_order\` with a function such as \`search_catalog\` in \`request.tools\`. Validate each query before sending it anywhere. Return the matching source URLs with the tool output. An approved MCP connection can also provide tools.`,
+In \`usage.detail\`, \`webLookupSearches\` counts web lookups and \`webBrowserPages\` counts browser views. \`webChargeMicroUsd\` reports known search charges in millionths of a dollar. \`webUnstatedCharges\` counts calls with unknown charges. These figures are included in aggregate totals. To revoke access, clear consent on all relevant profiles and save. A run that loses its selected permission stops with \`agent.run/web-revoked\`.
+
+For HTTP 403, check \`error.reason\`. A missing grant or an operator-only tool gives \`project_restricted\`. The host may have disabled a tool (\`deployment_disabled\`) or be unable to run the agent (\`capability_unavailable\`). Treat \`not_reported\` or missing access data as unconfirmed. On HTTP 400, check the request and per-run bounds. On HTTP 429, check the quota and reset time.
+
+If hosted lookup is unavailable, omit \`web\`. Follow “Give the agent your tool” and replace \`find_order\` with a function such as \`search_catalog\` in \`request.tools\`. Validate queries before sending them anywhere. Return source URLs with the tool output. An approved MCP connection can also provide tools.`,
         code: [
           {
             title: 'Check web access',
             language: 'bash',
             source: `curl "{{api}}/v1/project/capabilities" \\
   -H "Authorization: Bearer {{key}}"`,
+          },
+          {
+            title: 'Request body for one web search',
+            language: 'json',
+            source: `{
+  "capability": "agent.run@1",
+  "request": {
+    "input": "Search for 'ocean news' and cite the sources.",
+    "web": { "searches": 1, "pages": 2 }
+  }
+}`,
           },
         ],
       },
