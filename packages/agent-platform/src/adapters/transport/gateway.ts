@@ -61,7 +61,7 @@ import {
   parsePutConnection,
   parsePutWebhook,
   parseSubmitRun,
-  parseRetireRun,
+  readRetireRun,
 } from '../../contracts/schemas.js';
 import { readJson } from '../../kernel/body.js';
 import { DomainError } from '../../kernel/errors.js';
@@ -833,7 +833,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         await deps.runs.retire(
           project(ctx),
           ctx.params.runId ?? '',
-          parseRetireRun(await body(ctx)),
+          await readRetireRun(ctx.req, maxBodyBytes),
         ),
       ),
     runCancel: async (ctx) =>

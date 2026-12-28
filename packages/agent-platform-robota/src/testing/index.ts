@@ -1,8 +1,15 @@
 /** What the tests of a service run against instead of the platform it is a customer of. */
 import {
+  DomainError,
+  parseSubmitRun,
+  readRetireRun,
+  stableStringify,
+} from '@robota-sdk/agent-platform';
+import {
   MAX_BODY_BYTES,
   TERMINAL_RUN_STATUSES,
   type IAnswerRunBody,
+  type IRetireRunBody,
   type IRunDeletionView,
   type IRunView,
   type ISubmitRunBody,
@@ -12,6 +19,7 @@ import {
   type TRunStatus,
 } from '@robota-sdk/agent-platform/client';
 
+import { runDefaults } from '../agent-run-defaults.js';
 import {
   AGENT_RUN,
   MAX_MODEL_CALLS,
@@ -77,8 +85,16 @@ export function outputsOf(run: IFakeRun | undefined, action = 0): IAgentToolOutp
 const CREATED_AT = '2026-12-19T00:00:00.000Z';
 const EXPIRES_AT = '2026-12-19T00:56:00.000Z';
 
+function retryKey(body: ISubmitRunBody): string {
+  const request = body.request as IAgentRunRequest;
+  return stableStringify({ ...body, request: { ...request, ...runDefaults(request) } });
+}
+
 /** A stand-in for the platform's HTTP API: statuses, actions, conflicts, quota and deletion. */
-export function fakePlatform(options: { dailyUnitLimit?: number; units?: number } = {}) {
+export function fakePlatform(
+  options: { dailyUnitLimit?: number; units?: number; maxBodyBytes?: number } = {},
+) {
+  const maxBodyBytes = options.maxBodyBytes ?? MAX_BODY_BYTES;
   const runs = new Map<string, IFakeRun>();
   const retired = new Map<string, string>();
   const state = {
@@ -218,13 +234,27 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
     const match = /^\/v1\/runs\/([^/]+)(?:\/(answer|cancel|retire))?$/u.exec(url.pathname);
     if (!match) return refusal(404, 'not_found', 'Unknown route');
     const id = decodeURIComponent(match[1] ?? '');
+    const bytes = new TextEncoder().encode(String(init?.body ?? '')).byteLength;
+    if (bytes > maxBodyBytes && !(method === 'POST' && match[2] === 'retire')) {
+      state.tooLarge += 1;
+      return refusal(413, 'payload_too_large', 'Request body too large');
+    }
     if (method === 'PUT' && !match[2]) {
       state.putCalls += 1;
+      let body: ISubmitRunBody;
+      try {
+        body = parseSubmitRun(JSON.parse(String(init?.body)));
+      } catch {
+        return refusal(400, 'invalid_request', 'Invalid submission');
+      }
       if (retired.has(id)) return refusal(409, 'run_conflict', 'id retired');
-      const body = JSON.parse(String(init?.body)) as ISubmitRunBody;
       const existing = runs.get(id);
       if (existing) {
-        if (existing.body !== String(init?.body)) return refusal(409, 'run_conflict', 'id used');
+        if (
+          !body.request ||
+          retryKey(JSON.parse(existing.body) as ISubmitRunBody) !== retryKey(body)
+        )
+          return refusal(409, 'run_conflict', 'id used');
         return reply(200, view(existing));
       }
       if (state.refuseQuota > 0) {
@@ -233,6 +263,7 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       }
       if (body.capability !== AGENT_RUN) return refusal(400, 'invalid_request', 'capability');
       const request = body.request as IAgentRunRequest;
+      if (!request) return refusal(400, 'invalid_request', 'request: required');
       const { instructions = '', maxModelCalls = 1, maxOutputTokens = 1 } = request;
       if (typeof request.input !== 'string' || request.input === '')
         return refusal(400, 'invalid_request', 'input: required');
@@ -252,24 +283,26 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       };
       runs.set(id, run);
       advance(run);
-      return reply(200, view(run));
+      return reply(202, view(run));
     }
     if (method === 'POST' && match[2] === 'retire') {
-      const { submission, legacy } = JSON.parse(String(init?.body)) as {
-        submission?: ISubmitRunBody;
-        legacy?: { capability: string; endUserId: string };
-      };
-      if (!submission && !legacy)
-        return refusal(400, 'invalid_request', 'submission or legacy: required');
-      const identity = submission ? JSON.stringify(submission) : JSON.stringify(legacy);
+      let proof: IRetireRunBody;
+      try {
+        proof = await readRetireRun(new Request(url, init), maxBodyBytes);
+      } catch (error) {
+        if (!(error instanceof DomainError)) throw error;
+        if (error.code === 'payload_too_large') state.tooLarge += 1;
+        return refusal(error.code === 'payload_too_large' ? 413 : 400, error.code, error.message);
+      }
+      const identity = stableStringify(proof);
       if (retired.has(id) && retired.get(id) !== identity)
         return refusal(409, 'run_conflict', 'id retired by another request');
       const existing = runs.get(id);
       if (
         existing &&
-        (submission
-          ? existing.body !== identity
-          : legacy?.capability !== AGENT_RUN || existing.endUserId !== legacy.endUserId)
+        ('submission' in proof
+          ? stableStringify({ submission: JSON.parse(existing.body) }) !== identity
+          : proof.legacy.capability !== AGENT_RUN || existing.endUserId !== proof.legacy.endUserId)
       )
         return refusal(409, 'run_conflict', 'id used');
       retired.set(id, identity);
@@ -295,12 +328,7 @@ export function fakePlatform(options: { dailyUnitLimit?: number; units?: number 
       return reply(200, view(run));
     }
     if (method === 'POST' && match[2] === 'answer') {
-      // The platform takes a body of this size and no more.
-      if (new TextEncoder().encode(String(init?.body)).length > MAX_BODY_BYTES) {
-        state.tooLarge += 1;
-        return refusal(413, 'payload_too_large', 'Request body too large');
-      }
-      state.answerBytes.push(new TextEncoder().encode(String(init?.body)).length);
+      state.answerBytes.push(bytes);
       if (state.failAnswers > 0) {
         state.failAnswers -= 1;
         return deploying();

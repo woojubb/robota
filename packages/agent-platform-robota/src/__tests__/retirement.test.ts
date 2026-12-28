@@ -98,6 +98,17 @@ describe.each(['node', 'stand-in'] as const)('v1 retirement through %s', (kind) 
     },
   );
 
+  it('does not spend the submission allowance on a legacy proof', async () => {
+    const proof = { legacy: { capability: AGENT_RUN, endUserId: 'user' } };
+    const host = await endpoint(kind, Buffer.byteLength(JSON.stringify(proof)) - 1);
+    try {
+      const call = runAt(host, 'legacy-proof');
+      expect(await call('POST', proof)).toEqual([413, 'payload_too_large']);
+    } finally {
+      await host.close();
+    }
+  });
+
   it('only the original submission can retire an accepted normalized retry', async () => {
     const host = await endpoint(kind);
     try {

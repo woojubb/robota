@@ -5,6 +5,7 @@ import {
   type ICapabilityOffer,
 } from '@robota-sdk/agent-platform';
 import { z } from 'zod';
+import { runDefaults } from './agent-run-defaults.js';
 import { builtinSchema, selectionOf } from './agent-profile.js';
 
 import {
@@ -297,8 +298,7 @@ export function createAgentRunCapability(
       const parsed = requestSchema.safeParse(raw);
       if (!parsed.success) refuse(parsed.error.issues[0]);
       checkVisualInput(parsed.data, options, context);
-      const mcpServers = parsed.data.mcpServers ?? [];
-      const connections = parsed.data.connections ?? [];
+      const { mcpServers, connections, tools, maxModelCalls } = runDefaults(parsed.data);
       mcpServers.forEach((server, index) => {
         if (server.headers) checkMcpHeaders(server.headers, `mcpServers.${index}.headers`);
         checkApprovalLists(server, `mcpServers.${index}`);
@@ -316,7 +316,7 @@ export function createAgentRunCapability(
       if (!options.models.includes(model)) {
         throw new DomainError('invalid_request', `model: ${model} is not offered`);
       }
-      const { tools = [], web: _web, builtins: _builtins, ...rest } = parsed.data;
+      const { web: _web, builtins: _builtins, ...rest } = parsed.data;
       const { web, builtins } = selectionOf(parsed.data, context);
       if (builtins?.weather && !options.forecast && !options.observation)
         throw new DomainError('invalid_request', 'City weather is unavailable here');
@@ -338,7 +338,7 @@ export function createAgentRunCapability(
         tools,
         mcpServers,
         connections,
-        maxModelCalls: parsed.data.maxModelCalls ?? DEFAULT_MODEL_CALLS,
+        maxModelCalls,
       };
     },
     check({ tools }) {

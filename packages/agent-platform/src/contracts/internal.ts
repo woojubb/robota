@@ -9,3 +9,6 @@ export const COMMAND_PROTOCOL_VERSION = 7;
  * the command limit with room for the command around it, and a gateway reads a restore up to this size.
  */
 export const MAX_BACKUP_BYTES = 1000 * 1024;
+
+/** Only the proof of an original submission needs space beyond the request budget. */
+export const RETIREMENT_ENVELOPE = 'submission';
