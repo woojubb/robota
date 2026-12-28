@@ -46,6 +46,8 @@ function kma(baseTime = '2000', temperature = '18') {
     ([category, fcstValue]) => ({
       baseDate: '20260630',
       baseTime,
+      nx: 60,
+      ny: 127,
       fcstDate: '20260630',
       fcstTime: '2300',
       category,

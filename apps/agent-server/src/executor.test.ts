@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readConfig, type IServerConfig } from './config.js';
-import { bindings } from './executor.js';
+import { bindings, webOffer } from './executor.js';
 import { answer, env, hosted } from './stand-in.js';
 
 const { query, first } = JSON.parse(
@@ -70,6 +70,18 @@ describe('looking things up from the executor', () => {
         chargeMicroUsd: 38 + 2_274 + 38,
       },
       status: 'reported',
+    });
+  });
+
+  it('ignores a legacy subscription key and permits an independent SearXNG endpoint', () => {
+    const legacy = { ...env, ROBOTA_SERVER_BRAVE_SEARCH_KEY: 'fixture-subscription-key' };
+    const config = readConfig(legacy);
+    expect(JSON.stringify(config)).not.toContain('fixture-subscription-key');
+    expect(webOffer(config)).toEqual({});
+    expect(
+      webOffer(readConfig({ ...legacy, ROBOTA_SERVER_SEARXNG_URL: 'https://search.example.org' })),
+    ).toEqual({
+      web: 'operator-projects',
     });
   });
 

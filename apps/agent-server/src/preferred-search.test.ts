@@ -1,7 +1,8 @@
+import { WebSearchError } from '@robota-sdk/agent-platform-robota';
 import { describe, expect, it, vi } from 'vitest';
 import { preferredSearch } from './preferred-search.js';
 
-const config = { searxngUrl: 'https://private.example.org/search', braveSearchKey: 'test-key' };
+const config = { searxngUrl: 'https://private.example.org/search' };
 const args = { limit: 1, signal: new AbortController().signal };
 const hit = { url: 'https://example.org/news', title: 'News', content: 'Result' };
 describe('project search routes', () => {
@@ -19,29 +20,45 @@ describe('project search routes', () => {
     expect(String(init?.body)).toBe('q=news+%26+sports&format=json');
     expect(gateway).not.toHaveBeenCalled();
   });
-  it('tries the subscription service only for empty or failed results', async () => {
-    const fetch = vi.fn(async (url: unknown, init?: RequestInit) => {
-      if (url === config.searxngUrl) return Response.json({ results: [] });
-      expect(new Headers(init?.headers).get('X-Subscription-Token')).toBe('test-key');
-      return Response.json({ web: { results: [hit] } });
-    });
-    const result = await preferredSearch({ ...config, fetch })('news', args);
-    expect(fetch).toHaveBeenCalledTimes(2);
-    expect(result.charge).toEqual({ unstatedCharges: 1 });
-    expect(result.results[0].url).toBe(hit.url);
+  it.each([
+    ['empty', () => Response.json({ results: [] })],
+    ['invalid', () => Response.json({})],
+    ['oversize', () => Response.json({ results: [hit], value: 'x'.repeat(512_000) })],
+    ['unavailable', () => new Response('error', { status: 503 })],
+  ])('uses the gateway once after an %s SearXNG response', async (_, response) => {
+    const fetch = vi.fn(async () => response());
+    const answer = { results: [], charge: { chargeMicroUsd: 24, unstatedCharges: 1 } };
+    const gateway = vi.fn(async () => answer);
+    expect(await preferredSearch({ ...config, gateway, fetch })('news', args)).toEqual(answer);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(gateway).toHaveBeenCalledExactlyOnceWith('news', args);
   });
-  it('keeps charges on fallback and never reports service errors containing credentials', async () => {
+  it('keeps valid empty results without a gateway, and makes no extra calls', async () => {
+    const fetch = vi.fn(async () => Response.json({ results: [] }));
+    expect(await preferredSearch({ ...config, fetch })('news', args)).toEqual({
+      results: [],
+      charge: {},
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('keeps charges on failure and never reports a query from either service', async () => {
     const fetch = vi.fn(async () => {
-      throw new Error(config.braveSearchKey);
+      throw new Error('private query');
     });
-    const gateway = vi.fn(async () => ({ results: [], charge: { chargeMicroUsd: 24 } }));
-    expect((await preferredSearch({ ...config, gateway, fetch })('news', args)).charge).toEqual({
-      chargeMicroUsd: 24,
-      unstatedCharges: 1,
+    const charge = { chargeMicroUsd: 24, unstatedCharges: 1 };
+    const gateway = vi.fn(async () => {
+      throw new WebSearchError('private query', charge);
     });
-    await expect(preferredSearch({ ...config, fetch })('news', args)).rejects.toThrow(
-      /^Search unavailable$/,
-    );
+    await expect(
+      preferredSearch({ ...config, gateway, fetch })('news', args),
+    ).rejects.toMatchObject({
+      message: 'Search unavailable',
+      charge,
+    });
+    await expect(preferredSearch({ ...config, fetch })('news', args)).rejects.toMatchObject({
+      message: 'Search unavailable',
+      charge: {},
+    });
   });
   it('does not fall through after cancellation', async () => {
     const controller = new AbortController();
