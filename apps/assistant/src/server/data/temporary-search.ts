@@ -67,7 +67,9 @@ export function createTemporarySearch(key: string, send = fetch) {
                   'Content-Type': 'application/json',
                   Accept: 'application/json',
                 },
-                redirect: 'error',
+                // Workers at this compatibility date only support manual or follow.
+                // readResults rejects every redirect before a second origin can receive the key.
+                redirect: 'manual',
                 cache: 'no-store',
                 signal,
                 body: JSON.stringify({
