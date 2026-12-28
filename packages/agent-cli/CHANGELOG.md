@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.8.1
+### Patch Changes
+
+- a191f27: Keep app-only MCP tools out of the model's tool list even when views are disabled. Desk also checks the current audience before calling a locally approved read tool.
+
 ## 4.8.0
 ### Minor Changes
 
