@@ -1,5 +1,14 @@
 # @robota-sdk/agent-cli
 
+## 4.8.0
+### Minor Changes
+
+- c4a5c98: Run `robota native` to start your installed Claude Code in the current directory. It handles authentication and conversation directly, including an existing `CLAUDE_CODE_OAUTH_TOKEN`. Run `robota native auth status` to check its account. Your Robota provider and billing profile stay unchanged.
+
+### Patch Changes
+
+- ab2f9a9: A local read grant cannot override an app-only audience reported by the MCP client. Local read checks apply during registration and again before dispatch.
+
 ## 4.7.3
 ### Patch Changes
 
