@@ -12,7 +12,7 @@ import {
 import type { ICapabilityContext } from '../domain/capability.js';
 import type { IProject, IRun } from '../domain/records.js';
 import { parseSubmitRun } from '../contracts/schemas.js';
-import { DomainError } from '../kernel/errors.js';
+import { DomainError, isOptionRefusal } from '../kernel/errors.js';
 import { sha256Hex, stableStringify } from '../kernel/ids.js';
 import type { CapabilityRegistry } from './capabilities/registry.js';
 import {
@@ -40,6 +40,15 @@ export interface IRunServiceDeps {
 export class RunService {
   constructor(private readonly deps: IRunServiceDeps) {}
 
+  /** Discovery and admission must see the same project and only its current public settings. */
+  async capabilityContext(project: IProject): Promise<ICapabilityContext> {
+    return {
+      projectId: project.id,
+      ...(project.ownerId !== undefined ? { ownerId: project.ownerId } : {}),
+      connections: (await this.deps.connections?.(project.id)) ?? [],
+    };
+  }
+
   private async normalized(project: IProject, body: ISubmitRunBody, forRetirement = false) {
     const capability = forRetirement
       ? this.deps.capabilities.requireKnown(body.capability)
@@ -47,13 +56,17 @@ export class RunService {
     if (body.previousRunId !== undefined && !RUN_ID_PATTERN.test(body.previousRunId))
       throw new DomainError('invalid_request', `previousRunId: ${RUN_ID_RULE}`);
     if (body.endUserId !== undefined) checkEndUserId(body.endUserId);
-    const connections = (await this.deps.connections?.(project.id)) ?? [];
-    const context = {
-      projectId: project.id,
-      ...(project.ownerId ? { ownerId: project.ownerId } : {}),
-      connections,
-    };
-    const request = await capability.normalize(body.request, context);
+    const context = await this.capabilityContext(project);
+    let request: unknown;
+    try {
+      request = await capability.normalize(body.request, context);
+    } catch (error) {
+      // Only a definitive capability refusal can stand in for a missing digest during retirement.
+      // A permission failure while loading connections must still fail the lookup.
+      if (error instanceof DomainError && isOptionRefusal(error.code, error.detail.reason))
+        return { refusal: error };
+      throw error;
+    }
     const { previousRunId: previous, endUserId } = body;
     const requestDigest = await sha256Hex(
       stableStringify([
@@ -73,8 +86,9 @@ export class RunService {
   ): Promise<{ run: IRun; created: boolean }> {
     if (!RUN_ID_PATTERN.test(runId))
       throw new DomainError('invalid_request', `runId: ${RUN_ID_RULE}`);
-    const { capability, request, requestDigest, context, previous, endUserId } =
-      await this.normalized(project, body);
+    const normalized = await this.normalized(project, body);
+    if (normalized.refusal) throw normalized.refusal;
+    const { capability, request, requestDigest, context, previous, endUserId } = normalized;
     const submissionIdentity = await sha256Hex(stableStringify(['submission', body]));
     try {
       capability.check?.(request, context);

@@ -62,23 +62,31 @@ export function runAgentTurn(client: PlatformClient, runId: string, request: IAg
 export function agentRun(
   options: IAgentRunOptions & { provider: IRobotaAgentRunConfig },
 ): ICapabilityBinding {
+  const projectWeb = !!options.projectWeb && !!options.provider.web;
   return defineBinding(
     createAgentRunCapability({
       ...options,
+      projectWeb,
+      browserConfigured: !!options.provider.web?.browser,
       forecast: !!options.provider.forecast,
       observation: !!options.provider.observation,
     }),
-    new RobotaAgentRun(options.provider),
+    new RobotaAgentRun({
+      ...options.provider,
+      projectWeb,
+    }),
   );
 }
 
 /** `agent.run@1` answered by the deterministic stand-in, with a web of its own: no provider, no cost. */
-export function fixtureAgentRun(delayMs = 0): ICapabilityBinding {
+export function fixtureAgentRun(delayMs = 0, projectWeb = false): ICapabilityBinding {
   return defineBinding(
     createAgentRunCapability({
       models: ['fixture-echo'],
       defaultModel: 'fixture-echo',
       web: 'operator-projects',
+      projectWeb,
+      browserConfigured: false,
       forecast: true,
       observation: true,
     }),

@@ -30,6 +30,33 @@ function context(extra: Partial<IExecutionContext> = {}): IExecutionContext {
 }
 
 describe('one visual input', () => {
+  it('keeps visual input and browser controls outside project web consent', () => {
+    const host = createAgentRunCapability({
+      ...options,
+      projectWeb: true,
+      browserConfigured: true,
+    });
+    const member = {
+      ...project,
+      ownerId: 'member',
+      connections: [
+        {
+          name: 'research',
+          kind: 'agent-profile',
+          config: { projectWebConsent: true, webSearch: true, readPage: true, webBrowser: true },
+        },
+      ],
+    };
+    expect(() => host.normalize(request, member)).toThrow(/visualInput/);
+    for (const compareClick of [false, true]) {
+      const web = { browser: true, browserVision: true, compareClick };
+      expect(() => host.normalize({ input, web }, member)).toThrow(
+        expect.objectContaining({ code: 'forbidden' }),
+      );
+      expect(host.normalize({ input, web }, project)).toMatchObject({ web });
+    }
+  });
+
   it('requires operator access, a bounded capture and one isolated question', () => {
     expect(capability.normalize(request, project)).toMatchObject(request);
     expect(() => capability.normalize(request, { ...project, ownerId: 'member' })).toThrow(

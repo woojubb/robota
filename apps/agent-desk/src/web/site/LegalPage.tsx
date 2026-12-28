@@ -9,6 +9,7 @@ import { Link } from './Link';
 
 type TDocumentName = 'terms' | 'privacy';
 interface ILegalDocument {
+  updated?: string;
   title: string;
   intro: string;
   sections: { heading: string; paragraphs?: string[]; items?: string[] }[];
@@ -30,7 +31,7 @@ export default function LegalPage({ name }: { name: TDocumentName }) {
   return (
     <main id="content" tabIndex={-1} className="page legal">
       <h1>{document_.title}</h1>
-      <p className="legal-date">{texts.updated}</p>
+      <p className="legal-date">{document_.updated ?? texts.updated}</p>
       <p className="legal-intro">{document_.intro}</p>
       {document_.sections.map(({ heading, paragraphs = [], items = [] }) => (
         <section key={heading}>

@@ -2,7 +2,11 @@ import { AccountMail } from '../../application/account-mail.js';
 import { isWellFormedEmail } from '../../application/accounts.js';
 import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
-import type { IConnectionKind, ISignInOutcome } from '../../domain/capability.js';
+import type {
+  ICapabilityContext,
+  IConnectionKind,
+  ISignInOutcome,
+} from '../../domain/capability.js';
 import type { IProject, TConnectionSummary } from '../../domain/records.js';
 import { derivedSecretBox, type ISecretBox } from '../../kernel/secret-box.js';
 import type { IAccountState } from '../../application/services.js';
@@ -28,6 +32,7 @@ import type {
 } from '../../application/services.js';
 import type { ISweeper } from '../../application/sweeper.js';
 import {
+  isMemberField,
   CONTRACT_VERSION,
   ID_PATTERN,
   MANAGEMENT_ROUTES,
@@ -219,6 +224,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const waitMs = (ctx: IContext): number =>
     Math.min(Math.max(0, number(ctx.url, 'wait', 0)), WAIT_MAX_SECONDS) * 1000;
 
+  const catalogue = (scope?: ICapabilityContext): ICapabilitiesView => ({
+    contract: CONTRACT_VERSION,
+    capabilities: deps.capabilities.list().map((offer) => capabilityView(offer, scope)),
+    connectionKinds: (deps.connectionKinds ?? []).map((kind) => ({
+      kind: kind.kind,
+      ...kind.describe(),
+    })),
+  });
+
   const system: Record<keyof typeof SYSTEM_ROUTES, THandler> = {
     health: () => json(200, { ok: true }),
     ready: async () => {
@@ -230,17 +244,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
         ),
       });
     },
-    capabilities: () => {
-      const view: ICapabilitiesView = {
-        contract: CONTRACT_VERSION,
-        capabilities: deps.capabilities.list().map(capabilityView),
-        connectionKinds: (deps.connectionKinds ?? []).map((kind) => ({
-          kind: kind.kind,
-          ...kind.describe(),
-        })),
-      };
-      return json(200, view);
-    },
+    capabilities: () => json(200, catalogue()),
   };
 
   const sessionCookie = (ctx: IContext, value: string, maxAge: number): string => {
@@ -552,14 +556,22 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       if (secrets.enabled === false && input.secrets && Object.keys(input.secrets).length)
         throw new DomainError('invalid_request', 'This connection does not take credentials');
       const normalized = kind.normalize(input.config, input.secrets);
-      const restricted = fields.find(
-        (field) => field.operatorOnly && normalized.config[field.key] === true,
+      const selected = fields.filter(
+        (field) =>
+          normalized.config[field.key] === true && (field.operatorOnly || isMemberField(field)),
       );
-      if (restricted && (await deps.directory.getProject(projectId)).ownerId !== undefined)
-        throw new DomainError(
-          'invalid_request',
-          `config.${restricted.key}: only operator projects can enable this option`,
+      if (selected.length > 0) {
+        const member = (await deps.directory.getProject(projectId)).ownerId !== undefined;
+        const restricted = selected.find((field) =>
+          member ? field.operatorOnly : isMemberField(field),
         );
+        if (restricted)
+          throw new DomainError(
+            'forbidden',
+            `config.${restricted.key}: only ${member ? 'operator' : 'member'} projects can enable this option`,
+            { reason: 'project_restricted' },
+          );
+      }
       const saved = await deps.directory.putConnection(projectId, ctx.params.name ?? '', {
         kind: kind.kind,
         config: normalized.config,
@@ -804,6 +816,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
 
   const runs: Record<keyof typeof RUN_ROUTES, THandler> = {
+    projectCapabilities: async (ctx) => {
+      const found = project(ctx);
+      if (found.status === 'suspended')
+        throw new DomainError('project_suspended', 'This project is suspended');
+      return json(200, catalogue(await deps.runs.capabilityContext(found)));
+    },
     usage: async (ctx) => json(200, await usageOf(project(ctx))),
     runPut: async (ctx) => {
       deps.sweeper?.sweepIfDue();

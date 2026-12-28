@@ -27,6 +27,7 @@ import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
 import type { IWebAccess, IWebSource, IWebUse, IWeatherAccess } from './web-access.js';
+import { checkProjectWeb } from './project-web-execution.js';
 import { createWebTools, type IWebTools } from './web-tools.js';
 import {
   DEFAULT_OUTPUT_TOKENS,
@@ -141,26 +142,45 @@ export async function runAgentSegment(
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
   /** What the calls stated, and an estimate where one stated nothing: both count. */
   let usage: IUsage | undefined;
+  const grant = request.projectWeb;
+  if (grant && (!webAccess || (grant.browser && !webAccess.browser)))
+    throw new ExecutionError('unavailable', 'The selected web tools are unavailable', {
+      reason: 'agent.run/web-unsupported',
+    });
+  const checkGrant = grant ? () => checkProjectWeb(grant, context, signal) : undefined;
+  const lookup = grant ?? request.web;
   const web =
-    (request.web && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune
-      ? createWebTools(request.web ? webAccess : undefined, {
-          bounds: request.web
-            ? { ...request.web, browser: !request.agentProfile && request.web.browser === true }
+    (lookup && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune
+      ? createWebTools(lookup ? webAccess : undefined, {
+          checkGrant,
+          bounds: lookup
+            ? {
+                searches: lookup.searches,
+                pages: lookup.pages,
+                browser: (!!grant || !request.agentProfile) && lookup.browser === true,
+                browserVision: !grant && request.web?.browserVision === true,
+              }
             : { searches: request.builtins?.weather ? 2 : 0, pages: 0 },
           currentInput: request.input,
           // A page-only profile can independently enable city weather without enabling free-form search.
-          weatherOnly: !!request.agentProfile && request.web?.searches === 0,
-          withhold: request.web?.withhold ?? [],
+          weatherOnly: !!request.agentProfile && lookup?.searches === 0,
+          withhold: lookup?.withhold ?? [],
           weather: request.builtins?.weather ? weather : undefined,
           fortuneZone: request.builtins?.dailyFortune
             ? (request.builtins.timeZone ?? 'Asia/Seoul')
             : undefined,
           said: () =>
-            messages.flatMap((message) => (message.role === 'user' ? [message.content] : [])),
+            grant
+              ? [request.input]
+              : messages.flatMap((message) => (message.role === 'user' ? [message.content] : [])),
           use: context.answer === undefined ? undefined : saved?.web,
           spending: async (detail) => {
-            usage = addUsage(usage, { units: 0, detail, status: 'reported' });
-            await context.spending(usage);
+            const reserved = addUsage(usage, { units: 0, detail, status: 'reported' });
+            await context.spending(reserved);
+            // A project can withdraw consent while the reservation is in flight. A refusal here
+            // stops the external call and leaves final usage at the last actual expenditure.
+            if (checkGrant && (detail.webLookupSearches || detail.webPages)) await checkGrant();
+            usage = reserved;
           },
         })
       : undefined;
@@ -185,10 +205,14 @@ export async function runAgentSegment(
   ];
 
   const vision =
-    !request.agentProfile && request.web?.browser === true && request.web.browserVision === true;
+    !grant &&
+    !request.agentProfile &&
+    request.web?.browser === true &&
+    request.web.browserVision === true;
   let observation: IBrowserObservation | undefined;
   let modelCalls: number;
   try {
+    if (checkGrant) await checkGrant();
     if (context.answer !== undefined) {
       modelCalls = saved?.modelCalls ?? 0;
       const results = await resultsInCallOrder(
@@ -354,7 +378,8 @@ export async function runAgentSegment(
         const outcome = await callTool(server ? hosted : web, call.name, args, signal);
         const result = { toolCallId: call.id, name: call.name, content: outcome.content };
         pending.push(result);
-        const capture = server === undefined && !outcome.isError ? outcome.capture : undefined;
+        const capture =
+          !grant && server === undefined && !outcome.isError ? outcome.capture : undefined;
         // Only a single native action can bind a fresh view. A batch can also contain unrelated
         // tools, duplicate IDs or a wait for the caller.
         if (vision && browserRequested && toolCalls.length === 1) freshJpeg = capture?.jpeg;

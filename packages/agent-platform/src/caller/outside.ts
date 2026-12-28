@@ -1,5 +1,6 @@
 /** How the outside is waited for: with growing pauses, and knowing which refusal is final. */
 import { PlatformApiError } from '../client/client.js';
+import { isOptionRefusal } from '../kernel/errors.js';
 
 const LONGEST_PAUSE_MS = 15 * 60_000;
 
@@ -17,4 +18,5 @@ export function noneWhenGone(error: unknown): undefined {
 
 /** Failures that another attempt cannot change. Everything else is tried within the caller's deadline. */
 export const isFinal = (error: unknown): boolean =>
-  isRefusal(error, 'invalid_request', 'payload_too_large', 'not_found');
+  isRefusal(error, 'invalid_request', 'payload_too_large', 'not_found') ||
+  (error instanceof PlatformApiError && isOptionRefusal(error.code, error.reason));

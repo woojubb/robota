@@ -35,7 +35,7 @@ import {
 } from '../contracts/index.js';
 
 export class PlatformApiError extends Error {
-  /** Which limit refused a run, an answer or a retirement. */
+  /** The limit or access policy that refused the request, when reported. */
   readonly reason?: string;
   /** When a daily limit resets. Concurrency can clear, but permanent retirement caps require intervention. */
   readonly resetsAt?: string;
@@ -118,6 +118,10 @@ export class PlatformClient {
 
   capabilities(): Promise<ICapabilitiesView> {
     return this.call(ROUTES.capabilities);
+  }
+
+  projectCapabilities(): Promise<ICapabilitiesView> {
+    return this.call(ROUTES.projectCapabilities);
   }
 
   async listProjects(): Promise<IProjectView[]> {
