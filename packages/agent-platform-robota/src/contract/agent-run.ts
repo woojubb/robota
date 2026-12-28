@@ -33,6 +33,11 @@ export const MAX_DECLINE_REASON_CHARS = 500;
 /** The web tools' names, as the agent calls them and the steps show them. */
 export const WEB_SEARCH = 'web_search';
 export const READ_PAGE = 'read_page';
+export const BROWSER_OPEN = 'browser_open';
+export const BROWSER_FOLLOW = 'browser_follow';
+export const BROWSER_SCROLL = 'browser_scroll';
+export const BROWSER_TOOL_NAMES: readonly string[] = [BROWSER_OPEN, BROWSER_FOLLOW, BROWSER_SCROLL];
+export const MAX_BROWSER_JPEG_CHARS = 16_384;
 export const WEATHER_OBSERVATION = 'weather_observation';
 export const WEATHER_FORECAST = 'weather_forecast';
 export const DAILY_FORTUNE = 'daily_fortune';
@@ -121,6 +126,8 @@ export interface IAgentMcpServer {
 export interface IAgentRunWeb {
   searches?: number;
   pages?: number;
+  /** Explicitly permit read-only browser views, sharing the page limit. Off by default. */
+  browser?: boolean;
   /**
    * Words that must not leave with a search, such as the person's name and address. A search that holds
    * one, an email address or a phone number is not sent, and the agent is told so. "Kim" is not in
@@ -200,6 +207,13 @@ export interface IWebSource {
   url: string;
 }
 
+/** A viewport for the caller only. Raw base64 JPEG, never a data URL or a model message. */
+export interface IBrowserCapture {
+  jpeg: string;
+  width: number;
+  height: number;
+}
+
 /** The public record of a run, appended while it works. */
 export type TAgentStep =
   | { type: 'message'; text: string }
@@ -220,6 +234,8 @@ export type TAgentStep =
       server?: string;
       /** Attribution for web lookups and city weather reports. */
       sources?: IWebSource[];
+      /** Present only on successful views returned by the host's browser. */
+      capture?: IBrowserCapture;
     };
 
 export interface IAgentRunResult {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isInternalName, openableAddress, pageAddress } from '../page-address.js';
+import { isInternalName, openableAddress, pageAddress } from '../contract/page-address.js';
 import korean from './__fixtures__/page-addresses.json';
 
 const none: string[] = [];

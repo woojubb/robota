@@ -16,13 +16,14 @@ ROBOTA_SERVER_OPERATOR_TOKENS=<token> ROBOTA_SERVER_EXECUTOR=fixture node apps/a
 
 ## Deploy the hosted server
 
-The hosted server is `api.robota.io` (machines) and `console.robota.io` (people), on Cloudflare. It has three parts:
+The hosted server is `api.robota.io` (machines) and `console.robota.io` (people), on Cloudflare. It has four parts.
 
 - the Worker, which is the gateway;
 - the `PlatformData` Durable Object, which holds the data;
-- the `Executor` containers, two named instances that run the runs.
+- two named `Executor` containers run agents.
+- one on-demand `BrowserRenderer` container draws checked public documents with a fresh headless browser per view. It sleeps after a minute idle.
 
-`../wrangler.jsonc` describes all three. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first. The image holds only the executor bundle (`src/executor-main.ts`).
+`../wrangler.jsonc` describes the bindings. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first. The image holds only the executor bundle (`src/executor-main.ts`).
 
 Staging (`--env staging`) is the same server on `staging-api.robota.io` and `staging-console.robota.io`, with its own data, secrets and executors. Its executors answer with the fixture stand-ins (`EXECUTOR_MODE`), so rehearsing a deploy there spends no provider budget.
 
@@ -111,6 +112,10 @@ A connection key is retired in three steps: add the new key last in `CONNECTION_
 - `weather_observation` uses KMA's `getUltraSrtNcst` for the latest hourly measurement, allowing ten minutes for publication. Cite the time in KST and the source. The host rejects a wrong grid, a mismatched hour, a forecast or missing temperature. Report an unavailable observation as an error. Never substitute a prediction or a search result. A host without the key has no live observation source.
 - `weather_forecast` predicts today or tomorrow for the reported hours. It tries KMA's `getVilageFcst` first when configured. `MET_NORWAY=1` enables the [international forecast](https://api.met.no/weatherapi/locationforecast/2.0/documentation) after human [terms acceptance](https://docs.api.met.no/doc/TermsOfService.html). Attribute adapted data to MET Norway under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), show sources, and use an identifying contact for your deployment.
 - Staging fixtures produce synthetic observations with `[fixture:observation]` and synthetic forecasts with `[fixture:weather]`. Confirm both separately in production by inspecting the tool name, source and observation time or forecast period.
+
+**Public browser.** After the platform and executors have rolled out, an operator project with web access can include `"web": {"searches":1,"pages":2,"browser":true}` in a run. The executor fetches only a public HTTPS address from the current question or search results, then at most eight same-origin stylesheets and images. It checks addresses, redirects and site rules. It sends the document to a private outbound handler which checks the executor token and forwards no credentials. The browser has no outbound internet. It cannot sign in, run site scripts or submit forms. Dynamic or incomplete pages can fail. Each view consumes a page, shares the existing run limits and incurs container usage. A busy or missing renderer means the view is unavailable.
+
+Only a validated browser tool result carries an optional JPEG capture. Treat steps as private run data subject to platform retention. Never forward captures to a model or log them. Stop asking for browser views before rolling back the server. Leave the additive browser binding migration in place for a forward repair. For an offline check, build with `docker build -t browser-check docker/agent-browser` from the repository root and run `docker run --rm --network none --entrypoint node browser-check /opt/agent-browser/smoke.mjs`.
 
 **Web.** Only projects created by an operator may search and read the pages they find. Configure only services your users have been told about. Keep credentials out of profiles. `SEARXNG_URL` selects a trusted HTTPS endpoint accepting form POST and JSON results. Empty or failed searches fall through to the configured gateway. To enable that gateway, set both `WEB_SEARCH` and `PROVIDER` to `vercel-ai-gateway` because they share the provider key. Either search path can run alone. Staging's `[fixture:search]` uses synthetic results.
 

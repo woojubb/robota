@@ -30,7 +30,7 @@ export * from './mcp-connection.js';
 export { MCP_SIGN_IN, OAUTH_SECRET, mcpSignIn, type IMcpSignInOptions } from './mcp-oauth.js';
 export { McpSignInExecutor } from './mcp-sign-in.js';
 export { egressFetch } from './egress-fetch.js';
-export { isInternalName, pageAddress } from './page-address.js';
+export { isInternalName, pageAddress } from './contract/page-address.js';
 export * from './web-access.js';
 export * from './lookup-router.js';
 export { McpToolsExecutor } from './mcp-tools.js';

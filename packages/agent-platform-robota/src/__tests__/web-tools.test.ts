@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   WebSearchError,
   type IWebAccess,
+  type IWebUse,
   type IWebPage,
   type IWebResult,
   type TPageRefusal,
 } from '../web-access.js';
-import { createWebTools, type IWebUse } from '../web-tools.js';
+import { createWebTools } from '../web-tools.js';
 import korean from './__fixtures__/withheld-words.json';
 
 const signal = new AbortController().signal;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { privateKindIn } from '../withheld-words.js';
+import { privateKindIn } from '../contract/withheld-words.js';
 import korean from './__fixtures__/withheld-words.json';
 
 const kind = (text: string) => privateKindIn(text, korean.withhold);

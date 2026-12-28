@@ -8,7 +8,9 @@ import {
 } from '@robota-sdk/agent-platform';
 
 import {
+  BROWSER_TOOL_NAMES,
   outputText,
+  type IBrowserCapture,
   type IAgentRunAction,
   type IAgentRunAnswer,
   type IAgentRunResult,
@@ -23,8 +25,8 @@ import { modelFailure } from './model-failure.js';
 import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
-import type { IWebAccess, IWebSource, IWeatherAccess } from './web-access.js';
-import { createWebTools, type IWebTools, type IWebUse } from './web-tools.js';
+import type { IWebAccess, IWebSource, IWebUse, IWeatherAccess } from './web-access.js';
+import { createWebTools, type IWebTools } from './web-tools.js';
 import {
   DEFAULT_OUTPUT_TOKENS,
   estimatedUse,
@@ -125,7 +127,10 @@ export async function runAgentSegment(
   const web =
     (request.web && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune
       ? createWebTools(request.web ? webAccess : undefined, {
-          bounds: request.web ?? { searches: request.builtins?.weather ? 2 : 0, pages: 0 },
+          bounds: request.web
+            ? { ...request.web, browser: !request.agentProfile && request.web.browser === true }
+            : { searches: request.builtins?.weather ? 2 : 0, pages: 0 },
+          currentInput: request.input,
           // A page-only profile can independently enable city weather without enabling free-form search.
           weatherOnly: !!request.agentProfile && request.web?.searches === 0,
           withhold: request.web?.withhold ?? [],
@@ -135,7 +140,7 @@ export async function runAgentSegment(
             : undefined,
           said: () =>
             messages.flatMap((message) => (message.role === 'user' ? [message.content] : [])),
-          use: saved?.web,
+          use: context.answer === undefined ? undefined : saved?.web,
           spending: async (detail) => {
             usage = addUsage(usage, { units: 0, detail, status: 'reported' });
             await context.spending(usage);
@@ -249,13 +254,23 @@ export async function runAgentSegment(
       const pending: IPendingResult[] = [];
       const resultSteps: TAgentStep[] = [];
       const runHere: { call: ILoopToolCall; args: Record<string, unknown>; server?: string }[] = [];
+      let browserRequested = false;
       for (const call of toolCalls) {
         const parsed = parseArguments(call.arguments);
         const offer: TOffer | undefined = webTools.some(({ name }) => name === call.name)
           ? { kind: 'web' }
           : offers.get(call.name);
         const server = offer?.kind === 'mcp' ? offer.server : undefined;
-        const judged = judgedCall(call.name, parsed, offer);
+        let judged = judgedCall(call.name, parsed, offer);
+        if (offer?.kind === 'web' && BROWSER_TOOL_NAMES.includes(call.name)) {
+          // The model has not yet seen the next set of marks.
+          if (browserRequested)
+            judged = { refusal: 'Read the new browser view before requesting another action.' };
+          // Bound the ID like a caller's answer so a full capture always fits one step.
+          else if (!call.id || call.id.length > 128)
+            judged = { refusal: 'Invalid browser call identifier.' };
+          browserRequested = true;
+        }
         // What a function tool's project gets is what the step shows; a refused call shows what was sent.
         const args = 'refusal' in judged ? (parsed ?? {}) : judged.args;
         steps.push({
@@ -291,7 +306,14 @@ export async function runAgentSegment(
         const outcome = await callTool(server ? hosted : web, call.name, args, signal);
         const result = { toolCallId: call.id, name: call.name, content: outcome.content };
         pending.push(result);
-        const step = resultStep(result, outcome.isError, server, outcome.text, outcome.sources);
+        const step = resultStep(
+          result,
+          outcome.isError,
+          server,
+          outcome.text,
+          outcome.sources,
+          server === undefined && !outcome.isError ? outcome.capture : undefined,
+        );
         await context.report([step]);
       }
       if (asked.length > 0) {
@@ -423,7 +445,13 @@ async function callTool(
   name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
-): Promise<{ content: string; text: string; isError: boolean; sources?: IWebSource[] }> {
+): Promise<{
+  content: string;
+  text: string;
+  isError: boolean;
+  sources?: IWebSource[];
+  capture?: IBrowserCapture;
+}> {
   if (!source)
     return {
       content: `Error: The tool "${name}" is not available.`,
@@ -458,6 +486,7 @@ function resultStep(
   server?: string,
   text?: string,
   sources?: IWebSource[],
+  capture?: IBrowserCapture,
 ): TAgentStep {
   return {
     type: 'tool_result',
@@ -467,6 +496,7 @@ function resultStep(
     ...(isError ? { isError: true } : {}),
     ...(server ? { server } : {}),
     ...(sources ? { sources } : {}),
+    ...(capture ? { capture } : {}),
   };
 }
 
