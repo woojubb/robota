@@ -14,10 +14,12 @@ export async function toBrowser(
     !tokens.some((token) => token && request.headers.get('authorization') === `Bearer ${token}`)
   )
     return new Response(null, { status: 403 });
+  if (request.signal.aborted) return new Response(null, { status: 408 });
   const checked = new Request('http://renderer.internal/render', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: request.body,
+    signal: request.signal,
     redirect: 'manual',
     duplex: 'half',
   } as RequestInit);

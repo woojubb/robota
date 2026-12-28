@@ -7,11 +7,23 @@ const url = 'https://page.invalid/article';
 const html = `<!doctype html><title>Fixture</title><link rel="stylesheet" href="/page.css">
 <script>document.title = 'Script ran'</script>
 <section><h1>First</h1><span>Hidden by stylesheet</span>
-<a href="/next">Next</a><a href="https://localhost/">Private</a>
+<div class="collapsed"><a href="/clipped">Clipped</a></div>
+<div class="covered"><a href="/covered">Covered</a><div class="cover"></div></div>
+<div class="covered"><a href="/behind">Behind</a><div class="cover passive"></div></div>
+<a href="/next"><strong>Next</strong><i class="collapsed">Concealed</i></a>
+<div class="partial">Uncovered
+Truncated</div>
+<a class="passive" href="/disabled">Not clickable</a>
+<a href="https://localhost/">Private</a>
 <a href="file:///etc/hosts">File</a><iframe src="/next"></iframe>
 <img src="https://absent.invalid/pic.png"></section>
 <section><h2>Second</h2>${'Visible page content. '.repeat(150)}</section>`;
-const css = 'body, h1, h2 {margin:0} section {height:100vh; overflow:hidden} span {display:none}';
+const css = `body, h1, h2 {margin:0} section {height:100vh; overflow:hidden} span {display:none}
+.collapsed {display:block; height:0; overflow:hidden}
+.partial {height:32px; line-height:32px; white-space:pre; overflow:hidden}
+.covered {position:relative}
+.cover {position:absolute; inset:0; background:white}
+.passive {pointer-events:none}`;
 const sheet = {
   url: 'https://page.invalid/page.css',
   contentType: 'text/css',
@@ -48,7 +60,10 @@ try {
   assert.equal(first.url, url);
   assert.equal(first.title, 'Fixture');
   assert.match(first.text, /First/);
-  assert.doesNotMatch(first.text, /Hidden|Second/);
+  assert.match(first.text, /Next/);
+  assert.match(first.text, /Uncovered/);
+  assert.match(first.text, /Not clickable/);
+  assert.doesNotMatch(first.text, /Hidden|Second|Clipped|Covered|Behind|Concealed|Truncated/);
   assert.deepEqual(first.links, [{ name: 'Next', url: 'https://page.invalid/next' }]);
   checkCapture(first.capture);
 

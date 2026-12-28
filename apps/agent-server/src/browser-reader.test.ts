@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { browserReader } from './browser-reader.js';
+import { browserReader, resources } from './browser-reader.js';
 
 const url = new URL('https://museum.example/');
 const doc = (body: string, type = 'text/html') =>
@@ -43,6 +43,17 @@ function setup(
 }
 
 describe('the public browser reader', () => {
+  it('limits attempted candidates and evaluates repeated forbidden assets just once', () => {
+    const allow = vi.fn(() => false);
+    const repeated = '<img src="/asset">'.repeat(1000);
+    const unique = Array.from({ length: 1000 }, (_, i) => `<img src="/image-${i}">`).join('');
+    expect(resources(repeated, url, allow)).toEqual([]);
+    expect(allow).toHaveBeenCalledOnce();
+    allow.mockClear();
+    expect(resources(unique, url, allow)).toEqual([]);
+    expect(allow).toHaveBeenCalledTimes(32);
+  });
+
   it('provides only checked public documents and bounded same-site resources to the private renderer', async () => {
     const html =
       '<link rel="stylesheet" href="/site.css"><img src="/small"><img src="/large"><img src="https://other.example/image"><img src="/redirect"><img src="/pixel?token=private"><img src="/blocked.png"><script src="/third.js"></script>';

@@ -5,7 +5,7 @@ import {
   MAX_WEB_PAGES,
 } from './contract/agent-run.js';
 import { browserAddress, validBrowserCapture } from './contract/browser.js';
-import { openableAddress } from './page-address.js';
+import { openableAddress } from './contract/page-address.js';
 import type { IBrowserPage } from './web-access.js';
 import type { IWebUse, IWebOutcome } from './web-tools.js';
 

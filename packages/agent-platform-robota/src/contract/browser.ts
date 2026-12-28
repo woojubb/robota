@@ -1,5 +1,5 @@
-import { pageAddress } from '../page-address.js';
-import { privateKindIn } from '../withheld-words.js';
+import { pageAddress } from './page-address.js';
+import { privateKindIn } from './withheld-words.js';
 import { MAX_BROWSER_JPEG_CHARS, type IBrowserCapture } from './agent-run.js';
 
 const SENSITIVE_FIELD =

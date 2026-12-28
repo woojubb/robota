@@ -16,7 +16,7 @@ import {
   type IAgentTool,
   type IWebSource,
 } from './agent-run.js';
-import { openableAddress, pageAddress } from './page-address.js';
+import { openableAddress, pageAddress } from './contract/page-address.js';
 import {
   WebSearchError,
   type IWebAccess,
@@ -26,7 +26,7 @@ import {
   type IWeatherAccess,
   type TWebCharge,
 } from './web-access.js';
-import { privateKindIn } from './withheld-words.js';
+import { privateKindIn } from './contract/withheld-words.js';
 
 /** What a run has used of the web, kept with it while it waits for its caller. */
 export interface IWebUse {

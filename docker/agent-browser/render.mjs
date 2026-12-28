@@ -90,62 +90,124 @@ async function supply(context, page, { url, html, resources }) {
 
 // Evaluated by the driver in the same viewport as the screenshot, with page scripts disabled.
 function visiblePage() {
-  const visible = (r) =>
-    r.width &&
-    r.height &&
-    r.bottom > 0 &&
-    r.right > 0 &&
-    r.top < innerHeight &&
-    r.left < innerWidth;
+  const viewport = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  const clips = new WeakMap();
+  function clipOf(element, depth = 0) {
+    if (!element) return viewport;
+    if (depth >= 64) return;
+    if (clips.has(element)) return clips.get(element);
+    const outer = clipOf(element.parentElement, depth + 1);
+    if (!outer) return;
+    const box = { ...outer };
+    const style = getComputedStyle(element);
+    if (style.display !== 'inline' && style.display !== 'contents') {
+      const rect = element.getBoundingClientRect();
+      if (style.overflowX !== 'visible') {
+        const left = rect.left + element.clientLeft;
+        box.left = Math.max(box.left, left);
+        box.right = Math.min(box.right, left + element.clientWidth);
+      }
+      if (style.overflowY !== 'visible') {
+        const top = rect.top + element.clientTop;
+        box.top = Math.max(box.top, top);
+        box.bottom = Math.min(box.bottom, top + element.clientHeight);
+      }
+    }
+    clips.set(element, box);
+    return box;
+  }
+
   const shown = (element) =>
     element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  function hit(element, rect, clip) {
+    const left = Math.max(rect.left, clip.left),
+      right = Math.min(rect.right, clip.right);
+    const top = Math.max(rect.top, clip.top),
+      bottom = Math.min(rect.bottom, clip.bottom);
+    if (left >= right || top >= bottom) return;
+    const x = (left + right) / 2,
+      y = (top + bottom) / 2;
+    if (document.elementFromPoint(x, y) === element) return { x, y };
+  }
+
+  // A decorative overlay can hide text while letting clicks pass through. Temporarily include
+  // it in hit testing, then restore the page before checking actual link targets and capturing.
+  const original = document.adoptedStyleSheets.slice();
+  const overlays = new CSSStyleSheet();
+  overlays.replaceSync('* { pointer-events: auto !important }');
+  document.adoptedStyleSheets = [...original, overlays];
+  const labels = new Map();
+  function remember(element, part, point) {
+    const a = element.closest('a[href]');
+    if (!a || typeof a.href !== 'string' || a.href.length > 1024) return;
+    const item = labels.get(a);
+    if (item) item.name = (item.name + ' ' + part).slice(0, 180);
+    else if (labels.size < 96) labels.set(a, { name: part.slice(0, 180), point });
+  }
+
+  // Read actual glyph fragments. A text node can span several lines or be partly behind another box.
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
-  let text = '';
-  for (let n = 0; n < 50_000 && text.length < 8000; n++) {
+  let text = '',
+    budget = 12_000;
+  for (let n = 0; n < 50_000 && text.length < 8000 && budget > 0; n++) {
     const node = walker.nextNode();
     if (!node) break;
-    if (!node.length || !shown(node.parentElement)) continue;
+    const parent = node.parentElement;
+    if (!node.length || !shown(parent)) continue;
+    const clip = clipOf(parent);
+    if (!clip || clip.top >= clip.bottom || clip.left >= clip.right) continue;
     range.selectNodeContents(node);
     const rect = range.getBoundingClientRect();
-    if (!visible(rect)) continue;
-    // A single paragraph can span several screens. Pick just the visible lines.
-    const startAt = (y) => {
-      let lo = 0,
-        hi = node.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
+    if (rect.bottom <= clip.top || rect.top >= clip.bottom || rect.width === 0) continue;
+    // Skip lines above the viewport even on a deep scroll into one long paragraph.
+    let start = 0,
+      end = node.length;
+    if (rect.top < clip.top) {
+      while (start < end) {
+        const mid = (start + end) >>> 1;
         range.setStart(node, mid);
         range.setEnd(node, mid + 1);
-        if (range.getBoundingClientRect().bottom <= y) lo = mid + 1;
-        else hi = mid;
+        if (range.getBoundingClientRect().bottom <= clip.top) start = mid + 1;
+        else end = mid;
       }
-      return lo;
-    };
-    const start = rect.top < 0 ? startAt(0) : 0;
-    const end = rect.bottom > innerHeight ? startAt(innerHeight) : node.length;
-    const part = node
-      .substringData(start, Math.max(0, Math.min(end - start, 8000)))
-      .replace(/\s+/gu, ' ')
-      .trim();
-    if (part) text += (text ? '\n' : '') + part;
+    }
+    let part = '',
+      point;
+    for (const glyph of node.substringData(start, budget)) {
+      budget--;
+      range.setStart(node, start);
+      start += glyph.length;
+      range.setEnd(node, start);
+      const fragment = range.getBoundingClientRect();
+      if (fragment.top >= clip.bottom) break;
+      const target = hit(parent, fragment, clip);
+      if (target && glyph.trim()) {
+        part += glyph;
+        point ??= target;
+      } else part += ' ';
+    }
+    part = part.replace(/\s+/gu, ' ').trim();
+    if (part) {
+      text += (text ? '\n' : '') + part;
+      remember(parent, part, point);
+    }
   }
+  let image = false;
+  for (let i = 0; i < Math.min(document.images.length, 1000); i++) {
+    const img = document.images[i];
+    if (!img.naturalWidth || !shown(img)) continue;
+    const clip = clipOf(img);
+    const point = clip && hit(img, img.getBoundingClientRect(), clip);
+    if (!point) continue;
+    image = true;
+    if (img.alt?.trim()) remember(img, img.alt.trim(), point);
+  }
+  document.adoptedStyleSheets = original;
   const links = [];
-  for (const a of document.links) {
-    if (!shown(a) || !visible(a.getBoundingClientRect())) continue;
-    const name = (
-      a.innerText ||
-      a.getAttribute('aria-label') ||
-      a.querySelector('img')?.alt ||
-      ''
-    ).trim();
-    if (name && typeof a.href === 'string' && a.href.length <= 1024)
-      links.push({ name: name.slice(0, 180), url: a.href });
-    if (links.length === 96) break;
+  for (const [a, { name, point }] of labels) {
+    if (a.contains(document.elementFromPoint(point.x, point.y))) links.push({ name, url: a.href });
   }
-  const image = Array.from(document.images).some(
-    (img) => img.naturalWidth && visible(img.getBoundingClientRect()) && shown(img),
-  );
   return {
     title: document.title.trim().slice(0, 256),
     text: text.slice(0, 8000),

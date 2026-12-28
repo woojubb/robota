@@ -27,6 +27,20 @@ describe('the private browser route', () => {
     expect(answer.ok).toBe(false);
   });
 
+  it('stops before dispatch and propagates an in-flight cancellation', async () => {
+    const abort = new AbortController();
+    const make = () =>
+      new Request(url, { method: 'POST', headers, body: '{}', signal: abort.signal });
+    const renderer = vi.fn(async (req: Request) => {
+      abort.abort();
+      expect(req.signal.aborted).toBe(true);
+      return new Response(null, { status: 502 });
+    });
+    await toBrowser(make(), ['current'], renderer);
+    expect((await toBrowser(make(), ['current'], renderer)).status).toBe(408);
+    expect(renderer).toHaveBeenCalledOnce();
+  });
+
   it('forwards only authenticated executor documents without caller credentials', async () => {
     const renderer = vi.fn(async (req: Request) => {
       expect(req.url).toBe('http://renderer.internal/render');

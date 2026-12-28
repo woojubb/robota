@@ -8,6 +8,7 @@ import { bodyOf } from './response-body.js';
 import { browserHtml, publicPages, Refused } from './web-page.js';
 
 const ASSETS = 8;
+const CANDIDATES = 32;
 const ASSET_BYTES = 384_000;
 const ASSET_TYPES = [
   'text/css',
@@ -20,15 +21,19 @@ const ASSET_TYPES = [
 const RENDER = 'http://browser-render.internal/render';
 
 /** Best effort for first-screen appearance. No frames, scripts, forms or third-party requests. */
-function resources(html: string, at: URL, allow: (target: URL) => boolean) {
+export function resources(html: string, at: URL, allow: (target: URL) => boolean) {
   const urls = new Set<string>();
+  const considered = new Set<string>();
+  let attempts = 0;
   const parser = new Parser({
     onopentag(name, attrs) {
       const css = name === 'link' && attrs.rel?.toLowerCase() === 'stylesheet';
       const raw = css ? attrs.href : name === 'img' ? attrs.src : undefined;
-      if (!raw || raw.length > 1024 || urls.size >= ASSETS) return;
+      if (!raw || urls.size >= ASSETS || ++attempts > CANDIDATES || raw.length > 1024) return;
       const target = URL.parse(raw, at);
-      if (target && target.href !== at.href && allow(target)) urls.add(target.href);
+      if (!target || target.href === at.href || considered.has(target.href)) return;
+      considered.add(target.href);
+      if (allow(target)) urls.add(target.href);
     },
   });
   parser.end(html);
