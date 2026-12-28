@@ -19,7 +19,7 @@ export function BrowserPreview({ preview }: { preview: IBrowserPreview }) {
   const [expired, expire] = useState(false);
   const { frames, expiresAt } = preview;
   useEffect(() => {
-    const timer = setTimeout(() => expire(true), Math.max(0, expiresAt - Date.now()));
+    const timer = setTimeout(() => expire(true), Math.max(0, expiresAt - performance.now()));
     return () => clearTimeout(timer);
   }, [expiresAt]);
   if (
@@ -27,7 +27,7 @@ export function BrowserPreview({ preview }: { preview: IBrowserPreview }) {
     screen !== 'talk' ||
     expired ||
     !Number.isFinite(expiresAt) ||
-    expiresAt <= Date.now()
+    expiresAt <= performance.now()
   )
     return null;
   if (!Array.isArray(frames) || !frames.length || frames.length > MAX_WEB_PAGES) return null;

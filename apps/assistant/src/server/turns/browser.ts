@@ -42,7 +42,7 @@ function framesOf(run: TAgentRun, web: NonNullable<IAgentRunRequest['web']>): IB
       continue;
     }
     const called = calls.get(step.id);
-    calls.set(step.id, '');
+    calls.delete(step.id);
     const action = actionOf(step.name);
     if (
       !action ||
@@ -159,7 +159,11 @@ export function createPreviews(core: ICore, host: IHost, store: TStore, ports: I
       const now = core.now();
       active = current(active, now);
       completed = current(completed, now);
-      const browser = [active, completed].flatMap((one) => (one ? [one.preview] : []));
+      const browser = [active, completed].flatMap((one) => {
+        if (!one) return [];
+        const { expiresAt, ...view } = one.preview;
+        return [{ ...view, remainingMs: expiresAt - now }];
+      });
       return browser.length ? { browser } : {};
     },
     wakeAt(): number | undefined {

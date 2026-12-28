@@ -21,7 +21,7 @@ const next = {
 const preview = (frames: IBrowserPreview['frames'] = [first]): IBrowserPreview => ({
   person: 'p1',
   turn: turn.id,
-  expiresAt: Date.now() + 300_000,
+  expiresAt: performance.now() + 300_000,
   frames,
 });
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });

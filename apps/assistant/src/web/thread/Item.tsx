@@ -84,7 +84,7 @@ function Assistant({ item, preview, asked = '', onPutOnAgenda }: IItemProps) {
     <>
       {used.length > 0 ? <Memories label={t.fromMemory} memories={used} /> : null}
       {sources.length > 0 ? <p className="did">{t.fromWeb}</p> : null}
-      {preview ? <BrowserPreview key={preview.expiresAt} preview={preview} /> : null}
+      {preview ? <BrowserPreview key={preview.turn} preview={preview} /> : null}
       {text ? <Said text={text} /> : null}
       {sources.length > 0 ? <Sources sources={sources} /> : null}
       {item.cut ? <p className="remark">{t.cut}</p> : null}

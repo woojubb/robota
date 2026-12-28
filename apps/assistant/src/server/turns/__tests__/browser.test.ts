@@ -96,10 +96,31 @@ it('shows native results on the working turn, then only beside its answer, outsi
   expect((await changes()).browser).toBeUndefined();
 });
 
+it('pairs sequential calls when the provider reuses an ID across model rounds', async () => {
+  const { run, later, changes } = await browsing();
+  run.steps.push(
+    call('1', 'web_search'),
+    result('1', 'web_search'),
+    call('1'),
+    result('1'),
+    call('1', 'browser_follow'),
+    result('1', 'browser_follow'),
+  );
+  await later();
+  const [view] = (await changes()).browser ?? [];
+  expect(view?.frames.map(({ action }) => action)).toEqual(['open', 'follow']);
+  expect(view?.remainingMs).toBeGreaterThan(0);
+  expect(view?.remainingMs).toBeLessThanOrEqual(300_000);
+});
+
 it('does not render failed, unpaired, remote, unrelated, sensitive or malformed results', async () => {
   const { run, later, changes } = await browsing();
   run.steps.push(
     result('orphan'),
+    call('duplicate'),
+    call('duplicate'),
+    result('duplicate'),
+    result('duplicate'),
     call('a'),
     { ...result('a'), isError: true },
     call('b'),

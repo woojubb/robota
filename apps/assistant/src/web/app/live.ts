@@ -77,7 +77,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
   function expireViews(dropAll = false) {
     clearTimeout(expiry);
     if (!known.browser) return;
-    const now = Date.now();
+    const now = performance.now();
     const remaining = dropAll ? [] : known.browser.filter((p) => p.person === person && p.expiresAt > now);
     if (remaining.length !== known.browser.length) {
       known = { ...known, browser: remaining.length ? remaining : undefined };
@@ -108,6 +108,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
 
   async function read(waitSeconds: number, signal: AbortSignal): Promise<boolean> {
     await readLists(signal);
+    const requestedAt = performance.now();
     const changes = await deps.call('GET /changes', {
       query: {
         after: String(known.rev),
@@ -118,7 +119,7 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
     });
     if (signal.aborted) return false;
     const news = changes.rev !== known.rev;
-    known = withChanges(known, changes);
+    known = withChanges(known, changes, requestedAt);
     if (visible()) {
       resumingViews = false;
       expireViews();

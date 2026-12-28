@@ -90,7 +90,8 @@ export interface IBrowserPreview {
 }
 
 export interface IChanges {
-  browser?: IBrowserPreview[];
+  /** Remaining lifetime at the server snapshot. Browser and server clocks can disagree. */
+  browser?: (Omit<IBrowserPreview, 'expiresAt'> & { remainingMs: number })[];
   /** The order of change: ask for what came after it. */
   rev: number;
   items: IItem[];

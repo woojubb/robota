@@ -30,7 +30,10 @@ export type TCall = <K extends TRouteName>(
 ) => Promise<IRoutes[K]['answer']>;
 
 /** Everything of the person who is signed in now, and who that is. */
-export const readStart = (): Promise<IStart> => ask('GET', '/me/start');
+export async function readStart(): Promise<IStart & { requestedAt: number }> {
+  const requestedAt = performance.now();
+  return { ...(await ask<IStart>('GET', '/me/start')), requestedAt };
+}
 
 /** Says for whom this page was opened, where a request changes or reads something of theirs. */
 export const namedAs = (person: string) => ({ [PERSON_HEADER]: person });

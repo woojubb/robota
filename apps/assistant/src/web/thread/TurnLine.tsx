@@ -76,7 +76,7 @@ export function TurnLine({ turn, onActed }: ITurnLineProps) {
         </Button>
       )}
       {preview && turn.state === 'working' && asked !== 'yes' ? (
-        <BrowserPreview key={preview.expiresAt} preview={preview} />
+        <BrowserPreview key={preview.turn} preview={preview} />
       ) : null}
       {asked === 'failed' ? <p role="alert">{t.actFailed}</p> : null}
     </div>
