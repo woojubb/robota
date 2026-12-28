@@ -208,7 +208,8 @@ export function createLive(start: IStart, deps: { call: TCall; signedOut(): void
       return () => listeners.delete(listener);
     },
     begin() {
-      expireViews(!visible());
+      if (visible()) expireViews();
+      else hideViews();
       reader.begin();
       outbox.begin();
       document.addEventListener('visibilitychange', wake);
