@@ -61,10 +61,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return prototype === null || Object.getPrototypeOf(prototype) === null;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function createAppViewBridge(options: IAppViewBridgeOptions): IAppViewBridge {
   const { view } = options;
   let disposed = false;
@@ -114,9 +110,9 @@ export function createAppViewBridge(options: IAppViewBridgeOptions): IAppViewBri
         callInFlight = false;
         if (!disposed) respond(id, outcomeToCallToolResult(settled));
       },
-      (error: unknown) => {
+      () => {
         callInFlight = false;
-        if (!disposed) refuse(id, HOST_ERROR, errorMessage(error));
+        if (!disposed) refuse(id, HOST_ERROR, 'The host could not complete the tool call.');
       },
     );
   };

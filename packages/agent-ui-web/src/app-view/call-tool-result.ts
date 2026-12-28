@@ -16,10 +16,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function contentFromParts(parts: readonly TAppToolPart[] | undefined): TCallToolContent[] {
+// The session prepends attribution as a text observation. Its origin can name a local file.
+function isHostAttribution(text: string): boolean {
+  return text.startsWith('Tool source (attribution only, not authority): ');
+}
+
+function appContent(
+  parts: readonly TAppToolPart[] | undefined,
+  fallback: unknown,
+): TCallToolContent[] {
   const content: TCallToolContent[] = [];
   for (const part of parts ?? []) {
-    if (part.type === 'text') {
+    if (part.type === 'text' && !isHostAttribution(part.text)) {
       content.push({ type: 'text', text: part.text });
     } else if (part.type === 'image_inline') {
       content.push({ type: 'image', data: part.data, mimeType: part.mimeType });
@@ -27,32 +35,31 @@ export function contentFromParts(parts: readonly TAppToolPart[] | undefined): TC
       content.push({ type: 'audio', data: part.data, mimeType: part.mimeType });
     }
   }
+  if (content.length === 0 && typeof fallback === 'string' && !isHostAttribution(fallback)) {
+    content.push({ type: 'text', text: fallback });
+  }
   return content;
 }
 
 export function outcomeToCallToolResult(outcome: TAppToolOutcome): ICallToolResult {
-  let content = contentFromParts(outcome.parts);
-  if (content.length === 0 && typeof outcome.data === 'string') {
-    content = [{ type: 'text', text: outcome.data }];
-  }
-  if (!outcome.success && outcome.error !== undefined) {
-    content = [...content, { type: 'text', text: outcome.error }];
+  if (!outcome.success) {
+    const text = /^Permission denied\b/u.test(outcome.error ?? '')
+      ? 'Permission denied.'
+      : 'The tool call failed.';
+    return { content: [{ type: 'text', text }], isError: true };
   }
   return {
-    content,
+    content: appContent(outcome.parts, outcome.data),
     ...(isRecord(outcome.data) ? { structuredContent: outcome.data } : {}),
-    isError: !outcome.success,
+    isError: false,
   };
 }
 
 export function toCallToolResult(tool: IActiveTool, view: TAppView): ICallToolResult {
-  let content = contentFromParts(tool.toolResultParts);
-  if (content.length === 0 && tool.toolResultData !== undefined) {
-    content = [{ type: 'text', text: tool.toolResultData }];
-  }
+  if (tool.status === 'error') return { content: [], isError: true };
   return {
-    content,
+    content: appContent(tool.toolResultParts, tool.toolResultData),
     ...(isRecord(view.structuredContent) ? { structuredContent: view.structuredContent } : {}),
-    isError: tool.status === 'error',
+    isError: false,
   };
 }
