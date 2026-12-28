@@ -35,9 +35,9 @@ import {
 } from '../contracts/index.js';
 
 export class PlatformApiError extends Error {
-  /** Which limit refused a run or an answer. */
+  /** Which limit refused a run, an answer or a retirement. */
   readonly reason?: string;
-  /** When that limit starts over, for one of the day; without it the same call may pass shortly. */
+  /** When a daily limit resets. Concurrency can clear, but permanent retirement caps require intervention. */
   readonly resetsAt?: string;
 
   /**

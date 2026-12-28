@@ -44,6 +44,23 @@ function setup(
 }
 
 describe('the public browser reader', () => {
+  it('distinguishes a missing browser view from a failed public fetch without leaking details', async () => {
+    const options = { signal, offset: 0 };
+    const site = { [url.href]: () => doc('Catalog') };
+    for (const render of [
+      () => new Response('internal detail', { status: 502 }),
+      () => new Response('invalid JSON'),
+      () => {
+        throw new Error('internal detail');
+      },
+    ]) {
+      expect(await setup(site, render).read(url, options)).toEqual({
+        refused: 'render-unavailable',
+      });
+    }
+    expect(await setup({}).read(url, options)).toEqual({ refused: 'unreachable' });
+  });
+
   it('limits attempted candidates and evaluates repeated forbidden assets just once', () => {
     const allow = vi.fn(() => false);
     const repeated = '<img src="/asset">'.repeat(1000);

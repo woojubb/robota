@@ -20,9 +20,11 @@ export {
   parseIssueKey,
   parseLimits,
   parseRetireRun,
+  readRetireRun,
   parseSubmitRun,
 } from './contracts/schemas.js';
 export { DomainError, type IErrorDetail } from './kernel/errors.js';
+export { stableStringify } from './kernel/ids.js';
 export { systemClock, type TClock } from './kernel/clock.js';
 
 export type {

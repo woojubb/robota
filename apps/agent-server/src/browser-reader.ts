@@ -103,7 +103,7 @@ function checked(value: unknown, url: string): IBrowserPage {
     ) ||
     !validBrowserCapture(page.capture)
   )
-    throw new Refused('unreachable');
+    throw new Refused('render-unavailable');
   const search = browserSearchForm(page.search, new URL(url));
   return {
     ...(search ? { search } : {}),
@@ -119,21 +119,26 @@ export function browserReader(token: string, deps: IEgressDeps = {}, send = fetc
   const read = publicPages(deps);
   async function dispatch(body: string, bounded: AbortSignal): Promise<unknown> {
     bounded.throwIfAborted();
-    const answer = await send(RENDER, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      redirect: 'error',
-      body,
-      signal: bounded,
-    });
-    if (!answer.ok) {
-      await answer.body?.cancel();
-      throw new Refused('unreachable');
+    try {
+      const answer = await send(RENDER, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        redirect: 'error',
+        body,
+        signal: bounded,
+      });
+      if (!answer.ok) {
+        await answer.body?.cancel();
+        throw new Refused('render-unavailable');
+      }
+      const { bytes, more } = await bodyOf(answer, 160_000);
+      bounded.throwIfAborted();
+      if (more) throw new Refused('too-large');
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (error) {
+      if (error instanceof Refused) throw error;
+      throw new Refused('render-unavailable');
     }
-    const { bytes, more } = await bodyOf(answer, 160_000);
-    bounded.throwIfAborted();
-    if (more) throw new Refused('too-large');
-    return JSON.parse(new TextDecoder().decode(bytes));
   }
 
   const open: TBrowserReader = async (url, { signal, offset, withhold, interactive }) => {

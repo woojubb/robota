@@ -50,7 +50,9 @@ function sharedSections(): ISection[] {
         words(
           `It waits ${minutes(ANSWER_TIMEOUT_MS)} for the answer, until the \`expiresAt\` of its \`action\`, and then fails as \`expired\`. When a person has to approve something and may take longer, do not let the run wait for them. Answer at once that nothing is decided yet, so the run can end, and start a new run when the decision is there. Where the capability continues runs, name the first one as \`previousRunId\` and the new one knows what was asked.`,
         ),
-        words('To stop a run, post to `/v1/runs/{id}/cancel`. What it used until then is counted.'),
+        words(
+          'Stopping a run still counts what it used. Check that it belongs to your request before you stop it.',
+        ),
         guided
           ? el(
               'p',
@@ -94,8 +96,9 @@ curl "{{api}}/v1/usage" \\
           'You choose the id: 8 to 64 letters, digits, `-` or `_`. A random one works, and so does one you can work out again, such as the id of the job that needs the run.',
         ),
         words(
-          'Sending the same id with the same body again returns the run that already exists, for as long as it is kept. So when a request times out, or you are not sure it arrived, repeat it as it was. The same id with another body is refused as `run_conflict`.',
+          'Save the project, id and original JSON before the first PUT. If the reply is lost, repeat that request while the run is kept. A retry can match after the capability fills in defaults. Retiring the id checks the original fields, including which ones you omitted. JSON object key order does not matter.',
         ),
+        link('#/docs/v1-recovery', 'Recover and clean up a run with HTTP v1', 'text-link'),
         words(
           'This command makes a new id and keeps it in `RUN`, where the commands after it find it.',
         ),
@@ -125,11 +128,66 @@ curl "{{api}}/v1/usage" \\
       ],
     },
     {
+      id: 'v1-recovery',
+      title: 'Recover and clean up a run with HTTP v1',
+      content: [
+        words(
+          'Use the same project key scope throughout. Each path below starts at `/v1/runs/{id}`. If a PUT or retirement returns `run_conflict`, stop. Never cancel or delete the run under that id.',
+        ),
+        table(
+          ['Request', 'Send', 'Next step'],
+          [
+            ['PUT', 'Saved submission', '202 starts a run. A matching retry returns 200.'],
+            ['GET ?wait=20', 'No body', 'Read steps for progress. Check status and action.id.'],
+            [
+              'POST /answer',
+              '{ "actionId": id, "answer": value }',
+              'If the reply is lost, read again. Resend the saved answer only for the same pending action.',
+            ],
+            [
+              'POST /retire',
+              '{ "submission": original }',
+              'Repeat with the same proof after a lost reply. If present is false, the id is protected and there is nothing to remove.',
+            ],
+            [
+              'POST /cancel',
+              'No body',
+              'Only after retirement confirms present is true, if you want to stop. Read until the run ends.',
+            ],
+            [
+              'DELETE',
+              'No body',
+              'After retirement and saving the terminal result, repeat until stopping is zero.',
+            ],
+          ],
+          'Run requests under /v1/runs/{id}',
+        ),
+        words(
+          'Retirement permanently blocks delayed submissions, even after deletion. DELETE alone allows reuse. Keep cleanup pending until retirement is confirmed.',
+        ),
+        words(
+          'Save each effect and its result together before answering. For an external operation, save its unique key first. After a restart, replay the saved result or check the operation by key. If the outcome is unknown, pause for reconciliation.',
+        ),
+        words(
+          'Run the local recovery examples from a checkout with dependencies installed. They need no project key.',
+        ),
+        codeBlock({
+          title: 'HTTP v1 recovery examples',
+          language: 'bash',
+          source:
+            'pnpm --filter ./packages/agent-platform exec vitest run src/__tests__/v1-recovery.test.ts src/caller/__tests__/caller.test.ts',
+        }),
+      ],
+    },
+    {
       id: 'limits',
       title: 'Limits and usage',
       content: [
         words(
-          'A project has a number of runs at a time and a daily limit for each capability, counted in that capability’s unit. The day ends at 00:00 UTC. A request over a limit is refused as `quota_exceeded`, and nothing is started.',
+          'For `quota_exceeded`, check `error.reason`. A daily allowance starts over at `error.resetsAt`. For `project-runs` or `deployment-runs`, wait for active work to finish. Retry an answer only while its action is still waiting.',
+        ),
+        words(
+          'Retired ids take permanent space. Track unique retirements and ask your operator about capacity before you run out. For `project-retired-ids` or `service-retired-ids`, keep the original request, leave cleanup pending and contact the operator to increase capacity. These limits never reset at midnight.',
         ),
         words(
           'What the limits leave when a run starts, or goes on after your answer, also bounds its work: a run that reaches it ends as `failed` and says so in `error.reason`. What a run used is in its `usage`, also when it fails or is cancelled. `unknown` means nobody could say how much, which counts as zero.',
@@ -354,7 +412,7 @@ export function guide(): HTMLElement {
     el(
       'p',
       { class: 'lead' },
-      'Submit a run, read it, answer it when it asks. Every command here works as it stands once your key is in the shell.',
+      'Submit a run, read it, answer it when it asks. The API commands use your project key from the shell.',
     ),
     ...sections.map((section) => render(section, 2)),
   );
