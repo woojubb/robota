@@ -14,6 +14,8 @@ function setup() {
   const browser = {
     acquire: vi.fn(async () => 'opaque-id'),
     view: vi.fn(async () => viewer),
+    snapshot: vi.fn(),
+    click: vi.fn(),
     close: vi.fn(async (): Promise<void> => {}),
   };
   const current = vi.fn(async () => true);

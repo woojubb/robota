@@ -118,10 +118,10 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
       body,
       session,
     });
-    // The launch can outlive sign-in. The viewer is a short-lived credential, never poll data.
-    if (route === 'POST /remote-browser' && body['action'] === 'start') {
+    // Recheck before sending any private frame, viewer credential or advice, even after a long wait.
+    if (route === 'POST /remote-browser' && body['action'] !== 'stop') {
       const current = await directory.getSession(session, now()).catch(() => undefined);
-      if (current?.userId !== who.userId || request.signal.aborted) {
+      if (current?.userId !== who.userId || (body['action'] === 'start' && request.signal.aborted)) {
         await deps.person(who.userId).request({
           method: 'POST',
           path,

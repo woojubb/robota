@@ -13,8 +13,48 @@ const viewer =
   targetId +
   '?jwt=eyJhIjoxfQ.eyJiIjoyfQ.signature';
 
+import { capture } from '../../shared/__tests__/browser-capture';
+
+function channel() {
+  const target = new EventTarget();
+  const tree = { url: address.href, loaderId: 'page1', id: 'p' };
+  const called: string[] = [];
+  const socket = Object.assign(target, {
+    accept: vi.fn(),
+    close: vi.fn(),
+    send: vi.fn((raw: string) => {
+      const { id, method } = JSON.parse(raw);
+      called.push(method);
+      const result =
+        method === 'Page.getFrameTree'
+          ? { frameTree: { frame: tree } }
+          : method === 'Page.getLayoutMetrics'
+            ? {
+                cssVisualViewport: {
+                  clientWidth: 1,
+                  clientHeight: 1,
+                  pageX: 0,
+                  pageY: 0,
+                  scale: 1,
+                },
+              }
+            : method === 'Page.captureScreenshot'
+              ? { data: capture.jpeg }
+              : {};
+      queueMicrotask(() =>
+        target.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ id, result }) })),
+      );
+    }),
+  });
+  return { socket, tree, called };
+}
+
 function mock(url = viewer) {
+  const c = channel();
   const browser = {
+    connectSession: vi.fn(async () => ({
+      webSocket: { fetch: async () => ({ webSocket: c.socket }) },
+    })),
     acquire: vi.fn(async () => ({ sessionId })),
     devtools: { newTarget: vi.fn(async () => ({ id: targetId, type: 'page', url: address.href })) },
     getLiveView: vi.fn(async () => ({
@@ -27,7 +67,7 @@ function mock(url = viewer) {
   };
   const remote = remoteBrowser(browser as unknown as BrowserRun);
   if (!remote) throw new Error('missing adapter');
-  return { browser, remote };
+  return { browser, remote, ...c };
 }
 
 it('asks for a fresh host-restricted browser, interactive tab and no recording', async () => {
@@ -103,4 +143,51 @@ it('accepts a reviewed sign-in page, never credentials, private addresses or loo
     viewer + '#x',
   ])
     expect(viewerUrl(v)).toBeUndefined();
+});
+
+it('confines review to the same document and one guarded pointer pair', async () => {
+  const { remote, called, tree } = mock();
+  const id = await remote.acquire(address.hostname);
+  await remote.view(id, address);
+  const point = { x: 0, y: 0 };
+  const current = async () => true;
+  const first = await remote.snapshot(id);
+  expect(first).toEqual(capture);
+  tree.loaderId = 'page2';
+  expect(await remote.click(id, first, point, current)).toBe(false);
+  const second = await remote.snapshot(id);
+  expect(await remote.click(id, second, point, async () => false)).toBe(false);
+  expect(called).not.toContain('Input.dispatchMouseEvent');
+  const revoked = await remote.snapshot(id);
+  expect(
+    await remote.click(
+      id,
+      revoked,
+      point,
+      vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false),
+    ),
+  ).toBe(false);
+  expect(called).not.toContain('Input.dispatchMouseEvent');
+  const last = await remote.snapshot(id);
+  expect(await remote.click(id, last, point, current)).toBe(true);
+  expect(await remote.click(id, last, point, current)).toBe(false);
+  expect(called.filter((v) => v === 'Input.dispatchMouseEvent')).toHaveLength(2);
+  tree.url = 'https://other.example.org/';
+  await expect(remote.snapshot(id)).rejects.toThrow('unavailable');
+  await remote.close(id);
+  await expect(remote.snapshot(id)).rejects.toThrow('unavailable');
+});
+
+it('does not reinstall a stopped tab after a late launch', async () => {
+  const { browser, remote } = mock();
+  browser.getLiveView.mockImplementationOnce(async () => {
+    await remote.close(sessionId);
+    return {
+      devtoolsFrontendUrl: viewer,
+      webSocketDebuggerUrl: 'private',
+      options: { mode: 'tab' },
+    };
+  });
+  await expect(remote.view(sessionId, address)).rejects.toThrow('unavailable');
+  await expect(remote.snapshot(sessionId)).rejects.toThrow('unavailable');
 });

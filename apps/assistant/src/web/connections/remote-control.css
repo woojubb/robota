@@ -14,6 +14,7 @@
   padding: clamp(0.625rem, 2vw, 1.25rem);
 }
 .remote-live {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
@@ -44,4 +45,72 @@
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--sunk);
+}
+.remote-live iframe[inert] {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.remote-help {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.remote-help-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.remote-help-actions > :first-child {
+  flex: 1 1 16rem;
+}
+.remote-help [role='alert'] {
+  color: var(--danger);
+}
+.remote-review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 23rem);
+  gap: 1rem;
+  align-items: start;
+}
+.remote-review-layout .browser-picture {
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--rule);
+  background: var(--sunk);
+}
+.remote-review-layout .browser-picture img {
+  max-height: 65dvh;
+}
+.remote-instructions {
+  display: grid;
+  gap: 0.625rem;
+  overflow-wrap: anywhere;
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+.remote-instructions bdi {
+  white-space: pre-wrap;
+}
+@media (max-width: 800px) {
+  .remote-help-actions {
+    gap: 0.5rem;
+  }
+  .remote-help-actions > :first-child {
+    flex-basis: 10rem;
+  }
+  .remote-toolbar strong {
+    flex-basis: 100%;
+  }
+  .remote-toolbar [role='timer'] {
+    margin-inline-end: auto;
+  }
+  .remote-review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .remote-review-layout .browser-picture img {
+    max-height: min(34dvh, 20rem);
+  }
 }

@@ -5,11 +5,11 @@ import { REMOTE_MS, remoteAddress, type TRemoteAnswer } from '../../shared/remot
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost } from '../person/ports';
+import { createScreen, screenAction, UUID } from './screen';
 
 const DAY_LIMIT = 3;
 const RETRY_MS = 10_000;
 const CLOSE_MS = 6_000;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
 // Keep stop-before-start markers for the lifetime of the login. A full list denies new
 // starts until the next login instead of evicting markers and reviving cancelled requests.
 const MAX_REQUESTS = 512;
@@ -32,6 +32,7 @@ export function createControl(core: ICore, host: IHost) {
   const { sql } = core;
   const browser = host.remoteBrowser;
   let leaving = false;
+  let screen: ReturnType<typeof createScreen> | undefined;
   let acquiring: IKey | undefined;
   let closing: Promise<boolean> | undefined;
 
@@ -54,6 +55,8 @@ export function createControl(core: ICore, host: IHost) {
   // The due time is also the retry alarm. Keep the reference until confirmed closed,
   // even when a stop, an alarm and a sign-out overlap or the object restarts.
   function invalidate(): void {
+    screen?.clear();
+    screen = undefined;
     core.change(() => sql.run('UPDATE remote_tab SET stopping=1, due=?', core.now() + RETRY_MS));
   }
   async function finish(): Promise<boolean> {
@@ -152,6 +155,14 @@ export function createControl(core: ICore, host: IHost) {
       const viewer = await browser.view(id, url);
       if (!current() || !(await host.sessionCurrent(key.session)) || !current())
         return { status: 'closed' };
+      // A restart retains only the shutdown reference. Resuming visual access needs
+      // a newly issued, authenticated viewer for which the exact target is known.
+      screen = createScreen(core, host, browser, {
+        ...key,
+        provider: id,
+        held: () => current() && owns(key)?.['provider'] === id,
+        revoke: stopSoon,
+      });
       issued = true;
       return { status: 'open', viewer, remainingMs: expires - core.now() };
     } catch {
@@ -181,7 +192,11 @@ export function createControl(core: ICore, host: IHost) {
       const url = remoteAddress(body['url']) ?? refuse('invalid');
       return open(key, url);
     }
-    if (action !== 'stop' || Object.keys(body).length !== 2) return refuse('invalid');
+    if (action !== 'stop') {
+      const request = screenAction(body, control);
+      return screen ? screen.act(request, session) : { status: 'closed' };
+    }
+    if (Object.keys(body).length !== 2) return refuse('invalid');
     core.change(() => remember(key));
     if (!owns(key)) return { status: 'closed' };
     invalidate();

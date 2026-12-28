@@ -1,4 +1,4 @@
-/** The person operates a separate browser directly. Only start and stop go through Desk. */
+/** The person operates a separate browser directly. Model input requires a separate still-image review. */
 import {
   useEffect,
   useEffectEvent,
@@ -16,6 +16,7 @@ import { useDesk } from '../app/desk';
 import { useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button, Dialog } from '../ui';
+import { RemoteHelp } from './RemoteHelp';
 import './remote-control.css';
 
 interface IRemote {
@@ -25,16 +26,23 @@ interface IRemote {
 }
 
 type TProblem = 'busy' | 'unavailable' | 'limit' | 'uncertain';
-type TStage = 'review' | 'starting' | 'stopping' | TProblem | { viewer: string; expires: number };
+type TStage =
+  | 'review'
+  | 'starting'
+  | 'stopping'
+  | TProblem
+  | { viewer: string; expires: number; control: string };
 
 /** Keep the signed URL solely on this short-lived frame, separate from chat and the page address. */
 function Live({
   viewer,
+  control,
   expires,
   origin,
   end,
 }: {
   viewer: string;
+  control: string;
   expires: number;
   origin: string;
   end: () => void;
@@ -70,14 +78,18 @@ function Live({
           {t.end}
         </Button>
       </div>
-      <p role="status">{loading ? t.loading : t.inside}</p>
-      <iframe
-        ref={frame}
-        title={t.viewer}
-        referrerPolicy="no-referrer"
-        sandbox="allow-scripts allow-same-origin"
-        onLoad={() => setLoading(false)}
-      />
+      <RemoteHelp control={control} loading={loading} expires={expires}>
+        {(paused) => (
+          <iframe
+            inert={paused}
+            ref={frame}
+            title={t.viewer}
+            referrerPolicy="no-referrer"
+            sandbox="allow-scripts allow-same-origin"
+            onLoad={() => setLoading(false)}
+          />
+        )}
+      </RemoteHelp>
     </div>
   );
 }
@@ -149,7 +161,7 @@ function Session({ url, address, local, close }: IRemote & { close: () => void }
         await end('unavailable');
         return;
       }
-      setStage({ viewer, expires });
+      setStage({ viewer, expires, control });
     } catch {
       // A lost reply does not prove that a new browser was never opened.
       if (active.current === control) await end('unavailable');

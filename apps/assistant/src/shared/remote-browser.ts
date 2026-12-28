@@ -1,11 +1,19 @@
+import type { IBrowserCapture } from '@robota-sdk/agent-platform-robota/contract';
 import { checkedAddress } from './browser-destination';
 
 export const REMOTE_MS = 150_000;
 export type TRemoteRequest =
-  { action: 'start'; url: string; control: string } | { action: 'stop'; control: string };
+  | { action: 'start'; url: string; control: string }
+  | { action: 'snapshot'; control: string }
+  | { action: 'assist'; control: string; frame: string; instruction: string }
+  | { action: 'click'; control: string; frame: string }
+  | { action: 'stop'; control: string };
 export type TRemoteAnswer =
   | { status: 'open'; viewer: string; remainingMs: number }
-  | { status: 'closed' | 'busy' | 'limit' | 'unavailable' };
+  | { status: 'captured'; frame: string; capture: IBrowserCapture }
+  | { status: 'advised'; text: string; point?: { x: number; y: number } }
+  | { status: 'clicked' }
+  | { status: 'stale' | 'closed' | 'busy' | 'limit' | 'unavailable' };
 
 /** Accept the reviewed web address only. Payments and control-plane hosts stay local. */
 export function remoteAddress(raw: unknown): URL | undefined {
