@@ -2,14 +2,45 @@
 
 This package provides the platform contract, client, ledger, and storage adapters. The behavior and design reasons are in [docs/SPEC.md](docs/SPEC.md).
 
+## Recover a run over HTTP v1
+
+Open `#/docs/v1-recovery` in Console. The [HTTP example](src/__tests__/v1-recovery.test.ts) uses a temporary project, the public client, a local server and a confirmation capability supplied only by the test. The [durable caller example](src/caller/__tests__/caller.test.ts) exercises a lost submission and a lost answer. Run both from a checkout with workspace dependencies installed.
+
+```sh
+pnpm --filter ./packages/agent-platform exec vitest run src/__tests__/v1-recovery.test.ts src/caller/__tests__/caller.test.ts
+```
+
+Keep the project, run ID and exact original JSON in protected storage before sending anything. Send JSON with a project bearer key from your server. These requests use the example's `/v1/runs/recover-job` path.
+
+| Request | Body and recovery |
+| --- | --- |
+| `PUT` | `{"capability":"confirmed.add@1","request":{"add":4}}`. A new run returns 202. For a lost reply, repeat the same PUT within retention. A matching retry returns 200. After retention a missing run could start again, so reconcile any effects first. |
+| `GET ?wait=20` | Observe `steps` and `status`. While queued or running, read again. On `requires_action`, use the current action ID and its expiry. |
+| `POST /answer` | `{"actionId":"<action.id>","answer":{"ok":true}}`. Reuse the saved answer. After a lost reply or stale action, read again. Resend only if that exact action is still waiting. |
+| `POST /retire` | `{"submission":{"capability":"confirmed.add@1","request":{"add":4}}}`. A successful response permanently blocks later submissions. A lost reply is safe to repeat with that proof. If `present` is false, stop here. |
+| `POST /cancel` | Only to stop a run after an ownership check returned `present: true`. A running worker can still be stopping. Read until terminal. |
+| `DELETE` | After successful retirement and a durable copy of the terminal status, result or error and usage. Repeat after a lost reply or while `stopping` is positive. Deletion alone allows ID reuse. |
+
+### Avoid duplicate effects after restart
+
+For local writes, commit the effect and its receipt together. [The caller](src/caller/caller.ts) runs synchronous `carryOut` and `rows.keep` in one transaction. For external writes, persist the intent and an operation key before sending. Scope it to project, run, action and individual call. Recover a known receipt or query the external service by that key. Leave an unknown outcome pending for reconciliation. Never assume a lost reply means the write failed.
+
+For `agent.run@1`, persist each caller tool result under its call ID before assembling the answer. An MCP call that asks for permission takes an approval decision from your application. The service executes an approved call. See the [capability examples](../agent-platform-robota/src/guides.ts). Store the terminal result before scheduling cleanup. Applications own approval, storage, retention and billing policies.
+
 ## Retire a run ID before cleanup
 
-Call `PlatformClient.retireRun(runId, originalSubmitBody)` before cancelling or deleting a run. It sends `POST /v1/runs/:runId/retire` with `{ "submission": <original PUT body> }` and returns `{ "present": boolean }`. `present` tells whether the run was in the ledger when the fence was written or checked. If absent, retirement creates no run. A late PUT to a retired ID receives `run_conflict`, including after the run is deleted. Ordinary DELETE without retirement still allows ID reuse.
+Use `PlatformClient.retireRun(runId, originalSubmitBody)` even when the initial response never arrived. Retiring an absent ID starts no run and protects against a delayed PUT. A retired ID stays blocked after deletion. If submission or retirement fails with `run_conflict`, **leave that run untouched**. Keep unresolved cleanup pending.
 
-The original body must fit the gateway's configured request-body limit. A rejected submission can still retire an absent ID. A present run is proved by its stored raw submission identity; older run records without that field use the original submission's normalized digest. If neither proves the run, the operation returns `run_conflict` and writes no fence. Retrying the same original body is safe even if capability availability or normalization defaults change. A different original body for the same retired ID is a conflict.
+A PUT retry compares the normalized request. Retirement checks the original parsed fields, ignoring object key order. Adding a default such as `tools: []` can pass the first check and fail the second. Older records without the original identity use the normalized digest. The legacy proof `{ legacy: { capability, endUserId } }` cannot distinguish different requests for the same capability and user. Never fall back to it after a conflict.
 
-For callers that did not retain the original body, `retireRun(runId, { legacy: { capability, endUserId } })` checks a present run's capability and end-user ID. This form cannot distinguish two requests of the same capability and end user. Keep the original body for new submissions.
+The default PUT limit is 131,072 UTF-8 bytes. The compact wrapper `{"submission":...}` adds 15 bytes. Configure each upstream reader to admit that envelope on the retirement route, including when a deployment sets a custom submission limit.
 
-Permanent fences are limited to 100,000 IDs per project and 1,000,000 IDs per store by default. A deployment may set `Ledger`'s `maxRetiredIdsPerProject` and `maxRetiredIdsTotal`. At a cap, a new retirement returns `quota_exceeded` with reason `project-retired-ids` or `service-retired-ids`; retries of an existing fence still succeed. The caller must keep cleanup pending if it cannot establish a fence. Deleting a project clears its fences.
+### Respond to quota refusals
 
-SQLite stores opened by this version migrate storage metadata from schema 1 to 2 and add a retired-run table. Older platform binaries refuse to reopen schema 2. Deploy the data host before callers that use retirement, and use a forward fix if rollback is needed. The optional raw submission identity on newly admitted runs is backward-compatible; serialized record and directory backup format versions remain unchanged. Directory backups exclude runs and fences, so restoring a directory backup into an empty run store does not preserve retired IDs.
+For `quota_exceeded`, inspect `error.reason` and `error.resetsAt`. Daily quotas supply a reset time. For `project-runs` or `deployment-runs`, wait for active runs to finish. An absent reset time alone does not mean a retry will help.
+
+Each new retirement consumes a permanent record, including for an absent run. Count distinct retired IDs per project and alert the operator before approaching the configured cap. The defaults are 100,000 per project and 1,000,000 per store. Keep store totals private. On `project-retired-ids` or `service-retired-ids`, retain the original proof, pause new submissions that depend on cleanup and contact the operator. After checking storage headroom, the operator can raise the relevant `Ledger` option (`maxRetiredIdsPerProject` or `maxRetiredIdsTotal`) while retaining the same store. Retry pending proofs after capacity is restored. Existing proofs remain repeatable at the cap. Deleting a project clears its fences and destroys its data.
+
+### Preserve retirement records during migration
+
+SQLite stores opened by this version migrate storage metadata from schema 1 to 2 and add a retired-run table. Older platform binaries refuse to reopen schema 2. Deploy the data host before callers that use retirement, and use a forward fix if rollback is needed. The optional raw submission identity on newly admitted runs is backward-compatible. Serialized record and directory backup format versions remain unchanged. Directory backups exclude runs and fences, so restoring a directory backup into an empty run store does not preserve retired IDs.

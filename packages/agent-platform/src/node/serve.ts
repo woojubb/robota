@@ -1,6 +1,8 @@
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 
-import { MAX_BODY_BYTES } from '../contracts/index.js';
+import { RETIREMENT_ENVELOPE } from '../contracts/internal.js';
+import { bodyLimit } from '../kernel/body.js';
+import { MAX_BODY_BYTES, RUN_ROUTES, matchRoute } from '../contracts/index.js';
 
 /** Serve a fetch-standard handler on a Node HTTP server. The handlers know nothing about Node. */
 export function serveFetch(
@@ -38,19 +40,24 @@ async function toRequest(
   nodeReq: IncomingMessage,
   maxBodyBytes: number,
 ): Promise<Request | undefined> {
+  const method = nodeReq.method ?? 'GET';
+  const url = new URL(nodeReq.url ?? '/', `http://${nodeReq.headers.host ?? 'localhost'}`);
+  // The gateway may mount v1 below a base path. It checks that prefix and the proof itself.
+  const path = url.pathname.slice(url.pathname.lastIndexOf('/v1/'));
+  const limit = matchRoute(RUN_ROUTES.runRetire, method, path)
+    ? bodyLimit(maxBodyBytes, RETIREMENT_ENVELOPE)
+    : maxBodyBytes;
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of nodeReq) {
     size += (chunk as Buffer).length;
-    if (size > maxBodyBytes) return undefined;
+    if (size > limit) return undefined;
     chunks.push(chunk as Buffer);
   }
   const headers = new Headers();
   for (const [name, value] of Object.entries(nodeReq.headers)) {
     if (typeof value === 'string') headers.set(name, value);
   }
-  const method = nodeReq.method ?? 'GET';
-  const url = new URL(nodeReq.url ?? '/', `http://${nodeReq.headers.host ?? 'localhost'}`);
   return new Request(url, {
     method,
     headers,
