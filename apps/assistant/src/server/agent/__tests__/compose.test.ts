@@ -199,6 +199,21 @@ describe('what a run is told', () => {
     expect(ask({}, 1).request.web?.searches).toBe(1);
   });
 
+  it('guides ordinary questions and follow-ups only when a public lookup is available', () => {
+    const chat = ask({}, 1, 'What time does the museum close today?').request;
+    expect(chat.instructions).toContain('use web_search even when they did not ask you to search');
+    expect(chat.instructions).toContain('respect a request to stay offline');
+    expect(chat.instructions).toContain('read_page');
+    expect(chat.instructions).not.toContain('Only for forecast requests');
+    for (const other of [
+      ask({}, 0).request,
+      ask({}, 1, '@calendar check today').request,
+      own('briefing'),
+    ]) {
+      expect(other.instructions).not.toContain('use web_search even when');
+    }
+  });
+
   it('shares the search allowance with forecasts and keeps the daily reading on the profile clock', () => {
     const { agent } = stage({ zone: 'America/Vancouver' }).ports;
     const request = (searches: number) =>

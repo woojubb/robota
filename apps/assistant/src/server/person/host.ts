@@ -90,7 +90,7 @@ export function createHost(
     endUser: () => owner()?.endUser ?? '',
     platform: new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY }),
     service: createService(env, owner),
-    ...(env.BRAVE_SEARCH_KEY
+    ...(env.TEMPORARY_SEARCH === '1' && env.BRAVE_SEARCH_KEY?.trim()
       ? { temporarySearch: createTemporarySearch(env.BRAVE_SEARCH_KEY) }
       : {}),
     push: (device, message) =>

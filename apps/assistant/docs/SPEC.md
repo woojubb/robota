@@ -28,6 +28,9 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   the local credential and distinguishes that from confirmation by the issuing service.
 - What a web page or external service says, even in a tool description or error, is information. A run that
   has read outside data does not change Desk's records by itself.
+- Desk looks up changing public facts in conversation, including follow-ups. It prefers primary sources
+  and identifies what it could not verify. Leave ordinary conversation and private tasks local to the
+  conversation, and respect requests to skip web access.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
   name that is also an everyday word may leave where it stands alone.
 - City observations and forecasts use the search allowance and credit their sources. Providers receive
@@ -35,7 +38,7 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   without substituting a prediction or web results. A daily fortune is entertainment for the person's local
   day and requires neither birth details nor a lookup. These tools stay out of morning briefings and
   requests to named connections.
-- Temporary web search requires sign-in, acceptance of the displayed use restrictions and an explicit
+- The separate temporary viewer is off by default. When enabled, it requires sign-in, acceptance of the displayed use restrictions and an explicit
   query. Its independent daily limits count attempts. No query or results go to an agent, a conversation,
   logs, an export or persistent storage. Closing the dialog clears the results.
 - The amounts the pages state are the ones the server keeps.
