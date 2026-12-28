@@ -1,6 +1,8 @@
 /** What the Worker is configured with: bindings, variables and secrets. */
 export interface IEnv {
   ASSETS: Fetcher;
+  /** Human-only short-lived sessions, separate from the agent renderer. */
+  PRIVATE_BROWSER?: BrowserRun;
   /** What the objects behind these can be asked, and how, stands in objects.ts. */
   DIRECTORY: DurableObjectNamespace;
   PERSON: DurableObjectNamespace;

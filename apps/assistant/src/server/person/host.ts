@@ -9,6 +9,7 @@ import { within } from '../directory/within';
 import type { IEnv } from '../env';
 import { answerOf, handOver } from '../messages/mail/send';
 import { directoryOf, type IDirectoryObject, type IOwner, type TRemote } from '../objects';
+import { remoteBrowser } from '../remote-browser';
 import type { IHost, IService } from './ports';
 
 /** An answer of the directory takes milliseconds; a turn must not hang on one that never comes. */
@@ -85,7 +86,16 @@ export function createHost(
     privateKey: env.PUSH_PRIVATE_KEY ?? '',
     subject: env.PUBLIC_URL,
   });
+  const browser = remoteBrowser(env.PRIVATE_BROWSER);
   return {
+    ...(browser ? { remoteBrowser: browser } : {}),
+    async sessionCurrent(session) {
+      const current = await within(
+        DIRECTORY_LIMIT_MS,
+        directoryOf(env).getSession(session, Date.now()),
+      );
+      return current !== undefined && current.userId === owner()?.person;
+    },
     person: () => owner()?.person ?? '',
     endUser: () => owner()?.endUser ?? '',
     platform: new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY }),

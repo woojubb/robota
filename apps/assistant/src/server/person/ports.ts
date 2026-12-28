@@ -30,6 +30,7 @@ import type {
   TLocale,
 } from '../../shared/contract';
 import type { IPost } from '../messages/post/mails';
+import type { IRemoteBrowser } from '../remote-browser';
 import type { ICallContext, IManyChange, IRefs, TToolDoing } from './feature';
 
 export type TCardRef =
@@ -338,7 +339,7 @@ export interface IService {
   }): Promise<{ searches: number } | 'day_used'>;
   settle(input: { run: string; units?: number; searches?: number }): Promise<void>;
   /** Each call takes one from the daily allowance shared by all users. */
-  take(what: 'letters' | 'mails' | 'temporarySearches'): Promise<boolean>;
+  take(what: 'letters' | 'mails' | 'temporarySearches' | 'remoteBrowsers'): Promise<boolean>;
   /** Addresses that want no letters. */
   stopped(address: string): Promise<boolean>;
   /** The next time this object has to act, so that somebody notices when it does not. */
@@ -372,6 +373,9 @@ export interface IHost {
   >;
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;
+  remoteBrowser?: IRemoteBrowser;
+  /** Check the directory again after a private session waits on the network. */
+  sessionCurrent?(session: string): Promise<boolean>;
   temporarySearch?(query: string): Promise<ITemporaryResult[]>;
   pushKey: string;
   mail(kind: 'reminder' | 'letter', mail: IPost): Promise<TMailAnswer>;

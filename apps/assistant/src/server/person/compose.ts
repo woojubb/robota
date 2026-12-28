@@ -14,6 +14,7 @@ import { createAgent } from '../agent';
 import { createConnections } from '../connections';
 import { createCompanions } from '../companions';
 import { createCompanionServices } from '../companions/services';
+import { createControl } from '../control';
 import { createData } from '../data';
 import { createDelivery } from '../delivery';
 import { createMemory } from '../memory';
@@ -50,6 +51,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   const ports = {} as IPorts;
   const thread = createThread(core, ports, host);
   const turns = createTurns(core, ports, host);
+  const control = createControl(core, host);
   const own = createOwn(core, ports, host);
   const agenda = createAgenda(core, ports, host);
   const memory = createMemory(core, ports, host);
@@ -63,6 +65,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   // In the order in which due work is done: what the person set a time for comes first.
   const features: IFeature[] = [
     profile.feature,
+    control.feature,
     thread.feature,
     agenda.feature,
     delivery.feature,
@@ -80,6 +83,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   features.push(agent.feature, data.feature);
   const handlers = {
     ...profile.feature.routes,
+    ...control.feature.routes,
     ...thread.feature.routes,
     ...agenda.feature.routes,
     ...delivery.feature.routes,
@@ -130,15 +134,17 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     },
     sessionEnded(session) {
       if (isOpened()) {
+        control.sessionEnded(session);
         turns.previews.clear();
         connections.sessionEnded(session);
         delivery.port.sessionEnded(session);
       }
     },
-    leave() {
-      if (!isOpened()) return Promise.resolve(true);
+    async leave() {
+      if (!isOpened()) return true;
       connections.leave();
-      return data.leave();
+      const [closed, removed] = await Promise.all([control.leave(), data.leave()]);
+      return closed && removed;
     },
   };
 }

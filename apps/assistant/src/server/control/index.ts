@@ -1,0 +1,214 @@
+/** A person alone can start a private tab. Only its opaque shutdown reference is durable. */
+import { numberOf, textOf, within } from '@robota-sdk/service-kit';
+
+import { REMOTE_MS, remoteAddress, type TRemoteAnswer } from '../../shared/remote-browser';
+import type { ICore } from '../person/core';
+import { refuse, type IFeature, type IRouteInput } from '../person/feature';
+import type { IHost } from '../person/ports';
+
+const DAY_LIMIT = 3;
+const RETRY_MS = 10_000;
+const CLOSE_MS = 6_000;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+// Keep stop-before-start markers for the lifetime of the login. A full list denies new
+// starts until the next login instead of evicting markers and reviving cancelled requests.
+const MAX_REQUESTS = 512;
+const TABLES = [
+  [
+    `CREATE TABLE remote_used (session TEXT NOT NULL, control TEXT NOT NULL,
+    PRIMARY KEY(session,control)) WITHOUT ROWID`,
+    `CREATE TABLE remote_tab (one INTEGER PRIMARY KEY CHECK(one=1), owner TEXT NOT NULL,
+    session TEXT NOT NULL, control TEXT NOT NULL, provider TEXT, due INTEGER NOT NULL,
+    stopping INTEGER NOT NULL DEFAULT 0)`,
+  ],
+];
+
+interface IKey {
+  session: string;
+  control: string;
+}
+
+export function createControl(core: ICore, host: IHost) {
+  const { sql } = core;
+  const browser = host.remoteBrowser;
+  let leaving = false;
+  let acquiring: IKey | undefined;
+  let closing: Promise<boolean> | undefined;
+
+  const held = () => sql.all('SELECT * FROM remote_tab')[0];
+  const owns = (key: IKey) => {
+    const row = held();
+    return row && row['session'] === key.session && row['control'] === key.control
+      ? row
+      : undefined;
+  };
+  function remember({ session, control }: IKey): boolean {
+    if (sql.all('SELECT 1 FROM remote_used WHERE session=? AND control=?', session, control).length)
+      return false;
+    const count = sql.all('SELECT count(*) AS n FROM remote_used WHERE session=?', session)[0];
+    if (!count || numberOf(count, 'n') >= MAX_REQUESTS) return false;
+    sql.run('INSERT INTO remote_used VALUES (?,?)', session, control);
+    return true;
+  }
+
+  // The due time is also the retry alarm. Keep the reference until confirmed closed,
+  // even when a stop, an alarm and a sign-out overlap or the object restarts.
+  function invalidate(): void {
+    core.change(() => sql.run('UPDATE remote_tab SET stopping=1, due=?', core.now() + RETRY_MS));
+  }
+  async function finish(): Promise<boolean> {
+    const row = held();
+    if (!row) return true;
+    if (!row['stopping']) return false;
+    const provider = textOf(row, 'provider');
+    if (provider) {
+      if (!browser) return false;
+      try {
+        await within(CLOSE_MS, browser.close(provider));
+      } catch {
+        return false;
+      }
+    } else if (acquiring) return false;
+    // A late reply from a previous attempt can never remove a successor.
+    core.change(() =>
+      sql.run(
+        'DELETE FROM remote_tab WHERE session=? AND control=? AND stopping=1',
+        textOf(row, 'session'),
+        textOf(row, 'control'),
+      ),
+    );
+    return true;
+  }
+  function close() {
+    closing ??= finish().finally(() => {
+      closing = undefined;
+    });
+    return closing;
+  }
+  function stopSoon(): void {
+    invalidate();
+    core.beside('close private browser', async () => {
+      await close();
+    });
+  }
+
+  async function open(key: IKey, url: URL): Promise<TRemoteAnswer> {
+    const owner = host.person();
+    if (leaving || !owner || !browser || !host.sessionCurrent) return { status: 'unavailable' };
+    const expires = core.now() + REMOTE_MS;
+    const reserved = core.change(() => {
+      if (!remember(key)) return 'closed';
+      if (held() || closing) return 'busy';
+      if (!core.takeToday('remoteBrowsers', DAY_LIMIT)) return 'limit';
+      sql.run(
+        'INSERT INTO remote_tab(one,owner,session,control,due) VALUES (1,?,?,?,?)',
+        owner,
+        key.session,
+        key.control,
+        expires,
+      );
+      return 'ready';
+    });
+    if (reserved !== 'ready') return { status: reserved };
+    function current(): boolean {
+      if (leaving) return false;
+      const row = owns(key);
+      return (
+        !!row &&
+        !row['stopping'] &&
+        owner === host.person() &&
+        owner === row['owner'] &&
+        expires > core.now()
+      );
+    }
+    let issued = false;
+    acquiring = key;
+    try {
+      if (!(await host.sessionCurrent(key.session)) || !current()) return { status: 'closed' };
+      if (!(await host.service.take('remoteBrowsers'))) return { status: 'limit' };
+      if (!current() || !(await host.sessionCurrent(key.session)) || !current())
+        return { status: 'closed' };
+      // Reserve synchronously before any external call. A cancellation while acquiring
+      // holds the row until even a late provider id can be registered and closed.
+      const id = await browser.acquire(url.hostname);
+      if (!owns(key)) {
+        // The object was replaced while acquiring. No viewer was ever created.
+        await within(CLOSE_MS, browser.close(id));
+        return { status: 'closed' };
+      }
+      core.change(() =>
+        sql.run(
+          'UPDATE remote_tab SET provider=? WHERE session=? AND control=?',
+          id,
+          key.session,
+          key.control,
+        ),
+      );
+      if (acquiring === key) acquiring = undefined;
+      // A reservation can outlive the sign-in while a new browser starts. The URL has
+      // not left Desk yet, so check the directory before disclosing the destination.
+      if (!current() || !(await host.sessionCurrent(key.session)) || !current())
+        return { status: 'closed' };
+      const viewer = await browser.view(id, url);
+      if (!current() || !(await host.sessionCurrent(key.session)) || !current())
+        return { status: 'closed' };
+      issued = true;
+      return { status: 'open', viewer, remainingMs: expires - core.now() };
+    } catch {
+      // Provider failures can contain signed addresses. Do not send them to the route logger.
+      return { status: 'unavailable' };
+    } finally {
+      if (acquiring === key) acquiring = undefined;
+      if (!issued && owns(key)) {
+        invalidate();
+        await close();
+      }
+    }
+  }
+
+  async function handle({
+    body,
+    session,
+    query,
+  }: IRouteInput<'POST /remote-browser'>): Promise<TRemoteAnswer> {
+    if (!session) return refuse('signed_out');
+    const action = body['action'];
+    const control = body['control'];
+    if (typeof control !== 'string' || !UUID.test(control) || Object.keys(query).length)
+      return refuse('invalid');
+    const key = { session, control };
+    if (action === 'start' && Object.keys(body).length === 3) {
+      const url = remoteAddress(body['url']) ?? refuse('invalid');
+      return open(key, url);
+    }
+    if (action !== 'stop' || Object.keys(body).length !== 2) return refuse('invalid');
+    core.change(() => remember(key));
+    if (!owns(key)) return { status: 'closed' };
+    invalidate();
+    return { status: (await close()) ? 'closed' : 'unavailable' };
+  }
+
+  const feature = {
+    name: 'control',
+    tables: TABLES,
+    routes: { 'POST /remote-browser': handle },
+    wakeAt() {
+      const row = held();
+      return row ? numberOf(row, 'due') : undefined;
+    },
+    onWake: stopSoon,
+  } satisfies IFeature;
+  return {
+    feature,
+    sessionEnded(session: string) {
+      sql.run('DELETE FROM remote_used WHERE session=?', session);
+      if (held()?.['session'] === session) stopSoon();
+    },
+    async leave() {
+      leaving = true;
+      if (!held()) return true;
+      invalidate();
+      return close();
+    },
+  };
+}

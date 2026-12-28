@@ -1,0 +1,47 @@
+.visit-site {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.remote-review,
+.remote-live {
+  text-align: start;
+  color: var(--ink);
+}
+.dialog:has(> .remote-live) {
+  width: min(84rem, calc(100vw - 1rem));
+  max-height: calc(100dvh - 1rem);
+  padding: clamp(0.625rem, 2vw, 1.25rem);
+}
+.remote-live {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+}
+.remote-live p {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+.remote-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+.remote-toolbar strong {
+  flex: 1 1 13rem;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.remote-toolbar [role='timer'] {
+  font: var(--text-small) var(--pd-mono);
+  font-variant-numeric: tabular-nums;
+}
+.remote-live iframe {
+  display: block;
+  width: 100%;
+  height: clamp(12rem, calc(100dvh - 14rem), 52rem);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--sunk);
+}

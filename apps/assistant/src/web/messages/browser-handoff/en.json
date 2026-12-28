@@ -15,5 +15,25 @@
   "checkout": "Before paying, check the seller, total and any recurring charges.",
   "return": "Close the new tab to return to this conversation. Desk cannot see what you do there or verify the result.",
   "visit": "Open in a new tab",
-  "cancel": "Cancel"
+  "cancel": "Cancel",
+  "remote": {
+    "control": "Remote control",
+    "title": "Your remote browser",
+    "separate": "Start a fresh Chrome session on this host only. It opens the address above without existing sign-ins. You control the page for up to 2 minutes 30 seconds.",
+    "privacy": "Cloudflare runs the browser and receives the address and your input. The assistant cannot see this session, receive your password or take over after you sign in.",
+    "safety": "Check the address before typing. Never share the viewer link. Closing this window or hiding the tab ends control. Use your own browser for sensitive tasks or sign-in on another host.",
+    "start": "Start remote browser",
+    "starting": "Opening your remote browser…",
+    "end": "End session",
+    "stopping": "Ending the session…",
+    "close": "Close",
+    "remaining": "Time left",
+    "viewer": "Interactive remote browser",
+    "inside": "Click and type inside the remote view. A blank or blocked page may need your own browser.",
+    "loading": "Connecting the live view…",
+    "busy": "A remote browser is already in use. End the other session or wait for it to expire.",
+    "unavailable": "The remote browser could not open this page. Check the address or use your own browser.",
+    "limit": "The daily remote browser limit has been reached. Use your own browser or try again tomorrow.",
+    "uncertain": "The view has closed. We could not confirm that the remote browser stopped. Do not repeat any action until you check the result on the site."
+  }
 }
