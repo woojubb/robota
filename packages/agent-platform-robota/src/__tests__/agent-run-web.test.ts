@@ -1074,6 +1074,46 @@ describe('browser views in a hosted run', () => {
   });
   const web = { browser: true, searches: 1, pages: 3 };
 
+  it('binds a public search to a displayed form across a wait and counts both budgets', async () => {
+    const form = { action: 'https://shop.example.com/search', field: 'q' };
+    const browser = vi.fn(async (url: URL) => ({ ...(await render(url)), search: form }));
+    const { access, asked } = webAccess({ browser });
+    const input = request({ web, input: 'Search "blue mug" on ' + FOUND });
+    const first = scripted({
+      calls: [
+        ['open', 'browser_open', { url: FOUND }],
+        ['ask', 'mine', {}],
+      ],
+    });
+    const run = context();
+    const waiting = await runAgentSegment(input, run.value, first.call, signal, undefined, access);
+    if (!('action' in waiting)) throw new Error('expected an action');
+    expect(first.seen[0]?.offered).not.toContain('browser_search');
+    expect(waiting.usage.detail).toMatchObject({ webPages: 1 });
+    const second = scripted({ calls: [['go', 'browser_search', {}]] }, { content: 'Available.' });
+    const resume = context({
+      state: JSON.parse(JSON.stringify(waiting.state)),
+      answer: { toolResults: [{ toolCallId: 'ask', output: 'Search "other" instead' }] },
+    });
+    const done = await runAgentSegment(input, resume.value, second.call, signal, undefined, access);
+    expect(second.seen[0]?.offered).toContain('browser_search');
+    expect(second.seen[1]?.offered).not.toContain('browser_search');
+    expect(second.read(0).open).toContain('"searchAvailable":true');
+    expect(JSON.stringify(second.seen)).not.toContain(form.action);
+    const destination = form.action + '?q=blue+mug';
+    expect(browser.mock.calls.map(([target]) => target.href)).toEqual([FOUND, destination]);
+    expect(asked).toEqual([]);
+    expect(done.usage.detail).toMatchObject({ webPages: 1, webSearches: 1 });
+    expect(sourcesOf({ steps: resume.steps })).toEqual([{ title: 'Viewed', url: destination }]);
+    expect(stepsOf({ steps: resume.steps })).toContainEqual(
+      expect.objectContaining({
+        name: 'browser_search',
+        type: 'tool_result',
+        capture,
+      }),
+    );
+  });
+
   it('keeps captures on public steps only, carrying marks and page spending across a wait', async () => {
     const browser = vi.fn(render);
     const { access, asked } = webAccess({ browser });

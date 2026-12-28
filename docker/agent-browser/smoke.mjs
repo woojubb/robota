@@ -1,6 +1,7 @@
 // Run under --network none. The fixture, including the stylesheet, exists only in each POST.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { documentOf, render } from './render.mjs';
 import { createRenderer } from './server.mjs';
 
 const url = 'https://page.invalid/article';
@@ -77,6 +78,88 @@ try {
   await submit({ url: 'https://127.0.0.1/' }, 400);
   await submit({ offset: 16 }, 400);
   await submit({ html: '<script>document.write("Fake")</script>' }, 422);
+  const search =
+    '<form method="get" action="/search"><input type="search" name="q"><button>Find</button></form>';
+  const bundle = {
+    url: 'https://page.invalid/app.js',
+    contentType: 'application/javascript',
+    base64: Buffer.from(
+      `
+      document.body.insertAdjacentHTML('beforeend', '<a href="/result">Rendered link</a>${search}');
+      document.forms[0].submit();
+      document.elementFromPoint = () => null;
+      Object.defineProperty(document, 'title', { get: () => 'Spoofed title' });
+      window.scrollTo = () => document.body.remove();
+    `,
+    ).toString('base64'),
+  };
+  const client = `<!doctype html><body>
+    <script>
+      document.title = 'Client page';
+      try { eval("document.body.append('Unexpected eval')") } catch {}
+      if (window.open('about:blank')) document.body.append('Unexpected popup');
+      fetch('/app.js').then(() => document.body.append('Unexpected request')).catch(() => {});
+    </script>
+    <script src="/app.js"></script>
+    <img src="/absent" onerror="document.body.append('Unexpected handler')">
+    <iframe srcdoc="bad"></iframe>`;
+  const dynamic = await submit({ html: client, scriptAssets: [bundle], scripts: true });
+  assert.equal(dynamic.title, 'Client page');
+  assert.match(dynamic.text, /Rendered link/);
+  assert.doesNotMatch(dynamic.text, /Unexpected/);
+  assert.deepEqual(dynamic.links, [{ name: 'Rendered link', url: 'https://page.invalid/result' }]);
+  assert.deepEqual(dynamic.search, { action: 'https://page.invalid/search', field: 'q' });
+  checkCapture(dynamic.capture);
+  const restricted = await submit({
+    scripts: true,
+    policy: "script-src 'none'; report-uri https://reports.invalid",
+    scriptAssets: [bundle],
+    html: '<title>Static</title><p>Host policy</p>' + client,
+  });
+  assert.equal(restricted.title, 'Static');
+  assert.equal(restricted.search, undefined);
+  assert.doesNotMatch(restricted.text, /Rendered link/);
+  await submit({ scripts: true, policy: "script-src 'none'\r\ninvalid" }, 400);
+  await submit({ scripts: true, policy: 'a'.repeat(8193) }, 400);
+  await submit({ scripts: 'yes' }, 400);
+  await submit({ assets: [bundle] }, 400);
+  await submit({ scripts: true, assets: [bundle] }, 400);
+  await submit({ scriptAssets: [bundle] }, 400);
+  await submit({ scripts: true, scriptAssets: [sheet] }, 400);
+  await submit({ scripts: true, scriptAssets: Array(8).fill(bundle) }, 400);
+  await submit(
+    { scripts: true, scriptAssets: [{ ...bundle, url: 'https://other.invalid/app.js' }] },
+    400,
+  );
+  await submit(
+    { scripts: true, html: '<p>Page</p><script>history.replaceState(null,"","/else")</script>' },
+    422,
+  );
+
+  for (const form of [
+    search.replace('get', 'post'),
+    search.replace('/search', 'https://other.invalid/search'),
+    search.replace('/search', '/search?foo=1'),
+    search.replace('/search', '/other'),
+    search.replace('<button>', '<button formaction="/other">'),
+    search.replace('<input', '<input type="hidden" name="token"><input'),
+    search.replace('<input', '<input value="prefilled"'),
+    search.replace('<input', '<input hidden'),
+    search.replace('<input', '<input style="opacity:0"'),
+    search.replace('/search', 'blob:https://page.invalid/search'),
+    search.replace('<input', '<input autocomplete="current-password"'),
+    search.replace('<form', '<form id="test"') + '<input type="hidden" name="x" form="test">',
+    search.replace('<input', '<input style="pointer-events:none"'),
+    search + search,
+  ]) {
+    assert.equal((await submit({ html: '<p>Page</p>' + form })).search, undefined);
+  }
+  const cancelled = new AbortController();
+  const inFlight = render(documentOf({ ...fixture, scripts: true }), cancelled.signal);
+  cancelled.abort();
+  await assert.rejects(inFlight, { name: 'AbortError' });
+  const after = await submit({ html: '<p>Page</p>' + search });
+  assert.deepEqual(after.search, dynamic.search);
   console.log('Offline browser rendering passed.');
 } finally {
   await new Promise((resolve) => server.close(resolve));

@@ -44,7 +44,7 @@ describe('a browser selected for a single operator run', () => {
     const request = { input: 'Open', web: { browser: true } };
     expect(normalize(request, context)).toMatchObject({ web: { browser: true, pages: 2 } });
     expect(() => normalize(request, { ...context, ownerId: 'member' })).toThrow(/this project/);
-    for (const name of ['browser_open', 'browser_follow', 'browser_scroll']) {
+    for (const name of ['browser_open', 'browser_follow', 'browser_scroll', 'browser_search']) {
       const tools = [{ name, description: 'Custom', parameters: { type: 'object' } }];
       expect(() => normalize({ ...request, tools }, context)).toThrow(/tools:/);
       expect(() => normalize({ ...request, tools, web: {} }, context)).not.toThrow();
