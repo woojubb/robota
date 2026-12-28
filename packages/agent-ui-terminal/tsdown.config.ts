@@ -1,7 +1,7 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  entry: ['src/index.ts', 'src/noninteractive.ts'],
   // ESM only: ink loads yoga-layout, whose entry has a top-level await, so a CommonJS build could
   // never be require()d (ERR_REQUIRE_ASYNC_MODULE). package.json exports no `require` condition.
   format: ['esm'],

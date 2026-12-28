@@ -135,6 +135,15 @@ export function sanitizeTerminalText(text: string): string {
     .replace(CONTROL_SEQUENCE, (match) => (KEPT_C0.has(match) ? match : ''));
 }
 
+/**
+ * Prose a surface did not write — a dependency's message, a path from the environment. Sanitized
+ * rather than quoted, because it is a sentence; `sanitizeTerminalText` removes both spellings of
+ * every sequence, and the tab/newline it keeps are flattened so one diagnostic stays one line.
+ */
+export function sanitizeThemeProse(message: string): string {
+  return sanitizeTerminalText(message).replaceAll('\n', ' ').replaceAll('\t', ' ').trim();
+}
+
 /** A sanitizer that carries an incomplete escape across chunk boundaries. */
 export interface IStreamingTerminalSanitizer {
   /** Sanitize one chunk, holding back any tail that could still become an escape. */

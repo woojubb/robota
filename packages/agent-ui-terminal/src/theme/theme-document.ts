@@ -16,7 +16,7 @@
  * in Ink's grammar, so it cannot enter through a theme.
  */
 import { isJsonRecord } from '../json-value.js';
-import { sanitizeTerminalText } from '../sanitize-terminal-text.js';
+import { sanitizeThemeProse } from '../sanitize-terminal-text.js';
 import { BUILT_IN_THEMES, DEFAULT_THEME_ID } from './built-in-themes.js';
 import { isThemeColor, THEME_COLOR_GRAMMAR } from './theme-styles.js';
 
@@ -70,15 +70,6 @@ export function quoteThemeText(value: string): string {
  */
 export function escapeThemeText(value: string): string {
   return quoteThemeText(value).slice(1, -1);
-}
-
-/**
- * Prose a surface did not write — a dependency's message, a path from the environment. Sanitized
- * rather than quoted, because it is a sentence; `sanitizeTerminalText` removes both spellings of
- * every sequence, and the tab/newline it keeps are flattened so one diagnostic stays one line.
- */
-export function sanitizeThemeProse(message: string): string {
-  return sanitizeTerminalText(message).replaceAll('\n', ' ').replaceAll('\t', ' ').trim();
 }
 
 /** A path SEGMENT taken from the file. Plain keys read as themselves; anything else is quoted. */
