@@ -11,6 +11,8 @@ export interface IEnv {
   SAY_LIMITER?: RateLimit;
   API_LIMITER?: RateLimit;
   MAIL_LIMITER?: RateLimit;
+  /** Only for transient signed-in searches, never a platform run. */
+  BRAVE_SEARCH_KEY?: string;
   PLATFORM_URL: string;
   /** A project key of the hosted platform (secret). */
   PLATFORM_KEY: string;

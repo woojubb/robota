@@ -16,6 +16,7 @@ import type {
   IDeviceInput,
   IEntryView,
   IItem,
+  ITemporaryResult,
   ILetter,
   IMemoryView,
   IMcpApprovalView,
@@ -331,8 +332,8 @@ export interface IService {
     searches: number;
   }): Promise<{ searches: number } | 'day_used'>;
   settle(input: { run: string; units?: number; searches?: number }): Promise<void>;
-  /** One of the day's letters or reminder mails over everybody; each call takes one. */
-  take(what: 'letters' | 'mails'): Promise<boolean>;
+  /** Each call takes one from the daily allowance shared by all users. */
+  take(what: 'letters' | 'mails' | 'temporarySearches'): Promise<boolean>;
   /** Addresses that want no letters. */
   stopped(address: string): Promise<boolean>;
   /** The next time this object has to act, so that somebody notices when it does not. */
@@ -366,6 +367,7 @@ export interface IHost {
   >;
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;
+  temporarySearch?(query: string): Promise<ITemporaryResult[]>;
   pushKey: string;
   mail(kind: 'reminder' | 'letter', mail: IPost): Promise<TMailAnswer>;
   /** Links that stop reminder mails, or letters to an address, without signing in. */

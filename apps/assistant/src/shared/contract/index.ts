@@ -35,6 +35,13 @@ import type { IChanges, IItem, ISayInput, IStart, IThreadMatch } from './thread'
  */
 export const PERSON_HEADER = 'x-assistant-person';
 
+export const TEMPORARY_SEARCH_TERMS = '2026-12-28' as const;
+export interface ITemporaryResult {
+  title: string;
+  url: string;
+  description: string;
+}
+
 /** Every signed-in route below `/api/me`, named by its method and path. */
 export const ROUTES = {
   'GET /start': get('/start', answers<IStart>()),
@@ -45,6 +52,11 @@ export const ROUTES = {
     takes<{ after: string; wait: string; looking: '0' | '1' }>(),
   ),
   'POST /messages': post('/messages', answers<{ rev: number }>(), takes<ISayInput>()),
+  'POST /temporary-search': post(
+    '/temporary-search',
+    answers<{ results: ITemporaryResult[] }>(),
+    takes<{ query: string; terms: typeof TEMPORARY_SEARCH_TERMS }>(),
+  ),
   'POST /thread/search': post(
     '/thread/search',
     answers<{ matches: IThreadMatch[] }>(),

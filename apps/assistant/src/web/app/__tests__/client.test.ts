@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { PERSON_HEADER } from '../../../shared/contract';
+import { PERSON_HEADER, TEMPORARY_SEARCH_TERMS } from '../../../shared/contract';
 import { ask, callAs, readStart } from '../client';
 
 describe('a request of the page', () => {
@@ -27,6 +27,15 @@ describe('a request of the page', () => {
       { asked: 'POST /api/me/shown', named: 'p1' },
       // This one tells who it is.
       { asked: 'GET /api/me/start', named: null },
+    ]);
+  });
+
+  it('keeps a temporary query and agreement in the signed-in POST body', async () => {
+    const requests = sent();
+    const body = { query: 'quiet park', terms: TEMPORARY_SEARCH_TERMS };
+    await callAs('p1')('POST /temporary-search', { body });
+    expect(requests()).toEqual([
+      { asked: 'POST /api/me/temporary-search', body: JSON.stringify(body), named: 'p1' },
     ]);
   });
 

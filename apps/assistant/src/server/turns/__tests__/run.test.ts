@@ -34,16 +34,19 @@ describe('the sources of an answer', () => {
     );
   });
 
-  it('credits the forecast and treats only a successful lookup as outside data', () => {
-    const source = { title: 'Forecast', url: 'https://weather.example/' };
-    const lookup = call('a', 'weather_forecast', { city: 'seoul' });
-    expect(doingOf(run([lookup]), () => undefined)).toEqual({ doing: 'reading' });
-    const forecast = run([lookup, result('a', 'weather_forecast', { sources: [source] })]);
-    expect(shownSources(forecast)).toEqual([source]);
-    expect(readsWeb(forecast)).toBe(true);
-    expect(readsWeb(run([result('a', 'weather_forecast', { isError: true })]))).toBe(false);
-    expect(readsWeb(run([result('b', 'daily_fortune')]))).toBe(false);
-  });
+  it.each(['weather_forecast', 'weather_observation'])(
+    'credits %s and treats only a successful lookup as outside data',
+    (tool) => {
+      const source = { title: 'Forecast', url: 'https://weather.example/' };
+      const lookup = call('a', tool, { city: 'seoul' });
+      expect(doingOf(run([lookup]), () => undefined)).toEqual({ doing: 'reading' });
+      const forecast = run([lookup, result('a', tool, { sources: [source] })]);
+      expect(shownSources(forecast)).toEqual([source]);
+      expect(readsWeb(forecast)).toBe(true);
+      expect(readsWeb(run([result('a', tool, { isError: true })]))).toBe(false);
+      expect(readsWeb(run([result('b', 'daily_fortune')]))).toBe(false);
+    },
+  );
 
   it('are addresses one can open, with a title on one line', () => {
     const odd = run([

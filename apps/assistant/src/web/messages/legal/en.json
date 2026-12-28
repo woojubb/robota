@@ -1,5 +1,5 @@
 {
-  "updated": "In effect from December 20, 2026.",
+  "updated": "In effect from December 28, 2026.",
   "other": "See also",
   "terms": {
     "title": "Terms of service",
@@ -22,6 +22,15 @@
         "paragraphs": [
           "What you write stays yours. We store and process it only as far as Desk needs it to work. Nobody trains an AI with it."
         ]
+      },
+      {
+        "heading": "Temporary web search",
+        "paragraphs": [
+          "If you sign in and agree to the search restrictions, you can run up to {temporarySearchesPerDay} temporary searches per day, subject to a shared daily limit.",
+          "All use restrictions in section 3(b) of the Brave Search API terms linked below apply to your use of this feature. View results only in this window. Never save, cache, compile, adapt, redistribute, resell or sublicense them, or use them to build, evaluate, train or improve AI.",
+          "Do not bypass limits, reverse engineer the service or make unauthorized integrations. Respect the law and the rights of others. Harmful uses are prohibited. Stop using the service and keep no results when access ends."
+        ],
+        "restrictions": "Read section 3(b) of the Brave Search API terms"
       },
       {
         "heading": "Answers can be wrong",
@@ -106,7 +115,9 @@
           "Cloudflare stores everything and delivers sign-in digits, reminders and the mails you approve.",
           "Robota Platform, a service we run as well, is where the AI that writes the answers works. It receives conversation, memory and agenda context for an answer, as well as the available tool descriptions, requests and results. Desk keeps your service tokens out of the model request.",
           "Vercel (AI Gateway) and, behind it, the model company Anthropic process the same parts to write the answer. We send them with the setting that they are not kept afterwards.",
-          "Parallel or Perplexity get the words to look for, through the same gateway, when something is looked up on the web. Your email address and the names Desk knows are left out.",
+          "For web lookups in a conversation, Parallel or Perplexity get search words through the same gateway. Desk leaves out your email address and the names it knows.",
+          "For weather in South Korea, the Korea Meteorological Administration (KMA) receives the requested city’s grid coordinates and the time of the weather report. MET Norway may receive the city’s coordinates for a fallback forecast. Desk reports missing observations as an error and never substitutes a forecast.",
+          "Brave receives only the query you submit in temporary web search. Desk counts requests. Your query and results stay out of AI requests and saved records and disappear when you close the search window.",
           "The maker of your browser, which is Google, Mozilla, Microsoft or Apple, delivers the notifications. We encrypt the text, so they cannot read it."
         ]
       },

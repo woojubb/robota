@@ -106,9 +106,11 @@ export function runSet(set: {
     | 'startAgentRun'
     | 'isOver'
     | 'forecastTool'
+    | 'observationTool'
     | 'fortuneTool'
     | 'DAILY_FORTUNE'
     | 'WEATHER_FORECAST'
+    | 'WEATHER_OBSERVATION'
   >;
   limitUsd: number;
   usdPerMillion: number;

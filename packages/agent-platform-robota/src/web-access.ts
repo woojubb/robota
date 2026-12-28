@@ -59,11 +59,24 @@ export type TWebPageReader = (
   options: { maxChars: number; signal: AbortSignal },
 ) => Promise<IWebPage | { refused: TPageRefusal }>;
 
+interface ICityReport {
+  text: string;
+  source: IWebSource;
+}
+
 export type TForecast = (
   city: string,
   day: 'today' | 'tomorrow',
   signal: AbortSignal,
-) => Promise<{ text: string; source: IWebSource }>;
+) => Promise<ICityReport>;
+
+/** A recent measurement with its observation time. Reject if unavailable, never substitute a prediction. */
+export type TObservation = (city: string, signal: AbortSignal) => Promise<ICityReport>;
+
+export interface IWeatherAccess {
+  forecast?: TForecast;
+  observation?: TObservation;
+}
 
 export interface IWebAccess {
   search: TWebSearch;

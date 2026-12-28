@@ -8,7 +8,6 @@ import { bodyOf } from './response-body.js';
 
 interface ISearchOptions {
   searxngUrl?: string;
-  braveSearchKey?: string;
   gateway?: TWebSearch;
   fetch?: typeof fetch;
 }
@@ -30,83 +29,50 @@ function resultsOf(output: unknown): IWebResult[] {
   });
 }
 
-/** Host-controlled destinations only. Never forward a subscription header through a redirect. */
+async function searxng(
+  endpoint: string,
+  send: typeof fetch,
+  query: string,
+  signal: AbortSignal,
+): Promise<IWebResult[]> {
+  const answer = await send(endpoint, {
+    method: 'POST',
+    body: new URLSearchParams({ q: query, format: 'json' }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
+    redirect: 'error',
+  });
+  if (!answer.ok) {
+    await answer.body?.cancel();
+    throw new Error('Search unavailable');
+  }
+  const { bytes, more } = await bodyOf(answer, 512_000);
+  if (more) throw new Error('Search response too large');
+  const data = JSON.parse(new TextDecoder().decode(bytes)) as { results?: unknown };
+  return resultsOf(data.results);
+}
+
+/** Prefer a trusted SearXNG endpoint. Only the gateway can incur search charges. */
 export function preferredSearch(options: ISearchOptions): TWebSearch {
-  const { searxngUrl, braveSearchKey, gateway } = options;
+  const { searxngUrl, gateway } = options;
   return async (query, { limit, signal }) => {
-    let unstatedCharges = 0;
-    let answered = false;
-    for (const service of ['searxng', 'brave'] as const) {
-      signal.throwIfAborted();
-      const local = service === 'searxng';
-      if (local ? !searxngUrl : !braveSearchKey) continue;
-      const parameters = new URLSearchParams({ q: query });
-      if (local) parameters.set('format', 'json');
-      else parameters.set('count', String(limit));
-      const endpoint = local
-        ? String(searxngUrl)
-        : 'https://api.search.brave.com/res/v1/web/search?' + parameters;
+    signal.throwIfAborted();
+    if (searxngUrl) {
       try {
-        const bounded = AbortSignal.any([signal, AbortSignal.timeout(4500)]);
-        if (!local) unstatedCharges++;
-        const answer = await (options.fetch ?? fetch)(endpoint, {
-          redirect: 'error',
-          signal: bounded,
-          ...(local
-            ? { method: 'POST', body: parameters }
-            : {
-                headers: {
-                  'X-Subscription-Token': String(braveSearchKey),
-                  Accept: 'application/json',
-                },
-              }),
-        });
-        if (!answer.ok) {
-          await answer.body?.cancel();
-          continue;
-        }
-        const { bytes, more } = await bodyOf(answer, 512_000);
-        if (more) continue;
-        const data = JSON.parse(new TextDecoder().decode(bytes)) as {
-          results?: unknown;
-          web?: { results?: unknown };
-        };
-        const results = resultsOf(local ? data.results : data.web?.results);
-        answered = true;
-        if (results.length)
-          return {
-            results: results.slice(0, limit),
-            ...(unstatedCharges ? { charge: { unstatedCharges } } : {}),
-          };
+        const results = await searxng(searxngUrl, options.fetch ?? fetch, query, signal);
+        signal.throwIfAborted();
+        if (results.length) return { results: results.slice(0, limit) };
+        if (!gateway) return { results: [], charge: {} };
       } catch {
-        // The exception may hold the URL, query or credentials. Continue only on an active run.
+        // Never forward a transport error that may quote the query.
         signal.throwIfAborted();
       }
     }
-    signal.throwIfAborted();
-    const charge = unstatedCharges ? { unstatedCharges } : {};
-    if (!gateway) {
-      if (answered) return { results: [], charge };
-      throw new WebSearchError('Search unavailable', charge);
-    }
+    if (!gateway) throw new WebSearchError('Search unavailable', {});
     try {
-      const result = await gateway(query, { limit, signal });
-      if (!unstatedCharges) return result;
-      return {
-        ...result,
-        charge: {
-          ...result.charge,
-          unstatedCharges: unstatedCharges + (result.charge?.unstatedCharges ?? 0),
-        },
-      };
+      return await gateway(query, { limit, signal });
     } catch (error) {
-      const paid = error instanceof WebSearchError ? error.charge : { unstatedCharges: 1 };
-      throw new WebSearchError('Search unavailable', {
-        ...paid,
-        ...(unstatedCharges
-          ? { unstatedCharges: unstatedCharges + (paid.unstatedCharges ?? 0) }
-          : {}),
-      });
+      const charge = error instanceof WebSearchError ? error.charge : { unstatedCharges: 1 };
+      throw new WebSearchError('Search unavailable', charge);
     }
   };
 }

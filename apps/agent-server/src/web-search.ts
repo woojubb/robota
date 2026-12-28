@@ -6,7 +6,9 @@
 import { createGateway, type GatewayProvider } from '@ai-sdk/gateway';
 import { usdToMicroUsd } from '@robota-sdk/agent-core';
 import {
+  LookupUnavailableError,
   WebSearchError,
+  routeLookup,
   type IWebResult,
   type TWebCharge,
   type TWebSearch,
@@ -82,26 +84,39 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
   return async (query, { limit, signal }) => {
     const charge: TWebCharge = {};
     let answered = false;
-    for (const { name, tools } of SERVICES) {
-      try {
-        const bounded = AbortSignal.any([signal, AbortSignal.timeout(SEARCH_MS)]);
-        const { output, cost } = await ask(tools(gateway), query, bounded).catch((error) => {
-          addCharge(charge, undefined);
-          throw error;
-        });
-        // Before the answer is read: one that holds no results was charged as well.
-        addCharge(charge, cost);
-        const results = resultsOf(output);
-        if (results.length > 0) return { results: results.slice(0, limit), charge };
-        answered = true;
-      } catch (error) {
-        if (signal.aborted) break;
-        options.report(new Error(failureOf(error)), `web search with ${name}`);
-      }
-    }
-    if (!answered || signal.aborted)
+    try {
+      const results = await routeLookup<IWebResult[]>(
+        SERVICES.map(({ name, tools }) => ({
+          id: name,
+          capability: 'search' as const,
+          run: async (attempt: AbortSignal) => {
+            const bounded = AbortSignal.any([attempt, AbortSignal.timeout(SEARCH_MS)]);
+            const { output, cost } = await ask(tools(gateway), query, bounded).catch((error) => {
+              addCharge(charge, undefined);
+              throw error;
+            });
+            // Charge even an empty or malformed reply, before trying to read it.
+            addCharge(charge, cost);
+            return resultsOf(output);
+          },
+        })),
+        {
+          capability: 'search',
+          signal,
+          accept: (hits) => {
+            answered = true;
+            return hits.length > 0;
+          },
+          onFailure: (name, error) =>
+            options.report(new Error(failureOf(error)), `web search with ${name}`),
+        },
+      );
+      return { results: results.slice(0, limit), charge };
+    } catch (error) {
+      if (error instanceof LookupUnavailableError && answered && !signal.aborted)
+        return { results: [], charge };
       throw new WebSearchError('The web search did not answer', charge);
-    return { results: [], charge };
+    }
   };
 }
 

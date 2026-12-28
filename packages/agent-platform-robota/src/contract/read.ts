@@ -8,6 +8,7 @@ import {
   READ_PAGE,
   WEB_SEARCH,
   WEATHER_FORECAST,
+  WEATHER_OBSERVATION,
   type IAgentRunResult,
   type IAgentToolCall,
   type IWebSource,
@@ -52,10 +53,10 @@ export function askedOf({
   };
 }
 
-/** The pages it got from the web, each address once: those it read, then those its searches returned. */
+/** Each source URL once, starting with weather reports and pages the agent read. */
 export function sourcesOf(run: Pick<IRunView, 'steps'>): IWebSource[] {
   const found = new Map<string, IWebSource>();
-  for (const tool of [WEATHER_FORECAST, READ_PAGE, WEB_SEARCH])
+  for (const tool of [WEATHER_OBSERVATION, WEATHER_FORECAST, READ_PAGE, WEB_SEARCH])
     for (const step of stepsOf(run)) {
       if (step.type !== 'tool_result' || step.name !== tool) continue;
       for (const source of listOf(step.sources)) {

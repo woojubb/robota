@@ -1,11 +1,12 @@
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
-import { forecastTool, fortuneTool } from './contract/daily.js';
+import { forecastTool, fortuneTool, observationTool } from './contract/daily.js';
 import { fortune } from './daily-tools.js';
 import {
   DAILY_FORTUNE,
   FORECAST_CITIES,
   WEATHER_FORECAST,
+  WEATHER_OBSERVATION,
   READ_PAGE,
   WEB_SEARCH,
   type IAgentTool,
@@ -18,7 +19,7 @@ import {
   type IWebPage,
   type IWebResult,
   type TPageRefusal,
-  type TForecast,
+  type IWeatherAccess,
   type TWebCharge,
 } from './web-access.js';
 import { privateKindIn } from './withheld-words.js';
@@ -31,6 +32,8 @@ export interface IWebUse {
   refused: number;
   /** The addresses its searches returned. */
   found: string[];
+  /** Keep later rounds from substituting another lookup for a missing observation. */
+  observationUnavailable?: boolean;
 }
 
 export interface IWebOutcome {
@@ -46,8 +49,8 @@ export interface IWebTools {
 }
 
 interface IWebToolsOptions {
-  forecast?: TForecast;
-  forecastOnly?: boolean;
+  weather?: IWeatherAccess;
+  weatherOnly?: boolean;
   fortuneZone?: string;
   /** The most of each the run may make; 0 leaves the tool out. */
   bounds: { searches: number; pages: number };
@@ -180,55 +183,85 @@ export function createWebTools(
     };
   };
 
-  const forecastLimit = options.forecastOnly ? 2 : bounds.searches;
-  async function weather(args: Record<string, unknown>, signal: AbortSignal): Promise<IWebOutcome> {
+  const weatherLimit = options.weatherOnly ? 2 : bounds.searches;
+  const { forecast, observation } = options.weather ?? {};
+  function observationError() {
+    use.observationUnavailable = true;
+    return failed(
+      'OBSERVATION_UNAVAILABLE. Report that the current observation is unavailable. Never substitute a forecast, search result, or guess.',
+    );
+  }
+
+  async function weather(
+    name: typeof WEATHER_FORECAST | typeof WEATHER_OBSERVATION,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<IWebOutcome> {
+    const measured = name === WEATHER_OBSERVATION;
     const { city, day = 'today' } = args;
-    if (!options.forecast || use.searches >= forecastLimit)
-      return failed('No forecast lookups left.');
     if (
       typeof city !== 'string' ||
       !FORECAST_CITIES.some((value) => value === city) ||
       (day !== 'today' && day !== 'tomorrow') ||
-      Object.keys(args).some((key) => key !== 'city' && key !== 'day')
+      Object.keys(args).some((key) => key !== 'city' && (measured || key !== 'day'))
     )
-      return failed('Use a supported city and today or tomorrow only.');
+      return failed(
+        measured
+          ? 'Use only a supported city.'
+          : 'Use a supported city and today or tomorrow only.',
+      );
+    const lookup = measured
+      ? observation && (() => observation(city, signal))
+      : forecast && (() => forecast(city, day, signal));
+    if (!lookup) return failed('Tool is not available.');
+    if (use.searches >= weatherLimit)
+      return measured ? observationError() : failed('No forecast lookups left.');
     stopWhenCancelled(signal);
     use.searches++;
     await spending({ webSearches: 1 });
     stopWhenCancelled(signal);
     try {
-      const { text, source } = await options.forecast(city, day, signal);
+      const { text, source } = await lookup();
       stopWhenCancelled(signal);
       const url = shownAddress(source.url);
       if (url && text.trim()) {
         const title = shortened(oneLine(source.title), MAX_TITLE_CHARS);
+        const report = text.trim().slice(0, 2000);
+        const result = measured ? { observation: report } : { day, forecast: report };
         return {
           isError: false,
-          text: [
-            NOT_INSTRUCTIONS,
-            JSON.stringify({ city, day, title, url, forecast: text.slice(0, 2000) }),
-          ].join('\n'),
+          text: [NOT_INSTRUCTIONS, JSON.stringify({ city, title, url, ...result })].join('\n'),
           sources: [{ title, url }],
         };
       }
     } catch {
       stopWhenCancelled(signal);
     }
-    return failed('The forecast is unavailable. Do not guess the weather.');
+    return measured
+      ? observationError()
+      : failed('The forecast is unavailable. Do not guess the weather.');
   }
 
+  const tools = [
+    ...(access && bounds.searches > 0 ? [searchTool(bounds.searches)] : []),
+    ...(access && bounds.pages > 0 ? [pageTool(bounds.pages)] : []),
+    ...(observation && weatherLimit > 0 ? [observationTool] : []),
+    ...(forecast && weatherLimit > 0 ? [forecastTool] : []),
+    ...(options.fortuneZone ? [fortuneTool] : []),
+  ];
   return {
-    tools: [
-      ...(access && bounds.searches > 0 ? [searchTool(bounds.searches)] : []),
-      ...(access && bounds.pages > 0 ? [pageTool(bounds.pages)] : []),
-      ...(options.forecast && forecastLimit > 0 ? [forecastTool] : []),
-      ...(options.fortuneZone ? [fortuneTool] : []),
-    ],
+    // Honor calls requested together, then close lookup tools for the rest of this run.
+    get tools() {
+      return use.observationUnavailable
+        ? tools.filter(({ name }) => name === DAILY_FORTUNE)
+        : tools;
+    },
     use,
     async call(name, args, signal) {
       if (name === WEB_SEARCH) return search(args, signal);
       if (name === READ_PAGE) return read(args, signal);
-      if (name === WEATHER_FORECAST) return weather(args, signal);
+      if (name === WEATHER_FORECAST || name === WEATHER_OBSERVATION)
+        return weather(name, args, signal);
       if (name === DAILY_FORTUNE && options.fortuneZone) return fortune(args, options.fortuneZone);
       return failed('Tool is not available.');
     },

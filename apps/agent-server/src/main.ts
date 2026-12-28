@@ -76,6 +76,7 @@ function compose(config: IServerConfig): IComposed {
               models: config.models,
               defaultModel: config.defaultModel,
               ...webOffer(config),
+              observation: config.executor === 'fixture' || !!config.kmaKey,
               forecast: config.executor === 'fixture' || !!config.kmaKey || !!config.metNorway,
             },
             () => true,

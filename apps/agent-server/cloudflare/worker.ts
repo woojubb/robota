@@ -63,10 +63,9 @@ export interface IEnv extends ILimitVariables {
   PROVIDER_OPTIONS?: Record<string, unknown>;
   /** Comma-separated; the first is the default. */
   MODELS: string;
-  /** The service that searches the web for agent runs, with the provider's key; unset: no web. */
+  /** Optional model gateway search, independent of SearXNG. */
   WEB_SEARCH?: string;
   SEARXNG_URL?: string;
-  BRAVE_SEARCH_KEY?: string;
   KMA_KEY?: string;
   MET_NORWAY?: string;
   /** Signs account sessions (at least 32 characters). */
@@ -327,7 +326,6 @@ function executorVariables(env: IEnv): Record<string, string> {
     ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
     ROBOTA_SERVER_WEB_SEARCH: env.WEB_SEARCH,
     ROBOTA_SERVER_SEARXNG_URL: env.SEARXNG_URL,
-    ROBOTA_SERVER_BRAVE_SEARCH_KEY: env.BRAVE_SEARCH_KEY,
     ROBOTA_SERVER_KMA_KEY: env.KMA_KEY,
     ROBOTA_SERVER_MET_NORWAY: env.MET_NORWAY,
     ROBOTA_SERVER_EXECUTOR: env.EXECUTOR_MODE,
@@ -476,12 +474,11 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
         {
           models,
           defaultModel: models[0] ?? '',
+          observation: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY,
+          forecast: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY || env.MET_NORWAY === '1',
           // A search costs money that a project's units do not count, and its words go to companies that
           // people who signed up were never told about.
-          forecast: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY || env.MET_NORWAY === '1',
-          ...(env.WEB_SEARCH || env.SEARXNG_URL || env.BRAVE_SEARCH_KEY
-            ? { web: 'operator-projects' as const }
-            : {}),
+          ...(env.WEB_SEARCH || env.SEARXNG_URL ? { web: 'operator-projects' as const } : {}),
         },
         () => true,
       ),

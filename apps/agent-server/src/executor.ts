@@ -14,6 +14,7 @@ import type { IServerConfig } from './config.js';
 import { providerFactory, type IPatience } from './provider.js';
 import { report, type IComposed } from './serve.js';
 import { webPageReader } from './web-page.js';
+import { createObservation } from './observation.js';
 import { createForecast } from './forecast.js';
 import { preferredSearch } from './preferred-search.js';
 import { gatewayWebSearch } from './web-search.js';
@@ -25,22 +26,14 @@ export const mcpEgress = () => createNodeHttpEgress();
  * Who may look things up. A search costs money that a project's units do not count, and its words go to
  * companies that people who signed up here were never told about.
  */
-export const webOffer = (
-  config: Pick<IServerConfig, 'webSearch' | 'searxngUrl' | 'braveSearchKey'>,
-) =>
-  config.webSearch === '' && !config.searxngUrl && !config.braveSearchKey
-    ? {}
-    : { web: 'operator-projects' as const };
+export const webOffer = (config: Pick<IServerConfig, 'webSearch' | 'searxngUrl'>) =>
+  config.webSearch === '' && !config.searxngUrl ? {} : { web: 'operator-projects' as const };
 
 /** Search on configured services in order. Only an explicitly configured gateway can spend model credits. */
-function webAccess({
-  webSearch,
-  provider,
-  defaultModel,
-  searxngUrl,
-  braveSearchKey,
-}: IServerConfig): { web?: IWebAccess } {
-  if (!searxngUrl && !braveSearchKey && (webSearch === '' || !provider.apiKey)) return {};
+function webAccess({ webSearch, provider, defaultModel, searxngUrl }: IServerConfig): {
+  web?: IWebAccess;
+} {
+  if (!searxngUrl && (webSearch === '' || !provider.apiKey)) return {};
   const routing = provider.options?.routing as Record<string, unknown> | undefined;
   const gateway =
     webSearch && provider.apiKey
@@ -51,7 +44,7 @@ function webAccess({
           report,
         })
       : undefined;
-  const search = preferredSearch({ searxngUrl, braveSearchKey, gateway });
+  const search = preferredSearch({ searxngUrl, gateway });
   return { web: { search, readPage: webPageReader() } };
 }
 
@@ -78,6 +71,7 @@ export function bindings(config: IServerConfig, patience?: IPatience) {
         ...provider,
         ...webAccess(config),
         mcpEgress,
+        ...(config.kmaKey ? { observation: createObservation({ kmaKey: config.kmaKey }) } : {}),
         ...(config.metNorway || config.kmaKey
           ? {
               forecast: createForecast({

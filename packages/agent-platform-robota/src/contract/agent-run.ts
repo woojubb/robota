@@ -33,6 +33,7 @@ export const MAX_DECLINE_REASON_CHARS = 500;
 /** The web tools' names, as the agent calls them and the steps show them. */
 export const WEB_SEARCH = 'web_search';
 export const READ_PAGE = 'read_page';
+export const WEATHER_OBSERVATION = 'weather_observation';
 export const WEATHER_FORECAST = 'weather_forecast';
 export const DAILY_FORTUNE = 'daily_fortune';
 export const AGENT_PROFILE_KIND = 'agent-profile';
@@ -66,7 +67,7 @@ export const FORECAST_CITIES = [
 ] as const;
 
 export interface IAgentBuiltins {
-  /** A Korean city forecast. Shares the search limit when web is also selected. */
+  /** City observations and forecasts available on this host. Shares the search limit when web is also selected. */
   weather?: boolean;
   /** A local reading for entertainment. No personal details or network access. */
   dailyFortune?: boolean;
@@ -217,7 +218,7 @@ export type TAgentStep =
       output: string;
       isError?: boolean;
       server?: string;
-      /** The pages a `web_search` or `read_page` result came from. */
+      /** Attribution for web lookups and city weather reports. */
       sources?: IWebSource[];
     };
 

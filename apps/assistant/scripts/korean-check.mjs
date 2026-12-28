@@ -154,7 +154,11 @@ function spelled({ name, arguments: args }, refs, { memory, agenda }) {
 }
 
 function playedTool(one, { id, name, arguments: args }, contract) {
-  if (name === contract.DAILY_FORTUNE || name === contract.WEATHER_FORECAST) {
+  if (
+    name === contract.DAILY_FORTUNE ||
+    name === contract.WEATHER_FORECAST ||
+    name === contract.WEATHER_OBSERVATION
+  ) {
     const output = name === contract.DAILY_FORTUNE ? one.reading : one.web?.[0]?.text;
     return output
       ? { toolCallId: id, output }
@@ -182,7 +186,7 @@ async function converse(one, { core, ports }, composed, { platform, contract, an
   const { web, builtins, ...request } = composed.request;
   const played = [
     ...(web ? WEB_TOOLS : []),
-    ...(builtins?.weather ? [contract.forecastTool] : []),
+    ...(builtins?.weather ? [contract.forecastTool, contract.observationTool] : []),
     ...(builtins?.dailyFortune ? [contract.fortuneTool] : []),
   ];
   const isPlayed = ({ name }) => played.some((tool) => tool.name === name);

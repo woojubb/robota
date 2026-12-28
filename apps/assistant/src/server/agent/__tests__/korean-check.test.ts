@@ -32,6 +32,7 @@ const TOOLS = [
   ...['recall', 'remember', 'forget', 'add_entry', 'change_entries', 'remove_entries'],
   ...['list_entries', 'write_mail', 'set_preference', 'web_search', 'read_page'],
   contract.WEATHER_FORECAST,
+  contract.WEATHER_OBSERVATION,
   contract.DAILY_FORTUNE,
 ];
 
