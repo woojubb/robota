@@ -21,6 +21,7 @@
     "@robota-sdk/agent-provider": "workspace:^",
     "@robota-sdk/service-kit": "workspace:^",
     "ai": "7.1.15",
+    "htmlparser2": "10.1.0",
     "openai": "^6.0.0"
   },
   "devDependencies": {

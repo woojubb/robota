@@ -4,7 +4,9 @@
  */
 import { TERMINAL_RUN_STATUSES, type IRunView } from '@robota-sdk/agent-platform/client';
 
+import { validBrowserCapture } from './browser.js';
 import {
+  BROWSER_TOOL_NAMES,
   READ_PAGE,
   WEB_SEARCH,
   WEATHER_FORECAST,
@@ -27,15 +29,21 @@ export const isOver = ({ status }: Pick<IRunView, 'status'>): boolean =>
   TERMINAL_RUN_STATUSES.includes(status);
 
 function stepOf(value: unknown): TAgentStep[] {
-  const step = fieldsOf(value);
+  const { capture, ...step } = fieldsOf(value);
   const { type, id, name, text, output } = step;
   if (type === 'message') return typeof text === 'string' ? [{ ...step, type, text }] : [];
   if (typeof id !== 'string' || typeof name !== 'string') return [];
   if (type === 'tool_call')
     return [{ ...step, type, id, name, arguments: fieldsOf(step['arguments']) }];
-  return type === 'tool_result' && typeof output === 'string'
-    ? [{ ...step, type, id, name, output }]
-    : [];
+  if (type !== 'tool_result' || typeof output !== 'string') return [];
+  const view =
+    BROWSER_TOOL_NAMES.includes(name) &&
+    (step.isError === undefined || step.isError === false) &&
+    step.server === undefined &&
+    validBrowserCapture(capture)
+      ? { capture }
+      : {};
+  return [{ ...step, type, id, name, output, ...view }];
 }
 
 /** What it did so far, in order. */
@@ -56,8 +64,15 @@ export function askedOf({
 /** Each source URL once, starting with weather reports and pages the agent read. */
 export function sourcesOf(run: Pick<IRunView, 'steps'>): IWebSource[] {
   const found = new Map<string, IWebSource>();
-  for (const tool of [WEATHER_OBSERVATION, WEATHER_FORECAST, READ_PAGE, WEB_SEARCH])
-    for (const step of stepsOf(run)) {
+  const steps = stepsOf(run);
+  for (const tool of [
+    WEATHER_OBSERVATION,
+    WEATHER_FORECAST,
+    READ_PAGE,
+    ...BROWSER_TOOL_NAMES,
+    WEB_SEARCH,
+  ])
+    for (const step of steps) {
       if (step.type !== 'tool_result' || step.name !== tool) continue;
       for (const source of listOf(step.sources)) {
         const { title, url } = fieldsOf(source);

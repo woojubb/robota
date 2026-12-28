@@ -36,6 +36,7 @@ import {
   type IHostedLimits,
   type ILimitVariables,
 } from './limits.js';
+import { BROWSER_HOST, toBrowser } from './browser.js';
 import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
   migrateMemberProjectDailyUnits,
@@ -50,6 +51,7 @@ export interface IEnv extends ILimitVariables {
   CF_VERSION_METADATA: { id: string };
   DATA: DurableObjectNamespace<PlatformData>;
   EXECUTOR: DurableObjectNamespace<Executor>;
+  BROWSER?: DurableObjectNamespace<BrowserRenderer>;
   /** Comma-separated, for rotation. */
   OPERATOR_TOKENS: string;
   /** Comma-separated, for rotation: the receiver accepts every value and the sender presents the first. */
@@ -262,6 +264,13 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
   }
 }
 
+/** Disposable browser profiles, no injected secrets and no outbound network. */
+export class BrowserRenderer extends Container<IEnv> {
+  override defaultPort = 8080;
+  override sleepAfter = '60s';
+  override enableInternet = false;
+}
+
 export class Executor extends Container<IEnv> {
   private readonly workerVersion: string;
   override defaultPort = 8080;
@@ -325,6 +334,7 @@ function executorVariables(env: IEnv): Record<string, string> {
     ROBOTA_SERVER_PROVIDER_BASE_URL: env.PROVIDER_BASE_URL,
     ROBOTA_SERVER_PROVIDER_OPTIONS: env.PROVIDER_OPTIONS && JSON.stringify(env.PROVIDER_OPTIONS),
     ROBOTA_SERVER_WEB_SEARCH: env.WEB_SEARCH,
+    ROBOTA_SERVER_BROWSER: env.BROWSER ? '1' : undefined,
     ROBOTA_SERVER_SEARXNG_URL: env.SEARXNG_URL,
     ROBOTA_SERVER_KMA_KEY: env.KMA_KEY,
     ROBOTA_SERVER_MET_NORWAY: env.MET_NORWAY,
@@ -398,6 +408,14 @@ async function refreshExecutors(env: IEnv): Promise<string | undefined> {
 // Assigned, not declared as a static field: the base class registers handlers through a static setter,
 // which a class field would shadow, leaving the container's requests to the data host unrouted.
 Executor.outboundByHost = {
+  [BROWSER_HOST]: (request: Request, env: IEnv) => {
+    const binding = env.BROWSER;
+    return toBrowser(
+      request,
+      list(env.EXECUTOR_TOKEN),
+      binding ? (checked) => getContainer(binding, 'renderer-0').fetch(checked) : undefined,
+    );
+  },
   [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
 };
 

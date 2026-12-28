@@ -4,6 +4,7 @@
  */
 export * from './agent-run.js';
 export * from './answer.js';
+export { browserAddress, validBrowserCapture } from './browser.js';
 export * from './mcp-tools.js';
 export * from './read.js';
 export * from './start.js';

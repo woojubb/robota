@@ -40,12 +40,13 @@ export function pageAddress(text: string): URL | undefined {
  */
 export function openableAddress(
   asked: string,
-  known: { found: readonly string[]; said: readonly string[] },
+  known: { found: readonly string[]; said: readonly string[]; httpsOnly?: boolean },
 ): URL | undefined {
   const url = pageAddress(asked);
   if (!url) return undefined;
   const key = keyOf(url);
   const same = (address: string): URL | undefined => {
+    if (known.httpsOnly && !/^https:\/\//i.test(address)) return undefined;
     const candidate = pageAddress(address);
     return candidate && keyOf(candidate) === key ? candidate : undefined;
   };

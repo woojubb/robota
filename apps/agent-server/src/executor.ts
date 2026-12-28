@@ -13,6 +13,7 @@ import {
 import type { IServerConfig } from './config.js';
 import { providerFactory, type IPatience } from './provider.js';
 import { report, type IComposed } from './serve.js';
+import { browserReader } from './browser-reader.js';
 import { webPageReader } from './web-page.js';
 import { createObservation } from './observation.js';
 import { createForecast } from './forecast.js';
@@ -30,7 +31,14 @@ export const webOffer = (config: Pick<IServerConfig, 'webSearch' | 'searxngUrl'>
   config.webSearch === '' && !config.searxngUrl ? {} : { web: 'operator-projects' as const };
 
 /** Search on configured services in order. Only an explicitly configured gateway can spend model credits. */
-function webAccess({ webSearch, provider, defaultModel, searxngUrl }: IServerConfig): {
+function webAccess({
+  webSearch,
+  provider,
+  defaultModel,
+  searxngUrl,
+  browser,
+  dataToken,
+}: IServerConfig): {
   web?: IWebAccess;
 } {
   if (!searxngUrl && (webSearch === '' || !provider.apiKey)) return {};
@@ -45,7 +53,13 @@ function webAccess({ webSearch, provider, defaultModel, searxngUrl }: IServerCon
         })
       : undefined;
   const search = preferredSearch({ searxngUrl, gateway });
-  return { web: { search, readPage: webPageReader() } };
+  return {
+    web: {
+      search,
+      readPage: webPageReader(),
+      ...(browser && dataToken ? { browser: browserReader(dataToken) } : {}),
+    },
+  };
 }
 
 /**

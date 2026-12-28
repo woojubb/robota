@@ -4,7 +4,7 @@
  * stops when its signal aborts, and may throw; a failure is told to the agent and never ends its run.
  */
 
-import type { IWebSource } from './contract/agent-run.js';
+import type { IBrowserCapture, IWebSource } from './contract/agent-run.js';
 export type { IWebSource } from './contract/agent-run.js';
 
 export interface IWebResult {
@@ -78,7 +78,23 @@ export interface IWeatherAccess {
   observation?: TObservation;
 }
 
+/** A read-only viewport. Only ordinary links may be offered, never controls or form actions. */
+export interface IBrowserPage {
+  url: string;
+  title: string;
+  text: string;
+  links: { name: string; url: string }[];
+  capture: IBrowserCapture;
+}
+
+/** The host isolates rendering and enforces public egress on every request and redirect. */
+export type TBrowserReader = (
+  url: URL,
+  options: { signal: AbortSignal; offset: number; withhold?: readonly string[] },
+) => Promise<IBrowserPage | { refused: TPageRefusal }>;
+
 export interface IWebAccess {
   search: TWebSearch;
   readPage: TWebPageReader;
+  browser?: TBrowserReader;
 }
