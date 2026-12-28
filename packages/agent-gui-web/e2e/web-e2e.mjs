@@ -879,7 +879,7 @@ try {
       await permissionPrompt.getByRole('button', { name: 'Deny', exact: true }).click();
       await appView
         .locator('#call-result')
-        .getByText('call: error Permission denied for mcp__e2e_apps__echo')
+        .getByText('call: error Permission denied.', { exact: true })
         .waitFor();
       await permissionPrompt.waitFor({ state: 'detached' });
 

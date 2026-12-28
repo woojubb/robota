@@ -26,7 +26,7 @@
     "build:types": "pnpm run build"
   },
   "dependencies": {
-    "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.6.2",
+    "@robota-sdk/agent-ui-web": "npm:@robota-sdk/agent-ui-web@3.6.3",
     "@robota-sdk/product-design": "workspace:^",
     "react": "19.2.8",
     "react-dom": "19.2.8"
