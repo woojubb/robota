@@ -353,8 +353,11 @@ state, consumed by its first match, timed out).
 Plain mode opens what it always did: while it is off, the children a process starts share
 its terminal session as before. Once it is on, each entry gives every child its own session before
 it starts any, so none can reach the terminal a secret is typed at; only the terminal handover
-(`/keybindings`, `/shell`, the workspace-move re-exec) hands a child the terminal; the external
+(`/keybindings`, `/shell`, the workspace-move re-exec or an explicit local `native` launch) hands a child the terminal; the external
 editor is unavailable for a secure conversation because it would put a plaintext draft on disk.
+
+A direct launch belongs to the full local executable. The installed program owns its authentication
+and conversation. This handover creates no managed session and grants no access to product credentials.
 
 Being the one construction point, the factory is also where a process records that it uses the
 stores: the first store it builds (or, for a subagent worker, the grant it binds) creates its
