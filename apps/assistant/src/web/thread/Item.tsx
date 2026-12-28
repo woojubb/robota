@@ -8,6 +8,8 @@ import { McpCard } from '../actions/McpCard';
 import { EntryCard } from '../agenda';
 import { addressOf } from '../app/address';
 import { fill, useWords } from '../app/words';
+import { ContinueInBrowser } from '../connections/BrowserHandoff';
+import { previewDestination, writtenDestination } from '../connections/browser-destination';
 import { words } from '../messages/thread';
 import { PushCard } from '../push';
 import { Button, Icon } from '../ui';
@@ -118,6 +120,12 @@ export const Item = memo(function Item(props: IItemProps) {
   const t = useWords(words);
   if (props.item.who !== 'person') return <Assistant {...props} />;
   const { text } = props.item;
+  const url = props.item.cause === 'said' ? writtenDestination(text) : undefined;
+  const frames = props.preview?.frames;
+  const fromPreview =
+    url &&
+    Array.isArray(frames) &&
+    frames.some((frame) => frame && previewDestination(frame)?.href === url.href);
   return (
     <>
       <button
@@ -130,7 +138,14 @@ export const Item = memo(function Item(props: IItemProps) {
       >
         <Icon name="calendar" />
       </button>
-      <Mine text={text} />
+      {url && !fromPreview ? (
+        <div className="mine-with-site">
+          <Mine text={text} />
+          <ContinueInBrowser url={url} />
+        </div>
+      ) : (
+        <Mine text={text} />
+      )}
     </>
   );
 });

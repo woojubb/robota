@@ -2,6 +2,7 @@ import {
   BROWSER_OPEN,
   BROWSER_FOLLOW,
   BROWSER_SCROLL,
+  BROWSER_SEARCH,
   READ_PAGE,
   WEB_SEARCH,
   type IAgentTool,
@@ -37,7 +38,7 @@ const pageTool = (most: number): IAgentTool => ({
 const browserTools = (pages: number): IAgentTool[] => [
   {
     name: BROWSER_OPEN,
-    description: `Open a public HTTPS page when the person asks to see it or when plain text is insufficient. Use only an exact URL from the current user message or this run's search results. Returns visible text and numbered links. The person sees a screenshot. All browser calls and read_page share ${pages} page views. Request one browser action at a time.`,
+    description: `Open a public HTTPS page when the person asks to see it or when plain text is insufficient. Use only an exact URL from the current user message or this run's search results. For a quoted search on a named site, open it first and check searchAvailable. Returns visible text and numbered links. Bundled scripts may run offline. Some pages need a private browser. The person sees a screenshot. All browser calls and read_page share ${pages} page views. Request one browser action at a time.`,
     parameters: {
       type: 'object',
       properties: { url: { type: 'string' } },
@@ -69,6 +70,13 @@ const browserTools = (pages: number): IAgentTool[] => [
   },
 ];
 
+const siteSearch: IAgentTool = {
+  name: BROWSER_SEARCH,
+  description:
+    'Search the site only when the latest browser view says searchAvailable and the person asked to search that exact URL for one quoted public term. Supply no values. The host uses only their explicit term and the observed public search box. Returns the results view with a screenshot and spends one search and one page.',
+  parameters: { type: 'object', properties: {}, required: [], additionalProperties: false },
+};
+
 /** The same tool descriptions and limits for the executor and callers playing a lookup locally. */
 export function webLookupTools(bounds: {
   searches: number;
@@ -79,5 +87,6 @@ export function webLookupTools(bounds: {
     ...(bounds.searches > 0 ? [searchTool(bounds.searches)] : []),
     ...(bounds.pages > 0 ? [pageTool(bounds.pages)] : []),
     ...(bounds.pages > 0 && bounds.browser ? browserTools(bounds.pages) : []),
+    ...(bounds.pages > 0 && bounds.searches > 0 && bounds.browser ? [siteSearch] : []),
   ];
 }

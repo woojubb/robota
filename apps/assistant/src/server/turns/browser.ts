@@ -4,6 +4,7 @@ import {
   BROWSER_FOLLOW,
   BROWSER_OPEN,
   BROWSER_SCROLL,
+  BROWSER_SEARCH,
   MAX_WEB_PAGES,
   browserAddress,
   stepsOf,
@@ -24,6 +25,7 @@ function actionOf(name: string): IBrowserFrame['action'] | undefined {
   if (name === BROWSER_OPEN) return 'open';
   if (name === BROWSER_FOLLOW) return 'follow';
   if (name === BROWSER_SCROLL) return 'scroll';
+  if (name === BROWSER_SEARCH) return 'search';
   return undefined;
 }
 
@@ -60,6 +62,7 @@ function framesOf(run: TAgentRun, web: NonNullable<IAgentRunRequest['web']>): IB
     frames.push({
       action,
       site: url.hostname,
+      url: url.href,
       title: cut(oneLine(visible(source.title)), 160),
       capture: step.capture,
     });

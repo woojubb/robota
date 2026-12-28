@@ -10,6 +10,7 @@ import {
   type TPageRefusal,
   type TWebPageReader,
 } from '@robota-sdk/agent-platform-robota';
+import { browserAddress } from '@robota-sdk/agent-platform-robota/contract';
 import { cut, extractHtml, extractPlain } from '@robota-sdk/service-kit';
 
 import { bodyOf } from './response-body.js';
@@ -68,9 +69,12 @@ export function publicPages(deps: IEgressDeps) {
 
 export function webPageReader(deps: IEgressDeps = {}): TWebPageReader {
   const read = publicPages(deps);
-  return async (url, { maxChars, signal }) => {
+  return async (url, { maxChars, signal, browserWithhold }) => {
+    const allow = browserWithhold
+      ? (target: URL) => !!browserAddress(target.href, browserWithhold)
+      : undefined;
     try {
-      return await read(url, signal, (answer, at) => pageOf(answer, at, maxChars));
+      return await read(url, signal, (answer, at) => pageOf(answer, at, maxChars), allow);
     } catch (error) {
       signal.throwIfAborted();
       return { refused: error instanceof Refused ? error.refusal : 'unreachable' };

@@ -3,7 +3,17 @@
   "intro": "If a service has no supported connection, you can open its own sign-in page. Enter the service's official HTTPS address. Desk will not receive the password or gain access by opening it.",
   "address": "Service sign-in address",
   "prepare": "Prepare sign-in link",
-  "invalid": "Enter an HTTPS address without a username or password.",
+  "invalid": "Enter a public HTTPS address without credentials or private parameters.",
   "open": "Open service sign-in in a new tab",
-  "notice": "This is a manual handoff. Desk cannot read or act on the service after sign-in until a separate supported connection is verified."
+  "notice": "This is a manual handoff. Desk cannot read or act on the service after sign-in until a separate supported connection is verified.",
+  "continue": "Continue in my browser",
+  "review": "Check the site before opening",
+  "draft": "This will not send your draft.",
+  "verify": "Check that this is the official address. You may already be signed in on this browser.",
+  "secrets": "Only enter passwords and verification codes on the site.",
+  "forms": "Review the details before submitting a form yourself.",
+  "checkout": "Before paying, check the seller, total and any recurring charges.",
+  "return": "Close the new tab to return to this conversation. Desk cannot see what you do there or verify the result.",
+  "visit": "Open in a new tab",
+  "cancel": "Cancel"
 }

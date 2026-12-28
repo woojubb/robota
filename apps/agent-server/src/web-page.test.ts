@@ -47,8 +47,16 @@ function reader(site: TSite, addresses: Record<string, string[]> = {}) {
     lookup,
     pages: () => sent.map(({ url }) => url).filter((url) => !url.endsWith('/robots.txt')),
     rules: () => sent.map(({ url }) => url).filter((url) => url.endsWith('/robots.txt')),
-    read: (url: string, options: { maxChars?: number; signal?: AbortSignal } = {}) =>
+    read: (
+      url: string,
+      options: {
+        maxChars?: number;
+        signal?: AbortSignal;
+        browserWithhold?: readonly string[];
+      } = {},
+    ) =>
       read(new URL(url), {
+        ...options,
         maxChars: options.maxChars ?? 8_000,
         signal: options.signal ?? new AbortController().signal,
       }),
@@ -56,6 +64,17 @@ function reader(site: TSite, addresses: Record<string, string[]> = {}) {
 }
 
 describe('reading a page', () => {
+  it('keeps ordinary page reads in a browser turn from following private redirects', async () => {
+    const from = 'https://museum.example/start';
+    for (const path of ['checkout', 'login', 'page?token=hidden', 'protected-name']) {
+      const { read, pages } = reader({ [from]: () => moved('/' + path) });
+      expect(await read(from, { browserWithhold: ['protected-name'] })).toEqual({
+        refused: 'not-allowed',
+      });
+      expect(pages()).toEqual([from]);
+    }
+  });
+
   it('gives its title and its readable text', async () => {
     const { read } = reader({ 'https://museum.example/hours': () => html(ARTICLE) });
     expect(await read('https://museum.example/hours')).toEqual({

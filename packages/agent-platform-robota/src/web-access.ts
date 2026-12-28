@@ -5,13 +5,16 @@
  */
 
 import type { IBrowserCapture, IWebSource } from './contract/agent-run.js';
+import type { IBrowserSearch } from './contract/browser.js';
 export type { IWebSource } from './contract/agent-run.js';
+export type { IBrowserSearch } from './contract/browser.js';
 
 /** Everything needed to navigate after the caller answers. No pixels or live browser session. */
 export interface IBrowserPosition {
   url: string;
   offset: number;
   links: string[];
+  search?: IBrowserSearch;
 }
 
 /** What a run has used of the web, kept with it while it waits for its caller. */
@@ -83,7 +86,12 @@ export interface IWebPage {
 
 export type TWebPageReader = (
   url: URL,
-  options: { maxChars: number; signal: AbortSignal },
+  options: {
+    maxChars: number;
+    signal: AbortSignal;
+    /** When present, apply the public browser address policy to every redirect as well. */
+    browserWithhold?: readonly string[];
+  },
 ) => Promise<IWebPage | { refused: TPageRefusal }>;
 
 interface ICityReport {
@@ -105,12 +113,13 @@ export interface IWeatherAccess {
   observation?: TObservation;
 }
 
-/** A read-only viewport. Only ordinary links may be offered, never controls or form actions. */
+/** A public viewport. A host may report a single visible GET search form without any values. */
 export interface IBrowserPage {
   url: string;
   title: string;
   text: string;
   links: { name: string; url: string }[];
+  search?: IBrowserSearch;
   capture: IBrowserCapture;
 }
 

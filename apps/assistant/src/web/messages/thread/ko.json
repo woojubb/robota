@@ -95,6 +95,7 @@
     "title": "브라우저 미리보기",
     "open": "페이지 열기",
     "follow": "링크 이동",
+    "search": "사이트 검색",
     "scroll": "스크롤",
     "position": "{current} / {count}",
     "alt": "{site} 화면 캡처, {position}",
