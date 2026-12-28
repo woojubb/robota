@@ -15,6 +15,10 @@ const ALWAYS = {
   'referrer-policy': 'no-referrer',
   'x-content-type-options': 'nosniff',
 };
+const app = {
+  'content-security-policy':
+    ALWAYS['content-security-policy'] + '; frame-src https://live.browser.run',
+};
 const guessed = (locale: string) => ({ 'content-language': locale, vary: 'accept-language' });
 const named = (locale: string) => ({ 'content-language': locale });
 
@@ -29,8 +33,8 @@ it.each([
   ['/privacy?lang=en', 200, '/privacy-en.html', named('en')],
   ['/nowhere', 404, '/missing-ko.html', guessed('ko')],
   ['/nowhere?lang=en', 404, '/missing-en.html', named('en')],
-  ['/app', 200, '/index.html', {}],
-  ['/app/memory', 200, '/index.html', {}],
+  ['/app', 200, '/index.html', app],
+  ['/app/memory', 200, '/index.html', app],
 ] as const)('%s answers with these headers and no other', async (path, status, file, own) => {
   for (const method of ['GET', 'HEAD']) {
     const request = new Request(`https://assistant.test${path}`, {

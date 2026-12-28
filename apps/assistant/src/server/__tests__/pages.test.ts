@@ -100,10 +100,14 @@ describe('the application and unknown addresses', () => {
 });
 
 describe('the headers of every page', () => {
-  it.each(['/', '/app', '/nowhere'])('let %s load its own files only', async (path) => {
+  it.each(['/', '/app', '/nowhere'])('restrict %s to local files and only the app to the remote viewer', async (path) => {
     const { headers } = await open(path);
     const policy = headers.get('content-security-policy') ?? '';
-    expect(policy).not.toMatch(/unsafe|https?:|\*/u);
+    const viewer = 'frame-src https://live.browser.run';
+    expect(policy.split('; ').filter((rule) => rule.startsWith('frame-src'))).toEqual(
+      path === '/app' ? [viewer] : [],
+    );
+    expect(policy.replace(viewer, '')).not.toMatch(/unsafe|https?:|\*/u);
     for (const rule of [
       "default-src 'none'",
       "script-src 'self'",

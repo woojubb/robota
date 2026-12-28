@@ -56,9 +56,9 @@ export interface IModelReply {
   cut?: boolean;
 }
 
-/** Matched by receipt identity, since a model can reuse call IDs across rounds. Never saved. */
+/** Match the exact message because a model can reuse call IDs. Never save the attachment. */
 interface IBrowserObservation {
-  receipt: Extract<TLoopMessage, { role: 'tool' }>;
+  message: Extract<TLoopMessage, { role: 'user' | 'tool' }>;
   jpeg: string;
 }
 
@@ -127,6 +127,11 @@ export async function runAgentSegment(
   webAccess?: IWebAccess,
   weather?: IWeatherAccess,
 ): Promise<TExecutionOutcome<IAgentRunResult>> {
+  // The platform supplies previousRunId as state, outside the normalized request.
+  if (request.visualInput && (context.state !== undefined || context.answer !== undefined))
+    throw new ExecutionError('failed', 'A visual input requires a fresh run', {
+      usage: { units: 0, detail: {}, status: 'reported' },
+    });
   const saved = context.state as IAgentRunState | undefined;
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
   /** What the calls stated, and an estimate where one stated nothing: both count. */
@@ -194,7 +199,9 @@ export async function runAgentSegment(
     } else {
       // A new run, possibly continuing an earlier conversation: its own bound starts from zero.
       modelCalls = 0;
-      messages.push(...(request.history ?? []), { role: 'user', content: request.input });
+      const input = { role: 'user' as const, content: request.input };
+      messages.push(...(request.history ?? []), input);
+      if (request.visualInput) observation = { message: input, jpeg: request.visualInput.jpeg };
       if (messages[0]?.role === 'assistant') messages.unshift(AGENT_OPENS);
     }
 
@@ -267,7 +274,7 @@ export async function runAgentSegment(
         return {
           result: { output, modelCalls, ...(reply.cut ? { cut: true } : {}) },
           usage: usage ?? UNKNOWN_USAGE,
-          ...(tooLarge(state) ? {} : { state }),
+          ...(request.visualInput || tooLarge(state) ? {} : { state }),
         };
       }
 
@@ -365,7 +372,7 @@ export async function runAgentSegment(
         if (!result) continue;
         const receipt = { role: 'tool' as const, ...result };
         messages.push(receipt);
-        if (freshJpeg) observation = { receipt, jpeg: freshJpeg };
+        if (freshJpeg) observation = { message: receipt, jpeg: freshJpeg };
       }
     }
   } catch (error) {

@@ -117,6 +117,40 @@ within five minutes, earlier if the conversation changes or the service restarts
 records can include screenshots until deletion. Named connections and scheduled turns do not get
 the browser.
 
+### Direct control and AI help
+
+Choose **Remote control** beside a public link in the conversation, a preview or a draft.
+Review the exact destination and start a temporary browser. This opens the address again in a
+fresh profile. The remote browser can contact the approved hostname only for web requests.
+Another login hostname, pop-ups, third-party assets, passkeys or sites that restrict remote access
+may require **Continue in my browser**. The local tab and its cookies are never transferred.
+
+Click or type in the live frame. **Ask AI about this screen** produces a still for review. Only
+sending that still and a question creates a separate model request. Look for readable secrets
+or verification codes before sharing. Nothing from the main conversation or its other tools goes
+into this request. Review the location before authorizing one click. A changed view, document,
+scroll position or lost session invalidates the proposal. If the outcome is unknown, inspect the
+live view. Never repeat the click automatically. The model does not receive a continuous feed.
+Close the dialog when done. Switching away also requests closure.
+
+The native PRIVATE_BROWSER binding is separate from the public renderer. It requires no new API
+secret. The live viewer URL authorizes control and must stay private. Its 60-second connection
+window does not expire an established connection. The person object closes sessions within a
+150-second lease and retries unconfirmed shutdowns. Idle browsers may close sooner. Recording is
+disabled. Only opaque session and cleanup metadata survives restart. Request retirement uses the
+usual run cleanup queue, including after interrupted dispatch. No image or URL goes into the Desk
+database or shared polls. Platform request retention applies while deletion is pending.
+
+Daily limits are three launches per person and five per environment. AI help is limited to three
+requests per session and six per person per day, also subject to the existing model budget.
+The browser provider counts browser time and concurrency across the account. Failed attempts and
+delayed shutdown can also consume usage. Check the browser usage dashboard before raising limits.
+
+Ship platform support for visualInput first. Verify a signed-in tab with a public page, a harmless
+input, one approved capture and a marked click, then termination. Schema 16 is additive. Do not
+roll back the person store to an older schema. Keep the binding and shutdown logic available for
+existing sessions when disabling new launches.
+
 Roll out the platform and its containers before sending the optional browser field. Revert the Desk
 opt-in first if needed. On a signed-in test account, ask to see a public page and follow one visible
 link. Ask to click a visible link by position and verify the marker on the earlier view. Check a decoded frame while the answer is in progress and two distinct frames after it completes

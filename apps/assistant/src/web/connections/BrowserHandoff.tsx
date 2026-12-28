@@ -8,6 +8,7 @@ import { useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button, Dialog, TextField } from '../ui';
 import { checkedAddress } from './browser-destination';
+import { RemoteControl } from './RemoteControl';
 
 import './companions.css';
 import './browser-handoff.css';
@@ -63,6 +64,16 @@ function Review({ url, draft }: IContinue) {
         {t.continue}
         <span aria-hidden="true">↗</span>
       </Button>
+      <RemoteControl
+        url={url}
+        address={
+          <>
+            {draft ? <strong>{t.draft}</strong> : null}
+            <Destination url={url} review />
+          </>
+        }
+        local={<Visit url={url} label={t.visit} />}
+      />
       {reviewing ? (
         <Dialog title={t.review} onClose={close}>
           <div className="visit-review">
@@ -123,7 +134,14 @@ export function BrowserHandoff() {
       {link ? (
         <div className="companions-code">
           <Destination url={link} />
-          <Visit url={link} label={t.open} />
+          <div className="companions-actions">
+            <Visit url={link} label={t.open} />
+            <RemoteControl
+              url={link}
+              address={<Destination url={link} review />}
+              local={<Visit url={link} label={t.visit} />}
+            />
+          </div>
           <p>{t.notice}</p>
         </div>
       ) : null}

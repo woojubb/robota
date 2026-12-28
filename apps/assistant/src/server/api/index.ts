@@ -118,6 +118,20 @@ export function createApi(deps: IApiDeps): (request: Request) => Promise<Respons
       body,
       session,
     });
+    // Recheck before sending any private frame, viewer credential or advice, even after a long wait.
+    if (route === 'POST /remote-browser' && body['action'] !== 'stop') {
+      const current = await directory.getSession(session, now()).catch(() => undefined);
+      if (current?.userId !== who.userId || (body['action'] !== 'assist' && request.signal.aborted)) {
+        await deps.person(who.userId).request({
+          method: 'POST',
+          path,
+          query: {},
+          body: { action: 'stop', control: body['control'] },
+          session,
+        }).catch(() => undefined);
+        return refuse('signed_out');
+      }
+    }
     // A long poll can outlive the session that opened it. Check again before sending its images.
     if (answer.body && typeof answer.body === 'object' && 'browser' in answer.body) {
       const current = await directory.getSession(session, now());

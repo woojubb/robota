@@ -149,6 +149,8 @@ export interface IAgentRunWeb {
 
 export interface IAgentRunRequest {
   input: string;
+  /** One approved screenshot for a fresh operator run with maxModelCalls: 1, no tools or history. */
+  visualInput?: IBrowserCapture;
   instructions?: string;
   /**
    * What was said before `input`, in order, whoever began. With `previousRunId` it is what was said
@@ -217,7 +219,7 @@ export interface IWebSource {
   url: string;
 }
 
-/** A viewport for the caller only. Raw base64 JPEG, never a data URL or a model message. */
+/** A bounded viewport. Raw base64 JPEG, never a data URL. */
 export interface IBrowserCapture {
   jpeg: string;
   width: number;

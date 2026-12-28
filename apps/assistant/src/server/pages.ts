@@ -49,7 +49,8 @@ export async function servePage(
     file: app ? 'index.html' : staticFile(page, language.locale),
     status: page === 'missing' && !app ? 404 : 200,
     headers: pageHeaders({
-      'content-security-policy': contentPolicy({ workers: true }),
+      'content-security-policy':
+        contentPolicy({ workers: true }) + (app ? '; frame-src https://live.browser.run' : ''),
       'referrer-policy': 'no-referrer',
       ...(app ? {} : language.headers),
     }),

@@ -158,6 +158,29 @@ describe('a request of a person', () => {
     expect(only(s.objects.values()).asked).toHaveLength(1);
   });
 
+  it.each(['start', 'snapshot', 'assist', 'click'])(
+    'withholds private browser replies when sign-out races %s',
+    async (action) => {
+      const s = setting();
+      const a = s.browser();
+      await a.signIn('a@example.org');
+      const object = only(s.objects.values());
+      object.request = async ({ body }) => {
+        if (body['action'] === 'stop') return { status: 200, body: { status: 'closed' } };
+        await a.ask('DELETE /api/session');
+        return {
+          status: 200,
+          body: { status: 'open', viewer: 'private viewer', remainingMs: 91000 },
+        };
+      };
+      const response = await a.ask('POST /api/me/remote-browser', {
+        body: { action, control: 'tab', url: 'https://www.example.org/' },
+      });
+      expect(response.status).toBe(401);
+      expect(JSON.stringify(response.json)).not.toContain('private viewer');
+    },
+  );
+
   it('withholds browser views if the session ended while a request was open', async () => {
     const s = setting();
     const a = s.browser();

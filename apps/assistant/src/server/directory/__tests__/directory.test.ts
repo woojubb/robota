@@ -229,11 +229,12 @@ describe('the budget of the day', () => {
     expect(budget.reserve(run('b', 0, 'own', 1), START)).toEqual({ searches: 0 });
   });
 
-  it('holds a hundred letters and five hundred mails', () => {
+  it('holds the daily service limit for each kind independently', () => {
     const { directory } = setting();
-    const taken = (what: 'letters' | 'mails' | 'temporarySearches') =>
+    const taken = (what: Parameters<typeof directory.take>[0]) =>
       Array.from({ length: 600 }, () => directory.take(what)).filter(Boolean).length;
     expect(taken('temporarySearches')).toBe(20);
+    expect(taken('remoteBrowsers')).toBe(5);
     expect([taken('letters'), taken('mails')]).toEqual([100, 500]);
   });
 });

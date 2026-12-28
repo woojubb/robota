@@ -15,6 +15,7 @@ import {
 } from '@robota-sdk/agent-platform-robota/contract';
 import { cut, oneLine, visible } from '@robota-sdk/service-kit';
 
+import { pointIn } from '../../shared/browser-point';
 import type { IBrowserFrame, IBrowserPreview, IChanges } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import type { IHost, IPorts } from '../person/ports';
@@ -74,19 +75,8 @@ function framesOf(run: TAgentRun, web: NonNullable<IAgentRunRequest['web']>): IB
         Object.keys(called.args).length !== 2
       )
         continue;
-      const { x, y } = called.args;
-      if (
-        typeof x !== 'number' ||
-        typeof y !== 'number' ||
-        !Number.isInteger(x) ||
-        !Number.isInteger(y) ||
-        x < 0 ||
-        y < 0 ||
-        x >= previous.capture.width ||
-        y >= previous.capture.height
-      )
-        continue;
-      previous.clicked = { x, y };
+      if (!pointIn(called.args, previous.capture)) continue;
+      previous.clicked = { x: called.args.x, y: called.args.y };
     }
     frames.push({
       action,

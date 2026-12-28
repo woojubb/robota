@@ -12,6 +12,7 @@ export * from './thread';
 
 import { answers, del, get, patch, post, put, takes } from '@robota-sdk/service-kit/contract';
 
+import type { TRemoteAnswer, TRemoteRequest } from '../remote-browser';
 import type { IRoute } from '@robota-sdk/service-kit/contract';
 import type { IEntryInput, IEntryView, TReminderAnswer } from './agenda';
 import type { IActionView, ILetter } from './actions';
@@ -52,6 +53,7 @@ export const ROUTES = {
     takes<{ after: string; wait: string; looking: '0' | '1' }>(),
   ),
   'POST /messages': post('/messages', answers<{ rev: number }>(), takes<ISayInput>()),
+  'POST /remote-browser': post('/remote-browser', answers<TRemoteAnswer>(), takes<TRemoteRequest>()),
   'POST /temporary-search': post(
     '/temporary-search',
     answers<{ results: ITemporaryResult[] }>(),
