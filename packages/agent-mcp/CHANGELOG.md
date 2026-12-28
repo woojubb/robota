@@ -1,5 +1,10 @@
 # @robota-sdk/agent-mcp
 
+## 3.5.0
+### Minor Changes
+
+- 9fa5bb2: Keep app-only tools out of model catalogs when a host or server does not support MCP Apps. Both protocol versions now honor valid audience restrictions even when a tool view is missing or invalid. Hosts that build their own tool lists from raw discovery can use `isMCPToolVisibleToModel` before registering a tool.
+
 ## 3.4.1
 ### Patch Changes
 
