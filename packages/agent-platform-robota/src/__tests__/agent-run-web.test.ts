@@ -73,6 +73,25 @@ describe('web in an agent.run@1 request', () => {
       );
   });
 
+  it('keeps a custom click tool assigned to the caller without browser vision', async () => {
+    const name = 'browser_click';
+    for (const web of [{ browser: true }, { browser: true, browserVision: false }]) {
+      const req = normalize(web, { tools: [{ ...mine, name }] });
+      const model = scripted({ calls: [['custom', name, {}]] });
+      const result = await runAgentSegment(
+        req,
+        context().value,
+        model.call,
+        signal,
+        undefined,
+        webAccess().access,
+      );
+      expect(result).toMatchObject({
+        action: { toolCalls: [{ id: 'custom', name, arguments: {} }] },
+      });
+    }
+  });
+
   it('is for projects an operator made, and for nobody where the deployment offers none', () => {
     const refusal = /^web: this project may not look things up on the web$/;
     expect(() => capability.normalize({ input: 'x', web: {} }, owned)).toThrow(refusal);
