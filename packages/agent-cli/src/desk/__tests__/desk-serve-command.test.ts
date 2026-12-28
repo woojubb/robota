@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { LONGEST_TIMER_MS } from '@robota-sdk/agent-core';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import { createTestProductRuntime } from '../../__tests__/helpers/product-runtime.js';
 import { deskCompanionDirectory } from '../desk-pair-command.js';
@@ -14,7 +14,7 @@ import {
   acknowledgeDeskResult, deskPairingIdentity, readDeskJob, recordDeskClaim, recordDeskResult,
 } from '../desk-serve-journal.js';
 import { readDeskManifest } from '../desk-serve-manifest.js';
-import { callDeskLocalRead, discoverDeskLocalTools, selectDeskReadTools } from '../desk-serve-mcp.js';
+import { callDeskLocalRead, discoverDeskLocalTools } from '../desk-serve-mcp.js';
 
 const fixture = fileURLToPath(new URL('./fixtures/desk-read-stdio.mjs', import.meta.url));
 const previousMarker = process.env.DESK_FIXTURE_MARKER;
@@ -35,7 +35,7 @@ afterEach(() => {
   roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true }));
 });
 
-function setup() {
+function setup(extraEnvironment: string[] = []) {
   const home = mkdtempSync(join(tmpdir(), 'desk-serve-'));
   roots.push(home);
   const runtime = createTestProductRuntime('test-product', { HOME: home });
@@ -50,29 +50,28 @@ function setup() {
   writeFileSync(join(local, 'manifest.json'), JSON.stringify({ version: 1, services: [{
     alias: 'notes', displayName: 'Local notes', command: process.execPath,
     args: [fixture], root: dirname(fixture), cwd: dirname(fixture),
-    environment: ['DESK_FIXTURE_MARKER'], readOnlyTools: ['read_note'],
+    environment: ['DESK_FIXTURE_MARKER', ...extraEnvironment], readOnlyTools: ['read_note'],
   }] }), { flag: 'wx', mode: 0o600 });
   const pairingIdentity = deskPairingIdentity({ origin: 'https://desk.robota.io', id: 'device-1', token });
   return { home, runtime, userRoot, local, marker, token, pairingIdentity,
     service: readDeskManifest(userRoot).services[0]! };
 }
 
-it('a local manifest cannot grant the model an app-only read, even on rediscovery', () => {
-  const { service } = setup();
-  const select = (visibility: ('app' | 'model')[]) => selectDeskReadTools(service, {
-    identity: { serverId: 'notes', serverName: 'notes', serverVersion: '1', protocolVersion: '2025-06-18' },
-    tools: {
-      state: { kind: 'supported', count: 1, listChanged: true }, pages: 1,
-      items: [{
-        name: 'read_note', inputSchema: { type: 'object', properties: {} },
-        annotations: { readOnlyHint: true }, ui: { visibility },
-      }],
-    },
-    prompts: { state: { kind: 'unsupported' }, items: [], pages: 0 },
-    resources: { state: { kind: 'unsupported' }, items: [], pages: 0 },
-  });
-  expect(select(['model'])).toMatchObject([{ name: 'read_note' }]);
-  expect(() => select(['app'])).toThrow(/unavailable/);
+it('a read grant cannot override a change to an app-only audience', async () => {
+  const c = setup(['DESK_FIXTURE_AUDIENCE']);
+  try {
+    vi.stubEnv('DESK_FIXTURE_AUDIENCE', 'model');
+    expect(await discoverDeskLocalTools(c.service, c.userRoot, limits))
+      .toMatchObject([{ name: 'read_note' }]);
+
+    vi.stubEnv('DESK_FIXTURE_AUDIENCE', 'app');
+    const read = await callDeskLocalRead(c.service, c.userRoot, 'read_note', {}, limits);
+    expect(read.isError).toBe(true);
+    expect(existsSync(c.marker)).toBe(false);
+    await expect(discoverDeskLocalTools(c.service, c.userRoot, limits)).rejects.toThrow(/unavailable/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it('discovers a real stdio MCP read tool and refuses tools outside the local manifest', async () => {
