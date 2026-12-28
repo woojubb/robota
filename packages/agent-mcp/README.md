@@ -96,7 +96,8 @@ A host that can show a tool's view in an isolated frame passes `apps: true` to `
 `session.apps` is then true only when the server also declared the UI extension and resources, so
 discovery can include view references and diagnostics. Every host honors valid audience restrictions,
 including hosts without views. App-only tools stay out of the model catalog even if the view is
-missing or invalid. A view grants no tool authority and never changes the model-facing tool result.
+missing or invalid. Hosts projecting raw discovery into their own model tools must check
+`isMCPToolVisibleToModel(tool)` alongside their permission checks. A view grants no tool authority and never changes the model-facing tool result.
 
 ## Installation
 

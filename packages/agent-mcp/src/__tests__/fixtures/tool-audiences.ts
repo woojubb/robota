@@ -1,6 +1,6 @@
 import { expect } from 'vitest';
 
-import { buildCatalog } from '../../catalog/build.js';
+import { buildCatalog, isMCPToolVisibleToModel } from '../../catalog/build.js';
 import type { IMCPDiscovery } from '../../catalog/types.js';
 import type { IMockTool } from '../mock-mcp-server.js';
 
@@ -37,6 +37,9 @@ export function expectAudiencesWithoutViews(discovery: IMCPDiscovery): void {
     'model_only',
     'bad_visibility',
   ]);
+  expect(discovery.tools.items.filter(isMCPToolVisibleToModel).map((tool) => tool.name)).toEqual(
+    tools.map((entry) => entry.sourceName),
+  );
   const rejected = catalog.rejected.filter((entry) => entry.kind === 'tool');
   expect(rejected.map((entry) => entry.name)).toEqual([
     'fixture__app_only',

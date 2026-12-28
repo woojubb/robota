@@ -5,10 +5,11 @@ import { createNodeHttpEgress } from '@robota-sdk/agent-mcp/node';
 import { connectorPack } from '../agent.js';
 import { parseRecipe } from '../config.js';
 
-it('discovers an approved HTTP MCP tool, checks its current hints and revocation before wire dispatch', async () => {
+it('discovers an approved HTTP MCP tool, checks audience, hints and revocation before wire dispatch', async () => {
   let calls = 0,
     readOnly = true,
     granted = true;
+  let searchAudience = 'model';
   const key = 'connector-secret-fixture';
   let answer = 'Found a document ' + key;
   const fixture = createServer(async (req, res) => {
@@ -39,9 +40,10 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
       };
     else if (rpc.method === 'tools/list')
       result = {
-        tools: ['search', 'write', 'other'].map((name) => ({
+        tools: ['search', 'write', 'other', 'preview'].map((name) => ({
           name,
           description: 'Query fixture',
+          _meta: { ui: { visibility: [name === 'preview' ? 'app' : searchAudience] } },
           inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
           annotations: {
             readOnlyHint: name !== 'write' && readOnly,
@@ -63,7 +65,11 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
   await new Promise<void>((resolve) => fixture.listen(0, '127.0.0.1', resolve));
   const addr = fixture.address();
   if (!addr || typeof addr === 'string') throw new Error('No listener');
-  const c = { id: 'docs', url: 'https://docs.example.com/mcp', tools: ['search', 'write'] };
+  const c = {
+    id: 'docs',
+    url: 'https://docs.example.com/mcp',
+    tools: ['search', 'write', 'preview'],
+  };
   const url = 'http://127.0.0.1:' + addr.port + '/mcp';
   try {
     const production = createStreamableHttpAdapter({ egress: createNodeHttpEgress() });
@@ -85,7 +91,7 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
         c,
         () => ({
           revision: 'fixture',
-          tools: granted ? ['search', 'write'] : [],
+          tools: granted ? c.tools : [],
           bearerToken: key,
         }),
         open,
@@ -97,6 +103,11 @@ it('discovers an approved HTTP MCP tool, checks its current hints and revocation
       data: 'Found a document [redacted]',
     });
     expect(calls).toBe(1);
+    searchAudience = 'app';
+    await expect(tool![0].execute({ query: 'app-only' })).rejects.toThrow(
+      'Connector read unavailable',
+    );
+    searchAudience = 'model';
     answer = 'x'.repeat(65534) + key;
     const bounded = await tool![0].execute({ query: 'sized result' });
     expect(String(bounded.data).slice(-2)).toBe('[r');

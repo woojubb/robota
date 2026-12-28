@@ -334,6 +334,7 @@ export interface IStandInTool {
   readonly inputSchema?: Record<string, unknown>;
   /** What the server claims about the tool; omit for a tool that claims nothing. */
   readonly annotations?: Record<string, unknown>;
+  readonly _meta?: Record<string, unknown>;
   /** What the tool returns, as text. */
   readonly run: (args: Record<string, unknown>) => string;
 }
@@ -468,6 +469,7 @@ export async function startStandInConnector(
               ...(tool.description !== undefined && { description: tool.description }),
               inputSchema: tool.inputSchema ?? { type: 'object', properties: {} },
               ...(tool.annotations !== undefined && { annotations: tool.annotations }),
+              ...(tool._meta !== undefined && { _meta: tool._meta }),
             })),
           });
         }

@@ -1,6 +1,6 @@
 /** MCP stdio discovery and calls under the local owner's exact executable authority. */
 import {
-  MCPActivationAdmissionService, MCPDefinitionRegistry, openMcpSession,
+  MCPActivationAdmissionService, MCPDefinitionRegistry, buildCatalog, openMcpSession,
   type IMCPDiscovery,
 } from '@robota-sdk/agent-mcp';
 import { createStdioAdapter } from '@robota-sdk/agent-mcp/node';
@@ -130,7 +130,7 @@ async function withSession<T>(
   finally { await session.close(); }
 }
 
-function selectedTools(service: IDeskLocalService, discovery: IMCPDiscovery): IDeskReadTool[] {
+export function selectDeskReadTools(service: IDeskLocalService, discovery: IMCPDiscovery): IDeskReadTool[] {
   if (discovery.tools.state.kind !== 'supported')
     throw new Error('The local MCP server has no tools capability.');
   const tools: IDeskReadTool[] = [];
@@ -144,6 +144,19 @@ function selectedTools(service: IDeskLocalService, discovery: IMCPDiscovery): ID
     if (inputSchema['type'] !== 'object' || !safeSchema(inputSchema) ||
         Buffer.byteLength(JSON.stringify(inputSchema), 'utf8') > MAX_SCHEMA_BYTES)
       throw new Error('A local MCP tool schema is unsupported.');
+    if (tool.ui !== undefined) {
+      // Only this validated manifest entry may contribute to the model catalog.
+      const catalog = buildCatalog([{
+        serverId: service.alias, origin: 'local', transport: 'stdio',
+        discovery: {
+          identity: discovery.identity,
+          tools: { ...discovery.tools, items: [tool], state: { ...discovery.tools.state, count: 1 } },
+          prompts: { state: { kind: 'unsupported' }, items: [], pages: 0 },
+          resources: { state: { kind: 'unsupported' }, items: [], pages: 0 },
+        },
+      }]);
+      if (catalog.adopted.length + catalog.adapted.length !== 1) throw new Error('A declared local MCP tool is unavailable.');
+    }
     tools.push({
       name: selected,
       description: typeof tool.description === 'string'
@@ -158,7 +171,7 @@ function selectedTools(service: IDeskLocalService, discovery: IMCPDiscovery): ID
 export async function discoverDeskLocalTools(
   service: IDeskLocalService, userRoot: string, limits: IDeskMcpLimits = DEFAULT_LIMITS,
 ): Promise<readonly IDeskReadTool[]> {
-  return withSession(service, userRoot, limits, async (session) => selectedTools(service,
+  return withSession(service, userRoot, limits, async (session) => selectDeskReadTools(service,
     await session.discover({ maxPages: 2, perRequestTimeoutMs: limits.requestMs })));
 }
 
@@ -170,7 +183,7 @@ export async function callDeskLocalRead(
   try {
     if (!service.readOnlyTools.includes(tool)) throw new Error('Tool not declared');
     const output = await withSession(service, userRoot, limits, async (session) => {
-      const found = selectedTools(service,
+      const found = selectDeskReadTools(service,
         await session.discover({ maxPages: 2, perRequestTimeoutMs: limits.requestMs }));
       if (!found.some((candidate) => candidate.name === tool))
         throw new Error('Tool unavailable');
