@@ -67,7 +67,7 @@ describe('temporary search', () => {
   it('only sends the explicit query to the fixed provider and returns display fields', async () => {
     const search = createTemporarySearch('fake-token', async (path, init) => {
       expect(path).toBe('https://api.search.brave.com/res/v1/web/search');
-      expect(init).toMatchObject({ redirect: 'error', cache: 'no-store', method: 'POST' });
+      expect(init).toMatchObject({ redirect: 'manual', cache: 'no-store', method: 'POST' });
       expect(new Headers(init?.headers).get('X-Subscription-Token')).toBe('fake-token');
       expect(JSON.parse(String(init?.body))).toMatchObject({
         q: query,
@@ -98,6 +98,17 @@ describe('temporary search', () => {
       Response.json({ web: { results: [{ ...result, description: null }] } }),
     );
     expect(await hit(query)).toEqual([{ ...result, description: '' }]);
+  });
+
+  it('refuses a redirect in Workers without forwarding credentials to its target', async () => {
+    const send = vi.fn<typeof fetch>(async () =>
+      Response.redirect('https://elsewhere.example/', 302),
+    );
+    await expect(createTemporarySearch('fixture', send)(query)).rejects.toThrow(
+      'Lookup unavailable',
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.[1]?.redirect).toBe('manual');
   });
 
   it('rejects invalid, oversized or failed responses without exposing them', async () => {
