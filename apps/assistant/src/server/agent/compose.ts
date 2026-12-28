@@ -12,6 +12,7 @@ import {
 } from '@robota-sdk/agent-platform-robota/contract';
 import { addDays, cut, wellFormed, zonedParts } from '@robota-sdk/service-kit';
 
+import { asksForBrowserVision } from '../../shared/browser-vision';
 import { LOCALES, type IEntryView } from '../../shared/contract';
 import { personalTools } from '../connections/personal';
 import { words as app } from '../messages/thread';
@@ -197,6 +198,7 @@ export function createCompose(
     const companionServices = own ? [] : ports.companions.forRun().filter(({ alias }) => selected.has(alias));
     const personal = own ? [] : ports.connections.personal().filter(({ name }) => selected.has(name));
     const external = !own && selected.size > 0;
+    const browserVision = !own && !external && searches > 0 && asksForBrowserVision(input);
     const unavailable = [...selected].filter((name) =>
       !mcpServers.some((server) => server.name === name) &&
       !personal.some((service) => service.name === name) &&
@@ -227,6 +229,7 @@ export function createCompose(
         ...(at !== undefined && core.now() - at > AT_ONCE_MS ? { writtenAt: at } : {}),
         refs,
         web: searches > 0,
+        browserVision,
         ...daily,
         external,
         unavailable,
@@ -252,6 +255,7 @@ export function createCompose(
               pages: PAGES,
               withhold: withhold(),
               ...(!external && !own ? { browser: true } : {}),
+              ...(browserVision ? { browserVision: true } : {}),
             },
           }
         : {}),

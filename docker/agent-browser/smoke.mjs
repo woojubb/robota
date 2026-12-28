@@ -1,7 +1,9 @@
 // Run under --network none. The fixture, including the stylesheet, exists only in each POST.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { documentOf, render } from './render.mjs';
+import { documentOf } from './render.mjs';
+import { createSessions } from './sessions.mjs';
+import { checkClicks } from './click-smoke.mjs';
 import { createRenderer } from './server.mjs';
 
 const url = 'https://page.invalid/article';
@@ -43,21 +45,27 @@ function checkCapture({ jpeg, width, height }) {
   assert.ok(width > 0 && height > 0);
 }
 
-const server = createRenderer().listen(0, '127.0.0.1');
+let now = 0;
+const server = createRenderer(() => now).listen(0, '127.0.0.1');
 await once(server, 'listening');
 try {
-  const submit = async (overrides, status = 200) => {
+  const send = async (body, status = 200) => {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/render`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ...fixture, ...overrides }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(15_000),
     });
     assert.equal(response.status, status);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     return response.json();
   };
+  const submit = (overrides, status) => send({ ...fixture, ...overrides }, status);
+  await checkClicks(submit, send, () => {
+    now += 45_000;
+  });
   const first = await submit({});
+  assert.equal(first.interaction, undefined);
   assert.equal(first.url, url);
   assert.equal(first.title, 'Fixture');
   assert.match(first.text, /First/);
@@ -158,7 +166,10 @@ try {
     assert.equal((await submit({ html: '<p>Page</p>' + form })).search, undefined);
   }
   const cancelled = new AbortController();
-  const inFlight = render(documentOf({ ...fixture, scripts: true }), cancelled.signal);
+  const inFlight = createSessions(Date.now).run(
+    { document: documentOf({ ...fixture, interactive: true, scripts: true }) },
+    cancelled.signal,
+  );
   cancelled.abort();
   await assert.rejects(inFlight, { name: 'AbortError' });
   const after = await submit({ html: '<p>Page</p>' + search });

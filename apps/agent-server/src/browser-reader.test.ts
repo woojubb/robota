@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 
 import { browserReader, resources } from './browser-reader.js';
@@ -176,6 +177,127 @@ describe('the public browser reader', () => {
       const { read, render } = setup({ [url.href]: () => doc('Welcome') }, answer);
       expect(await read(url, { signal, offset: 0 })).toHaveProperty('refused');
       expect(render).toHaveBeenCalledOnce();
+    }
+  });
+});
+
+describe('short-lived interactive views', () => {
+  const handle = 'a'.repeat(64);
+  const button = { x: 0, y: 0, kind: 'button' };
+  const interaction = { handle, targets: [button] };
+  const opts = { offset: 0, signal, interactive: true };
+  const visible = { ...page, interaction };
+  const location = url + 'visit';
+  const site = { [url.href]: () => doc('Museum'), [location]: () => doc('Visit') };
+  const wire = (call: [unknown, RequestInit?]) => JSON.parse(String(call[1]?.body));
+
+  it('runs inline click handlers only for interactive documents under the source policy', async () => {
+    const { read, render } = setup({
+      [url.href]: () => doc('<button onclick="this.textContent=1">One</button>'),
+    });
+    await read(url, { offset: 0, signal });
+    expect(wire(render.mock.calls[0]!).scripts).not.toBe(true);
+    await read(url, opts);
+    expect(wire(render.mock.calls[1]!)).toMatchObject({
+      scripts: true,
+      interactive: true,
+      clickHashes: [createHash('sha256').update('this.textContent=1').digest('base64')],
+    });
+  });
+
+  it('keeps a single-use click out of the returned data and never fetches the page again for a button', async () => {
+    const after = {
+      ...page,
+      text: 'Welcome back',
+      interaction: { ...interaction, handle: 'b'.repeat(64) },
+    };
+    const replies = [visible, after, {}];
+    const { read, carrier, render } = setup(site, () => Response.json(replies.shift()));
+    const start = await read(url, opts);
+    expect(wire(render.mock.calls[0]!)).toMatchObject({ interactive: true });
+    if ('refused' in start || !start.interaction) throw Error('Missing controls');
+    expect(JSON.stringify(start)).not.toContain(handle);
+    const [next, replay] = await Promise.all([
+      start.interaction.click(0, 0, signal),
+      start.interaction.click(0, 0, signal),
+    ]);
+    expect(next).toMatchObject({ text: after.text });
+    expect(replay).toEqual({ refused: 'not-allowed' });
+    expect(wire(render.mock.calls[1]!)).toEqual({ click: { handle, x: 0, y: 0 } });
+    expect(carrier.mock.calls.filter(([u]) => String(u) === url.href)).toHaveLength(1);
+    if ('refused' in next || !next.interaction) throw Error('No new controls');
+    await start.interaction.release();
+    await next.interaction.release();
+    await next.interaction.release();
+    expect(wire(render.mock.calls[2]!)).toEqual({ release: 'b'.repeat(64) });
+    expect(render).toHaveBeenCalledTimes(3);
+    expect(await next.interaction.click(0, 0, signal)).toEqual({ refused: 'not-allowed' });
+  });
+
+  it('only fetches the public link seen on the last page, with all redirects checked', async () => {
+    for (const follow of [
+      location,
+      url + 'unseen',
+      url + 'login',
+      url + 'private',
+      'https://other.example/',
+      url + 'redirect',
+    ]) {
+      const links = [
+        location,
+        url + 'login',
+        url + 'private',
+        'https://other.example/',
+        url + 'redirect',
+      ].map((url) => ({ url, name: 'Exhibit' }));
+      const replies = [
+        { ...visible, links, interaction: { handle, targets: [{ ...button, kind: 'link' }] } },
+        { follow },
+        { ...page, url: location },
+      ];
+      const { read, carrier } = setup(
+        { ...site, [url + 'redirect']: () => moved(url + 'login') },
+        () => Response.json(replies.shift()),
+      );
+      const start = await read(url, { ...opts, withhold: ['private'] });
+      if ('refused' in start || !start.interaction) throw Error('Missing link');
+      const next = await start.interaction.click(0, 0, signal);
+      if (follow === location) expect(next).toMatchObject({ url: location });
+      else expect(next).toEqual({ refused: 'not-allowed' });
+      expect(carrier.mock.calls.map(([u]) => String(u))).not.toContainEqual(
+        expect.stringMatching(/other|unseen|login|private/),
+      );
+    }
+  });
+
+  it('does not follow a destination returned for a button or offer controls to a legacy caller', async () => {
+    const replies = [
+      visible,
+      { ...visible, links: [{ url: location, name: 'Visit' }] },
+      { follow: location },
+    ];
+    const { read, carrier } = setup(site, () => Response.json(replies.shift()));
+    expect(await read(url, { offset: 0, signal })).toEqual(page);
+    const start = await read(url, opts);
+    if ('refused' in start || !start.interaction) throw Error('Missing controls');
+    expect(await start.interaction.click(0, 0, signal)).toEqual({ refused: 'not-allowed' });
+    expect(carrier.mock.calls.map(([u]) => String(u))).not.toContain(location);
+  });
+
+  it('drops invalid targets, unexpected fields and invalid handles', async () => {
+    for (const broken of [
+      { ...interaction, handle: 'bad' },
+      ...[
+        [],
+        [button, button],
+        [{ ...button, x: 1 }],
+        [{ ...button, y: -1 }],
+        [{ ...button, kind: 'submit' }],
+        [{ ...button, token: 'no' }],
+      ].map((targets) => ({ handle, targets })),
+    ]) {
+      const { read } = setup(site, () => Response.json({ ...page, interaction: broken }));
+      expect(await read(url, opts)).toEqual(page);
     }
   });
 });

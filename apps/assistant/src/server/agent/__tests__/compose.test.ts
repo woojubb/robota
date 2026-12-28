@@ -30,7 +30,13 @@ interface IRequest {
   input: string;
   history?: { role: string; content: string }[];
   tools: { name: string }[];
-  web?: { searches: number; pages: number; browser?: boolean; withhold: string[] };
+  web?: {
+    searches: number;
+    pages: number;
+    browser?: boolean;
+    browserVision?: boolean;
+    withhold: string[];
+  };
   builtins?: IAgentBuiltins;
   maxModelCalls: number;
   maxOutputTokens: number;
@@ -198,6 +204,32 @@ describe('what a run is told', () => {
     expect(none.request.web).toBeUndefined();
     expect(none.request.instructions).toContain('searches for today are used up');
     expect(ask({}, 1).request.web?.searches).toBe(1);
+  });
+
+  it('offers model-directed visual clicks for natural visual requests only on direct turns', () => {
+    for (const input of [
+      'Click the blue button on https://example.org/',
+      'Read the screenshot of this page',
+      'https://example.org/ \ud654\uba74\uc744 \ubcf4\uace0 \ubc84\ud2bc\uc744 \ub20c\ub7ec\uc918',
+      '\uba54\ub274\ub97c \ud074\ub9ad\ud574\uc918',
+    ]) {
+      const req = ask({}, 1, input).request;
+      expect(req.web).toMatchObject({ browser: true, browserVision: true });
+      expect(req.instructions).toContain('browser_click');
+    }
+    for (const req of [
+      ask({}, 1, 'Find the opening hours').request,
+      ask({}, 1, 'Read https://example.org/click').request,
+      ask({}, 1, 'Do not share screenshots').request,
+      ask({}, 1, 'Click without sending images').request,
+      ask({}, 1, '@calendar click today').request,
+      ask({}, 0, 'Click a button').request,
+      own('look'),
+      own('briefing'),
+    ]) {
+      expect(req.web?.browserVision).toBeUndefined();
+      expect(req.instructions).not.toContain('browser_click');
+    }
   });
 
   it('offers browser views only to direct conversations with available web access', () => {

@@ -5,9 +5,9 @@
  */
 
 import type { IBrowserCapture, IWebSource } from './contract/agent-run.js';
-import type { IBrowserSearch } from './contract/browser.js';
+import type { IBrowserSearch, IBrowserTarget } from './contract/browser.js';
 export type { IWebSource } from './contract/agent-run.js';
-export type { IBrowserSearch } from './contract/browser.js';
+export type { IBrowserSearch, IBrowserTarget } from './contract/browser.js';
 
 /** Everything needed to navigate after the caller answers. No pixels or live browser session. */
 export interface IBrowserPosition {
@@ -121,12 +121,29 @@ export interface IBrowserPage {
   links: { name: string; url: string }[];
   search?: IBrowserSearch;
   capture: IBrowserCapture;
+  interaction?: IBrowserInteraction;
+}
+
+/** Local to one execution. The host consumes a frame at most once and releases unused frames. */
+export interface IBrowserInteraction {
+  targets: IBrowserTarget[];
+  click(
+    x: number,
+    y: number,
+    signal: AbortSignal,
+  ): Promise<IBrowserPage | { refused: TPageRefusal }>;
+  release(): Promise<void>;
 }
 
 /** The host isolates rendering and enforces public egress on every request and redirect. */
 export type TBrowserReader = (
   url: URL,
-  options: { signal: AbortSignal; offset: number; withhold?: readonly string[] },
+  options: {
+    signal: AbortSignal;
+    offset: number;
+    withhold?: readonly string[];
+    interactive?: boolean;
+  },
 ) => Promise<IBrowserPage | { refused: TPageRefusal }>;
 
 export interface IWebAccess {
