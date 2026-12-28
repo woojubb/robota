@@ -87,6 +87,7 @@ export const HANDLERS: THandlers = {
     return rev(world);
   },
   'GET /thread': (world, { query }) => before(world, Number(query['before'])),
+  'POST /temporary-search': () => ({ results: [] }),
   'POST /thread/search': (world, { body }) => {
     const phrase = searchPhrase(body.text);
     if (!phrase) throw new Refused('invalid');

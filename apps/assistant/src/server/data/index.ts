@@ -3,6 +3,7 @@ import type { IRoutes, IStart, TRouteName } from '../../shared/contract';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost, IPorts } from '../person/ports';
+import { temporarySearch } from './temporary-search';
 import { messagesLeft } from '../turns/amounts';
 
 export function createData(
@@ -48,6 +49,7 @@ export function createData(
       entries,
       memories,
       pushKey: host.pushKey,
+      ...(host.temporarySearch ? { temporarySearch: true } : {}),
     };
   }
 
@@ -55,6 +57,7 @@ export function createData(
     name: 'data',
     routes: {
       'GET /start': ({ session }) => start(session),
+      'POST /temporary-search': temporarySearch(core, host),
       'GET /export': () => ({
         exportedAt: new Date(core.now()).toISOString(),
         ...Object.assign({}, ...features().map((part) => part.export?.() ?? {})),

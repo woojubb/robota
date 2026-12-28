@@ -2,6 +2,7 @@
 import {
   READ_PAGE,
   WEATHER_FORECAST,
+  WEATHER_OBSERVATION,
   WEB_SEARCH,
   sourcesOf,
   stepsOf,
@@ -22,7 +23,10 @@ const QUERY_CHARS = 200;
 type TCall = Exclude<TAgentStep, { type: 'message' }>;
 /** The platform's own tools; a page that was read says more than a list of results. */
 const ofWeb = ({ name }: TCall): boolean =>
-  name === WEB_SEARCH || name === READ_PAGE || name === WEATHER_FORECAST;
+  name === WEB_SEARCH ||
+  name === READ_PAGE ||
+  name === WEATHER_FORECAST ||
+  name === WEATHER_OBSERVATION;
 const ofExternal = (
   step: TAgentStep,
 ): step is Extract<TAgentStep, { type: 'tool_result' }> & { server: string } =>
@@ -87,7 +91,12 @@ export function doingOf(
   );
   const web = open.find(ofWeb);
   if (open.some(({ name }) => /^(companion|personal)_/u.test(name))) return { doing: 'reading' };
-  if (web?.name === READ_PAGE || web?.name === WEATHER_FORECAST) return { doing: 'reading' };
+  if (
+    web?.name === READ_PAGE ||
+    web?.name === WEATHER_FORECAST ||
+    web?.name === WEATHER_OBSERVATION
+  )
+    return { doing: 'reading' };
   if (web) {
     const { query } = web.arguments;
     return {

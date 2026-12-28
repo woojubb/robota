@@ -1,5 +1,7 @@
 /** Every amount the service keeps to, and the pages state. */
 export const LIMITS = {
+  temporarySearchChars: 200,
+  temporarySearchesPerDay: 3,
   messageChars: 4_000,
   threadSearchChars: 100,
   threadMatches: 20,

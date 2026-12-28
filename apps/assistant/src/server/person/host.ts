@@ -3,6 +3,7 @@ import { PlatformClient } from '@robota-sdk/agent-platform/client';
 import { addressDigest, createPushSender, normalizeEmail } from '@robota-sdk/service-kit';
 
 import { stopToken } from '../api/stop-tokens';
+import { createTemporarySearch } from '../data/temporary-search';
 import { CHECK_ADDRESS } from '../directory/people';
 import { within } from '../directory/within';
 import type { IEnv } from '../env';
@@ -89,6 +90,9 @@ export function createHost(
     endUser: () => owner()?.endUser ?? '',
     platform: new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY }),
     service: createService(env, owner),
+    ...(env.BRAVE_SEARCH_KEY
+      ? { temporarySearch: createTemporarySearch(env.BRAVE_SEARCH_KEY) }
+      : {}),
     push: (device, message) =>
       push.send(device, message, {
         keptSeconds: PUSH_KEPT_SECONDS,

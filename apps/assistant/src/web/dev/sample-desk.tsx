@@ -22,6 +22,7 @@ const AT = new Date(NOW).toISOString();
 
 export interface ICallMade {
   route: TRouteName;
+  signal?: AbortSignal;
   params?: readonly string[];
   query?: unknown;
   body?: unknown;

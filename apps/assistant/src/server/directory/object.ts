@@ -69,7 +69,7 @@ export class Directory extends DurableObject<IEnv> implements IDirectoryObject {
   settle(...input: TInput<'settle'>): void {
     this.directory.settle(...input);
   }
-  take(what: 'letters' | 'mails'): boolean {
+  take(what: 'letters' | 'mails' | 'temporarySearches'): boolean {
     return this.directory.take(what);
   }
   stopped(address: string): boolean {

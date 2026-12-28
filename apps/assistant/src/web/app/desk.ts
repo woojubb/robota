@@ -39,6 +39,7 @@ export interface IDesk {
   entries: readonly IEntryView[];
   memories: readonly IMemoryView[];
   pushKey: string;
+  temporarySearch?: boolean;
   /** No connection, or the server does not answer: what is shown may be old. */
   offline: boolean;
 }

@@ -13,6 +13,7 @@ it('ships with its own modules, the kit’s, the wiki’s and the platform’s c
     /^(?:apps\/assistant|packages\/(?:service-kit|knowledge-wiki))\/src\//u,
     /^packages\/agent-platform\/src\/(?:caller|client|contracts|kernel)\//u,
     /^packages\/agent-platform-robota\/src\/contract\//u,
+    /^packages\/agent-platform-robota\/src\/(?:lookup|lookup-router|page-address)\.ts$/u,
   ];
   expect(modules.filter((file) => !own.some((one) => one.test(file)))).toEqual([]);
 });
