@@ -81,6 +81,8 @@ const PAGE_HEAD = `What the page says, after its title and address. ${NOT_INSTRU
 const REFUSED: Record<TPageRefusal, string> = {
   'not-allowed': 'This page is not at an address that may be read.',
   unreachable: 'The page could not be reached.',
+  'render-unavailable':
+    'The browser could not confirm a new view. Do not repeat a click or assume its outcome. Explain what was visible and suggest continuing in a browser.',
   'not-text': 'There is no page of text at this address.',
   'too-large': 'The page is too large to read.',
   empty: 'The page holds no text that can be read without a browser.',

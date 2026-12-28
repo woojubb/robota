@@ -36,8 +36,7 @@ export function visibleControls(scale, links) {
     if (
       element.hasAttribute('download') ||
       (target !== null && target.toLowerCase() !== '_self') ||
-      element.hasAttribute('ping') ||
-      document.querySelector('base[target]')
+      element.hasAttribute('ping')
     )
       return;
     const url = URL.parse(element.href);
@@ -46,7 +45,8 @@ export function visibleControls(scale, links) {
       url.origin === location.origin &&
       url.href !== location.href &&
       !url.href.includes('#') &&
-      links.includes(url.href)
+      links.includes(url.href) &&
+      !document.querySelector('base[target]')
     )
       return url.href;
   }
@@ -72,12 +72,14 @@ export function visibleControls(scale, links) {
   for (let i = 0; i < Math.min(elements.length, 256) && choices.length < 48; i++) {
     const element = elements[i];
     if (!(element instanceof HTMLElement) || !enabled(element)) continue;
-    const href = destination(element);
-    if (element instanceof HTMLAnchorElement && !href) continue;
     const rect = element.getBoundingClientRect();
     if (rect.width < 1 || rect.height < 1) continue;
     const x = Math.floor(((rect.left + rect.right) * scale) / 2);
     const y = Math.floor(((rect.top + rect.bottom) * scale) / 2);
+    // Offscreen centers cannot pass hit testing. Skip document-wide base checks for them.
+    if (x < 0 || y < 0 || x >= innerWidth * scale || y >= innerHeight * scale) continue;
+    const href = destination(element);
+    if (element instanceof HTMLAnchorElement && !href) continue;
     const point = { x, y, kind: href ? 'link' : 'button' };
     const choice = { point, element, href, left: (x + 0.5) / scale, top: (y + 0.5) / scale };
     if (accepts(choice)) choices.push(choice);
