@@ -81,18 +81,52 @@ async function projectUsage(call) {
   return '; project usage unavailable';
 }
 
+/** JSON over the project key. Delivery also checks two expected refusals on the wire. */
+function request(api, token, method, path, body, redirect = 'follow') {
+  return fetch(api + path, {
+    method,
+    redirect,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    headers: {
+      authorization: `Bearer ${token}`,
+      ...(body ? { 'content-type': 'application/json' } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+/** A one-character ID fails after proof parsing and before the ledger can store a retirement. */
+async function checkRetirement(api, key) {
+  // A 128 KiB submission plus the 15 bytes of the compact submission envelope.
+  for (const [bytes, status, code] of [
+    [131_087, 400, 'invalid_request'],
+    [131_088, 413, 'payload_too_large'],
+  ]) {
+    const requestBody = { input: '\u20ac'.repeat(32_768), instructions: '\u20ac'.repeat(10_000) };
+    const proof = { submission: { capability: 'agent.run@1', request: requestBody } };
+    requestBody.instructions += 'x'.repeat(bytes - Buffer.byteLength(JSON.stringify(proof)));
+    const response = await request(api, key, 'POST', '/v1/runs/x/retire', proof, 'error').catch(
+      () => null,
+    );
+    if (!response) throw new Error(`Retirement check failed at ${bytes} bytes (no HTTP response)`);
+    const reply = await response.json().catch(() => null);
+    if (
+      response.status !== status ||
+      reply?.error?.code !== code ||
+      (status === 400 &&
+        (typeof reply.error.message !== 'string' || !reply.error.message.startsWith('runId: ')))
+    )
+      throw new Error(`Retirement check failed at ${bytes} bytes (HTTP ${response.status})`);
+  }
+  console.log(
+    'Retirement verified: 131087 bytes reached HTTP 400 runId, 131088 bytes returned HTTP 413 payload_too_large',
+  );
+}
+
 /** A JSON call with a bearer token that throws on any refusal, naming the route and the answer. */
 function caller(api, token) {
   return async (method, path, body) => {
-    const response = await fetch(api + path, {
-      method,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      headers: {
-        authorization: `Bearer ${token}`,
-        ...(body ? { 'content-type': 'application/json' } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
+    const response = await request(api, token, method, path, body);
     const reply = await response.json().catch(() => ({}));
     if (!response.ok)
       throw new Error(
@@ -113,13 +147,15 @@ export async function checkBackup(api, key) {
  * with a spent budget leaves a warning. A changed executor must answer the run to prove its delivery.
  */
 export async function checkDelivered(environment, api, key, { requireRun = false } = {}) {
+  let result = 'a run succeeded';
   try {
     await checkRun(api, key);
-    return 'a run succeeded';
   } catch (error) {
     if (requireRun || environment !== 'production' || !isSpentBudget(error)) throw error;
-    return `::warning title=No run can call a model::The budget at the model provider is spent, so what was delivered could be checked only up to the model call (${error.message}). Nobody gets an answer until the operator ends the cause at the provider.`;
+    result = `::warning title=No run can call a model::The budget at the model provider is spent, so what was delivered could be checked only up to the model call (${error.message}). Nobody gets an answer until the operator ends the cause at the provider.`;
   }
+  await checkRetirement(api, key);
+  return result;
 }
 
 export async function checkRun(api, key) {

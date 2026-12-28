@@ -6,6 +6,7 @@ import {
   createStandaloneHost,
   type IStandaloneHostOptions,
 } from '@robota-sdk/agent-platform';
+import { MAX_BODY_BYTES, RUN_ID_PATTERN } from '@robota-sdk/agent-platform/client';
 import { serveFetch } from '@robota-sdk/agent-platform/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -44,6 +45,87 @@ async function platform(overrides: Partial<IStandaloneHostOptions> = {}) {
   const { secret } = await host.directory.issueKey(project.id, 'check');
   return { host, project, key: secret, api: addressOf(server) };
 }
+
+describe('the delivered retirement route', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('leaves the regular canary on its existing requests', async () => {
+    const { api, key } = await platform();
+    const requests = vi.spyOn(globalThis, 'fetch');
+    await checkRun(api, key);
+    expect(requests.mock.calls.some(([url]) => String(url).endsWith('/retire'))).toBe(false);
+  });
+
+  it.each(['staging', 'production'])(
+    'checks compact UTF-8 proofs in %s without adding a run or retirement',
+    async (environment) => {
+      const { api, key, host, project } = await platform();
+      const retire = vi.spyOn(host.ledger, 'retire');
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      const seen: unknown[] = [];
+      const send = globalThis.fetch;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        const reply = await send(url, init);
+        if (String(url).endsWith('/retire')) {
+          expect(url).toBe(`${api}/v1/runs/x/retire`);
+          expect(RUN_ID_PATTERN.test('x')).toBe(false);
+          expect(init?.method).toBe('POST');
+          expect(init?.redirect).toBe('error');
+          expect(new Headers(init?.headers).get('authorization') === `Bearer ${key}`).toBe(true);
+          const body = String(init?.body);
+          expect(body).toBe(JSON.stringify(JSON.parse(body)));
+          expect(body.length).toBeLessThan(Buffer.byteLength(body));
+          const { error } = await reply.clone().json();
+          seen.push([Buffer.byteLength(body), reply.status, error.code]);
+        }
+        return reply;
+      });
+      expect(await checkDelivered(environment, api, key)).toBe('a run succeeded');
+      expect(seen).toEqual([
+        [MAX_BODY_BYTES + 15, 400, 'invalid_request'],
+        [MAX_BODY_BYTES + 16, 413, 'payload_too_large'],
+      ]);
+      expect(retire).not.toHaveBeenCalled();
+      const { runs } = await host.ledger.list(project.id, { limit: 10 });
+      expect(runs).toMatchObject([{ status: 'succeeded' }]);
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(/retirement.*131087.*400.*131088.*413/i),
+      );
+    },
+  );
+
+  it('keeps upstream failure details out of delivery logs and billing exceptions', async () => {
+    const { api, key } = await platform();
+    const send = globalThis.fetch;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/retire')) throw new Error('private/model-billing');
+      return send(url, init);
+    });
+    await expect(checkDelivered('production', api, key)).rejects.toThrow(
+      new Error('Retirement check failed at 131087 bytes (no HTTP response)'),
+    );
+  });
+
+  it.each([
+    [131_087, 413, 'payload_too_large'],
+    [131_087, 400, 'invalid_request'],
+    [131_088, 413, 'proxy_refusal'],
+  ] as const)(
+    'rejects an unrelated response at %i bytes (%i %s) without echoing it',
+    async (bytes, status, code) => {
+      const { api, key } = await platform();
+      const send = globalThis.fetch;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        if (String(url).endsWith('/retire') && Buffer.byteLength(String(init?.body)) === bytes)
+          return Response.json({ error: { code, message: 'private/model-billing' } }, { status });
+        return send(url, init);
+      });
+      await expect(checkDelivered('production', api, key)).rejects.toThrow(
+        new Error(`Retirement check failed at ${bytes} bytes (HTTP ${status})`),
+      );
+    },
+  );
+});
 
 describe('the check of a run', () => {
   it('has an agent call a tool, answers the call, and reads the answer back from it', async () => {
