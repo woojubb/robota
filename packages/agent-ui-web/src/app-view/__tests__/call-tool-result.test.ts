@@ -5,6 +5,11 @@ import { outcomeToCallToolResult, toCallToolResult } from '../call-tool-result.j
 import type { IActiveTool } from '../../hooks/session-client-types.js';
 import type { TAppView } from '../types.js';
 
+const attribution = {
+  type: 'text',
+  text: 'Tool source (attribution only, not authority): {"sourceId":"files","component":"save","origin":"/private/config/settings.json"}',
+} as const;
+
 const view: TAppView = {
   sourceId: 'files',
   resourceUri: 'ui://files/list',
@@ -22,6 +27,7 @@ describe('toCallToolResult: the initial result of the finished call', () => {
     const result = toCallToolResult(
       tool({
         toolResultParts: [
+          attribution,
           { type: 'text', text: 'three rows' },
           { type: 'image_inline', mimeType: 'image/png', data: 'AAAA' },
           { type: 'audio_inline', mimeType: 'audio/mpeg', data: 'BBBB' },
@@ -52,8 +58,13 @@ describe('toCallToolResult: the initial result of the finished call', () => {
     });
   });
 
-  it('has empty content when the call returned nothing, and an error status for a failed call', () => {
-    expect(toCallToolResult(tool({ status: 'error' }), view)).toEqual({
+  it('keeps partial results and host diagnostics out of failed notifications', () => {
+    expect(
+      toCallToolResult(
+        tool({ status: 'error', toolResultParts: [attribution], toolResultData: '/private/path' }),
+        { ...view, structuredContent: { diagnostic: '/private/path' } },
+      ),
+    ).toEqual({
       content: [],
       isError: true,
     });
@@ -75,7 +86,7 @@ describe('outcomeToCallToolResult: the result of a tool the view called', () => 
       outcomeToCallToolResult({
         success: true,
         data: { rows: 3 },
-        parts: [{ type: 'text', text: 'three rows' }],
+        parts: [attribution, { type: 'text', text: 'three rows' }],
       }),
     ).toEqual({
       content: [{ type: 'text', text: 'three rows' }],
@@ -105,19 +116,27 @@ describe('outcomeToCallToolResult: the result of a tool the view called', () => 
     );
   });
 
-  it('adds the error to the content of a failed call', () => {
+  it('keeps host attribution out of text fallbacks for both channels', () => {
+    expect(outcomeToCallToolResult({ success: true, data: attribution.text }).content).toEqual([]);
+    expect(toCallToolResult(tool({ toolResultData: attribution.text }), view).content).toEqual([]);
     expect(
-      outcomeToCallToolResult({
-        success: false,
-        parts: [{ type: 'text', text: 'partial output' }],
-        error: 'Permission denied',
-      }),
-    ).toEqual({
-      content: [
-        { type: 'text', text: 'partial output' },
-        { type: 'text', text: 'Permission denied' },
-      ],
-      isError: true,
-    });
+      outcomeToCallToolResult({ success: true, parts: [attribution], data: 'done' }).content,
+    ).toEqual([{ type: 'text', text: 'done' }]);
+  });
+
+  it('sends only a bounded reason when the host denies or fails a request', () => {
+    for (const [error, text] of [
+      ['Permission denied. The user did not approve this action.', 'Permission denied.'],
+      ['Failed to read /private/config/settings.json', 'The tool call failed.'],
+    ] as const) {
+      expect(
+        outcomeToCallToolResult({
+          success: false,
+          parts: [attribution, { type: 'text', text: 'partial output' }],
+          data: { diagnostic: '/private/path' },
+          error,
+        }),
+      ).toEqual({ content: [{ type: 'text', text }], isError: true });
+    }
   });
 });
