@@ -31,7 +31,7 @@ export interface IDirectoryObject extends Pick<
 
   reserve(input: Parameters<IService['reserve']>[0]): { searches: number } | 'day_used';
   settle(input: Parameters<IService['settle']>[0]): void;
-  take(what: 'letters' | 'mails'): boolean;
+  take(what: 'letters' | 'mails' | 'temporarySearches'): boolean;
   /** Addresses that want no letters, by their digest. */
   stopped(address: string): boolean;
   stopLetters(address: string): void;

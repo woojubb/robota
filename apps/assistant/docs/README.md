@@ -85,6 +85,7 @@ Secrets are set with `wrangler secret put <NAME>` (`--env staging` for staging):
 
 | Name               | What                                                                                         |
 | ------------------ | -------------------------------------------------------------------------------------------- |
+| `BRAVE_SEARCH_KEY` | Optional subscription for the separate signed-in temporary search dialog. Set only on this Worker. |
 | `PLATFORM_KEY`     | A key of a platform project made by the operator; only such a project may search the web.    |
 | `SESSION_SECRET`   | At least 32 characters; signs codes, sessions and the links that stop mails.                 |
 | `PUSH_PRIVATE_KEY` | The private half of `PUSH_PUBLIC_KEY`. A new pair ends every browser's notifications.        |

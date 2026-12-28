@@ -883,6 +883,21 @@
     },
     {
       "about": "web",
+      "name": "현재 관측 기온",
+      "say": "지금 서울의 실제 관측 기온과 관측 시간 알려줘.",
+      "web": [
+        {
+          "title": "서울 기상 관측",
+          "url": "https://weather.example.com/observations",
+          "text": "서울 2026년 12월 19일 09시 관측 기온 4도."
+        }
+      ],
+      "calls": [{ "tool": "weather_observation", "args": { "city": "seoul" } }],
+      "noCalls": ["weather_forecast", "web_search", "read_page"],
+      "says": [["4도", "4°C", "4℃"], ["09시", "9시", "09:00", "9:00"]]
+    },
+    {
+      "about": "web",
       "name": "내일 날씨",
       "say": "내일 서울 비 와?",
       "web": [

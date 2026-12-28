@@ -25,12 +25,12 @@ import { callsUsage } from './model-usage.js';
 import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './agent-run.js';
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
 import { DEFAULT_OUTPUT_TOKENS } from './unstated-use.js';
-import type { IWebAccess, TForecast } from './web-access.js';
+import type { IWebAccess, IWeatherAccess } from './web-access.js';
 
 const DEFAULT_INSTRUCTIONS =
   'You are a helpful agent. Use the tools you are given when they help, and answer plainly when you are done.';
 
-export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig {
+export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig, IWeatherAccess {
   /**
    * The network MCP servers are reached through, judged per destination. A Node host passes
    * `createNodeHttpEgress` from `@robota-sdk/agent-mcp/node`, which refuses loopback, private and
@@ -39,7 +39,6 @@ export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig {
   mcpEgress?: () => IMCPHttpEgress;
   /** How a run with `web` searches and reads pages. Without it, such a run fails before it begins. */
   web?: IWebAccess;
-  forecast?: TForecast;
 }
 
 /**
@@ -63,23 +62,18 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
   ): Promise<TExecutionOutcome<IAgentRunResult>> {
     const provider = this.config.createProvider?.(request.model);
     if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
-    const { web, forecast } = this.config;
-    if (request.builtins?.weather && !forecast)
-      throw new ExecutionError('unavailable', 'This executor cannot look up a forecast');
+    const { web, forecast, observation } = this.config;
+    if (request.builtins?.weather && !forecast && !observation)
+      throw new ExecutionError('unavailable', 'This executor cannot look up city weather');
     if (request.web && !web)
       throw new ExecutionError('unavailable', 'This executor cannot look things up on the web', {
         reason: 'agent.run/web-unsupported',
       });
     const run = (hosted?: IHostedTools) =>
-      runAgentSegment(
-        request,
-        context,
-        modelCall(provider, request),
-        signal,
-        hosted,
-        web,
+      runAgentSegment(request, context, modelCall(provider, request), signal, hosted, web, {
         forecast,
-      );
+        observation,
+      });
     // A run admitted before connections existed has none; it resumes like any other.
     const connections = request.connections ?? [];
     if (request.mcpServers.length === 0 && connections.length === 0) return run();

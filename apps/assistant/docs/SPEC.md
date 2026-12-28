@@ -30,9 +30,14 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   has read outside data does not change Desk's records by itself.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
   name that is also an everyday word may leave where it stands alone.
-- A city forecast uses the search allowance and credits its source. The forecast provider receives public
-  city coordinates. A daily fortune is entertainment for the person's local day and requires neither
-  birth details nor a lookup. Both tools stay out of morning briefings and requests to named connections.
+- City observations and forecasts use the search allowance and credit their sources. Providers receive
+  public city coordinates. A current reading needs an observation time. If unavailable, report an error
+  without substituting a prediction or web results. A daily fortune is entertainment for the person's local
+  day and requires neither birth details nor a lookup. These tools stay out of morning briefings and
+  requests to named connections.
+- Temporary web search requires sign-in, acceptance of the displayed use restrictions and an explicit
+  query. Its independent daily limits count attempts. No query or results go to an agent, a conversation,
+  logs, an export or persistent storage. Closing the dialog clears the results.
 - The amounts the pages state are the ones the server keeps.
 
 ## Invariants

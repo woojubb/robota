@@ -8,6 +8,7 @@
   "alias": {
     "@robota-sdk/agent-platform/client": "../../packages/agent-platform/src/client/index.ts",
     "@robota-sdk/agent-platform/caller": "../../packages/agent-platform/src/caller/index.ts",
+    "@robota-sdk/agent-platform-robota/lookup": "../../packages/agent-platform-robota/src/lookup.ts",
     "@robota-sdk/agent-platform-robota/contract": "../../packages/agent-platform-robota/src/contract/index.ts",
   },
   "routes": [{ "pattern": "desk.robota.io", "custom_domain": true }],

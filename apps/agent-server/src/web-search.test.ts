@@ -182,6 +182,24 @@ describe('a search through the gateway', () => {
     expect(logged[0]).toContain('401');
   });
 
+  it('does not dispatch or count a charge on a pre-cancelled request', async () => {
+    const { ask, asked, logged } = search(first);
+    await expect(ask(AbortSignal.abort())).rejects.toMatchObject({ charge: {} });
+    expect(asked).toHaveLength(0);
+    expect(logged).toEqual([]);
+  });
+
+  it('preserves a paid empty response when a later attempt fails, with no false failure log', async () => {
+    const { ask, asked, logged } = search(none(first), new Error('down'));
+    expect(await ask()).toEqual({
+      results: [],
+      charge: { chargeMicroUsd: 2_274, unstatedCharges: 1 },
+    });
+    expect(asked).toHaveLength(2);
+    expect(logged).toHaveLength(1);
+    expect(logged[0]).toContain('perplexity');
+  });
+
   it('stops with its caller, without asking the second service', async () => {
     const stopping = new AbortController();
     const { ask, asked, logged } = search(

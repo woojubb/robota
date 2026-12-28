@@ -16,6 +16,7 @@ import { useReading } from './place';
 import { useShown } from './shown';
 import './thread.css';
 import { TakeBack } from './TakeBack';
+import { TemporarySearch } from './TemporarySearch';
 import { TurnLine } from './TurnLine';
 import { Unsent } from './Unsent';
 
@@ -210,7 +211,10 @@ export function Conversation() {
         <div>
           <span className="time">{t.now}</span>
           <Box box={box} onSent={toEnd} onPage={page} />
-          <Next />
+          <div className="conversation-tools">
+            <Next />
+            {desk.temporarySearch && screen === 'talk' ? <TemporarySearch key={desk.person} /> : null}
+          </div>
         </div>
       </div>
     </div>

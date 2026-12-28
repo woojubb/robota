@@ -29,6 +29,17 @@
         "default": "./dist/capability.cjs"
       }
     },
+    "./lookup": {
+      "source": "./src/lookup.ts",
+      "import": {
+        "types": "./dist/lookup.d.ts",
+        "default": "./dist/lookup.js"
+      },
+      "require": {
+        "types": "./dist/lookup.d.cts",
+        "default": "./dist/lookup.cjs"
+      }
+    },
     "./contract": {
       "source": "./src/contract/index.ts",
       "import": {

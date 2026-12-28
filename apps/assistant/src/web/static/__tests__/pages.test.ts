@@ -65,6 +65,15 @@ describe('each page', () => {
     expect(body).toContain('href="https://www.data.go.kr/data/15084084/openapi.do"');
   });
 
+  it.each(LOCALES)('discloses temporary search restrictions and weather services in %s', (locale) => {
+    const { body } = renderPage('terms', locale, ORIGIN);
+    expect(body).toContain('href="https://api-dashboard.search.brave.com/terms-of-service"');
+    const privacy = renderPage('privacy', locale, ORIGIN).body;
+    expect(privacy).toContain('Brave');
+    expect(privacy).toContain('MET Norway');
+    expect(privacy).toContain(siteWords[locale].questions.kma);
+  });
+
   it('states the real days in the privacy text', () => {
     for (const locale of LOCALES)
       expect(renderPage('privacy', locale, ORIGIN).body).toContain(`${LIMITS.sessionDays}`);

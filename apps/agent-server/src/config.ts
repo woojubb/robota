@@ -43,10 +43,9 @@ export interface IServerConfig {
   };
   models: string[];
   defaultModel: string;
-  /** The service that searches the web for agent runs, with the provider's key; empty: no web. */
+  /** Optional model gateway search. A configured SearXNG endpoint can work independently. */
   webSearch: '' | 'vercel-ai-gateway';
   searxngUrl?: string;
-  braveSearchKey?: string;
   kmaKey?: string;
   metNorway?: boolean;
 }
@@ -131,7 +130,6 @@ export function readConfig(env: Env): IServerConfig {
     defaultModel: env.ROBOTA_SERVER_DEFAULT_MODEL ?? models[0] ?? '',
     webSearch,
     searxngUrl: env.ROBOTA_SERVER_SEARXNG_URL,
-    braveSearchKey: env.ROBOTA_SERVER_BRAVE_SEARCH_KEY,
     kmaKey: env.ROBOTA_SERVER_KMA_KEY,
     metNorway: env.ROBOTA_SERVER_MET_NORWAY === '1',
   };

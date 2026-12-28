@@ -86,6 +86,7 @@ export interface IChanges {
 }
 
 export interface IStart extends IChanges {
+  temporarySearch?: boolean;
   /** Changes with the person; unsent words on this browser belong to it. */
   person: string;
   profile: IProfile;

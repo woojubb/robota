@@ -5,7 +5,7 @@ import type { IService } from '../person/ports';
 
 /** What people ask stops here, so that what the assistant promised to prepare still has the rest. */
 export const ASKED_SHARE = 0.9;
-export const MAILS_PER_DAY = { letters: 100, mails: 500 } as const;
+export const SERVICE_LIMITS = { letters: 100, mails: 500, temporarySearches: 20 } as const;
 
 type TReserve = Parameters<IService['reserve']>[0];
 type TSettle = Parameters<IService['settle']>[0];
@@ -58,9 +58,9 @@ export function createBudget(sql: ISql, configured: { units: number; searches: n
       });
     },
 
-    take(what: keyof typeof MAILS_PER_DAY, now: number): boolean {
+    take(what: keyof typeof SERVICE_LIMITS, now: number): boolean {
       const day = dayOf(now);
-      if (days.of(day, what) >= MAILS_PER_DAY[what]) return false;
+      if (days.of(day, what) >= SERVICE_LIMITS[what]) return false;
       days.add(day, what, 1);
       return true;
     },

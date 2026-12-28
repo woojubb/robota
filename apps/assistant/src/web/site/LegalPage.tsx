@@ -1,6 +1,7 @@
 /** The terms and the privacy text, with the amounts the service keeps to filled in. */
 import { LIMITS } from '../../shared/contract';
 import { staticPath } from '../../shared/static-pages';
+import { BRAVE_TERMS } from '../app/temporary-terms';
 import { fill, useLocale, useWords, type TWords } from '../app/words';
 import en from '../messages/legal/en.json';
 import ko from '../messages/legal/ko.json';
@@ -10,7 +11,7 @@ export type TLegalName = 'terms' | 'privacy';
 interface ILegalText {
   title: string;
   intro: string;
-  sections: { heading: string; paragraphs?: string[]; items?: string[]; after?: string }[];
+  sections: { heading: string; paragraphs?: string[]; items?: string[]; after?: string; restrictions?: string }[];
 }
 export const legalWords: TWords<
   Record<TLegalName, ILegalText> & { updated: string; other: string }
@@ -27,7 +28,7 @@ export function LegalPage({ name }: { name: TLegalName }) {
         <h1>{title}</h1>
         <p className="lede">{intro}</p>
         <p className="note">{words.updated}</p>
-        {sections.map(({ heading, paragraphs = [], items = [], after }) => (
+        {sections.map(({ heading, paragraphs = [], items = [], after, restrictions }) => (
           <section key={heading}>
             <h2>{heading}</h2>
             <div>
@@ -41,6 +42,7 @@ export function LegalPage({ name }: { name: TLegalName }) {
                   ))}
                 </ul>
               ) : null}
+              {restrictions ? <p><a href={BRAVE_TERMS} rel="noreferrer">{restrictions}</a></p> : null}
               {after ? <p>{after}</p> : null}
             </div>
           </section>

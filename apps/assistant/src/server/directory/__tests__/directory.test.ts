@@ -231,8 +231,9 @@ describe('the budget of the day', () => {
 
   it('holds a hundred letters and five hundred mails', () => {
     const { directory } = setting();
-    const taken = (what: 'letters' | 'mails') =>
+    const taken = (what: 'letters' | 'mails' | 'temporarySearches') =>
       Array.from({ length: 600 }, () => directory.take(what)).filter(Boolean).length;
+    expect(taken('temporarySearches')).toBe(20);
     expect([taken('letters'), taken('mails')]).toEqual([100, 500]);
   });
 });

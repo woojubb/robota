@@ -90,5 +90,23 @@
     "keep": "Cancel",
     "answering": "I am answering them right now. Please press again once the answer is there.",
     "more": "{count} of your messages go together."
+  },
+  "temporary": {
+    "title": "Temporary web search",
+    "hint": "Brave receives the words you submit here. Your query and results stay out of chat, AI requests and saved records. Leave out personal details.",
+    "label": "Words to search for on the web",
+    "terms": "Desk terms of service",
+    "restrictions": "Brave Search API terms §3(b)",
+    "agree": "I agree to the temporary search restrictions in both sets of terms.",
+    "limit": "Up to {count} searches per day, subject to a shared daily limit.",
+    "submit": "Search the web",
+    "close": "Close",
+    "busy": "Searching the web…",
+    "failed": "Search is unavailable. Please try again later.",
+    "invalid": "Check your query. If this continues, reload the page.",
+    "person_daily_limit": "You’ve used all your temporary searches today.",
+    "service_daily_limit": "Desk has reached its temporary search limit for today.",
+    "empty": "No results found.",
+    "found": "Results · {count}. Closing this window clears them."
   }
 }

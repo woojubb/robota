@@ -10,7 +10,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { runAgentSegment, type IModelReply, type TLoopMessage } from '../agent-loop.js';
 import { createAgentRunCapability, type IAgentRunRunRequest } from '../agent-run.js';
-import { RobotaAgentRun, fixtureAgentRun } from '../index.js';
+import { sourcesOf } from '../contract/index.js';
+import { RobotaAgentRun, agentRun, fixtureAgentRun } from '../index.js';
 import type { IHostedTools } from '../mcp-tools.js';
 import type { IWebAccess } from '../web-access.js';
 
@@ -542,6 +543,37 @@ describe('web on the Robota executor', () => {
     expect(asked).toEqual(['mugs']);
   });
 
+  it('admits a host with only observations and never offers a forecast or an ungranted observation', async () => {
+    const chat = vi.fn(async () => reply({}));
+    const provider = {
+      createProvider: () => ({ name: 'stub', version: '1', chat }) as unknown as IAIProvider,
+      observation: vi.fn(),
+    };
+    const binding = agentRun({ models: ['a'], defaultModel: 'a', provider });
+    const executor = new RobotaAgentRun(provider);
+    for (const weather of [true, false]) {
+      const admitted = await binding.capability.normalize(
+        { input: 'Current weather?', builtins: { weather } },
+        { projectId: 'p_1', connections: [] },
+      );
+      await executor.execute(admitted as IAgentRunRunRequest, signal, context().value);
+    }
+    expect(chat).toHaveBeenNthCalledWith(
+      1,
+      expect.anything(),
+      expect.objectContaining({
+        tools: [expect.objectContaining({ name: 'weather_observation' })],
+      }),
+    );
+    expect(chat).not.toHaveBeenNthCalledWith(
+      2,
+      expect.anything(),
+      expect.objectContaining({
+        tools: expect.arrayContaining([expect.objectContaining({ name: 'weather_observation' })]),
+      }),
+    );
+  });
+
   it('fails a run that asks for the web where the host gave it none, before any model call', async () => {
     const createProvider = vi.fn(() => ({ name: 'stub' }) as unknown as IAIProvider);
     await expect(
@@ -627,6 +659,21 @@ describe('web and history on a host with the stand-in agent', () => {
         title: expect.any(String),
         url: expect.stringMatching(/^https:\/\/example\.com\//),
       });
+  });
+
+  it('offers two distinct city tools under the same weather permission', async () => {
+    const { owned, run } = await setup();
+    const { body } = await run(owned.id, 'run-weather', {
+      input: '[fixture:observation] [fixture:weather]',
+      builtins: { weather: true },
+    });
+    expect(named(body)).toContain('tool_result:weather_observation');
+    expect(named(body)).toContain('tool_result:weather_forecast');
+    expect(sourcesOf(body).map((source) => source.url)).toEqual([
+      'https://example.com/observation',
+      'https://example.com/forecast',
+    ]);
+    expect(body.usage?.detail).toMatchObject({ webSearches: 2 });
   });
 
   it('still calls the first function tool with the input, after a search and beside history', async () => {
@@ -739,6 +786,7 @@ describe('shared daily tools', () => {
       { web: {} },
       { builtins: {} },
       { tools: [{ ...mine, name: 'weather_forecast' }] },
+      { tools: [{ ...mine, name: 'weather_observation' }] },
     ])
       expect(() => capability.normalize({ ...raw, ...extra }, member)).toThrow();
     expect(() =>
@@ -762,7 +810,7 @@ describe('shared daily tools', () => {
       signal,
       undefined,
       webAccess().access,
-      vi.fn(),
+      { forecast: vi.fn() },
     );
     expect(model.seen[0].offered).toEqual(['read_page', 'weather_forecast']);
   });
@@ -786,7 +834,7 @@ describe('shared daily tools', () => {
       signal,
       undefined,
       web.access,
-      forecast,
+      { forecast },
     );
     expect(forecast).toHaveBeenCalledExactlyOnceWith('seoul', 'tomorrow', signal);
     expect(web.asked).toEqual([]);
@@ -794,6 +842,197 @@ describe('shared daily tools', () => {
     expect(ctx.steps).toContainEqual(expect.objectContaining({ id: 'ok', sources: [source] }));
     expect(model.read(1).late).toMatch(/no searches/i);
     expect(model.read(1).ok).toContain('tomorrow 7 C');
+  });
+
+  it('keeps both reports distinct, refuses extra observation data, and shares the lookup budget', async () => {
+    const model = scripted({
+      calls: [
+        ['address', 'weather_observation', { city: 'seoul', address: 'private' }],
+        ['extra', 'weather_observation', { city: 'seoul', day: 'today' }],
+        ['city', 'weather_observation', { city: 'private' }],
+        ['now', 'weather_observation', { city: 'seoul' }],
+        ['next', 'weather_forecast', { city: 'seoul', day: 'tomorrow' }],
+        search('later'),
+      ],
+    });
+    const source = { title: 'Observations', url: 'https://example.org/now' };
+    const observation = vi.fn(async () => ({ text: '3 C at 10:00 KST', source }));
+    const forecast = vi.fn(async () => ({
+      text: '7 C',
+      source: { title: 'Forecast', url: 'https://example.org/forecast' },
+    }));
+    const ctx = context();
+    const web = webAccess();
+    await runAgentSegment(
+      request({ web: { searches: 2, pages: 0 }, builtins: { weather: true } }),
+      ctx.value,
+      model.call,
+      signal,
+      undefined,
+      web.access,
+      { forecast, observation },
+    );
+    expect(observation).toHaveBeenCalledExactlyOnceWith('seoul', signal);
+    expect(forecast).toHaveBeenCalledExactlyOnceWith('seoul', 'tomorrow', signal);
+    expect(web.asked).toEqual([]);
+    expect(ctx.noted.at(-1)?.detail?.webSearches).toBe(2);
+    expect(ctx.steps).toContainEqual(expect.objectContaining({ id: 'now', sources: [source] }));
+    const read = model.read(1);
+    for (const id of ['address', 'extra', 'city', 'later']) expect(read[id]).toMatch(/^Error:/);
+    expect(read.now).toContain('"observation":"3 C at 10:00 KST"');
+    expect(read.now).not.toMatch(/forecast|"day"/);
+    expect(read.next).toContain('"forecast":"7 C"');
+    expect(read.next).not.toContain('observation');
+  });
+
+  it('honors a separate forecast asked in the same batch and retains the observation error through a wait', async () => {
+    const model = scripted({
+      calls: [
+        ['now', 'weather_observation', { city: 'seoul' }],
+        ['next', 'weather_forecast', { city: 'seoul', day: 'tomorrow' }],
+        ['pause', 'mine', {}],
+      ],
+    });
+    const source = { title: 'City', url: 'https://example.org/forecast' };
+    const observation = vi.fn(async () => ({ text: '  ', source }));
+    const forecast = vi.fn(async () => ({ text: '7 C', source }));
+    const run = request({ builtins: { weather: true } });
+    const web = webAccess();
+    const waiting = await runAgentSegment(
+      run,
+      context().value,
+      model.call,
+      signal,
+      undefined,
+      web.access,
+      { forecast, observation },
+    );
+    if (!('action' in waiting)) throw new Error('expected an action');
+    const resumed = scripted({ calls: [search('blocked')] });
+    const done = await runAgentSegment(
+      run,
+      context({
+        state: JSON.parse(JSON.stringify(waiting.state)),
+        answer: { toolResults: [{ toolCallId: 'pause', output: 'ok' }] },
+      }).value,
+      resumed.call,
+      signal,
+      undefined,
+      web.access,
+      { forecast, observation },
+    );
+    expect(resumed.read(0).now).toContain('OBSERVATION_UNAVAILABLE');
+    expect(resumed.read(0).next).toContain('"forecast":"7 C"');
+    expect(resumed.seen[0].offered).toEqual(['mine']);
+    expect(web.asked).toEqual([]);
+    if (!('state' in done)) throw new Error('expected a saved conversation');
+    const later = scripted({});
+    await runAgentSegment(
+      run,
+      context({ state: done.state }).value,
+      later.call,
+      signal,
+      undefined,
+      web.access,
+      { forecast, observation },
+    );
+    expect(later.seen[0].offered).toContain('weather_observation');
+  });
+
+  it('preserves a caller tool accepted before the observation built-in was introduced', async () => {
+    const name = 'weather_observation';
+    const model = scripted({ calls: [['original', name, { city: 'seoul' }]] });
+    const observation = vi.fn();
+    const waiting = await runAgentSegment(
+      request({ tools: [{ ...mine, name }], web: undefined, builtins: { weather: true } }),
+      context().value,
+      model.call,
+      signal,
+      undefined,
+      undefined,
+      { observation },
+    );
+    expect(model.seen[0].offered).toEqual([name]);
+    expect(observation).not.toHaveBeenCalled();
+    expect(waiting).toMatchObject({
+      action: { toolCalls: [{ id: 'original', name, arguments: { city: 'seoul' } }] },
+    });
+  });
+
+  it('treats an observation with an unusable source as unavailable', async () => {
+    const model = scripted({ calls: [['now', 'weather_observation', { city: 'seoul' }]] });
+    const ctx = context();
+    await runAgentSegment(
+      request({ web: undefined, builtins: { weather: true } }),
+      ctx.value,
+      model.call,
+      signal,
+      undefined,
+      undefined,
+      {
+        observation: async () => ({ text: '3 C', source: { title: 'A', url: 'file:///private' } }),
+      },
+    );
+    expect(model.read(1).now).toContain('OBSERVATION_UNAVAILABLE');
+    expect(model.read(1).now).not.toMatch(/3 C|private/);
+    expect(ctx.steps.find((step) => step.type === 'tool_result')).not.toHaveProperty('sources');
+  });
+
+  it('propagates cancellation while reading an observation', async () => {
+    const abort = new AbortController();
+    const model = scripted({ calls: [['now', 'weather_observation', { city: 'seoul' }]] });
+    await expect(
+      runAgentSegment(
+        request({ web: undefined, builtins: { weather: true } }),
+        context().value,
+        model.call,
+        abort.signal,
+        undefined,
+        undefined,
+        {
+          observation: async () => {
+            abort.abort();
+            throw new Error('lookup cancelled');
+          },
+        },
+      ),
+    ).rejects.toMatchObject({ code: 'cancelled' });
+    expect(model.seen).toHaveLength(1);
+  });
+
+  it('reports an observation error even if a forecast and a web search would succeed', async () => {
+    const model = scripted(
+      { calls: [['now', 'weather_observation', { city: 'seoul' }]] },
+      { calls: [['wrong', 'weather_forecast', { city: 'seoul' }], search('other')] },
+    );
+    const ctx = context();
+    const web = webAccess();
+    const forecast = vi.fn(async () => ({
+      text: '7 C',
+      source: { title: 'Forecast', url: 'https://example.org/forecast' },
+    }));
+    const observation = vi.fn(async () => {
+      throw new Error('secret key');
+    });
+    await runAgentSegment(
+      request({ builtins: { weather: true, dailyFortune: true } }),
+      ctx.value,
+      model.call,
+      signal,
+      undefined,
+      web.access,
+      { forecast, observation },
+    );
+    expect(observation).toHaveBeenCalledExactlyOnceWith('seoul', signal);
+    expect(forecast).not.toHaveBeenCalled();
+    expect(web.asked).toEqual([]);
+    expect(model.read(1).now).toContain('OBSERVATION_UNAVAILABLE');
+    expect(model.read(1).now).not.toContain('secret key');
+    expect(model.seen[1].offered).toEqual(['mine', 'daily_fortune']);
+    expect(ctx.steps).toContainEqual(
+      expect.objectContaining({ type: 'tool_result', id: 'now', isError: true }),
+    );
+    expect(ctx.noted.at(-1)?.detail?.webSearches).toBe(1);
   });
 
   it('does not leak a provider failure or personal details to the next model call', async () => {
@@ -811,8 +1050,10 @@ describe('shared daily tools', () => {
       signal,
       undefined,
       undefined,
-      async () => {
-        throw new Error('secret key');
+      {
+        forecast: async () => {
+          throw new Error('secret key');
+        },
       },
     );
     expect(model.read(1).fail).toContain('unavailable');

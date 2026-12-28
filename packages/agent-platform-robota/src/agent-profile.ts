@@ -53,10 +53,10 @@ export function createAgentProfileKind(): IConnectionKind {
       fields: [
         {
           key: 'weather',
-          label: 'Weather forecast',
+          label: 'City weather',
           type: 'boolean',
           required: true,
-          help: 'Today or tomorrow in a supported Korean city. Only the city area is used for the lookup.',
+          help: 'Current observations and forecasts where available. Only the city area is used for the lookup.',
         },
         {
           key: 'dailyFortune',
