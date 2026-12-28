@@ -152,7 +152,7 @@ export async function runAgentSegment(
   const web =
     (lookup && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune
       ? createWebTools(lookup ? webAccess : undefined, {
-          projectWeb: !!grant,
+          checkGrant,
           bounds: lookup
             ? {
                 searches: lookup.searches,

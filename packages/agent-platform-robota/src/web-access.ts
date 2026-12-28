@@ -60,6 +60,8 @@ export class WebSearchError extends Error {
   constructor(
     message: string,
     readonly charge: TWebCharge,
+    /** A permission check interrupted the lookup. Only earlier attempts could have incurred charges. */
+    readonly interruption?: { cause: unknown },
   ) {
     super(message);
   }
@@ -71,7 +73,12 @@ export class WebSearchError extends Error {
  */
 export type TWebSearch = (
   query: string,
-  options: { limit: number; signal: AbortSignal },
+  options: {
+    limit: number;
+    signal: AbortSignal;
+    /** Recheck before each external attempt, including fallback to another recipient. */
+    beforeAttempt?: () => Promise<void>;
+  },
 ) => Promise<{ results: IWebResult[]; charge?: TWebCharge }>;
 
 /** Why a page was not read; `not-allowed` is an address, or a redirect, the host may not reach. */

@@ -15,6 +15,8 @@ export interface ILookupOptions<T> {
   /** A host-supplied cohort fraction in [0, 1) can keep routing stable across requests. */
   sample?: number;
   maxAttempts?: number;
+  /** An admission refusal stops routing before the provider can see the request. */
+  beforeAttempt?(): Promise<void>;
   accept?(value: T): boolean;
   /** Host only. Never forward the provider's error message to the caller. */
   onFailure?(id: string, error: unknown): void;
@@ -52,6 +54,10 @@ export async function routeLookup<T>(
   }
   for (const provider of choices.slice(0, maxAttempts)) {
     signal.throwIfAborted();
+    if (options.beforeAttempt) {
+      await options.beforeAttempt();
+      signal.throwIfAborted();
+    }
     let result: T;
     try {
       result = await provider.run(signal);

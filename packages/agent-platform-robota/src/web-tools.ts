@@ -45,7 +45,7 @@ export interface IWebTools {
 
 interface IWebToolsOptions {
   /** Only project web runs use an owner-revocable grant and a query scoped to this turn. */
-  projectWeb?: boolean;
+  checkGrant?: () => Promise<void>;
   weather?: IWeatherAccess;
   weatherOnly?: boolean;
   fortuneZone?: string;
@@ -114,7 +114,8 @@ export function createWebTools(
   access: IWebAccess | undefined,
   options: IWebToolsOptions,
 ): IWebTools {
-  const { bounds, withhold, said, spending, projectWeb } = options;
+  const { bounds, withhold, said, spending, checkGrant } = options;
+  const projectWeb = !!checkGrant;
   const publicOnly = !!projectWeb || bounds.browser;
   const recordCharge = (charge: TWebCharge) =>
     spending({
@@ -156,8 +157,17 @@ export function createWebTools(
     let results: IWebResult[];
     let charge: TWebCharge | undefined;
     try {
-      ({ results, charge } = await access.search(query, { limit: MAX_RESULTS, signal }));
+      ({ results, charge } = await access.search(query, {
+        limit: MAX_RESULTS,
+        signal,
+        ...(checkGrant ? { beforeAttempt: checkGrant } : {}),
+      }));
     } catch (error) {
+      if (error instanceof WebSearchError && error.interruption) {
+        if (Object.keys(error.charge).length) await recordCharge(error.charge);
+        stopWhenCancelled(signal);
+        throw error.interruption.cause;
+      }
       await recordCharge(error instanceof WebSearchError ? error.charge : { unstatedCharges: 1 });
       stopWhenCancelled(signal);
       return failed(

@@ -14,6 +14,7 @@ import {
   type TWebSearch,
 } from '@robota-sdk/agent-platform-robota';
 import { generateText, type ToolSet } from 'ai';
+import { checkSearchPermission } from './preferred-search.js';
 
 /** Past what a search takes, and short enough for a person to wait through both services. */
 const SEARCH_MS = 15_000;
@@ -81,7 +82,7 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
     return { output: toolResults[0]?.output, cost: providerMetadata?.gateway?.cost };
   };
 
-  return async (query, { limit, signal }) => {
+  return async (query, { limit, signal, beforeAttempt }) => {
     const charge: TWebCharge = {};
     let answered = false;
     try {
@@ -103,6 +104,9 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
         {
           capability: 'search',
           signal,
+          beforeAttempt: beforeAttempt
+            ? () => checkSearchPermission(beforeAttempt, charge)
+            : undefined,
           accept: (hits) => {
             answered = true;
             return hits.length > 0;
@@ -113,6 +117,7 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
       );
       return { results: results.slice(0, limit), charge };
     } catch (error) {
+      if (error instanceof WebSearchError && error.interruption) throw error;
       if (error instanceof LookupUnavailableError && answered && !signal.aborted)
         return { results: [], charge };
       throw new WebSearchError('The web search did not answer', charge);
