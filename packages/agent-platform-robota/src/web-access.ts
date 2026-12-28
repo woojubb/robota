@@ -73,7 +73,8 @@ export type TWebSearch = (
 ) => Promise<{ results: IWebResult[]; charge?: TWebCharge }>;
 
 /** Why a page was not read; `not-allowed` is an address, or a redirect, the host may not reach. */
-export type TPageRefusal = 'not-allowed' | 'unreachable' | 'not-text' | 'too-large' | 'empty';
+export type TPageRefusal =
+  'not-allowed' | 'unreachable' | 'render-unavailable' | 'not-text' | 'too-large' | 'empty';
 
 export interface IWebPage {
   /** Where the page was read, after redirects. */
