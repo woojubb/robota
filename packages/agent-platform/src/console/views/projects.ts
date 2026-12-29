@@ -97,7 +97,7 @@ export async function projectPage(
   const [current, label] = tabs.find(([key]) => key === page) ?? TABS[0];
   const bodies: Record<(typeof TABS)[number][0], () => HTMLElement | Promise<HTMLElement>> = {
     overview: () => (page === 'runs' && detail ? runPage(project, detail) : overview(project)),
-    usage: () => resourceUsage(id),
+    usage: () => resourceUsage(id, project.ownerId),
     playground: () => playground(project, detail),
     tools: () => connections(project, 'tools'),
     connections: () => connections(project, 'connections'),

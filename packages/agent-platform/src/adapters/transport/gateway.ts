@@ -68,6 +68,7 @@ import {
   parseSubmitRun,
   parseResourceEvent,
   parseResourceQuery,
+  parseSupplyBudget,
   readRetireRun,
 } from '../../contracts/schemas.js';
 import { readJson } from '../../kernel/body.js';
@@ -209,6 +210,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     if (ctx.principal.kind !== 'project')
       throw new DomainError('forbidden', 'This route is for project keys');
     return ctx.principal.project;
+  };
+  const month = (ctx: IContext) => {
+    const params = ctx.url.searchParams;
+    if (params.size > 1 || (params.size && !params.has('month')))
+      throw new DomainError('invalid_request', 'Use only one month');
+    return params.get('month') ?? undefined;
   };
   const resourcesOf = async (ctx: IContext, projectId: string) => {
     const params = ctx.url.searchParams;
@@ -399,6 +406,16 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
 
   const management: Record<keyof typeof MANAGEMENT_ROUTES, THandler> = {
+    pricing: async () => json(200, await deps.intake.pricing()),
+    statement: async (ctx) =>
+      json(200, await deps.intake.statement(signedInAccount(ctx).id, month(ctx))),
+    setBudget: async (ctx) => {
+      fromThisOrigin(ctx);
+      return json(
+        200,
+        await deps.intake.setBudget(signedInAccount(ctx).id, parseSupplyBudget(await body(ctx))),
+      );
+    },
     sessionGet: async (ctx) => json(200, await sessionView(ctx.principal)),
     sessionOpen: async (ctx) => {
       signInAccounts();
@@ -835,6 +852,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       return json(200, catalogue(await deps.runs.capabilityContext(found)));
     },
     usage: async (ctx) => json(200, await usageOf(project(ctx))),
+    quote: async (ctx) => json(200, await deps.intake.quote(project(ctx).id, month(ctx))),
     resourceUsage: (ctx) => resourcesOf(ctx, project(ctx).id),
     recordResource: async (ctx) =>
       json(

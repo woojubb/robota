@@ -90,7 +90,13 @@ export class MemoryStorage implements IRecordStorage {
       map.delete(at);
     };
     const refs = (matching: IRun[], limit: number): IRunRef[] =>
-      matching.slice(0, limit).map((run) => ({ projectId: run.projectId, runId: run.id, ...(run.reserved ? { reserved: run.reserved } : {}) }));
+      matching
+        .slice(0, limit)
+        .map((run) => ({
+          projectId: run.projectId,
+          runId: run.id,
+          ...(run.reserved ? { reserved: run.reserved } : {}),
+        }));
     const all = (): IRun[] => [...runs.values()];
     return {
       getProject: async (id) => clone(projects.get(id)),
@@ -189,11 +195,20 @@ export class MemoryStorage implements IRecordStorage {
       countActiveRuns: async (projectId) =>
         all().filter((run) => run.projectId === projectId && isActive(run)).length,
       countAllActiveRuns: async (reserved) =>
-        all().filter((run) => isActive(run) && (reserved === undefined || !!run.reserved === reserved)).length,
+        all().filter(
+          (run) => isActive(run) && (reserved === undefined || !!run.reserved === reserved),
+        ).length,
       activeReservations: async (ownerId) =>
-        all().filter((run) => run.reserved && isActive(run) && projects.get(run.projectId)?.ownerId === ownerId)
-          .map((run) => ({projectId: run.projectId, capability: run.capability,
-            held: run.status === 'running' ? run.reservedAllowance ?? 0 : 0})),
+        all()
+          .filter(
+            (run) =>
+              run.reserved && isActive(run) && projects.get(run.projectId)?.ownerId === ownerId,
+          )
+          .map((run) => ({
+            projectId: run.projectId,
+            capability: run.capability,
+            held: run.status === 'running' ? (run.reservedAllowance ?? 0) : 0,
+          })),
       sumOwnedDay: async (day, capability) =>
         [...days.entries()]
           .filter(
@@ -208,7 +223,10 @@ export class MemoryStorage implements IRecordStorage {
           .reduce((sum, [, totals]) => sum + totals.runs, 0),
       dropOwnedDaysBefore: async (day) => {
         for (const at of [...days.keys()])
-          if ((at.startsWith(ACCOUNT_USAGE_PREFIX) || at.startsWith(RESERVATION_PREFIX)) && (at.split('/')[1] ?? '') < day)
+          if (
+            (at.startsWith(ACCOUNT_USAGE_PREFIX) || at.startsWith(RESERVATION_PREFIX)) &&
+            (at.split('/')[1] ?? '') < day
+          )
             remove(days, at);
       },
       finishedBefore: async (iso, limit) =>

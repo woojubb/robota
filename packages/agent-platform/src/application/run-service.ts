@@ -167,7 +167,7 @@ export class RunService {
     return next;
   }
 
-  private dispatch({projectId, id: runId, reserved}: IRun): void {
+  private dispatch({ projectId, id: runId, reserved }: IRun): void {
     const delivery = this.deps.dispatcher
       .dispatch({ projectId, runId, ...(reserved ? { reserved } : {}) })
       .catch((error: unknown) => reportDispatchFailure(this.deps.report, error));

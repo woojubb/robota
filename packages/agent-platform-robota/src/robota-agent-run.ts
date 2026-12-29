@@ -15,7 +15,12 @@ import {
   type TExecutionOutcome,
 } from '@robota-sdk/agent-platform';
 
-import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
+import {
+  DEFAULT_RUN_INSTRUCTIONS,
+  runAgentSegment,
+  type TLoopMessage,
+  type TModelCall,
+} from './agent-loop.js';
 import { resolveMcpConnections } from './mcp-connection.js';
 import { watchConsent } from './consent.js';
 import { egressFetch } from './egress-fetch.js';
@@ -26,9 +31,6 @@ import { AGENT_RUN, type IAgentRunResult, type IAgentRunRunRequest } from './age
 import type { IRobotaAgentTurnConfig } from './robota-executor.js';
 import { DEFAULT_OUTPUT_TOKENS } from './unstated-use.js';
 import type { IWebAccess, IWeatherAccess } from './web-access.js';
-
-const DEFAULT_INSTRUCTIONS =
-  'You are a helpful agent. Use the tools you are given when they help, and answer plainly when you are done.';
 
 export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig, IWeatherAccess {
   /**
@@ -76,10 +78,19 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
         reason: 'agent.run/web-unsupported',
       });
     const run = (hosted?: IHostedTools) =>
-      runAgentSegment(request, context, modelCall(provider, request), signal, hosted, web, {
-        forecast,
-        observation,
-      });
+      runAgentSegment(
+        request,
+        context,
+        modelCall(provider, request),
+        signal,
+        hosted,
+        web,
+        {
+          forecast,
+          observation,
+        },
+        this.config.supply,
+      );
     // A run admitted before connections existed has none; it resumes like any other.
     const connections = request.connections ?? [];
     if (request.mcpServers.length === 0 && connections.length === 0) return run();
@@ -120,7 +131,8 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
 }
 
 function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelCall {
-  const system = request.instructions ?? DEFAULT_INSTRUCTIONS;
+  const system = request.instructions ?? DEFAULT_RUN_INSTRUCTIONS;
+  const priorRequests = new Set<string>();
   let round = 0;
   return async (messages, options) => {
     const { observation } = options;
@@ -173,7 +185,7 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
     return {
       content: typeof reply.content === 'string' && reply.content !== '' ? reply.content : null,
       toolCalls,
-      usage: callsUsage(calls),
+      usage: callsUsage(calls, options.supply && { ...options.supply, priorRequests }),
       cut: reachedLengthBound(reply),
     };
   };

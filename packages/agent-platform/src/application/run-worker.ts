@@ -75,9 +75,20 @@ export class RunWorker {
       try {
         heed(await this.execution.spending(ref, owner, usage));
       } catch (error) {
+        if (run.reserved) {
+          controller.abort();
+          throw new ExecutionError('failed', 'Unable to authorize the next step', {
+            reason:
+              error instanceof DomainError
+                ? (error.detail.reason ?? error.code)
+                : 'authorization_unavailable',
+          });
+        }
         // The note is for a worker that vanishes; this one still settles what it used.
         this.config.report?.(error, 'spending');
       }
+      if (run.reserved && controller.signal.aborted)
+        throw new ExecutionError('cancelled', 'The run stopped before authorization');
     };
     const report = async (steps: unknown[]): Promise<boolean> => {
       try {

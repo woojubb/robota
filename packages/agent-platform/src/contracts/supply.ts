@@ -1,6 +1,31 @@
-import type { ISettlementView } from '../domain/settlement.js';
+export interface ISupplyTotals {
+  grossNanoKrw: string;
+  reservedNanoKrw: string;
+}
 
-export type { ISettlementView };
+export interface IProjectTotals extends ISupplyTotals {
+  projectId: string;
+  /** A narrower gross limit within the account budget, including work covered by free credit. */
+  capKrw?: number;
+}
+
+export interface ISupplyMonth extends ISupplyTotals {
+  month: string;
+  version: string;
+  freeMonthlyKrw: number;
+  capKrw: number;
+  recurring: boolean;
+  projects: IProjectTotals[];
+}
+
+export interface ISettlementView extends Omit<ISupplyMonth, 'projects'> {
+  projects: (IProjectTotals & { alertsPercent: number[] })[];
+  alertsPercent: number[];
+  paidNanoKrw: string;
+  paidRoundedKrw: number;
+  balanceNanoKrw: string;
+  heldPaidNanoKrw: string;
+}
 
 /** A host can publish a simulation only. No wire field enables collection. */
 export interface ISupplyCatalog {
@@ -21,8 +46,8 @@ export interface ISupplyCatalog {
   automaticRecharge: false;
   alertsPercent: number[];
   longContext: { aboveInputTokensIncludingCache: number; allTokenRatesMultiplier: number };
-  ratesKrwPerMillionTokens: Record<string,number>;
-  ratesKrwPerUnit: Record<string,number>;
+  ratesKrwPerMillionTokens: Record<string, number>;
+  ratesKrwPerUnit: Record<string, number>;
 }
 
 export interface ISupplyBudget {

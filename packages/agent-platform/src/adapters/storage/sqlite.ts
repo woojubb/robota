@@ -83,7 +83,11 @@ export class SqliteStorage implements IRecordStorage {
   private tx(): IRecordTx {
     const { sql } = this;
     const refs = (rows: TRow[]): IRunRef[] =>
-      rows.map((row) => ({ projectId: String(row.project_id), runId: String(row.id), ...(row.reserved ? { reserved: true as const } : {}) }));
+      rows.map((row) => ({
+        projectId: String(row.project_id),
+        runId: String(row.id),
+        ...(row.reserved ? { reserved: true as const } : {}),
+      }));
     return {
       getProject: async (id) =>
         one<IProject>(sql.all('SELECT body FROM projects WHERE id = ?', id)),
@@ -278,19 +282,28 @@ export class SqliteStorage implements IRecordStorage {
           )[0]?.n ?? 0,
         ),
       countAllActiveRuns: async (reserved) =>
-        Number(sql.all(
-          "SELECT COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running') AND (? IS NULL OR COALESCE(json_extract(body, '$.reserved'), 0) = ?)",
-          reserved === undefined ? null : Number(reserved), Number(!!reserved),
-        )[0]?.n ?? 0),
+        Number(
+          sql.all(
+            "SELECT COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running') AND (? IS NULL OR COALESCE(json_extract(body, '$.reserved'), 0) = ?)",
+            reserved === undefined ? null : Number(reserved),
+            Number(!!reserved),
+          )[0]?.n ?? 0,
+        ),
       activeReservations: async (ownerId) =>
-        sql.all(
-          `SELECT r.project_id, json_extract(r.body, '$.capability') AS capability,
+        sql
+          .all(
+            `SELECT r.project_id, json_extract(r.body, '$.capability') AS capability,
            CASE WHEN r.status = 'running' THEN json_extract(r.body, '$.reservedAllowance') END AS held
            FROM runs r JOIN projects p ON r.project_id = p.id
            WHERE r.status IN ('queued','running') AND json_extract(r.body, '$.reserved') = 1
            AND json_extract(p.body, '$.ownerId') = ?`,
-          ownerId,
-        ).map((row) => ({ projectId: String(row.project_id), capability: String(row.capability), held: Number(row.held ?? 0) })),
+            ownerId,
+          )
+          .map((row) => ({
+            projectId: String(row.project_id),
+            capability: String(row.capability),
+            held: Number(row.held ?? 0),
+          })),
       sumOwnedDay: async (day, capability) =>
         Number(
           sql.all(

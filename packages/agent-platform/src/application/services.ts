@@ -13,6 +13,11 @@ import type {
   IUsage,
   IUsageView,
   IResourceEvent,
+  ISupplyBudget,
+  ISupplyCatalog,
+  ISupplyProject,
+  ISupplyStatement,
+  ISettlementView,
   IResourceQuery,
   IResourceReport,
   TAccountRole,
@@ -204,6 +209,10 @@ export interface IRunIntake {
     answer: unknown,
   ): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
+  pricing(): Promise<ISupplyCatalog | null>;
+  statement(accountId: string, month?: string): Promise<ISupplyStatement>;
+  setBudget(accountId: string, input: ISupplyBudget): Promise<ISettlementView>;
+  quote(projectId: string, month?: string): Promise<ISupplyProject>;
   resourceUsage(projectId: string, query: IResourceQuery): Promise<IResourceReport>;
   recordResource(projectId: string, event: IResourceEvent): Promise<{ recorded: boolean }>;
 }

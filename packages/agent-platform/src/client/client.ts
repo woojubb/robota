@@ -32,6 +32,11 @@ import {
   type ISessionView,
   type IUsageView,
   type IResourceEvent,
+  type ISupplyCatalog,
+  type ISupplyBudget,
+  type ISupplyStatement,
+  type ISupplyProject,
+  type ISettlementView,
   type IResourceQuery,
   type IResourceReport,
   type TErrorCode,
@@ -127,6 +132,28 @@ export class PlatformClient {
     return new PlatformClient({ ...this.options, token });
   }
 
+  pricing(): Promise<ISupplyCatalog | null> {
+    return this.call(ROUTES.pricing);
+  }
+  statement(month?: string): Promise<ISupplyStatement> {
+    return this.call(
+      ROUTES.statement,
+      {},
+      undefined,
+      month === undefined ? '' : '?month=' + encodeURIComponent(month),
+    );
+  }
+  setBudget(input: ISupplyBudget): Promise<ISettlementView> {
+    return this.call(ROUTES.setBudget, {}, input);
+  }
+  quote(month?: string): Promise<ISupplyProject> {
+    return this.call(
+      ROUTES.quote,
+      {},
+      undefined,
+      month === undefined ? '' : '?month=' + encodeURIComponent(month),
+    );
+  }
   capabilities(): Promise<ICapabilitiesView> {
     return this.call(ROUTES.capabilities);
   }

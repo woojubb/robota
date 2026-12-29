@@ -90,7 +90,9 @@ export interface IRunRecords {
   /** Queued and running runs across every project, optionally restricted to one executor pool. */
   countAllActiveRuns(reserved?: boolean): Promise<number>;
   /** Active reservations of one owner, including the units held by running segments only. */
-  activeReservations(ownerId: string): Promise<{ projectId: string; capability: string; held: number }[]>;
+  activeReservations(
+    ownerId: string,
+  ): Promise<{ projectId: string; capability: string; held: number }[]>;
   /**
    * The units of `capability` settled on `day` over every account's usage rows, which a member's
    * settled segments add to next to their project's; projects an operator created for no one are not

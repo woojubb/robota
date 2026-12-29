@@ -110,3 +110,80 @@ describe('RobotaAgentRun model calls', () => {
     },
   );
 });
+
+describe('model authorization', () => {
+  const supply = { model: 'a', longThreshold: 100000, contextWindow: 1000000 };
+  const request = {
+    input: 'hi',
+    model: 'a',
+    tools: [],
+    mcpServers: [],
+    connections: [],
+    maxModelCalls: 4,
+    maxOutputTokens: 300,
+  };
+  it('reserves the complete UTF-8 prompt before dispatch and replaces the reservation with the receipt', async () => {
+    const events: string[] = [];
+    const provider = counting('complete');
+    const executor = new RobotaAgentRun({
+      supply,
+      createProvider: () => ({
+        ...provider,
+        chat: async (messages, options) => {
+          events.push('called');
+          return provider.chat(messages, {
+            ...options,
+            onSettlement: (statement) =>
+              options?.onSettlement?.({
+                ...statement,
+                cost: { status: 'billed', amountMicroUsd: 10 },
+              }),
+          });
+        },
+      }),
+    });
+    const instructions = '\u2603'.repeat(5000);
+    const { usage } = await executor.execute(
+      { ...request, instructions },
+      new AbortController().signal,
+      {
+        ...context,
+        spending: async (candidate) => {
+          events.push('reserved');
+          expect(candidate.detail.nextInputMax).toBeGreaterThan(15000);
+          expect(candidate.detail.nextInputMax).toBeLessThan(supply.longThreshold);
+          expect(candidate.detail.nextOutputMax).toBe(300);
+        },
+      },
+    );
+    expect(events).toEqual(['reserved', 'called']);
+    expect(usage.detail).toMatchObject({ input: 10, output: 5, modelCall: 1 });
+    expect(usage.detail).not.toHaveProperty('nextInputMax');
+  });
+
+  it('flags an unsupported model before making any provider request', async () => {
+    let called = false;
+    const executor = new RobotaAgentRun({
+      supply,
+      createProvider: () => ({
+        ...counting('complete'),
+        chat: async () => {
+          called = true;
+          throw new Error('unexpected');
+        },
+      }),
+    });
+    const reservations: number[] = [];
+    await expect(
+      executor.execute({ ...request, model: 'other' }, new AbortController().signal, {
+        ...context,
+        spending: async (candidate) => {
+          reservations.push(candidate.detail.nextUnbounded);
+          throw new Error('no budget');
+        },
+      }),
+    ).rejects.toThrow();
+    expect(reservations).toEqual([1]);
+    expect(called).toBe(false);
+  });
+});

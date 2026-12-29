@@ -24,6 +24,9 @@ export const SYSTEM_ROUTES = {
 
 /** The service's own surface: accounts and sign-in, projects and their keys, usage and runs, and operating powers. */
 export const MANAGEMENT_ROUTES = {
+  pricing: route('GET', '/v1/pricing', 'none'),
+  statement: route('GET', '/v1/account/statement', 'account'),
+  setBudget: route('PUT', '/v1/account/budget', 'account'),
   sessionGet: route('GET', '/v1/session', 'none'),
   sessionOpen: route('POST', '/v1/session', 'none'),
   sessionClose: route('DELETE', '/v1/session', 'none'),
@@ -80,6 +83,7 @@ export const MANAGEMENT_ROUTES = {
 export const RUN_ROUTES = {
   projectCapabilities: route('GET', '/v1/project/capabilities', 'project'),
   usage: route('GET', '/v1/usage', 'project'),
+  quote: route('GET', '/v1/usage/quote', 'project'),
   resourceUsage: route('GET', '/v1/usage/resources', 'project'),
   recordResource: route('POST', '/v1/usage/events', 'project'),
   runPut: route('PUT', '/v1/runs/:runId', 'project'),

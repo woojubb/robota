@@ -49,12 +49,19 @@ export function withReservedCapacity(
       if (project.active >= limits.project.concurrent)
         return { reason: 'project-runs', message: 'Too many runs are active in this project' };
       if (account.active >= limits.account.concurrent)
-        return { reason: 'account-active-runs', message: 'Too many runs are active in this account' };
+        return {
+          reason: 'account-active-runs',
+          message: 'Too many runs are active in this account',
+        };
       if ((await input.records.countAllActiveRuns(true)) >= maxActiveRuns)
         return { reason: 'deployment-runs', message: 'All reserved executors are busy' };
       const resetsAt = nextUtcDay(input.now);
       if (input.newRun && project.starts >= limits.project.runs)
-        return { reason: 'project-daily-runs', message: 'Project daily run limit reached', resetsAt };
+        return {
+          reason: 'project-daily-runs',
+          message: 'Project daily run limit reached',
+          resetsAt,
+        };
       if (input.newRun && account.starts >= limits.account.runs)
         return { reason: 'account-runs', message: 'Account daily run limit reached', resetsAt };
       if (project.remaining <= 0)
@@ -73,7 +80,8 @@ export function withReservedCapacity(
       // One slot can hold its share of a full day at most. Near exhaustion, subtract every live
       // hold before assigning the remaining units. Settlement releases the hold atomically.
       return Math.min(
-        project.available, account.available,
+        project.available,
+        account.available,
         Math.ceil(limits.project.units / limits.project.concurrent),
         Math.ceil(limits.account.units / limits.account.concurrent),
       );

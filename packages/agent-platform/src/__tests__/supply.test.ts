@@ -1,0 +1,221 @@
+import { expect, it, describe } from 'vitest';
+import { PlatformClient } from '../client/client.js';
+import { RunWorker } from '../application/run-worker.js';
+import { Ledger } from '../application/ledger.js';
+import { Directory } from '../application/directory.js';
+import { projectLimitsPolicy } from '../application/admission.js';
+import type { ISupplyPolicy } from '../domain/supply.js';
+import { startHarness } from './helpers.js';
+import { STORAGES } from './storages.js';
+
+const month = '2026-12';
+const version = 'catalog';
+const clock = () => new Date('2026-12-31T23:59:59.000Z');
+const supply: ISupplyPolicy = {
+  catalog: {
+    id: version,
+    quoteEffectiveFrom: '2026-12-29',
+    model: 'test',
+    liveBilling: false,
+    chargeEffectiveFrom: null,
+    tax: 'excluded',
+    currency: 'KRW',
+    freeMonthlyKrw: 1,
+    monthlyBaseKrw: 0,
+    minimumTopUpKrw: 10000,
+    topUpIncrementKrw: 1000,
+    defaultPaidSpendCapKrw: 0,
+    automaticEnrollment: false,
+    automaticOverage: false,
+    automaticRecharge: false,
+    alertsPercent: [70, 90, 100],
+    longContext: { aboveInputTokensIncludingCache: 100000, allTokenRatesMultiplier: 5 },
+    ratesKrwPerMillionTokens: { input: 250 },
+    ratesKrwPerUnit: { delivery: 0.5 },
+  },
+  application: (event) => ({
+    quantities: { delivery: 1 },
+    incomplete: event.outcome === 'unknown',
+  }),
+  measure: (_cap, usage) => ({
+    quantities: { delivery: usage.detail.delivered ?? usage.units },
+    incomplete: usage.status === 'unknown',
+  }),
+  ceiling: (detail) => (detail.unbounded ? null : { delivery: detail.next ?? 0 }),
+};
+function browser(baseUrl: string) {
+  let cookie = '';
+  return new PlatformClient({
+    baseUrl,
+    fetch: (async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers);
+      headers.set('origin', baseUrl);
+      if (cookie) headers.set('cookie', cookie);
+      const response = await fetch(input, { ...init, headers });
+      cookie = response.headers.get('set-cookie')?.split(';')[0] ?? cookie;
+      return response;
+    }) as typeof fetch,
+  });
+}
+it('publishes a quote, guards the monthly budget and never accepts project or operator money instructions', async () => {
+  const h = await startHarness({ clock, resources: { supply } });
+  try {
+    const alice = browser(h.baseUrl);
+    const bob = browser(h.baseUrl);
+    expect(await alice.pricing()).toEqual(supply.catalog);
+    await expect(alice.statement()).rejects.toMatchObject({ status: 401 });
+    await alice.signUp('a@example.org', 'long-enough-password');
+    await bob.signUp('b@example.org', 'long-enough-password');
+    const p = await alice.createProject('one');
+    const runner = h.client.withToken((await alice.issueKey(p.id, 'test')).secret);
+    const change = { version, month, capKrw: 1000 };
+    expect(await alice.setBudget(change)).toMatchObject({ capKrw: 1000, balanceNanoKrw: '0' });
+    expect(await alice.setBudget({ ...change, projectId: p.id })).toMatchObject({
+      projects: [{ projectId: p.id, capKrw: 1000 }],
+    });
+    expect(await bob.statement(month)).toMatchObject({
+      amountDueKrw: 0,
+      liveBilling: false,
+      budget: { capKrw: 0 },
+      quote: { projects: [] },
+    });
+    await expect(bob.setBudget({ ...change, projectId: p.id })).rejects.toThrow();
+    await expect(h.client.statement()).rejects.toMatchObject({ status: 403 });
+    await expect(runner.setBudget(change)).rejects.toMatchObject({ status: 403 });
+    for (const extra of [
+      { month: '2026-11' },
+      { version: 'stale' },
+      { liveBilling: true },
+      { capKrw: 0.5 },
+      { accountId: 'other' },
+      { capKrw: -1 },
+    ])
+      await expect(alice.setBudget({ ...change, ...extra })).rejects.toMatchObject({ status: 400 });
+    await expect(alice.statement('2026-11')).rejects.toMatchObject({ status: 400 });
+    await expect(alice.statement('2027-01')).rejects.toMatchObject({ status: 400 });
+    expect(await alice.statement()).toMatchObject({
+      version,
+      month,
+      budget: { capKrw: 1000 },
+      quote: { projects: [{ projectId: p.id }] },
+    });
+  } finally {
+    await h.close();
+  }
+});
+
+describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
+  async function world(claim = true) {
+    const storage = make();
+    const owner = 'owner';
+    await storage.transaction((tx) =>
+      tx.putAccount({
+        id: owner,
+        email: 'a@example.org',
+        role: 'member',
+        status: 'active',
+        createdAt: clock().toISOString(),
+        sessionVersion: 1,
+      }),
+    );
+    const directory = new Directory(storage, clock);
+    const projectId = (await directory.createProject('test', {}, owner)).id;
+    const ledger = new Ledger(storage, {
+      clock,
+      resources: { supply },
+      admission: {
+        ...projectLimitsPolicy,
+        reserved: () => ({
+          account: { runs: 10, units: 1000, concurrent: 2 },
+          project: { runs: 10, units: 1000, concurrent: 2 },
+        }),
+      },
+    });
+    const ref = { projectId, runId: 'logical-operation' };
+    const admit = () =>
+      ledger.admit({ ...ref, capability: 'sample@1', request: {}, requestDigest: 'one' });
+    await admit();
+    if (claim) await ledger.claim(ref, 'worker', 60000);
+    return { ledger, owner, ref, admit };
+  }
+  it('stops the worker before calling an outside service and releases its hold after refusal', async () => {
+    const { ledger, owner, ref } = await world(false);
+    let called = false;
+    const worker = new RunWorker(
+      ledger,
+      [
+        {
+          capability: 'sample@1',
+          isAvailable: () => true,
+          async execute(_input, _signal, context) {
+            await context.spending({ units: 0, status: 'reported', detail: { next: 3 } });
+            called = true;
+            return { result: {}, usage: { units: 3, status: 'reported', detail: {} } };
+          },
+        },
+      ],
+      { owner: 'worker', leaseMs: 60000, heartbeatMs: 20000 },
+    );
+    await worker.runOnce(ref);
+    expect(called).toBe(false);
+    expect(await ledger.get(ref.projectId, ref.runId)).toMatchObject({
+      status: 'failed',
+      error: { reason: 'spend_cap' },
+    });
+    expect((await ledger.statement(owner)).budget).toMatchObject({
+      grossNanoKrw: '0',
+      reservedNanoKrw: '0',
+    });
+  });
+  it('does not reuse an authorization after a failed worker vanishes', async () => {
+    const { ledger, owner, ref } = await world();
+    await ledger.spending(ref, 'worker', { units: 0, status: 'reported', detail: { next: 2 } });
+    await ledger.settle(ref, 'worker', {
+      status: 'failed',
+      usage: { units: 1, status: 'reported', detail: {} },
+    });
+    expect(
+      await ledger.spending(ref, 'worker', { units: 0, status: 'reported', detail: { next: 2 } }),
+    ).toBeUndefined();
+    expect((await ledger.statement(owner)).budget).toMatchObject({
+      grossNanoKrw: '0',
+      reservedNanoKrw: '0',
+    });
+  });
+  it('requires atomic permission before outside work, holds only the maximum and fences a replay after deletion', async () => {
+    const { ledger, owner, ref, admit } = await world();
+    const spend = (next: number) =>
+      ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next } });
+    await spend(2);
+    await expect(spend(3)).rejects.toMatchObject({ code: 'quota_exceeded' });
+    expect((await ledger.statement(owner)).budget.reservedNanoKrw).toBe('1000000000');
+    await ledger.settle(ref, 'worker', {
+      status: 'succeeded',
+      result: {},
+      usage: { status: 'reported', units: 1, detail: {} },
+    });
+    await ledger.discard(ref.projectId, ref.runId);
+    await expect(admit()).rejects.toMatchObject({ code: 'run_conflict' });
+    expect(await ledger.statement(owner)).toMatchObject({
+      amountDueKrw: 0,
+      budget: { grossNanoKrw: '500000000', reservedNanoKrw: '0' },
+      quote: { grossNanoKrw: '500000000', unverified: 0 },
+    });
+  });
+  it('holds incomplete or excessive evidence and refuses unbounded work', async () => {
+    const { ledger, owner, ref } = await world();
+    await expect(
+      ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { unbounded: 1 } }),
+    ).rejects.toMatchObject({ code: 'quota_exceeded' });
+    await ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next: 1 } });
+    await ledger.settle(ref, 'worker', {
+      status: 'succeeded',
+      result: {},
+      usage: { status: 'unknown', units: 0, detail: {} },
+    });
+    expect(await ledger.statement(owner)).toMatchObject({
+      budget: { grossNanoKrw: '0', reservedNanoKrw: '500000000' },
+      quote: { unverified: 1 },
+    });
+  });
+});

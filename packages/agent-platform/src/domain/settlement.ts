@@ -1,3 +1,9 @@
+import type {
+  ISupplyMonth,
+  ISupplyTotals,
+  IProjectTotals,
+  ISettlementView,
+} from '../contracts/supply.js';
 import { DomainError } from '../kernel/errors.js';
 
 export interface ISettlementPolicy {
@@ -8,25 +14,8 @@ export interface ISettlementPolicy {
   alertsPercent: readonly number[];
 }
 
-interface ITotals {
-  grossNanoKrw: string;
-  reservedNanoKrw: string;
-}
-
-interface IProjectTotals extends ITotals {
-  projectId: string;
-  /** A narrower gross limit within the account budget, including work covered by free credit. */
-  capKrw?: number;
-}
-
-export interface ISettlementMonth extends ITotals {
+export interface ISettlementMonth extends ISupplyMonth {
   kind: 'month';
-  month: string;
-  version: string;
-  freeMonthlyKrw: number;
-  capKrw: number;
-  recurring: boolean;
-  projects: IProjectTotals[];
 }
 
 export interface ISettlementWallet {
@@ -61,15 +50,6 @@ export type TSettlementRecord =
   | { kind: 'credit'; amountNanoKrw: string; createdAt: string; refundedAt?: string }
   | { kind: 'receipt' };
 
-export interface ISettlementView extends Omit<ISettlementMonth, 'kind' | 'projects'> {
-  projects: (IProjectTotals & { alertsPercent: number[] })[];
-  alertsPercent: number[];
-  paidNanoKrw: string;
-  paidRoundedKrw: number;
-  balanceNanoKrw: string;
-  heldPaidNanoKrw: string;
-}
-
 const SCALE = 1_000_000_000n;
 
 export function krw(value: number): bigint {
@@ -84,8 +64,10 @@ export function nanoKrw(value: string): bigint {
   return BigInt(value);
 }
 
-const round = (value: bigint) => ((value + SCALE / 2n) / SCALE) * SCALE;
-const exposure = (totals: ITotals) => BigInt(totals.grossNanoKrw) + BigInt(totals.reservedNanoKrw);
+/** Round the nonnegative monthly net from nano-KRW to whole KRW, half up. */
+export const roundKrw = (nano: bigint): bigint => (nano + SCALE / 2n) / SCALE;
+const exposure = (totals: ISupplyTotals) =>
+  BigInt(totals.grossNanoKrw) + BigInt(totals.reservedNanoKrw);
 const positive = (value: bigint) => (value > 0n ? value : 0n);
 
 /**
@@ -96,8 +78,9 @@ function amounts(month: ISettlementMonth) {
   const free = krw(month.freeMonthlyKrw);
   const paid = positive(BigInt(month.grossNanoKrw) - free);
   const maximum = positive(exposure(month) - free);
-  const posted = round(paid);
-  const commitment = maximum > paid && maximum > round(maximum) ? maximum : round(maximum);
+  const posted = roundKrw(paid) * SCALE;
+  const roundedMaximum = roundKrw(maximum) * SCALE;
+  const commitment = maximum > paid && maximum > roundedMaximum ? maximum : roundedMaximum;
   return { paid, maximum, posted, held: commitment - posted };
 }
 
@@ -162,7 +145,7 @@ export function settlementView(
   const funded = BigInt(balanceNanoKrw) - BigInt(heldPaidNanoKrw) + posted + held;
   const cap = krw(month.capKrw);
   const limit = krw(month.freeMonthlyKrw) + (cap < funded ? cap : funded);
-  const reached = (totals: ITotals, maximum: bigint) =>
+  const reached = (totals: ISupplyTotals, maximum: bigint) =>
     thresholds.filter((percent) => exposure(totals) * 100n >= maximum * BigInt(percent));
   return {
     ...month,

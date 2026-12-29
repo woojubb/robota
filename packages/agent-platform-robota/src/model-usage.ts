@@ -1,5 +1,6 @@
 import { foldCalls, type TProviderCallObservation } from '@robota-sdk/agent-core';
 import type { IUsage } from '@robota-sdk/agent-platform';
+import { modelSupply, type IModelSupply } from './model-supply.js';
 
 /**
  * What a set of settled model calls used. One unit is one token of the calls whose adapter stated
@@ -7,7 +8,10 @@ import type { IUsage } from '@robota-sdk/agent-platform';
  * estimate, and `unstatedCharges` counts the calls that sum leaves out, so a part never reads as the
  * whole.
  */
-export function callsUsage(calls: readonly TProviderCallObservation[]): IUsage {
+export function callsUsage(
+  calls: readonly TProviderCallObservation[],
+  supply?: IModelSupply,
+): IUsage {
   // Remove estimates before the fold. Otherwise one estimated call makes every billed part of
   // the same turn indistinguishable from an estimate.
   const observed = calls.map((call): TProviderCallObservation =>
@@ -25,6 +29,7 @@ export function callsUsage(calls: readonly TProviderCallObservation[]): IUsage {
   const unstated = cost.status === 'billed' ? (cost.unpriced ?? 0) : counted;
   const charge = {
     modelCalls: counted,
+    ...(supply ? modelSupply(observed, supply) : {}),
     ...(cost.status === 'billed' ? { chargeMicroUsd: cost.amountMicroUsd } : {}),
     ...(unstated > 0 ? { unstatedCharges: unstated } : {}),
   };

@@ -88,3 +88,27 @@ describe('agent.turn@1 usage', () => {
     });
   });
 });
+
+it('reserves the actual session call and withholds an unknown provider charge', async () => {
+  const supply = { model: 'a', longThreshold: 100000, contextWindow: 1000000 };
+  const order: string[] = [];
+  const turn = new RobotaAgentTurn({
+    supply,
+    createProvider: () => statesTokens(() => order.push('called')),
+  });
+  const reservations: number[] = [];
+  const { usage } = await turn.execute(
+    { input: 'hi', model: 'a', maxOutputTokens: 200 },
+    new AbortController().signal,
+    {
+      spending: async (candidate) => {
+        order.push('reserved');
+        reservations.push(candidate.detail.nextOutputMax);
+      },
+    },
+  );
+  expect(order).toEqual(['reserved', 'called']);
+  expect(reservations).toEqual([200]);
+  expect(usage.detail).toMatchObject({ unverifiedCalls: 1, modelCalls: 1, unstatedCharges: 1 });
+  expect(usage.detail).not.toHaveProperty('nextOutputMax');
+});

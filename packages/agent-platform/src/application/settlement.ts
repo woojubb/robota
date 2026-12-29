@@ -1,3 +1,4 @@
+import type { ISettlementView } from '../contracts/supply.js';
 import {
   krw,
   nanoKrw,
@@ -8,7 +9,6 @@ import {
   type ISettlementMonth,
   type ISettlementOperation,
   type ISettlementPolicy,
-  type ISettlementView,
   type ISettlementWallet,
   type TSettlementRecord,
 } from '../domain/settlement.js';

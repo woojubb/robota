@@ -23,18 +23,22 @@ import {
 import { nothingWithinBound } from './length-bound.js';
 import type { IHostedTool, IHostedTools } from './mcp-tools.js';
 import { modelFailure } from './model-failure.js';
+import { modelCeiling, type IModelSupplyPolicy, type IModelSupply } from './model-supply.js';
 import { argumentsJudge, type TJudged } from './tool-arguments.js';
 import { offeredParameters } from './tool-parameters.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
 import type { IWebAccess, IWebSource, IWebUse, IWeatherAccess } from './web-access.js';
 import { checkProjectWeb } from './project-web-execution.js';
-import { createWebTools, type IWebTools } from './web-tools.js';
+import { createWebTools, type IWebTools, type TWebUnit } from './web-tools.js';
 import {
   DEFAULT_OUTPUT_TOKENS,
   estimatedUse,
   failedCallUnits,
   unstatedCall,
 } from './unstated-use.js';
+
+export const DEFAULT_RUN_INSTRUCTIONS =
+  'You are a helpful agent. Use the tools you are given when they help, and answer plainly when you are done.';
 
 /** The conversation as the loop keeps it between segments and runs: plain JSON, no provider objects. */
 export type TLoopMessage =
@@ -71,7 +75,12 @@ interface IBrowserObservation extends IFrameImage {
 /** One model call: the conversation so far, and the tools offered on this call (none on the last). */
 export type TModelCall = (
   messages: TLoopMessage[],
-  options: { tools: IAgentTool[]; signal: AbortSignal; observation?: IBrowserObservation },
+  options: {
+    tools: IAgentTool[];
+    signal: AbortSignal;
+    observation?: IBrowserObservation;
+    supply?: IModelSupply;
+  },
 ) => Promise<IModelReply>;
 
 /**
@@ -134,6 +143,7 @@ export async function runAgentSegment(
   hosted?: IHostedTools,
   webAccess?: IWebAccess,
   weather?: IWeatherAccess,
+  supply?: IModelSupplyPolicy,
 ): Promise<TExecutionOutcome<IAgentRunResult>> {
   // The platform supplies previousRunId as state, outside the normalized request.
   if (request.visualInput && (context.state !== undefined || context.answer !== undefined))
@@ -155,6 +165,7 @@ export async function runAgentSegment(
     (lookup && webAccess) || request.builtins?.weather || request.builtins?.dailyFortune
       ? createWebTools(lookup ? webAccess : undefined, {
           checkGrant,
+          supply: !!supply,
           bounds: lookup
             ? {
                 searches: lookup.searches,
@@ -178,7 +189,21 @@ export async function runAgentSegment(
           use: context.answer === undefined ? undefined : saved?.web,
           spending: async (detail) => {
             const reserved = addUsage(usage, { units: 0, detail, status: 'reported' });
-            await context.spending(reserved);
+            // The provider charge is recorded before a search result can be filtered or
+            // delivered. Retain the same reservation through that update.
+            const next: Record<string, number> = {};
+            if (supply) {
+              if (detail.webReadPages) next.nextReadPage = 1;
+              else if (detail.webBrowserPages) next.nextBrowserPage = 1;
+              else if (
+                !webAccess?.freeSearchOnly &&
+                (detail.webLookupSearches ||
+                  detail.webChargeMicroUsd !== undefined ||
+                  detail.webUnstatedCharges !== undefined)
+              )
+                next.nextPaidSearch = 1;
+            }
+            await context.spending({ ...reserved, detail: { ...reserved.detail, ...next } });
             // A project can withdraw consent while the reservation is in flight. A refusal here
             // stops the external call and leaves final usage at the last actual expenditure.
             if (checkGrant && (detail.webLookupSearches || detail.webPages)) await checkGrant();
@@ -262,7 +287,24 @@ export async function runAgentSegment(
         (observation ? estimateTokens(observation.jpeg) : 0) +
         (observation?.beforeClick ? estimateTokens(observation.beforeClick.jpeg) : 0);
       checkAllowance('agent.run', context.allowance, (usage?.units ?? 0) + prompt);
-      await context.spending(addUsage(usage, estimatedUse(prompt)));
+      const estimate = estimatedUse(prompt);
+      const ceiling =
+        supply &&
+        modelCeiling(
+          supply,
+          request.model,
+          request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS,
+          {
+            model: request.model,
+            system: request.instructions ?? DEFAULT_RUN_INSTRUCTIONS,
+            messages,
+            tools,
+          },
+          !!observation,
+        );
+      await context.spending(
+        addUsage(usage, { ...estimate, detail: { ...estimate.detail, ...ceiling } }),
+      );
       if (signal.aborted) throw new ExecutionError('cancelled', 'The run was cancelled');
       let reply: IModelReply;
       try {
@@ -270,6 +312,7 @@ export async function runAgentSegment(
           tools,
           signal,
           ...(observation ? { observation } : {}),
+          ...(supply && ceiling ? { supply: { ...supply, ceilings: [ceiling] } } : {}),
         });
       } catch (error) {
         const maxOutput = request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
@@ -395,7 +438,9 @@ export async function runAgentSegment(
           outcome.sources,
           capture,
         );
-        await context.report([step]);
+        const delivered = await context.report([step]);
+        if (supply && delivered && !signal.aborted && !server && !outcome.isError && outcome.unit)
+          usage = addUsage(usage, { units: 0, detail: { [outcome.unit]: 1 }, status: 'reported' });
       }
       if (browserRequested && !freshJpeg) await web?.close();
       if (asked.length > 0) {
@@ -544,6 +589,7 @@ async function callTool(
   isError: boolean;
   sources?: IWebSource[];
   capture?: IBrowserCapture;
+  unit?: TWebUnit;
 }> {
   if (!source)
     return {
