@@ -1,4 +1,4 @@
-import type { IRunEvent } from '../../contracts/index.js';
+import type { IRunEvent, IResourceEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import type {
   IAccount,
@@ -24,6 +24,7 @@ interface IState {
   retiredRuns: Map<string, string>;
   days: Map<string, IDayTotals>;
   events: IRunEvent[];
+  resources: Map<string, IResourceEvent>;
   webhooks: Map<string, IWebhook>;
   banned: Map<string, true>;
 }
@@ -39,6 +40,7 @@ export class MemoryStorage implements IRecordStorage {
     retiredRuns: new Map(),
     days: new Map(),
     events: [],
+    resources: new Map(),
     webhooks: new Map(),
     banned: new Map(),
   };
@@ -66,6 +68,7 @@ export class MemoryStorage implements IRecordStorage {
       retiredRuns,
       days,
       events,
+      resources,
       webhooks,
       banned,
     } = this.state;
@@ -131,6 +134,7 @@ export class MemoryStorage implements IRecordStorage {
         for (const at of [...retiredRuns.keys()])
           if (at.startsWith(`${id}/`)) remove(retiredRuns, at);
         for (const at of [...days.keys()]) if (at.startsWith(`${id}/`)) remove(days, at);
+        for (const at of resources.keys()) if (at.startsWith(`${id}/`)) remove(resources, at);
         remove(webhooks, id);
       },
 
@@ -247,6 +251,22 @@ export class MemoryStorage implements IRecordStorage {
             .filter(([at]) => at.startsWith(prefix))
             .map(([at, totals]) => [at.slice(prefix.length), { ...totals }]),
         );
+      },
+      getResource: async (projectId, id) => clone(resources.get(key(projectId, id))),
+      putResource: async (projectId, event) => write(resources, key(projectId, event.id), event),
+      visitResources: async (projectId, from, through, visit) => {
+        for (const e of events) {
+          if (
+            e.projectId === projectId &&
+            e.type === 'run.finished' &&
+            e.at >= from &&
+            e.at <= through
+          )
+            visit(clone(e));
+        }
+        for (const [id, e] of resources) {
+          if (id.startsWith(projectId + '/') && e.at >= from && e.at <= through) visit(clone(e));
+        }
       },
       appendEvent: async (event) => {
         events.push({ ...clone(event), seq: events.length + 1 });

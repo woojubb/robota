@@ -27,6 +27,7 @@ import { LISTS, type ICoreHandle } from './core';
 import type { IFeature } from './feature';
 import type { IHost, IPorts } from './ports';
 import { createRouter, refusalBody, type IPersonAnswer, type IPersonRequest } from './routes';
+import { createUsage } from './usage';
 
 export interface IPerson {
   /** Makes the tables and what stands in them at first; again it changes nothing. */
@@ -62,6 +63,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
   const mcpApprovals = createMcpApprovals(core, ports);
   const delivery = createDelivery(core, ports, host);
   const profile = createProfile(core, ports, host);
+  const usage = createUsage(core, host, ports);
   // In the order in which due work is done: what the person set a time for comes first.
   const features: IFeature[] = [
     profile.feature,
@@ -77,6 +79,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     own.feature,
     turns.feature,
     memory.feature,
+    usage.feature,
   ];
   const agent = createAgent(core, ports, host, () => features.flatMap((part) => part.tools ?? []));
   const data = createData(core, ports, host, () => features);
@@ -110,6 +113,7 @@ export function createPerson(sql: ISql, runtime: IObjectRuntime, host: IHost): I
     delivery: delivery.port,
     profile: profile.port,
     agent: agent.port,
+    usage: usage.port,
   } satisfies IPorts);
   core.attach(features);
   const route = createRouter(ROUTES, handlers, runtime.log);

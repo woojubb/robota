@@ -6,6 +6,7 @@ import type {
   IAccountView,
   ILimits,
   IRunEvent,
+  IResourceEvent,
   IUsage,
   TRouteAuth,
   TRouteName,
@@ -116,6 +117,15 @@ export interface IRunRecords {
    */
   appendEvent(event: Omit<IRunEvent, 'seq'>): Promise<void>;
   readEvents(after: number, limit: number): Promise<IRunEvent[]>;
+  /** Read only completed work and independent application observations for this UTC range. */
+  visitResources(
+    projectId: string,
+    from: string,
+    through: string,
+    visit: (event: IRunEvent | IResourceEvent) => void,
+  ): Promise<void>;
+  getResource(projectId: string, id: string): Promise<IResourceEvent | undefined>;
+  putResource(projectId: string, event: IResourceEvent): Promise<void>;
 }
 
 export interface ITransactional<TTx> {

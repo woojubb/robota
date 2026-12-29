@@ -1,4 +1,4 @@
-import type { IRunEvent } from '../../contracts/index.js';
+import type { IRunEvent, IResourceEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import {
   ACCOUNT_USAGE_END,
@@ -39,6 +39,9 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS runs_end_user ON runs (project_id, json_extract(body, '$.endUserId')) WHERE json_extract(body, '$.endUserId') IS NOT NULL",
   'CREATE TABLE IF NOT EXISTS usage_days (project_id TEXT NOT NULL, day TEXT NOT NULL, capability TEXT NOT NULL, units INTEGER NOT NULL, runs INTEGER NOT NULL, PRIMARY KEY (project_id, day, capability))',
   'CREATE TABLE IF NOT EXISTS run_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL)',
+  "CREATE INDEX IF NOT EXISTS finished_by_project ON run_events(json_extract(body, '$.projectId'), json_extract(body, '$.at')) WHERE json_extract(body, '$.type') = 'run.finished'",
+  'CREATE TABLE IF NOT EXISTS resource_events (project_id TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(project_id,id))',
+  'CREATE INDEX IF NOT EXISTS resource_window ON resource_events(project_id, at)',
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS connections (project_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, name))',
   'CREATE TABLE IF NOT EXISTS webhooks (project_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
@@ -46,7 +49,7 @@ const SCHEMA = [
 ];
 
 /** Storage shape, apart from the version of serialized account and run records. */
-const STORAGE_SCHEMA_VERSION = 2;
+const STORAGE_SCHEMA_VERSION = 3;
 
 export class SqliteStorage implements IRecordStorage {
   constructor(private readonly sql: ISqlExecutor) {
@@ -143,6 +146,7 @@ export class SqliteStorage implements IRecordStorage {
           'runs',
           'retired_runs',
           'usage_days',
+          'resource_events',
           'webhooks',
         ])
           sql.run(`DELETE FROM ${table} WHERE project_id = ?`, id);
@@ -363,6 +367,54 @@ export class SqliteStorage implements IRecordStorage {
               { units: Number(row.units), runs: Number(row.runs) },
             ]),
         ),
+      getResource: async (projectId, id) =>
+        one<IResourceEvent>(
+          sql.all('SELECT body FROM resource_events WHERE project_id=? AND id=?', projectId, id),
+        ),
+      putResource: async (projectId, event) =>
+        sql.run(
+          'INSERT INTO resource_events(project_id,id,at,body) VALUES (?,?,?,?)',
+          projectId,
+          event.id,
+          event.at,
+          JSON.stringify(event),
+        ),
+      visitResources: async (projectId, from, through, visit) => {
+        // Keyset pages keep a year of activity out of memory. Break ties by the row's immutable id.
+        for (const source of [
+          {
+            table: 'run_events',
+            scope:
+              "json_extract(body, '$.type') = 'run.finished' AND json_extract(body, '$.projectId')",
+            time: "json_extract(body, '$.at')",
+          },
+          { table: 'resource_events', scope: 'project_id', time: 'at' },
+        ]) {
+          let at = from;
+          let last = 0;
+          const pageSize = 128;
+          for (;;) {
+            const rows = sql.all(
+              `SELECT rowid AS cursor, body FROM ${source.table} WHERE ${source.scope} = ?
+               AND ${source.time} BETWEEN ? AND ? AND (${source.time},rowid) > (?,?)
+               ORDER BY ${source.time},rowid LIMIT ?`,
+              projectId,
+              at,
+              through,
+              at,
+              last,
+              pageSize,
+            );
+            for (const row of rows) {
+              last = Number(row.cursor);
+              const event = JSON.parse(String(row.body)) as IResourceEvent | IRunEvent;
+              at = event.at;
+              visit('type' in event ? { ...event, seq: last } : event);
+            }
+            if (rows.length < pageSize) break;
+          }
+        }
+      },
       appendEvent: async (event) =>
         sql.run('INSERT INTO run_events (body) VALUES (?)', JSON.stringify(event)),
       readEvents: async (after, limit) =>

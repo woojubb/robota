@@ -12,6 +12,7 @@ import {
 import { runDiagram } from '../diagram.js';
 import { el, facts, link, table } from '../dom.js';
 import { ANSWER_TIMEOUT_MS } from '../../contracts/defaults.js';
+import { MAX_RESOURCE_DAYS } from '../../contracts/index.js';
 import { REQUEST_ERRORS, RUN_ERRORS, minutes } from '../format.js';
 import {
   WEBHOOK_CHECK_JAVASCRIPT,
@@ -190,12 +191,36 @@ curl "{{api}}/v1/project/capabilities" \\
           'Retired ids take permanent space. Track unique retirements and ask your operator about capacity before you run out. For `project-retired-ids` or `service-retired-ids`, keep the original request, leave cleanup pending and contact the operator to increase capacity. These limits never reset at midnight.',
         ),
         words(
-          'What the limits leave when a run starts, or goes on after your answer, also bounds its work: a run that reaches it ends as `failed` and says so in `error.reason`. What a run used is in its `usage`, also when it fails or is cancelled. `unknown` means nobody could say how much, which counts as zero.',
+          'A run that reaches its allowance ends as `failed` and says why in `error.reason`. Check `usage` even after failure or cancellation. A status of `unknown` means some or all of the measurement was unavailable. The run may still report a quantity or an estimate.',
         ),
         words(
           'Your account may have limits of its own over all its projects, on what it uses and on how many runs it starts in a day, and the capacity every account shares can run out. `account` says what yours used and started today, and `sharedUsedUp` names the capabilities nobody can run until 00:00 UTC. What a project has left is the least of all of these.',
         ),
         codeBlock({ title: 'GET /v1/usage', language: 'json', source: usageBody(capability) }),
+      ],
+    },
+    {
+      id: 'resources',
+      title: 'Usage by service',
+      content: [
+        words(
+          `Open Usage in a project or call \`GET /v1/usage/resources\` with its key. Include both \`from\` and \`to\` as UTC dates, up to ${MAX_RESOURCE_DAYS} days inclusive. Start with all services. Use exact \`service\` and \`action\` values from the returned rows to narrow the report.`,
+        ),
+        codeBlock({
+          title: 'Project usage for a month',
+          language: 'bash',
+          source: `curl "{{api}}/v1/usage/resources?from=2026-12-01&to=2026-12-31" \\
+  -H "Authorization: Bearer {{key}}"`,
+        }),
+        words(
+          'The Console uses `GET /v1/projects/{projectId}/usage/resources` with your account and the same filters. The report counts a run on its UTC finish date. The daily allowance can count parts of a long run on different days.',
+        ),
+        words(
+          'Compare `quantity` only within the same service, action and unit. Check `source` and `outcome` separately. Platform rows describe finished runs. Application rows count logical operations on the UTC date the application observed them. Retrying the same observation adds nothing. An accepted message has no guarantee of delivery. Older records may lack a breakdown, and unreported activity produces no rows.',
+        ),
+        words(
+          'The total `costMicroUsd` already includes the known costs for this selection. Divide by 1,000,000 for USD. A row without this field has no separate cost. A value of `null` means unavailable, while `0` is a reported zero. If `costIncomplete` or `quantityIncomplete` is true, only the known part is shown. Provider costs do not set the price of your plan.',
+        ),
       ],
     },
     {

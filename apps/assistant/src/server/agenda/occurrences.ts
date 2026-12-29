@@ -55,7 +55,7 @@ export function occurrenceId(entry: IEntry, dueAt: number): string {
 
 export const entryOfOccurrence = (id: string): string => id.split('-').slice(0, -2).join('-');
 
-export function createOccurrences(sql: ISql) {
+export function createOccurrences(sql: ISql, onTold: () => void) {
   return {
     waitUntil: () => number(sql.all(FREQUENT.waitUntil)[0]?.['at']) ?? undefined,
     waitedFor: (now: number) => sql.all(FREQUENT.waitedFor, now).map((row) => String(row['id'])),
@@ -127,6 +127,7 @@ export function createOccurrences(sql: ISql) {
         made.eventAt,
         now,
       );
+      if (changed.length === 1) onTold();
       return changed.length === 1;
     },
     finish: (id: string) =>

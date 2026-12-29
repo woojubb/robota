@@ -6,6 +6,8 @@ The server Robota deploys: `@robota-sdk/agent-platform` composed with the Robota
 
 ## Contract
 
+- Only operator-created application projects can attest to their own scheduled triggers and outbound message outcomes. Such observations carry no price, content or recipient. A project cannot attach them to another project or turn them into platform measurements.
+
 - The standalone role serves the gateway, the console and an in-process executor; with a database path it keeps its data in SQLite, otherwise in memory.
 - The executor role serves only the dispatch endpoint and reaches its data host through the internal token and data URL.
 - On Cloudflare the Worker is the gateway and sweeps on a cron trigger, a SQLite-backed Durable Object is the data host, and the executor runs in containers that start on dispatch and sleep when idle for longer than a segment may run; there is more than one, and a dispatch one cannot take moves to another, so a deploy, which replaces them one at a time, leaves one taking runs. Their image holds only the executor and builds reproducibly, so a change outside the executor does not replace them. The container reaches the data host only through an outbound handler, with the executor token, so a compromised executor can claim and settle runs but read nothing else. The Worker serves over https only: it sends a read asked for over http there and refuses anything else, so a key or a password sent in the clear is never used. It answers on two hostnames by role: the API host serves machines with bearer credentials only and no console or sign-in, and the console host serves people with sign-in and management but not the key-based run API, so the session cookie never reaches the API.

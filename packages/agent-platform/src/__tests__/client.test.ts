@@ -40,6 +40,23 @@ const refusalOf = (work: Promise<unknown>): Promise<PlatformApiError> =>
 
 afterEach(() => vi.restoreAllMocks());
 
+it('omits absent resource filters on both routes and passes supplied values to the server', async () => {
+  const { client, called } = reach(json({ rows: [] }));
+  const dates = { from: '2026-12-01', to: '2026-12-31' };
+  const all = { ...dates, service: undefined, action: undefined };
+  await client.resourceUsage(all);
+  await client.projectResourceUsage('p_1', all);
+  await client.resourceUsage({ ...all, service: 'web' });
+  await client.projectResourceUsage('p_1', { ...all, action: '' });
+  const period = '?from=2026-12-01&to=2026-12-31';
+  expect(called()).toEqual([
+    `GET /v1/usage/resources${period}`,
+    `GET /v1/projects/p_1/usage/resources${period}`,
+    `GET /v1/usage/resources${period}&service=web`,
+    `GET /v1/projects/p_1/usage/resources${period}&action=`,
+  ]);
+});
+
 describe('a refusal', () => {
   it('for a limit says which one and when it starts over', async () => {
     const detail = { reason: 'project-units', resetsAt: '2026-12-20T00:00:00.000Z' };

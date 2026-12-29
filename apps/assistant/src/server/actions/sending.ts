@@ -1,8 +1,8 @@
 /** Sends an approved letter, and never a second time when the first may have gone out. */
 import { fill, visible } from '@robota-sdk/service-kit';
 
-import type { TActionState } from '../../shared/contract';
 import { ask, LOST_MS, mailOut } from '../delivery/outside';
+import { CHECK_ADDRESS } from '../directory/people';
 import { receiptsFor, type TReceipt } from '../messages/post';
 import { letterMail } from '../messages/post/mails';
 import type { ICore } from '../person/core';
@@ -40,8 +40,15 @@ export function createSending(
     return mailOut(host, 'letter', letterMail({ letter, from, locale, stopLink }));
   }
 
-  function end(action: TLetterAction, state: TActionState, said: keyof TReceipt['letter']) {
+  function end(
+    action: TLetterAction,
+    state: 'done' | 'unknown' | 'refused',
+    said: keyof TReceipt['letter'],
+  ) {
     rows.end(action.id, state);
+    const outcome = { done: 'accepted', unknown: 'unknown', refused: 'failed' } as const;
+    if (action.payload.letter.to !== CHECK_ADDRESS)
+      ports.usage.mail('letter', said === 'stopped' ? 'cancelled' : outcome[state]);
     ports.thread.refresh('action', action.id);
     const text = receiptsFor(ports.profile.get()).letter[said];
     ports.thread.add({

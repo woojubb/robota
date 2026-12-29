@@ -36,7 +36,7 @@ describe('agent.turn@1 usage', () => {
     const outcome = await turn.execute({ input: 'hi', model: 'a' }, new AbortController().signal);
     expect(outcome.usage).toEqual({
       units: 150,
-      detail: { promptTokens: 120, completionTokens: 30, unstatedCharges: 1 },
+      detail: { modelCalls: 1, promptTokens: 120, completionTokens: 30, unstatedCharges: 1 },
       status: 'reported',
     });
   });
@@ -54,7 +54,7 @@ describe('agent.turn@1 usage', () => {
       code: 'cancelled',
       usage: {
         units: 150,
-        detail: { promptTokens: 120, completionTokens: 30, unstatedCharges: 1 },
+        detail: { modelCalls: 1, promptTokens: 120, completionTokens: 30, unstatedCharges: 1 },
         status: 'reported',
       },
     });

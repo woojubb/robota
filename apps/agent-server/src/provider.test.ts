@@ -40,7 +40,7 @@ describe('the model provider', () => {
       expect(outcome).toMatchObject({ result: { output: 'ok' } });
       expect(outcome.usage).toEqual({
         units: 15,
-        detail: { promptTokens: 12, completionTokens: 3, chargeMicroUsd: 38 },
+        detail: { modelCalls: 1, promptTokens: 12, completionTokens: 3, chargeMicroUsd: 38 },
         status: 'reported',
       });
     },

@@ -8,9 +8,23 @@ import type { IUsage } from '@robota-sdk/agent-platform';
  * whole.
  */
 export function callsUsage(calls: readonly TProviderCallObservation[]): IUsage {
-  const { calls: counted, usageUnknown, promptTokens, completionTokens, cost } = foldCalls(calls);
+  // Remove estimates before the fold. Otherwise one estimated call makes every billed part of
+  // the same turn indistinguishable from an estimate.
+  const observed = calls.map((call): TProviderCallObservation =>
+    'cost' in call && call.cost.status === 'estimated'
+      ? { ...call, cost: { status: 'unknown', reason: 'charge-unavailable' } }
+      : call,
+  );
+  const {
+    calls: counted,
+    usageUnknown,
+    promptTokens,
+    completionTokens,
+    cost,
+  } = foldCalls(observed);
   const unstated = cost.status === 'billed' ? (cost.unpriced ?? 0) : counted;
   const charge = {
+    modelCalls: counted,
     ...(cost.status === 'billed' ? { chargeMicroUsd: cost.amountMicroUsd } : {}),
     ...(unstated > 0 ? { unstatedCharges: unstated } : {}),
   };

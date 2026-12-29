@@ -65,7 +65,10 @@ describe('looking things up from the executor', () => {
     expect(outcome.usage).toEqual({
       units: 30,
       detail: {
+        modelCalls: 2,
         promptTokens: 24,
+        webLookupSearches: 1,
+        webChargeMicroUsd: 2_274,
         completionTokens: 6,
         webSearches: 1,
         chargeMicroUsd: 38 + 2_274 + 38,

@@ -18,7 +18,11 @@ export const estimatedUse = (units: number): IUsage => ({
 
 /** A call that stated neither its tokens nor its charge, counted as `units`. */
 export const unstatedCall = (units: number): IUsage => {
-  const call: IUsage = { units: 0, detail: { unstatedCharges: 1 }, status: 'reported' };
+  const call: IUsage = {
+    units: 0,
+    detail: { modelCalls: 1, unstatedCharges: 1 },
+    status: 'reported',
+  };
   return units > 0 ? addUsage(call, estimatedUse(units)) : call;
 };
 

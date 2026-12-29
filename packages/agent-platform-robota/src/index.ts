@@ -32,6 +32,7 @@ export { McpSignInExecutor } from './mcp-sign-in.js';
 export { egressFetch } from './egress-fetch.js';
 export { isInternalName, pageAddress } from './contract/page-address.js';
 export * from './web-access.js';
+export { runResourceMeters } from './resource-usage.js';
 export * from './lookup-router.js';
 export { McpToolsExecutor } from './mcp-tools.js';
 export { FixtureAgentRun, FixtureAgentTurn } from './fixture-executor.js';

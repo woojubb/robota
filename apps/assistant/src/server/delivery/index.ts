@@ -75,7 +75,10 @@ export function createDelivery(core: ICore, ports: IPorts, host: IHost) {
 
   const feature = {
     name: 'delivery',
-    tables: [[DEVICE_TABLE, ...PENDING_TABLES]],
+    tables: [
+      [DEVICE_TABLE, ...PENDING_TABLES],
+      ['ALTER TABLE deliveries ADD COLUMN shown INTEGER NOT NULL DEFAULT 0'],
+    ],
     routes: {
       'PUT /devices': ({ body, session }) => ({ devices: devices.keep(body, session) }),
       'DELETE /devices': ({ body }) => {
@@ -89,7 +92,7 @@ export function createDelivery(core: ICore, ports: IPorts, host: IHost) {
         if (pos < 1) refuse('invalid');
         core.change(() => {
           ports.profile.visited();
-          pending.shown(pos);
+          mailing.shown(pos);
         });
         return {};
       },

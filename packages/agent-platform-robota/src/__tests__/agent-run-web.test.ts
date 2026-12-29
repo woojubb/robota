@@ -455,6 +455,9 @@ describe('web in the agent loop', () => {
       detail: {
         promptTokens: 30,
         webSearches: 2,
+        webLookupSearches: 2,
+        webChargeMicroUsd: 2_274 + 5_791,
+        webUnstatedCharges: 1,
         chargeMicroUsd: 3 * 38 + 2_274 + 5_791,
         unstatedCharges: 1,
       },
@@ -994,7 +997,11 @@ describe('web and history on a host with the stand-in agent', () => {
       'https://example.com/observation',
       'https://example.com/forecast',
     ]);
-    expect(body.usage?.detail).toMatchObject({ webSearches: 2 });
+    expect(body.usage?.detail).toMatchObject({
+      webSearches: 2,
+      weatherForecasts: 1,
+      weatherObservations: 1,
+    });
   });
 
   it('still calls the first function tool with the input, after a search and beside history', async () => {

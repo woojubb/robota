@@ -61,12 +61,21 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   query. Its independent daily limits count attempts. No query or results go to an agent, a conversation,
   logs, an export or persistent storage. Closing the dialog clears the results.
 - The amounts the pages state are the ones the server keeps.
+- Desk reports resource observations to its own project. A scheduled occurrence counts once when
+  committed to the conversation, even without a model. Recovery wakes and repeat notifications do
+  not create a second occurrence. One reminder mail or letter has one outcome across attempts.
+  Acceptance confirms handoff to the mail service. An unresolved handoff stays unknown. Account
+  mail and delivery checks are excluded.
 
 ## Invariants
 
 - One object for each person holds all of their data, and one directory holds who there is and the counts over
   everybody. An object nobody signed in to stays empty.
 - The object talks to the outside only beside what it writes: a slow service never holds back the next reminder.
+- Reporting carries only an opaque event identity, the observed time, resource dimensions and outcome.
+  Retries preserve these fields across restarts and day boundaries. Missing observations are possible
+  after queue saturation, storage failure or a day without acknowledgement. Reporting cannot block
+  an occurrence, repeat a delivery, change an allowance or establish a customer charge.
 - Every run is stored with its exact request before it is sent, and has an id of its own. A tool's effect and answer are kept together; a lost answer reuses them. Every run it started is settled and deleted.
 
 ## Non-goals

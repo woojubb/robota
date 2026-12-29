@@ -265,6 +265,36 @@ describe('approving a letter', () => {
   });
 });
 
+it('records one decision per letter and excludes check mail and private text', async () => {
+  const events: unknown[] = [];
+  let next = 0;
+  const { s, propose, decide } = setting({
+    resources: {
+      newId: () => '00000000-0000-4000-8000-' + String(++next).padStart(12, '0'),
+      record: async (event) => {
+        events.push(event);
+        return { recorded: true };
+      },
+    },
+  });
+  const cancelled = propose();
+  await decide(cancelled, { approve: false });
+  await decide(cancelled, { approve: false });
+  const sent = propose(LETTER, 'call-2');
+  await decide(sent, { approve: true });
+  await decide(sent, { approve: true });
+  await s.calm();
+  await s.until(NOW + DAY);
+  await decide(propose({ ...LETTER, to: 'check@example.com' }, 'call-3'), { approve: true });
+  await s.calm();
+  await s.until(NOW + DAY + MINUTE);
+  expect(events).toMatchObject([
+    { service: 'email', action: 'letter', unit: 'message', outcome: 'cancelled' },
+    { service: 'email', action: 'letter', unit: 'message', outcome: 'accepted' },
+  ]);
+  expect(JSON.stringify(events)).not.toMatch(/example|Friday|Seven|turn-1|run-1/u);
+});
+
 describe('the letters of a day', () => {
   const approve = async (one: ReturnType<typeof setting>, call: string) => {
     const { status } = await one.decide(one.propose(LETTER, call), { approve: true });
