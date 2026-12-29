@@ -17,7 +17,14 @@ vi.mock('cloudflare:workers', () => ({
 vi.mock('@cloudflare/containers', () => ({
   Container: class {},
   ContainerProxy: class {},
-  getContainer: (binding: { delivered?: string[]; fail?: string }, name: string) => ({
+  getContainer: (
+    binding: {
+      delivered?: string[];
+      fail?: string;
+      states?: Record<string, string[]>;
+    },
+    name: string,
+  ) => ({
     fetch: async (req: Request) => {
       binding.delivered?.push(name);
       if (req.method === 'GET' && new URL(req.url).pathname === '/healthz') {
@@ -26,8 +33,13 @@ vi.mock('@cloudflare/containers', () => ({
       }
       return new Response(null, { status: 202 });
     },
-    attestedConfigState: async () =>
-      ['executor-2', 'executor-3'].includes(name) ? 'stopped' : 'fresh',
+    attestedConfigState: async (version: string) => {
+      if (version !== 'fixture-version') return 'stale';
+      return (
+        binding.states?.[name]?.shift() ??
+        (['executor-2', 'executor-3'].includes(name) ? 'stopped' : 'fresh')
+      );
+    },
   }),
 }));
 

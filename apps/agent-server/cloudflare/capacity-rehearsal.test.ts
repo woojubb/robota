@@ -3,6 +3,7 @@ import { createDurableObjectSqlExecutor } from '@robota-sdk/agent-platform/cloud
 import { expect, it } from 'vitest';
 
 import { hostedResources } from '../src/resource-policy.js';
+import { supply } from '../src/supply.js';
 import rates from '../src/supply-rates.json' with { type: 'json' };
 import { hostedAdmission, hostedLimits, memberCeilings, type TSupplyAssignment } from './limits.js';
 import { standInStorage, startWorker } from './stand-in.js';
@@ -18,7 +19,7 @@ const full = process.env.VITEST_CAPACITY_FULL === '1';
 
 async function rehearsal(grant?: ReturnType<TSupplyAssignment>, bytes?: number) {
   const storage = standInStorage();
-  const owner = 'test-owner';
+  const owner = 'a_' + 'x'.repeat(16);
   const assignment: TSupplyAssignment = (id) => (id === owner ? grant : undefined);
   const limits = hostedLimits({});
   let time = Date.UTC(2027, 0, 1);
@@ -33,6 +34,7 @@ async function rehearsal(grant?: ReturnType<TSupplyAssignment>, bytes?: number) 
       createdAt,
       sessionVersion: 1,
     });
+    if (grant === 'peak') return;
     // Isolated SQLite only. This is a synthetic receipt to cover 41,600 two-call runs with searches.
     const settlement = new Settlement(tx, { ...rates, version: rates.id }, createdAt);
     const fundedCents = rates.minimumTopUpUsdCents + 1_000 * rates.topUpIncrementUsdCents;
@@ -41,7 +43,16 @@ async function rehearsal(grant?: ReturnType<TSupplyAssignment>, bytes?: number) 
   });
   const host = createDataHost({
     storage: records,
-    resources: hostedResources,
+    resources:
+      grant === 'peak'
+        ? {
+            ...hostedResources,
+            supply: {
+              ...supply,
+              sponsoredMonthlyUsdCents: (id) => (id === owner ? 65000 : undefined),
+            },
+          }
+        : hostedResources,
     gatewayTokens: ['test-gateway-00001'],
     executorTokens: ['test-executor-00001'],
     admission: hostedAdmission(limits, assignment, () => bytes ?? storage.sql.databaseSize),
@@ -50,6 +61,7 @@ async function rehearsal(grant?: ReturnType<TSupplyAssignment>, bytes?: number) 
   });
   return {
     storage,
+    records,
     owner,
     directory: host.directory,
     ledger: host.ledger,
@@ -69,14 +81,19 @@ const submit = (projectId: string, runId: string) => ({
 });
 
 it('routes a Worker submission by trusted directory identity through the gateway and RPC', async () => {
-  const { storage, project, owner, directory } = await rehearsal();
+  const { storage, records, project, owner, directory } = await rehearsal();
   try {
     const reserved = await project();
     const free = await project();
     const delivered: string[] = [];
     const worker = startWorker(
       {
-        RESERVED_CAPACITY: { ownerId: owner, projects: { [reserved]: 'standard' } },
+        SPONSORED_CAPACITY: JSON.stringify({
+          ownerId: owner,
+          projectId: reserved,
+          tier: 'peak',
+          monthlyUsdCents: 65000,
+        }),
         EXECUTOR: { delivered },
       },
       storage,
@@ -98,9 +115,13 @@ it('routes a Worker submission by trusted directory identity through the gateway
     };
     expect(await send(reserved)).toMatchObject({
       dailyUnitLimit: 20_000_000,
-      maxConcurrentRuns: 4,
+      maxConcurrentRuns: 6,
       dailyRunLimit: 2_000,
       admitted: { 'agent.run@1': { runs: 1, units: 0 } },
+    });
+    await records.transaction(async (tx) => {
+      const ledger = new Settlement(tx, { ...rates, version: rates.id }, new Date().toISOString());
+      expect(await ledger.find(owner, reserved, 'run-000001')).toMatchObject({ sponsored: true });
     });
     const ordinary = await send(free);
     expect(ordinary).toMatchObject({ dailyUnitLimit: 1_000_000 });
@@ -218,7 +239,7 @@ it.for([
 ] as const)(
   'sustains the %s reservation for %i second segments',
   async ([grant, seconds, slots], { annotate }) => {
-    const { project, owner, ledger, tick, storage } = await rehearsal(grant);
+    const { project, owner, ledger, tick, storage, records } = await rehearsal(grant);
     const projectId = await project();
     const active: { runId: string; due: number }[] = [];
     let completed = 0;
@@ -272,7 +293,25 @@ it.for([
       expect(statement.amountDueUsdCents).toBe(0);
       expect(statement.budget.reservedPicoUsd).toBe('0');
       expect(statement.quote.unverified).toBe(0);
-      expect(statement.budget.grossPicoUsd).toBe(statement.quote.grossPicoUsd);
+      if (grant === 'peak') {
+        expect(statement.budget).toMatchObject({
+          capUsdCents: 0,
+          balancePicoUsd: '0',
+          grossPicoUsd: '0',
+        });
+        const totals = await records.transaction((tx) =>
+          tx.getSettlement(
+            owner,
+            'USD/' + JSON.stringify(['sponsorship', projectId, statement.month]),
+          ),
+        );
+        expect(totals).toMatchObject({
+          grossPicoUsd: statement.quote.grossPicoUsd,
+          reservedPicoUsd: '0',
+        });
+      } else {
+        expect(statement.budget.grossPicoUsd).toBe(statement.quote.grossPicoUsd);
+      }
       expect(BigInt(statement.quote.grossPicoUsd)).toBe(14_546_400_000n * BigInt(count));
     } finally {
       storage.close();

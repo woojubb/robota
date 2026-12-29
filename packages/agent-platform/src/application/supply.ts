@@ -18,8 +18,12 @@ export function requireSupply(policy?: ISupplyPolicy) {
   return policy;
 }
 
-function wallet(tx: IRunRecords, { catalog }: ISupplyPolicy, now: string) {
-  return new Settlement(tx, { ...catalog, version: catalog.id }, now);
+function wallet(
+  tx: IRunRecords,
+  { catalog, sponsoredMonthlyUsdCents }: ISupplyPolicy,
+  now: string,
+) {
+  return new Settlement(tx, { ...catalog, version: catalog.id, sponsoredMonthlyUsdCents }, now);
 }
 
 export function setBudget(

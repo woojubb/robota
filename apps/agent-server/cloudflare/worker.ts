@@ -31,7 +31,7 @@ import {
   hostedAdmission,
   hostedLimits,
   memberCeilings,
-  supplyAssignment,
+  deploymentCapacity,
   networkOf,
   type IHostedLimits,
   type ILimitVariables,
@@ -39,6 +39,7 @@ import {
 import { EXECUTORS, RESERVED, executorPool } from './executor-pool.js';
 import { webOffer } from '../src/web-offer.js';
 import { hostedResources } from '../src/resource-policy.js';
+import { supply } from '../src/supply.js';
 import { BROWSER_HOST, toBrowser } from './browser.js';
 import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
@@ -188,7 +189,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
   constructor(ctx: DurableObjectState, env: IEnv) {
     super(ctx, env);
     const limits = hostedLimits(env);
-    const assignment = supplyAssignment(env.RESERVED_CAPACITY);
+    const { assignment, sponsoredMonthlyUsdCents } = deploymentCapacity(env);
     this.host = createDurableObjectDataHost(ctx.storage, {
       directory: { lockConnectionKinds: true },
       gatewayTokens: list(env.GATEWAY_TOKEN),
@@ -198,7 +199,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: signUpOpen(env) },
       admission: hostedAdmission(limits, assignment, () => ctx.storage.sql.databaseSize),
-      resources: hostedResources,
+      resources: { ...hostedResources, supply: { ...supply, sponsoredMonthlyUsdCents } },
       memberCeilings: memberCeilings(limits, assignment),
       runRetentionDays: retentionDays(env),
       defer: (work) => ctx.waitUntil(work),
@@ -521,20 +522,31 @@ async function checkCapacity(request: Request, env: IEnv, ctx: ExecutionContext)
   const usage = identity.ok ? ((await identity.json()) as { projectId?: string }) : undefined;
   if (usage?.projectId !== env.CAPACITY_CHECK_PROJECT)
     return refuse(403, 'forbidden', 'Delivery project required');
-  const healthy = await Promise.all(
-    RESERVED.map(async (name) => {
-      try {
-        const response = await getContainer(env.EXECUTOR, name).fetch(
-          new Request('http://executor.internal/healthz'),
-        );
-        return response.ok && (await response.json<{ ok?: boolean }>()).ok === true;
-      } catch {
-        return false;
-      }
-    }),
-  );
-  if (!healthy.every(Boolean)) return refuse(503, 'internal', 'Reserved executor unavailable');
-  return Response.json({ verified: healthy.length });
+  const version = env.CF_VERSION_METADATA.id;
+  try {
+    const databaseBytes = await dataObject(env).databaseSize();
+    if (!Number.isSafeInteger(databaseBytes) || databaseBytes <= 0)
+      return refuse(503, 'internal', 'Database size unavailable');
+    const executors = await Promise.all(
+      RESERVED.map(async (name) => {
+        const executor = getContainer(env.EXECUTOR, name);
+        const before = await executor.attestedConfigState(version);
+        if (before !== 'stopped' && before !== 'fresh') return undefined;
+        const started = Date.now();
+        const response = await executor.fetch(new Request('http://executor.internal/healthz'));
+        if (!response.ok || (await response.json<{ ok?: boolean }>()).ok !== true) return undefined;
+        const elapsedMs = Date.now() - started;
+        const after = await executor.attestedConfigState(version);
+        if (after !== 'fresh' || elapsedMs < 0) return undefined;
+        return { name, before, after, elapsedMs };
+      }),
+    );
+    if (executors.every(Boolean))
+      return Response.json({ verified: executors.length, version, databaseBytes, executors });
+  } catch {
+    // An incomplete observation must not publish a partial readiness signal.
+  }
+  return refuse(503, 'internal', 'Reserved capacity unavailable');
 }
 
 async function answer(request: Request, env: IEnv, ctx: ExecutionContext): Promise<Response> {

@@ -24,6 +24,60 @@ export function supplyAssignment(config?: ILimitVariables['RESERVED_CAPACITY']):
     ownerId === config?.ownerId ? projects.get(projectId) : undefined;
 }
 
+interface IGrant {
+  ownerId: string;
+  projectId: string;
+  tier: 'standard' | 'peak';
+  monthlyUsdCents: number;
+}
+
+function isGrant(value: unknown): value is IGrant {
+  if (!value || typeof value !== 'object' || Object.keys(value).length !== 4) return false;
+  const grant = value as Partial<IGrant>;
+  return (
+    typeof grant.ownerId === 'string' &&
+    /^a_[a-z0-9]{16}$/u.test(grant.ownerId) &&
+    typeof grant.projectId === 'string' &&
+    /^p_[a-z0-9]{16}$/u.test(grant.projectId) &&
+    (grant.tier === 'standard' || grant.tier === 'peak') &&
+    typeof grant.monthlyUsdCents === 'number' &&
+    Number.isSafeInteger(grant.monthlyUsdCents) &&
+    grant.monthlyUsdCents > 0
+  );
+}
+
+/** A single private grant selects both the reserved pool and the sponsor. Only one account fits. */
+export function deploymentCapacity({
+  RESERVED_CAPACITY: existing,
+  SPONSORED_CAPACITY: raw,
+}: ILimitVariables) {
+  let assignment = supplyAssignment(existing);
+  let limit: number | undefined;
+  if (raw !== undefined) {
+    let grant: unknown;
+    try {
+      grant = JSON.parse(raw);
+    } catch {
+      // Never log the parser's exception. It may contain private binding data.
+    }
+    if (isGrant(grant) && !Object.keys(existing ?? {}).length) {
+      assignment = supplyAssignment({
+        ownerId: grant.ownerId,
+        projects: { [grant.projectId]: grant.tier },
+      });
+      limit = grant.monthlyUsdCents;
+    } else {
+      console.error('Invalid or conflicting reserved capacity assignment');
+      assignment = supplyAssignment();
+    }
+  }
+  return {
+    assignment,
+    sponsoredMonthlyUsdCents: (ownerId: string, projectId: string) =>
+      assignment(ownerId, projectId) ? limit : undefined,
+  };
+}
+
 const { account, project } = rates.limits.prepaidTarget;
 function reservation(assignment: TSupplyAssignment): TReservation {
   return (ownerId, projectId) => {
@@ -45,6 +99,8 @@ export function count(name: string, value: string | undefined, fallback: number)
 
 /** The Worker's variables that set its limits; each has a default. */
 export interface ILimitVariables {
+  /** Private deployment binding. Never forward it to an executor or a public route. */
+  SPONSORED_CAPACITY?: string;
   /** Empty until a reviewed allocation. No public endpoint can write to this map. */
   RESERVED_CAPACITY?: { ownerId?: string; projects?: Record<string, 'standard' | 'peak'> };
   /** Queued or running work per executor pool. Zero quiesces both pools. */

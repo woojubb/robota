@@ -46,6 +46,34 @@ export async function readExecutorAttestation(api) {
   }
 }
 
+// Only log the fields we validated, never the full response from a credentialed endpoint.
+export function capacityMeasurements(body, version) {
+  const names = ['executor-2', 'executor-3'];
+  if (
+    !version ||
+    body?.version !== version ||
+    body.verified !== names.length ||
+    !Number.isSafeInteger(body.databaseBytes) ||
+    body.databaseBytes <= 0 ||
+    !Array.isArray(body.executors) ||
+    body.executors.length !== names.length
+  )
+    throw new Error('Incomplete capacity evidence');
+  const executors = names.map((name, i) => {
+    const sample = body.executors[i];
+    if (
+      sample?.name !== name ||
+      !['stopped', 'fresh'].includes(sample.before) ||
+      sample.after !== 'fresh' ||
+      !Number.isSafeInteger(sample.elapsedMs) ||
+      sample.elapsedMs < 0
+    )
+      throw new Error('Invalid executor capacity evidence');
+    return { name, before: sample.before, after: sample.after, elapsedMs: sample.elapsedMs };
+  });
+  return { signal: 'platform.capacity', databaseBytes: body.databaseBytes, executors };
+}
+
 /** Waits only for a changed image or configuration. Returns whether a new executor must pass a run. */
 export async function waitForExecutorRollout({
   environment,

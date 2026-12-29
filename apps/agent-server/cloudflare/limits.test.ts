@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { EXECUTORS } from './executor-pool.js';
 import {
+  deploymentCapacity,
   supplyAssignment,
   count,
   hostedAdmission,
@@ -203,5 +204,63 @@ describe('the network an attempt is counted by', () => {
     expect(networkOf('2001:0db8:0000:0012:ffff:1:2:3')).toBe(one);
     expect(networkOf('2001:db8:0:13::1')).not.toBe(one);
     expect(networkOf('2001:db8::1')).toBe('2001:db8:0:0::/64');
+  });
+});
+
+describe('private project capacity', () => {
+  const ownerId = 'a_' + 'a'.repeat(16);
+  const projectId = 'p_' + 'b'.repeat(16);
+  const grant = { ownerId, projectId, tier: 'peak', monthlyUsdCents: 65000 };
+  const config = { SPONSORED_CAPACITY: JSON.stringify(grant) };
+
+  it('pairs the grant and support limit only for the same directory identity', () => {
+    const { assignment, sponsoredMonthlyUsdCents } = deploymentCapacity(config);
+    expect(assignment(ownerId, projectId)).toBe('peak');
+    expect(sponsoredMonthlyUsdCents(ownerId, projectId)).toBe(65000);
+    expect(memberCeilings(LIMITS, assignment).reserved?.(ownerId, projectId)?.project).toEqual({
+      concurrent: 6,
+      runs: 2000,
+      units: 20_000_000,
+    });
+    for (const [id, project] of [
+      ['other', projectId],
+      [ownerId, 'other'],
+    ]) {
+      expect(assignment(id, project)).toBeUndefined();
+      expect(sponsoredMonthlyUsdCents(id, project)).toBeUndefined();
+    }
+    const ordinary = deploymentCapacity({
+      RESERVED_CAPACITY: { ownerId, projects: { [projectId]: 'standard' } },
+    });
+    expect(ordinary.assignment(ownerId, projectId)).toBe('standard');
+    expect(ordinary.sponsoredMonthlyUsdCents(ownerId, projectId)).toBeUndefined();
+  });
+
+  it('refuses ambiguous grants or invalid identities and limits without disclosing them', () => {
+    for (const change of [
+      { tier: 'custom' },
+      { ownerId: '' },
+      { projectId: 'p_bad' },
+      { extra: true },
+      { monthlyUsdCents: 0 },
+      { monthlyUsdCents: 0.1 },
+      { monthlyUsdCents: '100' },
+      { monthlyUsdCents: Number.MAX_SAFE_INTEGER + 1 },
+    ]) {
+      const value = JSON.stringify({ ...grant, ...change });
+      const invalid = deploymentCapacity({ SPONSORED_CAPACITY: value });
+      expect(invalid.assignment(ownerId, projectId)).toBeUndefined();
+      expect(invalid.sponsoredMonthlyUsdCents(ownerId, projectId)).toBeUndefined();
+    }
+    for (const env of [
+      {},
+      { SPONSORED_CAPACITY: '{' },
+      { SPONSORED_CAPACITY: 'null' },
+      { ...config, RESERVED_CAPACITY: { ownerId, projects: { [projectId]: 'peak' as const } } },
+    ]) {
+      const result = deploymentCapacity(env);
+      expect(result.assignment(ownerId, projectId)).toBeUndefined();
+      expect(result.sponsoredMonthlyUsdCents(ownerId, projectId)).toBeUndefined();
+    }
   });
 });
