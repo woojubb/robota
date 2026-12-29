@@ -1,5 +1,6 @@
 import type { IResourceEvent, ISupplyCatalog, IUsage, TRunStatus } from '../contracts/index.js';
 import { DomainError } from '../kernel/errors.js';
+import type { ISponsorship } from './settlement.js';
 
 export interface ISupplyMeasure {
   quantities: Record<string, number>;
@@ -7,7 +8,7 @@ export interface ISupplyMeasure {
 }
 
 /** Only the capability owner interprets counters. A ceiling is incremental to the confirmed work. */
-export interface ISupplyPolicy {
+export interface ISupplyPolicy extends ISponsorship {
   catalog: ISupplyCatalog;
   measure(capability: string, usage: IUsage, status: TRunStatus): ISupplyMeasure;
   application(event: Pick<IResourceEvent, 'service' | 'outcome'>): ISupplyMeasure;

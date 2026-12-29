@@ -52,8 +52,8 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS banned_addresses (digest TEXT PRIMARY KEY)',
 ];
 
-/** Storage shape, apart from the version of serialized account and run records. */
-const STORAGE_SCHEMA_VERSION = 4;
+/** Older readers would post sponsored holds against a customer's wallet. */
+const STORAGE_SCHEMA_VERSION = 5;
 
 export class SqliteStorage implements IRecordStorage {
   constructor(private readonly sql: ISqlExecutor) {

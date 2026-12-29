@@ -125,7 +125,7 @@ it('publishes a quote, guards the monthly budget and never accepts project or op
 });
 
 describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
-  async function world(claim = true) {
+  async function world(claim = true, policy = supply) {
     const storage = make();
     const owner = 'owner';
     await storage.transaction((tx) =>
@@ -142,7 +142,7 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
     const projectId = (await directory.createProject('test', {}, owner)).id;
     const ledger = new Ledger(storage, {
       clock,
-      resources: { supply },
+      resources: { supply: policy },
       admission: {
         ...projectLimitsPolicy,
         reserved: () => ({
@@ -158,6 +158,26 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
     if (claim) await ledger.claim(ref, 'worker', 60000);
     return { ledger, owner, ref, admit, directory };
   }
+
+  it('estimates sponsored usage above the free credit without changing any customer balance or limit', async () => {
+    const { ledger, owner, ref } = await world(true, {
+      ...supply,
+      sponsoredMonthlyUsdCents: () => 150,
+    });
+    const before = await ledger.statement(owner);
+    await ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next: 3 } });
+    await ledger.settle(ref, 'worker', {
+      status: 'succeeded',
+      result: {},
+      usage: { status: 'reported', units: 3, detail: {} },
+    });
+    expect(await ledger.statement(owner)).toMatchObject({
+      liveBilling: false,
+      amountDueUsdCents: 0,
+      budget: before.budget,
+      quote: { grossPicoUsd: '1500000000000', netRoundedUsdCents: 50 },
+    });
+  });
 
   it('requires cancellation before deleting a project with a waiting or queued authorization', async () => {
     const { ledger, owner, ref, directory, admit } = await world(false);

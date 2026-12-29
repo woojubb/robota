@@ -3,6 +3,7 @@ import {
   usdCents,
   picoUsd,
   post,
+  postSponsored,
   projectTotals,
   settlementView,
   type IReservation,
@@ -160,8 +161,10 @@ export class Settlement {
     await this.owned(accountId, projectId);
     // A previous currency may already have reserved or settled this operation.
     if (await this.tx.getSettlement(accountId, operationKey(projectId, id))) conflict();
+    const limit = this.policy.sponsoredMonthlyUsdCents?.(accountId, projectId);
     const op: ISettlementOperation = {
       kind: 'operation',
+      ...(limit === undefined ? {} : { sponsored: true }),
       version: this.policy.version,
       month: this.current,
       projectId,
@@ -173,7 +176,7 @@ export class Settlement {
       updatedAt: this.now,
       status: 'reserved',
     };
-    return this.apply(accountId, op, amount, 0n);
+    return this.apply(accountId, op, amount, 0n, limit);
   }
 
   /** Replace a claim's cumulative ceiling before the next step. A hold needs evidence first. */
@@ -186,12 +189,15 @@ export class Settlement {
     const op = await this.operation(accountId, projectId, id);
     if (op.status !== 'reserved') conflict();
     const delta = picoUsd(maximumPicoUsd) - BigInt(op.maximumPicoUsd);
-    if (maximumPicoUsd !== '0') {
+    if (op.sponsored || maximumPicoUsd !== '0') {
       if (op.month !== this.current || op.version !== this.policy.version) conflict();
       await this.active(accountId);
       await this.owned(accountId, projectId);
     }
-    return this.apply(accountId, { ...op, maximumPicoUsd }, delta, 0n);
+    const limit = op.sponsored
+      ? this.policy.sponsoredMonthlyUsdCents?.(accountId, projectId)
+      : undefined;
+    return this.apply(accountId, { ...op, maximumPicoUsd }, delta, 0n, limit);
   }
 
   async settle(
@@ -299,15 +305,29 @@ export class Settlement {
     op: ISettlementOperation,
     reserveDelta: bigint,
     grossDelta: bigint,
+    sponsorLimitUsdCents?: number,
   ) {
-    const wallet = await this.wallet(accountId);
-    const month = await this.period(accountId, wallet, op.month);
-    if (month.version !== op.version) conflict();
+    if (op.sponsored) {
+      const at = JSON.stringify(['sponsorship', op.projectId, op.month]);
+      const totals = (await this.get(accountId, at, 'sponsorship')) ?? {
+        kind: 'sponsorship',
+        version: op.version,
+        grossPicoUsd: '0',
+        reservedPicoUsd: '0',
+      };
+      if (totals.version !== op.version) conflict();
+      postSponsored(totals, op, reserveDelta, grossDelta, sponsorLimitUsdCents);
+      await this.put(accountId, at, totals);
+    } else {
+      const wallet = await this.wallet(accountId);
+      const month = await this.period(accountId, wallet, op.month);
+      if (month.version !== op.version) conflict();
+      const authorizing = op.status === 'reserved' && op.maximumPicoUsd !== '0';
+      post(month, wallet, op.projectId, reserveDelta, grossDelta, authorizing);
+      await this.put(accountId, op.month, month);
+      await this.put(accountId, 'wallet', wallet);
+    }
     op.updatedAt = this.now;
-    const authorizing = op.status === 'reserved' && op.maximumPicoUsd !== '0';
-    post(month, wallet, op.projectId, reserveDelta, grossDelta, authorizing);
-    await this.put(accountId, op.month, month);
-    await this.put(accountId, 'wallet', wallet);
     await this.put(accountId, operationKey(op.projectId, op.id), op);
     return op;
   }
