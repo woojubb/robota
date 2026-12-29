@@ -50,6 +50,13 @@ const ERROR_CODES = Object.keys({
 } satisfies Record<TErrorCode, 0>) as TErrorCode[];
 
 describe('message files', () => {
+  it('keep plan and sample dollar amounts consistent across languages', () => {
+    for (const { landing } of [en, ko]) {
+      expect(landing.plan.price).toBe('$0');
+      expect(landing.steps.tell.entryText.match(/\$\d+/gu)).toEqual(['$32', '$140']);
+    }
+  });
+
   it('have the same texts with the same placeholders in both languages', () => {
     expect(leaves(ko)).toEqual(leaves(en));
     expect(leaves(legalKo)).toEqual(leaves(legalEn));

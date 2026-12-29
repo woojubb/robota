@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { sha256Hex } from '../kernel/ids.js';
 import { Backup } from '../application/backup.js';
 import { createSecretBox } from '../kernel/secret-box.js';
 import { Settlement } from '../application/settlement.js';
@@ -7,18 +8,18 @@ import { STORAGES } from './storages.js';
 
 const policy = {
   version: 'test',
-  freeMonthlyKrw: 1000,
-  minimumTopUpKrw: 10000,
-  topUpIncrementKrw: 1000,
+  freeMonthlyUsdCents: 1000,
+  minimumTopUpUsdCents: 10000,
+  topUpIncrementUsdCents: 1000,
   alertsPercent: [70, 90, 100],
 };
 const december = '2026-12-31T23:59:59.999Z';
 const january = '2027-01-01T00:00:00.000Z';
-const nano = (krw: number) => String(krw * 1e9);
-const request = (id: string, krw: number, projectId = 'p') => ({
+const pico = (cents: number) => String(cents * 1e10);
+const request = (id: string, cents: number, projectId = 'p') => ({
   projectId,
   id,
-  maximumNanoKrw: nano(krw),
+  maximumPicoUsd: pico(cents),
   identity: 'digest-' + id,
 });
 
@@ -48,12 +49,88 @@ async function open(store: IRecordStorage) {
 }
 
 describe.each(STORAGES)('account settlement in %s', (_name, make) => {
-  it('shares free credit across projects and serializes simultaneous claims down to a nano-KRW', async () => {
+  it('starts in USD without consuming old funds, caps or replay identities', async () => {
+    const store = make();
+    const run = await open(store);
+    const receipt = 'credit/' + (await sha256Hex('deposit'));
+    const oldWallet = {
+      kind: 'wallet',
+      balanceNanoKrw: '10000000000000',
+      heldPaidNanoKrw: '1000000000',
+      renewal: { version: 'previous', capKrw: 10000 },
+    };
+    const oldMonth = {
+      kind: 'month',
+      version: 'previous',
+      month: '2026-12',
+      freeMonthlyKrw: 1000,
+      capKrw: 10000,
+      recurring: true,
+      grossNanoKrw: '0',
+      reservedNanoKrw: '1001000000000',
+      projects: [
+        { projectId: 'p', capKrw: 10000, grossNanoKrw: '0', reservedNanoKrw: '1001000000000' },
+      ],
+    };
+    const operation = JSON.stringify(['operation', 'p', 'old']);
+    // Persist the wire shapes that predate the current storage types.
+    await store.transaction(async (tx) => {
+      await tx.putSettlement('a', 'wallet', oldWallet as never);
+      await tx.putSettlement('a', '2026-12', oldMonth as never);
+      await tx.putSettlement('a', operation, { kind: 'operation', status: 'held' } as never);
+      await tx.putSettlement('a', receipt, {
+        kind: 'credit',
+        amountNanoKrw: '10000000000000',
+      } as never);
+      await tx.putSettlement('!receipts', receipt, { kind: 'receipt' });
+    });
+    expect(await run((s) => s.view('a'))).toMatchObject({
+      version: policy.version,
+      capUsdCents: 0,
+      recurring: false,
+      projects: [],
+      grossPicoUsd: '0',
+      reservedPicoUsd: '0',
+      balancePicoUsd: '0',
+      heldPaidPicoUsd: '0',
+    });
+    await expect(run((s) => s.credit('a', 'deposit', 10000))).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+    await expect(run((s) => s.refund('a', 'deposit'))).rejects.toMatchObject({ code: 'not_found' });
+    await expect(run((s) => s.reserve('a', request('old', 10)))).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+    await run((s) => s.setCap('a', 2));
+    await expect(run((s) => s.reserve('a', request('new', 1001)))).rejects.toMatchObject({
+      detail: { reason: 'prepaid_balance' },
+    });
+    await store.transaction(async (tx) => {
+      expect(await tx.getSettlement('a', 'wallet')).toEqual(oldWallet);
+      expect(await tx.getSettlement('a', '2026-12')).toEqual(oldMonth);
+    });
+  });
+
+  it('counts top-up steps from the minimum and accepts only safe whole cents', async () => {
+    const store = make();
+    await open(store);
+    const terms = { ...policy, minimumTopUpUsdCents: 667, topUpIncrementUsdCents: 67 };
+    const credit = (cents: number) =>
+      store.transaction((tx) =>
+        new Settlement(tx, terms, december).credit('a', String(cents), cents),
+      );
+    for (const invalid of [600, 667.5, 670, 733, Number.MAX_SAFE_INTEGER + 1])
+      await expect(credit(invalid)).rejects.toMatchObject({ code: 'invalid_request' });
+    expect((await credit(667)).balancePicoUsd).toBe('6670000000000');
+    expect((await credit(734)).balancePicoUsd).toBe('14010000000000');
+  });
+
+  it('shares free credit across projects and serializes simultaneous claims down to a picodollar', async () => {
     const run = await open(make());
     await run((s) => s.reserve('a', request('one', 700)));
     expect(await run((s) => s.view('a'))).toMatchObject({
-      capKrw: 0,
-      balanceNanoKrw: '0',
+      capUsdCents: 0,
+      balancePicoUsd: '0',
       alertsPercent: [70],
     });
     const claims = await Promise.allSettled(
@@ -61,19 +138,19 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
     );
     expect(claims.filter((c) => c.status === 'fulfilled')).toHaveLength(1);
     expect(await run((s) => s.view('a'))).toMatchObject({
-      grossNanoKrw: '0',
-      reservedNanoKrw: nano(1000),
+      grossPicoUsd: '0',
+      reservedPicoUsd: pico(1000),
       alertsPercent: [70, 90, 100],
     });
     await expect(
-      run((s) => s.reserve('a', { ...request('third', 0), maximumNanoKrw: '1' })),
+      run((s) => s.reserve('a', { ...request('third', 0), maximumPicoUsd: '1' })),
     ).rejects.toMatchObject({
       code: 'quota_exceeded',
       detail: { reason: 'spend_cap', resetsAt: january },
     });
     expect(await run((s) => s.view('a'), january)).toMatchObject({
       month: '2027-01',
-      reservedNanoKrw: '0',
+      reservedPicoUsd: '0',
       alertsPercent: [],
     });
   });
@@ -99,23 +176,26 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
       ['fraction', 0.25],
     ] as const) {
       await run((s) => s.reserve('a', request(id, amount)));
-      await run((s) => s.settle('a', 'p', id, nano(amount)));
+      await run((s) => s.settle('a', 'p', id, pico(amount)));
     }
     expect(await run((s) => s.view('a'))).toMatchObject({
-      paidRoundedKrw: 1,
-      paidNanoKrw: nano(0.5),
-      balanceNanoKrw: nano(9999),
+      paidRoundedUsdCents: 1,
+      paidPicoUsd: pico(0.5),
+      balancePicoUsd: pico(9999),
     });
     expect(await run((s) => s.view('a'), january)).toMatchObject({
-      capKrw: 0,
-      freeMonthlyKrw: 1000,
-      balanceNanoKrw: nano(9999),
+      capUsdCents: 0,
+      freeMonthlyUsdCents: 1000,
+      balancePicoUsd: pico(9999),
     });
     await expect(run((s) => s.reserve('a', request('new', 1001)), january)).rejects.toMatchObject({
       code: 'quota_exceeded',
     });
     await run((s) => s.setCap('a', 2, true));
-    expect(await run((s) => s.view('a'), january)).toMatchObject({ capKrw: 2, recurring: true });
+    expect(await run((s) => s.view('a'), january)).toMatchObject({
+      capUsdCents: 2,
+      recurring: true,
+    });
   });
   it('keeps unknown evidence in its original month and prevents double spending across periods', async () => {
     const run = await open(make());
@@ -124,29 +204,29 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
     await run((s) => s.reserve('a', request('one', 11000)));
     await run((s) => s.settle('a', 'p', 'one', null));
     expect(await run((s) => s.view('a'), january)).toMatchObject({
-      balanceNanoKrw: nano(10000),
-      heldPaidNanoKrw: nano(10000),
+      balancePicoUsd: pico(10000),
+      heldPaidPicoUsd: pico(10000),
     });
     await expect(run((s) => s.reserve('a', request('two', 1001)), january)).rejects.toMatchObject({
       code: 'quota_exceeded',
     });
-    await run((s) => s.settle('a', 'p', 'one', nano(1020)), january);
-    await run((s) => s.settle('a', 'p', 'one', nano(1020)), january);
-    await expect(run((s) => s.settle('a', 'p', 'one', nano(1030)), january)).rejects.toMatchObject({
+    await run((s) => s.settle('a', 'p', 'one', pico(1020)), january);
+    await run((s) => s.settle('a', 'p', 'one', pico(1020)), january);
+    await expect(run((s) => s.settle('a', 'p', 'one', pico(1030)), january)).rejects.toMatchObject({
       code: 'run_conflict',
     });
     expect(await run((s) => s.view('a', '2026-12'), january)).toMatchObject({
-      grossNanoKrw: nano(1020),
-      reservedNanoKrw: '0',
+      grossPicoUsd: pico(1020),
+      reservedPicoUsd: '0',
     });
     expect(await run((s) => s.view('a'), january)).toMatchObject({
-      grossNanoKrw: '0',
-      heldPaidNanoKrw: '0',
-      balanceNanoKrw: nano(9980),
+      grossPicoUsd: '0',
+      heldPaidPicoUsd: '0',
+      balancePicoUsd: pico(9980),
     });
     await run((s) => s.reverse('a', 'p', 'one'), january);
     await run((s) => s.reverse('a', 'p', 'one'), january);
-    expect(await run((s) => s.view('a'), january)).toMatchObject({ balanceNanoKrw: nano(10000) });
+    expect(await run((s) => s.view('a'), january)).toMatchObject({ balancePicoUsd: pico(10000) });
   });
   it('blocks reusing a receipt after refund, account deletion, or submission from another account', async () => {
     const store = make();
@@ -171,7 +251,7 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
     await run((s) => s.release('a', 'p', 'held'), january);
     await run((s) => s.refund('a', 'receipt'), january);
     await run((s) => s.refund('a', 'receipt'), january);
-    expect((await run((s) => s.view('a'), january)).balanceNanoKrw).toBe('0');
+    expect((await run((s) => s.view('a'), january)).balancePicoUsd).toBe('0');
     await expect(run((s) => s.credit('a', 'receipt', 10000))).rejects.toMatchObject({
       code: 'run_conflict',
     });
@@ -192,8 +272,8 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
     expect(
       await restored.transaction((tx) => new Settlement(tx, policy, december).view('a')),
     ).toMatchObject({
-      capKrw: 0,
-      balanceNanoKrw: '0',
+      capUsdCents: 0,
+      balancePicoUsd: '0',
       recurring: false,
     });
   });
@@ -204,15 +284,18 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
     await run((s) => s.setCap('a', 10000, true));
     const prior = await run((s) => s.reserve('a', request('late', 20)));
     expect(prior).toMatchObject({ createdAt: december, updatedAt: december });
-    await expect(run((s) => s.adjust('a', 'p', 'late', nano(21)), january)).rejects.toMatchObject({
+    await expect(run((s) => s.adjust('a', 'p', 'late', pico(21)), january)).rejects.toMatchObject({
       code: 'run_conflict',
     });
-    const next = { ...policy, version: 'next', freeMonthlyKrw: 100 };
+    const next = { ...policy, version: 'next', freeMonthlyUsdCents: 100 };
     await store.transaction(async (tx) => {
       const s = new Settlement(tx, next, january);
-      expect(await s.view('a')).toMatchObject({ capKrw: 0, freeMonthlyKrw: 100 });
-      expect(await s.view('a', '2026-12')).toMatchObject({ capKrw: 10000, freeMonthlyKrw: 1000 });
-      await s.settle('a', 'p', 'late', nano(20));
+      expect(await s.view('a')).toMatchObject({ capUsdCents: 0, freeMonthlyUsdCents: 100 });
+      expect(await s.view('a', '2026-12')).toMatchObject({
+        capUsdCents: 10000,
+        freeMonthlyUsdCents: 1000,
+      });
+      await s.settle('a', 'p', 'late', pico(20));
     });
     const replay = await run(
       (s) => s.reserve('a', request('late', 20)),
@@ -225,27 +308,27 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
     const run = await open(make());
     await run((s) => s.setCap('a', 10, false, 'p'));
     await run((s) => s.reserve('a', request('id', 5)));
-    await run((s) => s.adjust('a', 'p', 'id', nano(10)));
+    await run((s) => s.adjust('a', 'p', 'id', pico(10)));
     await run((s) => s.reserve('a', request('id', 5)));
-    await expect(run((s) => s.adjust('a', 'p', 'id', nano(11)))).rejects.toMatchObject({
+    await expect(run((s) => s.adjust('a', 'p', 'id', pico(11)))).rejects.toMatchObject({
       code: 'quota_exceeded',
       detail: { reason: 'project_spend_cap' },
     });
     await expect(
       run((s) => s.reserve('a', { ...request('id', 5), identity: 'different' })),
     ).rejects.toMatchObject({ code: 'run_conflict' });
-    await expect(run((s) => s.settle('a', 'p', 'id', nano(11)))).rejects.toMatchObject({
+    await expect(run((s) => s.settle('a', 'p', 'id', pico(11)))).rejects.toMatchObject({
       code: 'run_conflict',
     });
     expect((await run((s) => s.view('a'))).projects).toMatchObject([
-      { projectId: 'p', capKrw: 10, reservedNanoKrw: nano(10), alertsPercent: [70, 90, 100] },
+      { projectId: 'p', capUsdCents: 10, reservedPicoUsd: pico(10), alertsPercent: [70, 90, 100] },
     ]);
     await run((s) => s.release('a', 'p', 'id'));
     await run((s) => s.release('a', 'p', 'id'));
-    await expect(run((s) => s.settle('a', 'p', 'id', nano(1)))).rejects.toMatchObject({
+    await expect(run((s) => s.settle('a', 'p', 'id', pico(1)))).rejects.toMatchObject({
       code: 'run_conflict',
     });
-    expect((await run((s) => s.view('a'))).reservedNanoKrw).toBe('0');
+    expect((await run((s) => s.view('a'))).reservedPicoUsd).toBe('0');
   });
   it('isolates accounts, rolls back a failed claim, and retains settlement through project deletion only', async () => {
     const store = make();
@@ -261,10 +344,10 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
     ).rejects.toThrow('aborted claim');
     await run((s) => s.reserve('a', request('id', 1000)));
     await store.transaction((tx) => tx.deleteProject('p'));
-    await run((s) => s.settle('a', 'p', 'id', nano(1000)));
-    expect((await run((s) => s.view('a'))).grossNanoKrw).toBe(nano(1000));
+    await run((s) => s.settle('a', 'p', 'id', pico(1000)));
+    expect((await run((s) => s.view('a'))).grossPicoUsd).toBe(pico(1000));
     await store.transaction((tx) => tx.deleteAccount('a'));
     await open(store);
-    expect((await run((s) => s.view('a'))).grossNanoKrw).toBe('0');
+    expect((await run((s) => s.view('a'))).grossPicoUsd).toBe('0');
   });
 });

@@ -220,8 +220,10 @@ Once a minute the cron sweep logs a `platform.sweep` line, but only when it redi
 
 ### Verify a monthly estimate
 
-Treat [the checked-in schedule](../src/supply-rates.json) as the single pricing input. The API serves
-it unchanged. The release check reads that schedule and the existing delivery project's gross quote
+Treat [the checked-in USD schedule](../src/supply-rates.json) as the single pricing input. Service
+rates are in dollars. Funding, caps and rounded statement totals use integer US cents. Divide exact
+`PicoUsd` strings by 1,000,000,000,000 for dollars. Provider costs in `chargeMicroUsd` are independent.
+The release check compares the entire public schedule to the file and reads the delivery project's gross quote
 without an account session. The recurring canary makes no additional requests. During delivery,
 the script sets `CAPACITY_CHECK_PROJECT` to the public ID of the delivery project. Only that project's
 bearer authorization on the machine host can trigger `POST /readyz/capacity`. Both reserved instances

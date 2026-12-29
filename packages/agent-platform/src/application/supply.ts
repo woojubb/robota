@@ -7,7 +7,7 @@ import type {
 import { parseSupplyBudget } from '../contracts/schemas.js';
 import { addUsage } from '../domain/run.js';
 import type { IRun } from '../domain/records.js';
-import { krw, roundKrw } from '../domain/settlement.js';
+import { usdCents, roundUsdCents } from '../domain/settlement.js';
 import { priceBook, type ISupplyPolicy } from '../domain/supply.js';
 import { DomainError } from '../kernel/errors.js';
 import type { IRunRecords } from './ports.js';
@@ -29,14 +29,14 @@ export function setBudget(
   account: string,
   input: ISupplyBudget,
 ) {
-  const { month, version, capKrw, recurring, projectId } = parseSupplyBudget(input);
+  const { month, version, capUsdCents, recurring, projectId } = parseSupplyBudget(input);
   if (
     month !== now.slice(0, 7) ||
     version !== policy.catalog.id ||
     now.slice(0, 10) < policy.catalog.quoteEffectiveFrom
   )
     throw new DomainError('invalid_request', 'Refresh this month and price version before saving');
-  return wallet(tx, policy, now).setCap(account, capKrw, recurring, projectId);
+  return wallet(tx, policy, now).setCap(account, capUsdCents, recurring, projectId);
 }
 
 /** Reproducible estimate for the remaining project history. Never used to mutate prepaid balances. */
@@ -77,10 +77,10 @@ export async function projectQuote(
   const book = priceBook(catalog);
   const lines = [...quantities.keys()].sort().map((key) => {
     const quantity = quantities.get(key)!;
-    return { key, quantity, amountNanoKrw: String(book.line(key, quantity)) };
+    return { key, quantity, amountPicoUsd: String(book.line(key, quantity)) };
   });
-  const grossNanoKrw = String(lines.reduce((sum, line) => sum + BigInt(line.amountNanoKrw), 0n));
-  return { version: catalog.id, month, projectId, lines, grossNanoKrw, unverified };
+  const grossPicoUsd = String(lines.reduce((sum, line) => sum + BigInt(line.amountPicoUsd), 0n));
+  return { version: catalog.id, month, projectId, lines, grossPicoUsd, unverified };
 }
 
 export async function statement(
@@ -97,10 +97,10 @@ export async function statement(
   const projects: ISupplyProject[] = [];
   for (const project of await tx.listProjectsByOwner(account))
     projects.push(await projectQuote(tx, policy, now, project.id, month));
-  const gross = projects.reduce((sum, p) => sum + BigInt(p.grossNanoKrw), 0n);
-  const free = krw(catalog.freeMonthlyKrw);
-  const netRoundedKrw = Number(gross > free ? roundKrw(gross - free) : 0n);
-  if (!Number.isSafeInteger(netRoundedKrw))
+  const gross = projects.reduce((sum, p) => sum + BigInt(p.grossPicoUsd), 0n);
+  const free = usdCents(catalog.freeMonthlyUsdCents);
+  const netRoundedUsdCents = Number(gross > free ? roundUsdCents(gross - free) : 0n);
+  if (!Number.isSafeInteger(netRoundedUsdCents))
     throw new DomainError('invalid_request', 'Quote out of range');
   const alertsPercent = catalog.alertsPercent.filter(
     (percent) => gross * 100n >= free * BigInt(percent),
@@ -109,12 +109,12 @@ export async function statement(
     month,
     version: catalog.id,
     liveBilling: false,
-    amountDueKrw: 0,
+    amountDueUsdCents: 0,
     budget,
     quote: {
-      grossNanoKrw: String(gross),
-      netRoundedKrw,
-      freeMonthlyKrw: catalog.freeMonthlyKrw,
+      grossPicoUsd: String(gross),
+      netRoundedUsdCents,
+      freeMonthlyUsdCents: catalog.freeMonthlyUsdCents,
       unverified: projects.reduce((sum, p) => sum + p.unverified, 0),
       alertsPercent,
       projects,
@@ -137,7 +137,7 @@ export async function openClaim(
     id: run.id,
     projectId: run.projectId,
     identity: run.requestDigest,
-    maximumNanoKrw: '0',
+    maximumPicoUsd: '0',
   });
 }
 
@@ -191,6 +191,6 @@ export async function closeClaim(tx: IRunRecords, policy: ISupplyPolicy, now: st
     owner,
     projectId,
     id,
-    amount === undefined || amount > BigInt(prior.maximumNanoKrw) ? null : String(amount),
+    amount === undefined || amount > BigInt(prior.maximumPicoUsd) ? null : String(amount),
   );
 }
