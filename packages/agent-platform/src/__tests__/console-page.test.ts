@@ -807,6 +807,20 @@ describe('the guide', () => {
     }
   });
 
+  it('explains the UTC service report and when a cost is missing', async () => {
+    await guide();
+    const guideText = document.getElementById('guide-resources')?.closest('section')?.textContent;
+    for (const term of [
+      '/v1/usage/resources?from=',
+      'UTC finish date',
+      'quantityIncomplete',
+      'costIncomplete',
+      'null',
+    ]) {
+      expect(guideText).toContain(term);
+    }
+  });
+
   it('says how long a run really waits for an answer, and so does the guide to the hosted one', async () => {
     const page = await guide();
     const project = await page.host.directory.createProject('waits');
@@ -916,6 +930,129 @@ describe('how a run ended', () => {
     });
     expect(shown[0]).toBe('MessageLet me look.');
     expect(shown[1]).toMatch(/more units than its limits leave.*Reason: text\.echo\/unit-limit/);
+  });
+});
+
+describe('project usage over time', () => {
+  afterEach(() => void vi.useRealTimers());
+
+  it('opens a separate report without replacing the daily allowance', async () => {
+    const page = await browser({ clock });
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.load(`#/projects/${id}`);
+    await showing('Get your first answer');
+    const link = document.querySelector(`a[href="#/projects/${id}/usage"]`);
+    expect(link?.textContent).toBe('Usage');
+  });
+
+  it('shows the account API result for the selected dates, service and action without treating missing data as zero', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(clock());
+    const page = await browser({
+      clock,
+      resources: {
+        meters: {
+          [TEXT_ECHO]: ({ units }) => [
+            {
+              service: 'render',
+              action: 'encode',
+              unit: 'frame',
+              quantity: units,
+              costMicroUsd: 1245,
+            },
+            { service: 'render', action: 'preview', unit: 'second', quantity: 0, costMicroUsd: 0 },
+            {
+              service: 'storage',
+              action: 'copy',
+              unit: 'byte',
+              quantity: null,
+              costMicroUsd: null,
+            },
+          ],
+        },
+      },
+    });
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    const other = await page.client.createProject('other');
+    for (const projectId of [id, other.id]) {
+      await page.client.runInProject(projectId, 'run-example', {
+        capability: TEXT_ECHO,
+        request: { text: 'hello' },
+      });
+    }
+    await page.load(`#/projects/${id}/usage`);
+    await showing('$0.001245 (partial)');
+    expect(control('From').value).toBe('2026-11-20');
+    expect(control('Through').value).toBe('2026-12-19');
+    const cells = () =>
+      [...document.querySelectorAll('tbody tr')].map((row) =>
+        [...row.querySelectorAll('td')].map((cell) => cell.textContent),
+      );
+    expect(cells()).toContainEqual([
+      'render',
+      'preview',
+      'succeeded',
+      'Platform',
+      '0',
+      'second',
+      '$0.000000',
+    ]);
+    expect(cells()).toContainEqual([
+      'storage',
+      'copy',
+      'succeeded',
+      'Platform',
+      'Unavailable',
+      'byte',
+      'Unavailable',
+    ]);
+
+    const query = { from: '2026-12-19', to: '2026-12-19', service: 'render', action: 'encode' };
+    const report = await page.client.projectResourceUsage(id, query);
+    type('From', query.from);
+    const service = control<HTMLSelectElement>('Service');
+    service.value = query.service;
+    service.dispatchEvent(new Event('change'));
+    const action = control<HTMLSelectElement>('Action');
+    expect(action.textContent).not.toContain('copy');
+    action.value = query.action;
+    button('Apply').click();
+    await showing('2026-12-19 to 2026-12-19 UTC · render · encode');
+    const [row] = report.rows;
+    expect(cells()).toEqual([
+      [
+        row?.service,
+        row?.action,
+        row?.outcome,
+        'Platform',
+        String(row?.quantity),
+        row?.unit,
+        '$0.001245',
+      ],
+    ]);
+    expect(main()).not.toContain('(partial)');
+    expect(service.textContent).toContain('storage');
+
+    type('From', '2026-12-20');
+    const release = page.hold(`GET /v1/projects/${id}/usage/resources`);
+    button('Apply').click();
+    await showing('Loading…');
+    expect(cells()).toEqual([]);
+    expect(service.disabled).toBe(true);
+    release();
+    await showing('Use an inclusive UTC range');
+    expect(main()).not.toContain('$0.');
+    expect(service.disabled).toBe(false);
+
+    type('From', '2026-12-18');
+    type('Through', '2026-12-18');
+    button('Apply').click();
+    await showing('No measurements for this selection');
+    expect(main()).not.toContain('Use an inclusive UTC range');
+    expect(cells()).toEqual([]);
+    expect(main()).not.toContain('$0.');
   });
 });
 
