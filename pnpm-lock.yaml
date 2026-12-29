@@ -2148,6 +2148,9 @@ importers:
         specifier: '>=4.6.7 <5.0.0'
         version: 4.6.7
     devDependencies:
+      '@robota-sdk/product-design':
+        specifier: workspace:*
+        version: link:../product-design
       '@types/node':
         specifier: ^22.0.0
         version: 22.19.21

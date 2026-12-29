@@ -7,7 +7,7 @@ import { client, goOn, guard, isAdmin, onSubmit } from '../state.js';
 export function settings(project: IProjectView): HTMLElement {
   return el(
     'div',
-    {},
+    { class: 'project-settings' },
     el(
       'section',
       {},

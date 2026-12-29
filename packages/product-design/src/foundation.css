@@ -1,0 +1,20 @@
+/* The embedded console shares the palette without loading local fonts or a UI runtime. */
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '@astryxdesign/theme-neutral/theme.css';
+
+:root,
+[data-astryx-theme='neutral'] {
+  --pd-canvas: light-dark(#f6f6ef, #101a18);
+  --pd-panel: light-dark(#fffefa, #182522);
+  --pd-ink: light-dark(#152e29, #edf4ec);
+  --pd-muted: light-dark(#52645f, #adc1b9);
+  --pd-rule: light-dark(#d5dcd4, #354941);
+  --pd-accent: light-dark(#056554, #80ddbd);
+  --pd-on-accent: light-dark(#fff, #082b21);
+  --pd-soft: light-dark(#e1efe7, #203d34);
+  --pd-highlight: light-dark(#f6c45f, #f9cd7b);
+  --pd-font:
+    'Figtree', 'Pretendard Variable', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif;
+  --pd-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}

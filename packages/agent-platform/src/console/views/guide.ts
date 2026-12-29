@@ -372,7 +372,7 @@ function contents(sections: ISection[]): HTMLElement {
     );
   const list = el('ol', {}, ...sections.map(entry));
   // Open beside the text on a wide screen, folded above it on a narrow one; CSS places it.
-  const wide = matchMedia('(min-width: 900px)');
+  const wide = matchMedia('(min-width: 56.25rem)');
   const node = el(
     'details',
     { class: 'contents', open: wide.matches },
@@ -448,7 +448,7 @@ export function guide(): HTMLElement {
   );
   const nav = contents(sections);
   follow(nav, article);
-  return el('div', { class: 'with-contents', data: { page: 'guide' } }, nav, article);
+  return el('section', { class: 'with-contents', data: { page: 'guide' } }, nav, article);
 }
 
 /** Goes to a section of the guide already on the page. */

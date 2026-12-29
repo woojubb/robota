@@ -1,7 +1,8 @@
 /** A signed-in account's projects: the list, and the frame around each project's pages. */
 import type { IProjectView } from '../../contracts/index.js';
-import { el, field, link } from '../dom.js';
+import { el, field } from '../dom.js';
 import { count } from '../format.js';
+import { icon } from '../icons.js';
 import { client, goOn, onSubmit } from '../state.js';
 import { connections, projectKinds } from './connections.js';
 import { keys } from './keys.js';
@@ -22,20 +23,16 @@ export async function projectList(): Promise<HTMLElement> {
     placeholder: 'Name',
     ...(none ? { data: { focus: '' } } : {}),
   });
-  const button = el(
-    'button',
-    { type: 'submit', ...(none ? {} : { class: 'secondary' }) },
-    'Create project',
-  );
-  const create = el('form', { class: 'row end' }, field('New project', name), button);
+  const button = el('button', { type: 'submit' }, icon('plus'), 'Create project');
+  const create = el('form', { class: 'project-create' }, field('New project', name), button);
   const message = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   onSubmit(create, button, message, async () => {
     const project = await client.createProject(name.value);
     goOn(create, `#/projects/${project.id}`, `${project.name} is created`);
   });
   return el(
-    'div',
-    {},
+    'section',
+    { class: none ? 'project-list empty' : 'project-list' },
     el('h1', {}, none ? 'Create a project' : 'Projects'),
     none
       ? el(
@@ -45,7 +42,7 @@ export async function projectList(): Promise<HTMLElement> {
         )
       : el(
           'ul',
-          { class: 'list' },
+          { class: 'project-rows' },
           ...projects.map((project) =>
             el(
               'li',
@@ -53,13 +50,15 @@ export async function projectList(): Promise<HTMLElement> {
               el(
                 'a',
                 { href: `#/projects/${project.id}` },
+                icon('folder'),
                 el('strong', {}, project.name),
                 el(
                   'span',
-                  { class: 'muted' },
-                  `${count(project.limits.maxConcurrentRuns, 'run')} at a time, ${count(project.limits.dailyUnitLimit, 'unit')} a day`,
+                  { class: 'project-capacity muted' },
+                  `${count(project.limits.maxConcurrentRuns, 'run')} at a time · ${count(project.limits.dailyUnitLimit, 'unit')} per capability per day`,
                 ),
-                suspended(project),
+                projectStatus(project),
+                icon('chevron'),
               ),
             ),
           ),
@@ -69,8 +68,10 @@ export async function projectList(): Promise<HTMLElement> {
   );
 }
 
-const suspended = (project: IProjectView): HTMLElement | null =>
-  project.status === 'active' ? null : el('span', { class: 'badge failed' }, 'Suspended');
+const projectStatus = (project: IProjectView): HTMLElement =>
+  project.status === 'active'
+    ? el('span', { class: 'badge succeeded' }, 'Active')
+    : el('span', { class: 'badge failed' }, 'Suspended');
 
 const TABS = [
   ['overview', 'Overview'],
@@ -93,8 +94,7 @@ export async function projectPage(
   const tabs = TABS.filter(([key]) =>
     key === 'tools' || key === 'connections' ? projectKinds(key).length > 0 : true,
   );
-  const current =
-    page === 'runs' ? 'overview' : (tabs.find(([key]) => key === page)?.[0] ?? 'overview');
+  const [current, label] = tabs.find(([key]) => key === page) ?? TABS[0];
   const bodies: Record<(typeof TABS)[number][0], () => HTMLElement | Promise<HTMLElement>> = {
     overview: () => (page === 'runs' && detail ? runPage(project, detail) : overview(project)),
     usage: () => resourceUsage(id),
@@ -106,30 +106,54 @@ export async function projectPage(
     settings: () => settings(project),
   };
   const body = await bodies[current]();
-  body.classList.add('flow');
-  return el(
-    'div',
-    {},
+  if (['tools', 'connections', 'keys', 'webhook'].includes(current))
+    body.prepend(el('h2', {}, label));
+  body.classList.add('flow', 'project-content');
+  const toggle = el(
+    'button',
+    {
+      type: 'button',
+      class: 'project-toggle secondary',
+      attrs: {
+        'aria-label': `Project menu, ${label}`,
+        'aria-expanded': 'false',
+        'aria-controls': 'project-nav',
+      },
+    },
+    icon(current),
+    label,
+    icon('chevron'),
+  );
+  const expanded = () => toggle.getAttribute('aria-expanded') === 'true';
+  toggle.onclick = () => toggle.setAttribute('aria-expanded', String(!expanded()));
+  const rail = el(
+    'header',
+    { class: 'project-rail' },
+    el('a', { class: 'projects-back', href: '#/projects' }, icon('chevron'), 'Projects'),
+    el('h1', { title: project.name }, project.name),
+    projectStatus(project),
+    toggle,
     el(
-      'header',
-      { class: 'page-head' },
-      el('p', { class: 'crumbs' }, link('#/projects', 'Projects')),
-      el('div', { class: 'title' }, el('h1', {}, project.name), suspended(project)),
-      el(
-        'nav',
-        { class: 'tabs', attrs: { 'aria-label': 'Project' } },
-        ...tabs.map(([key, label]) =>
-          el(
-            'a',
-            {
-              href: `#/projects/${id}/${key}`,
-              ...(key === current ? { attrs: { 'aria-current': 'page' } } : {}),
-            },
-            label,
-          ),
+      'nav',
+      { id: 'project-nav', class: 'tabs', attrs: { 'aria-label': 'Project' } },
+      ...tabs.map(([key, name]) =>
+        el(
+          'a',
+          {
+            href: `#/projects/${id}/${key}`,
+            ...(key === current ? { attrs: { 'aria-current': 'page' } } : {}),
+          },
+          icon(key),
+          name,
         ),
       ),
     ),
-    body,
   );
+  rail.onkeydown = (event) => {
+    if (event.key === 'Escape' && expanded()) {
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.focus();
+    }
+  };
+  return el('div', { class: 'project-workspace' }, rail, body);
 }
