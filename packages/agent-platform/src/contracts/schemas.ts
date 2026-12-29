@@ -6,6 +6,9 @@ import { RETIREMENT_ENVELOPE } from './internal.js';
 import { DomainError } from '../kernel/errors.js';
 import {
   MAX_BODY_BYTES,
+  MAX_RESOURCE_DAYS,
+  type IResourceEvent,
+  type IResourceQuery,
   END_USER_ID_PATTERN,
   END_USER_ID_RULE,
   RUN_ID_PATTERN,
@@ -105,6 +108,38 @@ const putWebhook = z
   })
   .strict();
 const answerRun = z.object({ actionId: z.string().min(1).max(64), answer: z.unknown() }).strict();
+
+const dimension = z.string().regex(/^[a-z][a-z0-9.@_-]{0,95}$/);
+const resourceQuery = z
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    service: dimension.optional(),
+    action: dimension.optional(),
+  })
+  .strict()
+  .refine(
+    ({ from, to }) =>
+      from <= to && Date.parse(to) - Date.parse(from) < MAX_RESOURCE_DAYS * 86_400_000,
+    { message: `Use an inclusive UTC range of 1 to ${MAX_RESOURCE_DAYS} days` },
+  );
+const resourceEvent = z
+  .object({
+    id: z.uuidv4().toLowerCase(),
+    at: z.iso.datetime({ precision: 3 }),
+    service: dimension,
+    action: dimension,
+    unit: dimension,
+    outcome: dimension,
+  })
+  .strict();
+
+export function parseResourceQuery(raw: unknown): IResourceQuery {
+  const { from, to, service, action } = parse(resourceQuery, raw);
+  return { from, to, ...(service ? { service } : {}), ...(action ? { action } : {}) };
+}
+
+export const parseResourceEvent = (raw: unknown): IResourceEvent => parse(resourceEvent, raw);
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);

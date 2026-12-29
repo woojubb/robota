@@ -90,6 +90,41 @@ describe('the separate temporary search', () => {
 });
 
 describe('the world of an object', () => {
+  it('reports app observations with its project key and no person identifiers', async () => {
+    const sent: { url: string; method: string; auth: string | null; body: unknown }[] = [];
+    vi.stubGlobal('fetch', (url: URL, init: RequestInit) => {
+      sent.push({
+        url: url.toString(),
+        method: String(init.method),
+        auth: new Headers(init.headers).get('authorization'),
+        body: JSON.parse(String(init.body)) as unknown,
+      });
+      return Promise.resolve(Response.json({ recorded: true }));
+    });
+    const { host } = setting();
+    const s = stage({ host });
+    s.core.change(() => s.ports.usage.trigger());
+    await s.until(s.world.now);
+    expect(sent).toEqual([
+      {
+        url: 'https://platform.test/v1/usage/events',
+        method: 'POST',
+        auth: 'Bearer key',
+        body: {
+          id: expect.stringMatching(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u,
+          ) as string,
+          at: new Date(s.world.now).toISOString(),
+          service: 'scheduler',
+          action: 'trigger',
+          unit: 'occurrence',
+          outcome: 'triggered',
+        },
+      },
+    ]);
+    expect(s.world.alarm).toBeNull();
+  });
+
   it('knows its person by two ids, and nobody before anybody signed in', () => {
     const { host, env } = setting();
     expect([host.person(), host.endUser()]).toEqual(['object-name', 'end-user']);

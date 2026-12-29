@@ -20,7 +20,7 @@ const ANSWERS: readonly TReminderAnswer[] = ['done', 'hour', 'tomorrow'];
 
 export function createAgenda(core: ICore, ports: IPorts, host: IHost) {
   const entries = createEntries(core.sql);
-  const occurrences = createOccurrences(core.sql);
+  const occurrences = createOccurrences(core.sql, () => ports.usage.trigger());
   const changes = createChanges(core, ports, entries, occurrences);
   const lists = createLists(ports, entries, () => core.now());
   const telling = createTelling(core, ports, host, entries, occurrences, lists);

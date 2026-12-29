@@ -9,6 +9,7 @@ import { overview } from './overview.js';
 import { playground } from './playground.js';
 import { runPage } from './run.js';
 import { settings } from './settings.js';
+import { resourceUsage } from './usage.js';
 import { webhook } from './webhook.js';
 
 export async function projectList(): Promise<HTMLElement> {
@@ -73,6 +74,7 @@ const suspended = (project: IProjectView): HTMLElement | null =>
 
 const TABS = [
   ['overview', 'Overview'],
+  ['usage', 'Usage'],
   ['playground', 'Playground'],
   ['tools', 'Agent tools'],
   ['connections', 'Connections'],
@@ -95,6 +97,7 @@ export async function projectPage(
     page === 'runs' ? 'overview' : (tabs.find(([key]) => key === page)?.[0] ?? 'overview');
   const bodies: Record<(typeof TABS)[number][0], () => HTMLElement | Promise<HTMLElement>> = {
     overview: () => (page === 'runs' && detail ? runPage(project, detail) : overview(project)),
+    usage: () => resourceUsage(id),
     playground: () => playground(project, detail),
     tools: () => connections(project, 'tools'),
     connections: () => connections(project, 'connections'),

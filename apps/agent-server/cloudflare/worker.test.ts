@@ -160,6 +160,43 @@ async function projectHeaders(...args: Parameters<typeof createProject>) {
   return (await createProject(...args)).headers;
 }
 
+it('isolates application receipts and exposes the same UTC slices to the owning key and console', async () => {
+  const server = startWorker();
+  const hosted = await createProject(server, API, operator);
+  const account = await signedUp(server);
+  const other = await createProject(server, SITE, account);
+  const post = (headers: Record<string, string>, body: object) =>
+    server.fetch(API + '/v1/usage/events', { headers, method: 'POST', body: JSON.stringify(body) });
+  const event = {
+    id: 'eacc3123-76f4-4987-99fd-62dd083911af',
+    at: '2025-12-01T23:59:59.999Z',
+    service: 'email',
+    action: 'letter',
+    unit: 'message',
+    outcome: 'accepted',
+  };
+  expect((await post(other.headers, event)).status).toBe(403);
+  expect((await post(hosted.headers, { ...event, amount: 100 })).status).toBe(400);
+  expect((await post(hosted.headers, { ...event, action: 'input' })).status).toBe(403);
+  expect((await post(hosted.headers, { ...event, recipient: 'do-not-record' })).status).toBe(400);
+  expect(await (await post(hosted.headers, event)).json()).toEqual({ recorded: true });
+  expect(await (await post(hosted.headers, event)).json()).toEqual({ recorded: false });
+  const range = '/usage/resources?from=2025-12-01&to=2025-12-01&service=email';
+  const read = (headers: Record<string, string>) => server.fetch(API + '/v1' + range, { headers });
+  const report = await (await read(hosted.headers)).json();
+  expect(report).toMatchObject({
+    rows: [{ service: 'email', quantity: 1, source: 'application', costMicroUsd: null }],
+  });
+  expect(await (await read(other.headers)).json()).toMatchObject({ rows: [] });
+  const owned = '/v1/projects/' + hosted.id + range;
+  expect(await (await server.fetch(API + owned, { headers: operator })).json()).toEqual(report);
+  expect((await server.fetch(SITE + owned, { headers: account })).status).toBe(404);
+  expect(
+    (await server.fetch(API + '/v1' + range + '&from=2025-12-01', { headers: hosted.headers }))
+      .status,
+  ).toBe(400);
+});
+
 it('accepts a proof of the largest submission through the hosted API and data store', async () => {
   const server = startWorker();
   const headers = await projectHeaders(server, API, operator);

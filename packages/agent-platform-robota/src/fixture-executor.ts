@@ -43,7 +43,11 @@ export class FixtureAgentTurn implements ICapabilityExecutor<
     if (signal.aborted) {
       // The prompt was already sent when the stop arrived, so its tokens are spent.
       throw new ExecutionError('cancelled', 'The run was cancelled', {
-        usage: { units: promptTokens, detail: { promptTokens }, status: 'reported' },
+        usage: {
+          units: promptTokens,
+          detail: { modelCalls: 1, chargeMicroUsd: 0, promptTokens },
+          status: 'reported',
+        },
       });
     }
     if (input.includes('[fixture:fail]')) {
@@ -54,7 +58,7 @@ export class FixtureAgentTurn implements ICapabilityExecutor<
       result,
       usage: {
         units: promptTokens + completionTokens,
-        detail: { promptTokens, completionTokens },
+        detail: { modelCalls: 1, chargeMicroUsd: 0, promptTokens, completionTokens },
         status: 'reported' as const,
       },
     };
@@ -100,7 +104,11 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
         const promptTokens = Math.ceil(prompt.length / 4);
         const completionTokens = Math.ceil(reply.length / 4);
         const units = promptTokens + completionTokens;
-        return { units, detail: { promptTokens, completionTokens }, status: 'reported' };
+        return {
+          units,
+          detail: { modelCalls: 1, chargeMicroUsd: 0, promptTokens, completionTokens },
+          status: 'reported',
+        };
       };
       if (tool) {
         const args = argumentsFor(tool, options.tools, request.input);

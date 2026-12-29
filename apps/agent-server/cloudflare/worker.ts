@@ -37,6 +37,7 @@ import {
   type ILimitVariables,
 } from './limits.js';
 import { webOffer } from '../src/web-offer.js';
+import { hostedResources } from '../src/resource-policy.js';
 import { BROWSER_HOST, toBrowser } from './browser.js';
 import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
@@ -226,6 +227,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: signUpOpen(env) },
       admission: hostedAdmission(limits),
+      resources: hostedResources,
       memberCeilings: memberCeilings(limits),
       runRetentionDays: retentionDays(env),
       defer: (work) => ctx.waitUntil(work),

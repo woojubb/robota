@@ -195,7 +195,7 @@ Secrets are set with `wrangler secret put <NAME>` (`--env staging` for staging):
 | Name               | What                                                                                         |
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | `BRAVE_SEARCH_KEY` | Optional key for the signed-in viewer on this Worker. Also requires the variable `TEMPORARY_SEARCH=1`. |
-| `PLATFORM_KEY`     | A key of a platform project made by the operator; only such a project may search the web.    |
+| `PLATFORM_KEY`     | A key of the operator-created project that records Desk activity. Other projects can opt into web tools separately.    |
 | `SESSION_SECRET`   | At least 32 characters; signs codes, sessions and the links that stop mails.                 |
 | `PUSH_PRIVATE_KEY` | The private half of `PUSH_PUBLIC_KEY`. A new pair ends every browser's notifications.        |
 | `CHECK_TOKEN`      | Opens a session of the one account made for the live check. Without it there is no such way. |

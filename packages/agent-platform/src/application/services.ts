@@ -12,6 +12,9 @@ import type {
   IRunDeletionView,
   IUsage,
   IUsageView,
+  IResourceEvent,
+  IResourceQuery,
+  IResourceReport,
   TAccountRole,
 } from '../contracts/index.js';
 import type {
@@ -201,6 +204,8 @@ export interface IRunIntake {
     answer: unknown,
   ): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
+  resourceUsage(projectId: string, query: IResourceQuery): Promise<IResourceReport>;
+  recordResource(projectId: string, event: IResourceEvent): Promise<{ recorded: boolean }>;
 }
 
 /** A run as the executor that claimed it receives it, with what its limits leave for this segment. */

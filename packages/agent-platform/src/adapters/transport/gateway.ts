@@ -66,6 +66,8 @@ import {
   parsePutConnection,
   parsePutWebhook,
   parseSubmitRun,
+  parseResourceEvent,
+  parseResourceQuery,
   readRetireRun,
 } from '../../contracts/schemas.js';
 import { readJson } from '../../kernel/body.js';
@@ -207,6 +209,15 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     if (ctx.principal.kind !== 'project')
       throw new DomainError('forbidden', 'This route is for project keys');
     return ctx.principal.project;
+  };
+  const resourcesOf = async (ctx: IContext, projectId: string) => {
+    const params = ctx.url.searchParams;
+    if (new Set(params.keys()).size !== params.size)
+      throw new DomainError('invalid_request', 'Use each filter once');
+    return json(
+      200,
+      await deps.intake.resourceUsage(projectId, parseResourceQuery(Object.fromEntries(params))),
+    );
   };
   const usageOf = async (found: IProject): Promise<IUsageView> => {
     const capabilities = deps.capabilities.list().map((offer) => offer.capability.id);
@@ -743,6 +754,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     },
     keyRevoke: async (ctx) =>
       json(200, keyView(await deps.directory.revokeKey(id(ctx, 'projectId'), id(ctx, 'keyId')))),
+    projectResourceUsage: (ctx) => resourcesOf(ctx, id(ctx, 'projectId')),
     projectUsage: async (ctx) => {
       return json(200, await usageOf(await deps.directory.getProject(id(ctx, 'projectId'))));
     },
@@ -823,6 +835,12 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       return json(200, catalogue(await deps.runs.capabilityContext(found)));
     },
     usage: async (ctx) => json(200, await usageOf(project(ctx))),
+    resourceUsage: (ctx) => resourcesOf(ctx, project(ctx).id),
+    recordResource: async (ctx) =>
+      json(
+        200,
+        await deps.intake.recordResource(project(ctx).id, parseResourceEvent(await body(ctx))),
+      ),
     runPut: async (ctx) => {
       deps.sweeper?.sweepIfDue();
       const { run, created } = await deps.runs.submit(

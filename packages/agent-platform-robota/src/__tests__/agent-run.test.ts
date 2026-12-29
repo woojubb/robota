@@ -3,9 +3,11 @@ import type { AddressInfo } from 'node:net';
 
 import { toProviderError } from '@robota-sdk/agent-core';
 import {
+  addUsage,
   createStandaloneHost,
   DomainError,
   ExecutionError,
+  previewResourceCharges,
   UNKNOWN_USAGE,
   type IExecutionContext,
   type IUsage,
@@ -26,6 +28,7 @@ import {
   createAgentRunCapability,
   createAgentTurnCapability,
   fixtureAgentRun,
+  runResourceMeters,
   type IAgentRunRunRequest,
 } from '../index.js';
 
@@ -190,6 +193,53 @@ const request = (over: Partial<IAgentRunRunRequest> = {}): IAgentRunRunRequest =
 
 describe('the agent loop', () => {
   const signal = new AbortController().signal;
+
+  it.each([true, false])(
+    'prices only fully counted calls after a tool reply (old checkpoint: %s)',
+    async (old) => {
+      const stated = { ...usage, detail: { ...usage.detail, modelCalls: 1, chargeMicroUsd: 20 } };
+      const model = scripted([
+        {
+          content: null,
+          toolCalls: [{ id: 'c1', name: 'get_weather', arguments: '{"city":"Seoul"}' }],
+          usage: stated,
+        },
+        { content: 'Done.', toolCalls: [], usage: stated },
+      ]);
+      const first = await runAgentSegment(request(), context().context, model.call, signal);
+      if (!('action' in first)) throw new Error('expected an action');
+      const state = JSON.parse(JSON.stringify(first.state));
+      const initial = structuredClone(first.usage);
+      if (old) {
+        delete state.countsProviderCalls;
+        delete initial.detail.modelCalls;
+      }
+      const next = context({
+        state,
+        answer: { toolResults: [{ toolCallId: 'c1', output: 'sunny' }] },
+      });
+      const last = await runAgentSegment(request(), next.context, model.call, signal);
+      const rows = runResourceMeters[AGENT_RUN](addUsage(initial, last.usage));
+      const calls = rows.find((row) => row.action === 'inference');
+      if (!calls) throw new Error('missing call count');
+      expect(calls).toMatchObject({ quantity: old ? 1 : 2, costMicroUsd: 40 });
+      expect(!!calls.quantityIncomplete).toBe(old);
+      const period = { from: '2026-01-01', to: '2026-01-01' };
+      const scope = { source: 'platform', outcome: 'succeeded' } as const;
+      const report = {
+        ...period,
+        projectId: 'one',
+        rows: [{ ...calls, ...scope, observations: 1 }],
+        costMicroUsd: 40,
+        costIncomplete: false,
+      };
+      const rates = [
+        { ...scope, service: 'model', action: 'inference', unit: 'call', microUsd: 3, per: 1 },
+      ];
+      const preview = previewResourceCharges(report, { ...period, version: 'example', rates });
+      expect(preview.subtotalMicroUsd).toBe(old ? null : 6);
+    },
+  );
 
   it('asks the caller for its tool, then answers from the result in the next segment', async () => {
     const model = scripted([

@@ -23,8 +23,16 @@ export function createMailing(core: ICore, ports: IPorts, host: IHost, pending: 
   }
 
   function end(pos: number, why: string): void {
+    const uncertain = why === 'unknown' || (pending.at(pos)?.doubts ?? 0) > 0;
+    ports.usage.mail('reminder', uncertain ? 'unknown' : 'failed');
     pending.done(pos);
     host.log('undelivered', { what: 'reminder mail', why });
+  }
+
+  /** A notification can stop a retry, but cannot prove what happened to an earlier attempt. */
+  function stop(item: IPending): void {
+    if (item.step === 'mail' && item.tries > 0)
+      ports.usage.mail('reminder', item.doubts ? 'unknown' : 'cancelled');
   }
 
   /** One of the mails of the day, for the person and over everybody. */
@@ -60,7 +68,18 @@ export function createMailing(core: ICore, ports: IPorts, host: IHost, pending: 
   function settle(pos: number, attempt: number, fate: TFate): void {
     const item = pending.at(pos);
     if (item?.step !== 'mailing' || item.tries !== attempt) return;
-    if (fate === 'taken') return pending.done(pos);
+    if (fate === 'taken') {
+      ports.usage.mail('reminder', 'accepted');
+      return pending.done(pos);
+    }
+    if (item.shown) {
+      const uncertain = item.doubts > 0 || fate === 'unknown';
+      ports.usage.mail(
+        'reminder',
+        uncertain ? 'unknown' : fate === 'later' ? 'cancelled' : 'failed',
+      );
+      return pending.done(pos);
+    }
     if (fate === 'refused' || fate === 'full') return giveUp(pos, fate);
     if (fate === 'unknown') {
       // It may well have arrived, so nothing says that it did not.
@@ -74,10 +93,16 @@ export function createMailing(core: ICore, ports: IPorts, host: IHost, pending: 
   }
 
   return {
+    shown(pos: number): void {
+      const item = pending.at(pos);
+      if (item) stop(item);
+      pending.shown(pos);
+    },
     /** Writes that it begins; the mail itself leaves once that is kept. */
     begin(item: IPending): void {
       const words = ports.thread.item(item.pos);
       if (!words || words.who === 'gone' || !ports.profile.get().mailReminders) {
+        stop(item);
         pending.done(item.pos);
         return;
       }

@@ -1,5 +1,6 @@
 /** What waits for the person before it happens, and that it happens once. */
 import { LIMITS, type IActionView } from '../../shared/contract';
+import { CHECK_ADDRESS } from '../directory/people';
 import { receiptsFor } from '../messages/post';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature } from '../person/feature';
@@ -94,7 +95,10 @@ export function createActions(core: ICore, ports: IPorts, host: IHost) {
     receipt(manyReceipt(receiptsFor(ports.profile.get()).many, payload.does, outcome));
   }
 
-  function decline({ id, kind }: TAction): void {
+  function decline(action: TAction): void {
+    const { id, kind } = action;
+    if (action.kind === 'letter' && action.payload.letter.to !== CHECK_ADDRESS)
+      ports.usage.mail('letter', 'cancelled');
     rows.end(id, 'declined');
     receipt(receiptsFor(ports.profile.get())[kind].declined);
   }

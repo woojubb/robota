@@ -24,6 +24,8 @@ export interface IPending {
   doubts: number;
   /** The mail is counted in the day's limits. */
   counted: boolean;
+  /** The page acknowledged this item while a mail was already under way. */
+  shown: boolean;
 }
 
 export const PENDING_TABLES = [
@@ -44,6 +46,7 @@ const pendingOf = (row: TRow): IPending => ({
   tries: Number(row['tries']),
   doubts: Number(row['doubts']),
   counted: row['counted'] === 1,
+  shown: row['shown'] === 1,
 });
 
 export function createPending(sql: ISql) {
@@ -93,7 +96,14 @@ export function createPending(sql: ISql) {
     doubt: (pos: number) => sql.run('UPDATE deliveries SET doubts = doubts + 1 WHERE pos = ?', pos),
     count: (pos: number) => sql.run('UPDATE deliveries SET counted = 1 WHERE pos = ?', pos),
     done: (pos: number) => sql.run('DELETE FROM deliveries WHERE pos = ?', pos),
-    shown: (pos: number) => sql.run('DELETE FROM deliveries WHERE pos = ? OR under = ?', pos, pos),
+    shown: (pos: number) => {
+      sql.run("UPDATE deliveries SET shown = 1 WHERE pos = ? AND step = 'mailing'", pos);
+      sql.run(
+        "DELETE FROM deliveries WHERE (pos = ? OR under = ?) AND step <> 'mailing'",
+        pos,
+        pos,
+      );
+    },
     /** What the assistant said by itself and no notification has gone out for. */
     ownWaiting: () =>
       sql.all("SELECT 1 FROM deliveries WHERE urgency = 'own' AND step = 'push'").length > 0,

@@ -87,6 +87,7 @@ export function createHost(
     subject: env.PUBLIC_URL,
   });
   const browser = remoteBrowser(env.PRIVATE_BROWSER);
+  const platform = new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY });
   return {
     ...(browser ? { remoteBrowser: browser } : {}),
     async sessionCurrent(session) {
@@ -98,7 +99,11 @@ export function createHost(
     },
     person: () => owner()?.person ?? '',
     endUser: () => owner()?.endUser ?? '',
-    platform: new PlatformClient({ baseUrl: env.PLATFORM_URL, token: env.PLATFORM_KEY }),
+    platform,
+    resources: {
+      newId: () => crypto.randomUUID(),
+      record: (event) => platform.recordResource(event),
+    },
     service: createService(env, owner),
     ...(env.TEMPORARY_SEARCH === '1' && env.BRAVE_SEARCH_KEY?.trim()
       ? { temporarySearch: createTemporarySearch(env.BRAVE_SEARCH_KEY) }

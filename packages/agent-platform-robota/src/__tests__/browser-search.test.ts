@@ -68,7 +68,18 @@ describe('a public site search', () => {
     expect(web.tools.some(({ name }) => name === BROWSER_SEARCH)).toBe(false);
     expect(browser.mock.calls.map(([target]) => target.href)).toEqual([url, expected]);
     expect(search).not.toHaveBeenCalled();
-    expect(spending.mock.calls).toEqual([[{ webPages: 1 }], [{ webSearches: 1, webPages: 1 }]]);
+    expect(spending.mock.calls).toEqual([
+      [{ webPages: 1, webBrowserPages: 1 }],
+      [
+        {
+          webSearches: 1,
+          webLookupSearches: 1,
+          webSiteSearches: 1,
+          webPages: 1,
+          webBrowserPages: 1,
+        },
+      ],
+    ]);
     expect(web.use).toMatchObject({ pages: 2, searches: 1 });
   });
 
@@ -181,7 +192,13 @@ describe('a public site search', () => {
     const { web, open, submit, browser, spending } = site(ask, 1, 3);
     await open();
     browser.mockImplementationOnce(async () => {
-      expect(spending).toHaveBeenLastCalledWith({ webPages: 1, webSearches: 1 });
+      expect(spending).toHaveBeenLastCalledWith({
+        webPages: 1,
+        webBrowserPages: 1,
+        webSearches: 1,
+        webLookupSearches: 1,
+        webSiteSearches: 1,
+      });
       throw new Error('provider');
     });
     expect((await submit()).isError).toBe(true);

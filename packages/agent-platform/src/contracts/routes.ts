@@ -51,6 +51,7 @@ export const MANAGEMENT_ROUTES = {
   keyList: route('GET', '/v1/projects/:projectId/keys', 'account'),
   keyRevoke: route('DELETE', '/v1/projects/:projectId/keys/:keyId', 'account'),
   projectUsage: route('GET', '/v1/projects/:projectId/usage', 'account'),
+  projectResourceUsage: route('GET', '/v1/projects/:projectId/usage/resources', 'account'),
   projectRuns: route('GET', '/v1/projects/:projectId/runs', 'account'),
   projectRunPut: route('PUT', '/v1/projects/:projectId/runs/:runId', 'account'),
   projectRunGet: route('GET', '/v1/projects/:projectId/runs/:runId', 'account'),
@@ -79,6 +80,8 @@ export const MANAGEMENT_ROUTES = {
 export const RUN_ROUTES = {
   projectCapabilities: route('GET', '/v1/project/capabilities', 'project'),
   usage: route('GET', '/v1/usage', 'project'),
+  resourceUsage: route('GET', '/v1/usage/resources', 'project'),
+  recordResource: route('POST', '/v1/usage/events', 'project'),
   runPut: route('PUT', '/v1/runs/:runId', 'project'),
   runGet: route('GET', '/v1/runs/:runId', 'project'),
   runDelete: route('DELETE', '/v1/runs/:runId', 'project'),

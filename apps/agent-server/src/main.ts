@@ -20,6 +20,7 @@ import {
 import type { IServerConfig } from './config.js';
 import { bindings, composeExecutor, mcpEgress } from './executor.js';
 import { webOffer } from './web-offer.js';
+import { hostedResources } from './resource-policy.js';
 import { report, serve, type IComposed } from './serve.js';
 
 const CONSOLE_TITLE = 'Robota Platform';
@@ -54,6 +55,7 @@ function compose(config: IServerConfig): IComposed {
   switch (config.role) {
     case 'data':
       return createDataHost({
+        resources: hostedResources,
         directory: { lockConnectionKinds: true },
         storage: createNodeSqliteStorage(config.databasePath),
         gatewayTokens: config.gatewayTokens,
@@ -100,6 +102,7 @@ function compose(config: IServerConfig): IComposed {
     }
     default: {
       const host = createStandaloneHost({
+        resources: hostedResources,
         directory: { lockConnectionKinds: true },
         capabilities: bindings(config),
         connectionKinds: connectionKinds(config),
