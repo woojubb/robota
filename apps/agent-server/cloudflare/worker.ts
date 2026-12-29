@@ -31,7 +31,7 @@ import {
   hostedAdmission,
   hostedLimits,
   memberCeilings,
-  supplyAssignment,
+  deploymentCapacity,
   networkOf,
   type IHostedLimits,
   type ILimitVariables,
@@ -39,6 +39,7 @@ import {
 import { EXECUTORS, RESERVED, executorPool } from './executor-pool.js';
 import { webOffer } from '../src/web-offer.js';
 import { hostedResources } from '../src/resource-policy.js';
+import { supply } from '../src/supply.js';
 import { BROWSER_HOST, toBrowser } from './browser.js';
 import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
@@ -188,7 +189,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
   constructor(ctx: DurableObjectState, env: IEnv) {
     super(ctx, env);
     const limits = hostedLimits(env);
-    const assignment = supplyAssignment(env.RESERVED_CAPACITY);
+    const { assignment, sponsoredMonthlyUsdCents } = deploymentCapacity(env);
     this.host = createDurableObjectDataHost(ctx.storage, {
       directory: { lockConnectionKinds: true },
       gatewayTokens: list(env.GATEWAY_TOKEN),
@@ -198,7 +199,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: signUpOpen(env) },
       admission: hostedAdmission(limits, assignment, () => ctx.storage.sql.databaseSize),
-      resources: hostedResources,
+      resources: { ...hostedResources, supply: { ...supply, sponsoredMonthlyUsdCents } },
       memberCeilings: memberCeilings(limits, assignment),
       runRetentionDays: retentionDays(env),
       defer: (work) => ctx.waitUntil(work),

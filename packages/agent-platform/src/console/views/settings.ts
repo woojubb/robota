@@ -139,6 +139,7 @@ function operatorControls(project: IProjectView): HTMLElement {
     'section',
     {},
     el('h2', {}, 'Operator controls'),
+    project.ownerId ? facts([['Owner ID', el('code', {}, project.ownerId)]]) : null,
     el(
       'p',
       { class: 'muted' },
