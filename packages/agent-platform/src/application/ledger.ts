@@ -4,6 +4,8 @@ import {
   type IRunDeletionView,
   type IRunEvent,
   type IUsage,
+  type IResourceEvent,
+  type IResourceQuery,
 } from '../contracts/index.js';
 import {
   connectionBinding,
@@ -36,6 +38,7 @@ import { DomainError } from '../kernel/errors.js';
 import { newActionId } from '../kernel/ids.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
 import { accountDayKey } from './account-day.js';
+import { type IResourcePolicy, resourceUsage, recordResource } from './resource-usage.js';
 import { projectLimitsPolicy } from './admission.js';
 import { checkConnectionRoom } from './connection-room.js';
 import type { IAdmissionInput, IAdmissionPolicy, IRunRecords, ITransactional } from './ports.js';
@@ -71,6 +74,7 @@ function guardLease(owner: string, leaseMs: number): void {
 }
 
 export interface ILedgerOptions {
+  resources?: IResourcePolicy;
   clock?: TClock;
   /** A run queued longer than this was probably never dispatched and is dispatched again. */
   redispatchAfterMs?: number;
@@ -103,6 +107,7 @@ export interface ILedgerOptions {
  */
 export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEvents {
   private readonly clock: TClock;
+  private readonly resources: IResourcePolicy;
   private readonly redispatchAfterMs: number;
   private readonly queueTimeoutMs: number;
   private readonly actionTimeoutMs: number;
@@ -120,6 +125,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     options: ILedgerOptions = {},
   ) {
     this.clock = options.clock ?? systemClock;
+    this.resources = options.resources ?? {};
     this.redispatchAfterMs = options.redispatchAfterMs ?? 60_000;
     this.queueTimeoutMs = options.queueTimeoutMs ?? 30 * 60_000;
     if (this.queueTimeoutMs <= this.redispatchAfterMs)
@@ -386,6 +392,16 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         await tx.appendEvent(event('run.answered', next, now));
         return next;
       }),
+    );
+  }
+
+  resourceUsage(projectId: string, query: IResourceQuery) {
+    return this.transact((tx) => resourceUsage(tx, this.resources, projectId, query));
+  }
+
+  recordResource(projectId: string, event: IResourceEvent) {
+    return this.transact((tx) =>
+      recordResource(tx, this.resources, projectId, event, this.clock().toISOString()),
     );
   }
 

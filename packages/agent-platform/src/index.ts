@@ -71,6 +71,7 @@ export { Directory } from './application/directory.js';
 export { Backup } from './application/backup.js';
 export { Keyring } from './application/keyring.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
+export type { IResourcePolicy } from './application/resource-usage.js';
 export { Members, type IDayCeiling, type IMemberCeilings } from './application/members.js';
 export {
   ExecutionError,

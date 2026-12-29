@@ -31,8 +31,15 @@ import {
   type IRunView,
   type ISessionView,
   type IUsageView,
+  type IResourceEvent,
+  type IResourceQuery,
+  type IResourceReport,
   type TErrorCode,
 } from '../contracts/index.js';
+
+function resourceParams(query: IResourceQuery): string {
+  return '?' + new URLSearchParams({ ...query }).toString();
+}
 
 export class PlatformApiError extends Error {
   /** The limit or access policy that refused the request, when reported. */
@@ -183,6 +190,10 @@ export class PlatformClient {
   projectUsage(projectId: string): Promise<IUsageView> {
     return this.call(ROUTES.projectUsage, { projectId });
   }
+
+  projectResourceUsage(projectId: string, query: IResourceQuery): Promise<IResourceReport> {
+    return this.call(ROUTES.projectResourceUsage, { projectId }, undefined, resourceParams(query));
+  }
   listRuns(
     projectId: string,
     options: { before?: string; limit?: number } = {},
@@ -299,6 +310,15 @@ export class PlatformClient {
 
   usage(): Promise<IUsageView> {
     return this.call(ROUTES.usage);
+  }
+
+  resourceUsage(query: IResourceQuery): Promise<IResourceReport> {
+    return this.call(ROUTES.resourceUsage, {}, undefined, resourceParams(query));
+  }
+
+  /** Only for hosts that accept this application's measurements. */
+  recordResource(event: IResourceEvent): Promise<{ recorded: boolean }> {
+    return this.call(ROUTES.recordResource, {}, event);
   }
   /** Idempotent: repeating the call with the same id and body returns the original run. */
   putRun<TResult = unknown>(runId: string, body: ISubmitRunBody): Promise<IRunView<TResult>> {

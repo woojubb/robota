@@ -6,6 +6,7 @@ import { Backup } from '../application/backup.js';
 import { Directory } from '../application/directory.js';
 import { Keyring } from '../application/keyring.js';
 import { Ledger } from '../application/ledger.js';
+import type { IResourcePolicy } from '../application/resource-usage.js';
 import { Members, type IMemberCeilings } from '../application/members.js';
 import { Webhooks } from '../application/webhooks.js';
 import type {
@@ -43,6 +44,7 @@ export interface IDataHostOptions {
   memberCeilings?: IMemberCeilings;
   /** Finished runs older than this many days are deleted by the recovery sweep; absent keeps them. */
   runRetentionDays?: number;
+  resources?: IResourcePolicy;
   /** Takes each webhook delivery a run change starts, which the command that changed the run does not wait for. */
   defer?: TDefer;
   clock?: TClock;
@@ -80,6 +82,7 @@ export function createDataHost(options: IDataHostOptions): {
   const ledger = new Ledger(options.storage, {
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.admission ? { admission: options.admission } : {}),
+    ...(options.resources ? { resources: options.resources } : {}),
     ...(options.runRetentionDays !== undefined
       ? { runRetentionDays: options.runRetentionDays }
       : {}),

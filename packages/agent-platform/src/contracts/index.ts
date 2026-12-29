@@ -6,6 +6,9 @@ import { ERROR_CODES, type TErrorCode } from '../kernel/errors.js';
 
 export { ERROR_CODES, type TErrorCode };
 export const CONTRACT_VERSION = 'v1';
+/** Inclusive so one report can cover an entire leap year. */
+export const MAX_RESOURCE_DAYS = 366;
+export type * from './resources.js';
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 /** The pattern in words, for whoever broke it. */
