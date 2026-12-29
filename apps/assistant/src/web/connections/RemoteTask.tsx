@@ -98,19 +98,25 @@ export function RemoteTask({ control, expires, loading, lock, children }: ITask)
         return finish(run, { status: result.status === 'limit' ? 'limit' : 'interrupted' });
       if (result.status === 'manual' && result.text === undefined)
         return finish(run, { status: 'manual' });
-      if (!('text' in result) || typeof result.text !== 'string' || !result.text.trim())
+      if (
+        result.status !== 'refreshing' &&
+        (!('text' in result) || typeof result.text !== 'string' || !result.text.trim())
+      )
         return interrupt();
       if (result.status === 'done' || result.status === 'manual')
         return finish(run, { status: result.status, text: result.text });
       if (
-        result.status !== 'progress' ||
+        (result.status !== 'progress' && result.status !== 'refreshing') ||
         typeof result.ticket !== 'string' ||
         !UUID.test(result.ticket) ||
         run.tickets.has(result.ticket)
       )
         return interrupt();
       run.tickets.add(result.ticket);
-      show({ status: 'working', text: result.text });
+      show({
+        status: 'working',
+        text: result.status === 'refreshing' ? t.refreshing : result.text,
+      });
       // Give navigation a rendering turn and leave time to intervene between actions.
       run.timer = window.setTimeout(() => void advance(run, result.ticket), 500);
     } catch {

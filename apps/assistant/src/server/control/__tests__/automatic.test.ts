@@ -21,7 +21,7 @@ async function setup() {
       targets,
     }),
   );
-  const advance = vi.fn(async (): Promise<'moved' | 'manual' | 'stale'> => 'moved');
+  const advance = vi.fn(async (): Promise<'moved' | 'manual' | 'stale' | 'changed'> => 'moved');
   const auth = vi.fn(async () => true);
   const browser = {
     observe,
@@ -251,3 +251,35 @@ it('stops a pending observation when the person closes the viewer', async () => 
   expect(await pending).toEqual({ status: 'closed' });
   expect(put).not.toHaveBeenCalled();
 });
+
+it('requires another observation and a new model choice after the page changed before dispatch', async () => {
+  const { send, advance, model, observe } = await setup();
+  advance.mockResolvedValueOnce('changed');
+  model.mockReturnValueOnce(click).mockReturnValueOnce({ action: 'done', text: 'Visible now' });
+  const one = await send(start);
+  if (one.status !== 'refreshing') throw new Error('Expected a fresh observation ticket');
+  expect(one).not.toHaveProperty('text');
+  expect(await send({ action: 'step', run, ticket: one.ticket })).toEqual({
+    status: 'done',
+    text: 'Visible now',
+  });
+  expect(await send({ action: 'step', run, ticket: one.ticket })).toEqual({ status: 'stale' });
+  expect(observe).toHaveBeenCalledTimes(2);
+  expect(model).toHaveBeenCalledTimes(2);
+  expect(advance).toHaveBeenCalledTimes(1);
+});
+
+it.each(['pause', 'changed'] as const)(
+  'allows at most one fresh decision and respects %s',
+  async (cause) => {
+    const { send, advance, observe } = await setup();
+    advance.mockResolvedValue('changed');
+    const one = await send(start);
+    if (one.status !== 'refreshing') throw new Error('Expected a fresh observation ticket');
+    if (cause === 'pause') expect(await send(pause)).toEqual({ status: 'paused' });
+    expect(await send({ action: 'step', run, ticket: one.ticket })).toEqual({
+      status: cause === 'pause' ? 'stale' : 'manual',
+    });
+    expect(observe).toHaveBeenCalledTimes(cause === 'pause' ? 1 : 2);
+  },
+);
