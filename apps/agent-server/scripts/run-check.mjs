@@ -155,7 +155,41 @@ export async function checkDelivered(environment, api, key, { requireRun = false
     result = `::warning title=No run can call a model::The budget at the model provider is spent, so what was delivered could be checked only up to the model call (${error.message}). Nobody gets an answer until the operator ends the cause at the provider.`;
   }
   await checkRetirement(api, key);
+  await checkSupply(api, key);
   return result;
+}
+
+/** Read only the dedicated delivery project's quote. No user session, account data or new work. */
+async function checkSupply(api, key) {
+  const prices = await fetch(api + '/v1/pricing', {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    redirect: 'error',
+  });
+  const catalog = await prices.json().catch(() => null);
+  if (
+    !prices.ok ||
+    !catalog?.id ||
+    catalog.liveBilling !== false ||
+    catalog.chargeEffectiveFrom !== null ||
+    catalog.automaticEnrollment !== false ||
+    catalog.defaultPaidSpendCapKrw !== 0 ||
+    catalog.automaticRecharge !== false ||
+    catalog.automaticOverage !== false
+  )
+    throw new Error('Expected a quote-only schedule');
+  const reply = await request(api, key, 'GET', '/v1/usage/quote', undefined, 'error');
+  const quote = await reply.json().catch(() => null);
+  if (
+    !reply.ok ||
+    quote?.version !== catalog.id ||
+    !Array.isArray(quote?.lines) ||
+    typeof quote.grossNanoKrw !== 'string' ||
+    !/^\d+$/u.test(quote.grossNanoKrw) ||
+    !Number.isSafeInteger(quote.unverified) ||
+    'budget' in quote
+  )
+    throw new Error('Expected a project-only quote');
+  console.log('Supply verified on the delivery project, collection disabled');
 }
 
 export async function checkRun(api, key) {

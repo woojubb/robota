@@ -2,10 +2,38 @@ import {
   deploymentRunCap,
   memberDailyCap,
   memberRunCap,
+  withReservedCapacity,
+  type TReservation,
   type IAdmissionInput,
   type IAdmissionPolicy,
   type IMemberCeilings,
 } from '@robota-sdk/agent-platform';
+
+import rates from '../src/supply-rates.json' with { type: 'json' };
+
+/** A reviewed, host-side allocation. No account is assigned by default. */
+export type TSupplyAssignment = (
+  ownerId: string,
+  projectId: string,
+) => 'standard' | 'peak' | undefined;
+
+/** The reserved pool fits one account. No assignment is inherited by a new owner or project. */
+export function supplyAssignment(config?: ILimitVariables['RESERVED_CAPACITY']): TSupplyAssignment {
+  const projects = new Map(Object.entries(config?.projects ?? {}));
+  return (ownerId, projectId) =>
+    ownerId === config?.ownerId ? projects.get(projectId) : undefined;
+}
+
+const { account, project } = rates.limits.prepaidTarget;
+function reservation(assignment: TSupplyAssignment): TReservation {
+  return (ownerId, projectId) => {
+    const grant = assignment(ownerId, projectId);
+    if (grant === 'standard') return { project, account };
+    if (grant === 'peak')
+      return { project: { ...project, concurrent: account.concurrent }, account };
+    return undefined;
+  };
+}
 
 /** A count from a variable; unset or empty takes the default, so leaving one out never lifts a bound. */
 export function count(name: string, value: string | undefined, fallback: number): number {
@@ -17,7 +45,9 @@ export function count(name: string, value: string | undefined, fallback: number)
 
 /** The Worker's variables that set its limits; each has a default. */
 export interface ILimitVariables {
-  /** Runs queued or running at once across every project. */
+  /** Empty until a reviewed allocation. No public endpoint can write to this map. */
+  RESERVED_CAPACITY?: { ownerId?: string; projects?: Record<string, 'standard' | 'peak'> };
+  /** Queued or running work per executor pool. Zero quiesces both pools. */
   MAX_ACTIVE_RUNS?: string;
   /** A member's run is admitted while fewer than this many runs work, so some stay free for operators. */
   MEMBER_ACTIVE_RUNS?: string;
@@ -30,7 +60,7 @@ export interface ILimitVariables {
 }
 
 export interface IHostedLimits {
-  /** Runs working at once, over every project. */
+  /** Active run cap for each pool. Reserved work also has a lower account cap. */
   activeRuns: number;
   /** Of those, how many may be working when a member's run is still admitted. */
   memberActiveRuns: number;
@@ -61,19 +91,27 @@ export function hostedLimits(env: ILimitVariables): IHostedLimits {
 }
 
 /** What the admission below keeps on members, for the usage their projects are shown. */
-export function memberCeilings(limits: IHostedLimits): IMemberCeilings {
+export function memberCeilings(
+  limits: IHostedLimits,
+  assignment?: TSupplyAssignment,
+): IMemberCeilings {
   return {
+    ...(assignment ? { reserved: reservation(assignment) } : {}),
     account: { units: limits.accountDailyUnits, runs: limits.accountDailyRuns },
     shared: { units: limits.memberDailyUnits, runs: limits.memberDailyRuns },
   };
 }
 
 /**
- * The executors and one model budget serve every tenant. Anyone may sign up, so members' runs stop being
+ * The original pool serves all unassigned projects. Anyone may sign up, so members' runs stop being
  * admitted while some executor capacity is still free for the projects an operator made, and a day of
  * what members use and of the runs they start has ceilings those projects do not share.
  */
-export function hostedAdmission(limits: IHostedLimits): IAdmissionPolicy {
+export function hostedAdmission(
+  limits: IHostedLimits,
+  assignment?: TSupplyAssignment,
+  storedBytes?: () => number,
+): IAdmissionPolicy {
   const operators = deploymentRunCap(limits.activeRuns);
   const members = memberRunCap(limits.memberDailyRuns, {
     perAccount: limits.accountDailyRuns,
@@ -84,9 +122,24 @@ export function hostedAdmission(limits: IHostedLimits): IAdmissionPolicy {
   });
   const policyOf = ({ project }: IAdmissionInput) =>
     project.ownerId === undefined ? operators : members;
-  return {
+  const shared: IAdmissionPolicy = {
     check: (input) => policyOf(input).check(input),
     allowance: (input) => policyOf(input).allowance(input),
+  };
+  // Even while no account is assigned, keep a previously reserved run out of the shared pool.
+  const policy = withReservedCapacity(shared, {
+    maxActiveRuns: Math.min(limits.activeRuns, account.concurrent),
+    select: reservation(assignment ?? (() => undefined)),
+  });
+  return {
+    ...policy,
+    async check(input) {
+      // Keep 6 GB of the 10 GB SQLite object for existing work, including the 4.9 GB
+      // ordinary-use estimate for members. Existing runs can still answer and finish.
+      if (input.reserved && input.newRun && storedBytes && storedBytes() >= 4_000_000_000)
+        return { reason: 'storage-pressure', message: 'Reserved storage is at capacity' };
+      return policy.check(input);
+    },
   };
 }
 

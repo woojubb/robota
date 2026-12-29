@@ -9,6 +9,7 @@ import {
   MAX_RESOURCE_DAYS,
   type IResourceEvent,
   type IResourceQuery,
+  type ISupplyBudget,
   END_USER_ID_PATTERN,
   END_USER_ID_RULE,
   RUN_ID_PATTERN,
@@ -21,6 +22,17 @@ import {
   type ISubmitRunBody,
   type IRetireRunBody,
 } from './index.js';
+
+const budget = z
+  .object({
+    month: z.string().length(7),
+    version: z.string().min(1).max(128),
+    capKrw: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    recurring: z.boolean().optional(),
+    projectId: z.string().min(1).max(256).optional(),
+  })
+  .strict();
+export const parseSupplyBudget = (raw: unknown): ISupplyBudget => parse(budget, raw);
 
 const limitShape = {
   maxConcurrentRuns: z.number().int().min(1).max(64),

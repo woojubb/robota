@@ -265,3 +265,21 @@ describe('a search through the gateway', () => {
     expect(logged).toEqual([]);
   });
 });
+
+it('separates the delivered service charge from the sum of fallback attempts', async () => {
+  const free = structuredClone(second);
+  free.providerMetadata.gateway.cost = '0';
+  expect(await search(none(first), free).ask()).toMatchObject({
+    charge: { chargeMicroUsd: 2274 },
+    paidResult: false,
+  });
+  expect(await search(none(first), second).ask()).toMatchObject({
+    charge: { chargeMicroUsd: 8065 },
+    paidResult: true,
+  });
+  const malformed = structuredClone(second);
+  malformed.providerMetadata.gateway.cost = '0.25invalid';
+  expect(await search(none(first), malformed).ask()).toMatchObject({
+    charge: { chargeMicroUsd: 2274, unstatedCharges: 1 },
+  });
+});

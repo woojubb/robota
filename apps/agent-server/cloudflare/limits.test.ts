@@ -4,7 +4,15 @@ import { MEMBER_LIMITS, type IAdmissionInput } from '@robota-sdk/agent-platform'
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
-import { count, hostedAdmission, hostedLimits, memberCeilings, networkOf } from './limits.js';
+import { EXECUTORS } from './executor-pool.js';
+import {
+  supplyAssignment,
+  count,
+  hostedAdmission,
+  hostedLimits,
+  memberCeilings,
+  networkOf,
+} from './limits.js';
 
 const LIMITS = {
   activeRuns: 16,
@@ -58,6 +66,19 @@ describe('hosted admission', () => {
     reason: 'deployment-runs',
     message: 'The platform is running as many runs as it can; retry shortly',
   };
+
+  it('assigns capacity only to the reviewed account and its named projects', () => {
+    const assign = supplyAssignment({
+      ownerId: 'owner',
+      projects: { one: 'standard', two: 'peak' },
+    });
+    expect(assign('owner', 'one')).toBe('standard');
+    expect(assign('owner', 'two')).toBe('peak');
+    expect(assign('other', 'two')).toBeUndefined();
+    expect(assign('owner', 'unassigned')).toBeUndefined();
+    expect(assign('owner', 'toString')).toBeUndefined();
+    expect(supplyAssignment()('owner', 'two')).toBeUndefined();
+  });
 
   it('keeps executors free for operator projects when members fill theirs', async () => {
     expect(await policy.check(input({ owner: 'a_1', active: 9 }))).toBeUndefined();
@@ -139,12 +160,13 @@ describe('hosted admission', () => {
     const { config } = ts.parseConfigFileTextToJson(file.pathname, readFileSync(file, 'utf8'));
     for (const { vars, containers } of [config, config.env.staging]) {
       expect(hostedLimits(vars)).toEqual(LIMITS);
+      expect(vars.RESERVED_CAPACITY).toEqual({});
       expect(containers).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
             class_name: 'Executor',
             instance_type: 'basic',
-            max_instances: 2,
+            max_instances: EXECUTORS.length,
           }),
           expect.objectContaining({
             class_name: 'BrowserRenderer',

@@ -55,7 +55,7 @@ export class Accounts implements IAccounts {
       IAccountRecords &
         Pick<
           IDirectoryRecords,
-          'listProjectsByOwner' | 'deleteProject' | 'hasRunningRun' | 'putProject'
+          'listProjectsByOwner' | 'deleteProject' | 'hasBlockingRun' | 'putProject'
         >
     >,
     private readonly clock: TClock = systemClock,
@@ -252,10 +252,10 @@ export class Accounts implements IAccounts {
       await keepLastAdmin(tx, account, 'deleted');
       const projects = await tx.listProjectsByOwner(id);
       for (const project of projects) {
-        if (await tx.hasRunningRun(project.id))
+        if (await tx.hasBlockingRun(project.id))
           throw new DomainError(
             'run_conflict',
-            'A run is still working; try again when it has ended',
+            'Cancel or finish active and reserved runs before deleting',
           );
       }
       for (const project of projects) await tx.deleteProject(project.id);

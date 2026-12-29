@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 
 import { afterEach, beforeEach, describe, expect, it, onTestFailed, vi } from 'vitest';
 
+import { catalog } from './console-catalog.js';
 import { memberRunCap } from '../application/admission.js';
 import {
   ExecutionError,
@@ -955,6 +956,49 @@ describe('how a run ended', () => {
 
 describe('project usage over time', () => {
   afterEach(() => void vi.useRealTimers());
+
+  it('follows public prices, a private quote and a saved simulated limit through the host', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-02T00:00:00Z'));
+    const page = await browser({
+      clock: () => new Date(),
+      resources: {
+        supply: {
+          catalog,
+          measure: (_cap, usage) => ({ quantities: { modelCall: usage.units }, incomplete: false }),
+          application: () => ({ quantities: {}, incomplete: false }),
+          ceiling: () => null,
+        },
+      },
+    });
+    await page.load('#/plan');
+    await showing('Usage rates');
+    expect(main()).toContain('₩312.5');
+    await page.signUp();
+    const { id } = await page.client.createProject('My assistant');
+    await page.client.runInProject(id, 'run-example', {
+      capability: TEXT_ECHO,
+      request: { text: 'hello' },
+    });
+    await page.load('#/projects/' + id + '/usage');
+    await showing('Monthly quote and budgets');
+    await go('#/account/budget', 'Simulate a budget');
+    expect(main()).toContain('Usage before credit₩2.5');
+    expect(main()).toContain('Amount due₩0');
+    type('Monthly limit', '800');
+    button('Save simulated limit').click();
+    await showing('Simulation saved.');
+    expect(await page.client.statement()).toMatchObject({
+      liveBilling: false,
+      amountDueKrw: 0,
+      budget: { capKrw: 800, recurring: false, balanceNanoKrw: '0' },
+    });
+    await go('#/account', 'Sign out');
+    expect(document.querySelector('a[href="#/account/budget"]')).not.toBeNull();
+    await page.load('#/account/budget');
+    await showing('Simulate a budget');
+    expect(control('Monthly limit').value).toBe('800');
+  });
 
   it('opens a separate report without replacing the daily allowance', async () => {
     const page = await browser({ clock });

@@ -16,6 +16,7 @@ import {
 import { AGENT_TURN, type IAgentTurnResult, type IAgentTurnRunRequest } from './agent-turn.js';
 import { nothingWithinBound, observeCalls, reachedLengthBound } from './length-bound.js';
 import { modelFailure } from './model-failure.js';
+import { modelCeiling, type IModelSupplyPolicy, type TModelCeiling } from './model-supply.js';
 import { callsUsage } from './model-usage.js';
 import { checkAllowance, estimateTokens } from './unit-limit.js';
 import { DEFAULT_OUTPUT_TOKENS, estimatedUse, failedCallUnits } from './unstated-use.js';
@@ -27,6 +28,8 @@ export interface IRobotaAgentTurnConfig {
    * unavailable.
    */
   createProvider?: (model: string) => IAIProvider;
+  /** Opt into per-operation evidence and preflight ceilings without changing token limits. */
+  supply?: IModelSupplyPolicy;
 }
 
 const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer directly and briefly.';
@@ -55,12 +58,53 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
     const prompt = estimateTokens(`${request.instructions ?? ''}${request.input}`);
     const maxOutput = request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
     checkAllowance('agent.turn', context.allowance, prompt);
-    await context.spending?.(estimatedUse(prompt));
+    const { supply } = this.config;
+    const ceilings: TModelCeiling[] = [];
+    if (!supply) await context.spending?.(estimatedUse(prompt));
     let lastReply: TUniversalMessage | undefined;
     /** What each call counts as unless it states its use; one still under way counts as stopped. */
     const estimates: number[] = [];
-    const provider = observeCalls(created, () => {
+    // The run's spend is what its calls settled with, so a run that is cancelled or fails after a
+    // call settled still reports the tokens and the charge that call stated.
+    const calls: TProviderCallObservation[] = [];
+    const spent = (): IUsage => {
+      const stated = callsUsage(calls, supply && { ...supply, ceilings });
+      // The session makes its calls one after another, so an observation is of the call at its place.
+      const uses = calls.flatMap((call) => ('usage' in call ? [call.usage.provenance] : []));
+      const units = estimates
+        .filter((_units, at) => uses[at] !== 'complete')
+        .reduce((sum, estimate) => sum + estimate, 0);
+      return units > 0 ? addUsage(stated, estimatedUse(units)) : stated;
+    };
+    const provider = observeCalls(created, async (messages, options) => {
       const at = estimates.length;
+      if (supply) {
+        // Session calls are sequential but the final observation may arrive later. Never
+        // authorize the next request against a budget missing its predecessor.
+        const ordered = at === calls.length;
+        const ceiling: TModelCeiling = ordered
+          ? modelCeiling(
+              supply,
+              options?.model ?? request.model,
+              options?.maxTokens ?? maxOutput,
+              { messages, tools: options?.tools },
+              messages.some(
+                (message) =>
+                  'parts' in message &&
+                  !!message.parts?.some((part) => part.type === 'image_inline'),
+              ),
+            )
+          : { nextUnbounded: 1 };
+        const estimate = estimatedUse(prompt);
+        await context.spending?.(
+          addUsage(spent(), { ...estimate, detail: { ...estimate.detail, ...ceiling } }),
+        );
+        signal.throwIfAborted();
+        // An unmetered host may proceed. Without settlement order neither receipt can be
+        // matched to its original ceiling, so hold both.
+        if (!ordered) ceilings.fill({ nextUnbounded: 1 });
+        ceilings.push(ceiling);
+      }
       const ended = (error: unknown, stopped: boolean) =>
         failedCallUnits(error, { prompt, maxOutput, stopped });
       estimates.push(ended(undefined, true));
@@ -78,9 +122,6 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
       provider,
       packs: [],
     });
-    // The run's spend is what its calls settled with, so a run that is cancelled or fails after a
-    // call settled still reports the tokens and the charge that call stated.
-    const calls: TProviderCallObservation[] = [];
     const session = product.buildRuntime({
       session: {
         host: {},
@@ -98,15 +139,6 @@ export class RobotaAgentTurn implements ICapabilityExecutor<
       },
     });
     session.on('permission_request', ({ id }) => session.resolvePermission(id, false));
-    const spent = (): IUsage => {
-      const stated = callsUsage(calls);
-      // The session makes its calls one after another, so an observation is of the call at its place.
-      const uses = calls.flatMap((call) => ('usage' in call ? [call.usage.provenance] : []));
-      const units = estimates
-        .filter((_units, at) => uses[at] !== 'complete')
-        .reduce((sum, estimate) => sum + estimate, 0);
-      return units > 0 ? addUsage(stated, estimatedUse(units)) : stated;
-    };
     let failed = false;
     session.on('error', () => {
       failed = true;

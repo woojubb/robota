@@ -1,7 +1,7 @@
 import { type ICapabilitiesView, MAX_BODY_BYTES } from '@robota-sdk/agent-platform/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { OPERATOR, startWorker } from './stand-in.js';
+import { OPERATOR, startWorker, standInStorage } from './stand-in.js';
 
 describe('the address people and machines use', () => {
   const YEAR = 'max-age=31536000';
@@ -155,6 +155,30 @@ async function createProject(
   };
   return { id, headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' } };
 }
+
+it('allows only the deployment project to check each reserved executor with no forwarded credentials', async () => {
+  const storage = standInStorage();
+  const server = startWorker({}, storage);
+  const granted = await createProject(server, API, operator);
+  const other = await createProject(server, API, operator);
+  const delivered: string[] = [];
+  const check = (headers: Record<string, string>, fail?: string, site = API) =>
+    startWorker(
+      {
+        CAPACITY_CHECK_PROJECT: granted.id,
+        EXECUTOR: { delivered, fail },
+      },
+      storage,
+    ).fetch(site + '/readyz/capacity', { method: 'POST', headers });
+  expect((await check(other.headers)).ok).toBe(false);
+  expect((await check(operator)).ok).toBe(false);
+  expect((await check({})).ok).toBe(false);
+  expect((await check(granted.headers, undefined, SITE)).ok).toBe(false);
+  expect(delivered).toEqual([]);
+  expect(await (await check(granted.headers)).json()).toEqual({ verified: 2 });
+  expect(delivered.sort()).toEqual(['executor-2', 'executor-3']);
+  expect((await check(granted.headers, 'executor-3')).status).toBe(503);
+});
 
 async function projectHeaders(...args: Parameters<typeof createProject>) {
   return (await createProject(...args)).headers;

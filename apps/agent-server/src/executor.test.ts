@@ -66,6 +66,10 @@ describe('looking things up from the executor', () => {
       units: 30,
       detail: {
         modelCalls: 2,
+        modelCall: 2,
+        input: 24,
+        output: 6,
+        paidSearch: 1,
         promptTokens: 24,
         webLookupSearches: 1,
         webChargeMicroUsd: 2_274,

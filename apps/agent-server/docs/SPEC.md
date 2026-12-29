@@ -6,6 +6,7 @@ The server Robota deploys: `@robota-sdk/agent-platform` composed with the Robota
 
 ## Contract
 
+- The host publishes one versioned, tax-exclusive schedule for estimates. Confirmed primary inference and delivered tool results belong to that estimate. Internal retries and unsuccessful attempts remain provider costs. Uncertain counts or cache duration cannot authorize payment. Reserved execution is a host assignment and cannot change the billing status of an account.
 - Only operator-created application projects can attest to their own scheduled triggers and outbound message outcomes. Such observations carry no price, content or recipient. A project cannot attach them to another project or turn them into platform measurements.
 
 - The standalone role serves the gateway, the console and an in-process executor; with a database path it keeps its data in SQLite, otherwise in memory.
@@ -19,4 +20,4 @@ The server Robota deploys: `@robota-sdk/agent-platform` composed with the Robota
 
 ## Non-goals
 
-- No rules of its own: every platform binding here only composes the packages, so another host composes the same pieces without forking this app.
+- Payment collection, automatic enrollment and customer debt are outside the hosted simulation. Neutral admission and settlement rules stay in the platform. The host chooses rates and eligible observations.

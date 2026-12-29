@@ -106,13 +106,15 @@ if (!quiesced && protocolAt(live) !== protocolAt(commit))
   throw new Error(
     `${name}: the command protocol changed since ${live}; deliver it quiesced (docs/README.md)`,
   );
-const deliveryBefore = name === 'production' ? await readDeliveryUsage(target.api, key) : undefined;
-const repairLimit = deliveryBefore?.dailyUnitLimit === 20_000;
+const deliveryBefore = await readDeliveryUsage(target.api, key);
+const repairLimit = name === 'production' && deliveryBefore.dailyUnitLimit === 20_000;
 const before = executorApplication(listed(['containers', 'list', '--json']), name);
 const beforeAttestation = await readExecutorAttestation(target.api);
 wrangler([
   'deploy',
   ...target.flags,
+  '--var',
+  `CAPACITY_CHECK_PROJECT:${deliveryBefore.projectId}`,
   ...(repairLimit ? ['--var', `DELIVERY_PROJECT_ID:${deliveryBefore.projectId}`] : []),
   '--message',
   `commit ${commit}`,
@@ -132,6 +134,24 @@ const changed = await waitForExecutorRollout({
   instances: (id) => listed(['containers', 'instances', id, '--json']),
 });
 if (repairLimit) await waitForDeliveryLimit(target.api, key, deliveryBefore);
+// Probe both named containers with the delivery key, without submitting paid work.
+for (let attempt = 0; attempt < 3; attempt++) {
+  const response = await fetch(target.api + '/readyz/capacity', {
+    method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(60000),
+    headers: { authorization: `Bearer ${key}` },
+  }).catch(() => undefined);
+  if (response?.ok && (await response.json()).verified === 2) {
+    console.log(`${name}: both reserved executors answered their internal health checks`);
+    break;
+  }
+  if (attempt === 2 || (response && response.status < 500 && response.status !== 429))
+    throw new Error(
+      `${name}: reserved executor health check failed (${response?.status ?? 'no response'})`,
+    );
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+}
 const checked = await checkDelivered(name, target.api, key, { requireRun: changed });
 console.log(`${name}: ${commit} delivered`);
 // On a line of its own, where the workflow shows a warning as one.

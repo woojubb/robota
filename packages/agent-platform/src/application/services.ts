@@ -13,6 +13,11 @@ import type {
   IUsage,
   IUsageView,
   IResourceEvent,
+  ISupplyBudget,
+  ISupplyCatalog,
+  ISupplyProject,
+  ISupplyStatement,
+  ISettlementView,
   IResourceQuery,
   IResourceReport,
   TAccountRole,
@@ -142,7 +147,8 @@ export interface IDayUsage {
 }
 
 /** What a member's project is told beside its own use: its owner's, and whether the shared day is over. */
-export type IMemberUsage = Required<Pick<IUsageView, 'account' | 'sharedUsedUp'>>;
+export type IMemberUsage = Required<Pick<IUsageView, 'account' | 'sharedUsedUp'>> &
+  Partial<Pick<IUsageView, 'dailyUnitLimit' | 'maxConcurrentRuns' | 'dailyRunLimit' | 'admitted'>>;
 
 /** The bounds members have in common, as the members they hold back may see them. */
 export interface IMembers {
@@ -204,6 +210,10 @@ export interface IRunIntake {
     answer: unknown,
   ): Promise<IRun | undefined>;
   usage(projectId: string): Promise<IDayUsage>;
+  pricing(): Promise<ISupplyCatalog | null>;
+  statement(accountId: string, month?: string): Promise<ISupplyStatement>;
+  setBudget(accountId: string, input: ISupplyBudget): Promise<ISettlementView>;
+  quote(projectId: string, month?: string): Promise<ISupplyProject>;
   resourceUsage(projectId: string, query: IResourceQuery): Promise<IResourceReport>;
   recordResource(projectId: string, event: IResourceEvent): Promise<{ recorded: boolean }>;
 }

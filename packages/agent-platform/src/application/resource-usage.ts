@@ -8,6 +8,7 @@ import type {
   TResourceMeter,
 } from '../contracts/index.js';
 import { parseResourceEvent, parseResourceQuery } from '../contracts/schemas.js';
+import type { ISupplyPolicy } from '../domain/supply.js';
 import type { IProject } from '../domain/records.js';
 import { DomainError } from '../kernel/errors.js';
 import { stableStringify } from '../kernel/ids.js';
@@ -15,6 +16,7 @@ import type { IRunRecords } from './ports.js';
 
 /** Only a deployment can name its metered capabilities and the applications it trusts to report work. */
 export interface IResourcePolicy {
+  supply?: ISupplyPolicy;
   meters?: Readonly<Record<string, TResourceMeter>>;
   accepts?: (project: IProject, event: IResourceEvent) => boolean;
 }

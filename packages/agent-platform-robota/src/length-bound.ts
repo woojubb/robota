@@ -38,13 +38,16 @@ export interface ICallObserver {
  * why it ended, and may be done before a call it stopped has ended. The provider itself is left as it
  * is, so a host may share one between runs.
  */
-export function observeCalls(provider: IAIProvider, onCall: () => ICallObserver): IAIProvider {
+export function observeCalls(
+  provider: IAIProvider,
+  onCall: (...args: Parameters<IAIProvider['chat']>) => ICallObserver | Promise<ICallObserver>,
+): IAIProvider {
   return new Proxy(provider, {
     get(target, key) {
       const value: unknown = Reflect.get(target, key);
       if (key === 'chat')
         return async (...args: Parameters<IAIProvider['chat']>) => {
-          const call = onCall();
+          const call = await onCall(...args);
           try {
             const reply = await target.chat(...args);
             call.replied(reply);
