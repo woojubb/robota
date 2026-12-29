@@ -5,7 +5,7 @@
   "prepare": "Prepare sign-in link",
   "invalid": "Enter a public HTTPS address without credentials or private parameters.",
   "open": "Open service sign-in in a new tab",
-  "notice": "In your own browser, Desk cannot read or act on the service after sign-in. In a remote browser, you can choose which screen to share.",
+  "notice": "In your own browser, Desk cannot read or act on the service after sign-in. In a remote browser, you can ask AI to navigate or share just one screen.",
   "continue": "Continue in my browser",
   "review": "Check the site before opening",
   "draft": "This will not send your draft.",
@@ -20,7 +20,7 @@
     "control": "Remote control",
     "title": "Your remote browser",
     "separate": "Open only this host in a fresh Chrome session for up to 2 minutes 30 seconds. Sign in again if needed.",
-    "privacy": "Cloudflare runs Chrome and receives the address and your input. The AI sees only the screenshots and questions you send.",
+    "privacy": "Cloudflare runs Chrome and receives the address and your input. When you start an AI task, it sees screenshots as it goes, including after sign-in.",
     "safety": "Check the address and keep the viewer link private. Closing or hiding this tab ends control.",
     "start": "Start remote browser",
     "starting": "Opening your remote browser…",
@@ -37,7 +37,6 @@
   },
   "help": {
     "title": "Review the screen",
-    "before": "Click and type directly. You can ask for help even on sign-in pages.",
     "capture": "Ask AI about this screen",
     "image": "Still image of the remote page for your review",
     "review": "The platform briefly processes this image and question to send them to the AI. Hide any readable passwords or verification codes first.",
@@ -59,5 +58,20 @@
     "busy": "The remote browser is busy. Check the live page before continuing.",
     "limit": "The help limit has been reached. You can still use the browser yourself.",
     "captureUncertain": "The capture may still be running. Input is locked to protect what you type. End this session."
+  },
+  "task": {
+    "goal": "What should AI find on this site?",
+    "example": "Find the opening hours for Saturday",
+    "notice": "AI sees each screen and can follow links and scroll automatically. Take over to sign in. Hide readable passwords and codes before resuming.",
+    "start": "Start AI",
+    "working": "AI is checking the page…",
+    "takeOver": "Take over",
+    "pausing": "Stopping AI before you type…",
+    "manual": "Your turn. Complete this step on the site, then resume AI.",
+    "paused": "You have control. Resume AI when ready.",
+    "resume": "Resume AI",
+    "done": "AI response",
+    "interrupted": "AI stopped. Check the live page before continuing.",
+    "uncertain": "We cannot confirm that AI has stopped. End this session before entering anything."
   }
 }

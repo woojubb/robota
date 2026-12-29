@@ -1,4 +1,4 @@
-/** The person operates a separate browser directly. Model input requires a separate still-image review. */
+/** The same live tab stays mounted through direct input, assisted navigation and still-image review. */
 import {
   useEffect,
   useEffectEvent,
@@ -79,9 +79,10 @@ function Live({
         </Button>
       </div>
       <RemoteHelp control={control} loading={loading} expires={expires}>
-        {(paused) => (
+        {(paused, following) => (
           <iframe
             inert={paused}
+            data-following={following ? '' : undefined}
             ref={frame}
             title={t.viewer}
             referrerPolicy="no-referrer"
