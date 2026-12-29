@@ -66,8 +66,8 @@ function firstRun(project: IProjectView, usage: IUsageView, hasKey: boolean): HT
       'p',
       {},
       hasKey
-        ? 'This project has a key. If you did not keep it, issue another; the old one can be revoked under API keys.'
-        : 'Your server shows the key with every request. It belongs to this project only.',
+        ? 'This project already has a key. If you lost it, issue another and revoke the old one under API keys.'
+        : 'Your server sends this key with every request. Keep it private to this project.',
     ),
     issue,
   );
@@ -105,9 +105,9 @@ function firstRun(project: IProjectView, usage: IUsageView, hasKey: boolean): HT
     el(
       'p',
       { class: 'muted' },
-      'No terminal at hand? ',
+      'Prefer to work in your browser? ',
       link(`#/projects/${project.id}/playground`, 'Use the playground', 'text-link'),
-      ' and the run shows up here too.',
+      ' to start your first run.',
     ),
   );
   let seen: string | undefined;
@@ -152,7 +152,23 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
   return el(
     'section',
     { class: 'today' },
-    el('h2', {}, 'Today'),
+    el(
+      'dl',
+      { class: 'project-metrics' },
+      el(
+        'div',
+        {},
+        el('dt', {}, 'Project runs'),
+        el('dd', {}, runsStarted(usage).toLocaleString('en-US')),
+      ),
+      el(
+        'div',
+        {},
+        el('dt', {}, 'Concurrent limit'),
+        el('dd', {}, project.limits.maxConcurrentRuns.toLocaleString('en-US')),
+      ),
+      el('div', {}, el('dt', {}, 'Reset time'), el('dd', {}, '00:00 UTC')),
+    ),
     el(
       'ul',
       { class: 'meters' },
@@ -173,7 +189,7 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
               class: 'meter',
               attrs: {
                 role: 'meter',
-                'aria-label': `${id} no longer left today`,
+                'aria-label': `${id} daily allowance used or unavailable`,
                 'aria-valuemin': '0',
                 'aria-valuemax': String(left.of),
                 'aria-valuenow': String(left.of - left.units),
@@ -205,7 +221,7 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
     el(
       'p',
       { class: 'muted' },
-      `Resets at 00:00 UTC, in ${untilReset(new Date())}. The project may have ${count(project.limits.maxConcurrentRuns, 'run')} working at a time; runs that wait for you do not count.`,
+      'Runs waiting for your input do not count toward the concurrent limit.',
       account?.dailyRunLimit !== undefined
         ? ` Your account started ${runsStarted(account).toLocaleString('en-US')} of ${count(account.dailyRunLimit, 'run')} today.`
         : null,
@@ -260,7 +276,13 @@ function dashboard(
   draw();
   const node = el(
     'div',
-    {},
+    { class: 'project-overview' },
+    el(
+      'header',
+      { class: 'row between' },
+      el('h2', {}, 'Today'),
+      link(`#/projects/${project.id}/playground`, 'Open playground', 'button'),
+    ),
     today,
     el('section', {}, el('h2', {}, 'Runs'), list, el('div', { class: 'row' }, older)),
   );

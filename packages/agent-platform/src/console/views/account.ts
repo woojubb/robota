@@ -18,7 +18,7 @@ export async function accountPage(signOut: () => void): Promise<HTMLElement> {
   const own = (await client.listProjects()).filter((project) => project.ownerId === account.id);
   return el(
     'div',
-    {},
+    { class: 'personal-settings' },
     el('h1', {}, 'Account'),
     facts([
       ['Email', account.email],

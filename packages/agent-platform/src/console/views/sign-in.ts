@@ -14,7 +14,7 @@ type TDone = (session: ISessionView, from: Node) => void;
 const RESEND_SECONDS = 60;
 
 const page = (title: string, ...content: Child[]): HTMLElement =>
-  el('div', { class: 'auth' }, el('h1', {}, title), ...content);
+  el('article', { class: 'auth' }, el('h1', {}, title), ...content);
 
 const alertLine = (): HTMLElement => el('p', { class: 'form-error', attrs: { role: 'alert' } });
 
@@ -72,7 +72,7 @@ export function signUp(done: TDone): HTMLElement {
   return page(
     'Create your account',
     form,
-    links.offer.title ? el('p', {}, links.offer.title) : null,
+    links.offer.title ? el('p', {}, link('#/plan', links.offer.title, 'text-link')) : null,
     acceptance(),
     el(
       'p',
@@ -271,7 +271,7 @@ export function choosePassword(
       link('#/sign-in', 'Sign in', 'text-link'),
     ),
   ];
-  if (!token) return el('div', { class: 'auth' }, ...dead());
+  if (!token) return el('article', { class: 'auth' }, ...dead());
   const password = passwordField('Password', 'new-password', 'At least 8 characters.');
   password.input.dataset.focus = '';
   const message = alertLine();

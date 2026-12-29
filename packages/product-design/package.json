@@ -16,6 +16,7 @@
       "browser": null,
       "default": "./vite.mjs"
     },
+    "./foundation.css": "./src/foundation.css",
     "./styles.css": "./src/styles.css",
     "./package.json": "./package.json"
   },

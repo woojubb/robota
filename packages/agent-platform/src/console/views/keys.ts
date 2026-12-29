@@ -94,7 +94,7 @@ export async function keys(project: IProjectView): Promise<HTMLElement> {
   draw();
   return el(
     'div',
-    {},
+    { class: 'key-manager' },
     el(
       'p',
       { class: 'intro' },

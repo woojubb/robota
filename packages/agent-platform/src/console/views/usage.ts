@@ -6,6 +6,7 @@ import {
   type IResourceRow,
 } from '../../contracts/index.js';
 import { el, field, link, table } from '../dom.js';
+import { icon } from '../icons.js';
 import { client, onSubmit } from '../state.js';
 
 /** Keep every reported millionth, even when formatting the total would round a decimal dollar. */
@@ -32,7 +33,8 @@ function breakdown(report: IResourceReport, query: IResourceQuery): HTMLElement 
   if (report.rows.length === 0) {
     return el(
       'section',
-      {},
+      { class: 'usage-empty' },
+      icon('usage'),
       scope,
       el('h3', {}, 'No measurements for this selection'),
       el('p', {}, 'Try another date range or clear the service and action filters.'),
@@ -40,10 +42,10 @@ function breakdown(report: IResourceReport, query: IResourceQuery): HTMLElement 
   }
   return el(
     'section',
-    {},
+    { class: 'usage-report' },
     el(
       'div',
-      { class: 'row between' },
+      { class: 'usage-total' },
       el('div', {}, el('h3', {}, 'Reported provider cost (USD)'), scope),
       el(
         'strong',
@@ -157,7 +159,7 @@ export async function resourceUsage(projectId: string): Promise<HTMLElement> {
     el('h2', {}, 'Usage by service'),
     el(
       'p',
-      {},
+      { class: 'muted' },
       `Choose up to ${MAX_RESOURCE_DAYS} days, including both dates. Provider costs are separate from your plan and daily limits.`,
     ),
     form,

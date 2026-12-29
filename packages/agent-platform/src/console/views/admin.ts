@@ -48,7 +48,7 @@ export async function adminPage(): Promise<HTMLElement> {
   };
   return el(
     'div',
-    {},
+    { class: 'admin-page' },
     el('h1', {}, 'Admin'),
     el('h2', {}, count(accounts.length, 'account')),
     table(

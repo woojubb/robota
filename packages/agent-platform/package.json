@@ -85,6 +85,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@robota-sdk/product-design": "workspace:*",
     "@types/node": "^22.0.0",
     "esbuild": "0.28.2",
     "rimraf": "^6.1.4",

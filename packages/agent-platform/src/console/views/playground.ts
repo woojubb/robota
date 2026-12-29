@@ -3,6 +3,7 @@
  * will do both later. The form comes from what the capability describes: its example, which fields are
  * `required`, its `models`, whether it `continues`, and the connection kinds it takes.
  */
+import { icon } from '../icons.js';
 import { isUnanswered } from '../../client/client.js';
 import {
   TERMINAL_RUN_STATUSES,
@@ -401,8 +402,8 @@ export async function playground(
   return el(
     'div',
     { class: 'playground' },
-    el('section', {}, el('h2', {}, 'Request'), node),
-    el('section', {}, el('h2', {}, 'Run'), empty, transcript),
+    el('section', {}, el('h2', {}, icon('playground'), 'Request'), node),
+    el('section', {}, el('h2', {}, icon('usage'), 'Run'), empty, transcript),
   );
 }
 
