@@ -1,12 +1,21 @@
 import type { IBrowserCapture } from '@robota-sdk/agent-platform-robota/contract';
 
 import { remotePage } from './remote-page';
+import type { TMove, TObservation, TProgress } from './remote-navigation';
 import { remoteAddress, viewerUrl } from '../shared/remote-browser';
 
 export interface IRemoteBrowser {
   acquire(hostname: string): Promise<string>;
   view(id: string, url: URL): Promise<string>;
   snapshot(id: string): Promise<IBrowserCapture>;
+  observe?(id: string): Promise<TObservation>;
+  advance?(
+    id: string,
+    capture: IBrowserCapture,
+    move: TMove,
+    current: () => Promise<boolean>,
+    active: () => boolean,
+  ): Promise<TProgress>;
   click(
     id: string,
     capture: IBrowserCapture,
@@ -74,6 +83,12 @@ export function remoteBrowser(binding: TBinding | undefined): IRemoteBrowser | u
     },
     async snapshot(id) {
       return (tabs.get(id) ?? unavailable()).snapshot();
+    },
+    async observe(id) {
+      return (tabs.get(id) ?? unavailable()).observe();
+    },
+    async advance(id, capture, move, current, active) {
+      return (tabs.get(id) ?? unavailable()).advance(capture, move, current, active);
     },
     async click(id, capture, point, current, active) {
       return (tabs.get(id) ?? unavailable()).click(capture, point, current, active);

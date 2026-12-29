@@ -19,12 +19,21 @@ function channel() {
   const target = new EventTarget();
   const tree = { url: address.href, loaderId: 'page1', id: 'p' };
   const called: string[] = [];
-  const hook = { pixels: capture.jpeg, afterCapture: () => {} };
+  const hook = {
+    pixels: capture.jpeg,
+    afterCapture: () => {},
+    links: [{ x: 0.5, y: 0.5, href: address.origin + '/news' }] as unknown,
+    navigate: () => {
+      tree.loaderId = 'page2';
+      tree.url = address.origin + '/news';
+      return { frameId: tree.id, loaderId: tree.loaderId };
+    },
+  };
   const socket = Object.assign(target, {
     accept: vi.fn(),
     close: vi.fn(),
     send: vi.fn((raw: string) => {
-      const { id, method } = JSON.parse(raw);
+      const { id, method, params } = JSON.parse(raw);
       called.push(method);
       const result =
         method === 'Page.getFrameTree'
@@ -41,7 +50,15 @@ function channel() {
               }
             : method === 'Page.captureScreenshot'
               ? { data: hook.pixels }
-              : {};
+              : method === 'Page.createIsolatedWorld'
+                ? { executionContextId: 42 }
+                : method === 'Runtime.evaluate'
+                  ? {
+                      result: { value: params.expression.includes('scrollBy') ? true : hook.links },
+                    }
+                  : method === 'Page.navigate'
+                    ? hook.navigate()
+                    : {};
       if (method === 'Page.captureScreenshot') hook.afterCapture();
       queueMicrotask(() =>
         target.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ id, result }) })),
@@ -203,6 +220,34 @@ it('does not reinstall a stopped tab after a late launch', async () => {
   await expect(remote.snapshot(sessionId)).rejects.toThrow('unavailable');
 });
 
+const click = { action: 'click', x: 0, y: 0 } as const;
+const current = async () => true;
+const active = () => true;
+
+async function observe() {
+  const app = mock();
+  const id = await app.remote.acquire(address.hostname);
+  await app.remote.view(id, address);
+  if (!app.remote.observe || !app.remote.advance) throw new Error('Missing automatic navigation');
+  const view = await app.remote.observe(id);
+  if ('manual' in view) throw new Error('Expected a readable demo page');
+  const advance = app.remote.advance;
+  return { ...app, id, view, advance };
+}
+
+it('follows a visible same-site anchor once without pressing a page control or disclosing its URL', async () => {
+  const { called, socket, id, view, advance } = await observe();
+  expect(view).toEqual({ capture, targets: [{ x: 0, y: 0, kind: 'link' }] });
+  expect(await advance(id, view.capture, click, current, active)).toBe('moved');
+  expect(await advance(id, view.capture, click, current, active)).toBe('stale');
+  const nav = socket.send.mock.calls
+    .map(([raw]) => JSON.parse(raw))
+    .filter(({ method }) => method === 'Page.navigate');
+  expect(nav).toHaveLength(1);
+  expect(nav[0].params.url).toBe(address.origin + '/news');
+  expect(called).not.toContain('Input.dispatchMouseEvent');
+});
+
 it.each(['navigation', 'pixels', 'afterCapture', 'lease'])(
   'refuses a change during the last verification (%s)',
   async (what) => {
@@ -228,3 +273,87 @@ it.each(['navigation', 'pixels', 'afterCapture', 'lease'])(
     expect(called).not.toContain('Input.dispatchMouseEvent');
   },
 );
+
+it('hands visible credential fields to the person before capture and checks them again after capture', async () => {
+  const { remote, hook, called } = mock();
+  const id = await remote.acquire(address.hostname);
+  await remote.view(id, address);
+  const initial = hook.links;
+  hook.links = null;
+  expect(await remote.observe?.(id)).toEqual({ manual: true });
+  expect(called).not.toContain('Page.captureScreenshot');
+  hook.links = initial;
+  hook.afterCapture = () => {
+    hook.links = null;
+  };
+  expect(await remote.observe?.(id)).toEqual({ manual: true });
+  expect(called).toContain('Page.captureScreenshot');
+  expect(called).not.toContain('Page.navigate');
+});
+
+it.each([
+  'https://foreign.example.com/demo',
+  'https://shop.example.org/logout',
+  'https://shop.example.org/checkout',
+  'https://shop.example.org/list?token=private',
+  'https://shop.example.org/submit',
+  'javascript:void(0)',
+])('keeps a rejected link out of the model and refuses to move to %s', async (href) => {
+  const { remote, hook, called } = mock();
+  const id = await remote.acquire(address.hostname);
+  await remote.view(id, address);
+  hook.links = [{ x: 0.5, y: 0.5, href }];
+  const view = await remote.observe?.(id);
+  expect(view).toEqual({ capture, targets: [] });
+  if (!view || 'manual' in view) throw new Error('Expected a readable page');
+  expect(await remote.advance?.(id, view.capture, click, current, active)).toBe('manual');
+  expect(called).not.toContain('Page.navigate');
+});
+
+it.each(['url', 'pixels', 'loader', 'lease', 'password', 'target'])(
+  'consumes and refuses a changed navigation proposal (%s)',
+  async (what) => {
+    const { advance, id, view, called, hook, tree } = await observe();
+    if (what === 'url') hook.links = [{ x: 0.5, y: 0.5, href: address.origin + '/other' }];
+    if (what === 'pixels') hook.pixels = 'changed';
+    if (what === 'loader') tree.loaderId = 'other';
+    if (what === 'password') hook.links = null;
+    const keep = vi
+      .fn()
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(what !== 'lease');
+    const move = what === 'target' ? { ...click, x: 1 } : click;
+    expect(await advance(id, view.capture, move, keep, active)).toBe(
+      what === 'password' || what === 'target' ? 'manual' : 'stale',
+    );
+    expect(await advance(id, view.capture, click, current, active)).toBe('stale');
+    expect(called).not.toContain('Page.navigate');
+    expect(called).not.toContain('Input.dispatchMouseEvent');
+  },
+);
+
+it('requires the destination loader and does not replay an uncertain navigation', async () => {
+  const { advance, id, view, called, hook } = await observe();
+  hook.navigate = () => ({ frameId: 'p', loaderId: 'not-committed' });
+  await expect(advance(id, view.capture, click, current, active)).rejects.toThrow(
+    'Remote browser unavailable',
+  );
+  expect(await advance(id, view.capture, click, current, active)).toBe('stale');
+  expect(called.filter((m) => m === 'Page.navigate')).toHaveLength(1);
+});
+
+it('keeps human approvals and auto navigation separate and scrolls only once', async () => {
+  const { remote, id, view, advance, socket, called } = await observe();
+  expect(await remote.click(id, view.capture, click, current, active)).toBe(false);
+  const manual = await remote.snapshot(id);
+  expect(await advance(id, manual, click, current, active)).toBe('stale');
+  const fresh = await remote.observe?.(id);
+  if (!fresh || 'manual' in fresh) throw new Error('Expected a readable page');
+  const down = { action: 'down' } as const;
+  expect(await advance(id, fresh.capture, down, current, active)).toBe('moved');
+  expect(await advance(id, fresh.capture, down, current, active)).toBe('stale');
+  expect(socket.send.mock.calls.filter(([raw]) => raw.includes('scrollBy'))).toHaveLength(1);
+  expect(called).not.toContain('Input.dispatchMouseEvent');
+  expect(called).not.toContain('Page.navigate');
+});
