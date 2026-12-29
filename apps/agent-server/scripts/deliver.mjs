@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { checkDelivered } from './run-check.mjs';
 import { readDeliveryUsage, waitForDeliveryLimit } from './delivery-project.mjs';
 import {
+  capacityMeasurements,
   deliveredVersion,
   executorApplication,
   readExecutorAttestation,
@@ -142,7 +143,9 @@ for (let attempt = 0; attempt < 3; attempt++) {
     signal: AbortSignal.timeout(60000),
     headers: { authorization: `Bearer ${key}` },
   }).catch(() => undefined);
-  if (response?.ok && (await response.json()).verified === 2) {
+  if (response?.ok) {
+    const evidence = capacityMeasurements(await response.json().catch(() => null), version);
+    console.log(JSON.stringify(evidence));
     console.log(`${name}: both reserved executors answered their internal health checks`);
     break;
   }

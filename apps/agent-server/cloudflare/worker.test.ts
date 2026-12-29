@@ -162,11 +162,15 @@ it('allows only the deployment project to check each reserved executor with no f
   const granted = await createProject(server, API, operator);
   const other = await createProject(server, API, operator);
   const delivered: string[] = [];
-  const check = (headers: Record<string, string>, fail?: string, site = API) =>
+  const check = (headers: Record<string, string>, fail?: string, site = API, after = 'fresh') =>
     startWorker(
       {
         CAPACITY_CHECK_PROJECT: granted.id,
-        EXECUTOR: { delivered, fail },
+        EXECUTOR: {
+          delivered,
+          fail,
+          states: { 'executor-2': ['stopped', after], 'executor-3': ['fresh', 'fresh'] },
+        },
       },
       storage,
     ).fetch(site + '/readyz/capacity', { method: 'POST', headers });
@@ -175,9 +179,22 @@ it('allows only the deployment project to check each reserved executor with no f
   expect((await check({})).ok).toBe(false);
   expect((await check(granted.headers, undefined, SITE)).ok).toBe(false);
   expect(delivered).toEqual([]);
-  expect(await (await check(granted.headers)).json()).toEqual({ verified: 2 });
+  expect(await (await check(granted.headers)).json()).toEqual({
+    verified: 2,
+    version: 'fixture-version',
+    databaseBytes: storage.sql.databaseSize,
+    executors: [
+      { name: 'executor-2', before: 'stopped', after: 'fresh', elapsedMs: expect.any(Number) },
+      { name: 'executor-3', before: 'fresh', after: 'fresh', elapsedMs: expect.any(Number) },
+    ],
+  });
   expect(delivered.sort()).toEqual(['executor-2', 'executor-3']);
   expect((await check(granted.headers, 'executor-3')).status).toBe(503);
+  for (const state of ['stale', 'draining', 'stopped']) {
+    const failed = await check(granted.headers, undefined, API, state);
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).not.toContain('databaseBytes');
+  }
 });
 
 async function projectHeaders(...args: Parameters<typeof createProject>) {

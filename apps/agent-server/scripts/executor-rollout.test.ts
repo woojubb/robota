@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  capacityMeasurements,
   deliveredVersion,
   executorApplication,
   waitForExecutorRollout,
@@ -201,5 +202,39 @@ describe('executor rollout evidence', () => {
         pollMs: 5,
       }),
     ).rejects.toThrow(/old container instance/);
+  });
+});
+
+describe('delivery capacity measurements', () => {
+  const cold = { name: 'executor-2', before: 'stopped', after: 'fresh', elapsedMs: 401 };
+  const warm = { name: 'executor-3', before: 'fresh', after: 'fresh', elapsedMs: 0 };
+  const reading = { version: 'current', verified: 2, databaseBytes: 4096, executors: [cold, warm] };
+
+  it('logs only validated measurements from the current deployment', () => {
+    const body = {
+      ...reading,
+      secret: 'private',
+      executors: [{ ...cold, owner: 'private' }, warm],
+    };
+    expect(capacityMeasurements(body, 'current')).toEqual({
+      signal: 'platform.capacity',
+      databaseBytes: 4096,
+      executors: [cold, warm],
+    });
+  });
+
+  it.each([
+    null,
+    { verified: 2 },
+    { ...reading, version: 'previous' },
+    { ...reading, verified: 1 },
+    { ...reading, databaseBytes: -1 },
+    { ...reading, executors: [cold] },
+    { ...reading, executors: [cold, cold] },
+    { ...reading, executors: [cold, { ...warm, after: 'stale' }] },
+    { ...reading, executors: [cold, { ...warm, before: 'draining' }] },
+    { ...reading, executors: [cold, { ...warm, elapsedMs: -1 }] },
+  ])('rejects missing, stale or invalid evidence', (body) => {
+    expect(() => capacityMeasurements(body, 'current')).toThrow(/capacity evidence/);
   });
 });
