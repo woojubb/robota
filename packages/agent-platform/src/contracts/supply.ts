@@ -59,6 +59,8 @@ export interface ISupplyBudget {
 }
 
 export interface ISupplyProject {
+  version: string;
+  month: string;
   projectId: string;
   grossNanoKrw: string;
   unverified: number;

@@ -20,6 +20,8 @@ const statement = (month = '2027-01'): ISupplyStatement => ({
     projects: [
       {
         projectId: 'p',
+        version: catalog.id,
+        month,
         grossNanoKrw: '1016000000001',
         unverified: 1,
         lines: [{ key: 'paidSearch', quantity: 1, amountNanoKrw: '16000000000' }],

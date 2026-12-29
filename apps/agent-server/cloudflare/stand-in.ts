@@ -17,9 +17,17 @@ vi.mock('cloudflare:workers', () => ({
 vi.mock('@cloudflare/containers', () => ({
   Container: class {},
   ContainerProxy: class {},
-  getContainer: () => ({
-    fetch: async () => new Response(null, { status: 202 }),
-    attestedConfigState: async () => 'fresh',
+  getContainer: (binding: { delivered?: string[]; fail?: string }, name: string) => ({
+    fetch: async (req: Request) => {
+      binding.delivered?.push(name);
+      if (req.method === 'GET' && new URL(req.url).pathname === '/healthz') {
+        if (req.headers.has('authorization')) throw new Error('Unexpected credential');
+        return Response.json({ ok: name !== binding.fail });
+      }
+      return new Response(null, { status: 202 });
+    },
+    attestedConfigState: async () =>
+      ['executor-2', 'executor-3'].includes(name) ? 'stopped' : 'fresh',
   }),
 }));
 
@@ -32,9 +40,10 @@ const bookmarkAt = (time: string | Date): string =>
   `${new Date(time).getTime().toString(16).padStart(16, '0')}-00000001-00000002-${'c'.repeat(32)}`;
 
 /** A SQLite-backed object's storage, which notes the bookmarks it is asked to restore. */
-function storage(restores: string[]) {
+export function standInStorage(restores: string[] = []) {
   const db = new DatabaseSync(':memory:');
   return {
+    close: () => db.close(),
     getBookmarkForTime: async (time: Date) => bookmarkAt(time),
     onNextSessionRestoreBookmark: async (bookmark: string) => {
       restores.push(bookmark);
@@ -44,7 +53,11 @@ function storage(restores: string[]) {
       exec: (query: string, ...values: SQLInputValue[]) => ({
         toArray: () => db.prepare(query).all(...values),
       }),
-      databaseSize: 0,
+      get databaseSize() {
+        const pages = db.prepare('PRAGMA page_count').get();
+        const size = db.prepare('PRAGMA page_size').get();
+        return Number(pages?.page_count) * Number(size?.page_size);
+      },
     },
     async transaction<T>(closure: () => Promise<T>): Promise<T> {
       db.exec('SAVEPOINT tx');
@@ -61,13 +74,16 @@ function storage(restores: string[]) {
   };
 }
 
-export function startWorker(overrides: Record<string, unknown> = {}) {
+export function startWorker(
+  overrides: Record<string, unknown> = {},
+  storage?: ReturnType<typeof standInStorage>,
+) {
   const deferred: Promise<unknown>[] = [];
   const mails: { to: string; text: string }[] = [];
   const restores: string[] = [];
   let restarts = 0;
   const ctx = {
-    storage: storage(restores),
+    storage: storage ?? standInStorage(restores),
     abort: () => void (restarts += 1),
     waitUntil: (work: Promise<unknown>) => void deferred.push(work),
   };

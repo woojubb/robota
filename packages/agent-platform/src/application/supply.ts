@@ -80,7 +80,7 @@ export async function projectQuote(
     return { key, quantity, amountNanoKrw: String(book.line(key, quantity)) };
   });
   const grossNanoKrw = String(lines.reduce((sum, line) => sum + BigInt(line.amountNanoKrw), 0n));
-  return { projectId, lines, grossNanoKrw, unverified };
+  return { version: catalog.id, month, projectId, lines, grossNanoKrw, unverified };
 }
 
 export async function statement(

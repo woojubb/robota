@@ -15,7 +15,7 @@
     "@robota-sdk/agent-platform/cloudflare": "../../packages/agent-platform/src/cloudflare/index.ts",
     "@robota-sdk/agent-platform-robota/capability": "../../packages/agent-platform-robota/src/capability.ts",
   },
-  // Two executor instances (EXECUTORS in cloudflare/worker.ts), each serving runs concurrently.
+  // Two shared executors and two reserved on demand (EXECUTORS in cloudflare/executor-pool.ts).
   "containers": [
     {
       "class_name": "Executor",
@@ -24,7 +24,7 @@
       // A fixed image date, so an unchanged executor builds the same image (see the Dockerfile).
       "image_vars": { "SOURCE_DATE_EPOCH": "0" },
       "instance_type": "basic",
-      "max_instances": 2,
+      "max_instances": 4,
     },
     {
       "class_name": "BrowserRenderer",
@@ -83,6 +83,7 @@
     "SIGN_UP": "open",
     "MAIL_FROM": "platform@mail.robota.io",
     "MAX_ACTIVE_RUNS": "16",
+    "RESERVED_CAPACITY": {},
     "MEMBER_ACTIVE_RUNS": "10",
     "MEMBER_DAILY_UNITS": "2000000",
     "ACCOUNT_DAILY_UNITS": "1000000",
@@ -106,7 +107,7 @@
           "image_build_context": "../..",
           "image_vars": { "SOURCE_DATE_EPOCH": "0" },
           "instance_type": "basic",
-          "max_instances": 2,
+          "max_instances": 4,
         },
         {
           "class_name": "BrowserRenderer",
@@ -146,6 +147,7 @@
         "SIGN_UP": "open",
         "MAIL_FROM": "platform@mail.robota.io",
         "MAX_ACTIVE_RUNS": "16",
+        "RESERVED_CAPACITY": {},
         "MEMBER_ACTIVE_RUNS": "10",
         "MEMBER_DAILY_UNITS": "2000000",
         "ACCOUNT_DAILY_UNITS": "1000000",

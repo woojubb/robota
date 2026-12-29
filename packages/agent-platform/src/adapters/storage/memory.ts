@@ -90,13 +90,11 @@ export class MemoryStorage implements IRecordStorage {
       map.delete(at);
     };
     const refs = (matching: IRun[], limit: number): IRunRef[] =>
-      matching
-        .slice(0, limit)
-        .map((run) => ({
-          projectId: run.projectId,
-          runId: run.id,
-          ...(run.reserved ? { reserved: run.reserved } : {}),
-        }));
+      matching.slice(0, limit).map((run) => ({
+        projectId: run.projectId,
+        runId: run.id,
+        ...(run.reserved ? { reserved: run.reserved } : {}),
+      }));
     const all = (): IRun[] => [...runs.values()];
     return {
       getProject: async (id) => clone(projects.get(id)),

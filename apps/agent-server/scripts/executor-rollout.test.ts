@@ -117,6 +117,32 @@ describe('executor rollout evidence', () => {
     expect(instances).toHaveBeenCalledTimes(2);
   });
 
+  it('allows all four executors to drain and ignores unstarted instances', async () => {
+    let minutes = 0;
+    const changed = await waitForExecutorRollout({
+      environment: 'staging',
+      before,
+      after,
+      beforeAttestation: attested('same'),
+      version: 'delivered-worker',
+      attestation: async () => attested('same'),
+      instances: async () => [
+        {
+          name: 'executor-3',
+          state: minutes < 60 ? 'running' : 'stopped',
+          version: before.version,
+        },
+        { name: 'executor-2', state: 'inactive', version: null },
+      ],
+      now: () => minutes * 60_000,
+      pause: async () => {
+        minutes += 15;
+      },
+    });
+    expect(changed).toBe(true);
+    expect(minutes).toBe(60);
+  });
+
   it('does not wait on terminated old container instances', async () => {
     expect(
       await waitForExecutorRollout({

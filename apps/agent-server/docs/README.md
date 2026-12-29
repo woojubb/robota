@@ -20,7 +20,7 @@ The hosted server is `api.robota.io` (machines) and `console.robota.io` (people)
 
 - the Worker, which is the gateway;
 - the `PlatformData` Durable Object, which holds the data;
-- two named `Executor` containers run agents.
+- two on-demand `Executor` containers serve existing traffic. A separate pair serves assigned projects only.
 - one on-demand `BrowserRenderer` container draws checked public documents in fresh isolated browsers. In both environments the renderer has 1 vCPU, 3 GiB of memory and 4 GB of disk to load dense indexes within the existing navigation deadline. A visual view may keep a tab briefly for a click. It sleeps after a minute idle.
 
 `../wrangler.jsonc` describes the bindings. The Worker bundles the workspace packages from source, and the container image is built from the repository root (`docker/agent-server/Dockerfile`), so no package needs building first. The image holds only the executor bundle (`src/executor-main.ts`).
@@ -69,7 +69,7 @@ A deploy does three things:
 2. The Durable Objects adopt the new code within 30 seconds (`code_update_strategy`). Until then the new Worker may reach objects that still run the previous code. A `wrangler secret put` deploys a version with the platform's default instead, so after one the objects may take up to five minutes.
 3. Once the Worker is active, Cloudflare replaces the containers one at a time. Each old container is sent SIGTERM and may take up to 15 minutes to exit before its replacement starts.
 
-A dispatch that reaches a container being replaced moves on to the other one, so runs keep starting during a deploy. Until both containers are replaced, which takes up to half an hour while long segments work, the ones still on the old code do not know what only the new code does: a limit that the data host states and the executor keeps, such as what a run may still use today, holds only once they are. A deploy that leaves the executor unchanged builds the same image and replaces no container; wrangler then prints `no changes` for the container application. A deployment that changes only executor variables also waits for running executors to restart with those values.
+A dispatch that reaches a container being replaced tries the other instance in its pool. Replacing four running executors in sequence may take up to an hour. Stopped instances start on demand with the current configuration. A new limit enforced by executors takes full effect only after all running instances have been replaced. A deploy that leaves the executor unchanged builds the same image and replaces no container; wrangler then prints `no changes` for the container application. A deployment that changes only executor variables also waits for running executors to restart with those values.
 
 **A change to the command protocol** (`COMMAND_PROTOCOL_VERSION`) stops the script. Executors still running the old protocol could not settle the runs they hold, so such a commit is delivered quiesced:
 
@@ -132,9 +132,15 @@ Brave is confined to the temporary search viewer in [Desk](../../assistant/docs/
 - _Where the words go._ SearXNG receives only a search query and format. The gateway sends the query to Parallel, then to Perplexity if Parallel fails or finds nothing. The model that passes the query on is the default model under the same `routing`. `routing` binds the model call only, so what the two search companies keep is theirs to say. An app that lets people search names them in its own privacy text.
 - _What it costs._ Every gateway attempt can incur a charge, including empty results. SearXNG has no gateway charge. Reading a page counts only the tokens of its text. For member web grants, usage detail separates logical searches (`webLookupSearches`), pages (`webPages`), the subset rendered in a browser (`webBrowserPages`), known search charges (`webChargeMicroUsd`) and attempts with an unknown charge (`webUnstatedCharges`). The aggregate `chargeMicroUsd` already includes reported search costs. Do not add them twice or interpret an unknown cost as zero. The tokens the search itself used are no units of the project, so units do not bound the cost: the bounds are the searches a run may make and what the app allows each person.
 - _A failing service._ The log says `web search with parallel failed` (or `perplexity`) with the kind of error and its status, never the query. While only the first fails, searches go on at the higher price.
-- _Turning it off._ Unset `SEARXNG_URL`, set `WEB_SEARCH` to `""` and deliver. From then on a run that asks for web is refused with 403, so the app that asks must stop asking. Executors take the change one at a time, as any value, also when it is turned on: until both have restarted, a run that asks for web can fail with `agent.run/web-unsupported`.
+- _Turning it off._ Unset `SEARXNG_URL`, set `WEB_SEARCH` to `""` and deliver. From then on a run that asks for web is refused with 403, so the app that asks must stop asking. Executors take the change one at a time, as any value, also when it is turned on: until all running instances have restarted, a run that asks for web can fail with `agent.run/web-unsupported`.
 
-**Store.** A finished run stays for `RUN_RETENTION_DAYS` in the one data object, which holds at most 10 GB. `MEMBER_DAILY_RUNS` and `ACCOUNT_DAILY_RUNS` bound the runs that people who signed up may start in a day, whatever the runs use, so runs that cost nothing cannot fill it. With their defaults and those of the units, members leave more than half of the store to the projects an operator made even when every day is used up: 500 runs of the largest result there is (256 KiB) and 2,000,000 units of each capability at 16 bytes for a unit of both, which is more than ordinary runs keep, come to 4.9 GB in 30 days. That is a bound for ordinary use; watch the `platform.data` line.
+**Reserved capacity rehearsal.** Both environments ship with an empty `RESERVED_CAPACITY`. Only a trusted deployment can assign one account and its individual projects through `{ ownerId, projects: { [projectId]: 'standard' | 'peak' } }`. Keep customer identifiers out of source control. A reviewed peak allocation lets one project use all six account slots instead of the standard four. Daily account and project ceilings come from the approved schedule in `../src/supply-rates.json`. An assignment enables a simulation with preauthorized test credit. It never activates collection.
+
+Shared work stays on executors 0 and 1. Reserved work, including redispatch, stays on 2 and 3. Both pools stop accepting new work when `MAX_ACTIVE_RUNS` is zero. The host counts a run once on admission, including a cancelled run, and releases a concurrent slot while it waits for input. A resumed segment reserves units again without counting another start. Daily unit limits apply per capability. In-flight holds reduce subsequent allowances. A model's final output can still exceed the preflight estimate. The host stops new reservations when the database reaches 4 GB, leaving 6 GB for existing activity and in-flight writes.
+
+Run the full offline workload from the repository root with `VITEST_CAPACITY_FULL=1 pnpm --filter robota-agent-server test capacity-rehearsal.test.ts --reporter=verbose --silent=false`. It replays the approved monthly target plus margin at the specified peak arrival rate, using a virtual clock and the hosted SQLite adapter. Each synthetic run includes two model calls and one paid search. It checks held amounts, settlement, quotes and zero due. The first day uses four bytes per token plus the final answer to estimate retained size. Later days use compact bodies. Before assigning capacity, verify current database headroom, provider rate limits, cold starts and observed latency independently. The rehearsal makes no provider or payment requests.
+
+**Store.** A finished run stays for `RUN_RETENTION_DAYS` in the one data object, which holds at most 10 GB. `MEMBER_DAILY_RUNS` and `ACCOUNT_DAILY_RUNS` bound the runs that people who signed up may start in a day, whatever the runs use, so runs that cost nothing cannot fill it. With the defaults, shared member usage alone is estimated at less than half the store even when every day is used up. 500 runs of the largest result there is (256 KiB) and 2,000,000 units of each capability at 16 bytes for a unit of both, which is more than ordinary runs keep, come to 4.9 GB in 30 days. That is a bound for ordinary use; watch the `platform.data` line.
 
 **After a leak or a lost machine.** A leaked deploy credential can deploy any code and so read every Worker secret: reissue it, replace every secret, check the deployments for one that is neither a delivery nor a secret write of your own, and compare the directory with an earlier backup. A leaked operator token: replace it and make the same comparison. A lost machine: revoke its sessions with the code host, the deploy host and the provider first, check `main` for commits nobody made, then replace everything its store held.
 
@@ -211,3 +217,26 @@ Delete an exported backup at most 30 days after it was made. People who delete t
 Every hour the `Platform canary` workflow has an agent run through the production run API, with the `canary` project's key (`PLATFORM_CANARY_KEY`), call a tool and answer it, ask the guide agent of Robota Front Desk a question as a visitor does, and check the assistant's health and overdue reminders. A failure of these checks, or a run that waits more than a minute for an executor, comments on the incidents issue (`PLATFORM_INCIDENTS_ISSUE`) with its reason and fails the workflow. A spent budget or a refused key at the model provider is named first, since only the owner can end it. So is Front Desk being paused, when nobody gets an answer there. It also reads how much of its room a backup takes. Two things are told once a day and fail nothing: Front Desk having used up its whole day, and a backup that takes 80 % of its room or more. A guide agent or a visitor out of room is only logged.
 
 Once a minute the cron sweep logs a `platform.sweep` line, but only when it redispatched, interrupted, expired, abandoned, delivered or dropped anything. A restore logs a `platform.restore` line. Once an hour it logs a `platform.data` line with the data object's database size. Read both in the Worker's observability logs.
+
+### Verify a monthly estimate
+
+Treat [the checked-in schedule](../src/supply-rates.json) as the single pricing input. The API serves
+it unchanged. The release check reads that schedule and the existing delivery project's gross quote
+without an account session. The recurring canary makes no additional requests. During delivery,
+the script sets `CAPACITY_CHECK_PROJECT` to the public ID of the delivery project. Only that project's
+bearer authorization on the machine host can trigger `POST /readyz/capacity`. Both reserved instances
+must answer an internal health request without any forwarded credentials. They sleep again when idle.
+A passing probe verifies startup and reachability. It cannot establish sustained model throughput.
+
+Only an isolated rehearsal may seed a synthetic prepaid receipt. The trusted host uses one storage
+transaction and `Settlement` for a verified credit or refund, or to resolve a held operation with
+confirmed evidence. An operation is scoped to account, project and run ID. The host reserves before
+each outside step. Reconcile the exact amount with `settle`, release unsupported work with `release`
+and correct a posted operation once with `reverse`. Never refill a hold from an estimate. The public API
+has no receipt, enrollment or charging command. The directory backup omits settlement and event data.
+Preserve the whole data store for recovery. Moving to this schema requires a compatible forward repair.
+
+Before any future collection, verify supplier capacity and the tax, receipt and refund process, obtain
+separate approval, give at least 30 days of notice and obtain affirmative account consent for a new
+version starting at a UTC month boundary. A simulation cap conveys no consent. Do not reuse trial
+records as opening balances. The published charge date remains null.

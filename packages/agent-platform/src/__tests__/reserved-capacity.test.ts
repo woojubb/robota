@@ -5,6 +5,7 @@ import { Directory } from '../application/directory.js';
 import { Ledger } from '../application/ledger.js';
 import { Members } from '../application/members.js';
 import { withReservedCapacity } from '../application/reserved-capacity.js';
+import { RunWorker } from '../application/run-worker.js';
 import { STORAGES } from './storages.js';
 
 const limits = {
@@ -14,7 +15,7 @@ const limits = {
 const usage = (units: number) => ({ units, detail: {}, status: 'reported' as const });
 
 describe.each(STORAGES)('reserved execution capacity on %s', (_name, make) => {
-  async function world() {
+  async function world(capacity = limits) {
     const storage = make();
     let now = new Date('2026-12-29T23:55:00Z');
     const clock = () => now;
@@ -26,7 +27,7 @@ describe.each(STORAGES)('reserved execution capacity on %s', (_name, make) => {
     const free = await create('free');
     const other = await create('other');
     let revoked = false;
-    const select = (owner: string) => (owner !== 'free' && !revoked ? limits : undefined);
+    const select = (owner: string) => (owner !== 'free' && !revoked ? capacity : undefined);
     const members = new Members(
       storage,
       {
@@ -140,7 +141,35 @@ describe.each(STORAGES)('reserved execution capacity on %s', (_name, make) => {
     await admit(first, 'six');
   });
 
-  it('subtracts outstanding unit holds across projects and releases only on settlement', async () => {
+  it('never invokes a queued tool after revocation, even when the executor ignores unit allowances', async () => {
+    const { first, ledger, admit, revoke } = await world();
+    const ref = { projectId: first, runId: 'revoked' };
+    await admit(first, ref.runId);
+    revoke();
+    let calls = 0;
+    const worker = new RunWorker(
+      ledger,
+      [
+        {
+          capability: 'agent.run@1',
+          isAvailable: () => true,
+          execute: async () => {
+            calls++;
+            return { result: 'done', usage: usage(1) };
+          },
+        },
+      ],
+      { owner: 'w', leaseMs: 45_000, heartbeatMs: 10_000 },
+    );
+    await worker.runOnce(ref);
+    expect(calls).toBe(0);
+    expect(await ledger.get(first, ref.runId)).toMatchObject({
+      status: 'failed',
+      error: { code: 'unavailable', reason: 'reservation-unavailable' },
+    });
+  });
+
+  it('shares remaining units across projects and preserves sibling holds after settlement', async () => {
     const { first, second, third, ledger, admit } = await world();
     const ref = { projectId: first, runId: 'one' };
     await admit(first, ref.runId);
@@ -156,15 +185,46 @@ describe.each(STORAGES)('reserved execution capacity on %s', (_name, make) => {
       await admit(projectId, runId);
       return ledger.claim({ projectId, runId }, 'executor', 45_000);
     };
-    expect((await claim(second, 'two'))?.allowance).toBe(50);
-    expect((await claim(third, 'three'))?.allowance).toBe(10);
-    await expect(answer()).rejects.toMatchObject({ detail: { reason: 'units-held' } });
+    expect((await claim(second, 'two'))?.allowance).toBe(20);
+    expect((await claim(third, 'three'))?.allowance).toBe(20);
+    await answer();
+    expect((await ledger.claim(ref, 'executor', 45_000))?.allowance).toBe(5);
     await ledger.settle({ projectId: second, runId: 'two' }, 'executor', {
       status: 'succeeded',
       usage: usage(5),
     });
-    await answer();
-    expect((await ledger.claim(ref, 'executor', 45_000))?.allowance).toBe(10);
+    const account = await ledger.get(third, 'three');
+    expect(account?.reservedAllowance).toBe(20);
+  });
+
+  it('leaves room for pending claims and excludes other capabilities from the divisor', async () => {
+    const { first, second, ledger, admit, finish } = await world();
+    await finish(second, 'settled', 61);
+    await admit(first, 'queued', 'other@1');
+    await admit(first, 'one');
+    expect(
+      (await ledger.claim({ projectId: first, runId: 'queued' }, 'executor', 45_000))?.allowance,
+    ).toBe(50);
+    expect(
+      (await ledger.claim({ projectId: first, runId: 'one' }, 'executor', 45_000))?.allowance,
+    ).toBe(30);
+  });
+
+  it('assigns the last indivisible unit once and releases it when the segment ends', async () => {
+    const { first, ledger, admit, finish } = await world({
+      ...limits,
+      project: { ...limits.project, runs: 3 },
+    });
+    await finish(first, 'one', 99);
+    await admit(first, 'two');
+    const ref = { projectId: first, runId: 'two' };
+    expect((await ledger.claim(ref, 'executor', 45_000))?.allowance).toBe(1);
+    await expect(admit(first, 'three')).rejects.toMatchObject({ detail: { reason: 'units-held' } });
+    await ledger.settle(ref, 'executor', { status: 'succeeded', usage: usage(0) });
+    await admit(first, 'three');
+    expect(
+      (await ledger.claim({ projectId: first, runId: 'three' }, 'executor', 45_000))?.allowance,
+    ).toBe(1);
   });
 
   it('keeps daily units independent from the free pool and denies re-entry after revocation', async () => {

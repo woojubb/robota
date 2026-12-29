@@ -45,6 +45,20 @@ export class RunWorker {
     const owner = `${this.config.owner}/${crypto.randomUUID()}`;
     const run = await this.execution.claim(ref, owner, leaseMs);
     if (!run) return;
+    // A queued reservation can be revoked or run out of units before the executor claims it.
+    // Check here even for capabilities that have no model and never inspect an allowance.
+    if (run.reserved && !(run.allowance && run.allowance > 0)) {
+      await this.execution.settle(ref, owner, {
+        status: 'failed',
+        error: {
+          code: 'unavailable',
+          reason: 'reservation-unavailable',
+          message: 'No reserved capacity is available for this segment',
+        },
+        usage: { status: 'reported', units: 0, detail: {} },
+      });
+      return;
+    }
     const executor = this.executors.get(run.capability);
     if (!executor) {
       await this.execution.settle(ref, owner, {

@@ -1,6 +1,6 @@
 import { reservationDayKey } from '../domain/records.js';
 import { nextUtcDay, utcDay } from '../kernel/clock.js';
-import type { IAdmissionInput, IAdmissionPolicy, TReservation } from './ports.js';
+import type { IAdmissionInput, IAdmissionPolicy, ICapacityLimits, TReservation } from './ports.js';
 
 async function available(input: IAdmissionInput, select: TReservation) {
   const { project, accountKey, records, now, capability } = input;
@@ -10,21 +10,31 @@ async function available(input: IAdmissionInput, select: TReservation) {
   const active = await records.activeReservations(project.ownerId);
   const projectActive = active.filter((run) => run.projectId === project.id);
   const day = utcDay(now);
-  const balance = async (key: string, units: number, runs: typeof active) => {
+  const balance = async (
+    key: string,
+    { units, concurrent }: ICapacityLimits,
+    runs: typeof active,
+  ) => {
     const totals = await records.listDay(key, day);
     const settled = totals[capability]?.units ?? 0;
-    const held = runs.reduce((sum, run) => sum + (run.capability === capability ? run.held : 0), 0);
+    const holds = runs.filter((run) => run.capability === capability && run.held > 0);
+    const held = holds.reduce((sum, run) => sum + run.held, 0);
+    // A queued segment still needs its share. Only positive holds on this capability have
+    // already taken one. Recompute both the budget and the divisor on every claim.
+    const slots = concurrent - holds.length;
+    const available = Math.max(0, units - settled - held);
     return {
       active: runs.length,
       starts: Object.values(totals).reduce((sum, total) => sum + total.runs, 0),
       remaining: units - settled,
-      available: Math.max(0, units - settled - held),
+      available,
+      share: slots > 0 ? Math.ceil(available / slots) : 0,
     };
   };
   return {
     limits,
-    project: await balance(reservationDayKey(project.id), limits.project.units, projectActive),
-    account: await balance(accountKey, limits.account.units, active),
+    project: await balance(reservationDayKey(project.id), limits.project, projectActive),
+    account: await balance(accountKey, limits.account, active),
   };
 }
 
@@ -76,15 +86,7 @@ export function withReservedCapacity(
       if (!input.reserved) return shared.allowance(input);
       const state = await available(input, select);
       if (!state) return 0;
-      const { project, account, limits } = state;
-      // One slot can hold its share of a full day at most. Near exhaustion, subtract every live
-      // hold before assigning the remaining units. Settlement releases the hold atomically.
-      return Math.min(
-        project.available,
-        account.available,
-        Math.ceil(limits.project.units / limits.project.concurrent),
-        Math.ceil(limits.account.units / limits.account.concurrent),
-      );
+      return Math.min(state.project.share, state.account.share);
     },
   };
 }

@@ -26,7 +26,7 @@ jobs:
   staging:
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 45
+    timeout-minutes: 75 # Up to 62 minutes for four sequential executor drains and attestation.
     permissions:
       contents: read
       actions: read
@@ -126,7 +126,7 @@ jobs:
       (needs.assistant-staging.result == 'skipped' && needs.staging.outputs.assistant == 'false'))) || inputs.commit) }}
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 45
+    timeout-minutes: 75 # Up to 62 minutes for four sequential executor drains and attestation.
     permissions:
       contents: read
       actions: read
