@@ -311,6 +311,13 @@ export interface IMcpApprovals {
 }
 
 export interface IPorts {
+  usage: {
+    trigger(): void;
+    mail(
+      action: 'reminder' | 'letter',
+      outcome: 'accepted' | 'cancelled' | 'failed' | 'unknown',
+    ): void;
+  };
   previews: {
     view(): Pick<IChanges, 'browser'>;
     prune(): void;
@@ -371,6 +378,10 @@ export interface IHost {
     | 'retireRun'
     | 'deleteEndUserRuns'
   >;
+  resources?: {
+    newId(): string;
+    record: PlatformClient['recordResource'];
+  };
   service: IService;
   push(device: IDeviceInput, message: IPushMessage): Promise<TPushAnswer>;
   remoteBrowser?: IRemoteBrowser;
