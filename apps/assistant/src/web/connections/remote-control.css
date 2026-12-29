@@ -13,11 +13,24 @@
   max-height: calc(100dvh - 1rem);
   padding: clamp(0.625rem, 2vw, 1.25rem);
 }
+.dialog[open]:has(> .remote-live iframe:is(:not([inert]), [data-following])) {
+  display: flex;
+  flex-direction: column;
+  height: min(70rem, calc(100dvh - 1rem));
+}
 .remote-live {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
+  flex: 1;
+  min-height: 0;
+}
+.remote-live:has(iframe:is(:not([inert]), [data-following])) {
+  grid-template-rows: auto minmax(0, auto) minmax(8rem, 1fr);
+}
+.remote-live:has(iframe:is(:not([inert]), [data-following])) .remote-help {
+  overflow: auto;
 }
 .remote-live p {
   color: var(--ink-soft);
@@ -41,16 +54,18 @@
 .remote-live iframe {
   display: block;
   width: 100%;
-  height: clamp(12rem, calc(100dvh - 14rem), 52rem);
+  height: 100%;
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   background: var(--sunk);
 }
 .remote-live iframe[inert] {
+  pointer-events: none;
+}
+.remote-live iframe[inert]:not([data-following]) {
   position: absolute;
   inset: 0;
   visibility: hidden;
-  pointer-events: none;
 }
 .remote-help {
   display: grid;
@@ -68,6 +83,28 @@
 }
 .remote-help [role='alert'] {
   color: var(--danger);
+}
+.remote-task {
+  display: flex;
+  align-items: end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.remote-task .field {
+  flex: 1 1 20rem;
+  min-width: 0;
+}
+.remote-report {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  font-size: var(--text-small);
+  overflow-wrap: anywhere;
+}
+.remote-report bdi {
+  max-height: 18dvh;
+  overflow: auto;
+  white-space: pre-wrap;
 }
 .remote-review-layout {
   display: grid;
@@ -101,9 +138,6 @@
   .remote-help-actions > :first-child {
     flex-basis: 10rem;
   }
-  .remote-toolbar strong {
-    flex-basis: 100%;
-  }
   .remote-toolbar [role='timer'] {
     margin-inline-end: auto;
   }
@@ -112,5 +146,28 @@
   }
   .remote-review-layout .browser-picture img {
     max-height: min(34dvh, 20rem);
+  }
+}
+@media (max-height: 650px) {
+  .remote-report bdi {
+    max-height: 8dvh;
+  }
+  .remote-live,
+  .remote-help {
+    gap: 0.375rem;
+  }
+}
+@media (max-height: 500px) and (min-width: 540px) {
+  .dialog:has(> .remote-live) h2 {
+    margin-bottom: 0;
+  }
+  .remote-live:has(iframe:is(:not([inert]), [data-following])) {
+    grid-template: auto minmax(0, 1fr) / minmax(20rem, 1fr) minmax(0, 1fr);
+  }
+  .remote-toolbar {
+    grid-column: 1 / -1;
+  }
+  .remote-help {
+    align-content: start;
   }
 }
