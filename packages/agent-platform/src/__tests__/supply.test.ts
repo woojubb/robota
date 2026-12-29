@@ -4,7 +4,7 @@ import { RunWorker } from '../application/run-worker.js';
 import { Ledger } from '../application/ledger.js';
 import { Directory } from '../application/directory.js';
 import { projectLimitsPolicy } from '../application/admission.js';
-import type { ISupplyPolicy } from '../domain/supply.js';
+import { priceBook, type ISupplyPolicy } from '../domain/supply.js';
 import { startHarness } from './helpers.js';
 import { STORAGES } from './storages.js';
 
@@ -19,19 +19,19 @@ const supply: ISupplyPolicy = {
     liveBilling: false,
     chargeEffectiveFrom: null,
     tax: 'excluded',
-    currency: 'KRW',
-    freeMonthlyKrw: 1,
-    monthlyBaseKrw: 0,
-    minimumTopUpKrw: 10000,
-    topUpIncrementKrw: 1000,
-    defaultPaidSpendCapKrw: 0,
+    currency: 'USD',
+    freeMonthlyUsdCents: 100,
+    monthlyBaseUsdCents: 0,
+    minimumTopUpUsdCents: 10000,
+    topUpIncrementUsdCents: 1000,
+    defaultPaidSpendCapUsdCents: 0,
     automaticEnrollment: false,
     automaticOverage: false,
     automaticRecharge: false,
     alertsPercent: [70, 90, 100],
     longContext: { aboveInputTokensIncludingCache: 100000, allTokenRatesMultiplier: 5 },
-    ratesKrwPerMillionTokens: { input: 250 },
-    ratesKrwPerUnit: { delivery: 0.5 },
+    ratesUsdPerMillionTokens: { input: 0.25 },
+    ratesUsdPerUnit: { delivery: 0.5 },
   },
   application: (event) => ({
     quantities: { delivery: 1 },
@@ -43,6 +43,24 @@ const supply: ISupplyPolicy = {
   }),
   ceiling: (detail) => (detail.unbounded ? null : { delivery: detail.next ?? 0 }),
 };
+it('keeps fractional USD rates exact for a single token and every follow-up call', () => {
+  const catalog = {
+    ...supply.catalog,
+    currency: 'USD' as const,
+    ratesUsdPerMillionTokens: { input: 0.166667, output: 0.833333 },
+    ratesUsdPerUnit: { paidSearch: 0.010667, tiny: 0.000001 },
+  };
+  const prices = priceBook(catalog);
+  expect(prices.line('input', 1)).toBe(166667n);
+  expect(prices.line('longOutput', 1)).toBe(4166665n);
+  expect(prices.line('tiny', 1)).toBe(1_000_000n);
+  expect(prices.total({ input: 1, output: 1, paidSearch: 1 })).toBe(10_668_000_000n);
+  expect(() => priceBook({ ...catalog, currency: 'EUR' as 'USD' })).toThrow();
+  for (const rate of [-1, NaN, Infinity, 0.0000001, 0.10000001]) {
+    expect(() => priceBook({ ...catalog, ratesUsdPerUnit: { invalid: rate } })).toThrow();
+  }
+});
+
 function browser(baseUrl: string) {
   let cookie = '';
   return new PlatformClient({
@@ -68,15 +86,15 @@ it('publishes a quote, guards the monthly budget and never accepts project or op
     await bob.signUp('b@example.org', 'long-enough-password');
     const p = await alice.createProject('one');
     const runner = h.client.withToken((await alice.issueKey(p.id, 'test')).secret);
-    const change = { version, month, capKrw: 1000 };
-    expect(await alice.setBudget(change)).toMatchObject({ capKrw: 1000, balanceNanoKrw: '0' });
+    const change = { version, month, capUsdCents: 1000 };
+    expect(await alice.setBudget(change)).toMatchObject({ capUsdCents: 1000, balancePicoUsd: '0' });
     expect(await alice.setBudget({ ...change, projectId: p.id })).toMatchObject({
-      projects: [{ projectId: p.id, capKrw: 1000 }],
+      projects: [{ projectId: p.id, capUsdCents: 1000 }],
     });
     expect(await bob.statement(month)).toMatchObject({
-      amountDueKrw: 0,
+      amountDueUsdCents: 0,
       liveBilling: false,
-      budget: { capKrw: 0 },
+      budget: { capUsdCents: 0 },
       quote: { projects: [] },
     });
     await expect(bob.setBudget({ ...change, projectId: p.id })).rejects.toThrow();
@@ -85,10 +103,12 @@ it('publishes a quote, guards the monthly budget and never accepts project or op
     for (const extra of [
       { month: '2026-11' },
       { version: 'stale' },
+      { capKrw: 1000 },
+      { capUsdCents: Number.MAX_SAFE_INTEGER + 1 },
       { liveBilling: true },
-      { capKrw: 0.5 },
+      { capUsdCents: 0.5 },
       { accountId: 'other' },
-      { capKrw: -1 },
+      { capUsdCents: -1 },
     ])
       await expect(alice.setBudget({ ...change, ...extra })).rejects.toMatchObject({ status: 400 });
     await expect(alice.statement('2026-11')).rejects.toMatchObject({ status: 400 });
@@ -96,7 +116,7 @@ it('publishes a quote, guards the monthly budget and never accepts project or op
     expect(await alice.statement()).toMatchObject({
       version,
       month,
-      budget: { capKrw: 1000 },
+      budget: { capUsdCents: 1000 },
       quote: { projects: [{ projectId: p.id }] },
     });
   } finally {
@@ -155,11 +175,11 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
     await expect(directory.removeProject(ref.projectId)).rejects.toMatchObject({
       code: 'run_conflict',
     });
-    expect((await ledger.statement(owner)).budget.reservedNanoKrw).toBe('1000000000');
+    expect((await ledger.statement(owner)).budget.reservedPicoUsd).toBe('1000000000000');
     await ledger.cancel(ref.projectId, ref.runId);
     await directory.removeProject(ref.projectId);
     await expect(admit()).rejects.toMatchObject({ code: 'not_found' });
-    expect((await ledger.statement(owner)).budget.reservedNanoKrw).toBe('0');
+    expect((await ledger.statement(owner)).budget.reservedPicoUsd).toBe('0');
   });
   it('preserves posted settlement after project deletion', async () => {
     const { ledger, owner, ref, directory } = await world();
@@ -170,7 +190,7 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
       usage: { status: 'reported', units: 1, detail: {} },
     });
     await directory.removeProject(ref.projectId);
-    expect((await ledger.statement(owner)).budget.grossNanoKrw).toBe('500000000');
+    expect((await ledger.statement(owner)).budget.grossPicoUsd).toBe('500000000000');
   });
   it('keeps the result but cannot confirm a tool delivery when its progress response goes missing', async () => {
     const { ledger, ref } = await world(false);
@@ -207,7 +227,7 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
       const spend = (value: number) =>
         ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next: value } });
       await spend(2);
-      await ledger.setBudget(owner, { version, month, projectId: ref.projectId, capKrw: 0 });
+      await ledger.setBudget(owner, { version, month, projectId: ref.projectId, capUsdCents: 0 });
       await expect(spend(next)).rejects.toMatchObject({ detail: { reason: 'project_spend_cap' } });
       await ledger.settle(ref, 'worker', {
         status: 'succeeded',
@@ -215,8 +235,8 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
         usage: { status: 'reported', units: 1, detail: {} },
       });
       expect((await ledger.statement(owner)).budget).toMatchObject({
-        grossNanoKrw: '500000000',
-        reservedNanoKrw: '0',
+        grossPicoUsd: '500000000000',
+        reservedPicoUsd: '0',
       });
     },
   );
@@ -246,8 +266,8 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
       error: { reason: 'spend_cap' },
     });
     expect((await ledger.statement(owner)).budget).toMatchObject({
-      grossNanoKrw: '0',
-      reservedNanoKrw: '0',
+      grossPicoUsd: '0',
+      reservedPicoUsd: '0',
     });
   });
   it('does not reuse an authorization after a failed worker vanishes', async () => {
@@ -261,8 +281,8 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
       await ledger.spending(ref, 'worker', { units: 0, status: 'reported', detail: { next: 2 } }),
     ).toBeUndefined();
     expect((await ledger.statement(owner)).budget).toMatchObject({
-      grossNanoKrw: '0',
-      reservedNanoKrw: '0',
+      grossPicoUsd: '0',
+      reservedPicoUsd: '0',
     });
   });
   it('requires atomic permission before outside work, holds only the maximum and fences a replay after deletion', async () => {
@@ -271,7 +291,7 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
       ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next } });
     await spend(2);
     await expect(spend(3)).rejects.toMatchObject({ code: 'quota_exceeded' });
-    expect((await ledger.statement(owner)).budget.reservedNanoKrw).toBe('1000000000');
+    expect((await ledger.statement(owner)).budget.reservedPicoUsd).toBe('1000000000000');
     await ledger.settle(ref, 'worker', {
       status: 'succeeded',
       result: {},
@@ -280,9 +300,9 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
     await ledger.discard(ref.projectId, ref.runId);
     await expect(admit()).rejects.toMatchObject({ code: 'run_conflict' });
     expect(await ledger.statement(owner)).toMatchObject({
-      amountDueKrw: 0,
-      budget: { grossNanoKrw: '500000000', reservedNanoKrw: '0' },
-      quote: { grossNanoKrw: '500000000', unverified: 0 },
+      amountDueUsdCents: 0,
+      budget: { grossPicoUsd: '500000000000', reservedPicoUsd: '0' },
+      quote: { grossPicoUsd: '500000000000', unverified: 0 },
     });
   });
   it('holds incomplete or excessive evidence and refuses unbounded work', async () => {
@@ -297,7 +317,7 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
       usage: { status: 'unknown', units: 0, detail: {} },
     });
     expect(await ledger.statement(owner)).toMatchObject({
-      budget: { grossNanoKrw: '0', reservedNanoKrw: '500000000' },
+      budget: { grossPicoUsd: '0', reservedPicoUsd: '500000000000' },
       quote: { unverified: 1 },
     });
   });

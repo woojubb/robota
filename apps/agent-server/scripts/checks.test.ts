@@ -100,6 +100,22 @@ describe('the delivered retirement route', () => {
     },
   );
 
+  it.each([{ currency: 'EUR' }, { model: 'obsolete' }])(
+    'rejects a mismatched delivery catalog %j even when collection is disabled',
+    async (override) => {
+      const { api, key } = await platform();
+      const send = globalThis.fetch;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        const reply = await send(url, init);
+        if (!String(url).endsWith('/v1/pricing')) return reply;
+        return Response.json({ ...(await reply.json()), ...override });
+      });
+      await expect(checkDelivered('staging', api, key)).rejects.toThrow(
+        'Expected a quote-only schedule',
+      );
+    },
+  );
+
   it('keeps upstream failure details out of delivery logs and billing exceptions', async () => {
     const { api, key } = await platform();
     const send = globalThis.fetch;

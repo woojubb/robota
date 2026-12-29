@@ -1,23 +1,23 @@
 {
-  "id": "console-krw-2026-12-29-v1",
+  "id": "console-usd-2026-12-29-v1",
   "quoteEffectiveFrom": "2026-12-29",
   "status": "approved_supply_rates",
   "ownerApproval": "approved",
   "chargeEffectiveFrom": null,
   "liveBilling": false,
-  "currency": "KRW",
+  "currency": "USD",
   "tax": "excluded",
   "scope": "operator account, all projects combined, UTC calendar month",
   "model": "anthropic/claude-haiku-5.5",
-  "freeMonthlyKrw": 1000,
-  "monthlyBaseKrw": 0,
-  "monthlyPaidIncludedKrw": 0,
-  "defaultPaidSpendCapKrw": 0,
+  "freeMonthlyUsdCents": 67,
+  "monthlyBaseUsdCents": 0,
+  "monthlyPaidIncludedUsdCents": 0,
+  "defaultPaidSpendCapUsdCents": 0,
   "automaticRecharge": false,
   "automaticOverage": false,
   "payment": "manual_prepaid",
-  "minimumTopUpKrw": 10000,
-  "topUpIncrementKrw": 1000,
+  "minimumTopUpUsdCents": 667,
+  "topUpIncrementUsdCents": 67,
   "paidBalanceCarries": true,
   "freeCreditCarries": false,
   "freeRefresh": "00:00 UTC on the first of each month",
@@ -31,20 +31,20 @@
     "allTokenRatesMultiplier": 5,
     "appliesTo": "individual model call"
   },
-  "ratesKrwPerMillionTokens": {
-    "input": 250,
-    "output": 1250,
-    "cacheRead": 25,
-    "cacheWrite5m": 312.5,
-    "cacheWrite1h": 500
+  "ratesUsdPerMillionTokens": {
+    "input": 0.166667,
+    "output": 0.833333,
+    "cacheRead": 0.016667,
+    "cacheWrite5m": 0.208333,
+    "cacheWrite1h": 0.333333
   },
-  "ratesKrwPerUnit": {
-    "modelCall": 0.5,
-    "paidSearch": 16,
-    "readPage": 1,
-    "browserPage": 3,
-    "scheduledOccurrence": 0.2,
-    "acceptedMessage": 1.5
+  "ratesUsdPerUnit": {
+    "modelCall": 0.000333,
+    "paidSearch": 0.010667,
+    "readPage": 0.000667,
+    "browserPage": 0.002,
+    "scheduledOccurrence": 0.000133,
+    "acceptedMessage": 0.001
   },
   "limits": {
     "clock": "UTC",
@@ -86,15 +86,16 @@
     "retentionDays": 30
   },
   "settlement": {
-    "round": "account net once to nearest KRW half up after free credit",
-    "hardCap": "use exact sub-won exposure before rounding, signed/confirmed budgets only",
+    "round": "account net once to nearest USD cent half up after free credit",
+    "hardCap": "use exact pico-USD exposure before rounding, signed/confirmed budgets only",
     "unknown": "hold, never bill without proof",
     "search": "one nonempty delivered paid logical result, including helper and fallback, excluding main model calls",
     "page": "read or browser, never both for same delivered content",
     "schedule": "told occurrence, operator projects only",
     "email": "accepted logical message, operator projects only",
     "retries": "no extra charge for internal replay or retry, retain operation identity",
-    "cutover": "UTC month start after separate affirmative activation, verified controls and at least 30 days notice"
+    "cutover": "UTC month start after separate affirmative activation, verified controls and at least 30 days notice",
+    "funding": "minimum top-up plus a nonnegative whole number of increments in USD cents"
   },
   "examples": {
     "completed": [

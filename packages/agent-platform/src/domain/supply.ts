@@ -14,21 +14,33 @@ export interface ISupplyPolicy {
   ceiling(detail: IUsage['detail']): Record<string, number> | null;
 }
 
-/** Keep all prices exact to a billionth of a won. Never round individual events or projects. */
+/** Interpret the catalog's decimal USD prices without multiplying binary fractions. */
+function microUsd(rate: number): bigint {
+  const [whole, fraction = ''] = String(rate).split('.');
+  if (!Number.isFinite(rate) || rate < 0 || !/^\d+$/u.test(whole) || !/^\d{0,6}$/u.test(fraction))
+    throw new DomainError('invalid_request', 'Expected a USD price with up to six decimal places');
+  const amount = BigInt(whole + fraction.padEnd(6, '0'));
+  if (amount > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new DomainError('invalid_request', 'USD price exceeds safe precision');
+  return amount;
+}
+
+/** One micro-dollar per million tokens equals one pico-dollar per token. */
 export function priceBook(catalog: ISupplyCatalog) {
+  const multiplier = catalog.longContext.allTokenRatesMultiplier;
+  if (catalog.currency !== 'USD' || !Number.isSafeInteger(multiplier) || multiplier < 1)
+    throw new DomainError('invalid_request', 'Invalid USD supply schedule');
   const rates = new Map<string, bigint>();
-  function add(key: string, value: number) {
-    if (!Number.isSafeInteger(value) || value < 0 || rates.has(key))
-      throw new DomainError('invalid_request', 'Invalid supply price');
-    rates.set(key, BigInt(value));
+  function add(key: string, value: bigint) {
+    if (rates.has(key)) throw new DomainError('invalid_request', 'Duplicate supply price');
+    rates.set(key, value);
   }
-  for (const [key, rate] of Object.entries(catalog.ratesKrwPerUnit)) add(key, rate * 1e9);
-  for (const [key, rate] of Object.entries(catalog.ratesKrwPerMillionTokens)) {
-    add(key, rate * 1000);
-    add(
-      'long' + key.charAt(0).toUpperCase() + key.slice(1),
-      rate * 1000 * catalog.longContext.allTokenRatesMultiplier,
-    );
+  for (const [key, rate] of Object.entries(catalog.ratesUsdPerUnit))
+    add(key, microUsd(rate) * 1_000_000n);
+  for (const [key, rate] of Object.entries(catalog.ratesUsdPerMillionTokens)) {
+    const perToken = microUsd(rate);
+    add(key, perToken);
+    add('long' + key.charAt(0).toUpperCase() + key.slice(1), perToken * BigInt(multiplier));
   }
   function line(key: string, quantity: number) {
     const rate = rates.get(key);

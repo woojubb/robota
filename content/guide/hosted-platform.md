@@ -154,11 +154,18 @@ curl 'https://api.robota.io/v1/usage/quote?month=2026-12' \
   -H "Authorization: Bearer $ROBOTA_PROJECT_KEY"
 ```
 
-Keep `grossNanoKrw` and each `amountNanoKrw` as decimal strings or integers until display.
-One billion nano-KRW equals one won. Use `unverified` to flag events with incomplete evidence.
+The schedule lists prices in USD per unit and per million tokens. Keep `grossPicoUsd` and
+each `amountPicoUsd` as integer strings until display. One dollar is 1,000,000,000,000 pico-USD.
+Use `unverified` to flag events with incomplete evidence.
 The period begins no earlier than the schedule's quote date. A deleted project's history leaves
 the estimate. The account credit, tax exclusion and final rounding apply at the account level.
 The project key cannot read the account budget or the other projects.
+
+In the signed-in Console, enter a monthly limit in dollars with up to two decimal places.
+The account limit applies after free credit. A project limit includes free usage and cannot raise
+the account limit. The account API uses whole cents for fields ending in `UsdCents`. For example,
+a $12.34 limit sends `capUsdCents: 1234` together with the current `month` and price `version`.
+The account estimate rounds to the nearest cent once after credit. Limits apply before rounding.
 
 Each completed main model call uses its own context tier, including cached input. A delivered paid
 search includes its helper model and fallback attempts. A main model reading those results is another

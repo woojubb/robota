@@ -35,8 +35,9 @@ async function rehearsal(grant?: ReturnType<TSupplyAssignment>, bytes?: number) 
     });
     // Isolated SQLite only. This is a synthetic receipt to cover 41,600 two-call runs with searches.
     const settlement = new Settlement(tx, { ...rates, version: rates.id }, createdAt);
-    await settlement.credit(owner, 'capacity-fixture', 1_000_000);
-    await settlement.setCap(owner, 1_000_000);
+    const fundedCents = rates.minimumTopUpUsdCents + 1_000 * rates.topUpIncrementUsdCents;
+    await settlement.credit(owner, 'capacity-fixture', fundedCents);
+    await settlement.setCap(owner, fundedCents);
   });
   const host = createDataHost({
     storage: records,
@@ -268,11 +269,11 @@ it.for([
       expect(completed).toBe(count);
       expect(peak).toBe(slots);
       const statement = await ledger.statement(owner);
-      expect(statement.amountDueKrw).toBe(0);
-      expect(statement.budget.reservedNanoKrw).toBe('0');
+      expect(statement.amountDueUsdCents).toBe(0);
+      expect(statement.budget.reservedPicoUsd).toBe('0');
       expect(statement.quote.unverified).toBe(0);
-      expect(statement.budget.grossNanoKrw).toBe(statement.quote.grossNanoKrw);
-      expect(BigInt(statement.quote.grossNanoKrw)).toBe(21_933_000_000n * BigInt(count));
+      expect(statement.budget.grossPicoUsd).toBe(statement.quote.grossPicoUsd);
+      expect(BigInt(statement.quote.grossPicoUsd)).toBe(14_621_669_644n * BigInt(count));
     } finally {
       storage.close();
     }

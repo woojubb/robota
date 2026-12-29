@@ -27,6 +27,16 @@ export const shellQuote = (text: string): string => `'${text.replaceAll("'", "'\
 export const count = (value: number, unit: string): string =>
   `${value.toLocaleString('en-US')} ${unit}${value === 1 ? '' : 's'}`;
 
+/** Preserve provider millionths and exact supply lines without converting scaled totals to floats. */
+export function dollars(units: number | string, unit: 'cents' | 'micros' | 'picos'): string {
+  const places = { cents: 2, micros: 6, picos: 12 }[unit];
+  const digits = String(units).padStart(places + 1, '0');
+  const whole = BigInt(digits.slice(0, -places)).toLocaleString('en-US');
+  const fraction = digits.slice(-places);
+  const shown = unit === 'picos' ? fraction.replace(/0+$/u, '').padEnd(2, '0') : fraction;
+  return `$${whole}.${shown}`;
+}
+
 export function duration(ms: number): string {
   if (ms < 1_000) return `${Math.max(0, Math.round(ms))} ms`;
   if (ms < 60_000) return `${(ms / 1_000).toFixed(1)} s`;
