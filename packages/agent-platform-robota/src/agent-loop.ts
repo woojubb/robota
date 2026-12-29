@@ -93,6 +93,8 @@ interface IAgentRunState {
   modelCalls: number;
   /** Earlier checkpoints counted loop iterations only. They cannot establish a provider call count. */
   countsProviderCalls?: true;
+  /** Only for a tool wait in this run. A new conversation continuation starts fresh. */
+  modelReceipts?: [string, string][];
   pending?: IPendingResult[];
   /** Preserve the approved target without persisting a server address, headers or grants. */
   mcpBindings?: (TMcpTarget & { id: string })[];
@@ -152,6 +154,10 @@ export async function runAgentSegment(
     });
   const saved = context.state as IAgentRunState | undefined;
   const messages: TLoopMessage[] = [...(saved?.messages ?? [])];
+  const receipts = supply && {
+    run: context.run,
+    digests: new Map(context.answer !== undefined ? saved?.modelReceipts : undefined),
+  };
   /** What the calls stated, and an estimate where one stated nothing: both count. */
   let usage: IUsage | undefined;
   const grant = request.projectWeb;
@@ -312,7 +318,7 @@ export async function runAgentSegment(
           tools,
           signal,
           ...(observation ? { observation } : {}),
-          ...(supply && ceiling ? { supply: { ...supply, ceilings: [ceiling] } } : {}),
+          ...(supply && ceiling ? { supply: { ...supply, ceilings: [ceiling], receipts } } : {}),
         });
       } catch (error) {
         const maxOutput = request.maxOutputTokens ?? DEFAULT_OUTPUT_TOKENS;
@@ -439,8 +445,10 @@ export async function runAgentSegment(
           capture,
         );
         const delivered = await context.report([step]);
-        if (supply && delivered && !signal.aborted && !server && !outcome.isError && outcome.unit)
-          usage = addUsage(usage, { units: 0, detail: { [outcome.unit]: 1 }, status: 'reported' });
+        if (supply && !server && !outcome.isError && outcome.unit) {
+          const unit = delivered && !signal.aborted ? outcome.unit : 'unverifiedDeliveries';
+          usage = addUsage(usage, { units: 0, detail: { [unit]: 1 }, status: 'reported' });
+        }
       }
       if (browserRequested && !freshJpeg) await web?.close();
       if (asked.length > 0) {
@@ -449,6 +457,7 @@ export async function runAgentSegment(
           messages,
           modelCalls,
           countsProviderCalls: true,
+          ...(receipts ? { modelReceipts: [...receipts.digests] } : {}),
           pending,
           ...(mcpBindings.length > 0 && { mcpBindings }),
           ...(web ? { web: web.use } : {}),

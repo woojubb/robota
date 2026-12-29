@@ -136,8 +136,13 @@ export class MemoryStorage implements IRecordStorage {
           .sort(byCreated)
           .map(clone),
 
-      hasRunningRun: async (projectId) =>
-        [...runs.values()].some((run) => run.projectId === projectId && run.status === 'running'),
+      hasBlockingRun: async (projectId) =>
+        [...runs.values()].some(
+          (run) =>
+            run.projectId === projectId &&
+            (run.status === 'running' ||
+              (run.reserved && (run.status === 'queued' || run.status === 'requires_action'))),
+        ),
       deleteProject: async (id) => {
         remove(projects, id);
         for (const [at, apiKey] of [...keys]) if (apiKey.projectId === id) remove(keys, at);

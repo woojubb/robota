@@ -1,3 +1,4 @@
+import { reservationDayKey } from '../domain/records.js';
 import { systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
@@ -54,6 +55,14 @@ export class Members implements IMembers {
         )
           sharedUsedUp.push(capability);
       return {
+        ...(reserved
+          ? {
+              dailyUnitLimit: reserved.project.units,
+              maxConcurrentRuns: reserved.project.concurrent,
+              dailyRunLimit: reserved.project.runs,
+              admitted: await tx.listDay(reservationDayKey(projectId), day),
+            }
+          : {}),
         account: {
           ...(account?.units !== undefined ? { dailyUnitLimit: account.units } : {}),
           ...(account?.runs !== undefined ? { dailyRunLimit: account.runs } : {}),

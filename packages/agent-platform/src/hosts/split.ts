@@ -63,8 +63,10 @@ export function createDataHost(options: IDataHostOptions): {
   webhooks: Webhooks;
 } {
   const secretBox = options.connectionKeys ? createSecretBox(options.connectionKeys) : undefined;
+  const reserved = options.admission?.reserved ?? options.memberCeilings?.reserved;
   const directory = new Directory(options.storage, options.clock, {
     ...options.directory,
+    ...(reserved ? { reserved } : {}),
     ...(secretBox ? { secretBox } : {}),
     onProjectRemoved: (projectId) => ledger.projectRemoved(projectId),
   });
@@ -97,7 +99,12 @@ export function createDataHost(options: IDataHostOptions): {
     {
       directory,
       accounts,
-      members: new Members(options.storage, options.memberCeilings, options.clock, secretBox),
+      members: new Members(
+        options.storage,
+        { ...options.memberCeilings, ...(reserved ? { reserved } : {}) },
+        options.clock,
+        secretBox,
+      ),
       intake: ledger,
       execution: ledger,
       recovery: ledger,

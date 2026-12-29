@@ -53,8 +53,8 @@ export interface IDirectoryRecords {
    * usage. The run event log is not touched; it holds ids and usage only. Unknown ids are ignored.
    */
   deleteProject(id: string): Promise<void>;
-  /** Whether one of the project's runs is `running`, so an executor still holds it. */
-  hasRunningRun(projectId: string): Promise<boolean>;
+  /** Running work and unresolved queued or waiting reserved work must finish before deletion. */
+  hasBlockingRun(projectId: string): Promise<boolean>;
 }
 
 export interface IRunRecords {
@@ -358,8 +358,8 @@ export interface IExecutionContext {
    */
   spending(usage: IUsage): Promise<void>;
   /**
-   * Append public steps, visible to callers at once. It resolves false when the run is no longer this
-   * executor's (cancelled or lost), so the executor can stop early; a failed delivery is reported, not thrown.
+   * True confirms persistence of these public steps. On a missing acknowledgement the executor
+   * may continue while its signal is live. Never treat an unconfirmed step as delivered.
    */
   report(steps: unknown[]): Promise<boolean>;
 }
@@ -489,6 +489,8 @@ export interface IAuthorizer {
 export type TReportError = (error: unknown, context: string) => void;
 
 export interface IDirectoryOptions {
+  /** Read-only presentation of the admission policy's allocation. Never written to the project. */
+  reserved?: TReservation;
   /** Prefix of issued API key secrets. */
   keyPrefix?: string;
   defaultLimits?: ILimits;

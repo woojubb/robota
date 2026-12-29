@@ -156,9 +156,11 @@ export class SqliteStorage implements IRecordStorage {
         ),
       listBannedAddresses: async () =>
         sql.all('SELECT digest FROM banned_addresses').map((row) => String(row.digest)),
-      hasRunningRun: async (projectId) =>
+      hasBlockingRun: async (projectId) =>
         sql.all(
-          "SELECT 1 AS n FROM runs WHERE project_id = ? AND status = 'running' LIMIT 1",
+          `SELECT 1 AS n FROM runs WHERE project_id = ?
+          AND (status = 'running' OR (status IN ('queued', 'requires_action')
+            AND json_extract(body, '$.reserved') = 1)) LIMIT 1`,
           projectId,
         ).length > 0,
       deleteProject: async (id) => {

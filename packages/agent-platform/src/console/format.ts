@@ -1,6 +1,12 @@
 /** Words for numbers, times and states. Nothing here touches the page. */
 import { PlatformApiError } from '../client/client.js';
-import type { IUsageView, TErrorCode, TRunErrorCode, TRunStatus } from '../contracts/index.js';
+import type {
+  IProjectView,
+  IUsageView,
+  TErrorCode,
+  TRunErrorCode,
+  TRunStatus,
+} from '../contracts/index.js';
 
 const DATE = new Intl.DateTimeFormat('en', {
   dateStyle: 'medium',
@@ -41,6 +47,8 @@ export function untilReset(now: Date): string {
   return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
+export const effectiveLimits = (project: IProjectView) => project.effectiveLimits ?? project.limits;
+
 /** The runs an account started today, over every capability and project. */
 export const runsStarted = (account: NonNullable<IUsageView['account']>): number =>
   Object.values(account.capabilities).reduce((sum, { runs }) => sum + runs, 0);
@@ -50,22 +58,24 @@ export const runsStarted = (account: NonNullable<IUsageView['account']>): number
  * or its account's. `ended` says why when nothing is left, also by the capacity everyone shares.
  */
 export function leftToday(
-  { dailyUnitLimit, capabilities, account, sharedUsedUp }: IUsageView,
+  { dailyUnitLimit, dailyRunLimit, admitted, capabilities, account, sharedUsedUp }: IUsageView,
   capability: string,
 ): { units: number; of: number; ended?: string } {
-  const own = dailyUnitLimit - (capabilities[capability]?.units ?? 0);
+  const own = dailyUnitLimit - ((admitted ?? capabilities)[capability]?.units ?? 0);
   const accountLimit = account?.dailyUnitLimit ?? Infinity;
   const accounts = accountLimit - (account?.capabilities[capability]?.units ?? 0);
   const of = accounts < own ? accountLimit : dailyUnitLimit;
   const ended = sharedUsedUp?.includes(capability)
     ? 'The capacity everyone shares is used up for today.'
-    : account && runsStarted(account) >= (account.dailyRunLimit ?? Infinity)
-      ? 'Your account started all the runs it may today.'
-      : accounts <= 0
-        ? 'Your account used all it may today, over all its projects.'
-        : own <= 0
-          ? 'The project used all it may today.'
-          : undefined;
+    : admitted && runsStarted({ capabilities: admitted }) >= (dailyRunLimit ?? Infinity)
+      ? 'The project started all the runs it may today.'
+      : account && runsStarted(account) >= (account.dailyRunLimit ?? Infinity)
+        ? 'Your account started all the runs it may today.'
+        : accounts <= 0
+          ? 'Your account used all it may today, over all its projects.'
+          : own <= 0
+            ? 'The project used all it may today.'
+            : undefined;
   return ended ? { units: 0, of, ended } : { units: Math.min(own, accounts), of };
 }
 

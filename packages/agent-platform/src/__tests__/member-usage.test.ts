@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { reservationDayKey } from '../domain/records.js';
 import { accountDayKey } from '../application/account-day.js';
+import { Backup } from '../application/backup.js';
 import { Accounts } from '../application/accounts.js';
 import { Directory } from '../application/directory.js';
 import { createSecretBox } from '../kernel/secret-box.js';
@@ -76,6 +78,68 @@ describe.each(STORAGES)('what a project is told of its day, over %s storage', (_
     await used(bobs.id, bob.id, 1, 20);
     expect((await caller.usage()).sharedUsedUp).toEqual([TEXT_ECHO]);
   });
+
+  it.each([4, 6])(
+    'shows the effective %i-slot grant on reads without storing it',
+    async (concurrent) => {
+      const storage = make();
+      const directory = new Directory(storage, now);
+      const owner = (await new Accounts(storage, now).create('member@example.org', PASSWORD)).id;
+      const one = await directory.createProject('assigned', {}, owner);
+      const two = await directory.createProject('ordinary', {}, owner);
+      let revoked = false;
+      const project = { runs: 2_000, units: 20_000_000, concurrent };
+      const account = { runs: 3_000, units: 30_000_000, concurrent: 6 };
+      h = await startHarness({
+        clock: now,
+        storage,
+        memberCeilings: {
+          reserved: (accountId, projectId) =>
+            !revoked && accountId === owner && projectId === one.id
+              ? { project, account }
+              : undefined,
+        },
+      });
+      const caller = h.client.withToken((await h.client.issueKey(one.id, 'key')).secret);
+      const usage = { units: 14_324_076, runs: 1_143 };
+      await storage.transaction(async (tx) => {
+        const key = await accountDayKey(tx, owner, createSecretBox(TEST_KEYRING), true);
+        await tx.putDay(key, DAY, TEXT_ECHO, usage);
+        await tx.putDay(reservationDayKey(one.id), DAY, TEXT_ECHO, usage);
+        // A cancelled start and usage outside the reservation differ from ordinary completions.
+        await tx.putDay(one.id, DAY, TEXT_ECHO, { units: usage.units + 12, runs: usage.runs - 1 });
+      });
+      const expected = {
+        dailyUnitLimit: project.units,
+        maxConcurrentRuns: concurrent,
+        dailyRunLimit: project.runs,
+        admitted: { [TEXT_ECHO]: usage },
+        account: { dailyUnitLimit: account.units, dailyRunLimit: account.runs },
+      };
+      expect(await caller.usage()).toMatchObject(expected);
+      expect(await h.client.projectUsage(one.id)).toMatchObject(expected);
+      const effectiveLimits = { dailyUnitLimit: project.units, maxConcurrentRuns: concurrent };
+      expect(await h.client.getProject(one.id)).toEqual({ ...one, effectiveLimits });
+      expect(await h.client.listProjects()).toEqual(
+        expect.arrayContaining([{ ...one, effectiveLimits }, two]),
+      );
+      expect(await h.client.projectUsage(two.id)).not.toHaveProperty('admitted');
+      await h.client.suspendProject(one.id);
+      await h.client.resumeProject(one.id);
+      await h.client.updateLimits(one.id, { dailyUnitLimit: 500_000 });
+      const stored = { ...one, limits: { ...one.limits, dailyUnitLimit: 500_000 } };
+      expect(await directory.getProject(one.id)).toEqual(stored);
+      expect(await h.client.getProject(one.id)).toEqual({ ...stored, effectiveLimits });
+      const restored = make();
+      const keyring = createSecretBox(TEST_KEYRING);
+      await new Backup(restored, keyring).restore(await new Backup(storage, keyring).export());
+      expect(await new Directory(restored, now).getProject(one.id)).toEqual(stored);
+      revoked = true;
+      expect(await h.client.getProject(one.id)).toEqual(stored);
+      expect(await caller.usage()).toMatchObject({ dailyUnitLimit: 500_000 });
+      expect(await caller.usage()).not.toHaveProperty('admitted');
+    },
+  );
 
   it('adds nothing to a project an operator made, which no such limit bounds', async () => {
     await start();

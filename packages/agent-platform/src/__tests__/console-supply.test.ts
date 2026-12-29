@@ -99,6 +99,22 @@ describe('supply estimates and budget simulation', () => {
     expect(page.textContent).toContain('Paid search');
     expect(page.querySelector('a[href="#/projects/p/usage"]')?.textContent).toContain('Example');
   });
+  it('shows the selected budget and outstanding holds without treating a quote as a payment', async () => {
+    const data = statement();
+    Object.assign(data.budget, {
+      alertsPercent: [70, 90],
+      balanceNanoKrw: '25000000000',
+      heldPaidNanoKrw: '1250000000',
+      reservedNanoKrw: '4250000000',
+    });
+    vi.mocked(client.statement).mockResolvedValue(data);
+    const page = await budgetPage();
+    expect(page.textContent).toContain('Simulated balance₩25');
+    expect(page.textContent).toContain('Reserved usage₩4.25');
+    expect(page.textContent).toContain('Prepaid funds on hold₩1.25');
+    expect(page.textContent).toContain('90% of this simulated budget');
+    expect(page.textContent).toContain('Amount due₩0');
+  });
   it('presents historical months read-only and saves scoped simulations with explicit recurrence only', async () => {
     document.body.append(await budgetPage());
     input('number').value = '5000';

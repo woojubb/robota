@@ -2,7 +2,7 @@
 import type { IAccountView } from '../../contracts/index.js';
 import { confirmButton } from '../confirm.js';
 import { el, instant, link, table } from '../dom.js';
-import { count } from '../format.js';
+import { count, effectiveLimits } from '../format.js';
 import { client, goOn, guard, state } from '../state.js';
 
 const STATUS = { active: 'Active', unconfirmed: 'Not confirmed', disabled: 'Disabled' } as const;
@@ -72,8 +72,8 @@ export async function adminPage(): Promise<HTMLElement> {
             link(`#/projects/${project.id}`, project.name, 'text-link'),
             project.ownerId ? (owner.get(project.ownerId) ?? project.ownerId) : 'An operator',
             project.status === 'active' ? 'Active' : 'Suspended',
-            String(project.limits.maxConcurrentRuns),
-            project.limits.dailyUnitLimit.toLocaleString('en-US'),
+            String(effectiveLimits(project).maxConcurrentRuns),
+            effectiveLimits(project).dailyUnitLimit.toLocaleString('en-US'),
           ]),
           'Projects',
         ),

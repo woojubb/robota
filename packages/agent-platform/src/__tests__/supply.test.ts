@@ -1,4 +1,4 @@
-import { expect, it, describe } from 'vitest';
+import { expect, it, describe, vi } from 'vitest';
 import { PlatformClient } from '../client/client.js';
 import { RunWorker } from '../application/run-worker.js';
 import { Ledger } from '../application/ledger.js';
@@ -136,8 +136,91 @@ describe.each(STORAGES)('settlement boundaries on %s', (_name, make) => {
       ledger.admit({ ...ref, capability: 'sample@1', request: {}, requestDigest: 'one' });
     await admit();
     if (claim) await ledger.claim(ref, 'worker', 60000);
-    return { ledger, owner, ref, admit };
+    return { ledger, owner, ref, admit, directory };
   }
+
+  it('requires cancellation before deleting a project with a waiting or queued authorization', async () => {
+    const { ledger, owner, ref, directory, admit } = await world(false);
+    await expect(directory.removeProject(ref.projectId)).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+    await ledger.claim(ref, 'worker', 60000);
+    await ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next: 2 } });
+    await ledger.settle(ref, 'worker', {
+      status: 'requires_action',
+      action: {},
+      state: {},
+      usage: { status: 'reported', units: 0, detail: {} },
+    });
+    await expect(directory.removeProject(ref.projectId)).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+    expect((await ledger.statement(owner)).budget.reservedNanoKrw).toBe('1000000000');
+    await ledger.cancel(ref.projectId, ref.runId);
+    await directory.removeProject(ref.projectId);
+    await expect(admit()).rejects.toMatchObject({ code: 'not_found' });
+    expect((await ledger.statement(owner)).budget.reservedNanoKrw).toBe('0');
+  });
+  it('preserves posted settlement after project deletion', async () => {
+    const { ledger, owner, ref, directory } = await world();
+    await ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next: 2 } });
+    await ledger.settle(ref, 'worker', {
+      status: 'succeeded',
+      result: {},
+      usage: { status: 'reported', units: 1, detail: {} },
+    });
+    await directory.removeProject(ref.projectId);
+    expect((await ledger.statement(owner)).budget.grossNanoKrw).toBe('500000000');
+  });
+  it('keeps the result but cannot confirm a tool delivery when its progress response goes missing', async () => {
+    const { ledger, ref } = await world(false);
+    vi.spyOn(ledger, 'progress').mockRejectedValueOnce(new Error('reply lost'));
+    const worker = new RunWorker(
+      ledger,
+      [
+        {
+          capability: 'sample@1',
+          isAvailable: () => true,
+          async execute(_input, _signal, context) {
+            await context.spending({ status: 'reported', units: 0, detail: { next: 1 } });
+            const delivered = await context.report([{ type: 'tool_result' }]);
+            return {
+              result: { ok: true },
+              usage: { status: 'reported', units: 0, detail: { delivered: Number(delivered) } },
+            };
+          },
+        },
+      ],
+      { owner: 'fixture', leaseMs: 60000, heartbeatMs: 20000 },
+    );
+    await worker.runOnce(ref);
+    expect(await ledger.get(ref.projectId, ref.runId)).toMatchObject({
+      status: 'succeeded',
+      usage: { detail: { delivered: 0 } },
+    });
+  });
+
+  it.each([1, 2])(
+    'rechecks a lower project cap before a smaller or equal reservation of %i',
+    async (next) => {
+      const { ledger, owner, ref } = await world();
+      const spend = (value: number) =>
+        ledger.spending(ref, 'worker', { status: 'reported', units: 0, detail: { next: value } });
+      await spend(2);
+      await ledger.setBudget(owner, { version, month, projectId: ref.projectId, capKrw: 0 });
+      await expect(spend(next)).rejects.toMatchObject({ detail: { reason: 'project_spend_cap' } });
+      await ledger.settle(ref, 'worker', {
+        status: 'succeeded',
+        result: {},
+        usage: { status: 'reported', units: 1, detail: {} },
+      });
+      expect((await ledger.statement(owner)).budget).toMatchObject({
+        grossNanoKrw: '500000000',
+        reservedNanoKrw: '0',
+      });
+    },
+  );
+
   it('stops the worker before calling an outside service and releases its hold after refusal', async () => {
     const { ledger, owner, ref } = await world(false);
     let called = false;

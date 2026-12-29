@@ -147,7 +147,8 @@ export interface IDayUsage {
 }
 
 /** What a member's project is told beside its own use: its owner's, and whether the shared day is over. */
-export type IMemberUsage = Required<Pick<IUsageView, 'account' | 'sharedUsedUp'>>;
+export type IMemberUsage = Required<Pick<IUsageView, 'account' | 'sharedUsedUp'>> &
+  Partial<Pick<IUsageView, 'dailyUnitLimit' | 'maxConcurrentRuns' | 'dailyRunLimit' | 'admitted'>>;
 
 /** The bounds members have in common, as the members they hold back may see them. */
 export interface IMembers {

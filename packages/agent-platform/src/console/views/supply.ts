@@ -186,11 +186,13 @@ function budgetEditor(initial: ISettlementView, names: TNames): HTMLElement {
   const button = el('button', { type: 'submit' }, 'Save simulated limit');
   const error = el('p', { class: 'form-error', attrs: { role: 'alert' } });
   const saved = el('p', { attrs: { role: 'status' } });
+  const summary = el('div', { attrs: { 'aria-live': 'polite' } });
   const controls = el(
     'fieldset',
     {},
     el('div', { class: 'row end' }, field('Scope', scope), field('Monthly limit (KRW)', cap)),
     hint,
+    summary,
     renewal,
     error,
     el('div', { class: 'row' }, button, saved),
@@ -198,9 +200,34 @@ function budgetEditor(initial: ISettlementView, names: TNames): HTMLElement {
   const form = el('form', {}, controls);
   const show = () => {
     const project = scope.value;
-    const value = project
-      ? budget.projects.find((p) => p.projectId === project)?.capKrw
-      : budget.capKrw;
+    const totals = project ? budget.projects.find((p) => p.projectId === project) : budget;
+    const value = totals?.capKrw;
+    const alert = totals?.alertsPercent.at(-1);
+    summary.replaceChildren();
+    if (
+      totals &&
+      (totals.grossNanoKrw !== '0' ||
+        totals.reservedNanoKrw !== '0' ||
+        (!project && budget.balanceNanoKrw !== '0'))
+    ) {
+      summary.append(
+        facts([
+          ['Simulated usage', exact(totals.grossNanoKrw)],
+          ['Reserved usage', exact(totals.reservedNanoKrw)],
+        ]),
+      );
+      if (!project)
+        summary.append(
+          facts([
+            ['Simulated balance', exact(budget.balanceNanoKrw)],
+            ['Prepaid funds on hold', exact(budget.heldPaidNanoKrw)],
+          ]),
+        );
+      if (alert !== undefined)
+        summary.append(
+          el('p', { class: 'notice' }, `You reached ${alert}% of this simulated budget.`),
+        );
+    }
     hint.textContent = project
       ? 'This limit includes free usage and cannot raise the account limit. It resets next month.'
       : 'This limit applies after free credit and resets to zero each month unless you choose to repeat it.';

@@ -177,8 +177,7 @@ export class Settlement {
     const op = await this.operation(accountId, projectId, id);
     if (op.status !== 'reserved') conflict();
     const delta = nanoKrw(maximumNanoKrw) - BigInt(op.maximumNanoKrw);
-    if (delta === 0n) return op;
-    if (delta > 0n) {
+    if (maximumNanoKrw !== '0') {
       if (op.month !== this.current || op.version !== this.policy.version) conflict();
       await this.active(accountId);
       await this.owned(accountId, projectId);
@@ -291,7 +290,8 @@ export class Settlement {
     const month = await this.period(accountId, wallet, op.month);
     if (month.version !== op.version) conflict();
     op.updatedAt = this.now;
-    post(month, wallet, op.projectId, reserveDelta, grossDelta);
+    const authorizing = op.status === 'reserved' && op.maximumNanoKrw !== '0';
+    post(month, wallet, op.projectId, reserveDelta, grossDelta, authorizing);
     await this.tx.putSettlement(accountId, op.month, month);
     await this.tx.putSettlement(accountId, 'wallet', wallet);
     await this.tx.putSettlement(accountId, operationKey(op.projectId, op.id), op);

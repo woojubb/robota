@@ -26,6 +26,20 @@ it('keeps attempts, partial cancellations and unresolved proof out of delivered 
     quantities: { modelCall: 1, input: 4, paidSearch: 1 },
     incomplete: false,
   });
+  expect(
+    supply.measure(
+      'agent.run@1',
+      { ...usage, detail: { ...usage.detail, conflictingCalls: 1 } },
+      'succeeded',
+    ),
+  ).toEqual({ incomplete: true, quantities: { paidSearch: 1 } });
+  expect(
+    supply.measure(
+      'agent.run@1',
+      { ...usage, detail: { modelCall: 1, unverifiedDeliveries: 1 } },
+      'succeeded',
+    ),
+  ).toEqual({ incomplete: true, quantities: { modelCall: 1 } });
   expect(supply.measure('agent.run@1', usage, 'failed').quantities).toEqual({});
   expect(supply.measure('agent.run@1', usage, 'cancelled').quantities).toEqual({ paidSearch: 1 });
   expect(

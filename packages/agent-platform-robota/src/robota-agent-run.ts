@@ -132,7 +132,6 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
 
 function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelCall {
   const system = request.instructions ?? DEFAULT_RUN_INSTRUCTIONS;
-  const priorRequests = new Set<string>();
   let round = 0;
   return async (messages, options) => {
     const { observation } = options;
@@ -185,7 +184,7 @@ function modelCall(provider: IAIProvider, request: IAgentRunRunRequest): TModelC
     return {
       content: typeof reply.content === 'string' && reply.content !== '' ? reply.content : null,
       toolCalls,
-      usage: callsUsage(calls, options.supply && { ...options.supply, priorRequests }),
+      usage: callsUsage(calls, options.supply),
       cut: reachedLengthBound(reply),
     };
   };

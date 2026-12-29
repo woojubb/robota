@@ -1,7 +1,7 @@
 /** A signed-in account's projects: the list, and the frame around each project's pages. */
 import type { IProjectView } from '../../contracts/index.js';
 import { el, field } from '../dom.js';
-import { count } from '../format.js';
+import { count, effectiveLimits } from '../format.js';
 import { icon } from '../icons.js';
 import { client, goOn, onSubmit } from '../state.js';
 import { connections, projectKinds } from './connections.js';
@@ -55,7 +55,7 @@ export async function projectList(): Promise<HTMLElement> {
                 el(
                   'span',
                   { class: 'project-capacity muted' },
-                  `${count(project.limits.maxConcurrentRuns, 'run')} at a time · ${count(project.limits.dailyUnitLimit, 'unit')} per capability per day`,
+                  `${count(effectiveLimits(project).maxConcurrentRuns, 'run')} at a time · ${count(effectiveLimits(project).dailyUnitLimit, 'unit')} per capability per day`,
                 ),
                 projectStatus(project),
                 icon('chevron'),

@@ -2,8 +2,11 @@ import {
   isMicroUsdAmount,
   isTokenCount,
   readCallUsage,
+  sha256Hex,
   type TProviderCallObservation,
 } from '@robota-sdk/agent-core';
+import { stableStringify, type IRunRef } from '@robota-sdk/agent-platform';
+import { MAX_MODEL_CALLS } from './contract/agent-run.js';
 
 /** A single model supported by the host's supply schedule. Rates belong to the host. */
 export interface IModelSupplyPolicy {
@@ -16,8 +19,8 @@ export type TModelCeiling = { nextInputMax: number; nextOutputMax: number } | { 
 
 export interface IModelSupply extends IModelSupplyPolicy {
   ceilings: readonly TModelCeiling[];
-  /** A run has one model call per loop iteration, each with its own settlement batch. */
-  priorRequests?: Set<string>;
+  /** Only agent.run waits for external results. Persist one opaque pair per provider receipt. */
+  receipts?: { run: IRunRef; digests: Map<string, string> };
 }
 
 /**
@@ -92,23 +95,43 @@ export function modelSupply(
     dispatch.set(call.callId, at);
     const ceiling = policy.ceilings[at];
     if (call.source.kind !== 'round' || call.outcome !== 'success') continue;
-    const request = call.requestId
-      ? JSON.stringify([call.providerId, call.requestId])
-      : call.callId;
-    if (policy.priorRequests?.has(request)) continue;
+    const run = policy.receipts?.run;
+    const request = sha256Hex(
+      stableStringify([
+        run?.projectId,
+        run?.runId,
+        call.providerId,
+        call.requestId ? ['provider', call.requestId] : ['call', call.callId],
+      ]),
+    );
+    const fingerprint = sha256Hex(stableStringify([request, call.modelId, call.cost, call.usage]));
+    const prior = policy.receipts?.digests.get(request);
+    if (prior !== undefined) {
+      if (prior !== fingerprint) {
+        counts.conflictingCalls = (counts.conflictingCalls ?? 0) + 1;
+        counts.unverifiedCalls = (counts.unverifiedCalls ?? 0) + 1;
+      }
+      continue;
+    }
     const round = rounds.get(call.source.round);
     const id = ids.get(call.callId);
     const key = round ?? id ?? request;
     const units = confirmed(call, policy, ceiling);
-    const fingerprint = JSON.stringify([request, call.modelId, call.cost, units]);
     const previous = seen.get(key);
     if (!previous) seen.set(key, { fingerprint, units });
-    else if (previous.fingerprint !== fingerprint) previous.units = undefined;
+    else if (previous.fingerprint !== fingerprint) {
+      previous.units = undefined;
+      counts.conflictingCalls = (counts.conflictingCalls ?? 0) + 1;
+    }
     rounds.set(call.source.round, key);
     ids.set(call.callId, key);
   }
-  for (const [key, { units }] of seen) {
-    policy.priorRequests?.add(key);
+  for (const [key, { units, fingerprint }] of seen) {
+    if (policy.receipts) {
+      if (policy.receipts.digests.size >= MAX_MODEL_CALLS)
+        return { conflictingCalls: 1, unverifiedCalls: 1 };
+      policy.receipts.digests.set(key, fingerprint);
+    }
     const evidence: Record<string, number> = units
       ? { modelCall: 1, ...units }
       : { unverifiedCalls: 1 };

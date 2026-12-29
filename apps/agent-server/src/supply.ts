@@ -41,9 +41,12 @@ export const supply: ISupplyPolicy = {
     let incomplete =
       (status === 'unknown' && outcome !== 'running') ||
       !!detail.unverifiedCalls ||
+      !!detail.conflictingCalls ||
       !!detail.unverifiedSearches ||
+      !!detail.unverifiedDeliveries ||
       (outcome === 'succeeded' && !detail.modelCall);
-    for (const key of outcome === 'cancelled' ? web : [...web, ...model]) {
+    const includeModel = outcome !== 'cancelled' && !detail.conflictingCalls;
+    for (const key of includeModel ? [...web, ...model] : web) {
       if (!detail[key]) continue;
       if (!Number.isSafeInteger(detail[key]) || detail[key] < 0) incomplete = true;
       else quantities[key] = detail[key];

@@ -119,9 +119,9 @@ export class RunWorker {
           controller.abort();
           return false;
         }
-        // Progress is a view of the work, not the work: a failed delivery is reported and the run goes on.
+        // Continue without treating a missing acknowledgement as proof of delivery.
         this.config.report?.(error, 'progress');
-        return !controller.signal.aborted;
+        return false;
       }
     };
     let settlement: ISettlement;

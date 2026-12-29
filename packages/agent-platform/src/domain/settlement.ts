@@ -109,6 +109,7 @@ export function post(
   projectId: string,
   reserveDelta: bigint,
   grossDelta: bigint,
+  authorizing: boolean,
 ): void {
   const previous = amounts(month);
   const project = projectTotals(month, projectId);
@@ -122,8 +123,8 @@ export function post(
     BigInt(wallet.heldPaidNanoKrw) +
     previous.posted +
     previous.held;
-  // Lowering the cap never rescinds a previous authorization or blocks a release.
-  if (reserveDelta > 0n) {
+  // A smaller next step still needs current consent. Completing old work and releasing remain valid.
+  if (authorizing) {
     if (project.capKrw !== undefined && exposure(project) > krw(project.capKrw))
       refuse(month.month, 'project_spend_cap');
     if (next.maximum > krw(month.capKrw)) refuse(month.month, 'spend_cap');

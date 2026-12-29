@@ -6,7 +6,7 @@ import type { IProjectView, IRunView, IUsageView } from '../../contracts/index.j
 import { codeBlock } from '../code.js';
 import { firstCommand, guideOf } from '../description.js';
 import { el, instant, link, poll, table } from '../dom.js';
-import { count, leftToday, runsStarted, untilReset } from '../format.js';
+import { count, effectiveLimits, leftToday, runsStarted, untilReset } from '../format.js';
 import { client, guard, state } from '../state.js';
 import { isFinished, runDuration, runUsage, statusBadge, timeline, unitOf } from '../timeline.js';
 import { issueFirstKey, secretLine, starter } from './keys.js';
@@ -143,7 +143,9 @@ function firstRun(project: IProjectView, usage: IUsageView, hasKey: boolean): HT
 }
 
 function meters(project: IProjectView, usage: IUsageView): HTMLElement {
-  const { capabilities: used, account } = usage;
+  const { account, dailyRunLimit } = usage;
+  const used = usage.admitted ?? usage.capabilities;
+  const starts = runsStarted({ capabilities: used }).toLocaleString('en-US');
   // What a person runs here: the capabilities that explain themselves, and any used today.
   const shown = state.capabilities.filter(
     (capability) => used[capability.id] !== undefined || guideOf(capability) !== undefined,
@@ -159,13 +161,25 @@ function meters(project: IProjectView, usage: IUsageView): HTMLElement {
         'div',
         {},
         el('dt', {}, 'Project runs'),
-        el('dd', {}, runsStarted(usage).toLocaleString('en-US')),
+        el(
+          'dd',
+          {},
+          dailyRunLimit !== undefined
+            ? `${starts} of ${dailyRunLimit.toLocaleString('en-US')}`
+            : starts,
+        ),
       ),
       el(
         'div',
         {},
         el('dt', {}, 'Concurrent limit'),
-        el('dd', {}, project.limits.maxConcurrentRuns.toLocaleString('en-US')),
+        el(
+          'dd',
+          {},
+          (usage.maxConcurrentRuns ?? effectiveLimits(project).maxConcurrentRuns).toLocaleString(
+            'en-US',
+          ),
+        ),
       ),
       el('div', {}, el('dt', {}, 'Reset time'), el('dd', {}, '00:00 UTC')),
     ),

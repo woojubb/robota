@@ -243,6 +243,8 @@ export interface IProjectView {
   name: string;
   status: TProjectStatus;
   limits: ILimits;
+  /** Read-only host allocation. The stored limits remain the defaults an operator can edit. */
+  readonly effectiveLimits?: ILimits;
   createdAt: string;
   /** The account that owns it; absent for a project an operator created for no one. */
   ownerId?: string;
@@ -292,6 +294,10 @@ export interface IUsageView {
   projectId: string;
   day: string;
   dailyUnitLimit: number;
+  /** Present for a separate host allocation. Its starts and units are isolated from the shared pool. */
+  maxConcurrentRuns?: number;
+  dailyRunLimit?: number;
+  admitted?: Record<string, { units: number; runs: number }>;
   /** Per capability: units are only comparable within one capability. */
   capabilities: Record<string, { units: number; runs: number }>;
   /**

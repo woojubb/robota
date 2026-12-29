@@ -1935,7 +1935,11 @@ describe('supply evidence for web operations', () => {
       undefined,
       supply,
     );
-    expect(usage.detail).toMatchObject({ webLookupSearches: 1, webChargeMicroUsd: 3456 });
+    expect(usage.detail).toMatchObject({
+      webLookupSearches: 1,
+      webChargeMicroUsd: 3456,
+      unverifiedDeliveries: 1,
+    });
     expect(usage.detail).not.toHaveProperty('paidSearch');
   });
 

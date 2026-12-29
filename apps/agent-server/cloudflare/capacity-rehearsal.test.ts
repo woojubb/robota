@@ -89,9 +89,21 @@ it('routes a Worker submission by trusted directory identity through the gateway
       });
       expect(response.status).toBe(202);
       expect(await response.json()).not.toHaveProperty('reserved');
+      const report = await worker.fetch('https://api.example/v1/usage', {
+        headers: { authorization: 'Bearer ' + secret },
+      });
+      expect(report.status).toBe(200);
+      return report.json();
     };
-    await send(reserved);
-    await send(free);
+    expect(await send(reserved)).toMatchObject({
+      dailyUnitLimit: 20_000_000,
+      maxConcurrentRuns: 4,
+      dailyRunLimit: 2_000,
+      admitted: { 'agent.run@1': { runs: 1, units: 0 } },
+    });
+    const ordinary = await send(free);
+    expect(ordinary).toMatchObject({ dailyUnitLimit: 1_000_000 });
+    expect(ordinary).not.toHaveProperty('admitted');
     expect(delivered).toEqual([
       expect.stringMatching(/^executor-[23]$/),
       expect.stringMatching(/^executor-[01]$/),
