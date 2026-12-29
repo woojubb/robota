@@ -82,6 +82,8 @@ export type TModelCall = (
 interface IAgentRunState {
   messages: TLoopMessage[];
   modelCalls: number;
+  /** Earlier checkpoints counted loop iterations only. They cannot establish a provider call count. */
+  countsProviderCalls?: true;
   pending?: IPendingResult[];
   /** Preserve the approved target without persisting a server address, headers or grants. */
   mcpBindings?: (TMcpTarget & { id: string })[];
@@ -225,6 +227,8 @@ export async function runAgentSegment(
       );
       messages.push(...results.messages);
       await context.report(results.steps);
+      if (!saved?.countsProviderCalls)
+        usage = { units: 0, detail: { uncountedSegments: 1 }, status: 'reported' };
     } else {
       // A new run, possibly continuing an earlier conversation: its own bound starts from zero.
       modelCalls = 0;
@@ -399,6 +403,7 @@ export async function runAgentSegment(
         const state: IAgentRunState = {
           messages,
           modelCalls,
+          countsProviderCalls: true,
           pending,
           ...(mcpBindings.length > 0 && { mcpBindings }),
           ...(web ? { web: web.use } : {}),

@@ -38,7 +38,11 @@ import {
 } from '../contracts/index.js';
 
 function resourceParams(query: IResourceQuery): string {
-  return '?' + new URLSearchParams({ ...query }).toString();
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(query)) {
+    if (value !== undefined) params.set(name, value);
+  }
+  return `?${params}`;
 }
 
 export class PlatformApiError extends Error {

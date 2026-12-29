@@ -93,6 +93,7 @@ function agentMeasures(usage: IUsage): IResourceMeasure[] {
       action: 'inference',
       unit: 'call',
       quantity: amount(d.modelCalls) ?? null,
+      ...(count(d.uncountedSegments) > 0 ? { quantityIncomplete: true } : {}),
       ...charge(modelCost, unpriced),
     },
     ...tokens(usage),
