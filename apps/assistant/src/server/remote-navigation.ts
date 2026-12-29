@@ -10,7 +10,8 @@ import { remoteAddress } from '../shared/remote-browser';
 export type TMove = { action: 'click'; x: number; y: number } | { action: 'up' | 'down' };
 export type TObservation =
   { manual: true } | { capture: IBrowserCapture; targets: IBrowserTarget[] };
-export type TProgress = 'moved' | 'stale' | 'manual';
+// 'changed' is emitted only before dispatch and only for the same document.
+export type TProgress = 'moved' | 'stale' | 'manual' | 'changed';
 
 export interface INavigationMethods {
   'Page.createIsolatedWorld': { executionContextId: number };

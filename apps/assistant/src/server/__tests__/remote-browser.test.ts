@@ -21,6 +21,7 @@ function channel() {
   const called: string[] = [];
   const hook = {
     pixels: capture.jpeg,
+    height: 1,
     afterCapture: () => {},
     links: [{ x: 0.5, y: 0.5, href: address.origin + '/news' }] as unknown,
     navigate: () => {
@@ -42,7 +43,7 @@ function channel() {
             ? {
                 cssVisualViewport: {
                   clientWidth: 1,
-                  clientHeight: 1,
+                  clientHeight: hook.height,
                   pageX: 0,
                   pageY: 0,
                   scale: 1,
@@ -356,4 +357,12 @@ it('keeps human approvals and auto navigation separate and scrolls only once', a
   expect(socket.send.mock.calls.filter(([raw]) => raw.includes('scrollBy'))).toHaveLength(1);
   expect(called).not.toContain('Input.dispatchMouseEvent');
   expect(called).not.toContain('Page.navigate');
+});
+
+it('distinguishes a viewer resize before dispatch from an uncertain navigation', async () => {
+  const { advance, id, view, hook, called } = await observe();
+  hook.height = 2;
+  expect(await advance(id, view.capture, click, current, active)).toBe('changed');
+  expect(called).not.toContain('Page.navigate');
+  expect(await advance(id, view.capture, click, current, active)).toBe('stale');
 });

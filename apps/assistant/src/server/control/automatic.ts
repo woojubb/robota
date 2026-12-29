@@ -17,6 +17,7 @@ interface ITask {
   instruction: string;
   ticket?: string;
   previous?: { jpeg: string; move: TMove };
+  refreshed?: boolean;
   cancelled?: boolean;
   pending?: Promise<unknown>;
 }
@@ -95,6 +96,12 @@ export function automatic(
     job.pending = undefined;
     if (!(await valid()) || !active()) return { status: 'closed' };
     if (!result) return { status: 'closed' };
+    if (result === 'changed') {
+      if (job.refreshed) return { status: 'manual' };
+      job.refreshed = true;
+      job.ticket = crypto.randomUUID();
+      return { status: 'refreshing', ticket: job.ticket };
+    }
     if (result !== 'moved') return { status: result };
     job.previous = { jpeg: capture.jpeg, move };
     job.ticket = crypto.randomUUID();

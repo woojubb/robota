@@ -64,6 +64,7 @@
     "example": "Find the opening hours for Saturday",
     "notice": "AI sees each screen and can follow links and scroll automatically. Take over to sign in. Hide readable passwords and codes before resuming.",
     "start": "Start AI",
+    "refreshing": "The page changed. Checking the new view before continuing.",
     "working": "AI is checking the page…",
     "takeOver": "Take over",
     "pausing": "Stopping AI before you type…",

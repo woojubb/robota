@@ -48,7 +48,8 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   issued browser action to settle before handing back control, and require explicit resumption.
   Single-screen advice still requires review and a separate confirmation for the marked point.
   Never grant the model the live session, browser storage or raw input. Reject stale, foreign or
-  repeated actions and retire the tab on uncertain navigation. End access on stop, expiry,
+  repeated actions and retire the tab on uncertain navigation. A changed view on the same document
+  before dispatch permits one fresh observation and decision within the task budget. End access on stop, expiry,
   departure or logout.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
   name that is also an everyday word may leave where it stands alone.

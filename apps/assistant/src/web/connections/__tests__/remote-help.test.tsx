@@ -524,3 +524,17 @@ it('only offers End when the snapshot reply was lost', async () => {
   onlyEnd(current);
   expect(screen.getByRole('alert').textContent).toContain(words.en.help.captureUncertain);
 });
+
+it('keeps takeover visible while requesting a new decision after a resize', async () => {
+  const { calls, current } = await opened({
+    auto: () => ({ status: 'refreshing', ticket: progress.ticket }),
+    step: () => done,
+  });
+  await begin();
+  expect(button(task.takeOver).disabled).toBe(false);
+  expect(current.hasAttribute('inert')).toBe(true);
+  expect(screen.queryByText(progress.text)).toBeNull();
+  await tick(500);
+  expect(actions(calls)).toEqual(['start', 'auto', 'step']);
+  expect(screen.getByText(done.text)).toBeTruthy();
+});
