@@ -6,14 +6,15 @@ import { supply } from './supply.js';
 it('publishes only the approved quote and keeps charge activation impossible', () => {
   const bytes = readFileSync(new URL('./supply-rates.json', import.meta.url));
   expect(createHash('sha256').update(bytes).digest('hex')).toBe(
-    '61fa59d2c2e656c5525f60ceff444353a38723ab80d21fdb7d365de6a3363657',
+    '2ab8d984b2006d94e75304ad9c703a76a85652f7ed2c33f8ea2f72d177b165ae',
   );
   expect(supply.catalog).toEqual(JSON.parse(bytes.toString()));
   expect(supply.catalog).toMatchObject({
     currency: 'USD',
-    freeMonthlyUsdCents: 67,
-    minimumTopUpUsdCents: 667,
-    topUpIncrementUsdCents: 67,
+    freeMonthlyUsdCents: 100,
+    minimumTopUpUsdCents: 1000,
+    topUpIncrementUsdCents: 100,
+    ratesUsdPerUnit: { paidSearch: 0.01 },
     defaultPaidSpendCapUsdCents: 0,
     automaticOverage: false,
     automaticRecharge: false,

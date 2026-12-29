@@ -12,9 +12,9 @@ const statement = (month = '2027-01'): ISupplyStatement => ({
   liveBilling: false,
   amountDueUsdCents: 0,
   quote: {
-    grossPicoUsd: '10016000000000001',
-    netRoundedUsdCents: 1001533,
-    freeMonthlyUsdCents: 67,
+    grossPicoUsd: '10016000000020000',
+    netRoundedUsdCents: 1001500,
+    freeMonthlyUsdCents: catalog.freeMonthlyUsdCents,
     unverified: 1,
     alertsPercent: [70, 90, 100],
     projects: [
@@ -22,16 +22,20 @@ const statement = (month = '2027-01'): ISupplyStatement => ({
         projectId: 'p',
         version: catalog.id,
         month,
-        grossPicoUsd: '10016000000000001',
+        grossPicoUsd: '10016000000020000',
         unverified: 1,
-        lines: [{ key: 'paidSearch', quantity: 1, amountPicoUsd: '10667000000' }],
+        lines: [
+          { key: 'paidSearch', quantity: 1, amountPicoUsd: '10000000000' },
+          { key: 'cacheRead', quantity: 1, amountPicoUsd: '20000' },
+          { key: 'output', quantity: 10015990000, amountPicoUsd: '10015990000000000' },
+        ],
       },
     ],
   },
   budget: {
     month,
     version: catalog.id,
-    freeMonthlyUsdCents: 67,
+    freeMonthlyUsdCents: catalog.freeMonthlyUsdCents,
     capUsdCents: 0,
     recurring: false,
     grossPicoUsd: '0',
@@ -90,20 +94,23 @@ describe('supply estimates and budget simulation', () => {
     delete state.session.account;
     const page = pricingSection(catalog);
     expect(page.textContent).toContain('Rate (USD)');
-    expect(page.textContent).toContain('$0.67');
-    expect(page.textContent).toContain('$6.67');
-    expect(page.textContent).toContain('$0.208333');
-    expect(page.textContent).toContain('Paid search');
-    expect(page.textContent).toContain('$0.010667');
+    expect(page.textContent).toContain('shares $1.00 across');
+    expect(page.textContent).toContain('from $10.00 in $1.00 steps');
+    const prices = [...page.querySelectorAll('tbody tr')].map((row) => row.textContent);
+    expect(prices).toContain('Cache write (5m)1M tokens$0.25');
+    expect(prices).toContain('Paid searchEach$0.01');
+    expect(prices).toContain('Model callEach$0.0003');
+    expect(prices).toContain('Scheduled occurrenceEach$0.0001');
     expect(page.textContent).toContain('2026-12-29');
     expect(page.querySelector('a[href="#/account/budget"]')).toBeNull();
     expect(client.statement).not.toHaveBeenCalled();
   });
   it('shows uncertainty, quantities and the exact gross alongside a zero amount due', async () => {
     const page = await budgetPage();
-    expect(page.textContent).toContain('$10,016.000000000001');
-    expect(page.textContent).toContain('$10,015.33');
-    expect(page.textContent).toContain('$0.010667');
+    expect(page.textContent).toContain('$10,016.00000002');
+    expect(page.textContent).toContain('$10,015.00');
+    expect(page.textContent).toContain('$0.01');
+    expect(page.textContent).toContain('$0.00000002');
     expect(page.textContent).toContain('Amount due$0.00');
     expect(page.textContent).toMatch(/100%.*free/i);
     expect(page.textContent).toContain('unverified');
@@ -116,12 +123,12 @@ describe('supply estimates and budget simulation', () => {
       alertsPercent: [70, 90],
       balancePicoUsd: '25000000000000',
       heldPaidPicoUsd: '1250000000000',
-      reservedPicoUsd: '4250000000000',
+      reservedPicoUsd: '4250000000001',
     });
     vi.mocked(client.statement).mockResolvedValue(data);
     const page = await budgetPage();
     expect(page.textContent).toContain('Simulated balance$25.00');
-    expect(page.textContent).toContain('Reserved usage$4.25');
+    expect(page.textContent).toContain('Reserved usage$4.250000000001');
     expect(page.textContent).toContain('Prepaid funds on hold$1.25');
     expect(page.textContent).toContain('90% of this simulated budget');
     expect(page.textContent).toContain('Amount due$0.00');

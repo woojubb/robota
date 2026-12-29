@@ -81,16 +81,16 @@ describe('account supply scenarios', () => {
   // Each row models a month of completed work, with one extra main call per paid search.
   // The lower bound adds no tokens. The sensitivity case repeats the entire base prompt and reply.
   it.each([
-    [14000, 0, false, 27_682_687_508_000n, 2701],
-    [14000, 10, false, 43_082_687_508_000n, 4241],
-    [14000, 10, true, 45_384_756_258_800n, 4471],
-    [14000, 100, false, 181_682_687_508_000n, 18101],
-    [14000, 100, true, 204_703_375_016_000n, 20403],
-    [32000, 0, false, 63_274_714_304_000n, 6260],
-    [32000, 10, false, 98_474_714_304_000n, 9780],
-    [32000, 10, true, 103_736_585_734_400n, 10307],
-    [32000, 100, false, 415_274_714_304_000n, 41460],
-    [32000, 100, true, 467_893_428_608_000n, 46722],
+    [14000, 0, false, 31_824_800_000_000n, 3082],
+    [14000, 10, false, 46_244_800_000_000n, 4524],
+    [14000, 10, true, 49_007_280_000_000n, 4801],
+    [14000, 100, false, 176_024_800_000_000n, 17502],
+    [14000, 100, true, 203_649_600_000_000n, 20265],
+    [32000, 0, false, 72_742_400_000_000n, 7174],
+    [32000, 10, false, 105_702_400_000_000n, 10470],
+    [32000, 10, true, 112_016_640_000_000n, 11102],
+    [32000, 100, false, 402_342_400_000_000n, 40134],
+    [32000, 100, true, 465_484_800_000_000n, 46448],
   ] as const)(
     'quotes %i completions with %i%% paid search and repeated tokens %s',
     async (count, percent, repeat, grossPicoUsd, netCents) => {
@@ -121,7 +121,7 @@ describe('account supply scenarios', () => {
         quote: {
           grossPicoUsd: String(grossPicoUsd),
           netRoundedUsdCents: netCents,
-          freeMonthlyUsdCents: 67,
+          freeMonthlyUsdCents: 100,
           unverified: 0,
         },
       });
@@ -130,12 +130,12 @@ describe('account supply scenarios', () => {
 
   it('keeps cache rates distinct and applies the long multiplier only to tokens', () => {
     const { total } = priceBook(supply.catalog);
-    expect(total({ input: 1 })).toBe(166_667n);
-    expect(total({ cacheRead: 1, cacheWrite5m: 1, cacheWrite1h: 1 })).toBe(558_333n);
-    expect(total({ longCacheRead: 1, longCacheWrite5m: 1, longCacheWrite1h: 1 })).toBe(2_791_665n);
-    expect(total({ modelCall: 1, cacheRead: 100000, output: 1 })).toBe(2_000_533_333n);
+    expect(total({ input: 1 })).toBe(200_000n);
+    expect(total({ cacheRead: 1, cacheWrite5m: 1, cacheWrite1h: 1 })).toBe(670_000n);
+    expect(total({ longCacheRead: 1, longCacheWrite5m: 1, longCacheWrite1h: 1 })).toBe(3_350_000n);
+    expect(total({ modelCall: 1, cacheRead: 100000, output: 1 })).toBe(2_301_000_000n);
     expect(total({ modelCall: 1, longCacheRead: 100000, longInput: 1, longOutput: 1 })).toBe(
-      8_671_500_000n,
+      10_306_000_000n,
     );
     expect(
       total({
@@ -145,7 +145,7 @@ describe('account supply scenarios', () => {
         scheduledOccurrence: 1,
         acceptedMessage: 1,
       }),
-    ).toBe(14_467_000_000n);
+    ).toBe(14_100_000_000n);
   });
 });
 
@@ -199,7 +199,7 @@ it('counts one paid result after a fallback, with provider charges isolated from
   const { usage } = await executor.execute(request as never, new AbortController().signal, context);
   expect(models).toBe(2);
   expect(searches).toBe(2);
-  expect(peaks).toContain(10_667_000_000n);
+  expect(peaks).toContain(10_000_000_000n);
   expect(usage.detail).toMatchObject({
     modelCalls: 2,
     promptTokens: 24,
@@ -216,8 +216,8 @@ it('counts one paid result after a fallback, with provider charges isolated from
   expect(await finish(usage)).toMatchObject({
     liveBilling: false,
     amountDueUsdCents: 0,
-    quote: { grossPicoUsd: '11340800006', netRoundedUsdCents: 0, unverified: 0 },
-    budget: { grossPicoUsd: '11340800006', reservedPicoUsd: '0' },
+    quote: { grossPicoUsd: '10609360000', netRoundedUsdCents: 0, unverified: 0 },
+    budget: { grossPicoUsd: '10609360000', reservedPicoUsd: '0' },
   });
 });
 
@@ -245,12 +245,12 @@ describe.each(['agent.run@1', 'agent.turn@1'])('reserved %s', (id) => {
       context,
     );
     expect(holds).toHaveLength(1);
-    expect(holds[0]).toBeGreaterThan(337_500_003n);
+    expect(holds[0]).toBeGreaterThan(305_400_000n);
     expect(await finish(usage)).toMatchObject({
       liveBilling: false,
       amountDueUsdCents: 0,
-      quote: { grossPicoUsd: '337500003', unverified: 0 },
-      budget: { grossPicoUsd: '337500003', reservedPicoUsd: '0' },
+      quote: { grossPicoUsd: '305400000', unverified: 0 },
+      budget: { grossPicoUsd: '305400000', reservedPicoUsd: '0' },
     });
   });
 

@@ -273,7 +273,7 @@ it.for([
       expect(statement.budget.reservedPicoUsd).toBe('0');
       expect(statement.quote.unverified).toBe(0);
       expect(statement.budget.grossPicoUsd).toBe(statement.quote.grossPicoUsd);
-      expect(BigInt(statement.quote.grossPicoUsd)).toBe(14_621_669_644n * BigInt(count));
+      expect(BigInt(statement.quote.grossPicoUsd)).toBe(14_546_400_000n * BigInt(count));
     } finally {
       storage.close();
     }

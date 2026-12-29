@@ -1,5 +1,5 @@
 {
-  "id": "console-usd-2026-12-29-v1",
+  "id": "console-usd-2026-12-29-v2",
   "quoteEffectiveFrom": "2026-12-29",
   "status": "approved_supply_rates",
   "ownerApproval": "approved",
@@ -9,15 +9,15 @@
   "tax": "excluded",
   "scope": "operator account, all projects combined, UTC calendar month",
   "model": "anthropic/claude-haiku-5.5",
-  "freeMonthlyUsdCents": 67,
+  "freeMonthlyUsdCents": 100,
   "monthlyBaseUsdCents": 0,
   "monthlyPaidIncludedUsdCents": 0,
   "defaultPaidSpendCapUsdCents": 0,
   "automaticRecharge": false,
   "automaticOverage": false,
   "payment": "manual_prepaid",
-  "minimumTopUpUsdCents": 667,
-  "topUpIncrementUsdCents": 67,
+  "minimumTopUpUsdCents": 1000,
+  "topUpIncrementUsdCents": 100,
   "paidBalanceCarries": true,
   "freeCreditCarries": false,
   "freeRefresh": "00:00 UTC on the first of each month",
@@ -32,18 +32,18 @@
     "appliesTo": "individual model call"
   },
   "ratesUsdPerMillionTokens": {
-    "input": 0.166667,
-    "output": 0.833333,
-    "cacheRead": 0.016667,
-    "cacheWrite5m": 0.208333,
-    "cacheWrite1h": 0.333333
+    "input": 0.2,
+    "output": 1,
+    "cacheRead": 0.02,
+    "cacheWrite5m": 0.25,
+    "cacheWrite1h": 0.4
   },
   "ratesUsdPerUnit": {
-    "modelCall": 0.000333,
-    "paidSearch": 0.010667,
-    "readPage": 0.000667,
+    "modelCall": 0.0003,
+    "paidSearch": 0.01,
+    "readPage": 0.001,
     "browserPage": 0.002,
-    "scheduledOccurrence": 0.000133,
+    "scheduledOccurrence": 0.0001,
     "acceptedMessage": 0.001
   },
   "limits": {
