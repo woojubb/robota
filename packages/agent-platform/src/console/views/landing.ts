@@ -10,7 +10,7 @@ import {
   type ILanding,
   type IPassage,
 } from '../description.js';
-import { el, external, link, type Child } from '../dom.js';
+import { el, external, link, svg, type Child } from '../dom.js';
 import { count } from '../format.js';
 import { usageBody, webhookBody } from '../samples.js';
 import { links, state } from '../state.js';
@@ -141,6 +141,28 @@ function honest(models: string[]): HTMLElement {
   );
 }
 
+function capabilityLabel(id: string): HTMLElement {
+  return el(
+    'p',
+    { class: 'capability-label' },
+    svg(
+      'svg',
+      { width: 52, height: 24, viewBox: '0 0 52 24', 'aria-hidden': 'true' },
+      svg('path', {
+        d: 'M5 12h7c6 0 6-7 12-7h4c6 0 6 7 12 7h7M12 12c6 0 6 7 12 7h4c6 0 6-7 12-7',
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': 2,
+      }),
+      svg('circle', { cx: 5, cy: 12, r: 4, fill: 'currentColor' }),
+      svg('circle', { cx: 26, cy: 5, r: 4, fill: 'currentColor' }),
+      svg('circle', { cx: 26, cy: 19, r: 4, fill: 'var(--highlight)' }),
+      svg('circle', { cx: 47, cy: 12, r: 4, fill: 'currentColor' }),
+    ),
+    id,
+  );
+}
+
 export function landing(title: string): HTMLElement {
   const described = state.capabilities.find((capability) => landingOf(capability));
   const main = described ?? state.capabilities[0];
@@ -148,19 +170,20 @@ export function landing(title: string): HTMLElement {
   const points = [...words.points, ...(main ? platformPoints(main.id) : [])];
   const { signedIn, signIn, signUp } = state.session;
   return el(
-    'div',
+    'article',
     { class: 'landing' },
     el(
       'section',
       { class: 'hero' },
       el(
-        'div',
+        'header',
         {},
+        main ? capabilityLabel(main.id) : null,
         el('h1', {}, words.headline),
         el('p', { class: 'lead' }, words.lead),
         el(
-          'div',
-          { class: 'row' },
+          'nav',
+          { class: 'row', attrs: { 'aria-label': 'Get started' } },
           signedIn
             ? link('#/projects', 'Your projects', 'button')
             : signUp
@@ -169,17 +192,23 @@ export function landing(title: string): HTMLElement {
                 ? link('#/sign-in', 'Sign in', 'button')
                 : null,
           link('#/docs', 'Read the guide', 'button secondary'),
-          signUp && links.offer.title ? link('#/plan', links.offer.title, 'muted') : null,
         ),
+        signUp && links.offer.title ? link('#/plan', links.offer.title, 'offer-link') : null,
       ),
-      el('div', { class: 'exchange' }, ...codeBlocks(words.exchange)),
+      words.exchange.length
+        ? el(
+            'aside',
+            { class: 'exchange', attrs: { 'aria-label': 'API example' } },
+            ...codeBlocks(words.exchange),
+          )
+        : null,
     ),
     ...points.map((point) =>
       el(
         'section',
         { class: 'point' },
-        el('div', {}, el('h2', {}, point.title), ...passage({ ...point, code: [] })),
-        el('div', { class: 'exchange' }, ...codeBlocks(point.code)),
+        el('header', {}, el('h2', {}, point.title), ...passage({ ...point, code: [] })),
+        point.code.length ? el('div', { class: 'exchange' }, ...codeBlocks(point.code)) : null,
       ),
     ),
     offer(main?.unit ?? 'unit'),

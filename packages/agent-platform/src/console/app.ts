@@ -6,6 +6,7 @@
 import type { ISessionView } from '../contracts/index.js';
 import { memberLimitsOf } from './description.js';
 import { byId, el, external, link } from './dom.js';
+import { icon } from './icons.js';
 import {
   client,
   forgetPerson,
@@ -36,6 +37,7 @@ function renderFrame(): void {
         el(
           'a',
           { href: '#/account', class: 'account-link' },
+          icon('account'),
           el('span', {}, account?.email ?? 'Operator'),
           el('span', { class: 'short' }, 'Account'),
         ),

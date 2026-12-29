@@ -282,6 +282,26 @@ describe('an impatient person', () => {
     await showing('Get your first answer');
   });
 
+  it('keeps the current project destination when the compact menu closes with Escape', async () => {
+    const page = await browser();
+    await page.signUp();
+    const { id } = await page.client.createProject('one');
+    await page.load(`#/projects/${id}/keys`);
+    await showing('No keys yet');
+    const trigger = document.querySelector<HTMLButtonElement>('[aria-controls="project-nav"]')!;
+    expect(trigger.textContent).toBe('API keys');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    trigger.click();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    const active = document.querySelector<HTMLAnchorElement>('#project-nav [aria-current="page"]')!;
+    expect(active.hash).toBe(`#/projects/${id}/keys`);
+    active.focus();
+    active.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+    expect(location.hash).toBe(active.hash);
+  });
+
   it('gets one key for two clicks, and sees its secret', async () => {
     const page = await browser();
     await page.signUp();

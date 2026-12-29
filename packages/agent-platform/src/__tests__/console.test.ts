@@ -58,6 +58,15 @@ describe('embedded console', () => {
     expect(page).not.toMatch(/<style|\sstyle=|\son\w+=|<script(?! src=)/);
   });
 
+  it('ships the design theme with the page without fetching styles or fonts at runtime', () => {
+    expect(CONSOLE_FILES['/']?.body).toContain('data-astryx-theme="neutral"');
+    const css = CONSOLE_FILES['/console/style.css']?.body ?? '';
+    expect(css).toContain('--color-text-primary:');
+    expect(css).toContain('--radius-element:');
+    expect(css).toContain('--pd-accent:');
+    expect(css).not.toMatch(/@import|url\(|@font-face/i);
+  });
+
   it('carries the deployment title and API address into the page, escaped', async () => {
     const page = await pageOf({ title: 'Acme <Platform>', apiUrl: 'https://api.example.com' });
     expect(page).toContain('<title>Acme &#60;Platform&#62;</title>');

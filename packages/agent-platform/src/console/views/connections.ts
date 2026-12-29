@@ -228,7 +228,7 @@ export async function connections(project: IProjectView, tab: TTab): Promise<HTM
   };
   return el(
     'div',
-    {},
+    { class: 'integration-list' },
     profiles
       ? el(
           'p',
