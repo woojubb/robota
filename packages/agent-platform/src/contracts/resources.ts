@@ -1,5 +1,3 @@
-import type { IUsage } from './index.js';
-
 /** Inclusive UTC dates. Selectors match exact resource names. */
 export interface IResourceQuery {
   from: string;
@@ -20,8 +18,6 @@ export interface IResourceMeasure {
   costMicroUsd?: number | null;
   costIncomplete?: boolean;
 }
-
-export type TResourceMeter = (usage: IUsage) => IResourceMeasure[];
 
 /** An application reports one logical operation. The same id always denotes the same observation. */
 export interface IResourceEvent {

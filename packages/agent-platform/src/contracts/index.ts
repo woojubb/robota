@@ -3,6 +3,7 @@
  * else: routes, bodies, views and error codes are all declared here.
  */
 import { ERROR_CODES, type TErrorCode } from '../kernel/errors.js';
+import type { IResourceMeasure } from './resources.js';
 
 export { ERROR_CODES, type TErrorCode };
 export const CONTRACT_VERSION = 'v1';
@@ -170,6 +171,8 @@ export interface IUsage {
    */
   status: 'reported' | 'unknown';
 }
+
+export type TResourceMeter = (usage: IUsage) => IResourceMeasure[];
 
 /** What a waiting run asks of its caller. Answer it by `id`; an answer to an older action is refused. */
 export interface IRunAction<TRequest = unknown> {
