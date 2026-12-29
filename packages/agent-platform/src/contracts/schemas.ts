@@ -125,7 +125,7 @@ const resourceQuery = z
   );
 const resourceEvent = z
   .object({
-    id: z.uuidv4(),
+    id: z.uuidv4().toLowerCase(),
     at: z.iso.datetime({ precision: 3 }),
     service: dimension,
     action: dimension,

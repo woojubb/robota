@@ -52,6 +52,7 @@ export {
   type IRunRef,
 } from './domain/records.js';
 export { UNKNOWN_USAGE, addUsage, type ISettlement } from './domain/run.js';
+export { previewResourceCharges, type IResourceRates } from './domain/resource-pricing.js';
 
 export {
   deploymentRunCap,

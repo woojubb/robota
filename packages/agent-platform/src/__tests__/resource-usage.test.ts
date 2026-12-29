@@ -31,6 +31,9 @@ describe.each(STORAGES)('project resource measurements in %s', (_name, make) => 
     });
     expect(await ledger.recordResource(one.id, event)).toEqual({ recorded: true });
     expect(await ledger.recordResource(one.id, { ...event })).toEqual({ recorded: false });
+    expect(await ledger.recordResource(one.id, { ...event, id: event.id.toUpperCase() })).toEqual({
+      recorded: false,
+    });
     await expect(
       ledger.recordResource(one.id, { ...event, outcome: 'failed' }),
     ).rejects.toMatchObject({ code: 'invalid_request' });
