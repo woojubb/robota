@@ -17,6 +17,7 @@ export type TRemoteAnswer =
   | { status: 'captured'; frame: string; capture: IBrowserCapture }
   | { status: 'advised'; text: string; point?: { x: number; y: number } }
   | { status: 'clicked' }
+  | { status: 'refreshing'; ticket: string }
   | { status: 'progress'; ticket: string; text: string }
   | { status: 'done'; text: string }
   | { status: 'manual'; text?: string }

@@ -235,7 +235,19 @@ export function remotePage(
       return connected(async (send) => {
         if (ended || !(await current()) || !active()) return 'stale';
         const fresh = await picture(send, origin, expected).catch(() => undefined);
-        if (!fresh || fresh.capture.jpeg !== capture.jpeg || ended || !active()) return 'stale';
+        if (ended || !active()) return 'stale';
+        if (!fresh || fresh.capture.jpeg !== capture.jpeg) {
+          // No input has been sent. A resized viewer or new pixels can justify a
+          // fresh decision, never another attempt with the old coordinates.
+          const now = fresh ?? (await state(send, origin));
+          const samePage =
+            now.frameId === expected.frameId &&
+            now.loaderId === expected.loaderId &&
+            now.url === expected.url;
+          if (samePage && (fresh || now.document !== expected.document) && !ended && active())
+            return 'changed';
+          return 'stale';
+        }
         const live = await inspect(send, fresh);
         if (!live) return 'manual';
         if ((await state(send, origin)).document !== fresh.document || ended) return 'stale';
