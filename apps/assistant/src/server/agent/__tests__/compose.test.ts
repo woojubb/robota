@@ -250,6 +250,8 @@ describe('what a run is told', () => {
     expect(chat.instructions).toContain('Continue in my browser');
     expect(chat.instructions).toContain('public HTTPS address in an unsent draft');
     expect(chat.instructions).toContain('Remote control');
+    expect(chat.instructions).toContain('Start AI');
+    expect(chat.instructions).toContain('Take over');
     expect(chat.instructions).toContain('Ask AI about this screen');
     expect(chat.instructions).toContain('one chosen screenshot');
     for (const other of [

@@ -42,11 +42,14 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
   marks as model input. Leave images out of Desk conversation records and exports. Platform steps
   follow run retention.
 - A person can start a fresh remote browser for the exact reviewed host. Only the initiating session
-  receives a short-lived interactive viewer. Direct typing, browser storage and unshared screenshots
-  stay outside the model. A person may inspect a still image, then send that one image with a question.
-  The answer can propose one pointer location. Mark the point on that same image and require an
-  explicit click confirmation. Reject stale, foreign or repeated actions. Treat a missing receipt as
-  uncertain. Do not pass the live session to an agent. End access on stop, expiry, departure or logout.
+  receives a short-lived interactive viewer. A task the person starts can use successive screenshots
+  to follow visible links on that origin and scroll, with a fresh observation after each move. The
+  person can take over at any time. Return control for credentials and form actions. Wait for an
+  issued browser action to settle before handing back control, and require explicit resumption.
+  Single-screen advice still requires review and a separate confirmation for the marked point.
+  Never grant the model the live session, browser storage or raw input. Reject stale, foreign or
+  repeated actions and retire the tab on uncertain navigation. End access on stop, expiry,
+  departure or logout.
 - A web search carries what is looked for, and neither the person's address nor names the assistant knows. A
   name that is also an everyday word may leave where it stands alone.
 - City observations and forecasts use the search allowance and credit their sources. Providers receive

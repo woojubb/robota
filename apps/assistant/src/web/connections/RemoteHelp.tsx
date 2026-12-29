@@ -10,8 +10,9 @@ import { fill, useWords } from '../app/words';
 import { words } from '../messages/browser-handoff';
 import { Button, TextArea } from '../ui';
 import { BrowserPicture } from '../ui/BrowserPicture';
+import { RemoteTask } from './RemoteTask';
 
-type TTask = Exclude<TRemoteRequest, { action: 'start' | 'stop' }>;
+type TTask = Extract<TRemoteRequest, { action: 'snapshot' | 'assist' | 'click' }>;
 type TShot = Extract<TRemoteAnswer, { status: 'captured' }>;
 type TAdvice = Extract<TRemoteAnswer, { status: 'advised' }>;
 type TNotice =
@@ -29,7 +30,7 @@ interface IRemoteHelp {
   control: string;
   loading: boolean;
   expires: number;
-  children: (paused: boolean) => ReactNode;
+  children: (paused: boolean, following: boolean) => ReactNode;
 }
 
 export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp) {
@@ -42,6 +43,7 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
   const [decoded, setDecoded] = useState(false);
   const [pending, wait] = useState<TTask['action']>();
   const [notice, show] = useState<TNotice>();
+  const [following, follow] = useState(false);
   const current = useRef<AbortController>(undefined);
   useLayoutEffect(
     () => () => {
@@ -69,7 +71,7 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
   const point = shot && pointIn(advice?.point, shot.capture) ? advice.point : undefined;
   const canShare = decoded && instruction.trim().length > 0 && instruction.length <= MAX_CHARS;
   async function run(request: TTask) {
-    if (current.current || performance.now() >= expires || locked) return;
+    if (current.current || performance.now() >= expires || locked || following) return;
     const controller = new AbortController();
     current.current = controller;
     // Make the viewer inert before starting a capture, even on a fast response.
@@ -228,19 +230,22 @@ export function RemoteHelp({ control, loading, expires, children }: IRemoteHelp)
               ) : null}
             </>
           ) : (
-            <div className="remote-help-actions">
-              <p role="status">{loading ? labels.remote.loading : t.before}</p>
-              <Button
-                kind="main"
-                onClick={() => void run({ action: 'snapshot', control })}
-                disabled={loading}
-              >
+            <RemoteTask
+              control={control}
+              expires={expires}
+              loading={loading}
+              lock={(active) => {
+                show(undefined);
+                follow(active);
+              }}
+            >
+              <Button onClick={() => void run({ action: 'snapshot', control })} disabled={loading}>
                 {t.capture}
               </Button>
-            </div>
+            </RemoteTask>
           ))}
       </section>
-      {children(reviewing || locked)}
+      {children(reviewing || locked || following, following)}
     </>
   );
 }

@@ -48,7 +48,10 @@ async function opened(replies: TReplies = {}, locale: TLocale = 'en', draft = fa
     {
       [route]: ({ body }) => {
         const action = (body as TRemoteRequest).action;
-        return replies[action]?.() ?? answers[action];
+        return (
+          replies[action]?.() ??
+          (action in answers ? answers[action as keyof typeof answers] : { status: 'unavailable' })
+        );
       },
     },
     locale,
@@ -91,6 +94,163 @@ it('keeps the current private browser manual until the person requests a snapsho
   expect(screen.getByRole('img').getAttribute('src')).toBe(
     'data:image/jpeg;base64,' + capture.jpeg,
   );
+});
+
+it('offers an automatic task without taking a screenshot or sending the draft', async () => {
+  const { calls, current } = await opened();
+  expect(button('Start AI').disabled).toBe(true);
+  expect(calls).toHaveLength(1);
+  expect(current.hasAttribute('inert')).toBe(false);
+});
+
+const goal = 'Find the opening hours for Saturday.';
+const progress = { status: 'progress', ticket: frame, text: 'Opening the times page.' } as const;
+const done = { status: 'done', text: 'Open at ten.' } as const;
+const task = words.en.task;
+const actions = (calls: { body?: unknown }[]) =>
+  calls.map((call) => (call.body as TRemoteRequest).action);
+const tick = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+async function begin(t = task) {
+  const field = screen.getByRole('textbox', { name: t.goal });
+  fireEvent.change(field, { target: { value: goal } });
+  await tap(t.start);
+}
+
+it.each(LOCALES)('follows progress without confirmations on one live tab in %s', async (locale) => {
+  let lockedAtDispatch = false;
+  const { calls, current, control, desk, say } = await opened(
+    {
+      auto: () => {
+        lockedAtDispatch = current.hasAttribute('inert');
+        return progress;
+      },
+      step: () => done,
+    },
+    locale,
+    true,
+  );
+  const t = words[locale].task;
+  expect(screen.getByText(t.notice)).toBeTruthy();
+  await begin(t);
+  expect(lockedAtDispatch).toBe(true);
+  expect(current.hasAttribute('data-following')).toBe(true);
+  expect(screen.getByText(progress.text)).toBeTruthy();
+  expect(button(t.takeOver).disabled).toBe(false);
+  expect(screen.queryByRole('img')).toBeNull();
+  const run = (calls[1]?.body as { run: string }).run;
+  expect(calls[1]?.body).toEqual({ action: 'auto', run, control, instruction: goal });
+  await tick(500);
+  expect(actions(calls)).toEqual(['start', 'auto', 'step']);
+  expect(calls[2]?.body).toEqual({ action: 'step', run, control, ticket: progress.ticket });
+  expect(current.hasAttribute('inert')).toBe(false);
+  expect(current.src).toBe(viewer);
+  expect(screen.getByText(done.text)).toBeTruthy();
+  expect(say).not.toHaveBeenCalled();
+  expect(desk.kept.read().draft).toBe(site.href);
+  for (const value of [goal, progress.text, done.text, viewer, run]) {
+    expect(JSON.stringify([localStorage, sessionStorage])).not.toContain(value);
+  }
+});
+
+it('hands off sign-in and resumes only on request on the original live page', async () => {
+  let loginRequired = true;
+  const { calls, current } = await opened({
+    auto: () => (loginRequired ? { status: 'manual' } : done),
+  });
+  await begin();
+  expect(current.hasAttribute('inert')).toBe(false);
+  expect(screen.getByText(task.manual)).toBeTruthy();
+  expect(screen.getByRole<HTMLInputElement>('textbox', { name: task.goal }).value).toBe(goal);
+  loginRequired = false;
+  await tick(1_000);
+  expect(actions(calls)).toEqual(['start', 'auto']);
+  await tap(task.resume);
+  expect(live()).toBe(current);
+  expect(actions(calls)).toEqual(['start', 'auto', 'auto']);
+  expect(calls[2]?.body).toMatchObject({
+    run: expect.not.stringMatching((calls[1]?.body as { run: string }).run),
+    instruction: goal,
+  });
+  expect(screen.getByText(done.text)).toBeTruthy();
+});
+
+it('waits for takeover confirmation and ignores a late action while a new run is open', async () => {
+  let finish: (reply: TRemoteAnswer) => void = () => {};
+  let pause: (reply: TRemoteAnswer) => void = () => {};
+  const first = new Promise<TRemoteAnswer>((resolve) => {
+    finish = resolve;
+  });
+  const stopped = new Promise<TRemoteAnswer>((resolve) => {
+    pause = resolve;
+  });
+  let initial = true;
+  const { calls, current, control } = await opened({
+    auto: () => (initial ? first : done),
+    pause: () => stopped,
+  });
+  await begin();
+  await tap(task.takeOver);
+  expect(current.hasAttribute('inert')).toBe(true);
+  expect(button(task.takeOver).disabled).toBe(true);
+  expect(calls[1]?.signal?.aborted).toBe(false);
+  expect(calls[2]?.body).toEqual({
+    action: 'pause',
+    run: (calls[1]?.body as { run: string }).run,
+    control,
+  });
+  await act(async () => pause({ status: 'paused' }));
+  expect(current.hasAttribute('inert')).toBe(false);
+  initial = false;
+  await tap(task.resume);
+  await act(async () => finish(progress));
+  await tick(1_000);
+  expect(actions(calls)).toEqual(['start', 'auto', 'pause', 'auto']);
+  expect(screen.getByText(done.text)).toBeTruthy();
+});
+
+it('never redeems the same progress ticket twice', async () => {
+  const { calls, current } = await opened({
+    auto: () => progress,
+    step: () => progress,
+    pause: () => ({ status: 'paused' }),
+  });
+  await begin();
+  await tick(2_000);
+  expect(actions(calls)).toEqual(['start', 'auto', 'step', 'pause']);
+  expect(current.hasAttribute('inert')).toBe(false);
+  expect(screen.getByRole('alert').textContent).toContain(task.interrupted);
+});
+
+it.each(['timeout', 'lost', 'stale', 'busy'] as const)(
+  'blocks input after %s without a confirmed pause',
+  async (reason) => {
+    const { calls, current } = await opened({
+      auto: () => {
+        if (reason === 'timeout') return new Promise(() => {});
+        if (reason === 'lost') throw new Error('offline');
+        return { status: reason };
+      },
+      pause: () => ({ status: 'closed' }),
+    });
+    await begin();
+    await tick(50_000);
+    expect(actions(calls)).toEqual(['start', 'auto', 'pause']);
+    onlyEnd(current);
+    expect(screen.getByRole('alert').textContent).toContain(task.uncertain);
+  },
+);
+
+it('discards the scheduled step when the live view closes', async () => {
+  const { calls } = await opened({ auto: () => progress });
+  await begin();
+  fireEvent(window, new Event('pagehide'));
+  await tick(1_000);
+  expect(actions(calls)).toEqual(['start', 'auto', 'stop']);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 function decode(alt: string) {

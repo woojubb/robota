@@ -158,7 +158,7 @@ describe('a request of a person', () => {
     expect(only(s.objects.values()).asked).toHaveLength(1);
   });
 
-  it.each(['start', 'snapshot', 'assist', 'click'])(
+  it.each(['start', 'snapshot', 'assist', 'click', 'auto', 'step', 'pause'])(
     'withholds private browser replies when sign-out races %s',
     async (action) => {
       const s = setting();

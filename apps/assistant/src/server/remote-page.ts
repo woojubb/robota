@@ -3,6 +3,16 @@ import {
   validBrowserCapture,
   type IBrowserCapture,
 } from '@robota-sdk/agent-platform-robota/contract';
+import {
+  inspect,
+  scroll,
+  targets,
+  type IAnchor,
+  type INavigationMethods,
+  type TMove,
+  type TObservation,
+  type TProgress,
+} from './remote-navigation';
 
 interface IViewport {
   clientWidth: number;
@@ -11,7 +21,7 @@ interface IViewport {
   pageY: number;
   scale: number;
 }
-interface IMethods {
+interface IMethods extends INavigationMethods {
   'Page.getFrameTree': { frameTree: { frame: { id: string; loaderId: string; url: string } } };
   'Page.getLayoutMetrics': { cssVisualViewport: IViewport };
   'Page.captureScreenshot': { data: string };
@@ -63,9 +73,7 @@ function commands(socket: WebSocket): TSend {
     });
 }
 
-interface IView {
-  document: string;
-  viewport: IViewport;
+interface IView extends Awaited<ReturnType<typeof state>> {
   scale: number;
   quality: number;
   capture: IBrowserCapture;
@@ -76,7 +84,9 @@ async function state(send: TSend, origin: string) {
   const {
     frameTree: { frame },
   } = await send('Page.getFrameTree');
-  if (!frame.id || !frame.loaderId || new URL(frame.url).origin !== origin) throw lost();
+  const url = new URL(frame.url);
+  if (!frame.id || !frame.loaderId || url.protocol !== 'https:' || url.origin !== origin)
+    throw lost();
   const { cssVisualViewport: v } = await send('Page.getLayoutMetrics');
   if (
     !v ||
@@ -90,7 +100,13 @@ async function state(send: TSend, origin: string) {
     v.pageY < 0
   )
     throw lost();
-  return { document: JSON.stringify([frame.id, frame.loaderId, frame.url, v]), viewport: v };
+  return {
+    document: JSON.stringify([frame.id, frame.loaderId, frame.url, v]),
+    viewport: v,
+    frameId: frame.id,
+    loaderId: frame.loaderId,
+    url: frame.url,
+  };
 }
 
 async function picture(send: TSend, origin: string, match?: IView): Promise<IView> {
@@ -133,15 +149,15 @@ async function picture(send: TSend, origin: string, match?: IView): Promise<IVie
   throw lost();
 }
 
-/** Attach only during a user-requested observation or a confirmed pointer action. The public API
- * never accepts a raw session id, target id, pointer, keystroke or script. */
+/** A confirmed pointer and a navigation under delegated control use disjoint, single-use frames.
+ * The public API never accepts a raw session id, target id, pointer, keystroke or script. */
 export function remotePage(
   binding: Pick<BrowserRun, 'connectSession'>,
   id: string,
   targetId: string,
   origin: string,
 ) {
-  let previous: IView | undefined;
+  let previous: (IView & { links?: IAnchor[] }) | undefined;
   let ended = false;
   async function connected<T>(task: (send: TSend) => Promise<T>): Promise<T> {
     if (ended) throw lost();
@@ -173,6 +189,80 @@ export function remotePage(
       previous = frame;
       return frame.capture;
     },
+    async observe(): Promise<TObservation> {
+      previous = undefined;
+      return connected(async (send) => {
+        const page = await state(send, origin);
+        const before = await inspect(send, page);
+        if (!before || ended) return { manual: true };
+        const frame = await picture(send, origin);
+        if (frame.document !== page.document || ended) throw lost();
+        const after = await inspect(send, frame);
+        if (!after) return { manual: true };
+        if ((await state(send, origin)).document !== frame.document || ended) throw lost();
+        const links = after.links.filter(({ x, y, href }) =>
+          before.links.some((i) => i.href === href && i.x === x && i.y === y),
+        );
+        previous = { ...frame, links };
+        return { capture: frame.capture, targets: targets(links, frame, frame.capture) };
+      });
+    },
+    async advance(
+      capture: IBrowserCapture,
+      move: TMove,
+      current: () => Promise<boolean>,
+      active: () => boolean,
+    ): Promise<TProgress> {
+      const expected = previous;
+      previous = undefined;
+      if (
+        !expected?.links ||
+        expected.capture !== capture ||
+        ended ||
+        !(await current()) ||
+        !active()
+      )
+        return 'stale';
+      const anchor =
+        move.action === 'click'
+          ? expected.links[
+              targets(expected.links, expected, capture).findIndex(
+                ({ x, y }) => x === move.x && y === move.y,
+              )
+            ]
+          : undefined;
+      if (move.action === 'click' && !anchor) return 'manual';
+      return connected(async (send) => {
+        if (ended || !(await current()) || !active()) return 'stale';
+        const fresh = await picture(send, origin, expected).catch(() => undefined);
+        if (!fresh || fresh.capture.jpeg !== capture.jpeg || ended || !active()) return 'stale';
+        const live = await inspect(send, fresh);
+        if (!live) return 'manual';
+        if ((await state(send, origin)).document !== fresh.document || ended) return 'stale';
+        if (!(await current()) || ended || !active()) return 'stale';
+        if (move.action !== 'click')
+          return (await scroll(send, live.executionContextId, move.action)) ? 'moved' : 'manual';
+        // Navigate the pinned href directly so arbitrary listeners and form controls never get input.
+        if (
+          !anchor ||
+          !live.links.some(
+            ({ x, y, href }) => anchor.x === x && anchor.y === y && anchor.href === href,
+          )
+        )
+          return 'stale';
+        const nav = await send('Page.navigate', { frameId: fresh.frameId, url: anchor.href });
+        if (nav.frameId !== fresh.frameId || nav.errorText || nav.isDownload || !nav.loaderId)
+          throw lost();
+        const destination = await state(send, origin);
+        if (destination.frameId !== nav.frameId || destination.loaderId !== nav.loaderId)
+          throw lost();
+        // The navigation receipt identifies a committed loader. Wait for its DOM and
+        // discard the result if another document took over before it became ready.
+        await inspect(send, destination);
+        if ((await state(send, origin)).loaderId !== nav.loaderId) throw lost();
+        return 'moved';
+      });
+    },
     async click(
       capture: IBrowserCapture,
       point: { x: number; y: number },
@@ -181,7 +271,8 @@ export function remotePage(
     ) {
       const expected = previous;
       previous = undefined;
-      if (!expected || expected.capture !== capture || !pointIn(point, capture)) return false;
+      if (!expected || expected.links || expected.capture !== capture || !pointIn(point, capture))
+        return false;
       if (ended || !(await current()) || !active()) return false;
       return connected(async (send) => {
         if (ended || !(await current()) || !active()) return false;

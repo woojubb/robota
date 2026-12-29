@@ -1,11 +1,11 @@
 /** A person alone can start a private tab. Only its opaque shutdown reference is durable. */
 import { numberOf, textOf, within } from '@robota-sdk/service-kit';
 
-import { REMOTE_MS, remoteAddress, type TRemoteAnswer } from '../../shared/remote-browser';
+import { REMOTE_MS, UUID, remoteAddress, type TRemoteAnswer } from '../../shared/remote-browser';
 import type { ICore } from '../person/core';
 import { refuse, type IFeature, type IRouteInput } from '../person/feature';
 import type { IHost } from '../person/ports';
-import { createScreen, screenAction, UUID } from './screen';
+import { createScreen, screenAction } from './screen';
 
 const DAY_LIMIT = 3;
 const RETRY_MS = 10_000;

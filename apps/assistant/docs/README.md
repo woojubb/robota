@@ -127,13 +127,19 @@ fresh profile. The remote browser can contact the approved hostname only for web
 Another login hostname, pop-ups, third-party assets, passkeys or sites that restrict remote access
 may require **Continue in my browser**. The local tab and its cookies are never transferred.
 
-Click or type in the live frame. **Ask AI about this screen** produces a still for review. Only
-sending that still and a question creates a separate model request. Look for readable secrets
-or verification codes before sharing. Nothing from the main conversation or its other tools goes
-into this request. Review the location before authorizing one click. A changed view, document,
-scroll position or lost session invalidates the proposal. If the outcome is unknown, inspect the
-live view. Never repeat the click automatically. The model does not receive a continuous feed.
-Close the dialog when done. Switching away also requests closure.
+Enter a goal and choose **Start AI** once. The assistant sees successive screenshots, follows
+visible same-origin links and scrolls while the viewer stays open. **Take over** pauses new actions.
+Wait for confirmation before typing. When the assistant encounters a password or verification
+field it recognizes, it returns control. Sign in directly on the site, then choose **Resume AI**
+to continue with the same goal and browser session. Keep secrets out of the goal. Check for visible
+codes and sensitive content before starting or resuming because the model can see signed-in pages.
+Forms, transactions, scripted controls and ambiguous choices need direct interaction.
+
+For a single question, **Ask AI about this screen** produces a still for review. Review the marked
+location before authorizing a single click. Both modes exclude main conversation history and tools.
+A changed view, document, scroll position or lost session invalidates an action. If navigation cannot
+be confirmed the tab closes. Check the site before repeating anything. Closing or hiding the dialog
+ends access.
 
 The native PRIVATE_BROWSER binding is separate from the public renderer. It requires no new API
 secret. The live viewer URL authorizes control and must stay private. Its 60-second connection
@@ -143,13 +149,16 @@ disabled. Only opaque session and cleanup metadata survives restart. Request ret
 usual run cleanup queue, including after interrupted dispatch. No image or URL goes into the Desk
 database or shared polls. Platform request retention applies while deletion is pending.
 
-Daily limits are three launches per person and five per environment. AI help is limited to three
-requests per session and six per person per day, also subject to the existing model budget.
+Daily limits are three launches per person and five per environment. Automatic steps and single-screen
+requests share six model observations per person per day and the existing model budget. The last
+observation can report a result but cannot initiate another automatic move. Single-screen help is
+also limited to three requests per session.
 The browser provider counts browser time and concurrency across the account. Failed attempts and
 delayed shutdown can also consume usage. Check the browser usage dashboard before raising limits.
 
 Ship platform support for visualInput first. Verify a signed-in tab with a public page, a harmless
-input, one approved capture and a marked click, then termination. Schema 16 is additive. Do not
+input, one approved capture and a marked click. Check a test login, direct takeover, automatic
+navigation on the signed-in page, and termination. Schema 16 is additive. Do not
 roll back the person store to an older schema. Keep the binding and shutdown logic available for
 existing sessions when disabling new launches.
 
