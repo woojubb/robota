@@ -7,6 +7,7 @@ import { MemoryPanel, MemoryScreen } from '../memory';
 import { words } from '../messages/app';
 import { SettingsScreen } from '../settings';
 import { Conversation } from '../thread';
+import { Flight } from '../ui/Flight';
 import { FindInConversation } from '../thread/Find';
 import { addressOf, followLink, SCREENS, usePlace, type TScreen } from './address';
 import { Announcer } from './Announcer';
@@ -52,6 +53,7 @@ function Head({ screen }: { screen: TScreen }) {
           </a>
         ))}
       </nav>
+      <Flight />
     </header>
   );
 }

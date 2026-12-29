@@ -1,5 +1,6 @@
 /** The box to write in. It stands at "now" on the line of time, and keeps what was begun. */
 import { useMessageComposer } from '@robota-sdk/agent-ui/react';
+import { Action } from '@robota-sdk/product-design';
 import { codePoints } from '@robota-sdk/service-kit/web';
 import { useId, useState, type RefObject } from 'react';
 
@@ -41,13 +42,14 @@ function useRoom(chars: number): { text?: string; full: boolean } {
 }
 
 interface IBoxProps {
+  starting: boolean;
   box: RefObject<HTMLTextAreaElement | null>;
   onSent: () => void;
   /** Page up (-1) and down (1) move the conversation without leaving the box. */
   onPage: (direction: number) => void;
 }
 
-export function Box({ box, onSent, onPage }: IBoxProps) {
+export function Box({ starting, box, onSent, onPage }: IBoxProps) {
   const t = useWords(words).box;
   const { say, kept } = useDesk();
   const [text, setText] = useState(() => kept.read().draft);
@@ -56,14 +58,15 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
   const notice = useWords(words).browser.vision;
   const visual = asksForBrowserVision(text);
   const room = useRoom(codePoints(text.trim()));
+  const write = (next: string) => {
+    setText(next);
+    kept.change((now) => ({ ...now, draft: next }));
+  };
   const composer = useMessageComposer({
     box,
     text,
     blocked: room.full,
-    write(next) {
-      setText(next);
-      kept.change((now) => ({ ...now, draft: next }));
-    },
+    write,
     send(message) {
       say(message.trim());
       return true;
@@ -73,6 +76,22 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
 
   return (
     <form className="box" onSubmit={composer.onSubmit}>
+      {starting && !text && !room.full ? (
+        <div className="starters">
+          {(['agenda', 'memory', 'globe'] as const).map((name) => (
+            <Action
+              key={name}
+              variant="secondary"
+              label={t.examples[name].label}
+              icon={<Icon name={name} />}
+              onClick={() => {
+                write(t.examples[name].draft);
+                box.current?.focus();
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
       <div className="writing">
         <textarea
           ref={box}
@@ -94,9 +113,13 @@ export function Box({ box, onSent, onPage }: IBoxProps) {
             composer.field.onKeyDown(event);
           }}
         />
-        <button type="submit" aria-label={t.send} disabled={room.full}>
-          <Icon name="send" />
-        </button>
+        <Action
+          type="submit"
+          label={t.send}
+          icon={<Icon name="send" />}
+          isIconOnly
+          isDisabled={!composer.canSend}
+        />
       </div>
       {visual ? (
         <p className="room" id={id + '-vision'}>

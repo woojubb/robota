@@ -77,24 +77,31 @@ function Remembers() {
   );
 }
 
+export function SearchResults() {
+  const { did, found } = useSiteWords().morning.looks;
+  return (
+    <Moment time="10:13">
+      <p className="note">{did}</p>
+      <ol className="found">
+        {found.map((place) => (
+          <li key={place.text}>
+            {place.text}
+            <u>{place.source}</u>
+          </li>
+        ))}
+      </ol>
+    </Moment>
+  );
+}
+
 function Looks() {
-  const { title, text, said, did, found } = useSiteWords().morning.looks;
+  const { title, text, said } = useSiteWords().morning.looks;
   return (
     <Scene title={title} text={text}>
       <Moment time="10:13">
         <Said>{said}</Said>
       </Moment>
-      <Moment time="10:13">
-        <p className="note">{did}</p>
-        <ol className="found">
-          {found.map((place) => (
-            <li key={place.text}>
-              {place.text}
-              <u>{place.source}</u>
-            </li>
-          ))}
-        </ol>
-      </Moment>
+      <SearchResults />
     </Scene>
   );
 }

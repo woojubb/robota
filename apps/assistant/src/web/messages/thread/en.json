@@ -21,6 +21,11 @@
     "label": "Message",
     "placeholder": "Tell me anything",
     "send": "Send",
+    "examples": {
+      "agenda": { "label": "Reminder", "draft": "Remind me tomorrow at 9 am to return my library books." },
+      "memory": { "label": "Memory", "draft": "Remember that I prefer tea to coffee." },
+      "globe": { "label": "Weather", "draft": "What’s the weather in Seoul today? Will I need an umbrella?" }
+    },
     "left": "{count} characters left",
     "over": "{count} characters too long to send",
     "dayLeft": "{count} more messages today",
@@ -32,7 +37,7 @@
   "noNext": "Nothing is planned yet",
   "today": "today",
   "tomorrow": "tomorrow",
-  "empty": "Nothing has been said yet. Start with something you must not forget.",
+  "empty": "What can I help with today?",
   "fromMemory": "From memory",
   "fromWeb": "I looked this up on the web",
   "noted": "I will remember",

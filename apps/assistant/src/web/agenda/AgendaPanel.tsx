@@ -3,6 +3,7 @@ import { useId } from 'react';
 
 import { useDesk } from '../app/desk';
 import { useWords } from '../app/words';
+import { Icon } from '../ui';
 import { words } from '../messages/agenda';
 import { groupOpen } from './groups';
 import { EntryTime } from './line';
@@ -23,7 +24,10 @@ export function AgendaPanel() {
   return (
     <section className="agenda-panel" aria-labelledby={heading} data-place="" tabIndex={-1}>
       <header>
-        <h2 id={heading}>{t.title}</h2>
+        <h2 id={heading}>
+          <Icon name="agenda" />
+          {t.title}
+        </h2>
         <a href="/app/agenda">{t.all}</a>
       </header>
       {next.length === 0 ? <p>{t.emptyPanel}</p> : null}

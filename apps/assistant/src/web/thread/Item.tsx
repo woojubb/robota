@@ -21,6 +21,7 @@ const SOURCES_FIRST = 4;
 function Memories({ label, memories }: { label: string; memories: readonly INamedMemory[] }) {
   return (
     <p className="did">
+      <Icon name="memory" />
       {label}
       {memories.map(({ id, text }) => (
         <a key={id} href={addressOf('memory')} title={text}>
@@ -85,7 +86,12 @@ function Assistant({ item, preview, asked = '', onPutOnAgenda }: IItemProps) {
   return (
     <>
       {used.length > 0 ? <Memories label={t.fromMemory} memories={used} /> : null}
-      {sources.length > 0 ? <p className="did">{t.fromWeb}</p> : null}
+      {sources.length > 0 ? (
+        <p className="did">
+          <Icon name="globe" />
+          {t.fromWeb}
+        </p>
+      ) : null}
       {preview ? <BrowserPreview key={preview.turn} preview={preview} /> : null}
       {text ? <Said text={text} /> : null}
       {sources.length > 0 ? <Sources sources={sources} /> : null}

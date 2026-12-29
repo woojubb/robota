@@ -1,9 +1,8 @@
-/*
- * The pages outside. Everything hangs on one line of time in the right half of the page: solid where it
- * has been, dashed where it is still to come, amber for now and for what speaks up.
- */
-html {
-  scroll-behavior: smooth;
+/* Public pages keep the same timeline and controls as the signed-in conversation. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 main:focus {
   outline: none;
@@ -11,7 +10,7 @@ main:focus {
 .page {
   width: min(100%, 78rem);
   margin-inline: auto;
-  padding-inline: clamp(1.5rem, 4vw, 3rem);
+  padding-inline: clamp(1.125rem, 4vw, 3rem);
 }
 .two {
   display: grid;
@@ -79,7 +78,7 @@ h2 {
 }
 .top .page {
   gap: 0.5rem;
-  min-height: 4.25rem;
+  min-height: 4.75rem;
 }
 .brand {
   white-space: nowrap;
@@ -87,8 +86,8 @@ h2 {
   align-items: center;
   gap: 0.625rem;
   font-size: var(--text-title);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-weight: 750;
+  letter-spacing: -0.045em;
   text-decoration: none;
 }
 .top nav,
@@ -104,15 +103,32 @@ h2 {
   padding-block: 0.5rem;
   text-decoration: none;
 }
-.top nav a:hover,
+.top nav a:not(.button):hover,
 .foot nav a:hover {
   color: var(--ink);
 }
 .top nav {
   gap: clamp(0.375rem, 3vw, 1.5rem);
 }
+.top nav [hreflang] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.top nav .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
 .top .stack {
+  display: grid;
   justify-items: center;
+  background: var(--sunk);
+  color: var(--action);
+  border: 1px solid transparent;
+  font-weight: 600;
+}
+.top .stack:hover {
+  border-color: currentColor;
 }
 .foot {
   border-top: 1px solid var(--rule);
@@ -181,6 +197,7 @@ h2 {
 /* one column: the line moves to the left edge and the words stand above their scene */
 @media (max-width: 47.5rem) {
   .top .page {
+    min-height: 4rem;
     padding-inline: 1rem;
   }
   .top nav a {
@@ -197,5 +214,10 @@ h2 {
   .legal section {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 0.5rem;
+  }
+}
+@media (max-width: 23rem) {
+  .top nav .icon {
+    display: none;
   }
 }

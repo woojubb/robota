@@ -1,4 +1,6 @@
 import { ProductMark } from '@robota-sdk/product-design';
+
+import { Flight } from '../ui/Flight';
 import { SignInForm } from './SignInForm';
 import { useSession } from './session';
 import { Filled, useSiteWords } from './words';
@@ -16,6 +18,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (isNew: boolean) => void })
           <ProductMark />
           {brand}
         </a>
+        <Flight />
         <p className="sign-in-promise">
           {hero.title.map((line) => (
             <span key={line}>{line} </span>

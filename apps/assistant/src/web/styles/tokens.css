@@ -1,7 +1,20 @@
-/*
- * Colors, sizes and the typeface of the whole service. The accent stands only for now and for what the
- * person has to answer. The line of time is solid where it has been and dashed where it is still to come.
- */
+:root,
+:root [data-astryx-theme='neutral'] {
+  --pd-canvas: light-dark(#fff, #12131d);
+  --pd-panel: light-dark(#fff, #1c1e2e);
+  --pd-ink: light-dark(#191b34, #f2f2ff);
+  --pd-muted: light-dark(#626681, #b4b7d0);
+  --pd-rule: light-dark(#e6e7f1, #33354a);
+  --pd-accent: light-dark(#484ce5, #acb3ff);
+  --pd-on-accent: light-dark(#fff, #161642);
+  --pd-soft: light-dark(#eef0ff, #282b4a);
+  --pd-highlight: light-dark(#ffb675, #ffc993);
+  --pd-mark: #5052ec;
+  --pd-on-mark: #fff;
+  --rail-paper: light-dark(#f6f7fd, #171924);
+  --orchid: light-dark(#7240bb, #ccaeff);
+}
+
 :root {
   color-scheme: light dark;
   --paper: var(--pd-canvas);
@@ -11,28 +24,28 @@
   --ink-soft: var(--pd-muted);
   --rule: var(--pd-rule);
   --rule-strong: color-mix(in srgb, var(--ink-soft) 78%, var(--paper));
-  --line: color-mix(in srgb, var(--pd-accent) 28%, var(--pd-rule));
+  --line: color-mix(in srgb, var(--pd-accent) 12%, var(--pd-rule));
   --me: var(--pd-soft);
   --on-me: var(--pd-ink);
-  --now: light-dark(#925100, var(--pd-highlight));
-  --on-now: light-dark(#fff, #102f27);
-  --now-tint: color-mix(in srgb, var(--pd-highlight) 22%, var(--surface));
+  --now: var(--orchid);
+  --on-now: light-dark(#fff, #221537);
+  --now-tint: color-mix(in srgb, var(--orchid) 9%, var(--surface));
   --action: var(--pd-accent);
   --on-action: var(--pd-on-accent);
   --on-state: var(--pd-accent);
   --danger: light-dark(#aa271e, #ff9b8f);
   --focus: var(--pd-accent);
-  --shadow: 0 12px 36px -14px rgb(7 47 38 / 0.24);
+  --shadow: 0 10px 32px -12px rgb(38 43 102 / 0.19), 0 2px 6px rgb(38 43 102 / 0.05);
   --sans: var(--pd-font);
   --text-display: clamp(2.5rem, 1.6rem + 3vw, 4rem);
   --text-title: 1.625rem;
   --text-heading: 1.1875rem;
-  --text-body: 1.0625rem;
+  --text-body: 1.03125rem;
   --text-small: 0.9375rem;
   --text-note: 0.8125rem;
 
-  --radius: 8px;
-  --radius-large: 12px;
+  --radius: 11px;
+  --radius-large: 18px;
   /* Where the line of time stands, from the left edge of what it runs beside. */
   --rail: 4.25rem;
   /* The heads of the columns end on one line. */
