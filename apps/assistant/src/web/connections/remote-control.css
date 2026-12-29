@@ -13,24 +13,22 @@
   max-height: calc(100dvh - 1rem);
   padding: clamp(0.625rem, 2vw, 1.25rem);
 }
-.dialog[open]:has(> .remote-live iframe:is(:not([inert]), [data-following])) {
+.dialog[open]:has(> .remote-live) {
   display: flex;
   flex-direction: column;
   height: min(70rem, calc(100dvh - 1rem));
 }
 .remote-live {
+  /* A change in the viewer size can invalidate a verified screen. Reserve the
+     same space for task controls, progress, handover and the answer. */
+  --task-height: 12rem;
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, var(--task-height)) minmax(8rem, 1fr);
   gap: 0.625rem;
   flex: 1;
   min-height: 0;
-}
-.remote-live:has(iframe:is(:not([inert]), [data-following])) {
-  grid-template-rows: auto minmax(0, auto) minmax(8rem, 1fr);
-}
-.remote-live:has(iframe:is(:not([inert]), [data-following])) .remote-help {
-  overflow: auto;
 }
 .remote-live p {
   color: var(--ink-soft);
@@ -52,6 +50,7 @@
   font-variant-numeric: tabular-nums;
 }
 .remote-live iframe {
+  grid-area: 3 / 1;
   display: block;
   width: 100%;
   height: 100%;
@@ -63,12 +62,15 @@
   pointer-events: none;
 }
 .remote-live iframe[inert]:not([data-following]) {
-  position: absolute;
-  inset: 0;
   visibility: hidden;
+}
+.remote-live:has(iframe[inert]:not([data-following])) .remote-help {
+  grid-area: 2 / 1 / -1 / -1;
 }
 .remote-help {
   display: grid;
+  align-content: start;
+  overflow: auto;
   gap: 0.75rem;
   min-width: 0;
 }
@@ -102,7 +104,7 @@
   overflow-wrap: anywhere;
 }
 .remote-report bdi {
-  max-height: 18dvh;
+  max-height: 4rem;
   overflow: auto;
   white-space: pre-wrap;
 }
@@ -132,6 +134,9 @@
   white-space: pre-wrap;
 }
 @media (max-width: 800px) {
+  .remote-live {
+    --task-height: 18rem;
+  }
   .remote-help-actions {
     gap: 0.5rem;
   }
@@ -161,13 +166,13 @@
   .dialog:has(> .remote-live) h2 {
     margin-bottom: 0;
   }
-  .remote-live:has(iframe:is(:not([inert]), [data-following])) {
+  .remote-live {
     grid-template: auto minmax(0, 1fr) / minmax(20rem, 1fr) minmax(0, 1fr);
   }
   .remote-toolbar {
     grid-column: 1 / -1;
   }
-  .remote-help {
-    align-content: start;
+  .remote-live iframe {
+    grid-area: 2 / 2;
   }
 }
