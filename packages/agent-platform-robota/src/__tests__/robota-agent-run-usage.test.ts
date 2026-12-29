@@ -89,7 +89,7 @@ describe('RobotaAgentRun model calls', () => {
         }),
     });
     const detail = async (cost: TProviderCallCost) => (await run(charging(cost))).usage.detail;
-    const tokens = { promptTokens: 10, completionTokens: 5 };
+    const tokens = { modelCalls: 1, promptTokens: 10, completionTokens: 5 };
     expect(await detail({ status: 'billed', amountMicroUsd: 37 })).toEqual({
       ...tokens,
       chargeMicroUsd: 37,

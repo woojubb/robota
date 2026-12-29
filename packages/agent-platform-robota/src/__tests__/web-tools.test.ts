@@ -184,7 +184,11 @@ describe('web_search', () => {
     expect((await look('x'.repeat(256))).isError).toBe(false);
     expect(search).toHaveBeenCalledTimes(1);
     expect(web.use.searches).toBe(1);
-    expect(order).toEqual(['{"webSearches":1}', 'search']);
+    expect(order).toEqual([
+      '{"webSearches":1,"webLookupSearches":1}',
+      'search',
+      '{"chargeMicroUsd":0,"webChargeMicroUsd":0}',
+    ]);
   });
 
   it('stops at its bound and says so', async () => {
@@ -209,7 +213,10 @@ describe('web_search', () => {
     expect(outcome.text).not.toMatch(/s3cret|search\.example|401/);
     expect(web.use.searches).toBe(1);
     // It may have been charged all the same, and nobody said.
-    expect(order).toEqual(['{"webSearches":1}', '{"unstatedCharges":1}']);
+    expect(order).toEqual([
+      '{"webSearches":1,"webLookupSearches":1}',
+      '{"unstatedCharges":1,"webUnstatedCharges":1}',
+    ]);
   });
 
   it('counts what a failed search says it was charged', async () => {
@@ -217,7 +224,10 @@ describe('web_search', () => {
     const failing = async () => Promise.reject(new WebSearchError('No answer', charge));
     const { look, order } = setup({ access: { search: failing } });
     expect((await look()).isError).toBe(true);
-    expect(order).toEqual(['{"webSearches":1}', JSON.stringify(charge)]);
+    expect(order).toEqual([
+      '{"webSearches":1,"webLookupSearches":1}',
+      JSON.stringify({ ...charge, webChargeMicroUsd: 2_274, webUnstatedCharges: 1 }),
+    ]);
   });
 
   it('tells what a search was charged, also when it found nothing', async () => {
@@ -225,7 +235,10 @@ describe('web_search', () => {
     for (const results of [[result()], []]) {
       const { look, order } = setup({ access: { search: async () => ({ results, charge }) } });
       expect((await look()).isError).toBe(false);
-      expect(order).toEqual(['{"webSearches":1}', JSON.stringify(charge)]);
+      expect(order).toEqual([
+        '{"webSearches":1,"webLookupSearches":1}',
+        JSON.stringify({ ...charge, webChargeMicroUsd: 2_274, webUnstatedCharges: 1 }),
+      ]);
     }
   });
 });
@@ -367,7 +380,7 @@ describe('read_page', () => {
     });
     const outcome = await failing.open(said[0]);
     expect(texts).toContain(outcome.text);
-    expect(failing.order).toEqual(['{"webPages":1}']);
+    expect(failing.order).toEqual(['{"webPages":1,"webReadPages":1}']);
     const blank = await setup({ said, read: page({ text: ' \n ' }) }).open(said[0]);
     expect(texts).toContain(blank.text);
   });

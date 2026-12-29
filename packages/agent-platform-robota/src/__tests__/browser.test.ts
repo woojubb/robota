@@ -144,7 +144,9 @@ describe('read-only browser boundaries', () => {
     }
     expect(browser.mock.calls.map(([address]) => address.href)).toEqual([url, next, next, next]);
     expect((await web.call('read_page', { url }, signal)).text).toContain('No pages');
-    expect(spending.mock.calls).toEqual(Array.from({ length: 4 }, () => [{ webPages: 1 }]));
+    expect(spending.mock.calls).toEqual(
+      Array.from({ length: 4 }, () => [{ webPages: 1, webBrowserPages: 1 }]),
+    );
   });
 
   it('stops before dispatch if spending cancels the run and after dispatch if the reader returns late', async () => {

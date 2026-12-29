@@ -92,7 +92,7 @@ describe('visual browser interactions', () => {
     });
     click.mockImplementationOnce(async () => {
       expect(spending).toHaveBeenCalledTimes(2);
-      expect(spending).toHaveBeenLastCalledWith({ webPages: 1 });
+      expect(spending).toHaveBeenLastCalledWith({ webPages: 1, webBrowserPages: 1 });
       return { ...page, text: 'Expanded' };
     });
     const next = await tap();

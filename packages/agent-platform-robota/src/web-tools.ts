@@ -120,10 +120,8 @@ export function createWebTools(
   const recordCharge = (charge: TWebCharge) =>
     spending({
       ...charge,
-      ...(projectWeb && charge.chargeMicroUsd !== undefined
-        ? { webChargeMicroUsd: charge.chargeMicroUsd }
-        : {}),
-      ...(projectWeb && charge.unstatedCharges !== undefined
+      ...(charge.chargeMicroUsd !== undefined ? { webChargeMicroUsd: charge.chargeMicroUsd } : {}),
+      ...(charge.unstatedCharges !== undefined
         ? { webUnstatedCharges: charge.unstatedCharges }
         : {}),
     });
@@ -152,7 +150,7 @@ export function createWebTools(
       return failed(`Nothing was sent: the query holds ${withheld}. Search again without it.`);
     stopWhenCancelled(signal);
     use.searches += 1;
-    await spending({ webSearches: 1, ...(projectWeb ? { webLookupSearches: 1 } : {}) });
+    await spending({ webSearches: 1, webLookupSearches: 1 });
     stopWhenCancelled(signal);
     let results: IWebResult[];
     let charge: TWebCharge | undefined;
@@ -174,7 +172,8 @@ export function createWebTools(
         'The search did not work. Do not guess current facts. If you cannot verify them, say so.',
       );
     }
-    if (charge) await recordCharge(charge);
+    // A successful free endpoint omits its charge. An interrupted request has no such receipt.
+    if (charge || !signal.aborted) await recordCharge(charge ?? { chargeMicroUsd: 0 });
     stopWhenCancelled(signal);
     const shown = results
       .slice(0, MAX_RESULTS)
@@ -250,8 +249,8 @@ export function createWebTools(
     if (siteSearch) use.searches += 1;
     await spending({
       webPages: 1,
-      ...(siteSearch ? { webSearches: 1, ...(projectWeb ? { webLookupSearches: 1 } : {}) } : {}),
-      ...(projectWeb && rendered ? { webBrowserPages: 1 } : {}),
+      ...(siteSearch ? { webSearches: 1, webLookupSearches: 1, webSiteSearches: 1 } : {}),
+      ...(rendered ? { webBrowserPages: 1 } : { webReadPages: 1 }),
     });
     stopWhenCancelled(signal);
     if (target && browser) {
@@ -368,7 +367,10 @@ export function createWebTools(
     stopWhenCancelled(signal);
     if (projectWeb) use.weather = count + 1;
     else use.searches++;
-    await spending({ webSearches: 1 });
+    await spending({
+      webSearches: 1,
+      ...(measured ? { weatherObservations: 1 } : { weatherForecasts: 1 }),
+    });
     stopWhenCancelled(signal);
     try {
       const { text, source } = await lookup();
