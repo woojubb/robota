@@ -85,8 +85,9 @@ textarea.input {
 }
 .card {
   padding: 0.875rem 1rem;
-  border-left: 3px solid var(--pd-highlight);
-  border-radius: 0 var(--radius) var(--radius) 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-large);
+  box-shadow: 0 3px 10px rgb(38 43 102 / 0.045);
   background: var(--surface);
 }
 .card[data-asks] {
@@ -132,8 +133,8 @@ textarea.input {
   max-height: calc(100dvh - 3rem);
   margin: auto;
   padding: 1.5rem;
-  border-left: 3px solid var(--pd-highlight);
-  border-radius: 0 var(--radius) var(--radius) 0;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-large);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow);

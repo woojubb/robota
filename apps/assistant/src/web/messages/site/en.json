@@ -17,6 +17,7 @@
     "by": "Run by Robota"
   },
   "hero": {
+    "examples": { "agenda": "Reminders", "memory": "Memory", "globe": "Search" },
     "title": ["Say it once.", "It speaks up", "when it’s time."],
     "lede": "An AI assistant that remembers you and speaks first when the time comes. Nothing to install: it runs right here.",
     "welcome": "You are signed in. Pick up where you left off.",
@@ -67,6 +68,7 @@
       ]
     },
     "looks": {
+      "query": "Find two tea places near the station for Friday",
       "title": "It looks things up and says where",
       "text": "Open the source and see for yourself. Web lookups in a conversation get only the words to look for, without your email address or the names Desk knows.",
       "said": "Yes, two places near the station",

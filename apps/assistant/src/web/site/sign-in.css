@@ -1,6 +1,8 @@
 .sign-in {
+  container-type: inline-size;
   display: grid;
   gap: 0.75rem;
+  grid-template-columns: minmax(0, 1fr);
   max-width: 32rem;
 }
 .sign-in > p {
@@ -18,6 +20,11 @@
   padding-inline: 1rem;
   border: 1px solid var(--rule-strong);
   border-radius: var(--radius-large);
+  transition: box-shadow 160ms var(--ease);
+}
+.sign-in-address .input:focus {
+  border-color: var(--action);
+  box-shadow: 0 0 0 4px var(--sunk);
 }
 .sign-in-address .input::placeholder {
   color: var(--ink-soft);
@@ -100,7 +107,7 @@
 /* The same form as a screen of its own. */
 .sign-in-screen {
   display: grid;
-  grid-template-columns: minmax(15rem, 2fr) 3fr;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
   align-items: center;
   min-height: 100dvh;
 }
@@ -110,45 +117,45 @@
   align-items: flex-start;
   align-self: stretch;
   justify-content: center;
-  gap: 2.5rem;
-  padding: clamp(1.5rem, 6vw, 6rem);
-  background: #103a32;
-  color: #f6f6ef;
+  gap: clamp(1.25rem, 4vh, 2.5rem);
+  padding: clamp(1.5rem, 5vw, 5rem);
+  background:
+    linear-gradient(145deg, var(--sunk), transparent 65%),
+    color-mix(in srgb, var(--action) 10%, var(--paper));
+}
+.sign-in-screen .flight {
+  display: block;
+  width: min(100%, 22rem);
+  align-self: center;
 }
 .sign-in-brand {
   display: inline-flex;
   align-items: center;
   gap: 0.625rem;
   font-size: var(--text-title);
-  font-weight: 650;
+  font-weight: 750;
+  letter-spacing: -0.045em;
   text-decoration: none;
-}
-.sign-in-brand svg {
-  border-radius: 0.5rem;
-  border: 1px solid #5b8476;
-}
-.sign-in-brand:focus-visible {
-  outline-color: var(--pd-highlight);
 }
 .sign-in-promise {
   font-size: clamp(2rem, 4vw, 4.375rem);
-  line-height: 1.1;
-  letter-spacing: -0.045em;
-  font-weight: 650;
+  line-height: 1.17;
+  letter-spacing: -0.05em;
+  font-weight: 700;
 }
 .sign-in-promise span {
   display: block;
 }
 .sign-in-promise span:last-child {
-  color: var(--pd-highlight);
+  color: var(--action);
 }
 .sign-in-screen section {
   width: min(100%, 33rem);
   margin-inline: auto;
-  padding: 3rem 1.5rem;
+  padding: 3rem clamp(1.125rem, 4vw, 1.5rem);
 }
 .sign-in-screen h1 {
-  font-size: 2.375rem;
+  font-size: clamp(2rem, 4vw, 2.375rem);
   font-weight: 650;
   letter-spacing: -0.035em;
 }
@@ -173,15 +180,23 @@
     display: block;
   }
   .sign-in-screen aside {
-    padding: 1rem 1.5rem;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem 1.5rem;
+  }
+  .sign-in-screen .flight {
+    width: min(40%, 8rem);
   }
   .sign-in-promise {
     display: none;
   }
 }
-@media (max-width: 30rem) {
+/* The timeline beside the lower form also narrows it on tablets. */
+@container (max-width: 23rem) {
   .sign-in-address {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sign-in-address .button {
     min-height: 3.375rem;

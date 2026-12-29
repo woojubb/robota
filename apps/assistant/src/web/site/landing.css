@@ -1,17 +1,21 @@
-/* The first page, from its promise down to the field it ends with. */
-/* first screen */
+/* The preview reserves its final size as the example plays and the session resolves. */
 .hero {
-  min-height: min(44rem, 100svh - 4.25rem);
+  position: relative;
+  isolation: isolate;
+  min-height: min(44rem, 100svh - 4.75rem);
+  padding-block: clamp(1.5rem, 5vh, 3rem) clamp(3.5rem, 7vh, 5rem);
 }
-/* Hangs from the top, so the headline stays where it is while the form below it changes. */
 .hero-words {
-  padding-block: clamp(3rem, 12vh, 7.5rem) 3rem;
+  padding-top: clamp(2rem, 7vh, 5rem);
 }
 .hero h1 {
   font-size: var(--text-display);
-  letter-spacing: -0.04em;
+  letter-spacing: -0.05em;
   line-height: 1.08;
-  font-weight: 680;
+  font-weight: 700;
+}
+.hero h1:lang(ko) {
+  line-height: 1.17;
 }
 .hero h1 span {
   display: block;
@@ -20,25 +24,150 @@
   color: var(--action);
 }
 .hero .lede {
-  max-width: 30rem;
-  margin-block: 1.25rem 2rem;
+  max-width: 28rem;
+  margin-block: 1.375rem 2.125rem;
+  letter-spacing: -0.012em;
 }
-.hero .line {
-  --paper: var(--surface);
-  margin-block: 2.5rem;
-  background: var(--surface);
-  border-top: 4px solid var(--pd-highlight);
-  padding-inline: clamp(1rem, 2.5vw, 2rem);
+.preview {
+  position: relative;
+  align-self: center;
+  width: min(100%, 32rem);
+  margin-inline: auto;
+}
+.preview::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -1rem -3vw -3rem -12%;
+  background: radial-gradient(
+    ellipse,
+    color-mix(in srgb, var(--action) 14%, transparent),
+    transparent 71%
+  );
+}
+.preview .flight {
+  display: block;
+  width: min(63%, 18rem);
+  margin: 0 1.5% -0.75rem auto;
+}
+.preview-window {
+  --ground: var(--surface);
+  background: var(--ground);
+  border: 1px solid var(--rule);
+  border-radius: 1.5rem;
+  box-shadow:
+    var(--shadow),
+    0 1.5rem 4rem -1.5rem color-mix(in srgb, var(--action) 18%, transparent);
+}
+.preview-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--rule);
+  padding: 1rem 1.5rem;
+}
+.preview-title b {
+  flex: none;
   font-size: var(--text-heading);
+  letter-spacing: -0.03em;
 }
-.hero .moment-body {
-  max-width: 27rem;
+.preview-title span {
+  min-width: 0;
+  text-wrap: balance;
+  margin-left: auto;
+  font-size: var(--text-note);
+  text-align: right;
+  color: var(--ink-soft);
 }
-.hero .moment {
-  padding-block: 1.125rem;
+.preview-picks {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  background: var(--rail-paper);
 }
-.hero .moment-time {
+.preview-picks button {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding-inline: 0.25rem;
+  border-radius: var(--radius);
+  font: 500 0.875rem/1.3 var(--sans);
+  background: transparent;
+  color: var(--ink-soft);
+}
+.preview-picks .icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.preview-picks button:hover {
+  background: var(--sunk);
+}
+.preview-picks button[aria-pressed='true'] {
+  color: var(--action);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.preview-scenes {
+  display: grid;
+}
+.preview-scenes > div {
+  grid-area: 1 / 1;
+  display: grid;
+  min-width: 0;
+}
+.preview-scenes > [aria-hidden='true'] {
+  visibility: hidden;
+}
+.preview .line {
+  padding-inline: clamp(1rem, 2vw, 1.625rem);
+}
+.preview .line::before,
+.preview .line::after {
+  min-height: 0.875rem;
+}
+.preview .moment {
+  padding-block: 0.625rem;
+}
+.preview .moment-time {
+  top: 0.75rem;
+}
+.preview .moment:has(.said) .moment-time {
   top: 1.375rem;
+}
+.preview [data-state='due'] .moment-time {
+  top: 1.625rem;
+}
+.preview [data-state='due'] p {
+  padding: 0.875rem 1rem;
+  color: var(--now);
+  font-weight: 600;
+  background: var(--now-tint);
+  border-radius: var(--radius-large);
+}
+.preview [data-state='due'] .moment-time::after {
+  box-shadow:
+    0 0 0 4px var(--ground),
+    0 0 0 8px var(--now-tint);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .preview-scenes > [aria-hidden='false'] .moment-body {
+    animation: desk-arrival 420ms var(--ease) both;
+  }
+  .preview .moment:nth-child(2) .moment-body {
+    animation-delay: 180ms;
+  }
+  .preview .moment[data-state='due'] .moment-body {
+    animation-delay: 420ms;
+  }
+  .preview .moment[data-state='next'] .moment-body {
+    animation-delay: 620ms;
+  }
+}
+@keyframes desk-arrival {
+  from {
+    opacity: 0;
+    transform: translateY(0.625rem);
+  }
 }
 .entry > * {
   min-width: 0;
@@ -68,13 +197,14 @@
 
 /* the morning */
 .morning {
+  counter-reset: step;
   border-top: 1px solid var(--rule);
 }
 .morning .words {
-  padding-block: 0.75rem 2.5rem;
+  padding-block: 0.75rem 3.5rem;
 }
 .morning .scene:first-child .words {
-  padding-block: 5rem 3rem;
+  padding-block: 5rem 3.5rem;
 }
 .morning .words p {
   max-width: 27rem;
@@ -83,7 +213,18 @@
 }
 .morning h3 {
   font-size: var(--text-title);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.035em;
+}
+.morning .scene + .scene {
+  counter-increment: step;
+}
+.morning .scene h3::before {
+  content: counter(step, decimal-leading-zero) / '';
+  display: block;
+  margin-bottom: 0.75rem;
+  font: 600 var(--text-small)/1.3 var(--pd-mono);
+  letter-spacing: 0;
+  color: var(--action);
 }
 .morning .scene:last-child {
   padding-bottom: 0;
@@ -100,9 +241,9 @@
 
 /* free */
 .free {
-  --ground: var(--surface);
+  --ground: var(--sunk);
   border-block: 1px solid var(--rule);
-  background: var(--surface);
+  background: var(--ground);
 }
 .free .words {
   padding-block: 5rem;
@@ -127,6 +268,7 @@
   margin: 0;
   font-size: var(--text-title);
   font-weight: 600;
+  color: var(--action);
   text-align: right;
 }
 .amounts small {
@@ -140,6 +282,9 @@
 .questions dl > div {
   align-items: start;
 }
+.questions dl > div + div {
+  border-top: 1px solid var(--rule);
+}
 .questions dt {
   padding-block: 1.125rem;
   font-weight: 600;
@@ -148,6 +293,7 @@
   margin: 0 0 0 var(--rail);
   padding: 1.125rem 0 1.125rem calc(1.5rem - 2px);
   border-left: 2px solid var(--line);
+  color: var(--ink-soft);
 }
 .questions .passing {
   margin-left: var(--rail);
@@ -181,12 +327,23 @@
 @media (max-width: 47.5rem) {
   .hero {
     min-height: 0;
+    padding-block: 2.75rem 3.25rem;
+  }
+  .preview::before {
+    inset-inline: -1rem;
+  }
+  .preview-title {
+    padding: 0.75rem 1rem;
+    line-height: 1.35;
+  }
+  .preview .line {
+    padding-inline: 0.75rem;
   }
   .questions .words {
     padding-top: 3.5rem;
   }
   .questions dt {
-    padding-bottom: 0;
+    padding-bottom: 0.5rem;
   }
   .questions dd {
     margin: 0;
@@ -198,13 +355,7 @@
     display: none;
   }
   .hero-words {
-    padding-block: 2.5rem 1.5rem;
-  }
-  .hero .line::before {
-    min-height: 1rem;
-  }
-  .hero .line::after {
-    min-height: 3rem;
+    padding-top: 0;
   }
   .morning .scene:first-child .words {
     padding-block: 3.5rem 1.5rem;
@@ -215,5 +366,17 @@
   .free .words,
   .end h2 {
     padding-block: 3.5rem 1rem;
+  }
+}
+
+@media (max-width: 27rem) {
+  .preview-picks {
+    padding: 0.5rem;
+  }
+  .preview-picks button {
+    font-size: 0.8125rem;
+  }
+  .preview-picks span:has(> .icon) {
+    display: none;
   }
 }

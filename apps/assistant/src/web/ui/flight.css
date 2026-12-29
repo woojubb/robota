@@ -1,0 +1,31 @@
+.flight {
+  display: block;
+  width: 100%;
+  height: auto;
+  color: var(--action);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .flight .plane {
+    transform-origin: 145px 60px;
+    transition: transform 400ms var(--ease);
+    animation: glide 5s var(--ease) 1;
+  }
+  .preview:hover .plane,
+  .sign-in-screen:focus-within .plane,
+  .head:has(nav a:hover) .plane {
+    transform: translate(5px, -4px) rotate(3deg);
+  }
+}
+@keyframes glide {
+  0% {
+    transform: translate(-14px, 10px) rotate(-9deg);
+  }
+  32%,
+  80% {
+    transform: translate(4px, -5px) rotate(3deg);
+  }
+  58% {
+    transform: translate(-2px, 1px);
+  }
+}

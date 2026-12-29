@@ -6,7 +6,7 @@ import { Problem, useAttempt, useProblemWords } from '../actions/attempt';
 import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { words } from '../messages/thread';
-import { Button, Dialog } from '../ui';
+import { Button, Dialog, Icon } from '../ui';
 
 /** A letter that still waits is part of the answer and leaves with it. */
 const holdsLetter = ({ cards = [] }: IItem): boolean =>
@@ -31,7 +31,8 @@ export function TakeBack(props: ITakeBackProps) {
         aria-label={fill(t.offerOne, { text: props.text })}
         onClick={() => setAsking(true)}
       >
-        {t.offer}
+        <Icon name="undo" />
+        <span>{t.offer}</span>
       </button>
       {asking ? <AskFirst {...props} onClose={() => setAsking(false)} /> : null}
     </>

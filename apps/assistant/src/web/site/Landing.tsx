@@ -1,9 +1,15 @@
 /** The first page: one promise and one field for an address, and what the assistant does, told on its line of time. */
+import { Action, ProductMark } from '@robota-sdk/product-design';
+
+import { useState } from 'react';
+
 import { LIMITS, type ISessionView } from '../../shared/contract';
 import { fill } from '../app/words';
+import { Icon } from '../ui/Icon';
+import { Flight } from '../ui/Flight';
 import { APP, Frame } from './Frame';
 import { Line, Moment, Said } from './Line';
-import { Morning } from './Morning';
+import { Morning, SearchResults } from './Morning';
 import { SignInForm } from './SignInForm';
 import { useSession } from './session';
 import { Filled, useSiteWords } from './words';
@@ -25,7 +31,7 @@ function Entry({ session, onSignedIn, resumes = false }: IEntryProps) {
       </div>
       {signedIn ? (
         <div>
-          <a className="button" data-kind="now" href={APP}>
+          <a className="button" data-kind="main" href={APP}>
             {frame.open}
           </a>
           <p>{hero.welcome}</p>
@@ -35,8 +41,76 @@ function Entry({ session, onSignedIn, resumes = false }: IEntryProps) {
   );
 }
 
+const examples = ['agenda', 'memory', 'globe'] as const;
+
+export function Preview() {
+  const {
+    hero: { day, examples: labels },
+    morning: { remembers, looks },
+  } = useSiteWords();
+  const [scene, choose] = useState<(typeof examples)[number]>('agenda');
+  return (
+    <>
+      <div className="preview-picks" role="group" aria-label={day.label}>
+        {examples.map((name) => (
+          <Action
+            key={name}
+            label={labels[name]}
+            variant="ghost"
+            icon={<Icon name={name} />}
+            aria-pressed={scene === name}
+            onClick={() => choose(name)}
+          />
+        ))}
+      </div>
+      <div className="preview-scenes" aria-live="polite">
+        <div aria-hidden={scene !== 'agenda'}>
+          <Line label={day.label}>
+            <Moment time={day.yesterday}>
+              <Said>{day.said}</Said>
+            </Moment>
+            <Moment>
+              <p>{day.answer}</p>
+            </Moment>
+            <Moment time="14:00" state="due">
+              <p>{day.told}</p>
+            </Moment>
+            <Moment time="15:00" state="next">
+              <p>{day.next}</p>
+            </Moment>
+            <Moment time="19:00" state="next">
+              <p>{day.later}</p>
+            </Moment>
+          </Line>
+        </div>
+        <div aria-hidden={scene !== 'memory'}>
+          <Line label={labels.memory}>
+            <Moment time="10:12">
+              <Said>{remembers.said}</Said>
+            </Moment>
+            <Moment>
+              <p className="note">
+                {remembers.from} · {remembers.used.join(' · ')}
+              </p>
+              <p>{remembers.answer}</p>
+            </Moment>
+          </Line>
+        </div>
+        <div aria-hidden={scene !== 'globe'}>
+          <Line label={labels.globe}>
+            <Moment time="10:13">
+              <Said>{looks.query}</Said>
+            </Moment>
+            <SearchResults />
+          </Line>
+        </div>
+      </div>
+    </>
+  );
+}
+
 function Hero(props: IEntryProps) {
-  const { hero } = useSiteWords();
+  const { brand, hero } = useSiteWords();
   const { day } = hero;
   return (
     <section className="hero page two">
@@ -49,23 +123,17 @@ function Hero(props: IEntryProps) {
         <p className="lede">{hero.lede}</p>
         <Entry {...props} />
       </div>
-      <Line label={day.label}>
-        <Moment time={day.yesterday}>
-          <Said>{day.said}</Said>
-        </Moment>
-        <Moment>
-          <p>{day.answer}</p>
-        </Moment>
-        <Moment time="14:00" state="due">
-          <p>{day.told}</p>
-        </Moment>
-        <Moment time="15:00" state="next">
-          <p>{day.next}</p>
-        </Moment>
-        <Moment time="19:00" state="next">
-          <p>{day.later}</p>
-        </Moment>
-      </Line>
+      <div className="preview">
+        <Flight />
+        <div className="preview-window">
+          <div className="preview-title" aria-hidden="true">
+            <ProductMark size={24} />
+            <b>{brand}</b>
+            <span>{day.label}</span>
+          </div>
+          <Preview />
+        </div>
+      </div>
     </section>
   );
 }

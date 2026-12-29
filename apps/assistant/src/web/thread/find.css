@@ -1,9 +1,19 @@
 .thread-search {
   margin-inline-start: auto;
 }
-.thread-search > .button {
+.thread-search .find-trigger {
   min-width: 2.75rem;
-  padding-inline: 0.5rem;
+  min-height: 2.5rem;
+  border: 1px solid var(--rule);
+  padding-inline: 0.75rem;
+  border-radius: var(--radius);
+  background: var(--rail-paper);
+  color: var(--ink-soft);
+  font: 500 0.875rem/1.4 var(--sans);
+}
+.thread-search .find-trigger:hover {
+  color: var(--action);
+  background: var(--sunk);
 }
 .thread-find {
   display: grid;
@@ -50,7 +60,7 @@
   text-underline-offset: 0.17em;
 }
 @media (max-width: 37rem) {
-  .thread-search > .button span {
+  .thread-search .find-word {
     display: none;
   }
 }

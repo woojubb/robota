@@ -102,7 +102,12 @@ export function useReading({ shown, newest, onNearTop }: IReadingInput): IReadin
     const begun = itemsIn(box).find(
       (item) => Number(item.dataset['pos']) > before && 'assistant' in item.dataset,
     );
-    if (begun && topOf(begun, box) < 0) toItem(Number(begun.dataset['pos']));
+    if (!begun) return;
+    if (topOf(begun, box) < 0) toItem(Number(begun.dataset['pos']));
+    if (box.clientHeight && !document.hidden) {
+      begun.dataset['arrived'] = '';
+      begun.addEventListener('animationend', () => delete begun.dataset['arrived'], { once: true });
+    }
   }, [shown, newest, settle, toItem]);
 
   // Letters arrive late, cards open, windows change: the place stays.

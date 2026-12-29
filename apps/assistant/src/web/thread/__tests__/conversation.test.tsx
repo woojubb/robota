@@ -81,6 +81,25 @@ afterEach(() => {
 });
 
 describe('the box', () => {
+  it('offers an editable example without sending it or overwriting a saved draft', async () => {
+    const before = await open();
+    const { label, draft } = t.box.examples.agenda;
+    await press(label);
+    expect(before.box().value).toBe(draft);
+    expect(document.activeElement).toBe(before.box());
+    expect(before.bodies('POST /messages')).toEqual([]);
+    before.type('A reminder of my own');
+    end();
+    before.unmount();
+    const restored = await open();
+    expect(restored.box().value).toBe('A reminder of my own');
+    expect(screen.queryByRole('button', { name: label })).toBeNull();
+    restored.type('');
+    await press(t.box.examples.globe.label);
+    await press(t.box.send);
+    expect(restored.bodies('POST /messages')).toMatchObject([{ text: t.box.examples.globe.draft }]);
+  });
+
   it('sends with Enter, shows the words at once and is empty again', async () => {
     const { box, type, enter, bodies } = await open();
     type('  hello  ');

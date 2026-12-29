@@ -3,6 +3,7 @@ import { useId } from 'react';
 
 import { useDesk } from '../app/desk';
 import { useWords } from '../app/words';
+import { Icon } from '../ui';
 import { words } from '../messages/memory';
 import { Origin, useSentence } from './Fact';
 
@@ -21,7 +22,10 @@ export function MemoryPanel() {
   return (
     <section className="memory-panel" aria-labelledby={heading} data-place="" tabIndex={-1}>
       <header>
-        <h2 id={heading}>{t.title}</h2>
+        <h2 id={heading}>
+          <Icon name="memory" />
+          {t.title}
+        </h2>
         <a href="/app/memory">{t.all}</a>
       </header>
       {latest.length === 0 ? <p className="memory-note">{t.emptyPanel}</p> : null}
