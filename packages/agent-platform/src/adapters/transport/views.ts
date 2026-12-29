@@ -70,9 +70,9 @@ export const usageView = (
 ): IUsageView => ({
   projectId: project.id,
   day: usage.day,
-  dailyUnitLimit: project.limits.dailyUnitLimit,
-  capabilities: usage.capabilities,
   ...member,
+  dailyUnitLimit: member?.dailyUnitLimit ?? project.limits.dailyUnitLimit,
+  capabilities: usage.capabilities,
 });
 
 export function capabilityView(

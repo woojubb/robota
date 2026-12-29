@@ -139,6 +139,33 @@ matters in the instructions.
 The console's [API guide](https://console.robota.io/#/docs) describes every route, limit and error, with
 webhooks for services that would rather be called than wait.
 
-The platform is a free beta: one model, whole answers rather than a stream of words, and limits that can
-change. The [terms](https://frontdesk.robota.io/terms) and the [privacy policy](https://frontdesk.robota.io/privacy)
+## Estimate monthly usage
+
+The beta remains free. [Usage rates](https://console.robota.io/#/plan) and the
+[public schedule](https://api.robota.io/v1/pricing) apply to estimates only. Sign in to
+[Monthly quote and budgets](https://console.robota.io/#/account/budget) to see each current project,
+the shared credit and the rounded total for a UTC month. Saving a simulated limit cannot authorize
+payment or change live capacity. Collection and automatic enrollment are disabled.
+
+Use a project key on your server to read its gross estimate. Omit the month for the current UTC month.
+
+```sh
+curl 'https://api.robota.io/v1/usage/quote?month=2026-12' \
+  -H "Authorization: Bearer $ROBOTA_PROJECT_KEY"
+```
+
+Keep `grossNanoKrw` and each `amountNanoKrw` as decimal strings or integers until display.
+One billion nano-KRW equals one won. Use `unverified` to flag events with incomplete evidence.
+The period begins no earlier than the schedule's quote date. A deleted project's history leaves
+the estimate. The account credit, tax exclusion and final rounding apply at the account level.
+The project key cannot read the account budget or the other projects.
+
+Each completed main model call uses its own context tier, including cached input. A delivered paid
+search includes its helper model and fallback attempts. A main model reading those results is another
+call. Each delivered page counts once as read or rendered. Empty and failed searches add no search fee.
+Failed platform work contributes no customer amount. On cancellation only independently delivered tools
+are included. A scheduled occurrence and an accepted logical message are available to operator projects.
+Provider spend in the usage report can include unsuccessful attempts.
+
+The hosted service offers one model, whole answers and limits that can change. The [terms](https://frontdesk.robota.io/terms) and the [privacy policy](https://frontdesk.robota.io/privacy)
 say what that means for you and the people who use your service.

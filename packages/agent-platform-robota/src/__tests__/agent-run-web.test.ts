@@ -1881,3 +1881,105 @@ describe('browser views in a hosted run', () => {
     for (const result of results) expect(result).not.toHaveProperty('capture');
   });
 });
+
+describe('supply evidence for web operations', () => {
+  const supply = { model: 'a', longThreshold: 100000, contextWindow: 1000000 };
+  const result = { title: 'Mug', url: FOUND, text: 'Blue.' };
+  const paid = { results: [result], charge: { chargeMicroUsd: 3456 } };
+  it.each([
+    [paid, { paidSearch: 1 }],
+    [{ results: [], charge: paid.charge }, {}],
+    [{ results: [result] }, {}],
+    [{ ...paid, paidResult: false }, {}],
+    [{ ...paid, charge: { chargeMicroUsd: 0 } }, {}],
+    [{ ...paid, charge: { chargeMicroUsd: 100, unstatedCharges: 1 } }, { unverifiedSearches: 1 }],
+    [{ ...paid, charge: { unstatedCharges: 1 } }, { unverifiedSearches: 1 }],
+    [
+      { ...paid, charge: { chargeMicroUsd: 100, paidSearch: 99, modelCall: 100 } },
+      { paidSearch: 1 },
+    ],
+  ] as const)('recognizes one delivered logical result from %j', async (receipt, expected) => {
+    const { value, noted } = context();
+    const { access } = webAccess({
+      search: async () => ({ ...receipt, results: [...receipt.results] }),
+    });
+    const model = scripted({ calls: [search('one')] });
+    const { usage } = await runAgentSegment(
+      request(),
+      value,
+      model.call,
+      signal,
+      undefined,
+      access,
+      undefined,
+      supply,
+    );
+    expect(noted[1].detail.nextPaidSearch).toBe(1);
+    expect(usage.detail).toMatchObject({ webLookupSearches: 1 });
+    expect(usage.detail.paidSearch).toBe('paidSearch' in expected ? 1 : undefined);
+    expect(usage.detail.unverifiedSearches).toBe('unverifiedSearches' in expected ? 1 : undefined);
+    expect(usage.detail).not.toHaveProperty('modelCall');
+    expect(usage.detail).not.toHaveProperty('nextPaidSearch');
+  });
+  it('does not treat an undelivered public step as a sale', async () => {
+    const { value } = context({ report: async () => false });
+    const { access } = webAccess({ search: async () => paid });
+    const model = scripted({ calls: [search('one')] });
+    const { usage } = await runAgentSegment(
+      request(),
+      value,
+      model.call,
+      signal,
+      undefined,
+      access,
+      undefined,
+      supply,
+    );
+    expect(usage.detail).toMatchObject({
+      webLookupSearches: 1,
+      webChargeMicroUsd: 3456,
+      unverifiedDeliveries: 1,
+    });
+    expect(usage.detail).not.toHaveProperty('paidSearch');
+  });
+
+  it('reserves exactly one kind for each page and releases a refused page', async () => {
+    const { value, noted } = context();
+    const model = scripted({
+      calls: [open('one'), ['two', 'browser_open', { url: FOUND }], open('three')],
+    });
+    let reads = 0;
+    const { access } = webAccess({
+      browser: async (url) => ({ url: url.href, title: 'View', text: 'Page', links: [], capture }),
+      readPage: async (url) =>
+        ++reads === 1
+          ? { url: url.href, title: 'Read', text: 'Page', cut: false }
+          : { refused: 'unreachable' },
+    });
+    const { usage } = await runAgentSegment(
+      request({ input: FOUND, web: { browser: true, pages: 3, searches: 0 } }),
+      value,
+      model.call,
+      signal,
+      undefined,
+      access,
+      undefined,
+      supply,
+    );
+    expect(
+      noted.slice(1, 4).map(({ detail }) => [detail.nextReadPage, detail.nextBrowserPage]),
+    ).toEqual([
+      [1, undefined],
+      [undefined, 1],
+      [1, undefined],
+    ]);
+    expect(usage.detail).toMatchObject({
+      webReadPages: 2,
+      webBrowserPages: 1,
+      browserPage: 1,
+      readPage: 1,
+    });
+    expect(usage.detail).not.toHaveProperty('nextReadPage');
+    expect(usage.detail).not.toHaveProperty('nextBrowserPage');
+  });
+});

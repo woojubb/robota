@@ -61,8 +61,10 @@ export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayH
   options.capabilities.forEach(assertBinding);
   const storage = options.storage ?? new MemoryStorage();
   const secretBox = options.connectionKeys ? createSecretBox(options.connectionKeys) : undefined;
+  const reserved = options.admission?.reserved ?? options.memberCeilings?.reserved;
   const directory = new Directory(storage, options.clock, {
     ...options.directory,
+    ...(reserved ? { reserved } : {}),
     ...(secretBox ? { secretBox } : {}),
     onProjectRemoved: (projectId) => ledger.projectRemoved(projectId),
   });
@@ -104,7 +106,12 @@ export function createStandaloneHost(options: IStandaloneHostOptions): IGatewayH
       recovery: ledger,
       events: ledger,
       accounts,
-      members: new Members(storage, options.memberCeilings, options.clock, secretBox),
+      members: new Members(
+        storage,
+        { ...options.memberCeilings, ...(reserved ? { reserved } : {}) },
+        options.clock,
+        secretBox,
+      ),
       webhooks,
       keyring: new Keyring(storage, secretBox),
       backup: new Backup(storage, secretBox),

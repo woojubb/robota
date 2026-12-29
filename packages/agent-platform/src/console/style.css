@@ -1140,3 +1140,16 @@ pre.text {
     display: none;
   }
 }
+
+/* Estimates share the usage layout and preserve every displayed decimal place. */
+.supply {
+  font-variant-numeric: tabular-nums;
+}
+.supply .check[hidden] {
+  display: none;
+}
+@media (min-width: 45.0625rem) {
+  .supply :is(th, td):last-child {
+    text-align: end;
+  }
+}

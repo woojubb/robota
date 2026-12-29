@@ -4,6 +4,7 @@ import { readConfig } from './config.js';
 import { bindings } from './executor.js';
 import { providerFactory } from './provider.js';
 import { answer, env, hosted } from './stand-in.js';
+import { supply } from './supply.js';
 
 describe('the model provider', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -40,7 +41,15 @@ describe('the model provider', () => {
       expect(outcome).toMatchObject({ result: { output: 'ok' } });
       expect(outcome.usage).toEqual({
         units: 15,
-        detail: { modelCalls: 1, promptTokens: 12, completionTokens: 3, chargeMicroUsd: 38 },
+        detail: {
+          modelCalls: 1,
+          promptTokens: 12,
+          completionTokens: 3,
+          chargeMicroUsd: 38,
+          ...(config.defaultModel === supply.catalog.model
+            ? { modelCall: 1, input: 12, output: 3 }
+            : { unverifiedCalls: 1 }),
+        },
         status: 'reported',
       });
     },

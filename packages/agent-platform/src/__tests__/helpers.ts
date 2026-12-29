@@ -38,6 +38,7 @@ export async function startHarness(
     /** Defaults to the test keyring; `null` leaves the host without one. */
     connectionKeys?: string | null;
     webhookFetch?: typeof fetch;
+    resources?: import('../application/resource-usage.js').IResourcePolicy;
     storage?: IRecordStorage;
     clock?: TClock;
     heartbeatMs?: number;
@@ -67,6 +68,7 @@ export async function startHarness(
     ...(options.runRetentionDays ? { runRetentionDays: options.runRetentionDays } : {}),
     ...(options.memberCeilings ? { memberCeilings: options.memberCeilings } : {}),
     ...(options.signUp === false ? { accounts: { signUp: false } } : {}),
+    ...(options.resources ? { resources: options.resources } : {}),
     ...(options.storage ? { storage: options.storage } : {}),
     ...(options.clock ? { clock: options.clock } : {}),
     ...(options.heartbeatMs ? { heartbeatMs: options.heartbeatMs } : {}),

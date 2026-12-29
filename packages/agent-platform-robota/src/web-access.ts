@@ -79,7 +79,12 @@ export type TWebSearch = (
     /** Recheck before each external attempt, including fallback to another recipient. */
     beforeAttempt?: () => Promise<void>;
   },
-) => Promise<{ results: IWebResult[]; charge?: TWebCharge }>;
+) => Promise<{
+  results: IWebResult[];
+  charge?: TWebCharge;
+  /** A fallback's total debit may include earlier attempts that returned no results. */
+  paidResult?: boolean;
+}>;
 
 /** Why a page was not read; `not-allowed` is an address, or a redirect, the host may not reach. */
 export type TPageRefusal =
@@ -158,6 +163,8 @@ export type TBrowserReader = (
 
 export interface IWebAccess {
   search: TWebSearch;
+  /** The host has no paid destination, even on fallback. */
+  freeSearchOnly?: boolean;
   readPage: TWebPageReader;
   browser?: TBrowserReader;
 }

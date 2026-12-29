@@ -21,6 +21,8 @@ import { webOffer } from './web-offer.js';
 import { preferredSearch } from './preferred-search.js';
 import { gatewayWebSearch } from './web-search.js';
 
+import { supply } from './supply.js';
+
 // MCP servers are reached only through the Node egress, which refuses private destinations.
 export const mcpEgress = () => createNodeHttpEgress();
 
@@ -50,6 +52,7 @@ function webAccess({
   return {
     web: {
       search,
+      freeSearchOnly: !gateway,
       readPage: webPageReader(),
       ...(browser && dataToken ? { browser: browserReader(dataToken) } : {}),
     },
@@ -70,7 +73,16 @@ export function bindings(config: IServerConfig, patience?: IPatience) {
     ];
   const models = { models: config.models, defaultModel: config.defaultModel };
   const createProvider = providerFactory(config, patience);
-  const provider = createProvider ? { createProvider } : {};
+  const { model, longContext } = supply.catalog;
+  const contextWindow = config.models.includes(model)
+    ? (createProvider?.(model).modelLimits?.(model)?.contextWindow ?? 0)
+    : 0;
+  const provider = createProvider
+    ? {
+        createProvider,
+        supply: { model, longThreshold: longContext.aboveInputTokensIncludingCache, contextWindow },
+      }
+    : {};
   return [
     agentRun({
       ...models,

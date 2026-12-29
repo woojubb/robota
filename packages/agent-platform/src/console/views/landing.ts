@@ -2,6 +2,8 @@
  * What a visitor sees first. The words about what runs here come from the capability that describes
  * itself for a landing page; the console adds what the platform does for every capability.
  */
+import type { ISupplyCatalog } from '../../contracts/supply.js';
+import { pricingSection } from './supply.js';
 import { codeBlocks, passage, plainText } from '../code.js';
 import {
   landingOf,
@@ -163,7 +165,7 @@ function capabilityLabel(id: string): HTMLElement {
   );
 }
 
-export function landing(title: string): HTMLElement {
+export function landing(title: string, rates?: ISupplyCatalog | null): HTMLElement {
   const described = state.capabilities.find((capability) => landingOf(capability));
   const main = described ?? state.capabilities[0];
   const words = (described && landingOf(described)) ?? plain(title);
@@ -212,6 +214,7 @@ export function landing(title: string): HTMLElement {
       ),
     ),
     offer(main?.unit ?? 'unit'),
+    rates && pricingSection(rates),
     links.showcases.length > 0
       ? el(
           'section',

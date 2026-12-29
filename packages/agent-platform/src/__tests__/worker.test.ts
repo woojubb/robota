@@ -554,7 +554,7 @@ describe('run worker', () => {
     await entered;
     await expect(directory.removeProject(project.id)).rejects.toMatchObject({
       code: 'run_conflict',
-      message: 'A run is still working; try again when it has ended',
+      message: 'Cancel or finish active and reserved runs before deleting',
     });
     release();
     await working;

@@ -85,6 +85,7 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
   return async (query, { limit, signal, beforeAttempt }) => {
     const charge: TWebCharge = {};
     let answered = false;
+    let paidResult: boolean | undefined;
     try {
       const results = await routeLookup<IWebResult[]>(
         SERVICES.map(({ name, tools }) => ({
@@ -97,7 +98,8 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
               throw error;
             });
             // Charge even an empty or malformed reply, before trying to read it.
-            addCharge(charge, cost);
+            const amount = addCharge(charge, cost);
+            paidResult = amount === undefined ? undefined : amount > 0;
             return resultsOf(output);
           },
         })),
@@ -115,7 +117,7 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
             options.report(new Error(failureOf(error)), `web search with ${name}`),
         },
       );
-      return { results: results.slice(0, limit), charge };
+      return { results: results.slice(0, limit), charge, paidResult };
     } catch (error) {
       if (error instanceof WebSearchError && error.interruption) throw error;
       if (error instanceof LookupUnavailableError && answered && !signal.aborted)
@@ -126,10 +128,12 @@ export function gatewayWebSearch(options: IGatewaySearchOptions): TWebSearch {
 }
 
 /** Adds what one call was charged for its model and its search together, which the gateway states in dollars. */
-function addCharge(charge: TWebCharge, cost: unknown): void {
-  const amount = usdToMicroUsd(typeof cost === 'string' ? Number.parseFloat(cost) : cost);
+function addCharge(charge: TWebCharge, cost: unknown): number | undefined {
+  const decimal = typeof cost === 'string' && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/iu.test(cost);
+  const amount = usdToMicroUsd(decimal ? Number(cost) : cost);
   if (amount === undefined) charge.unstatedCharges = (charge.unstatedCharges ?? 0) + 1;
   else charge.chargeMicroUsd = (charge.chargeMicroUsd ?? 0) + amount;
+  return amount;
 }
 
 /** What a tool of the gateway answers instead of results. */

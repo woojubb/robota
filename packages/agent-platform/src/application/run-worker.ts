@@ -45,6 +45,20 @@ export class RunWorker {
     const owner = `${this.config.owner}/${crypto.randomUUID()}`;
     const run = await this.execution.claim(ref, owner, leaseMs);
     if (!run) return;
+    // A queued reservation can be revoked or run out of units before the executor claims it.
+    // Check here even for capabilities that have no model and never inspect an allowance.
+    if (run.reserved && !(run.allowance && run.allowance > 0)) {
+      await this.execution.settle(ref, owner, {
+        status: 'failed',
+        error: {
+          code: 'unavailable',
+          reason: 'reservation-unavailable',
+          message: 'No reserved capacity is available for this segment',
+        },
+        usage: { status: 'reported', units: 0, detail: {} },
+      });
+      return;
+    }
     const executor = this.executors.get(run.capability);
     if (!executor) {
       await this.execution.settle(ref, owner, {
@@ -75,9 +89,20 @@ export class RunWorker {
       try {
         heed(await this.execution.spending(ref, owner, usage));
       } catch (error) {
+        if (run.reserved) {
+          controller.abort();
+          throw new ExecutionError('failed', 'Unable to authorize the next step', {
+            reason:
+              error instanceof DomainError
+                ? (error.detail.reason ?? error.code)
+                : 'authorization_unavailable',
+          });
+        }
         // The note is for a worker that vanishes; this one still settles what it used.
         this.config.report?.(error, 'spending');
       }
+      if (run.reserved && controller.signal.aborted)
+        throw new ExecutionError('cancelled', 'The run stopped before authorization');
     };
     const report = async (steps: unknown[]): Promise<boolean> => {
       try {
@@ -94,9 +119,9 @@ export class RunWorker {
           controller.abort();
           return false;
         }
-        // Progress is a view of the work, not the work: a failed delivery is reported and the run goes on.
+        // Continue without treating a missing acknowledgement as proof of delivery.
         this.config.report?.(error, 'progress');
-        return !controller.signal.aborted;
+        return false;
       }
     };
     let settlement: ISettlement;

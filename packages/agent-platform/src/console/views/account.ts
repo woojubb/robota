@@ -1,6 +1,7 @@
 /** The signed-in account's settings. */
 import { el, facts, instant, passwordField } from '../dom.js';
 import { client, forgetPerson, navigate, onSubmit, say, state } from '../state.js';
+import { budgetLink } from './supply.js';
 import { typedDeletion } from './settings.js';
 
 export async function accountPage(signOut: () => void): Promise<HTMLElement> {
@@ -25,7 +26,7 @@ export async function accountPage(signOut: () => void): Promise<HTMLElement> {
       ['Role', account.role === 'admin' ? 'Admin' : 'Member'],
       ['Member since', instant(account.createdAt)],
     ]),
-    el('div', { class: 'row' }, leave),
+    el('div', { class: 'row' }, await budgetLink(), leave),
     passwordSection(),
     deletion(
       account.email,

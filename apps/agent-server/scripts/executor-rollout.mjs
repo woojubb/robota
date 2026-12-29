@@ -1,6 +1,7 @@
 // A delivery may reach an old executor while Cloudflare replaces containers one at a time. The run
 // check is proof of the delivered executor only after no old instance can still accept a dispatch.
-const DRAIN_TIMEOUT_MS = 32 * 60_000;
+// Four sequential drains of up to 15 minutes and two minutes for readiness to propagate.
+const DRAIN_TIMEOUT_MS = (4 * 15 + 2) * 60_000;
 const POLL_MS = 5_000;
 
 export function executorApplication(applications, environment) {

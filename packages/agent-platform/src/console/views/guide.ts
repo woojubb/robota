@@ -219,6 +219,12 @@ curl "{{api}}/v1/project/capabilities" \\
           'Compare `quantity` only within the same service, action and unit. Check `source` and `outcome` separately. Platform rows describe finished runs. Application rows count logical operations on the UTC date the application observed them. Retrying the same observation adds nothing. An accepted message has no guarantee of delivery. Older records may lack a breakdown, and unreported activity produces no rows.',
         ),
         words(
+          'Where `GET /v1/pricing` returns a schedule, use your project key with `GET /v1/usage/quote?month=YYYY-MM` for a gross estimate. The default month is the current UTC month. Divide exact decimal strings ending in `NanoKrw` by 1,000,000,000 to read won. Check `unverified` for missing evidence.',
+        ),
+        words(
+          'The signed-in Console uses `GET /v1/account/statement` with the same optional month. The free credit and final rounding apply once across current projects. `PUT /v1/account/budget` takes the current `month`, `version` and whole `capKrw`. Add `projectId` for a narrower gross limit or `recurring: true` for an account simulation. Saving a simulation never authorizes collection.',
+        ),
+        words(
           'The total `costMicroUsd` already includes the known costs for this selection. Divide by 1,000,000 for USD. A row without this field has no separate cost. A value of `null` means unavailable, while `0` is a reported zero. If `costIncomplete` or `quantityIncomplete` is true, only the known part is shown. Provider costs do not set the price of your plan.',
         ),
       ],

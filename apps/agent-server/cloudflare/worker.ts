@@ -7,7 +7,6 @@
 import { Container, getContainer } from '@cloudflare/containers';
 import {
   DomainError,
-  HttpDispatcher,
   MEMBER_LIMITS,
   MEMBER_PROJECTS,
   createGatewayHost,
@@ -32,10 +31,12 @@ import {
   hostedAdmission,
   hostedLimits,
   memberCeilings,
+  supplyAssignment,
   networkOf,
   type IHostedLimits,
   type ILimitVariables,
 } from './limits.js';
+import { EXECUTORS, RESERVED, executorPool } from './executor-pool.js';
 import { webOffer } from '../src/web-offer.js';
 import { hostedResources } from '../src/resource-policy.js';
 import { BROWSER_HOST, toBrowser } from './browser.js';
@@ -95,6 +96,7 @@ export interface IEnv extends ILimitVariables {
   ENVIRONMENT?: string;
   /** The delivery key's public project id, read from that key before deployment. */
   DELIVERY_PROJECT_ID?: string;
+  CAPACITY_CHECK_PROJECT?: string;
   /** The hostname that serves machines: the run and management API with bearer credentials only. */
   API_HOST?: string;
   /** The hostname that serves people: the console, sign-in and management. */
@@ -114,38 +116,6 @@ function roleOf(request: Request, env: IEnv): TRole | undefined {
 
 const DATA_HOST = 'platform-data.internal';
 const DATA_URL = `http://${DATA_HOST}/`;
-const EXECUTOR_URL = 'http://executor.internal/';
-/**
- * Executor instances, named so each is a stable container; `max_instances` in wrangler.jsonc must allow
- * them. With more than one, a deploy replaces them one at a time, so one keeps taking runs.
- */
-const EXECUTORS = 2;
-
-/**
- * Dispatch to the executors, starting at a random one and moving to the next when one cannot take the
- * run (stopping, starting, failing, or started too fast). A refusal for any other reason is final. Trying another is safe:
- * a run is claimed once, so a second executor handed the same run does nothing with it.
- */
-function executorFetch(env: IEnv): typeof fetch {
-  return async (input, init) => {
-    const request = new Request(input, init);
-    const start = Math.floor(Math.random() * EXECUTORS);
-    let last: Response | undefined;
-    let failure: unknown;
-    for (let attempt = 0; attempt < EXECUTORS; attempt += 1) {
-      const name = `executor-${(start + attempt) % EXECUTORS}`;
-      try {
-        last = await getContainer(env.EXECUTOR, name).fetch(request.clone());
-        // 429 is the platform refusing to start containers this fast; another may already run.
-        if (last.status < 500 && last.status !== 429) return last;
-      } catch (error) {
-        failure = error;
-      }
-    }
-    if (last) return last;
-    throw failure;
-  };
-}
 const CONSOLE_TITLE = 'Robota Platform';
 /** The services people use show what can be built here; the visitor service publishes the platform's terms with its own. */
 const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
@@ -218,6 +188,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
   constructor(ctx: DurableObjectState, env: IEnv) {
     super(ctx, env);
     const limits = hostedLimits(env);
+    const assignment = supplyAssignment(env.RESERVED_CAPACITY);
     this.host = createDurableObjectDataHost(ctx.storage, {
       directory: { lockConnectionKinds: true },
       gatewayTokens: list(env.GATEWAY_TOKEN),
@@ -226,9 +197,9 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
       // A Worker's fetch reaches only the public internet, so webhooks need no further guard here.
       webhookFetch: (input, init) => fetch(input, init),
       accounts: { signUp: signUpOpen(env) },
-      admission: hostedAdmission(limits),
+      admission: hostedAdmission(limits, assignment, () => ctx.storage.sql.databaseSize),
       resources: hostedResources,
-      memberCeilings: memberCeilings(limits),
+      memberCeilings: memberCeilings(limits, assignment),
       runRetentionDays: retentionDays(env),
       defer: (work) => ctx.waitUntil(work),
       report,
@@ -379,9 +350,9 @@ async function executorConfiguration(env: IEnv): Promise<string> {
 async function executorAttestation(env: IEnv): Promise<Response> {
   const version = env.CF_VERSION_METADATA.id;
   const states = await Promise.all(
-    Array.from({ length: EXECUTORS }, async (_, index) => {
+    EXECUTORS.map(async (name) => {
       try {
-        return await getContainer(env.EXECUTOR, `executor-${index}`).attestedConfigState(version);
+        return await getContainer(env.EXECUTOR, name).attestedConfigState(version);
       } catch {
         // A Durable Object still running the earlier Worker does not have this method.
         return 'stale';
@@ -400,14 +371,13 @@ async function executorAttestation(env: IEnv): Promise<Response> {
  * none drains, so the others keep taking runs. Returns the one restarted.
  */
 async function refreshExecutors(env: IEnv): Promise<string | undefined> {
-  const names = Array.from({ length: EXECUTORS }, (_, index) => `executor-${index}`);
-  const executors = names.map((name) => getContainer(env.EXECUTOR, name));
+  const executors = EXECUTORS.map((name) => getContainer(env.EXECUTOR, name));
   const states = await Promise.all(executors.map((executor) => executor.configState()));
   if (states.includes('draining')) return undefined;
   const stale = states.indexOf('stale');
   if (stale < 0) return undefined;
   await executors[stale]?.restart();
-  return names[stale];
+  return EXECUTORS[stale];
 }
 
 // Assigned, not declared as a static field: the base class registers handlers through a static setter,
@@ -496,7 +466,9 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
   });
   return createGatewayHost({
     data: httpDataLink(DATA_URL, first(env.GATEWAY_TOKEN), fetchThrough(dataObject(env))),
-    dispatcher: new HttpDispatcher(EXECUTOR_URL, first(env.DISPATCH_TOKEN), executorFetch(env)),
+    dispatcher: executorPool(first(env.DISPATCH_TOKEN), (name, request) =>
+      getContainer(env.EXECUTOR, name).fetch(request),
+    ),
     // The executor holds the credential; a run it cannot serve settles as `unavailable`.
     capabilities: [
       agentRunOffer(
@@ -538,6 +510,33 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
 const refuse = (status: number, code: string, message: string): Promise<Response> =>
   Promise.resolve(Response.json({ error: { code, message } }, { status }));
 
+/** Only the delivery project's key may start idle executors. Never forward its headers. */
+async function checkCapacity(request: Request, env: IEnv, ctx: ExecutionContext) {
+  if (!env.CAPACITY_CHECK_PROJECT) return refuse(404, 'not_found', 'Not found');
+  const identity = await gateway(env, ctx, 'api').fetch(
+    new Request(new URL('/v1/usage', request.url), {
+      headers: { authorization: request.headers.get('authorization') ?? '' },
+    }),
+  );
+  const usage = identity.ok ? ((await identity.json()) as { projectId?: string }) : undefined;
+  if (usage?.projectId !== env.CAPACITY_CHECK_PROJECT)
+    return refuse(403, 'forbidden', 'Delivery project required');
+  const healthy = await Promise.all(
+    RESERVED.map(async (name) => {
+      try {
+        const response = await getContainer(env.EXECUTOR, name).fetch(
+          new Request('http://executor.internal/healthz'),
+        );
+        return response.ok && (await response.json<{ ok?: boolean }>()).ok === true;
+      } catch {
+        return false;
+      }
+    }),
+  );
+  if (!healthy.every(Boolean)) return refuse(503, 'internal', 'Reserved executor unavailable');
+  return Response.json({ verified: healthy.length });
+}
+
 async function answer(request: Request, env: IEnv, ctx: ExecutionContext): Promise<Response> {
   if (missingConfig(env).length > 0) return refuse(503, 'internal', 'The server is not configured');
   const role = roleOf(request, env);
@@ -550,6 +549,12 @@ async function answer(request: Request, env: IEnv, ctx: ExecutionContext): Promi
     new URL(request.url).pathname === '/readyz/executors'
   )
     return executorAttestation(env);
+  if (
+    role === 'api' &&
+    request.method === 'POST' &&
+    new URL(request.url).pathname === '/readyz/capacity'
+  )
+    return checkCapacity(request, env, ctx);
   if (role !== 'console' && new URL(request.url).pathname === RECOVERY_PATH)
     return recovery(request, env, ctx);
   return gateway(env, ctx, role).fetch(request);

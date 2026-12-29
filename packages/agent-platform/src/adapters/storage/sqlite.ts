@@ -1,7 +1,10 @@
+import type { TSettlementRecord } from '../../domain/settlement.js';
 import type { IRunEvent, IResourceEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import {
   ACCOUNT_USAGE_END,
+  RESERVATION_PREFIX,
+  RESERVATION_END,
   ACCOUNT_USAGE_PREFIX,
   type IAccount,
   type IApiKey,
@@ -42,6 +45,7 @@ const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS finished_by_project ON run_events(json_extract(body, '$.projectId'), json_extract(body, '$.at')) WHERE json_extract(body, '$.type') = 'run.finished'",
   'CREATE TABLE IF NOT EXISTS resource_events (project_id TEXT NOT NULL, id TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY(project_id,id))',
   'CREATE INDEX IF NOT EXISTS resource_window ON resource_events(project_id, at)',
+  'CREATE TABLE IF NOT EXISTS settlement_records (account_id TEXT NOT NULL, id TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (account_id, id))',
   'CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, body TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS connections (project_id TEXT NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (project_id, name))',
   'CREATE TABLE IF NOT EXISTS webhooks (project_id TEXT PRIMARY KEY, body TEXT NOT NULL)',
@@ -49,7 +53,7 @@ const SCHEMA = [
 ];
 
 /** Storage shape, apart from the version of serialized account and run records. */
-const STORAGE_SCHEMA_VERSION = 3;
+const STORAGE_SCHEMA_VERSION = 4;
 
 export class SqliteStorage implements IRecordStorage {
   constructor(private readonly sql: ISqlExecutor) {
@@ -79,7 +83,11 @@ export class SqliteStorage implements IRecordStorage {
   private tx(): IRecordTx {
     const { sql } = this;
     const refs = (rows: TRow[]): IRunRef[] =>
-      rows.map((row) => ({ projectId: String(row.project_id), runId: String(row.id) }));
+      rows.map((row) => ({
+        projectId: String(row.project_id),
+        runId: String(row.id),
+        ...(row.reserved ? { reserved: true as const } : {}),
+      }));
     return {
       getProject: async (id) =>
         one<IProject>(sql.all('SELECT body FROM projects WHERE id = ?', id)),
@@ -113,7 +121,21 @@ export class SqliteStorage implements IRecordStorage {
         ),
       listAccounts: async () =>
         many<IAccount>(sql.all('SELECT body FROM accounts ORDER BY created_at')),
-      deleteAccount: async (id) => sql.run('DELETE FROM accounts WHERE id = ?', id),
+      getSettlement: async (id, at) =>
+        one<TSettlementRecord>(
+          sql.all('SELECT body FROM settlement_records WHERE account_id = ? AND id = ?', id, at),
+        ),
+      putSettlement: async (id, at, value) =>
+        sql.run(
+          'INSERT INTO settlement_records (account_id, id, body) VALUES (?, ?, ?) ON CONFLICT(account_id, id) DO UPDATE SET body = excluded.body',
+          id,
+          at,
+          JSON.stringify(value),
+        ),
+      deleteAccount: async (id) => {
+        sql.run('DELETE FROM settlement_records WHERE account_id = ?', id);
+        sql.run('DELETE FROM accounts WHERE id = ?', id);
+      },
       // The body holds the live status and creation time: a repeated sign-up renews it there.
       listUnconfirmedBefore: async (iso, limit) =>
         many<IAccount>(
@@ -134,9 +156,11 @@ export class SqliteStorage implements IRecordStorage {
         ),
       listBannedAddresses: async () =>
         sql.all('SELECT digest FROM banned_addresses').map((row) => String(row.digest)),
-      hasRunningRun: async (projectId) =>
+      hasBlockingRun: async (projectId) =>
         sql.all(
-          "SELECT 1 AS n FROM runs WHERE project_id = ? AND status = 'running' LIMIT 1",
+          `SELECT 1 AS n FROM runs WHERE project_id = ?
+          AND (status = 'running' OR (status IN ('queued', 'requires_action')
+            AND json_extract(body, '$.reserved') = 1)) LIMIT 1`,
           projectId,
         ).length > 0,
       deleteProject: async (id) => {
@@ -259,11 +283,29 @@ export class SqliteStorage implements IRecordStorage {
             projectId,
           )[0]?.n ?? 0,
         ),
-      countAllActiveRuns: async () =>
+      countAllActiveRuns: async (reserved) =>
         Number(
-          sql.all("SELECT COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running')")[0]?.n ??
-            0,
+          sql.all(
+            "SELECT COUNT(*) AS n FROM runs WHERE status IN ('queued', 'running') AND (? IS NULL OR COALESCE(json_extract(body, '$.reserved'), 0) = ?)",
+            reserved === undefined ? null : Number(reserved),
+            Number(!!reserved),
+          )[0]?.n ?? 0,
         ),
+      activeReservations: async (ownerId) =>
+        sql
+          .all(
+            `SELECT r.project_id, json_extract(r.body, '$.capability') AS capability,
+           CASE WHEN r.status = 'running' THEN json_extract(r.body, '$.reservedAllowance') END AS held
+           FROM runs r JOIN projects p ON r.project_id = p.id
+           WHERE r.status IN ('queued','running') AND json_extract(r.body, '$.reserved') = 1
+           AND json_extract(p.body, '$.ownerId') = ?`,
+            ownerId,
+          )
+          .map((row) => ({
+            projectId: String(row.project_id),
+            capability: String(row.capability),
+            held: Number(row.held ?? 0),
+          })),
       sumOwnedDay: async (day, capability) =>
         Number(
           sql.all(
@@ -285,9 +327,11 @@ export class SqliteStorage implements IRecordStorage {
         ),
       dropOwnedDaysBefore: async (day) =>
         sql.run(
-          'DELETE FROM usage_days WHERE project_id >= ? AND project_id < ? AND day < ?',
+          'DELETE FROM usage_days WHERE ((project_id >= ? AND project_id < ?) OR (project_id >= ? AND project_id < ?)) AND day < ?',
           ACCOUNT_USAGE_PREFIX,
           ACCOUNT_USAGE_END,
+          RESERVATION_PREFIX,
+          RESERVATION_END,
           day,
         ),
       // A run finishes after it is created, so `created_at` bounds the scan and the body decides.
@@ -315,7 +359,7 @@ export class SqliteStorage implements IRecordStorage {
         refs(
           sql.all(
             // A run the previous version queued during a deploy has no `queuedAt` yet; its creation stands in.
-            "SELECT project_id, id FROM runs WHERE status = 'queued' AND COALESCE(json_extract(body, '$.queuedAt'), created_at) < ? ORDER BY created_at LIMIT ?",
+            "SELECT project_id, id, json_extract(body, '$.reserved') AS reserved FROM runs WHERE status = 'queued' AND COALESCE(json_extract(body, '$.queuedAt'), created_at) < ? ORDER BY created_at LIMIT ?",
             iso,
             limit,
           ),

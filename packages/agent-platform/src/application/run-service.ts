@@ -108,7 +108,7 @@ export class RunService {
       ...(previous ? { previousRunId: previous } : {}),
       ...(endUserId ? { endUserId } : {}),
     });
-    if (outcome.created) this.dispatch(project.id, runId);
+    if (outcome.created) this.dispatch(outcome.run);
     return outcome;
   }
 
@@ -163,13 +163,13 @@ export class RunService {
     const value = capability.normalizeAnswer(body.answer, run.action.request);
     const next = await this.deps.intake.answer(projectId, runId, body.actionId, value);
     if (!next) throw new DomainError('not_found', 'Run not found');
-    this.dispatch(projectId, runId);
+    this.dispatch(next);
     return next;
   }
 
-  private dispatch(projectId: string, runId: string): void {
+  private dispatch({ projectId, id: runId, reserved }: IRun): void {
     const delivery = this.deps.dispatcher
-      .dispatch({ projectId, runId })
+      .dispatch({ projectId, runId, ...(reserved ? { reserved } : {}) })
       .catch((error: unknown) => reportDispatchFailure(this.deps.report, error));
     this.deps.defer?.(delivery);
   }

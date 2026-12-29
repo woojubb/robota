@@ -31,6 +31,7 @@ export class Directory implements IDirectory {
   private readonly keyPrefix: string;
   private readonly defaultLimits: ILimits;
   private readonly memberLimits: ILimits;
+  private readonly reserved: IDirectoryOptions['reserved'];
   private readonly maxProjectsPerAccount: number;
   private readonly maxConnectionsPerProject: number;
   private readonly lockConnectionKinds: boolean;
@@ -49,6 +50,7 @@ export class Directory implements IDirectory {
   ) {
     this.keyPrefix = options.keyPrefix ?? 'sk_';
     this.defaultLimits = options.defaultLimits ?? DEFAULT_LIMITS;
+    this.reserved = options.reserved;
     this.memberLimits = options.memberLimits ?? MEMBER_LIMITS;
     this.maxProjectsPerAccount = options.maxProjectsPerAccount ?? MEMBER_PROJECTS;
     this.maxConnectionsPerProject = options.maxConnectionsPerProject ?? 20;
@@ -83,17 +85,31 @@ export class Directory implements IDirectory {
       }
       await tx.putProject(project);
     });
-    return project;
+    return this.present(project);
   }
 
-  listProjects(ownerId?: string): Promise<IProject[]> {
-    return this.storage.transaction((tx) =>
+  /** Only project responses carry an allocation. Mutations and backups read the original record. */
+  private present(project: IProject): IProject {
+    const grant = project.ownerId ? this.reserved?.(project.ownerId, project.id) : undefined;
+    if (!grant) return project;
+    const { units, concurrent } = grant.project;
+    return {
+      ...project,
+      effectiveLimits: { dailyUnitLimit: units, maxConcurrentRuns: concurrent },
+    };
+  }
+
+  async listProjects(ownerId?: string): Promise<IProject[]> {
+    const projects = await this.storage.transaction((tx) =>
       ownerId ? tx.listProjectsByOwner(ownerId) : tx.listProjects(),
     );
+    return projects.map((project) => this.present(project));
   }
 
   getProject(id: string): Promise<IProject> {
-    return this.storage.transaction(async (tx) => requireProject(await tx.getProject(id)));
+    return this.storage.transaction(async (tx) =>
+      this.present(requireProject(await tx.getProject(id))),
+    );
   }
 
   setLimits(id: string, limits: Partial<ILimits>): Promise<IProject> {
@@ -101,7 +117,7 @@ export class Directory implements IDirectory {
       const project = requireProject(await tx.getProject(id));
       const next = { ...project, limits: { ...project.limits, ...limits } };
       await tx.putProject(next);
-      return next;
+      return this.present(next);
     });
   }
 
@@ -109,7 +125,7 @@ export class Directory implements IDirectory {
     return this.storage.transaction(async (tx) => {
       const next = { ...requireProject(await tx.getProject(id)), status };
       await tx.putProject(next);
-      return next;
+      return this.present(next);
     });
   }
 
@@ -300,10 +316,10 @@ export class Directory implements IDirectory {
     await this.storage.transaction(async (tx) => {
       requireProject(await tx.getProject(id));
       // A run still working would settle into nothing, and its spend would never be metered.
-      if (await tx.hasRunningRun(id))
+      if (await tx.hasBlockingRun(id))
         throw new DomainError(
           'run_conflict',
-          'A run is still working; try again when it has ended',
+          'Cancel or finish active and reserved runs before deleting',
         );
       await tx.deleteProject(id);
     });

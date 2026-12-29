@@ -1,5 +1,5 @@
 import { mailboxOf } from '../domain/address.js';
-import { accountUsageKey } from '../domain/records.js';
+import { accountUsageKey, reservationDayKey } from '../domain/records.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
 import type { IRunRecords } from './ports.js';
 
@@ -13,9 +13,11 @@ export async function accountDayKey(
   records: Pick<IRunRecords, 'getAccount'>,
   ownerId: string,
   secretBox: ISecretBox | undefined,
+  reserved = false,
 ): Promise<string> {
   const email = secretBox && (await records.getAccount(ownerId))?.email;
-  return accountUsageKey(
+  const key = accountUsageKey(
     secretBox && email ? await secretBox.mark(`account-day:${mailboxOf(email)}`) : ownerId,
   );
+  return reserved ? reservationDayKey(key) : key;
 }

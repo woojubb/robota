@@ -11,6 +11,7 @@ import { serveFetch } from '@robota-sdk/agent-platform/node';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { readConfig } from '../src/config.js';
+import { hostedResources } from '../src/resource-policy.js';
 import { bindings } from '../src/executor.js';
 import { checkAssistant } from './assistant-check.mjs';
 import { checkGuide } from './guide-check.mjs';
@@ -36,6 +37,8 @@ async function platform(overrides: Partial<IStandaloneHostOptions> = {}) {
         ROBOTA_SERVER_EXECUTOR: 'fixture',
       }),
     ),
+    resources: hostedResources,
+    clock: () => new Date('2026-12-31T12:00:00.000Z'),
     operatorTokens: [OPERATOR],
     ...overrides,
   });
@@ -86,6 +89,9 @@ describe('the delivered retirement route', () => {
         [MAX_BODY_BYTES + 16, 413, 'payload_too_large'],
       ]);
       expect(retire).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledWith(
+        expect.stringMatching(/supply verified.*collection disabled/i),
+      );
       const { runs } = await host.ledger.list(project.id, { limit: 10 });
       expect(runs).toMatchObject([{ status: 'succeeded' }]);
       expect(log).toHaveBeenCalledWith(

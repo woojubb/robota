@@ -1,6 +1,7 @@
 /* A project stays identifiable when its settings, usage or runs fill the page. */
 .project-workspace,
-.project-list {
+.project-list,
+.supply {
   --project-line: var(--border-width, 0.0625rem) solid var(--rule);
   --project-radius: var(--radius-container, 0.75rem);
   --project-inset: var(--spacing-5, 1.25rem);

@@ -7,7 +7,8 @@ import {
 } from '../../contracts/index.js';
 import { el, field, link, table } from '../dom.js';
 import { icon } from '../icons.js';
-import { client, onSubmit } from '../state.js';
+import { client, onSubmit, state } from '../state.js';
+import { budgetLink } from './supply.js';
 
 /** Keep every reported millionth, even when formatting the total would round a decimal dollar. */
 function dollars(micros: number): string {
@@ -87,7 +88,7 @@ function choices(select: HTMLSelectElement, label: string, values: string[]): vo
   );
 }
 
-export async function resourceUsage(projectId: string): Promise<HTMLElement> {
+export async function resourceUsage(projectId: string, ownerId?: string): Promise<HTMLElement> {
   const today = new Date();
   const to = el('input', { type: 'date', required: true, value: today.toISOString().slice(0, 10) });
   today.setUTCDate(today.getUTCDate() - 29);
@@ -152,7 +153,10 @@ export async function resourceUsage(projectId: string): Promise<HTMLElement> {
     }
   };
   onSubmit(form, apply, error, refresh);
-  await refresh();
+  const [, budget] = await Promise.all([
+    refresh(),
+    ownerId && ownerId === state.session.account?.id ? budgetLink() : null,
+  ]);
   return el(
     'div',
     { class: 'usage' },
@@ -160,7 +164,8 @@ export async function resourceUsage(projectId: string): Promise<HTMLElement> {
     el(
       'p',
       { class: 'muted' },
-      `Choose up to ${MAX_RESOURCE_DAYS} days, including both dates. Provider costs are separate from your plan and daily limits.`,
+      `Choose up to ${MAX_RESOURCE_DAYS} days, including both dates. Provider costs are separate from your plan and daily limits. `,
+      budget,
     ),
     form,
     error,

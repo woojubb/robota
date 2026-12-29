@@ -1,7 +1,7 @@
 /** A project's settings: what it is, the limits (which an operator may change), and deleting it. */
 import type { IProjectView } from '../../contracts/index.js';
 import { copyButton, el, facts, field, instant } from '../dom.js';
-import { count } from '../format.js';
+import { count, effectiveLimits } from '../format.js';
 import { client, goOn, guard, isAdmin, onSubmit } from '../state.js';
 
 export function settings(project: IProjectView): HTMLElement {
@@ -20,8 +20,11 @@ export function settings(project: IProjectView): HTMLElement {
         ],
         ['Created', instant(project.createdAt)],
         ['Status', project.status === 'active' ? 'Active' : 'Suspended'],
-        ['Runs at a time', String(project.limits.maxConcurrentRuns)],
-        ['Daily limit', `${count(project.limits.dailyUnitLimit, 'unit')} for each capability`],
+        ['Runs at a time', String(effectiveLimits(project).maxConcurrentRuns)],
+        [
+          'Daily limit',
+          `${count(effectiveLimits(project).dailyUnitLimit, 'unit')} for each capability`,
+        ],
       ]),
     ),
     isAdmin() ? operatorControls(project) : null,
@@ -141,6 +144,9 @@ function operatorControls(project: IProjectView): HTMLElement {
       { class: 'muted' },
       'Only operators see this. A suspended project is refused new runs; its data stays.',
     ),
+    project.effectiveLimits
+      ? el('p', { class: 'muted' }, 'These defaults take effect when the host allocation ends.')
+      : null,
     form,
     toggle,
   );

@@ -43,11 +43,17 @@ export interface IApiKey {
 }
 
 export interface IRunRef {
+  /** Assigned by the host at admission. Never read from a submission. */
+  reserved?: true;
   projectId: string;
   runId: string;
 }
 
 export interface IRun {
+  /** Route every segment and redispatch through the original execution pool. */
+  reserved?: true;
+  /** Units held for the current running segment, released at the end of the segment. */
+  reservedAllowance?: number;
   id: string;
   projectId: string;
   capability: string;
@@ -195,6 +201,11 @@ export const accountUsageKey = (mark: string): string => `${ACCOUNT_USAGE_PREFIX
 export const ACCOUNT_USAGE_PREFIX = 'account:';
 /** The first key after every account's, so a store reads their rows as one range. */
 export const ACCOUNT_USAGE_END = 'account;';
+
+/** Separate daily counters so reserved work never consumes anyone's shared allowance. */
+export const RESERVATION_PREFIX = 'reserved:';
+export const RESERVATION_END = 'reserved;';
+export const reservationDayKey = (key: string): string => RESERVATION_PREFIX + key;
 
 /** One capability's totals for one project on one UTC day. */
 export interface IDayTotals {

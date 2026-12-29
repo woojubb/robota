@@ -10,6 +10,7 @@ export const CONTRACT_VERSION = 'v1';
 /** Inclusive so one report can cover an entire leap year. */
 export const MAX_RESOURCE_DAYS = 366;
 export type * from './resources.js';
+export type * from './supply.js';
 
 export const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 /** The pattern in words, for whoever broke it. */
@@ -242,6 +243,8 @@ export interface IProjectView {
   name: string;
   status: TProjectStatus;
   limits: ILimits;
+  /** Read-only host allocation. The stored limits remain the defaults an operator can edit. */
+  readonly effectiveLimits?: ILimits;
   createdAt: string;
   /** The account that owns it; absent for a project an operator created for no one. */
   ownerId?: string;
@@ -291,6 +294,10 @@ export interface IUsageView {
   projectId: string;
   day: string;
   dailyUnitLimit: number;
+  /** Present for a separate host allocation. Its starts and units are isolated from the shared pool. */
+  maxConcurrentRuns?: number;
+  dailyRunLimit?: number;
+  admitted?: Record<string, { units: number; runs: number }>;
   /** Per capability: units are only comparable within one capability. */
   capabilities: Record<string, { units: number; runs: number }>;
   /**

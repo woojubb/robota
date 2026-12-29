@@ -21,6 +21,7 @@ import {
 import { accountPage } from './views/account.js';
 import { adminPage } from './views/admin.js';
 import { guide, showSection } from './views/guide.js';
+import { budgetPage, catalog } from './views/supply.js';
 import { landing } from './views/landing.js';
 import { projectList, projectPage } from './views/projects.js';
 import { checkEmail, choosePassword, forgot, signIn, signUp } from './views/sign-in.js';
@@ -105,7 +106,7 @@ async function view(path: string[]): Promise<HTMLElement> {
   const [page = '', id, tab, detail] = path;
   const { session } = state;
   if (page === 'docs') return guide();
-  if (page === 'plan' && links.offer.title) return landing(title);
+  if (page === 'plan') return landing(title, await catalog());
   if (page === 'confirm' || page === 'reset')
     return choosePassword(page, takeToken(page, id), page === 'reset' ? goBack : enter);
   if (!session.signedIn) {
@@ -119,7 +120,7 @@ async function view(path: string[]): Promise<HTMLElement> {
       return signIn(goBack);
     return landing(title);
   }
-  if (page === 'account') return accountPage(signOut);
+  if (page === 'account') return id === 'budget' ? budgetPage() : accountPage(signOut);
   if (page === 'admin' && isAdmin()) return adminPage();
   if (page === 'projects' && id) return projectPage(id, tab, detail);
   return projectList();

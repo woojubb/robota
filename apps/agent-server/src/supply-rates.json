@@ -1,0 +1,125 @@
+{
+  "id": "console-krw-2026-12-29-v1",
+  "quoteEffectiveFrom": "2026-12-29",
+  "status": "approved_supply_rates",
+  "ownerApproval": "approved",
+  "chargeEffectiveFrom": null,
+  "liveBilling": false,
+  "currency": "KRW",
+  "tax": "excluded",
+  "scope": "operator account, all projects combined, UTC calendar month",
+  "model": "anthropic/claude-haiku-5.5",
+  "freeMonthlyKrw": 1000,
+  "monthlyBaseKrw": 0,
+  "monthlyPaidIncludedKrw": 0,
+  "defaultPaidSpendCapKrw": 0,
+  "automaticRecharge": false,
+  "automaticOverage": false,
+  "payment": "manual_prepaid",
+  "minimumTopUpKrw": 10000,
+  "topUpIncrementKrw": 1000,
+  "paidBalanceCarries": true,
+  "freeCreditCarries": false,
+  "freeRefresh": "00:00 UTC on the first of each month",
+  "alertsPercent": [
+    70,
+    90,
+    100
+  ],
+  "longContext": {
+    "aboveInputTokensIncludingCache": 100000,
+    "allTokenRatesMultiplier": 5,
+    "appliesTo": "individual model call"
+  },
+  "ratesKrwPerMillionTokens": {
+    "input": 250,
+    "output": 1250,
+    "cacheRead": 25,
+    "cacheWrite5m": 312.5,
+    "cacheWrite1h": 500
+  },
+  "ratesKrwPerUnit": {
+    "modelCall": 0.5,
+    "paidSearch": 16,
+    "readPage": 1,
+    "browserPage": 3,
+    "scheduledOccurrence": 0.2,
+    "acceptedMessage": 1.5
+  },
+  "limits": {
+    "clock": "UTC",
+    "projectsPerAccount": 3,
+    "runsPerDay": "all capabilities combined",
+    "unitsPerDay": "per capability, model input including cache plus output",
+    "free": {
+      "account": {
+        "runs": 100,
+        "units": 1000000,
+        "concurrent": 3
+      },
+      "project": {
+        "runs": 100,
+        "units": 1000000,
+        "concurrent": 1
+      },
+      "sharedPool": {
+        "runs": 500,
+        "units": 2000000,
+        "memberAdmissionBelow": 10
+      }
+    },
+    "prepaidTarget": {
+      "account": {
+        "runs": 3000,
+        "units": 30000000,
+        "concurrent": 6
+      },
+      "project": {
+        "runs": 2000,
+        "units": 20000000,
+        "concurrent": 4
+      },
+      "availableNow": false
+    },
+    "searchPerRun": 1,
+    "pagesPerRun": 2,
+    "retentionDays": 30
+  },
+  "settlement": {
+    "round": "account net once to nearest KRW half up after free credit",
+    "hardCap": "use exact sub-won exposure before rounding, signed/confirmed budgets only",
+    "unknown": "hold, never bill without proof",
+    "search": "one nonempty delivered paid logical result, including helper and fallback, excluding main model calls",
+    "page": "read or browser, never both for same delivered content",
+    "schedule": "told occurrence, operator projects only",
+    "email": "accepted logical message, operator projects only",
+    "retries": "no extra charge for internal replay or retry, retain operation identity",
+    "cutover": "UTC month start after separate affirmative activation, verified controls and at least 30 days notice"
+  },
+  "examples": {
+    "completed": [
+      14000,
+      32000
+    ],
+    "inputTokens": 5366,
+    "outputTokens": 900,
+    "callsPerBaseRun": 1,
+    "searchExtraCalls": 1,
+    "searchExtraTokens": [
+      "zero_increment_lower_bound",
+      "repeat_input_output_sensitivity"
+    ],
+    "searchPercent": [
+      0,
+      10,
+      100
+    ],
+    "days": 28,
+    "capacityMarginPercent": 30,
+    "peakArrivalFactor": 10,
+    "occupancySeconds": 10
+  },
+  "approvedOn": "2026-12-29",
+  "approvalScope": "Operator supply schedule only. No payment collection, automatic enrollment or paid activation.",
+  "automaticEnrollment": false
+}

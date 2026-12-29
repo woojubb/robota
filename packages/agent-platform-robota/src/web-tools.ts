@@ -1,3 +1,4 @@
+import { isMicroUsdAmount, isTokenCount } from '@robota-sdk/agent-core';
 import { ExecutionError } from '@robota-sdk/agent-platform';
 
 import { browserDestination, browserView } from './browser-page.js';
@@ -36,14 +37,21 @@ import {
 import { projectQuery } from './project-web-execution.js';
 import { privateKindIn } from './contract/withheld-words.js';
 
+export type TWebUnit = 'paidSearch' | 'unverifiedSearches' | 'readPage' | 'browserPage';
+
 export interface IWebTools {
   tools: IAgentTool[];
   use: IWebUse;
   close(): Promise<void>;
-  call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<IWebOutcome>;
+  call(
+    name: string,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ): Promise<IWebOutcome & { unit?: TWebUnit }>;
 }
 
 interface IWebToolsOptions {
+  supply?: boolean;
   /** Only project web runs use an owner-revocable grant and a query scoped to this turn. */
   checkGrant?: () => Promise<void>;
   weather?: IWeatherAccess;
@@ -117,14 +125,20 @@ export function createWebTools(
   const { bounds, withhold, said, spending, checkGrant } = options;
   const projectWeb = !!checkGrant;
   const publicOnly = !!projectWeb || bounds.browser;
-  const recordCharge = (charge: TWebCharge) =>
-    spending({
-      ...charge,
-      ...(charge.chargeMicroUsd !== undefined ? { webChargeMicroUsd: charge.chargeMicroUsd } : {}),
-      ...(charge.unstatedCharges !== undefined
-        ? { webUnstatedCharges: charge.unstatedCharges }
-        : {}),
+  const receipt = (unit: TWebUnit) => (options.supply ? { unit } : {});
+  const recordCharge = ({ chargeMicroUsd, unstatedCharges }: TWebCharge) => {
+    const complete =
+      (chargeMicroUsd === undefined || isMicroUsdAmount(chargeMicroUsd)) &&
+      (unstatedCharges === undefined || isTokenCount(unstatedCharges));
+    if (!complete) return spending({ unstatedCharges: 1, webUnstatedCharges: 1 });
+    // Allow only provider cost fields across this boundary.
+    return spending({
+      ...(chargeMicroUsd !== undefined ? { chargeMicroUsd } : {}),
+      ...(unstatedCharges !== undefined ? { unstatedCharges } : {}),
+      ...(chargeMicroUsd !== undefined ? { webChargeMicroUsd: chargeMicroUsd } : {}),
+      ...(unstatedCharges !== undefined ? { webUnstatedCharges: unstatedCharges } : {}),
     });
+  };
   const siteOnly = publicOnly && !!siteRequest(options.currentInput ?? '');
   const use: IWebUse = structuredClone(
     options.use ?? { searches: 0, pages: 0, refused: 0, found: [] },
@@ -154,8 +168,9 @@ export function createWebTools(
     stopWhenCancelled(signal);
     let results: IWebResult[];
     let charge: TWebCharge | undefined;
+    let paidResult: boolean | undefined;
     try {
-      ({ results, charge } = await access.search(query, {
+      ({ results, charge, paidResult } = await access.search(query, {
         limit: MAX_RESULTS,
         signal,
         ...(checkGrant ? { beforeAttempt: checkGrant } : {}),
@@ -182,7 +197,15 @@ export function createWebTools(
     if (shown.length === 0)
       return { text: 'The search found nothing. Other words may.', isError: false };
     use.found = [...new Set([...use.found, ...shown.map((result) => result.url)])];
+    // A free result never inherits a paid attempt. Incomplete provider costs stay on hold.
+    const evidence = () => {
+      if (access.freeSearchOnly || paidResult === false || (!charge && !paidResult)) return {};
+      if (!isMicroUsdAmount(charge?.chargeMicroUsd) || (charge.unstatedCharges ?? 0) !== 0)
+        return receipt('unverifiedSearches');
+      return charge.chargeMicroUsd > 0 ? receipt('paidSearch') : {};
+    };
     return {
+      ...evidence(),
       text: [RESULTS_HEAD, ...shown.map((result) => JSON.stringify(result))].join('\n'),
       isError: false,
       sources: shown.map(sourceOf),
@@ -292,7 +315,7 @@ export function createWebTools(
           unused = undefined;
         }
         use.position = next.position;
-        return next.result;
+        return { ...next.result, ...receipt('browserPage') };
       } catch {
         stopWhenCancelled(signal);
         return failed(REFUSED.unreachable);
@@ -324,6 +347,7 @@ export function createWebTools(
     const cut = page.cut || text.length > MAX_PAGE_CHARS;
     const about = JSON.stringify({ ...source, ...(cut ? { cut: true } : {}) });
     return {
+      ...receipt('readPage'),
       text: [PAGE_HEAD, about, text.slice(0, MAX_PAGE_CHARS)].join('\n'),
       isError: false,
       sources: [source],
