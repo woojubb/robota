@@ -69,3 +69,10 @@ it('shows effective limits throughout the console while the operator edits the s
     ),
   ).toEqual(['1', '1000000']);
 });
+
+it('identifies an allocation by its directory owner only under operator controls', () => {
+  expect(settings(project).textContent).not.toContain('Owner ID');
+  state.session.principal = 'operator';
+  expect(settings(project).textContent).toContain('Owner IDowner');
+  expect(settings({ ...project, ownerId: undefined }).textContent).not.toContain('Owner ID');
+});

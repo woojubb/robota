@@ -6,7 +6,12 @@ import type {
 } from '../contracts/supply.js';
 import { DomainError } from '../kernel/errors.js';
 
-export interface ISettlementPolicy {
+export interface ISponsorship {
+  /** Trusted monthly gross limit for this owner and project. Omit to use the account budget. */
+  sponsoredMonthlyUsdCents?: (ownerId: string, projectId: string) => number | undefined;
+}
+
+export interface ISettlementPolicy extends ISponsorship {
   version: string;
   freeMonthlyUsdCents: number;
   minimumTopUpUsdCents: number;
@@ -34,6 +39,8 @@ export interface IReservation {
 
 export interface ISettlementOperation extends IReservation {
   kind: 'operation';
+  /** The funding source is fixed at admission, even if the host revokes the grant later. */
+  sponsored?: true;
   version: string;
   month: string;
   initialPicoUsd: string;
@@ -47,6 +54,7 @@ export type TSettlementRecord =
   | ISettlementWallet
   | ISettlementMonth
   | ISettlementOperation
+  | (ISupplyTotals & { kind: 'sponsorship'; version: string })
   | { kind: 'credit'; amountPicoUsd: string; createdAt: string; refundedAt?: string }
   | { kind: 'receipt' };
 
@@ -105,6 +113,28 @@ function refuse(month: string, reason: string): never {
   });
 }
 
+function updateTotals(totals: ISupplyTotals, reserveDelta: bigint, grossDelta: bigint) {
+  totals.grossPicoUsd = String(BigInt(totals.grossPicoUsd) + grossDelta);
+  totals.reservedPicoUsd = String(BigInt(totals.reservedPicoUsd) + reserveDelta);
+}
+
+/** Sponsor exposure includes every pending hold. Completing old work requires no new authority. */
+export function postSponsored(
+  totals: ISupplyTotals,
+  op: ISettlementOperation,
+  reserveDelta: bigint,
+  grossDelta: bigint,
+  limitUsdCents?: number,
+): void {
+  updateTotals(totals, reserveDelta, grossDelta);
+  if (op.status !== 'reserved') return;
+  if (limitUsdCents === undefined)
+    throw new DomainError('quota_exceeded', 'Project sponsorship unavailable', {
+      reason: 'reservation-unavailable',
+    });
+  if (exposure(totals) > usdCents(limitUsdCents)) refuse(op.month, 'sponsored_spend_cap');
+}
+
 /** Called only on detached records inside the transaction. Failure leaves no partial posting. */
 export function post(
   month: ISettlementMonth,
@@ -116,10 +146,8 @@ export function post(
 ): void {
   const previous = amounts(month);
   const project = projectTotals(month, projectId);
-  for (const totals of [month, project]) {
-    totals.grossPicoUsd = String(BigInt(totals.grossPicoUsd) + grossDelta);
-    totals.reservedPicoUsd = String(BigInt(totals.reservedPicoUsd) + reserveDelta);
-  }
+  updateTotals(month, reserveDelta, grossDelta);
+  updateTotals(project, reserveDelta, grossDelta);
   const next = amounts(month);
   const available =
     BigInt(wallet.balancePicoUsd) -

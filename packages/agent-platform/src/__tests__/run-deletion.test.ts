@@ -660,10 +660,13 @@ it('upgrades an existing SQLite store and keeps a retired id across reopen', asy
     transaction: <T>(work: () => Promise<T>) => work(),
   };
   const opened = new SqliteStorage(sql);
-  expect(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value).toBe('4');
+  expect(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value).toBe('5');
   await opened.transaction((tx) => tx.putRetiredRun('project', 'run-00000001', 'original-body'));
   const reopened = new SqliteStorage(sql);
   expect(await reopened.transaction((tx) => tx.getRetiredRun('project', 'run-00000001'))).toBe(
     'original-body',
   );
+  db.exec("UPDATE meta SET value = '999' WHERE key = 'schema_version'");
+  expect(() => new SqliteStorage(sql)).toThrow(/newer version/);
+  db.close();
 });

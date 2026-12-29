@@ -23,7 +23,10 @@ const request = (id: string, cents: number, projectId = 'p') => ({
   identity: 'digest-' + id,
 });
 
-async function open(store: IRecordStorage) {
+async function open(
+  store: IRecordStorage,
+  sponsoredMonthlyUsdCents?: (ownerId: string, projectId: string) => number | undefined,
+) {
   await store.transaction(async (tx) => {
     await tx.putAccount({
       id: 'a',
@@ -45,7 +48,9 @@ async function open(store: IRecordStorage) {
     }
   });
   return <T>(work: (s: Settlement) => Promise<T>, at = december) =>
-    store.transaction((tx) => work(new Settlement(tx, policy, at)));
+    store.transaction((tx) =>
+      work(new Settlement(tx, { ...policy, sponsoredMonthlyUsdCents }, at)),
+    );
 }
 
 describe.each(STORAGES)('account settlement in %s', (_name, make) => {
@@ -123,6 +128,65 @@ describe.each(STORAGES)('account settlement in %s', (_name, make) => {
       await expect(credit(invalid)).rejects.toMatchObject({ code: 'invalid_request' });
     expect((await credit(667)).balancePicoUsd).toBe('6670000000000');
     expect((await credit(734)).balancePicoUsd).toBe('14010000000000');
+  });
+
+  it('holds the last sponsored amount once, separately from other projects and the next UTC month', async () => {
+    const run = await open(make(), (owner, project) =>
+      owner === 'a' && project === 'p' ? 1200 : undefined,
+    );
+    await run((s) => s.reserve('a', request('personal', 1000, 'q')));
+    const personal = await run((s) => s.view('a'));
+    const attempts = await Promise.allSettled(
+      ['one', 'two'].map((id) => run((s) => s.reserve('a', request(id, 1200)))),
+    );
+    const winners = attempts.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    expect(winners).toHaveLength(1);
+    const { id } = winners[0]!;
+    await run((s) => s.settle('a', 'p', id, null));
+    await expect(
+      run((s) => s.reserve('a', { ...request('extra', 0), maximumPicoUsd: '1' })),
+    ).rejects.toMatchObject({ detail: { reason: 'sponsored_spend_cap', resetsAt: january } });
+    await run((s) => s.reserve('a', request('next', 1200)), january);
+    await run((s) => s.settle('a', 'p', id, pico(1200)), january);
+    await run((s) => s.reverse('a', 'p', id), january);
+    await expect(run((s) => s.reserve('a', request('extra', 1)), january)).rejects.toMatchObject({
+      code: 'quota_exceeded',
+    });
+    expect(await run((s) => s.view('a', '2026-12'), january)).toEqual(personal);
+    expect(await run((s) => s.view('a'), january)).toMatchObject({
+      grossPicoUsd: '0',
+      reservedPicoUsd: '0',
+    });
+  });
+
+  it('keeps a sponsorship bound to its original operation through reduction and revocation', async () => {
+    let cap: number | undefined = 500;
+    const run = await open(make(), () => cap);
+    await run((s) => s.credit('a', 'personal', 10000));
+    const personal = await run((s) => s.setCap('a', 10000));
+    await run((s) => s.reserve('a', request('one', 300)));
+    await run((s) => s.reserve('a', request('two', 200)));
+    cap = 400;
+    await expect(run((s) => s.adjust('a', 'p', 'one', pico(250)))).rejects.toMatchObject({
+      detail: { reason: 'sponsored_spend_cap' },
+    });
+    await run((s) => s.adjust('a', 'p', 'one', pico(200)));
+    cap = undefined;
+    await expect(run((s) => s.adjust('a', 'p', 'one', pico(1)))).rejects.toMatchObject({
+      code: 'quota_exceeded',
+    });
+    await run((s) => s.release('a', 'p', 'two'));
+    const receipt = await run((s) => s.settle('a', 'p', 'one', pico(125)));
+    expect(await run((s) => s.reserve('a', request('one', 300)))).toEqual(receipt);
+    await expect(run((s) => s.reserve('a', request('one', 125)))).rejects.toMatchObject({
+      code: 'run_conflict',
+    });
+    cap = 400;
+    await run((s) => s.reserve('a', request('three', 275)));
+    await expect(run((s) => s.reserve('a', request('four', 1)))).rejects.toMatchObject({
+      code: 'quota_exceeded',
+    });
+    expect(await run((s) => s.view('a'))).toEqual(personal);
   });
 
   it('shares free credit across projects and serializes simultaneous claims down to a picodollar', async () => {
