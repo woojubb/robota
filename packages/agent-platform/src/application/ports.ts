@@ -11,6 +11,7 @@ import type {
   TRouteAuth,
   TRouteName,
 } from '../contracts/index.js';
+import type { TSettlementRecord } from '../domain/settlement.js';
 import type { ICapability } from '../domain/capability.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
 import type { IAccountState } from './services.js';
@@ -57,6 +58,10 @@ export interface IDirectoryRecords {
 }
 
 export interface IRunRecords {
+  listProjectsByOwner(ownerId: string): Promise<IProject[]>;
+  /** Settlements and the work they authorize share one serializable commit. */
+  getSettlement(accountId: string, key: string): Promise<TSettlementRecord | undefined>;
+  putSettlement(accountId: string, key: string, value: TSettlementRecord): Promise<void>;
   /** Admission reads the project's status and limits in the same transaction as the run it admits. */
   getProject(id: string): Promise<IProject | undefined>;
   /** The project's owner, whose day is counted by their address. */
@@ -82,8 +87,10 @@ export interface IRunRecords {
     options: { limit: number; before?: { createdAt: string; id: string } },
   ): Promise<IRun[]>;
   countActiveRuns(projectId: string): Promise<number>;
-  /** Queued and running runs across every project. */
-  countAllActiveRuns(): Promise<number>;
+  /** Queued and running runs across every project, optionally restricted to one executor pool. */
+  countAllActiveRuns(reserved?: boolean): Promise<number>;
+  /** Active reservations of one owner, including the units held by running segments only. */
+  activeReservations(ownerId: string): Promise<{ projectId: string; capability: string; held: number }[]>;
   /**
    * The units of `capability` settled on `day` over every account's usage rows, which a member's
    * settled segments add to next to their project's; projects an operator created for no one are not
@@ -141,8 +148,8 @@ export interface IAccountRecords {
   /** Oldest first. */
   listAccounts(): Promise<IAccount[]>;
   /**
-   * Removes the account record only; its projects are removed with `deleteProject`, and its usage
-   * rows stay.
+   * Removes the account and its private settlement records. Its projects are removed with
+   * `deleteProject`, and its daily usage rows stay.
    */
   deleteAccount(id: string): Promise<void>;
   /** Unconfirmed accounts created before `iso`, oldest first, at most `limit`. */
@@ -173,7 +180,22 @@ export type IRecordStorage = ITransactional<IRecordTx>;
 // Admission. The default policy enforces the project's limits; a deployment brings plans, monthly
 // quotas or prepaid credit by replacing it.
 
+export interface ICapacityLimits {
+  runs: number;
+  units: number;
+  concurrent: number;
+}
+
+export interface IReservedCapacity {
+  project: ICapacityLimits;
+  account: ICapacityLimits;
+}
+
+/** Deployment-owned allocation. Both identifiers are from the directory. */
+export type TReservation = (ownerId: string, projectId: string) => IReservedCapacity | undefined;
+
 export interface IAdmissionInput {
+  reserved?: true;
   project: IProject;
   capability: string;
   /** The key of the day rows that count the project's owner; absent for a project an operator made. */
@@ -185,6 +207,7 @@ export interface IAdmissionInput {
     IRunRecords,
     | 'countActiveRuns'
     | 'countAllActiveRuns'
+    | 'activeReservations'
     | 'sumOwnedDay'
     | 'countOwnedRuns'
     | 'getDay'
@@ -202,6 +225,8 @@ export interface IRefusal {
 }
 
 export interface IAdmissionPolicy {
+  /** The host's optional allocation of a separate pool, fixed for the life of each run. */
+  reserved?: TReservation;
   /**
    * Undefined admits the run. It runs inside the admission transaction, so it should read from
    * `records` and keep slow external calls out: a single-writer store holds every other transaction

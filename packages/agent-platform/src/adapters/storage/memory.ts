@@ -1,3 +1,4 @@
+import type { TSettlementRecord } from '../../domain/settlement.js';
 import type { IRunEvent, IResourceEvent } from '../../contracts/index.js';
 import type { IRecordStorage, IRecordTx } from '../../application/ports.js';
 import type {
@@ -10,13 +11,14 @@ import type {
   IRunRef,
   IWebhook,
 } from '../../domain/records.js';
-import { ACCOUNT_USAGE_PREFIX } from '../../domain/records.js';
+import { ACCOUNT_USAGE_PREFIX, RESERVATION_PREFIX } from '../../domain/records.js';
 import { isActive } from '../../domain/run.js';
 import { utf8Length } from '../../kernel/body.js';
 import { createSerialQueue } from '../../kernel/serial.js';
 
 interface IState {
   accounts: Map<string, IAccount>;
+  settlements: Map<string, TSettlementRecord>;
   projects: Map<string, IProject>;
   keys: Map<string, IApiKey>;
   connections: Map<string, IConnection>;
@@ -33,6 +35,7 @@ interface IState {
 export class MemoryStorage implements IRecordStorage {
   private readonly state: IState = {
     accounts: new Map(),
+    settlements: new Map(),
     projects: new Map(),
     keys: new Map(),
     connections: new Map(),
@@ -61,6 +64,7 @@ export class MemoryStorage implements IRecordStorage {
   private tx(undo: (() => void)[]): IRecordTx {
     const {
       accounts,
+      settlements,
       projects,
       keys,
       connections,
@@ -86,7 +90,7 @@ export class MemoryStorage implements IRecordStorage {
       map.delete(at);
     };
     const refs = (matching: IRun[], limit: number): IRunRef[] =>
-      matching.slice(0, limit).map((run) => ({ projectId: run.projectId, runId: run.id }));
+      matching.slice(0, limit).map((run) => ({ projectId: run.projectId, runId: run.id, ...(run.reserved ? { reserved: run.reserved } : {}) }));
     const all = (): IRun[] => [...runs.values()];
     return {
       getProject: async (id) => clone(projects.get(id)),
@@ -102,7 +106,12 @@ export class MemoryStorage implements IRecordStorage {
         clone([...accounts.values()].find((account) => account.email === email)),
       putAccount: async (account) => write(accounts, account.id, account),
       listAccounts: async () => [...accounts.values()].sort(byCreated).map(clone),
-      deleteAccount: async (id) => remove(accounts, id),
+      getSettlement: async (id, at) => clone(settlements.get(key(id, at))),
+      putSettlement: async (id, at, value) => write(settlements, key(id, at), value),
+      deleteAccount: async (id) => {
+        for (const at of settlements.keys()) if (at.startsWith(`${id}/`)) remove(settlements, at);
+        remove(accounts, id);
+      },
       listUnconfirmedBefore: async (iso, limit) =>
         [...accounts.values()]
           .filter((account) => account.status === 'unconfirmed' && account.createdAt < iso)
@@ -179,7 +188,12 @@ export class MemoryStorage implements IRecordStorage {
           .map(clone),
       countActiveRuns: async (projectId) =>
         all().filter((run) => run.projectId === projectId && isActive(run)).length,
-      countAllActiveRuns: async () => all().filter(isActive).length,
+      countAllActiveRuns: async (reserved) =>
+        all().filter((run) => isActive(run) && (reserved === undefined || !!run.reserved === reserved)).length,
+      activeReservations: async (ownerId) =>
+        all().filter((run) => run.reserved && isActive(run) && projects.get(run.projectId)?.ownerId === ownerId)
+          .map((run) => ({projectId: run.projectId, capability: run.capability,
+            held: run.status === 'running' ? run.reservedAllowance ?? 0 : 0})),
       sumOwnedDay: async (day, capability) =>
         [...days.entries()]
           .filter(
@@ -194,7 +208,7 @@ export class MemoryStorage implements IRecordStorage {
           .reduce((sum, [, totals]) => sum + totals.runs, 0),
       dropOwnedDaysBefore: async (day) => {
         for (const at of [...days.keys()])
-          if (at.startsWith(ACCOUNT_USAGE_PREFIX) && (at.split('/')[1] ?? '') < day)
+          if ((at.startsWith(ACCOUNT_USAGE_PREFIX) || at.startsWith(RESERVATION_PREFIX)) && (at.split('/')[1] ?? '') < day)
             remove(days, at);
       },
       finishedBefore: async (iso, limit) =>

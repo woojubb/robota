@@ -54,6 +54,7 @@ export {
 export { UNKNOWN_USAGE, addUsage, type ISettlement } from './domain/run.js';
 export { previewResourceCharges, type IResourceRates } from './domain/resource-pricing.js';
 
+export { withReservedCapacity } from './application/reserved-capacity.js';
 export {
   deploymentRunCap,
   memberDailyCap,
@@ -72,6 +73,8 @@ export { Directory } from './application/directory.js';
 export { Backup } from './application/backup.js';
 export { Keyring } from './application/keyring.js';
 export { Ledger, type ILedgerOptions } from './application/ledger.js';
+export type { ISupplyPolicy } from './domain/supply.js';
+export { Settlement } from './application/settlement.js';
 export type { IResourcePolicy } from './application/resource-usage.js';
 export { Members, type IDayCeiling, type IMemberCeilings } from './application/members.js';
 export {
@@ -85,6 +88,8 @@ export {
   type IAccountsOptions,
   type IAdmissionInput,
   type IAdmissionPolicy,
+  type IReservedCapacity,
+  type TReservation,
   type IAuthenticator,
   type ISessions,
   type IAuthorizer,

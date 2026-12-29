@@ -2,7 +2,7 @@ import { systemClock, utcDay, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
 import { accountDayKey } from './account-day.js';
-import type { IRunRecords, ITransactional } from './ports.js';
+import type { IRunRecords, ITransactional, TReservation } from './ports.js';
 import type { IMembers, IMemberUsage } from './services.js';
 
 /** What a deployment's admission lets a UTC day hold, in units of each capability and in runs started. */
@@ -16,6 +16,7 @@ export interface IDayCeiling {
  * to the members it bounds; the policy is what refuses a run.
  */
 export interface IMemberCeilings {
+  reserved?: TReservation;
   /** Over all the projects of one account. */
   account?: IDayCeiling;
   /** Over every account together. */
@@ -36,11 +37,13 @@ export class Members implements IMembers {
 
   usage(projectId: string, capabilities: string[]): Promise<IMemberUsage | undefined> {
     const day = utcDay(this.clock().toISOString());
-    const { account, shared } = this.ceilings;
     return this.storage.transaction(async (tx) => {
       const project = await tx.getProject(projectId);
       if (!project) throw new DomainError('not_found', 'Project not found');
       if (project.ownerId === undefined) return undefined;
+      const reserved = this.ceilings.reserved?.(project.ownerId, projectId);
+      const account = reserved?.account ?? this.ceilings.account;
+      const shared = reserved ? undefined : this.ceilings.shared;
       const runsUsedUp =
         shared?.runs !== undefined && (await tx.countOwnedRuns(day)) >= shared.runs;
       const sharedUsedUp: string[] = [];
@@ -55,7 +58,7 @@ export class Members implements IMembers {
           ...(account?.units !== undefined ? { dailyUnitLimit: account.units } : {}),
           ...(account?.runs !== undefined ? { dailyRunLimit: account.runs } : {}),
           capabilities: await tx.listDay(
-            await accountDayKey(tx, project.ownerId, this.secretBox),
+            await accountDayKey(tx, project.ownerId, this.secretBox, !!reserved),
             day,
           ),
         },

@@ -57,7 +57,7 @@ export function deploymentRunCap(
     async check(input) {
       const refusal = await policy.check(input);
       if (refusal !== undefined) return refusal;
-      if ((await input.records.countAllActiveRuns()) >= maxActiveRuns)
+      if ((await input.records.countAllActiveRuns(false)) >= maxActiveRuns)
         return working(
           'deployment-runs',
           'The platform is running as many runs as it can; retry shortly',

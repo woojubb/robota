@@ -9,6 +9,7 @@ import {
 } from '../contracts/index.js';
 import {
   connectionBinding,
+  reservationDayKey,
   nextConnectionUpdate,
   type IConnectionAttention,
   type IConnectionSecret,
@@ -212,6 +213,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       await this.checkLimits(asked);
       const run: IRun = {
         id: input.runId,
+        ...(asked.reserved ? { reserved: asked.reserved } : {}),
         projectId: input.projectId,
         capability: input.capability,
         status: 'queued',
@@ -227,6 +229,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       await tx.putRun(run);
       // Counted on the account when it is admitted, so a limit on runs holds whatever becomes of them.
       if (asked.accountKey !== undefined) await this.count(tx, asked.accountKey, run, now, 0, 1);
+      if (run.reserved) await this.count(tx, reservationDayKey(run.projectId), run, now, 0, 1);
       await tx.appendEvent(event('run.admitted', run, now));
       return { run, created: true };
     });
@@ -387,7 +390,7 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
         if (!project || project.status !== 'active')
           throw new DomainError('project_suspended', 'This project is suspended');
         // The next segment spends like a new run, so the project's limits apply to it again.
-        await this.checkLimits(await this.admissionInput(tx, project, run.capability, false, now));
+        await this.checkLimits(await this.admissionInput(tx, project, run.capability, false, now, !!run.reserved));
         await tx.putRun(next);
         await tx.appendEvent(event('run.answered', next, now));
         return next;
@@ -420,14 +423,15 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
       const run = await tx.getRun(ref.projectId, ref.runId);
       const next = run && claim(run, owner, now, leaseMs);
       if (!next) return undefined;
-      await tx.putRun(next);
-      await tx.appendEvent(event('run.started', next, now));
       const project = await tx.getProject(next.projectId);
       const allowance =
         project &&
         (await this.admission.allowance(
-          await this.admissionInput(tx, project, next.capability, false, now),
+          await this.admissionInput(tx, project, next.capability, false, now, !!next.reserved),
         ));
+      if (next.reserved && allowance !== undefined) next.reservedAllowance = allowance;
+      await tx.putRun(next);
+      await tx.appendEvent(event('run.started', next, now));
       return { ...next, ...(allowance !== undefined ? { allowance } : {}) };
     });
   }
@@ -711,14 +715,15 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
   private async meter(tx: IRunRecords, run: IRun, now: string, units: number, runs: number) {
     await this.count(tx, run.projectId, run, now, units, runs);
     // A member's usage is also kept on their mailbox, so it outlives the project and the account.
-    const key = await this.accountKey(tx, await tx.getProject(run.projectId));
+    if (run.reserved) await this.count(tx, reservationDayKey(run.projectId), run, now, units, 0);
+    const key = await this.accountKey(tx, await tx.getProject(run.projectId), run.reserved);
     if (key !== undefined) await this.count(tx, key, run, now, units, 0);
   }
 
   /** What the owner's day is counted under; undefined for a project an operator made. */
-  private async accountKey(tx: IRunRecords, project: IProject | undefined) {
+  private async accountKey(tx: IRunRecords, project: IProject | undefined, reserved = false) {
     const ownerId = project?.ownerId;
-    return ownerId === undefined ? undefined : accountDayKey(tx, ownerId, this.secretBox);
+    return ownerId === undefined ? undefined : accountDayKey(tx, ownerId, this.secretBox, reserved);
   }
 
   private async checkLimits(input: IAdmissionInput): Promise<void> {
@@ -734,10 +739,12 @@ export class Ledger implements IRunIntake, IRunExecution, IRunRecovery, IRunEven
     capability: string,
     newRun: boolean,
     now: string,
+    reserved = !!(project.ownerId && this.admission.reserved?.(project.ownerId, project.id)),
   ): Promise<IAdmissionInput> {
-    const accountKey = await this.accountKey(tx, project);
+    const accountKey = await this.accountKey(tx, project, reserved);
     return {
       project,
+      ...(reserved ? { reserved: true } : {}),
       capability,
       newRun,
       now,
