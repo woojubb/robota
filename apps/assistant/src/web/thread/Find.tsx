@@ -1,3 +1,4 @@
+import { Action } from '@robota-sdk/product-design';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { LIMITS, type IThreadMatch } from '../../shared/contract';
@@ -106,10 +107,16 @@ export function FindInConversation() {
   const { person } = useDesk();
   return (
     <div className="thread-search">
-      <Button kind="quiet" aria-label={t.title} title={t.title} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <Icon name="search" />
-        <span>{t.submit}</span>
-      </Button>
+      <Action
+        className="find-trigger"
+        variant="ghost"
+        label={t.title}
+        icon={<Icon name="search" />}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        <span className="find-word">{t.submit}</span>
+      </Action>
       {open ? <Search key={person} close={() => setOpen(false)} /> : null}
     </div>
   );

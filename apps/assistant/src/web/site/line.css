@@ -18,7 +18,7 @@
 }
 .moment {
   position: relative;
-  padding: 0.75rem 0 0.75rem calc(var(--rail) + 1.5rem);
+  padding: 0.75rem 0 0.75rem calc(var(--rail) + clamp(1rem, 3vw, 1.5rem));
 }
 .moment::before {
   position: absolute;
@@ -106,7 +106,7 @@
   max-width: 92%;
   margin-left: auto;
   padding: 0.625rem 1rem;
-  border-radius: 16px 16px 4px;
+  border-radius: var(--radius-large) var(--radius-large) 4px var(--radius-large);
   background: var(--me);
   color: var(--on-me);
 }
@@ -221,4 +221,20 @@
 .letter dl + p {
   padding-block: 0.75rem 1rem;
   border-top: 1px solid var(--rule);
+}
+
+@media (max-width: 30rem) {
+  .line {
+    --rail: 3rem;
+  }
+  .line:lang(en) {
+    --rail: 4.25rem;
+  }
+  .moment-time {
+    font-size: var(--text-note);
+  }
+  .facts li {
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
 }

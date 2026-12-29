@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { LOCALES } from '../../shared/contract';
 import { staticPath, type TStaticPage } from '../../shared/static-pages';
 import { useLocale } from '../app/words';
+import { Icon } from '../ui';
 import { ContactLink, siteWords, useSiteWords } from './words';
 
 export const APP = '/app';
@@ -39,6 +40,7 @@ export function Frame({
               hrefLang={other}
               lang={other}
             >
+              <Icon name="globe" />
               {siteWords[other].frame.thisLanguage}
             </a>
             {/* Both stand in the same place, so the header does not move when it is known which fits. */}

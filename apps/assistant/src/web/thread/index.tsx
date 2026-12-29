@@ -9,6 +9,7 @@ import { longDate } from '../app/times';
 import { useLocale, useWords } from '../app/words';
 import { words } from '../messages/thread';
 import { Button, Icon } from '../ui';
+import { Flight } from '../ui/Flight';
 import { Box } from './Box';
 import { Item } from './Item';
 import { asksPerson, daysOf, whenWords, type ILine } from './line';
@@ -40,7 +41,10 @@ function Line({ line, children }: { line: ILine; children: React.ReactNode }) {
       data-place={item ? '' : undefined}
       tabIndex={item ? -1 : undefined}
     >
-      <span className="time">{again && !asks ? null : time}</span>
+      <span className="time">
+        {again && !asks ? null : time}
+        {item?.who === 'assistant' ? <Icon name="spark" /> : null}
+      </span>
       {children}
     </li>
   );
@@ -119,7 +123,10 @@ function useOpenedAt(toItem: (pos: number) => HTMLElement | undefined) {
   const { items, from, more, older, loadOlder } = useDesk();
   const wanted = useRef<number>(undefined);
   const visited = useRef<unknown>(undefined);
-  const missing = place.at !== undefined && place.at >= from && place.at <= (items.at(-1)?.pos ?? 0) &&
+  const missing =
+    place.at !== undefined &&
+    place.at >= from &&
+    place.at <= (items.at(-1)?.pos ?? 0) &&
     !items.some((item) => item.pos === place.at);
   useLayoutEffect(() => {
     if (visited.current !== place) {
@@ -153,6 +160,11 @@ export function Conversation() {
   const { screen, at } = usePlace();
   const visible = useVisible();
   const box = useRef<HTMLTextAreaElement>(null);
+  const starting =
+    !more &&
+    !turn &&
+    !unsent.length &&
+    (!items.length || (items.length === 1 && items[0]?.cause === 'first'));
   const newest = items.findLast(({ who }) => who === 'assistant')?.pos ?? 0;
   const reading = useReading({
     shown: desk,
@@ -188,7 +200,11 @@ export function Conversation() {
 
   return (
     <div className="conversation">
-      {missing ? <p className="earlier" role="status">{t.find.missing}</p> : null}
+      {missing ? (
+        <p className="earlier" role="status">
+          {t.find.missing}
+        </p>
+      ) : null}
       <div
         className="line"
         ref={scroller}
@@ -199,8 +215,13 @@ export function Conversation() {
       >
         <div ref={content}>
           <Earlier onAgain={loadAgain} />
+          {starting ? (
+            <div className="welcome">
+              <Flight />
+              {items.length === 0 ? <p>{t.empty}</p> : null}
+            </div>
+          ) : null}
           <Days onActed={toBox} />
-          {items.length + unsent.length === 0 && !turn ? <p className="none">{t.empty}</p> : null}
           {turn ? <TurnLine key={`${turn.id} ${turn.state}`} turn={turn} onActed={toBox} /> : null}
         </div>
       </div>
@@ -215,10 +236,12 @@ export function Conversation() {
       <div className="now">
         <div>
           <span className="time">{t.now}</span>
-          <Box box={box} onSent={toEnd} onPage={page} />
+          <Box starting={starting} box={box} onSent={toEnd} onPage={page} />
           <div className="conversation-tools">
             <Next />
-            {desk.temporarySearch && screen === 'talk' ? <TemporarySearch key={desk.person} /> : null}
+            {desk.temporarySearch && screen === 'talk' ? (
+              <TemporarySearch key={desk.person} />
+            ) : null}
           </div>
         </div>
       </div>
