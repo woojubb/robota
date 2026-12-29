@@ -2,18 +2,18 @@ import type { ISupplyPolicy } from '@robota-sdk/agent-platform';
 import rates from './supply-rates.json' with { type: 'json' };
 
 if (
-  rates.liveBilling ||
+  rates.liveBilling !== false ||
   rates.chargeEffectiveFrom !== null ||
-  rates.automaticEnrollment ||
-  rates.automaticOverage ||
-  rates.automaticRecharge ||
-  rates.defaultPaidSpendCapKrw !== 0 ||
-  rates.currency !== 'KRW' ||
+  rates.automaticEnrollment !== false ||
+  rates.automaticOverage !== false ||
+  rates.automaticRecharge !== false ||
+  rates.defaultPaidSpendCapUsdCents !== 0 ||
+  rates.currency !== 'USD' ||
   rates.ownerApproval !== 'approved'
 )
   throw new Error('Only approved, non-collecting supply quotes may be served');
 
-const tokens = Object.keys(rates.ratesKrwPerMillionTokens);
+const tokens = Object.keys(rates.ratesUsdPerMillionTokens);
 const model = [
   'modelCall',
   ...tokens,
@@ -30,7 +30,7 @@ export const supply: ISupplyPolicy = {
     automaticEnrollment: rates.automaticEnrollment,
     automaticOverage: rates.automaticOverage,
     automaticRecharge: rates.automaticRecharge,
-    defaultPaidSpendCapKrw: rates.defaultPaidSpendCapKrw,
+    defaultPaidSpendCapUsdCents: rates.defaultPaidSpendCapUsdCents,
   },
   measure(capability, { detail, status }, outcome) {
     const quantities: Record<string, number> = {};

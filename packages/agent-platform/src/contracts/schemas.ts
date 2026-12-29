@@ -27,7 +27,7 @@ const budget = z
   .object({
     month: z.string().length(7),
     version: z.string().min(1).max(128),
-    capKrw: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    capUsdCents: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     recurring: z.boolean().optional(),
     projectId: z.string().min(1).max(256).optional(),
   })

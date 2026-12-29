@@ -6,16 +6,12 @@ import {
   type IResourceRow,
 } from '../../contracts/index.js';
 import { el, field, link, table } from '../dom.js';
+import { dollars } from '../format.js';
 import { icon } from '../icons.js';
 import { client, onSubmit, state } from '../state.js';
 import { budgetLink } from './supply.js';
 
-/** Keep every reported millionth, even when formatting the total would round a decimal dollar. */
-function dollars(micros: number): string {
-  const fraction = micros % 1_000_000;
-  const whole = (micros - fraction) / 1_000_000;
-  return `$${whole.toLocaleString('en-US')}.${String(fraction).padStart(6, '0')}`;
-}
+const providerCost = (micros: number) => dollars(micros, 'micros');
 
 function measure(
   value: number | null,
@@ -51,7 +47,7 @@ function breakdown(report: IResourceReport, query: IResourceQuery): HTMLElement 
       el(
         'strong',
         { class: 'cost-total' },
-        measure(report.costMicroUsd, report.costIncomplete, dollars),
+        measure(report.costMicroUsd, report.costIncomplete, providerCost),
       ),
     ),
     table(
@@ -65,7 +61,7 @@ function breakdown(report: IResourceReport, query: IResourceQuery): HTMLElement 
         row.unit,
         row.costMicroUsd === undefined
           ? '—'
-          : measure(row.costMicroUsd, row.costIncomplete, dollars),
+          : measure(row.costMicroUsd, row.costIncomplete, providerCost),
       ]),
       'Usage by service and action',
     ),

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { isSpentBudget } from './incident.mjs';
 
 // One end-to-end check of the hosted server, shared by delivery and the canary: readiness, then an agent
@@ -161,6 +163,10 @@ export async function checkDelivered(environment, api, key, { requireRun = false
 
 /** Read only the dedicated delivery project's quote. No user session, account data or new work. */
 async function checkSupply(api, key) {
+  // The hourly canary checks out only the scripts. Read the release's catalog at delivery time.
+  const expected = JSON.parse(
+    readFileSync(new URL('../src/supply-rates.json', import.meta.url), 'utf8'),
+  );
   const prices = await fetch(api + '/v1/pricing', {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     redirect: 'error',
@@ -169,10 +175,12 @@ async function checkSupply(api, key) {
   if (
     !prices.ok ||
     !catalog?.id ||
+    catalog.currency !== 'USD' ||
+    !isDeepStrictEqual(catalog, expected) ||
     catalog.liveBilling !== false ||
     catalog.chargeEffectiveFrom !== null ||
     catalog.automaticEnrollment !== false ||
-    catalog.defaultPaidSpendCapKrw !== 0 ||
+    catalog.defaultPaidSpendCapUsdCents !== 0 ||
     catalog.automaticRecharge !== false ||
     catalog.automaticOverage !== false
   )
@@ -183,8 +191,8 @@ async function checkSupply(api, key) {
     !reply.ok ||
     quote?.version !== catalog.id ||
     !Array.isArray(quote?.lines) ||
-    typeof quote.grossNanoKrw !== 'string' ||
-    !/^\d+$/u.test(quote.grossNanoKrw) ||
+    typeof quote.grossPicoUsd !== 'string' ||
+    !/^\d+$/u.test(quote.grossPicoUsd) ||
     !Number.isSafeInteger(quote.unverified) ||
     'budget' in quote
   )

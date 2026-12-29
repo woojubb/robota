@@ -973,7 +973,7 @@ describe('project usage over time', () => {
     });
     await page.load('#/plan');
     await showing('Usage rates');
-    expect(main()).toContain('₩312.5');
+    expect(main()).toContain('$0.25');
     await page.signUp();
     const { id } = await page.client.createProject('My assistant');
     await page.client.runInProject(id, 'run-example', {
@@ -983,21 +983,28 @@ describe('project usage over time', () => {
     await page.load('#/projects/' + id + '/usage');
     await showing('Monthly quote and budgets');
     await go('#/account/budget', 'Simulate a budget');
-    expect(main()).toContain('Usage before credit₩2.5');
-    expect(main()).toContain('Amount due₩0');
-    type('Monthly limit', '800');
+    expect(main()).toContain('Usage before credit$0.0015');
+    expect(main()).toContain('Amount due$0.00');
+    type('Monthly limit (USD)', '0.29');
     button('Save simulated limit').click();
     await showing('Simulation saved.');
     expect(await page.client.statement()).toMatchObject({
       liveBilling: false,
-      amountDueKrw: 0,
-      budget: { capKrw: 800, recurring: false, balanceNanoKrw: '0' },
+      amountDueUsdCents: 0,
+      budget: { capUsdCents: 29, recurring: false, balancePicoUsd: '0' },
     });
     await go('#/account', 'Sign out');
     expect(document.querySelector('a[href="#/account/budget"]')).not.toBeNull();
     await page.load('#/account/budget');
     await showing('Simulate a budget');
-    expect(control('Monthly limit').value).toBe('800');
+    expect(control('Monthly limit').value).toBe('0.29');
+    type('Monthly limit', '0');
+    button('Save simulated limit').click();
+    await showing('Simulation saved.');
+    expect((await page.client.statement()).budget.capUsdCents).toBe(0);
+    await page.load('#/account/budget');
+    await showing('Simulate a budget');
+    expect(control('Monthly limit').value).toBe('0.00');
   });
 
   it('opens a separate report without replacing the daily allowance', async () => {

@@ -81,19 +81,19 @@ describe('account supply scenarios', () => {
   // Each row models a month of completed work, with one extra main call per paid search.
   // The lower bound adds no tokens. The sensitivity case repeats the entire base prompt and reply.
   it.each([
-    [14000, 0, false, 41_531_000_000_000n, 40531],
-    [14000, 10, false, 64_631_000_000_000n, 63631],
-    [14000, 10, true, 68_084_100_000_000n, 67084],
-    [14000, 100, false, 272_531_000_000_000n, 271531],
-    [14000, 100, true, 307_062_000_000_000n, 306062],
-    [32000, 0, false, 94_928_000_000_000n, 93928],
-    [32000, 10, false, 147_728_000_000_000n, 146728],
-    [32000, 10, true, 155_620_800_000_000n, 154621],
-    [32000, 100, false, 622_928_000_000_000n, 621928],
-    [32000, 100, true, 701_856_000_000_000n, 700856],
+    [14000, 0, false, 31_824_800_000_000n, 3082],
+    [14000, 10, false, 46_244_800_000_000n, 4524],
+    [14000, 10, true, 49_007_280_000_000n, 4801],
+    [14000, 100, false, 176_024_800_000_000n, 17502],
+    [14000, 100, true, 203_649_600_000_000n, 20265],
+    [32000, 0, false, 72_742_400_000_000n, 7174],
+    [32000, 10, false, 105_702_400_000_000n, 10470],
+    [32000, 10, true, 112_016_640_000_000n, 11102],
+    [32000, 100, false, 402_342_400_000_000n, 40134],
+    [32000, 100, true, 465_484_800_000_000n, 46448],
   ] as const)(
     'quotes %i completions with %i%% paid search and repeated tokens %s',
-    async (count, percent, repeat, gross, net) => {
+    async (count, percent, repeat, grossPicoUsd, netCents) => {
       const { finish } = await fixture();
       const paidSearch = (count * percent) / 100;
       const modelCall = count + paidSearch;
@@ -101,7 +101,7 @@ describe('account supply scenarios', () => {
       const input = 5366 * tokenSets;
       const output = 900 * tokenSets;
       const quantities = { input, output, modelCall, paidSearch };
-      expect(priceBook(supply.catalog).total(quantities)).toBe(gross);
+      expect(priceBook(supply.catalog).total(quantities)).toBe(grossPicoUsd);
       const statement = await finish({
         status: 'reported',
         units: input + output,
@@ -116,12 +116,12 @@ describe('account supply scenarios', () => {
       });
       expect(statement).toMatchObject({
         liveBilling: false,
-        amountDueKrw: 0,
+        amountDueUsdCents: 0,
         version: supply.catalog.id,
         quote: {
-          grossNanoKrw: String(gross),
-          netRoundedKrw: net,
-          freeMonthlyKrw: 1000,
+          grossPicoUsd: String(grossPicoUsd),
+          netRoundedUsdCents: netCents,
+          freeMonthlyUsdCents: 100,
           unverified: 0,
         },
       });
@@ -130,11 +130,12 @@ describe('account supply scenarios', () => {
 
   it('keeps cache rates distinct and applies the long multiplier only to tokens', () => {
     const { total } = priceBook(supply.catalog);
-    expect(total({ cacheRead: 1, cacheWrite5m: 1, cacheWrite1h: 1 })).toBe(837_500n);
-    expect(total({ longCacheRead: 1, longCacheWrite5m: 1, longCacheWrite1h: 1 })).toBe(4_187_500n);
-    expect(total({ modelCall: 1, cacheRead: 100000, output: 1 })).toBe(3_001_250_000n);
+    expect(total({ input: 1 })).toBe(200_000n);
+    expect(total({ cacheRead: 1, cacheWrite5m: 1, cacheWrite1h: 1 })).toBe(670_000n);
+    expect(total({ longCacheRead: 1, longCacheWrite5m: 1, longCacheWrite1h: 1 })).toBe(3_350_000n);
+    expect(total({ modelCall: 1, cacheRead: 100000, output: 1 })).toBe(2_301_000_000n);
     expect(total({ modelCall: 1, longCacheRead: 100000, longInput: 1, longOutput: 1 })).toBe(
-      13_007_500_000n,
+      10_306_000_000n,
     );
     expect(
       total({
@@ -144,7 +145,7 @@ describe('account supply scenarios', () => {
         scheduledOccurrence: 1,
         acceptedMessage: 1,
       }),
-    ).toBe(21_700_000_000n);
+    ).toBe(14_100_000_000n);
   });
 });
 
@@ -198,7 +199,7 @@ it('counts one paid result after a fallback, with provider charges isolated from
   const { usage } = await executor.execute(request as never, new AbortController().signal, context);
   expect(models).toBe(2);
   expect(searches).toBe(2);
-  expect(peaks).toContain(16_000_000_000n);
+  expect(peaks).toContain(10_000_000_000n);
   expect(usage.detail).toMatchObject({
     modelCalls: 2,
     promptTokens: 24,
@@ -214,9 +215,9 @@ it('counts one paid result after a fallback, with provider charges isolated from
   });
   expect(await finish(usage)).toMatchObject({
     liveBilling: false,
-    amountDueKrw: 0,
-    quote: { grossNanoKrw: '17011700000', netRoundedKrw: 0, unverified: 0 },
-    budget: { grossNanoKrw: '17011700000', reservedNanoKrw: '0' },
+    amountDueUsdCents: 0,
+    quote: { grossPicoUsd: '10609360000', netRoundedUsdCents: 0, unverified: 0 },
+    budget: { grossPicoUsd: '10609360000', reservedPicoUsd: '0' },
   });
 });
 
@@ -233,7 +234,7 @@ describe.each(['agent.run@1', 'agent.turn@1'])('reserved %s', (id) => {
     const { ledger, context, finish } = await fixture(id);
     const holds: bigint[] = [];
     const fetch = vi.fn(async (url: unknown, init?: RequestInit) => {
-      holds.push(BigInt((await ledger.statement(accountId)).budget.reservedNanoKrw));
+      holds.push(BigInt((await ledger.statement(accountId)).budget.reservedPicoUsd));
       return Object.defineProperty(answer(init), 'url', { value: String(url) });
     });
     vi.stubGlobal('fetch', fetch);
@@ -244,12 +245,12 @@ describe.each(['agent.run@1', 'agent.turn@1'])('reserved %s', (id) => {
       context,
     );
     expect(holds).toHaveLength(1);
-    expect(holds[0]).toBeGreaterThan(506_750_000n);
+    expect(holds[0]).toBeGreaterThan(305_400_000n);
     expect(await finish(usage)).toMatchObject({
       liveBilling: false,
-      amountDueKrw: 0,
-      quote: { grossNanoKrw: '506750000', unverified: 0 },
-      budget: { grossNanoKrw: '506750000', reservedNanoKrw: '0' },
+      amountDueUsdCents: 0,
+      quote: { grossPicoUsd: '305400000', unverified: 0 },
+      budget: { grossPicoUsd: '305400000', reservedPicoUsd: '0' },
     });
   });
 
@@ -273,11 +274,11 @@ describe.each(['agent.run@1', 'agent.turn@1'])('reserved %s', (id) => {
     const statement = await finish(usage);
     expect(statement).toMatchObject({
       liveBilling: false,
-      amountDueKrw: 0,
-      quote: { grossNanoKrw: '0', unverified: 1 },
-      budget: { grossNanoKrw: '0' },
+      amountDueUsdCents: 0,
+      quote: { grossPicoUsd: '0', unverified: 1 },
+      budget: { grossPicoUsd: '0' },
     });
-    expect(BigInt(statement.budget.reservedNanoKrw)).toBeGreaterThan(0n);
+    expect(BigInt(statement.budget.reservedPicoUsd)).toBeGreaterThan(0n);
   });
 
   it('refuses an unsupported model before contacting the provider', async () => {

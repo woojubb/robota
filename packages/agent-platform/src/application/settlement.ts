@@ -1,7 +1,7 @@
 import type { ISettlementView } from '../contracts/supply.js';
 import {
-  krw,
-  nanoKrw,
+  usdCents,
+  picoUsd,
   post,
   projectTotals,
   settlementView,
@@ -49,6 +49,12 @@ export class Settlement {
     private readonly policy: ISettlementPolicy,
     nowIso: string,
   ) {
+    usdCents(policy.freeMonthlyUsdCents);
+    if (
+      usdCents(policy.minimumTopUpUsdCents) === 0n ||
+      usdCents(policy.topUpIncrementUsdCents) === 0n
+    )
+      throw new DomainError('invalid_request', 'Expected positive prepaid minimum and increment');
     this.now = new Date(nowIso).toISOString();
     this.current = this.now.slice(0, 7);
   }
@@ -67,12 +73,12 @@ export class Settlement {
 
   async setCap(
     accountId: string,
-    capKrw: number,
+    capUsdCents: number,
     recurring = false,
     projectId?: string,
   ): Promise<ISettlementView> {
     await this.active(accountId);
-    krw(capKrw);
+    usdCents(capUsdCents);
     if (typeof recurring !== 'boolean' || (recurring && projectId !== undefined))
       throw new DomainError('invalid_request', 'Only an account can authorize a recurring cap');
     const wallet = await this.wallet(accountId);
@@ -80,38 +86,39 @@ export class Settlement {
     if (month.version !== this.policy.version) conflict();
     if (projectId !== undefined) {
       await this.owned(accountId, projectId);
-      projectTotals(month, projectId).capKrw = capKrw;
+      projectTotals(month, projectId).capUsdCents = capUsdCents;
     } else {
-      month.capKrw = capKrw;
+      month.capUsdCents = capUsdCents;
       month.recurring = recurring;
-      if (recurring) wallet.renewal = { version: month.version, capKrw };
+      if (recurring) wallet.renewal = { version: month.version, capUsdCents };
       else delete wallet.renewal;
-      await this.tx.putSettlement(accountId, 'wallet', wallet);
+      await this.put(accountId, 'wallet', wallet);
     }
-    await this.tx.putSettlement(accountId, month.month, month);
+    await this.put(accountId, month.month, month);
     return settlementView(month, wallet, this.policy.alertsPercent);
   }
 
-  async credit(accountId: string, id: string, amountKrw: number): Promise<ISettlementView> {
+  async credit(accountId: string, id: string, amountUsdCents: number): Promise<ISettlementView> {
     await this.active(accountId);
-    const amount = krw(amountKrw);
-    if (amountKrw < this.policy.minimumTopUpKrw || amountKrw % this.policy.topUpIncrementKrw !== 0)
+    const amount = usdCents(amountUsdCents);
+    const extra = amountUsdCents - this.policy.minimumTopUpUsdCents;
+    if (extra < 0 || extra % this.policy.topUpIncrementUsdCents !== 0)
       throw new DomainError('invalid_request', 'Invalid prepaid increment or minimum');
     const at = await receiptKey(id);
     const prior = await this.get(accountId, at, 'credit');
     const wallet = await this.wallet(accountId);
     if (prior) {
-      if (prior.refundedAt || prior.amountNanoKrw !== String(amount)) conflict();
+      if (prior.refundedAt || prior.amountPicoUsd !== String(amount)) conflict();
     } else {
-      if (await this.get(RECEIPTS, at, 'receipt')) conflict();
-      wallet.balanceNanoKrw = String(BigInt(wallet.balanceNanoKrw) + amount);
+      if (await this.tx.getSettlement(RECEIPTS, at)) conflict();
+      wallet.balancePicoUsd = String(BigInt(wallet.balancePicoUsd) + amount);
       await this.tx.putSettlement(RECEIPTS, at, { kind: 'receipt' });
-      await this.tx.putSettlement(accountId, at, {
+      await this.put(accountId, at, {
         kind: 'credit',
-        amountNanoKrw: String(amount),
+        amountPicoUsd: String(amount),
         createdAt: this.now,
       });
-      await this.tx.putSettlement(accountId, 'wallet', wallet);
+      await this.put(accountId, 'wallet', wallet);
     }
     return settlementView(await this.period(accountId, wallet), wallet, this.policy.alertsPercent);
   }
@@ -123,11 +130,11 @@ export class Settlement {
     if (!prior) throw new DomainError('not_found', 'Prepaid credit not found');
     const wallet = await this.wallet(accountId);
     if (!prior.refundedAt) {
-      const remaining = BigInt(wallet.balanceNanoKrw) - BigInt(prior.amountNanoKrw);
-      if (remaining < BigInt(wallet.heldPaidNanoKrw)) conflict();
-      wallet.balanceNanoKrw = String(remaining);
-      await this.tx.putSettlement(accountId, at, { ...prior, refundedAt: this.now });
-      await this.tx.putSettlement(accountId, 'wallet', wallet);
+      const remaining = BigInt(wallet.balancePicoUsd) - BigInt(prior.amountPicoUsd);
+      if (remaining < BigInt(wallet.heldPaidPicoUsd)) conflict();
+      wallet.balancePicoUsd = String(remaining);
+      await this.put(accountId, at, { ...prior, refundedAt: this.now });
+      await this.put(accountId, 'wallet', wallet);
     }
     return settlementView(await this.period(accountId, wallet), wallet, this.policy.alertsPercent);
   }
@@ -141,16 +148,18 @@ export class Settlement {
   }
 
   async reserve(accountId: string, input: IReservation): Promise<ISettlementOperation> {
-    const { projectId, id, identity, maximumNanoKrw } = input;
+    const { projectId, id, identity, maximumPicoUsd } = input;
     key(identity);
-    const amount = nanoKrw(maximumNanoKrw);
+    const amount = picoUsd(maximumPicoUsd);
     const prior = await this.find(accountId, projectId, id);
     if (prior) {
-      if (prior.identity !== identity || prior.initialNanoKrw !== maximumNanoKrw) conflict();
+      if (prior.identity !== identity || prior.initialPicoUsd !== maximumPicoUsd) conflict();
       return prior;
     }
     await this.active(accountId);
     await this.owned(accountId, projectId);
+    // A previous currency may already have reserved or settled this operation.
+    if (await this.tx.getSettlement(accountId, operationKey(projectId, id))) conflict();
     const op: ISettlementOperation = {
       kind: 'operation',
       version: this.policy.version,
@@ -158,8 +167,8 @@ export class Settlement {
       projectId,
       id,
       identity,
-      maximumNanoKrw,
-      initialNanoKrw: maximumNanoKrw,
+      maximumPicoUsd,
+      initialPicoUsd: maximumPicoUsd,
       createdAt: this.now,
       updatedAt: this.now,
       status: 'reserved',
@@ -172,57 +181,62 @@ export class Settlement {
     accountId: string,
     projectId: string,
     id: string,
-    maximumNanoKrw: string,
+    maximumPicoUsd: string,
   ): Promise<ISettlementOperation> {
     const op = await this.operation(accountId, projectId, id);
     if (op.status !== 'reserved') conflict();
-    const delta = nanoKrw(maximumNanoKrw) - BigInt(op.maximumNanoKrw);
-    if (maximumNanoKrw !== '0') {
+    const delta = picoUsd(maximumPicoUsd) - BigInt(op.maximumPicoUsd);
+    if (maximumPicoUsd !== '0') {
       if (op.month !== this.current || op.version !== this.policy.version) conflict();
       await this.active(accountId);
       await this.owned(accountId, projectId);
     }
-    return this.apply(accountId, { ...op, maximumNanoKrw }, delta, 0n);
+    return this.apply(accountId, { ...op, maximumPicoUsd }, delta, 0n);
   }
 
   async settle(
     accountId: string,
     projectId: string,
     id: string,
-    actualNanoKrw: string | null,
+    actualPicoUsd: string | null,
   ): Promise<ISettlementOperation> {
     const op = await this.operation(accountId, projectId, id);
-    if (op.status === 'settled' && op.actualNanoKrw === actualNanoKrw) return op;
+    if (op.status === 'settled' && op.actualPicoUsd === actualPicoUsd) return op;
     if (op.status !== 'reserved' && op.status !== 'held') conflict();
-    if (actualNanoKrw === null) {
+    if (actualPicoUsd === null) {
       if (op.status === 'held') return op;
       op.status = 'held';
       op.updatedAt = this.now;
-      await this.tx.putSettlement(accountId, operationKey(projectId, id), op);
+      await this.put(accountId, operationKey(projectId, id), op);
       return op;
     }
-    const actual = nanoKrw(actualNanoKrw);
-    const maximum = BigInt(op.maximumNanoKrw);
+    const actual = picoUsd(actualPicoUsd);
+    const maximum = BigInt(op.maximumPicoUsd);
     if (actual > maximum) conflict();
-    return this.apply(accountId, { ...op, status: 'settled', actualNanoKrw }, -maximum, actual);
+    return this.apply(accountId, { ...op, status: 'settled', actualPicoUsd }, -maximum, actual);
   }
 
   async release(accountId: string, projectId: string, id: string): Promise<ISettlementOperation> {
     const op = await this.operation(accountId, projectId, id);
     if (op.status === 'released') return op;
     if (op.status !== 'reserved' && op.status !== 'held') conflict();
-    return this.apply(accountId, { ...op, status: 'released' }, -BigInt(op.maximumNanoKrw), 0n);
+    return this.apply(accountId, { ...op, status: 'released' }, -BigInt(op.maximumPicoUsd), 0n);
   }
 
   async reverse(accountId: string, projectId: string, id: string): Promise<ISettlementOperation> {
     const op = await this.operation(accountId, projectId, id);
     if (op.status === 'reversed') return op;
-    if (op.status !== 'settled' || op.actualNanoKrw === undefined) conflict();
-    return this.apply(accountId, { ...op, status: 'reversed' }, 0n, -BigInt(op.actualNanoKrw));
+    if (op.status !== 'settled' || op.actualPicoUsd === undefined) conflict();
+    return this.apply(accountId, { ...op, status: 'reversed' }, 0n, -BigInt(op.actualPicoUsd));
+  }
+
+  // Isolate funds and consent by currency, leaving the original rows and global receipt fence intact.
+  private put(accountId: string, at: string, value: TSettlementRecord) {
+    return this.tx.putSettlement(accountId, 'USD/' + at, value);
   }
 
   private async get<K extends TSettlementRecord['kind']>(accountId: string, at: string, kind: K) {
-    const row = await this.tx.getSettlement(accountId, at);
+    const row = await this.tx.getSettlement(accountId, 'USD/' + at);
     if (row && row.kind !== kind)
       throw new DomainError('internal', 'Inconsistent settlement record');
     return row as Extract<TSettlementRecord, { kind: K }> | undefined;
@@ -245,8 +259,8 @@ export class Settlement {
     return (
       (await this.get(accountId, 'wallet', 'wallet')) ?? {
         kind: 'wallet',
-        balanceNanoKrw: '0',
-        heldPaidNanoKrw: '0',
+        balancePicoUsd: '0',
+        heldPaidPicoUsd: '0',
       }
     );
   }
@@ -258,19 +272,19 @@ export class Settlement {
   ): Promise<ISettlementMonth> {
     const existing = await this.get(accountId, month, 'month');
     if (existing) return existing;
-    const { version, freeMonthlyKrw } = this.policy;
+    const { version, freeMonthlyUsdCents } = this.policy;
     const renewal =
       month === this.current && wallet.renewal?.version === version ? wallet.renewal : undefined;
     return {
       kind: 'month',
       month,
       version,
-      freeMonthlyKrw,
-      capKrw: renewal?.capKrw ?? 0,
+      freeMonthlyUsdCents,
+      capUsdCents: renewal?.capUsdCents ?? 0,
       recurring: !!renewal,
       projects: [],
-      grossNanoKrw: '0',
-      reservedNanoKrw: '0',
+      grossPicoUsd: '0',
+      reservedPicoUsd: '0',
     };
   }
 
@@ -290,11 +304,11 @@ export class Settlement {
     const month = await this.period(accountId, wallet, op.month);
     if (month.version !== op.version) conflict();
     op.updatedAt = this.now;
-    const authorizing = op.status === 'reserved' && op.maximumNanoKrw !== '0';
+    const authorizing = op.status === 'reserved' && op.maximumPicoUsd !== '0';
     post(month, wallet, op.projectId, reserveDelta, grossDelta, authorizing);
-    await this.tx.putSettlement(accountId, op.month, month);
-    await this.tx.putSettlement(accountId, 'wallet', wallet);
-    await this.tx.putSettlement(accountId, operationKey(op.projectId, op.id), op);
+    await this.put(accountId, op.month, month);
+    await this.put(accountId, 'wallet', wallet);
+    await this.put(accountId, operationKey(op.projectId, op.id), op);
     return op;
   }
 }
