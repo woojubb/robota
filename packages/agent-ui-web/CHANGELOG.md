@@ -1,5 +1,14 @@
 # @robota-sdk/agent-ui-web
 
+## 3.6.4
+### Patch Changes
+
+- Keep client subscriptions consistent across reconnects and screen changes. Web requests share request identity and session error codes.
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-interface@3.9.0
+  - @robota-sdk/agent-transport@4.4.3
+
 ## 3.6.3
 ### Patch Changes
 

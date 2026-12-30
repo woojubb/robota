@@ -1,5 +1,14 @@
 # @robota-sdk/agent-roundtable-acp
 
+## 0.2.0
+### Minor Changes
+
+- d2e4ed4: Shared turns now include the optional context summary before new messages. Summary and message lines remain quoted, and the purpose appears only on the first turn.
+
+### Patch Changes
+
+- 46dace1: `@robota-sdk/agent-roundtable-acp` installs the other `@robota-sdk` packages it needs, `agent-os` and `agent-roundtable`, at exactly the versions it was built and tested with. Before, it accepted later ones, and a later minor could have removed something it uses.
+
 ## 0.1.0
 ### Minor Changes
 

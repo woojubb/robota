@@ -1,5 +1,10 @@
 # @robota-sdk/agent-os
 
+## 3.5.1
+### Patch Changes
+
+- Keep stable file handles private and release them consistently after reads and writes, including failed operations.
+
 ## 3.5.0
 ### Minor Changes
 

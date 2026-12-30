@@ -1,5 +1,19 @@
 # @robota-sdk/agent-subagent-runner
 
+## 3.4.3
+### Patch Changes
+
+- Resolve subagent definitions and tool arguments consistently with in-process runs.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-os@3.5.1
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-framework@3.11.0
+  - @robota-sdk/agent-executor@3.4.0
+  - @robota-sdk/agent-interface@3.9.0
+
 ## 3.4.2
 ### Patch Changes
 

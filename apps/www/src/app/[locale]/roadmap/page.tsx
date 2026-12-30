@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUpRight, Check, Cloud, Layers, Plus, Terminal } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpRight, Check, Cloud, Layers, Plus, Terminal } from 'lucide-react';
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { MarketingPageSeo } from '@/components/MarketingPageSeo';
@@ -33,32 +33,49 @@ function evidence(topic: string) {
 
 const source = (file: string) => `${repository}/blob/main/${file}`;
 
-const horizons = [
+// A topic keeps its evidence and public fragment even if its priority or product area changes.
+type TopicId = keyof typeof import('../../../messages/en.json').roadmap.topics;
+type Entry = [id: TopicId, area: (typeof areas)[number], reference: string];
+const [development, apps, platform] = areas;
+const horizons: { id: 'now' | 'next' | 'explore'; entries: Entry[] }[] = [
   {
     id: 'now',
-    links: {
-      development: source('packages/agent-session/docs/SPEC.md'),
-      apps: evidence('isolated per-task browser sessions'),
-      platform: evidence('live model and search throughput'),
-    },
+    entries: [
+      ['browser-host', apps, source('apps/agent-server/cloudflare/browser.ts')],
+      ['failure-replay', development, source('packages/agent-provider-replay/docs/SPEC.md')],
+      ['rehearsal', platform, source('packages/agent-platform-robota/src/testing/index.ts')],
+      ['browser-handoff', apps, evidence('isolated per-task browser sessions')],
+      ['resume', development, source('packages/agent-session/docs/SPEC.md')],
+      ['search-capacity', platform, evidence('live model and search throughput')],
+    ],
   },
   {
     id: 'next',
-    links: {
-      development: source('examples/capabilities/agent-eval/README.md'),
-      apps: source('apps/assistant/docs/SPEC.md'),
-      platform: source('packages/agent-platform-robota/docs/SPEC.md'),
-    },
+    entries: [
+      ['project-memory', apps, source('apps/assistant/src/server/memory/choose.ts')],
+      ['compare-solutions', development, source('packages/agent-product/src/command/fork/fork-command.ts')],
+      ['compare-models', platform, source('packages/agent-framework/src/evals/runner.ts')],
+      ['artifacts', apps, source('apps/assistant/src/shared/contract/thread.ts')],
+      ['restore-files', development, source('packages/agent-product/src/command/rewind/rewind-command.ts')],
+      ['agent-versions', platform, source('packages/agent-platform-robota/src/agent-profile.ts')],
+      ['guided-research', apps, source('apps/assistant/docs/SPEC.md')],
+      ['release-checks', development, source('examples/capabilities/agent-eval/README.md')],
+      ['approvals', platform, source('packages/agent-platform-robota/docs/SPEC.md')],
+    ],
   },
   {
     id: 'explore',
-    links: {
-      development: evidence('through verified coding cycles'),
-      apps: discussions,
-      platform: source('packages/agent-telemetry-otel/docs/SPEC.md'),
-    },
+    entries: [
+      ['workflows', apps, source('packages/agent-product/src/command/skills/skills-command.ts')],
+      ['screen-evidence', development, source('packages/agent-cli/src/goal/goal-pull-request.ts')],
+      ['portable-agents', platform, source('docker/agent-paas/README.md')],
+      ['briefings', apps, discussions],
+      ['repair', development, evidence('through verified coding cycles')],
+      ['audit', platform, source('packages/agent-telemetry-otel/docs/SPEC.md')],
+    ],
   },
-] as const;
+];
+const topics = horizons.flatMap(({ entries }) => entries);
 
 export default async function RoadmapPage({ params }: PageProps) {
   const { locale } = await params;
@@ -125,6 +142,7 @@ export default async function RoadmapPage({ params }: PageProps) {
       <div className="roadmap">
         <header className="map-intro">
           <div>
+            <span className="map-count">{t('scope', { count: topics.length })}</span>
             <h1>{t('title')}</h1>
             <p>{t('intro')}</p>
             <time dateTime={reviewedOn}>{t('reviewed', { date })}</time>
@@ -132,7 +150,59 @@ export default async function RoadmapPage({ params }: PageProps) {
           <RouteMap />
         </header>
 
-        <aside className="map-record" aria-label={t('progress.heading')}>
+        <div className="map-toolbar">
+          <fieldset id="priorities" tabIndex={-1}>
+            <legend className="sr-only">{t('filter')}</legend>
+            {(['all', ...areas.map(({ id }) => id)] as const).map((area) => (
+              <label key={area}>
+                <input className="sr-only" type="radio" name="area" value={area} defaultChecked={area === 'all'} />
+                {t(`areas.${area}`)}
+                <span>{area === 'all' ? topics.length : topics.filter(([, entry]) => entry.id === area).length}</span>
+              </label>
+            ))}
+          </fieldset>
+          <p>{t('timing')}</p>
+        </div>
+
+        <nav className="map-jumps" aria-label={t('jump')}>
+          {horizons.map(({ id }) => (
+            <a key={id} href={`#${id}`}>{t(`${id}.title`)} <ArrowDown aria-hidden="true" size={14} /></a>
+          ))}
+          <a href="#activity">{t('progress.heading')} <ArrowDown aria-hidden="true" size={14} /></a>
+        </nav>
+        <div className="map-board">
+          {horizons.map(({ id, entries }) => (
+            <section key={id} className="map-lane" aria-labelledby={id} data-horizon={id}>
+              <h2 id={id} tabIndex={-1}>{t(`${id}.title`)}</h2>
+              <p>{t(`${id}.caption`)}</p>
+              <div className="map-topics">
+                {entries.map(([topic, { id: area, Icon }, link]) => (
+                  <details key={topic} id={topic} className="map-topic" data-area={area}>
+                    <summary>
+                      <span className="map-topic-area">
+                        <Icon aria-hidden="true" size={17} />
+                        {t(`areas.${area}`)}
+                        <Plus className="map-toggle" aria-hidden="true" size={18} />
+                      </span>
+                      <strong>{t(`topics.${topic}.title`)}</strong>
+                      <span className="map-why">{t(`topics.${topic}.why`)}</span>
+                      {activity(topic)}
+                    </summary>
+                    <div className="map-evidence">
+                      <strong>{t(`${id}.detail`)}</strong>
+                      <p>{t(`topics.${topic}.check`)}</p>
+                      {reference(link, t(`topics.${topic}.link`))}
+                      {changes(topic)}
+                    </div>
+                  </details>
+                ))}
+              </div>
+              <a className="map-back" href="#priorities">{t('back')} <ArrowUp aria-hidden="true" size={14} /></a>
+            </section>
+          ))}
+        </div>
+
+        <aside id="activity" tabIndex={-1} className="map-record" aria-label={t('progress.heading')}>
           <div>
             <strong>{snapshot ? t('progress.basis', { total: snapshot.total }) : t('progress.heading')}</strong>
             {snapshot && (
@@ -150,55 +220,6 @@ export default async function RoadmapPage({ params }: PageProps) {
             </a>
           </p>
         </aside>
-
-        <div className="map-toolbar">
-          <fieldset>
-            <legend className="sr-only">{t('filter')}</legend>
-            {(['all', ...areas.map(({ id }) => id)] as const).map((area) => (
-              <label key={area}>
-                <input className="sr-only" type="radio" name="area" value={area} defaultChecked={area === 'all'} />
-                {t(`areas.${area}`)}
-              </label>
-            ))}
-          </fieldset>
-          <p>{t('timing')}</p>
-        </div>
-
-        <nav className="map-jumps" aria-label={t('jump')}>
-          {horizons.map(({ id }) => (
-            <a key={id} href={`#${id}`}>
-              {t(`${id}.title`)} <ArrowDown aria-hidden="true" size={14} />
-            </a>
-          ))}
-        </nav>
-        <div className="map-board">
-          {horizons.map(({ id, links }) => (
-            <section key={id} className="map-lane" aria-labelledby={id} data-horizon={id}>
-              <h2 id={id} tabIndex={-1}>{t(`${id}.title`)}</h2>
-              <p>{t(`${id}.caption`)}</p>
-              {areas.map(({ id: area, Icon }) => (
-                <details key={area} className="map-topic" data-area={area}>
-                  <summary>
-                    <span className="map-topic-area">
-                      <Icon aria-hidden="true" size={17} />
-                      {t(`areas.${area}`)}
-                      <Plus className="map-toggle" aria-hidden="true" size={18} />
-                    </span>
-                    <strong>{t(`${id}.${area}.title`)}</strong>
-                    <span className="map-why">{t(`${id}.${area}.why`)}</span>
-                    {activity(`${id}.${area}`)}
-                  </summary>
-                  <div className="map-evidence">
-                    <strong>{t(`${id}.detail`)}</strong>
-                    <p>{t(`${id}.${area}.check`)}</p>
-                    {reference(links[area], t(`${id}.${area}.link`))}
-                    {changes(`${id}.${area}`)}
-                  </div>
-                </details>
-              ))}
-            </section>
-          ))}
-        </div>
 
         <section className="map-available" aria-labelledby="available">
           <div>
