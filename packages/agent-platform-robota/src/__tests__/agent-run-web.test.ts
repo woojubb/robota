@@ -36,6 +36,24 @@ describe('web in an agent.run@1 request', () => {
   const normalize = (web: unknown, over: Record<string, unknown> = {}) =>
     capability.normalize({ input: 'x', web, ...over }, operated);
 
+  it('pins the test renderer without giving an old executor a managed browser', async () => {
+    const web = { browser: true, browserHost: 'test' };
+    const enabled = createAgentRunCapability({
+      ...models,
+      web: 'operator-projects',
+      allowTestBrowser: true,
+    });
+    const selected = await enabled.normalize({ input: 'x', web }, operated);
+    expect(selected.web).toMatchObject({ browser: false, browserHost: 'test' });
+    expect(() => enabled.check?.(selected, operated)).not.toThrow();
+    expect(await normalize(web)).toEqual(selected);
+    expect(() => capability.check?.(selected, operated)).toThrow();
+    expect(() => enabled.check?.(selected, owned)).toThrow();
+    expect(() => enabled.normalize({ input: 'x', web }, owned)).toThrow();
+    for (const change of [{ pages: 0 }, { browser: false }, { browserHost: 'https://other.example' }])
+      expect(() => normalize({ ...web, ...change })).toThrow();
+  });
+
   it('resolves both bounds, and keeps the words to withhold', () => {
     expect(normalize({})).toMatchObject({ web: { searches: 3, pages: 2 } });
     expect(normalize({ searches: 0, pages: 5 })).toMatchObject({ web: { searches: 0, pages: 5 } });
@@ -879,6 +897,37 @@ describe('web on the Robota executor', () => {
       expect(run.steps.filter((s) => s.capture)).toHaveLength(2);
     },
   );
+
+  it('keeps a test run on its renderer and refuses missing support before calling a model', async () => {
+    const browser = vi.fn();
+    const testBrowser = vi.fn(async () => ({ url: FOUND, title: 'View', text: 'Test', links: [], capture }));
+    const open = reply({
+      content: '',
+      toolCalls: [{
+        id: 'open',
+        type: 'function',
+        function: { name: 'browser_open', arguments: JSON.stringify({ url: FOUND }) },
+      }],
+    });
+    const chat = vi.fn().mockResolvedValueOnce(open).mockResolvedValueOnce(reply({}));
+    const createProvider = () => ({ name: 'stub', version: '1', chat }) as unknown as IAIProvider;
+    const selected = request({
+      input: FOUND,
+      web: { browserHost: 'test', browser: false, searches: 1, pages: 3 },
+    });
+    const inactive = new RobotaAgentRun({ createProvider, web: webAccess({ browser }).access });
+    await expect(inactive.execute(selected, signal, context().value)).rejects.toMatchObject({
+      code: 'unavailable',
+    });
+    expect(chat).not.toHaveBeenCalled();
+    const access = webAccess({ browser, testBrowser }).access;
+    const active = new RobotaAgentRun({ createProvider, web: access });
+    await active.execute(selected, signal, context().value);
+    expect(testBrowser).toHaveBeenCalledOnce();
+    expect(browser).not.toHaveBeenCalled();
+    expect(selected.web?.browser).toBe(false);
+    expect(access.browser).toBe(browser);
+  });
 
   it('looks things up with what the host gave it', async () => {
     const replies = [
