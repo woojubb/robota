@@ -14,3 +14,6 @@ current SDK and CLI, their relationship, licensing, product direction, and paths
   public-beta participation is through published packages and existing feedback channels.
 - Marketing propositions are authored for both English and Korean; an English-only destination is
   labeled as such instead of presented as Korean documentation.
+- Roadmap priorities express intent. Their review date is independent of repository activity.
+  Only public changes on the deployed production history can contribute activity. An unavailable
+  history must never appear as zero work or as evidence of acceptance.
