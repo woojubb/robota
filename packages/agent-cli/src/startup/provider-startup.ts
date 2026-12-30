@@ -11,7 +11,6 @@ import {
   readMergedProviderSettings,
   readProviderSettings,
   resolveProviderSettingsWriteTarget,
-  WorkspaceAuthorityRequiredError,
 } from '@robota-sdk/agent-framework';
 import type {
   ISettingsDocumentStore,
@@ -68,19 +67,6 @@ function resolveStartupSettingsAccess(
   return access;
 }
 
-function selectStartupSettingsStore(
-  stores: readonly ISettingsDocumentStore[],
-  scope: TSettingsScope | undefined,
-): ISettingsDocumentStore {
-  if (scope === undefined) return resolveProviderSettingsWriteTarget(stores);
-  const targetScope = scope === 'user' ? 'user' : 'project-local';
-  const store = stores.findLast((candidate) => candidate.scope === targetScope);
-  if (store !== undefined) return store;
-  throw new WorkspaceAuthorityRequiredError(
-    `No authorized ${targetScope} settings store is available.`,
-  );
-}
-
 function validateSettingsScope(scope: string | undefined): TSettingsScope | undefined {
   if (scope === undefined || scope === 'user' || scope === 'project-local') {
     return scope as TSettingsScope | undefined;
@@ -107,7 +93,7 @@ export async function handleProviderConfigurationArgs(
 ): Promise<boolean> {
   const scope = validateSettingsScope(args.settingsScope);
   const access = resolveStartupSettingsAccess(settingsAccess);
-  const settingsStore = selectStartupSettingsStore(access.settingsStores, scope);
+  const settingsStore = resolveProviderSettingsWriteTarget(access.settingsStores, scope);
   const settingsSources = access.settingsSources;
   if (args.configureProvider) {
     const input = buildSetupInputFromArgs(args);
