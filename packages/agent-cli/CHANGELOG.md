@@ -1,5 +1,10 @@
 # @robota-sdk/agent-cli
 
+## 4.8.3
+### Patch Changes
+
+- ff503b0: Use the same settings, MCP entry checks and event grant formatting as the SDK. A request for project-local settings fails when only user settings are available. Grant output keeps the principal value private.
+
 ## 4.8.2
 ### Patch Changes
 
