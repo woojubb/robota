@@ -1,6 +1,6 @@
 // The web console, bundled and embedded as a TypeScript module so any runtime can serve it without a
 // file system. `pnpm run console` writes it; a test fails when the committed module is stale.
-import { build } from 'esbuild';
+import { build, transform } from 'esbuild';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -18,9 +18,16 @@ export async function renderConsoleModule() {
     format: 'iife',
     platform: 'browser',
     target: 'es2022',
-    minify: true,
+    minifyWhitespace: true,
     legalComments: 'none',
     logLevel: 'warning',
+  });
+  // Product workspaces rename package scopes. Minify identifiers only after linking has removed
+  // import names, so their character frequencies cannot change the committed browser script.
+  const script = await transform(result.outputFiles[0].text, {
+    target: 'es2022',
+    minify: true,
+    legalComments: 'none',
   });
   // Resolve the shared theme during the build. Standalone hosts have no design runtime or CDN.
   const styles = await build({
@@ -36,7 +43,7 @@ export async function renderConsoleModule() {
   const files = {
     '/': html,
     '/console': html,
-    '/console/app.js': { type: 'text/javascript; charset=utf-8', body: result.outputFiles[0].text },
+    '/console/app.js': { type: 'text/javascript; charset=utf-8', body: script.code },
     '/console/style.css': { type: 'text/css; charset=utf-8', body: styles.outputFiles[0].text },
   };
   const source =
