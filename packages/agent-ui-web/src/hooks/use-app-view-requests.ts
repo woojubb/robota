@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { nextRequestId } from './request-id.js';
+
 import type { TClientMessage } from '../client/ws-session-client.js';
-import type { TAppToolArguments, TAppToolOutcome, TAppView } from '../app-view/types.js';
+import type { IAppViewRequests, TAppToolArguments, TAppToolOutcome, TAppView } from '../app-view/types.js';
 import type { IActiveTool } from './session-client-types.js';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
@@ -12,12 +14,6 @@ type TPendingRequest = {
   | { answer: 'app_view'; resolve: (value: TAppView) => void }
   | { answer: 'app_tool_result'; resolve: (value: TAppToolOutcome) => void }
 );
-
-let requestCounter = 0;
-function nextRequestId(prefix: string): string {
-  requestCounter += 1;
-  return `${prefix}_${requestCounter}_${Date.now()}`;
-}
 
 const CONNECTION_CLOSED = 'The connection to the session closed.';
 const READ_ONLY = 'This session is read-only.';
@@ -55,14 +51,7 @@ export function useAppViewRequests(
   send: (msg: TClientMessage) => void,
   isConnected: () => boolean,
   isObserving: () => boolean,
-): {
-  readAppView: (viewKey: string, signal?: AbortSignal) => Promise<TAppView>;
-  callAppTool: (
-    viewKey: string,
-    name: string,
-    args: TAppToolArguments,
-    signal?: AbortSignal,
-  ) => Promise<TAppToolOutcome>;
+): IAppViewRequests & {
   handleAppViewMessage: (msg: TServerMessage) => boolean;
   rejectPendingAppRequests: (reason?: string) => void;
 } {

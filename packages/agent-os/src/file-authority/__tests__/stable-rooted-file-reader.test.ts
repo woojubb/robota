@@ -116,6 +116,23 @@ describe('the verdict on a root file system', () => {
 });
 
 describe('stable rooted file reader', () => {
+  it('keeps root handles and paths private across read and write authorities', () => {
+    const { root } = fixture();
+    const reader = track(createStableRootedFileReaderForTest(root, SUPPORTED));
+    const writer = track(createStableRootedFileWriterForTest(root, SUPPORTED));
+    for (const capability of [reader, writer]) {
+      expect(capability).not.toHaveProperty('backend');
+      expect(capability).not.toHaveProperty('requireBackend');
+      expect(capability).not.toHaveProperty('rootDirectory');
+      expect(capability).not.toHaveProperty('hooks');
+      expect(JSON.stringify(capability)).toBe('{}');
+    }
+    reader.close();
+    expectCode(() => reader.listDirectory([]), 'AUTHORITY_CLOSED');
+    writer.close();
+    expectCode(() => writer.writeUtf8(['file'], 'value'), 'AUTHORITY_CLOSED');
+  });
+
   it.skipIf(process.platform === 'win32')(
     'compares the exact descriptor a project mutation will use',
     () => {

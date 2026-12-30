@@ -42,22 +42,10 @@ export function resolveMediaProviderConfig(
     firstResolved(requirement?.baseUrlEnvVars, resolve) ??
     definition.defaults?.baseUrl;
 
-  if (requirement === undefined) {
-    return {
-      ok: true,
-      config: {
-        ...(baseUrl !== undefined ? { baseUrl } : {}),
-        ...(overrides.imageCapableModels !== undefined
-          ? { imageCapableModels: overrides.imageCapableModels }
-          : {}),
-      },
-    };
-  }
-
-  const credential = firstResolved(requirement.credentialEnvVars, resolve);
+  const credential = firstResolved(requirement?.credentialEnvVars, resolve);
   const missing: string[] = [];
-  if (credential === undefined) missing.push(...requirement.credentialEnvVars);
-  if (requirement.requiresBaseUrl === true && baseUrl === undefined) {
+  if (requirement && credential === undefined) missing.push(...requirement.credentialEnvVars);
+  if (requirement?.requiresBaseUrl === true && baseUrl === undefined) {
     missing.push(...(requirement.baseUrlEnvVars ?? []));
   }
   if (missing.length > 0) return { ok: false, missing };
@@ -74,21 +62,37 @@ export function resolveMediaProviderConfig(
   };
 }
 
+function createMediaProvider<T extends object>(
+  definition: IMediaProviderDefinition,
+  overrides: IMediaProviderOverrides,
+  resolve: TEnvResolver,
+  create: ((options: IMediaProviderConfig) => T) | undefined,
+  accepts: (candidate: object) => candidate is T,
+): T | undefined {
+  if (!create) return undefined;
+  const resolved = resolveMediaProviderConfig(definition, overrides, resolve);
+  if (!resolved.ok) return undefined;
+  try {
+    const provider = create.call(definition, resolved.config);
+    return accepts(provider) ? provider : undefined;
+  } catch {
+    // allow-fallback: the owning node reports provider availability with a typed validation error.
+    return undefined;
+  }
+}
+
 export function createImageProviderFromDefinition(
   definition: IMediaProviderDefinition,
   overrides: IMediaProviderOverrides = {},
   resolve: TEnvResolver,
 ): IImageGenerationProvider | undefined {
-  if (definition.createImageProvider === undefined) return undefined;
-  const resolved = resolveMediaProviderConfig(definition, overrides, resolve);
-  if (!resolved.ok) return undefined;
-  try {
-    const provider = definition.createImageProvider(resolved.config);
-    return isImageGenerationProvider(provider) ? provider : undefined;
-  } catch {
-    // allow-fallback: an unavailable credential or provider SDK is reported by the owning node's typed validation error
-    return undefined;
-  }
+  return createMediaProvider(
+    definition,
+    overrides,
+    resolve,
+    definition.createImageProvider,
+    isImageGenerationProvider,
+  );
 }
 
 export function createVideoProviderFromDefinition(
@@ -96,14 +100,11 @@ export function createVideoProviderFromDefinition(
   overrides: IMediaProviderOverrides = {},
   resolve: TEnvResolver,
 ): IVideoGenerationProvider | undefined {
-  if (definition.createVideoProvider === undefined) return undefined;
-  const resolved = resolveMediaProviderConfig(definition, overrides, resolve);
-  if (!resolved.ok) return undefined;
-  try {
-    const provider = definition.createVideoProvider(resolved.config);
-    return isVideoGenerationProvider(provider) ? provider : undefined;
-  } catch {
-    // allow-fallback: an unavailable credential or provider SDK is reported by the owning node's typed validation error
-    return undefined;
-  }
+  return createMediaProvider(
+    definition,
+    overrides,
+    resolve,
+    definition.createVideoProvider,
+    isVideoGenerationProvider,
+  );
 }

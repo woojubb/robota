@@ -5,6 +5,11 @@ import type { IToolSchema } from '../interfaces/tool-schema.js';
 
 export const CONTEXT_ESTIMATE_CHARS_PER_TOKEN = 4;
 
+/** Round a text length up to a whole-token budget using the shared context heuristic. */
+export function estimateContextTokensFromLength(characters: number): number {
+  return Math.ceil(characters / CONTEXT_ESTIMATE_CHARS_PER_TOKEN);
+}
+
 export interface IContextTokenEstimateOptions {
   readonly usageFloorTokens?: number;
 }
@@ -17,7 +22,7 @@ export interface IContextTokenEstimate {
 }
 
 export function estimateSerializedContextTokens(messages: readonly TUniversalMessage[]): number {
-  return Math.ceil(JSON.stringify(messages).length / CONTEXT_ESTIMATE_CHARS_PER_TOKEN);
+  return estimateContextTokensFromLength(JSON.stringify(messages).length);
 }
 
 /**
@@ -27,7 +32,7 @@ export function estimateSerializedContextTokens(messages: readonly TUniversalMes
  */
 export function estimateToolSchemaTokens(schemas: readonly IToolSchema[]): number {
   if (schemas.length === 0) return 0;
-  return Math.ceil(JSON.stringify(schemas).length / CONTEXT_ESTIMATE_CHARS_PER_TOKEN);
+  return estimateContextTokensFromLength(JSON.stringify(schemas).length);
 }
 
 export function estimateContextTokensFromMessages(

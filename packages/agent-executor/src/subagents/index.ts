@@ -1,3 +1,4 @@
+export { firstSubagentToolArgument } from './tool-argument.js';
 export { subagentExecutionRoot } from './execution-root.js';
 // A consumer of `subagentExecutionRoot` must be able to NAME what it must pass, so the
 // envelope type is exported; a mechanical check guards this rather than a note.

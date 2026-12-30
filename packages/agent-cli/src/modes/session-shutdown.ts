@@ -1,6 +1,9 @@
 import { shutdownSessionBounded } from '@robota-sdk/agent-framework';
 import type { ISessionToLeave, TSessionShutdownTimer } from '@robota-sdk/agent-framework';
 
+import type { IAcpTransport } from '@robota-sdk/agent-transport/acp';
+import type { IMcpTransport } from '@robota-sdk/agent-transport/mcp';
+
 import { printable } from '../remote-control/operator-approval.js';
 import { writeErrorText } from '../terminal-output/for-person.js';
 
@@ -79,7 +82,7 @@ export interface ILeavingStep {
 
 export interface IServedRun {
   /** Resolves when the carrier has closed or a signal ended it; rejects with why it could not serve. */
-  readonly serve: () => Promise<void>;
+  readonly serve: (stopped: Promise<void>) => Promise<void>;
   /** Whether what `serve` rejected with is only its client going away, which is a close like any other. */
   readonly isClose?: (error: unknown) => boolean;
   /** Run in this order after `serve`, each one whatever happened before it. */
@@ -92,16 +95,37 @@ export interface IServedRun {
   readonly startTimer?: TSessionShutdownTimer;
 }
 
+/** A peer close or signal must reach teardown even while a stdio carrier is starting. */
+export async function serveStdio(
+  transport: Pick<IAcpTransport | IMcpTransport, 'start' | 'waitForClose'>,
+  stopped: Promise<void>,
+): Promise<void> {
+  const started = transport.start();
+  const closed = Promise.race([transport.waitForClose(), stopped]);
+  await Promise.race([started, closed]);
+  await closed;
+}
+
 /**
  * Serve, then end everything the mode started. The first failure is the reason the run gives: what
  * fails after it is said on stderr and never takes its place.
  */
 export async function serveThenLeave(run: IServedRun): Promise<void> {
   let first: { readonly error: unknown } | undefined;
+  let onStop: (() => void) | undefined;
+  const stopped = new Promise<void>((resolve) => {
+    onStop = resolve;
+  });
+  const signal = (): void => onStop?.();
+  process.once('SIGINT', signal);
+  process.once('SIGTERM', signal);
   try {
-    await run.serve();
+    await run.serve(stopped);
   } catch (error) {
     if (run.isClose?.(error) !== true) first = { error };
+  } finally {
+    process.off('SIGINT', signal);
+    process.off('SIGTERM', signal);
   }
   const attempt = async (work: () => Promise<void>, failed: () => string): Promise<void> => {
     try {

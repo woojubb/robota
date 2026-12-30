@@ -34,6 +34,13 @@ included here implements `IAIProvider` from `@robota-sdk/agent-core` (or extends
   protocol base without a parent to hold it. Subpaths plus optional peers keep a one-vendor import the size of that
   vendor, with the shared base in the same package.
 
+- **Client lifecycle.** SDK-backed providers share request preparation, trace propagation and effort
+  reporting in the package's internal client base. A supplied executor remains caller-owned across
+  provider disposal. Vendor modules choose their endpoint validation, model tables and control ids.
+  The shared Responses codec handles plain assistant text and function calls. Vendor-native
+  continuation items and hosted tools stay with their adapters. The core stream reader interrupts
+  pending reads and closes unfinished iterators, with transport pacing for direct parsers.
+
 ## Anthropic (`./anthropic`)
 
 ### Overview

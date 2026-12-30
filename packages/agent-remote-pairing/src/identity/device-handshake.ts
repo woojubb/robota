@@ -19,7 +19,7 @@ import type { IIdentityContext } from './crypto-context.js';
  * Every refusal is a {@link DeviceHandshakeError} with a closed reason; the result settles once.
  */
 
-import { webcrypto, ab, randomBytes, toBase64Url } from '../crypto-primitives.js';
+import { decodeBase64Url, webcrypto, ab, randomBytes, toBase64Url } from '../crypto-primitives.js';
 import type { TPairingRole } from '../pairing.js';
 import type {
   IDeviceCertificate,
@@ -30,7 +30,6 @@ import {
   HOUR_MS,
   IDENTITY_CLOCK_SKEW_MS,
   canonicalBytes,
-  decodeBase64Url,
   importVerifyKey,
   signCanonical,
   verifyCanonical,

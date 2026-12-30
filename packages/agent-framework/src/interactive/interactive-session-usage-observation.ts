@@ -14,6 +14,12 @@ import type {
 } from '@robota-sdk/agent-interface/analytics';
 import type { Session } from '@robota-sdk/agent-session';
 
+/** Only billed dimensions and usage totals belong in a model share. */
+function modelShare(totals: IModelCallTotals): IUsageModelShare {
+  const { providerId, modelId, promptTokens, completionTokens, totalTokens, cost } = totals;
+  return { providerId, modelId, promptTokens, completionTokens, totalTokens, cost };
+}
+
 function usageSurface(driverId: string | undefined): IUsageObservation['surface'] {
   if (driverId === 'app') return 'desktop-app';
   if (driverId?.includes('browser') || driverId?.includes('web')) return 'browser';
@@ -105,16 +111,7 @@ export function createChildRunUsageEntry(
     source,
     outcome: 'success',
     ...(spend !== undefined && {
-      modelShares: spend.map(
-        ({ providerId, modelId, promptTokens, completionTokens, totalTokens, cost }) => ({
-          providerId,
-          modelId,
-          promptTokens,
-          completionTokens,
-          totalTokens,
-          cost,
-        }),
-      ),
+      modelShares: spend.map(modelShare),
     }),
     usage: {
       // A model's totals leave out its calls whose usage was not complete.
@@ -194,14 +191,5 @@ export function attributeTurnModels(
   if (groups.length === 1) {
     return { answeredBy: { providerId: groups[0]!.providerId, modelId: groups[0]!.modelId } };
   }
-  return {
-    modelShares: groups.map(({ providerId, modelId, cost, promptTokens, completionTokens, totalTokens }) => ({
-      providerId,
-      modelId,
-      promptTokens,
-      completionTokens,
-      totalTokens,
-      cost,
-    })),
-  };
+  return { modelShares: groups.map(modelShare) };
 }

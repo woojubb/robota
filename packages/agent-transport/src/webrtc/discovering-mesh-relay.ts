@@ -16,6 +16,7 @@
  * the local network signals are addressed by rotating pairwise tags rather than the relay's inbox
  * topics. A candidate is remembered only once a connection it carried was admitted.
  */
+import { randomNonce } from './random-nonce.js';
 import { rendezvousEpoch, RENDEZVOUS_EPOCH_MS } from '@robota-sdk/agent-remote-pairing';
 import WebSocket from 'ws';
 
@@ -174,12 +175,6 @@ interface IRouteState {
 
 function candidateKey(candidate: IMeshCandidate): string {
   return `${candidate.host}:${candidate.port}`;
-}
-
-function randomNonce(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString('base64url');
 }
 
 /** A pairwise tag as a LAN topic. */

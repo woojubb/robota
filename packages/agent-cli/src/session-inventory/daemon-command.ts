@@ -1,12 +1,10 @@
+import { openSessionOwner, type TOpenSessionOwner } from './session-owner.js';
 import { formatHeadlessRestrictedNotice } from '../startup/workspace-trust-admission.js';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 import { randomBytes } from 'node:crypto';
-import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
 import { productSecureMode } from '../product/session-sealing.js';
 import { acquireSupervisedDaemonStartLock, canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon, removeSupervisedDaemonStartLock, stopSupervisedSession } from '@robota-sdk/agent-local-host';
-import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
-import { openSecureTerminal } from '../secure/secure-terminal.js';
 import { fingerprintOf } from '../secure/sealing-key-warning.js';
 import { launchCertifiedRuntime } from './certified-runtime-launch.js';
 
@@ -52,7 +50,7 @@ export interface IDaemonCommandOptions {
   /** Serializes starts in one workspace; resolves to the release. */
   readonly lock?: typeof acquireSupervisedDaemonStartLock;
   /** Owner handover for a secure start; tests may supply a scripted terminal. */
-  readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
+  readonly openSecureOwner?: TOpenSessionOwner;
   readonly launchSecure?: typeof launchCertifiedRuntime;
   /** Ends each wait for a runtime, including startup and the link handshake, in place of its default. */
   readonly deadline?: AbortSignal;
@@ -125,12 +123,7 @@ async function startSecureDaemon(
 ): Promise<number> {
   const runtime = options.productRuntime;
   const root = options.root ?? resolveSupervisedDirectory(runtime);
-  const owner = await (options.openSecureOwner ?? (() => openOwnerAtTerminal({
-    store: createKeyringFileStore({ path: runtime.layout.userPaths.keyring, root: runtime.layout.userRoot }),
-    terminal: openSecureTerminal(),
-    purpose: 'start or connect to a secure runtime',
-    report: (message) => options.stderr(`${message}\n`),
-  })))();
+  const owner = await openSessionOwner(runtime, 'start or connect to a secure runtime', options.openSecureOwner, (line) => options.stderr(line));
   if (owner === undefined) {
     options.stderr(`Not started: secure mode needs an unlock to start a runtime. Ask the user to run: ${runtime.vocabulary.cliName} daemon start\n`);
     return 1;

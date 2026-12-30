@@ -81,10 +81,9 @@ version.
 - Model calls are declared as none rather than metered with an estimate. The protocol gives no
   per-call visibility, and a guessed figure would read as a guarantee a limit cannot keep; the
   ceiling on what an agent spends is the turn and time limits plus its own configuration.
-- The turn renderer and the ordered delta queue are written here rather than taken from the adapter
-  that runs Robota sessions or promoted into `agent-roundtable`. The parent package excludes
-  presentation policy, and a shared home would widen its contract for one formatting choice; the same
-  vectors pin both copies instead.
+- The optional `@robota-sdk/agent-roundtable/participant` entry provides the default turn renderer
+  and ordered delta queue to both text adapters. It quotes summaries and messages on every line,
+  preserving context the scheduler has already consumed. The scheduler stays presentation-free.
 - No client capability is advertised. An agent that asked its client for files or a terminal would
   act under the host's authority; with none offered, those stay inside the agent's own process,
   under its own configuration.

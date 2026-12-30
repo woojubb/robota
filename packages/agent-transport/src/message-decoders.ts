@@ -18,6 +18,7 @@ import { isExecutionCapabilities } from '@robota-sdk/agent-core';
 import {
   SESSION_CHANGE_REFUSAL_CODES,
   SESSION_DELETE_REFUSAL_CODES,
+  SESSION_ERROR_CODES,
 } from '@robota-sdk/agent-interface/session';
 
 import type { TBackgroundControlAction, TClientMessage, TServerMessage } from './wire-messages.js';
@@ -324,7 +325,7 @@ export const SERVER_MESSAGE_SHAPES: Readonly<Record<TServerMessage['type'], TVar
   interrupted: { result: isRecord, ...authored },
   error: {
     message: isString,
-    code: isOptional(oneOf(['auth', 'rate_limit', 'model_unavailable', 'network', 'provider'])),
+    code: isOptional(oneOf(SESSION_ERROR_CODES)),
     provider: isOptional(isString),
     retryAfterSeconds: isOptional(isFiniteNumber),
     model: isOptional(isString),

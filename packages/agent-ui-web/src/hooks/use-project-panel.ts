@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { nextRequestId } from './request-id.js';
+
 import type { IWsSessionState } from './session-client-types.js';
 import type { TClientMessage } from '../client/ws-session-client.js';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
@@ -17,12 +19,6 @@ type TProjectPanelState = Pick<
   | 'projectMemory'
   | 'requestProjectMemory'
 >;
-
-let requestCounter = 0;
-function nextRequestId(prefix: string): string {
-  requestCounter += 1;
-  return `${prefix}_${requestCounter}_${Date.now()}`;
-}
 
 /**
  * The Project panel's correlated request/response state (status, one file's diff, project

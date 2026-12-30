@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { nextRequestId } from './request-id.js';
+
 import type {
-  IWsSessionState,
+  IPersonalUsageState,
   TCurrentSessionUsageReport,
   TPersonalUsageReport,
   TStoredSessionUsageReport,
@@ -9,38 +11,16 @@ import type {
 import type { TClientMessage } from '../client/ws-session-client.js';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
-type TPersonalUsageState = Pick<
-  IWsSessionState,
-  | 'personalUsageStatus'
-  | 'personalUsageReport'
-  | 'personalUsageError'
-  | 'requestPersonalUsage'
-  | 'storedSessionUsageStatus'
-  | 'storedSessionUsageReport'
-  | 'storedSessionUsageSessionId'
-  | 'storedSessionUsageError'
-  | 'requestStoredSessionUsage'
-  | 'currentSessionUsageStatus'
-  | 'currentSessionUsageReport'
-  | 'requestCurrentSessionUsage'
->;
-
-let requestCounter = 0;
-function nextRequestId(prefix: string): string {
-  requestCounter += 1;
-  return `${prefix}_${requestCounter}_${Date.now()}`;
-}
-
 /** Own the correlated aggregate/stored/current usage protocol state independently from chat state. */
-export function usePersonalUsageState(send: (msg: TClientMessage) => void): TPersonalUsageState & {
+export function usePersonalUsageState(send: (msg: TClientMessage) => void): IPersonalUsageState & {
   handleUsageMessage: (msg: TServerMessage) => boolean;
 } {
   const [personalUsageStatus, setPersonalUsageStatus] =
-    useState<IWsSessionState['personalUsageStatus']>('idle');
+    useState<IPersonalUsageState['personalUsageStatus']>('idle');
   const [personalUsageReport, setPersonalUsageReport] = useState<TPersonalUsageReport | null>(null);
   const [personalUsageError, setPersonalUsageError] = useState<string | null>(null);
   const [storedSessionUsageStatus, setStoredSessionUsageStatus] =
-    useState<IWsSessionState['storedSessionUsageStatus']>('idle');
+    useState<IPersonalUsageState['storedSessionUsageStatus']>('idle');
   const [storedSessionUsageReport, setStoredSessionUsageReport] =
     useState<TStoredSessionUsageReport | null>(null);
   const [storedSessionUsageSessionId, setStoredSessionUsageSessionId] = useState<string | null>(
@@ -48,7 +28,7 @@ export function usePersonalUsageState(send: (msg: TClientMessage) => void): TPer
   );
   const [storedSessionUsageError, setStoredSessionUsageError] = useState<string | null>(null);
   const [currentSessionUsageStatus, setCurrentSessionUsageStatus] =
-    useState<IWsSessionState['currentSessionUsageStatus']>('idle');
+    useState<IPersonalUsageState['currentSessionUsageStatus']>('idle');
   const [currentSessionUsageReport, setCurrentSessionUsageReport] =
     useState<TCurrentSessionUsageReport | null>(null);
   const personalRequestRef = useRef<string | null>(null);

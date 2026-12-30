@@ -1,14 +1,12 @@
 import {
-  AbstractAIProvider,
   ConfigurationError,
   PERMISSIVE_TOOL_SCHEMA_PROFILE,
   requireTimerLimit,
-  SilentLogger,
   toProviderError,
-  traceHeadersFor,
 } from '@robota-sdk/agent-core';
+import { AbstractClientProvider } from '../client-provider';
 
-import { isOnEndpoint, readClientBaseUrl } from './call-billing';
+import { isOnEndpoint } from './call-billing';
 import { completeOpenAICompatibleChat, streamOpenAICompatibleChat } from './chat-call';
 import { parseExtraBody } from './extra-body';
 import { parseParallelToolCalls } from './parallel-tool-policy';
@@ -101,13 +99,12 @@ export interface IOpenAICompatibleProviderOptions {
  * A provider of the OpenAI wire protocol: the spec says what it is, the shared call makes its
  * Chat Completions requests. A subclass adds only request fields (`extendRequest`).
  */
-export class OpenAICompatibleProvider extends AbstractAIProvider {
+export class OpenAICompatibleProvider extends AbstractClientProvider<IOpenAICompatibleProviderOptions> {
   override readonly name: string;
   override readonly version = '1.0.0';
 
-  private readonly client?: OpenAI;
+  protected override readonly client?: OpenAI;
   private readonly spec: IOpenAICompatibleProviderSpec;
-  private readonly options: IOpenAICompatibleProviderOptions;
   private readonly extraBody: TOpenAICompatibleExtraBody | undefined;
   private readonly parallelToolCalls: boolean | undefined;
 
@@ -122,11 +119,10 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
     options: IOpenAICompatibleProviderOptions,
     createClient: (init: { apiKey: string; baseURL?: string; timeout?: number }) => OpenAI,
   ) {
-    super(options.logger || SilentLogger, options.models);
+    super(options, options.logger);
     if (options.timeout !== undefined) requireTimerLimit('timeout', options.timeout);
     this.spec = spec;
     this.name = spec.name;
-    this.options = options;
     this.extraBody = parseExtraBody(options.extraBody);
     this.parallelToolCalls = parseParallelToolCalls(options.parallelToolCalls);
 
@@ -136,7 +132,6 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
           `${spec.label} extraBody and parallelToolCalls cannot be used with an executor`,
         );
       }
-      this.executor = options.executor;
     }
 
     if (!this.executor) {
@@ -232,15 +227,6 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
   }
 
   /**
-   * The client's own base URL is the origin every request goes to (the SDK has already applied a
-   * constructor option or the spec's first endpoint). An executor sends elsewhere, and an injected
-   * client whose base URL cannot be read gives no origin to compare, so neither can propagate.
-   */
-  canPropagateTraceContext(): boolean {
-    return !this.executor && this.effectiveBaseUrl() !== undefined;
-  }
-
-  /**
    * Compared against the endpoints the provider publishes rather than merely checked for presence:
    * passing the vendor's own URL explicitly is not a gateway, and a client pointed anywhere else is.
    */
@@ -263,28 +249,11 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
     return !!this.client && !!this.options;
   }
 
-  override async dispose(): Promise<void> {
-    // OpenAI-compatible clients do not need explicit cleanup.
-  }
-
   protected override projectionProfile(): IToolSchemaProjectionProfile | undefined {
     return {
       ...(this.spec.toolSchema ?? PERMISSIVE_TOOL_SCHEMA_PROFILE),
       providerName: this.spec.name,
     };
-  }
-
-  /**
-   * Project `options.tools` before the shared request builder reaches them; `options.tools` itself
-   * is never mutated.
-   */
-  protected projectChatOptions(options: IChatOptions | undefined): IChatOptions | undefined {
-    if (!options?.tools) {
-      return options;
-    }
-    const model = options.model ?? this.options.defaultModel ?? '';
-    const projected = this.projectTools(options.tools, model);
-    return { ...options, tools: projected && projected.length > 0 ? projected : undefined };
   }
 
   private buildRequest(
@@ -329,15 +298,6 @@ export class OpenAICompatibleProvider extends AbstractAIProvider {
           billing: { endpoints: this.spec.endpoints, charge: this.spec.charge },
         }),
     };
-  }
-
-  private effectiveBaseUrl(): string | undefined {
-    return readClientBaseUrl(this.client);
-  }
-
-  private traceRequestHeaders(options: IChatOptions | undefined): Readonly<Record<string, string>> {
-    if (!this.canPropagateTraceContext()) return {};
-    return traceHeadersFor(this.effectiveBaseUrl(), options?.outboundTraceContext);
   }
 
   private getClient(): OpenAI {

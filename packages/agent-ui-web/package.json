@@ -66,7 +66,6 @@
     "prepublishOnly": "bash ../../scripts/check-pnpm-publish.sh"
   },
   "dependencies": {
-    "@robota-sdk/agent-core": "workspace:*",
     "@robota-sdk/agent-interface": "workspace:*",
     "@robota-sdk/agent-transport": "workspace:*",
     "@robota-sdk/agent-ui": "workspace:*",

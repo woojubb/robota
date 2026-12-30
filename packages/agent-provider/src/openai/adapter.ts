@@ -1,3 +1,4 @@
+import { assistantWithToolCalls } from '../openai-compatible/message-converter';
 import type { TUniversalMessage, IAssistantMessage } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
 
@@ -64,22 +65,7 @@ export class OpenAIConversationAdapter {
 
       // Handle tool_calls format
       if (assistantMsg.toolCalls && assistantMsg.toolCalls.length > 0) {
-        const result: OpenAI.Chat.ChatCompletionAssistantMessageParam = {
-          role: 'assistant',
-          // CRITICAL: OpenAI API requires content to be null (not empty string) when tool_calls are present
-          // VERIFIED: 2024-12 - This prevents "400 Bad Request" errors from OpenAI API
-          // DO NOT CHANGE without testing against actual OpenAI API
-          content: assistantMsg.content === '' ? null : assistantMsg.content || null,
-          tool_calls: assistantMsg.toolCalls.map((toolCall) => ({
-            id: toolCall.id,
-            type: 'function',
-            function: {
-              name: toolCall.function.name,
-              arguments: toolCall.function.arguments,
-            },
-          })),
-        };
-        return result;
+        return assistantWithToolCalls(assistantMsg.content, assistantMsg.toolCalls);
       }
 
       // Regular assistant message (without tool calls)

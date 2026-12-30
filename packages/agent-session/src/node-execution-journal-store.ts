@@ -24,17 +24,7 @@
  * A host that seals its stored artifacts has no sealed journal format yet; building this store for one
  * is refused instead of writing the conversation of a sealed session in plain text.
  */
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  openSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeSync,
-} from 'node:fs';
+import { readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
 import {
@@ -45,9 +35,10 @@ import {
 } from '@robota-sdk/agent-core';
 import type { TExecutionJournalRecord, TToolParameters } from '@robota-sdk/agent-core';
 import {
-  OWNER_ONLY_FILE_MODE,
+  appendOwnerOnlyFile,
+  syncDirectoryOnDisk,
+  type IOwnerOnlyAppendIo,
   ensureOwnerOnlyDirectory,
-  tightenExistingFile,
   writeOwnerOnlyFile,
 } from '@robota-sdk/agent-core/node';
 
@@ -84,12 +75,7 @@ const SEAL_REASONS: ReadonlySet<string> = new Set<TExecutionSealReason>([
  * The durable steps of an append, injected so their order can be asserted: a flush that is skipped, or
  * runs before the write, is a crash-time property no test can observe on a healthy disk.
  */
-export interface INodeExecutionJournalIo {
-  /** Returns how many bytes were written; a short write is continued. */
-  readonly writeSync?: (fileDescriptor: number, data: Uint8Array) => number;
-  readonly fsyncSync?: (fileDescriptor: number) => void;
-  readonly syncDirectory?: (directory: string) => void;
-}
+export type INodeExecutionJournalIo = IOwnerOnlyAppendIo;
 
 export interface INodeExecutionJournalStoreOptions extends ISessionStoreOptions {
   /** An ancestor of the store's directory the host also owns, tightened with it (see `NodeSessionStore`). */
@@ -119,20 +105,6 @@ function hex(executionId: string): string {
 function unhex(name: string): string | undefined {
   if (name.length === 0 || name.length % 2 !== 0 || !/^[0-9a-f]+$/.test(name)) return undefined;
   return Buffer.from(name, 'hex').toString('utf8');
-}
-
-function syncDirectory(directory: string): void {
-  if (process.platform === 'win32') return;
-  const descriptor = openSync(directory, 'r');
-  try {
-    fsyncSync(descriptor);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    // allow-fallback: EINVAL/ENOTSUP mean the filesystem has no directory flush to offer.
-    if (code !== 'EINVAL' && code !== 'ENOTSUP') throw error;
-  } finally {
-    closeSync(descriptor);
-  }
 }
 
 /** The evidence as it will be stored: plain JSON, so what is returned is what was handed in. */
@@ -458,24 +430,9 @@ class SessionJournal implements ISessionExecutionJournal {
       'utf8',
     );
     this.#ensureDirectory();
-    const created = !existsSync(path);
-    if (!created) tightenExistingFile(path);
-    const descriptor = openSync(path, 'a', OWNER_ONLY_FILE_MODE);
-    try {
-      // From here a failure may leave part of the line behind. The cached view is dropped so the
-      // next use reads the file and refuses it as a torn tail instead of appending after it.
-      this.#loaded.delete(executionId);
-      const write = this.#io.writeSync ?? ((fd: number, data: Uint8Array) => writeSync(fd, data));
-      let offset = 0;
-      while (offset < line.length) {
-        const written = write(descriptor, line.subarray(offset));
-        if (!(written > 0)) throw new Error('The execution journal write made no progress');
-        offset += written;
-      }
-      (this.#io.fsyncSync ?? fsyncSync)(descriptor);
-    } finally {
-      closeSync(descriptor);
-    }
+    // A failed append can leave a torn tail. Reload and validate it before the next write.
+    this.#loaded.delete(executionId);
+    const created = appendOwnerOnlyFile(path, line, this.#io);
     this.#flushEntries(`j:${executionId}`, created);
     loaded.records.push(stored);
     loaded.byId.set(stored.recordId, stored);
@@ -560,7 +517,7 @@ class SessionJournal implements ISessionExecutionJournal {
    * or extends it must flush that entry first.
    */
   #flushEntries(key: string, force: boolean): void {
-    const flush = this.#io.syncDirectory ?? syncDirectory;
+    const flush = this.#io.syncDirectory ?? syncDirectoryOnDisk;
     if (force || !this.#entrySynced.has(key)) {
       flush(this.#directory);
       this.#entrySynced.add(key);

@@ -10,17 +10,16 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
 import { confirmAttachOnTerminal, type IAttachConfirmation } from './attach-confirmation.js';
 import { productSecureMode } from '../product/session-sealing.js';
-import { createKeyringFileStore } from '@robota-sdk/agent-local-host';
-import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
-import { openSecureTerminal } from '../secure/secure-terminal.js';
+import { SUPERVISED_ID_PATTERN } from '@robota-sdk/agent-local-host';
 import { writeErrorText, writeTerminalError, writeText } from '../terminal-output/for-person.js';
 import { openSecureAttach } from './secure-attach-client.js';
 import { ensureWorkspaceRootBroker } from '../startup/workspace-root-broker-composition.js';
 import { openSupervisedAttach, type ISupervisedAttachConnection } from './supervised-attach-client.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from './supervised-session-control.js';
-import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
-const ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+import { openSessionOwner, type TOpenSessionOwner } from './session-owner.js';
+import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
+import type { IRenderAttachedAppOptions, TAttachedSessionEnd } from '@robota-sdk/agent-ui-terminal';
 
 /**
  * Written for whoever reads `--help`, a model included: what it does, when to use it, what it
@@ -40,23 +39,17 @@ export const SESSION_ATTACH_HELP = (cliName: string): string =>
   'Ctrl-]: the session keeps running. Exits 0 after detaching, 1 when it could not attach.\n';
 
 /** An admitted attach: the protocol connection and the driver id the session assigned it. */
-export interface IOpenAttach {
-  readonly connection: Omit<ISupervisedAttachConnection, 'detach' | 'driverId'>;
-  readonly driverId: string;
-}
+type TOpenAttach = Pick<IRenderAttachedAppOptions, 'connection' | 'driverId'>;
 
-/** What renders the full terminal UI on an admitted attach, in the role the user confirmed. */
-export interface IAttachedAppRenderOptions extends IOpenAttach {
-  readonly mode: 'drive' | 'observe';
-  readonly sessionLabel: string;
-  /** `--screen-reader` / `--no-screen-reader`; `undefined` when neither was given. */
+/** The CLI adds its own screen-reader override and always specifies a confirmed role. */
+export interface IAttachedAppRenderOptions
+  extends TOpenAttach, Pick<IRenderAttachedAppOptions, 'sessionLabel' | 'announce'> {
+  readonly mode: NonNullable<IRenderAttachedAppOptions['mode']>;
   readonly screenReaderFlag: boolean | undefined;
-  /** Print the screen-reader line; false when this process already printed it. */
-  readonly announce?: boolean;
 }
 
 /** Renders the attached terminal UI until it ends; resolves how it ended. */
-export type TAttachedAppRender = (options: IAttachedAppRenderOptions) => Promise<'user' | 'closed'>;
+export type TAttachedAppRender = (options: IAttachedAppRenderOptions) => Promise<TAttachedSessionEnd>;
 
 export interface IConfirmedAttach {
   readonly id: string;
@@ -65,7 +58,7 @@ export interface IConfirmedAttach {
   readonly generation: string;
   readonly root: string;
   /** Run the terminal's view on the open connection; resolves how it ended. */
-  readonly render: (attach: IOpenAttach) => Promise<'user' | 'closed'>;
+  readonly render: (attach: TOpenAttach) => Promise<TAttachedSessionEnd>;
   /** Printed once the view ended: the user left, or the session closed the connection. */
   readonly messages: { readonly detached: string; readonly closed: string };
   readonly open?: typeof openSupervisedAttach;
@@ -82,7 +75,7 @@ export async function runConfirmedAttach(attach: IConfirmedAttach): Promise<numb
     writeTerminalError(error, 'Unable to attach.');
     return 1;
   }
-  let ended: 'user' | 'closed';
+  let ended: TAttachedSessionEnd;
   let detachFailure: unknown;
   try {
     ended = await attach.render({
@@ -120,9 +113,53 @@ export interface ISessionAttachCommandOptions {
   /** Supplied by the interactive CLI; resolves how the terminal UI ended. */
   readonly render?: TAttachedAppRender;
   readonly confirm?: (question: IAttachConfirmation) => Promise<boolean>;
-  readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
+  readonly openSecureOwner?: TOpenSessionOwner;
   /** Ends each wait for a runtime, including the link handshake, in place of its default. */
   readonly deadline?: AbortSignal;
+}
+
+type TSecureTarget = Omit<IConfirmedAttach, 'open' | 'deadline'> & {
+  readonly workspace: string | undefined;
+};
+
+/** All secure entry points keep the owner alive through detach, including failed attaches. */
+export async function runSecureAttach(
+  options: Pick<ISessionAttachCommandOptions, 'productRuntime' | 'openSecureOwner' | 'deadline'>,
+  purpose: string,
+  select: (owner: IOwnerHandover) => TSecureTarget | Promise<TSecureTarget>,
+): Promise<number> {
+  const { productRuntime: product, deadline } = options;
+  let owner: IOwnerHandover | undefined;
+  try {
+    owner = await openSessionOwner(product, purpose, options.openSecureOwner);
+    if (owner === undefined) {
+      writeErrorText('Attach cancelled: secure mode needs an unlock.\n');
+      return 1;
+    }
+    const handover = owner;
+    const { workspace, ...target } = await select(handover);
+    if (!workspace) throw new Error('The secure runtime workspace is unavailable.');
+    return await runConfirmedAttach({
+      ...target,
+      deadline,
+      open: async (id, mode, root, generation) => {
+        if (generation === undefined) throw new Error('Secure attach needs a runtime generation.');
+        return openSecureAttach({
+          id, mode, root, generation, handover, deadline, workspace,
+          brokerEndpoint: await ensureWorkspaceRootBroker(product),
+          brokerTimeoutMs: product.brokerTimeoutMs,
+          onMismatch: () => writeErrorText(
+            'Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n',
+          ),
+        });
+      },
+    });
+  } catch (error) {
+    writeTerminalError(error, 'Unable to attach.');
+    return 1;
+  } finally {
+    owner?.dispose();
+  }
 }
 
 export async function runSessionAttachCommand(
@@ -138,7 +175,7 @@ export async function runSessionAttachCommand(
   const observe = flags.includes('--observe');
   const screenReaderFlags = flags.filter((flag) => flag === '--screen-reader' || flag === '--no-screen-reader');
   if (
-    id === undefined || !ID_PATTERN.test(id) || new Set(flags).size !== flags.length ||
+    id === undefined || !SUPERVISED_ID_PATTERN.test(id) || new Set(flags).size !== flags.length ||
     screenReaderFlags.length > 1 ||
     flags.some((flag) => flag !== '--observe' && flag !== '--screen-reader' && flag !== '--no-screen-reader')
   ) {
@@ -174,35 +211,12 @@ export async function runSessionAttachCommand(
     return 1;
   }
   if (productSecureMode(options.productRuntime)) {
-    const product = options.productRuntime;
-    let owner: IOwnerHandover | undefined;
-    try {
-      owner = await (options.openSecureOwner ?? (() => openOwnerAtTerminal({
-        store: createKeyringFileStore({ path: product.layout.userPaths.keyring, root: product.layout.userRoot }),
-        terminal: openSecureTerminal(), purpose: `attach to ${id}`,
-        report: (message) => writeErrorText(`${message}\n`),
-      })))();
-      if (owner === undefined) {
-        writeErrorText('Attach cancelled: secure mode needs an unlock.\n');
-        return 1;
-      }
-      const handover = owner;
-      return await runConfirmedAttach({
-        id, mode, generation: row.generation, root,
-        open: async (selectedId, selectedMode, selectedRoot, generation) => {
-          if (generation === undefined) throw new Error('Secure attach needs a runtime generation.');
-          if (!row.cwd) throw new Error('The secure runtime workspace is unavailable.');
-          return openSecureAttach({ id: selectedId, mode: selectedMode, root: selectedRoot, generation, handover, deadline,
-            workspace: row.cwd, brokerEndpoint: await ensureWorkspaceRootBroker(product), brokerTimeoutMs: product.brokerTimeoutMs,
-            onMismatch: () => writeErrorText('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
-        },
-        render: (open) => render({ ...open, mode, sessionLabel: id, screenReaderFlag }),
-        messages: supervisedSessionAttachMessages(id, cliName),
-      });
-    } catch (error) {
-      writeTerminalError(error, 'Unable to attach.');
-      return 1;
-    } finally { owner?.dispose(); }
+    const { generation, cwd } = row;
+    return runSecureAttach(options, `attach to ${id}`, () => ({
+      id, mode, generation, root, workspace: cwd,
+      render: (open) => render({ ...open, mode, sessionLabel: id, screenReaderFlag }),
+      messages: supervisedSessionAttachMessages(id, cliName),
+    }));
   }
   const question: IAttachConfirmation = { id, ...(row.name !== undefined ? { name: row.name } : {}), mode };
   if (!(await (options.confirm ?? confirmAttachOnTerminal)(question))) {

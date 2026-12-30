@@ -2,6 +2,7 @@
 export * from './abstract-agent';
 export * from './abstract-manager';
 export * from './abstract-ai-provider';
+export { abortableStream } from './abortable-stream';
 export * from './abstract-plugin';
 export * from './abstract-executor';
 export * from './abstract-tool';

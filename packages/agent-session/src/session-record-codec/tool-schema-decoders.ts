@@ -14,6 +14,7 @@ import {
   decodeNumber,
   decodeOpenMap,
   decodeOptional,
+  decodePrimitive,
   decodeString,
   decodeStringArray,
 } from './scalars.js';
@@ -64,25 +65,13 @@ const PARAMETER_SCHEMA_KEYS = [
   'default',
 ];
 
-function decodeEnumMember(
-  value: unknown,
-  path: string,
-  issues: TDecodeIssues,
-): string | number | boolean | undefined {
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return value;
-  }
-  addIssue(issues, path, `expected a string, number or boolean, received ${describeValue(value)}`);
-  return undefined;
-}
-
 function decodeDefaultValue(
   value: unknown,
   path: string,
   issues: TDecodeIssues,
 ): TParameterDefaultValue | undefined {
   if (value === null) return null;
-  return decodeEnumMember(value, path, issues);
+  return decodePrimitive(value, path, issues);
 }
 
 /** JSON Schema declares every size bound a non-negative integer: it counts something. */
@@ -130,7 +119,7 @@ function decodeParameterSchema(
     schema,
     'enum',
     decodeOptional(raw['enum'], atKey(path, 'enum'), issues, (member, memberPath, sink) => {
-      const decoded = decodeArray(member, memberPath, sink, decodeEnumMember);
+      const decoded = decodeArray(member, memberPath, sink, decodePrimitive);
       return decoded as TJSONSchemaEnum | undefined;
     }),
   );

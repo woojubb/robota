@@ -182,6 +182,12 @@ durability across process death or a crash beyond what the fixture's `restart()`
 over shared storage in the same process does not), production clock bounds, multi-region consistency, or
 exactly-once external effects. A store that passes it is what `recovery: 'durable'` asks for.
 
+For adapter recovery drills, the testing entry also exposes `SimulatedStoreProcess`. Construct one
+per simulated restart over the same test storage. Pass `{ n: 1, replyLost: true }` to stop just
+after the first commit (creation counts as write zero). Give the roundtable the process's `store`,
+await `runUntilKilled(process, room)`, and call `process.teardown()` to release blocked operations
+when the test ends. The wrapper simulates durable I/O only inside the test.
+
 ## File-backed store (Node.js)
 
 `@robota-sdk/agent-roundtable/node` exports `FileConversationStore`, a `ConversationStore` that declares
@@ -247,6 +253,15 @@ Limits:
 - `published` — the whole group committed; its messages are in the transcript, in selection order.
 
 An exception from `onEvent` goes to `onEventError` and cannot undo a committed group.
+
+## Text participants
+
+For adapters that send plain text, `@robota-sdk/agent-roundtable/participant` exports
+`renderSharedIncrement(turn, { firstTurn })` and `quoteContent(text)`. The renderer includes
+the first turn's purpose, then the quoted summary and quoted messages. Pass a participant's
+`onDelta` sink to `createDeltaQueue` to serialize synchronous updates. Call `push(text)` for
+each delta, await `flush()` before publishing the result, and call `stop()` on cancellation
+to drop pending updates. The scheduler itself exchanges structured turns.
 
 ## Context policy
 

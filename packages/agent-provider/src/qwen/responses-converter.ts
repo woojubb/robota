@@ -1,3 +1,4 @@
+import { assistantInput } from '../openai-compatible/responses-function-calls';
 import type {
   IQwenBuiltInWebToolsOptions,
   IQwenResponsesFunctionTool,
@@ -6,7 +7,7 @@ import type {
   TQwenResponsesInputItem,
   TQwenResponsesTool,
 } from './types';
-import type { IAssistantMessage, IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
+import type { IToolSchema, TUniversalMessage } from '@robota-sdk/agent-core';
 
 export function getQwenBuiltInWebToolNames(
   options: IQwenBuiltInWebToolsOptions | undefined,
@@ -71,26 +72,7 @@ function convertMessage(message: TUniversalMessage): TQwenResponsesInputItem[] {
       },
     ];
   }
-  return convertAssistantMessage(message);
-}
-
-function convertAssistantMessage(message: IAssistantMessage): TQwenResponsesInputItem[] {
-  const items: TQwenResponsesInputItem[] = [];
-  if (message.content && message.content.length > 0) {
-    items.push(createMessageInput('assistant', message.content));
-  }
-  for (const toolCall of message.toolCalls ?? []) {
-    items.push({
-      type: 'function_call',
-      call_id: toolCall.id,
-      name: toolCall.function.name,
-      arguments: toolCall.function.arguments,
-    });
-  }
-  if (items.length === 0) {
-    items.push(createMessageInput('assistant', ''));
-  }
-  return items;
+  return assistantInput(message);
 }
 
 function createMessageInput(

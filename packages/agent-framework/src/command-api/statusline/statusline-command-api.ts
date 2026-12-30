@@ -1,3 +1,4 @@
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import type { ISettingsDocumentStore, TSettingsData } from '../../config/settings-store-types.js';
 import type { ICommand } from '../types.js';
 import type { TUniversalValue } from '@robota-sdk/agent-core';
@@ -38,7 +39,7 @@ export function isStatusLineCommandSettingsPatch(
 
 export function readStatusLineSettings(settings: TSettingsData): IStatusLineCommandSettings {
   const raw = settings.statusline;
-  if (!isRecord(raw)) {
+  if (!isUniversalObject(raw)) {
     return { ...DEFAULT_STATUS_LINE_COMMAND_SETTINGS };
   }
   return {
@@ -64,10 +65,4 @@ export function applyStatusLineSettings(
   settings.statusline = next as TSettingsData;
   store.write(settings);
   return next;
-}
-
-function isRecord(value: TUniversalValue): value is Record<string, TUniversalValue> {
-  return (
-    value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)
-  );
 }

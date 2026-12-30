@@ -8,7 +8,7 @@
 
 import { addIssue, atKey, setOptional } from './decode-outcome.js';
 import {
-  decodeBackgroundPrimitive,
+  decodePrimitive,
   decodeArray,
   decodeBoolean,
   decodeDeclaredObject,
@@ -95,7 +95,7 @@ export function decodePrimitiveMap(
   path: string,
   issues: TDecodeIssues,
 ): Record<string, TBackgroundPrimitive> | undefined {
-  return decodeOpenMap(value, path, issues, decodeBackgroundPrimitive);
+  return decodeOpenMap(value, path, issues, decodePrimitive);
 }
 
 function decodeStringMap(

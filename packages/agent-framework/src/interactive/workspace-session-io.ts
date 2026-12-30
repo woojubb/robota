@@ -3,6 +3,7 @@ import { assertSafeSessionId, SessionLogPayloadResolutionError } from '@robota-s
 import {
   StoredLines,
   StoredPayloads,
+  StoredSessionLogSink,
   sessionSealingOf,
   splitStoredLines,
 } from '@robota-sdk/agent-session/node';
@@ -13,10 +14,7 @@ import { ProjectReadLimitExceededError } from '../workspace-trust/project-reader
 import type { IProjectSessionLogFence } from './workspace-session-deletion.js';
 import type { IWorkspaceProjectStateStorage } from '../workspace-trust/index.js';
 import type {
-  IExternalPayloadReference,
-  IExternalPayloadSink,
   IExternalPayloadSource,
-  ISessionLogSink,
   ISessionLogSource,
 } from '@robota-sdk/agent-session';
 import type {
@@ -33,16 +31,6 @@ function assertLogStorage(storage: IWorkspaceProjectStateStorage): IWorkspacePro
     throw new Error('Workspace session log I/O requires the session-logs state namespace.');
   }
   return accepted;
-}
-
-function assertPayloadReadLimit(maxBytes: number): void {
-  if (!Number.isFinite(maxBytes) || !Number.isSafeInteger(maxBytes) || maxBytes < 0) {
-    throw new SessionLogPayloadResolutionError(
-      'INVALID_LIMIT',
-      'External-payload maxBytes must be a finite, non-negative safe integer.',
-      { actual: String(maxBytes) },
-    );
-  }
 }
 
 /**
@@ -89,7 +77,7 @@ export class WorkspaceSessionLogSource implements ISessionLogSource, IExternalPa
   }
 
   readBytes(relativePath: string, maxBytes: number): Uint8Array | undefined {
-    assertPayloadReadLimit(maxBytes);
+    const rawBudget = this.payloads.rawBudget(maxBytes);
     const normalized = relativePath.replaceAll('\\', '/');
     if (!normalized.startsWith(`${this.sessionId}.payloads/`)) {
       throw new Error('External payload reference does not belong to this session log.');
@@ -99,7 +87,7 @@ export class WorkspaceSessionLogSource implements ISessionLogSource, IExternalPa
       stored = this.storage.readBytes(
         normalized,
         'load project session log payload',
-        this.payloads.rawBudget(maxBytes),
+        rawBudget,
       );
     } catch (error) {
       if (!(error instanceof ProjectReadLimitExceededError)) throw error;
@@ -122,13 +110,8 @@ export class WorkspaceSessionLogSource implements ISessionLogSource, IExternalPa
  * nothing; that id is then dropped quietly, as is every id a store tells it was deleted
  * (`sessionDeleted`), until the id is claimed again (`sessionStarted`).
  */
-export class WorkspaceSessionLogSink
-  implements ISessionLogSink, IExternalPayloadSink, IProjectSessionLogFence
-{
-  readonly externalPayloadSink: IExternalPayloadSink = this;
+export class WorkspaceSessionLogSink extends StoredSessionLogSink implements IProjectSessionLogFence {
   private readonly storage: IWorkspaceProjectStateStorage;
-  private readonly lines: StoredLines;
-  private readonly payloads: StoredPayloads;
   private enabled = true;
   /** Ids whose log this sink has written: a later line goes only to a log that still exists. */
   private readonly opened = new Set<string>();
@@ -140,10 +123,9 @@ export class WorkspaceSessionLogSink
    *   and every sidecar; `'plain'` writes plain lines and content-addressed sidecars.
    */
   constructor(storage: IWorkspaceProjectStateStorage, options: ISessionStoreOptions) {
-    this.storage = assertLogStorage(storage);
-    const sealing = sessionSealingOf(options);
-    this.lines = new StoredLines(sealing, 'session-log-line');
-    this.payloads = new StoredPayloads(sealing);
+    const accepted = assertLogStorage(storage);
+    super(sessionSealingOf(options));
+    this.storage = accepted;
   }
 
   sessionDeleted(sessionId: string): void {
@@ -179,13 +161,7 @@ export class WorkspaceSessionLogSink
     }
   }
 
-  writeJson(sessionId: string, sha256: string, serialized: string): IExternalPayloadReference {
-    return this.payloads.place(sessionId, sha256, serialized, (target) =>
-      this.writePayload(sessionId, target),
-    );
-  }
-
-  private writePayload(sessionId: string, target: IStoredPayloadWrite): void {
+  protected writePayload(sessionId: string, target: IStoredPayloadWrite): void {
     if (!this.enabled || this.deleted.has(sessionId)) return;
     const purpose = 'write project session log payload';
     try {

@@ -20,6 +20,13 @@ describe('Gemma reasoning projection', () => {
     expect(result.removedReasoning).toBe(true);
   });
 
+  it('releases a partial marker when a new complete marker follows it', () => {
+    const projector = new GemmaReasoningProjector();
+    expect(projector.project('keep <|cha')).toBe('keep ');
+    expect(projector.project('<|channel>thought\ninside<channel|>yes')).toBe('<|chayes');
+    expect(projector.flush()).toBe('');
+  });
+
   it('handles reasoning markers split across streamed deltas', () => {
     const projector = new GemmaReasoningProjector();
 

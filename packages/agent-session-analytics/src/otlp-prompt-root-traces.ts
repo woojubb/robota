@@ -1,10 +1,10 @@
+import { isMintedSpanId, isMintedTraceId } from '@robota-sdk/agent-core';
+
 import { decodeProviderCallTrace, isSideCallData } from './usage-decode.js';
 
 import type { IInteractiveSessionRecord } from '@robota-sdk/agent-interface/session';
 
 const MAX_UINT64 = (1n << 64n) - 1n;
-const TRACE_ID = /^(?!0{32}$)[0-9a-f]{32}$/;
-const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/;
 const ROOT_FIELDS = [
   'promptExecutionStartedAt',
   'promptExecutionEndedAt',
@@ -115,9 +115,9 @@ function rootSpan(data: Record<string, unknown>): IOtlpSpan | undefined {
     started > ended ||
     (outcome !== 'success' && outcome !== 'failure' && outcome !== 'interrupted') ||
     typeof traceId !== 'string' ||
-    !TRACE_ID.test(traceId) ||
+    !isMintedTraceId(traceId) ||
     typeof spanId !== 'string' ||
-    !SPAN_ID.test(spanId) ||
+    !isMintedSpanId(spanId) ||
     typeof data['usageObservationId'] !== 'string' ||
     data['usageObservationId'].length === 0 ||
     data['turnId'] !== data['usageObservationId'] ||
@@ -151,11 +151,11 @@ function childSpan(data: unknown, kind: 'provider' | 'tool'): IOtlpSpan | undefi
   const outcome = data['outcome'];
   if (
     typeof traceId !== 'string' ||
-    !TRACE_ID.test(traceId) ||
+    !isMintedTraceId(traceId) ||
     typeof parentSpanId !== 'string' ||
-    !SPAN_ID.test(parentSpanId) ||
+    !isMintedSpanId(parentSpanId) ||
     typeof spanId !== 'string' ||
-    !SPAN_ID.test(spanId) ||
+    !isMintedSpanId(spanId) ||
     started === undefined ||
     ended === undefined ||
     started > ended ||
@@ -187,9 +187,9 @@ function childIdentity(data: unknown): string | undefined {
   const traceId = data['traceId'];
   const spanId = data['spanId'];
   return typeof traceId === 'string' &&
-    TRACE_ID.test(traceId) &&
+    isMintedTraceId(traceId) &&
     typeof spanId === 'string' &&
-    SPAN_ID.test(spanId)
+    isMintedSpanId(spanId)
     ? `${traceId}:${spanId}`
     : undefined;
 }
@@ -271,7 +271,7 @@ export function createOtlpPromptRootTraces(
           ? JSON.stringify([record.id, observationId])
           : undefined;
       const validTraceId =
-        typeof traceId === 'string' && TRACE_ID.test(traceId) ? traceId : undefined;
+        typeof traceId === 'string' && isMintedTraceId(traceId) ? traceId : undefined;
       if (observationKey) count(observationCounts, observationKey);
       if (validTraceId) count(traceCounts, validTraceId);
       candidates.push({ record, data, observationKey, traceId: validTraceId });

@@ -5,7 +5,6 @@ import {
   SessionLogPayloadResolutionError,
   assertSafeSessionId,
   decodeInteractiveSessionRecord,
-  isSafeSessionId,
   loadSessionLogEntries,
   replaySessionLogEntries,
 } from '@robota-sdk/agent-session';
@@ -13,6 +12,7 @@ import {
   SESSION_CLAIMS_DIRECTORY,
   StoredSessionRecords,
   classifyStoredSessionBytes,
+  commitSessionRestore,
   sessionSealingOf,
 } from '@robota-sdk/agent-session/node';
 
@@ -68,11 +68,6 @@ function assertNamespace(
     throw new Error(`Workspace session persistence requires the ${namespace} state namespace.`);
   }
   return accepted;
-}
-
-/** An unreadable entry has no `updatedAt`; the epoch keeps it present and out of the way. */
-function recencyOf(entry: ISessionListEntry): number {
-  return entry.outcome.status === 'valid' ? new Date(entry.outcome.record.updatedAt).getTime() : 0;
 }
 
 /**
@@ -250,14 +245,7 @@ export class WorkspaceProjectSessionStore implements IInteractiveSessionStore {
     session: IInteractiveSessionRecord,
     options?: ISessionSaveOptions,
   ): TSessionRestoreCommitOutcome {
-    if (!options?.claim)
-      throw new TypeError('A live session claim is required for restore commit.');
-    try {
-      this.save(session, options);
-      return { status: 'committed' };
-    } catch (error) {
-      return { status: 'unknown', error };
-    }
+    return commitSessionRestore(this, session, options);
   }
 
   /**
@@ -372,52 +360,12 @@ export class WorkspaceProjectSessionStore implements IInteractiveSessionStore {
    * all — from one read of each file; see {@link list}.
    */
   scan(): ISessionStoreScan {
-    const all = this.readAll();
-    const noKeys = all.filter(
-      ({ outcome }) => outcome.status === 'locked' && outcome.reason === 'no-keys',
-    ).length;
-    const locked = all.filter(({ outcome }) => outcome.status === 'locked').length - noKeys;
-    return {
-      entries: all
-        .filter((entry) => entry.outcome.status !== 'locked')
-        .sort((left, right) => recencyOf(right) - recencyOf(left)),
-      locked,
-      ...(noKeys === 0 ? {} : { noKeys }),
-    };
-  }
-
-  private readAll(): ISessionListEntry[] {
-    const snapshots = this.sessions
+    const ids = this.sessions
       .listDirectory('', 'list project session records')
       .filter((entry) => entry.kind === 'file' && entry.name.endsWith('.json'))
-      .map((entry) => entry.name.slice(0, -'.json'.length))
-      .map((id) => ({ id, outcome: this.outcomeForListedId(id) }));
-    const seen = new Set(snapshots.map((entry) => entry.id));
-    const entries: ISessionListEntry[] = [...snapshots];
-    for (const id of this.listReplayLogIds()) {
-      if (!seen.has(id)) {
-        entries.push({ id, outcome: this.outcomeForListedId(id) });
-      }
-    }
-    return entries;
-  }
-
-  /**
-   * The outcome for one directory entry, without letting a bad NAME remove it from the listing.
-   *
-   * `load` validates the id because a caller's malformed id is a bug or an attack. A name
-   * read out of the project directory is neither, and the two wrong answers are symmetrical: throw,
-   * and one file takes the listing down; filter, and the file disappears from the listing as if
-   * it were not there. This store does neither: it reports the entry as `corrupt`.
-   */
-  private outcomeForListedId(id: string): TSessionLoadOutcome {
-    if (!isSafeSessionId(id)) {
-      return {
-        status: 'corrupt',
-        issues: [{ path: '', message: 'the file name is not a usable session id' }],
-      };
-    }
-    return this.records.listed(id);
+      .map((entry) => entry.name.slice(0, -'.json'.length));
+    // A snapshot takes precedence over its replay log, even when the snapshot is locked.
+    return this.records.scan(new Set([...ids, ...this.listReplayLogIds()]));
   }
 
   /**

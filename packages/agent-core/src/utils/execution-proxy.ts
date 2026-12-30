@@ -1,5 +1,5 @@
+import { asObjectValue } from '../interfaces/universal-value';
 import {
-  asObjectValue,
   getStringLength,
   type IExecutionProxyConfig,
   type IMethodConfig,

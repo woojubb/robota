@@ -170,6 +170,7 @@ export type {
 // Environment reference utilities
 export {
   ENV_REFERENCE_PREFIX,
+  envReferenceName,
   isEnvReference,
   formatEnvReference,
   resolveEnvReference,
@@ -180,6 +181,7 @@ export { randomId } from './utils/random-id.js';
 export { utf8ByteLength } from './utils/utf8-byte-length.js';
 export { utf8Decode } from './utils/utf8-decode.js';
 export { base64UrlDecode } from './utils/base64-url.js';
+export { asObjectValue, isObjectRecord, isUniversalObject } from './interfaces/universal-value.js';
 export { isJsonEqual } from './utils/json-equal.js';
 export {
   isSnapshotableUniversalValue,
@@ -211,6 +213,10 @@ export type { TEnvResolver } from './utils/env-resolver.js';
 export { logger, SilentLogger, createLogger, type ILogger } from './utils/logger';
 
 // Plugin system
+export {
+  conversationToolCallData,
+  type TConversationToolCallData,
+} from './plugins/event-emitter/conversation-tool-call';
 export {
   EventEmitterPlugin,
   type TEventName,
@@ -390,6 +396,7 @@ export type {
 export type { IModelPrice, IModelRates } from './context/index.js';
 export {
   CONTEXT_ESTIMATE_CHARS_PER_TOKEN,
+  estimateContextTokensFromLength,
   estimateContextTokensFromMessages,
   estimateSerializedContextTokens,
   estimateToolSchemaTokens,
@@ -435,5 +442,3 @@ export {
   decodeHookVerdict,
   isEnforcing,
 } from './hooks/index.js';
-
-export { nonVisualObservationText } from './utils/non-visual-observation-text.js';

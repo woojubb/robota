@@ -1,16 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { nextRequestId } from './request-id.js';
+
 import type { IWsSessionState, TModelListSnapshot } from './session-client-types.js';
 import type { TClientMessage } from '../client/ws-session-client.js';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
 
 type TModelListState = Pick<IWsSessionState, 'modelList' | 'requestModelList'>;
-
-let requestCounter = 0;
-function nextRequestId(): string {
-  requestCounter += 1;
-  return `model_list_${requestCounter}_${Date.now()}`;
-}
 
 /**
  * The model list the model control's pop-up menu is built from, requested on
@@ -36,7 +32,7 @@ export function useModelListState(send: (msg: TClientMessage) => void): TModelLi
   }, []);
 
   const requestModelList = useCallback((): void => {
-    const requestId = nextRequestId();
+    const requestId = nextRequestId('model_list');
     requestRef.current = requestId;
     send({ type: 'list-models', requestId });
   }, [send]);

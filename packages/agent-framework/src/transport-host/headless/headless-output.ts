@@ -19,6 +19,7 @@ import { EFFORT_LEVEL_LABELS } from '../../effort/effort-resolution.js';
 
 import type { IHeadlessSession } from './headless-session.js';
 import type { IModelEffortResolution } from '@robota-sdk/agent-core';
+import type { ISessionTerminalHandlers } from '../../interactive/session-terminal-events.js';
 import type { IExecutionResult } from '@robota-sdk/agent-interface/session';
 
 /** Somewhere text can be written; a Node `process.stdout` is one. */
@@ -83,19 +84,13 @@ export function effortData(
   return resolution === undefined ? undefined : { effort: resolution };
 }
 
-export interface IJsonFormatHandlers {
-  readonly onComplete: (result: IExecutionResult) => void;
-  readonly onInterrupted: (result: IExecutionResult) => void;
-  readonly onError: (error: Error) => void;
-}
-
 export function createJsonFormatHandlers(
   output: IHeadlessOutput,
   session: IHeadlessSession,
   readEffort: TEffortReader | undefined,
   cleanup: () => void,
   finalize: (code: number, terminalAction: () => void) => void,
-): IJsonFormatHandlers {
+): ISessionTerminalHandlers {
   const writeSuccess = (result: IExecutionResult): void => {
     cleanup();
     writeJsonResult(

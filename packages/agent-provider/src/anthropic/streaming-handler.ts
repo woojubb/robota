@@ -1,4 +1,4 @@
-import { randomId } from '@robota-sdk/agent-core';
+import { abortableStream, randomId } from '@robota-sdk/agent-core';
 
 import { formatCitedSources, formatWebSearchResults } from './message-converter';
 import { awaitWithRequestId } from './provider-request-id';
@@ -114,7 +114,7 @@ export async function streamAndAssemble(
 
   try {
     let sequence = 0;
-    for await (const event of streamWithAbort(stream, signal)) {
+    for await (const event of abortableStream(stream, signal, 'direct')) {
       onProviderNativeRawPayload?.({
         provider: 'anthropic',
         apiSurface: 'anthropic-messages',
@@ -128,7 +128,10 @@ export async function streamAndAssemble(
         case 'content_block_start':
           if (event.content_block.type === 'tool_use') {
             currentTool = {
-              kind: 'client', id: event.content_block.id, name: event.content_block.name, json: '',
+              kind: 'client',
+              id: event.content_block.id,
+              name: event.content_block.name,
+              json: '',
             };
           } else if (event.content_block.type === 'server_tool_use') {
             currentTool = { kind: 'server', name: event.content_block.name, json: '' };
@@ -186,9 +189,9 @@ export async function streamAndAssemble(
   // If aborted via break (not via catch), return partial response
   if (signal?.aborted) {
     return {
-        message: buildPartialResult(textParts, toolCalls, tracker.model),
-        evidence: evidence(true),
-      };
+      message: buildPartialResult(textParts, toolCalls, tracker.model),
+      evidence: evidence(true),
+    };
   }
 
   const citedSources = formatCitedSources(citations);
@@ -220,7 +223,12 @@ function serverToolQuery(json: string): string {
   if (!json) return '';
   try {
     const value: unknown = JSON.parse(json);
-    if (typeof value === 'object' && value !== null && 'query' in value && typeof value.query === 'string') {
+    if (
+      typeof value === 'object' &&
+      value !== null &&
+      'query' in value &&
+      typeof value.query === 'string'
+    ) {
       return value.query;
     }
   } catch {
@@ -249,19 +257,6 @@ function buildPartialResult(
   };
   partialResult.metadata = { model, stopReason: 'aborted' };
   return partialResult;
-}
-
-/**
- * Wrap a stream to support abort signal interruption.
- */
-async function* streamWithAbort(
-  stream: AsyncIterable<Anthropic.MessageStreamEvent>,
-  signal?: AbortSignal,
-): AsyncIterable<Anthropic.MessageStreamEvent> {
-  for await (const event of stream) {
-    if (signal?.aborted) break;
-    yield event;
-  }
 }
 
 /**

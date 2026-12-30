@@ -9,8 +9,7 @@ import type { IIdentityContext } from './crypto-context.js';
  * pair by device id, which makes the value symmetric without either side choosing.
  */
 
-import { ab, encoder, webcrypto } from '../crypto-primitives.js';
-import { decodeBase64Url } from './encoding.js';
+import { decodeBase64Url, ab, encoder, webcrypto } from '../crypto-primitives.js';
 import type { IDeviceCertificate } from './certificates.js';
 
 /** The HKDF info label. Rendezvous keys are derived from the output under their own labels. */

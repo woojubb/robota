@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ParticipantTurn } from '@robota-sdk/agent-roundtable';
+import type { ParticipantTurn } from './types';
 import { renderSharedIncrement } from './render';
 
 /**

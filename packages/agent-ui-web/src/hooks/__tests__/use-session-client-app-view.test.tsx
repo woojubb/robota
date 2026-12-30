@@ -3,7 +3,7 @@
 
 import { renderHook } from '../../testing/product-provider.js';
 import { act } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { appViewKey } from '../use-app-view-requests.js';
 import { useSessionClient } from '../useSessionClient.js';
@@ -189,6 +189,29 @@ describe('readAppView', () => {
     expect(result.current.sessionNotices).toMatchObject([
       { kind: 'protocol-error', message: 'Something else' },
     ]);
+  });
+
+  it('isolates two clients reading the same view in the same millisecond', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(42);
+    try {
+      const one = setup();
+      const two = setup();
+      const first = track(one.result.current.readAppView('files'));
+      const second = track(two.result.current.readAppView('files'));
+      const a = one.requestsOf('read-app-view')[0]!;
+      const b = two.requestsOf('read-app-view')[0]!;
+      expect(a.requestId).not.toBe(b.requestId);
+      one.deliver({ type: 'app_view', requestId: b.requestId, view });
+      two.deliver({ type: 'app_view', requestId: b.requestId, view });
+      await flush();
+      expect(first.current).toEqual({ state: 'pending' });
+      expect(second.current).toEqual({ state: 'resolved', value: view });
+      one.deliver({ type: 'app_view', requestId: a.requestId, view });
+      await flush();
+      expect(first.current).toEqual({ state: 'resolved', value: view });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('keeps several outstanding reads apart, whatever order the replies come in', async () => {

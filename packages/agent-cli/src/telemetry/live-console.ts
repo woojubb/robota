@@ -6,7 +6,9 @@ import type { TLiveMetricAttribute } from './live-metric-otlp.js';
 import { projectLivePromptLogs } from './live-log-otlp.js';
 import { createLiveTelemetryResource, safeLiveProviderRequestId, safeLiveToolCallId } from './live-resource.js';
 import type { ILiveTelemetryResource } from './live-resource.js';
-import { projectLiveTimingTotals } from './live-timing.js';
+import { consoleTimingTotals, hrTime } from './live-timing.js';
+import { createLivePromptQueue, reportLiveFailure, type TLivePromptFailure } from './live-delivery.js';
+import type { TOtlpSignal } from './live-otlp-http.js';
 import { projectLivePromptTrace } from '@robota-sdk/agent-telemetry-otel';
 import type { TOtelProjectionMode } from '@robota-sdk/agent-telemetry-otel';
 
@@ -16,9 +18,7 @@ export interface ILiveConsoleTraceNaming {
   readonly agentName?: string;
 }
 
-type TSignal = 'traces' | 'metrics' | 'logs';
 type TSpannedChild = Exclude<ILivePromptTraceBatch['children'][number], { readonly kind: 'permission' }>;
-const MAX_PENDING_BATCHES = 8;
 const WRITE_TIMEOUT_MS = 5_000;
 const boundedLabel = (value: string | undefined): string | undefined => value?.slice(0, 128);
 
@@ -57,15 +57,15 @@ async function writeWithDeadline(write: (line: string) => void | Promise<void>, 
 
 /** Console is a diagnostic projection of the same content-free facts, never a batch dump. */
 function projectConsoleRecord(
-  batch: ILivePromptTraceBatch, signal: TSignal, resource: ILiveTelemetryResource,
+  batch: ILivePromptTraceBatch, signal: TOtlpSignal, resource: ILiveTelemetryResource,
   metricAttributes: ReadonlySet<TLiveMetricAttribute>, naming: ILiveConsoleTraceNaming,
 ): object {
   if (signal === 'metrics') {
     const end = Date.now();
     const metricBatch = projectLivePromptMetrics(batch, {
       instanceId: resource.instanceId, resource,
-      startTime: [Math.floor((end - 1) / 1000), ((end - 1) % 1000) * 1_000_000],
-      endTime: [Math.floor(end / 1000), (end % 1000) * 1_000_000],
+      startTime: hrTime(end - 1),
+      endTime: hrTime(end),
     }, metricAttributes, naming);
     return { signal, resource: resource.attributes, metrics: metricBatch.scopeMetrics.flatMap((scope) => scope.metrics.map((metric) => ({
       name: metric.descriptor.name, unit: metric.descriptor.unit,
@@ -89,7 +89,7 @@ function projectConsoleRecord(
       spans: [projection.root, ...projection.children].map(({ traceId: _traceId, ...span }) => span),
     };
   }
-  const timingTotals = projectLiveTimingTotals(batch.timingTotals);
+  const timingTotals = consoleTimingTotals(batch);
   return {
     signal, resource: resource.attributes, traceId: batch.root.traceId,
     sessionId: boundedLabel(batch.sessionId), turnId: boundedLabel(batch.turnId),
@@ -119,52 +119,23 @@ function projectConsoleRecord(
 }
 
 export function createNodeLiveConsolePort(
-  signal: TSignal,
+  signal: TOtlpSignal,
   write: (line: string) => void | Promise<void>,
-  onFailure?: (code: 'projection-failed' | 'enqueue-failed' | 'delivery-failed') => void,
+  onFailure?: (code: TLivePromptFailure) => void,
   resource: ILiveTelemetryResource = createLiveTelemetryResource(),
   /** Parsed once at the config boundary from `PRODUCT_TELEMETRY_METRIC_ATTRIBUTES`; empty by default. */
   metricAttributes: ReadonlySet<TLiveMetricAttribute> = new Set(),
   /** Parsed once at the config boundary from `PRODUCT_TELEMETRY_SEMCONV`; `agent` by default. */
   naming: ILiveConsoleTraceNaming = { semconv: 'agent' },
 ): ILivePromptTracePort & { shutdown(): Promise<void> } {
-  const pending: ILivePromptTraceBatch[] = [];
-  let worker: Promise<void> | undefined;
-  let closed = false;
-  const reportFailure = (code: 'projection-failed' | 'delivery-failed'): void => {
-    try { void Promise.resolve(onFailure?.(code)).catch(() => undefined); }
-    catch { /* diagnostics must not affect the turn */ }
-  };
-  const drain = async (): Promise<void> => {
-    while (pending.length > 0) {
-      const batch = pending.shift()!;
-      let line: string;
-      try { line = `${JSON.stringify(projectConsoleRecord(batch, signal, resource, metricAttributes, naming))}\n`; }
-      catch { reportFailure('projection-failed'); continue; }
-      try { await writeWithDeadline(write, line); }
-      catch {
-        pending.length = 0;
-        reportFailure('delivery-failed');
-      }
+  return createLivePromptQueue('console', async (batch) => {
+    let line: string;
+    try {
+      line = `${JSON.stringify(projectConsoleRecord(batch, signal, resource, metricAttributes, naming))}\n`;
+    } catch {
+      reportLiveFailure(() => onFailure?.('projection-failed'));
+      return;
     }
-  };
-  const start = (): void => {
-    if (worker || pending.length === 0) return;
-    worker = drain().finally(() => {
-      worker = undefined;
-      start();
-    });
-  };
-  return {
-    ...(onFailure ? { onFailure } : {}),
-    enqueue(batch) {
-      if (closed || pending.length >= MAX_PENDING_BATCHES) throw new Error('Live console queue unavailable.');
-      pending.push(batch);
-      start();
-    },
-    async shutdown() {
-      closed = true;
-      while (worker) await worker;
-    },
-  };
+    await writeWithDeadline(write, line);
+  }, onFailure);
 }

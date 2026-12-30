@@ -1,4 +1,4 @@
-import { readStatedModelsOption } from '@robota-sdk/agent-core';
+import { asObjectValue, readStatedModelsOption } from '@robota-sdk/agent-core';
 
 import {
   DEFAULT_QWEN_PROVIDER_API_KEY_REFERENCE,
@@ -103,7 +103,7 @@ function parseQwenProviderOptions(options: Record<string, TUniversalValue> | und
   responsesBaseURL?: string;
   builtInWebTools?: IQwenBuiltInWebToolsOptions;
 } {
-  const builtInWebTools = parseBuiltInWebTools(asRecord(options?.['builtInWebTools']));
+  const builtInWebTools = parseBuiltInWebTools(asObjectValue(options?.['builtInWebTools']));
   const responsesBaseURL = asString(options?.['responsesBaseURL']);
   return {
     ...(responsesBaseURL !== undefined && { responsesBaseURL }),
@@ -128,13 +128,6 @@ function parseBuiltInWebTools(
       enableThinking: asBoolean(options['enableThinking']),
     }),
   };
-}
-
-function asRecord(value: TUniversalValue | undefined): Record<string, TUniversalValue> | undefined {
-  if (value === null || value === undefined || value instanceof Date || Array.isArray(value)) {
-    return undefined;
-  }
-  return typeof value === 'object' ? value : undefined;
 }
 
 function asBoolean(value: TUniversalValue | undefined): boolean | undefined {

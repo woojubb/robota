@@ -17,13 +17,14 @@
  * the nonce of the lease its record is lent under, in either mode, and nothing of the record with it.
  */
 
-import { findProviderDefinition } from '@robota-sdk/agent-core';
+import { envReferenceName, findProviderDefinition } from '@robota-sdk/agent-core';
 import {
   BackgroundTaskError,
   connectionEnvironmentNames,
   findConnectionEnvironmentDivergence,
   sealConnectionEnvironment,
 } from '@robota-sdk/agent-executor';
+import { resolveSubagentDefinition } from '@robota-sdk/agent-framework';
 
 import { RESUME_HELD_MAX_CHARACTERS } from './child-process-subagent-ipc.js';
 import { projectParentConfig } from './parent-config-projection.js';
@@ -38,7 +39,7 @@ import type {
   TArtifactSealing,
 } from '@robota-sdk/agent-core';
 import type { IConnectionEnvironmentCheck, ISubagentJobStart } from '@robota-sdk/agent-executor';
-import type { IAgentDefinition, IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
+import type { IInProcessSubagentRunnerDeps } from '@robota-sdk/agent-framework';
 import type { ISerializableProviderProfile } from '@robota-sdk/agent-interface/execution';
 
 /** The parent-decided fields of a start payload, ready to spread onto it. */
@@ -333,17 +334,15 @@ export function projectStartPayload(
   deps: IInProcessSubagentRunnerDeps,
   options: IStartPayloadOptions,
 ): Promise<ISubagentWorkerStartPayload> {
-  const definition = resolveAgentDefinition(
-    job.request.agentType,
-    deps.customAgentRegistry,
-    deps.builtInAgents,
-    deps.agentDefinitions,
-  );
+  const definition = resolveSubagentDefinition(job.request, deps);
+  if (!definition) {
+    throw new BackgroundTaskError('validation', `Unknown agent type: ${job.request.agentType}`);
+  }
   const base: ISubagentWorkerStartPayload = {
     taskId: job.taskId,
     request: job.request,
     ...(job.worktree ? { worktree: job.worktree } : {}),
-    agentDefinition: encodeAgentDefinition(applyRequestOverrides(definition, job)),
+    agentDefinition: encodeAgentDefinition(definition),
     // The rules the parent's gate enforces now, not its settings file's.
     parentConfig: projectParentConfig(
       deps.getParentPermissionRules === undefined
@@ -382,44 +381,6 @@ export function projectStartPayload(
 }
 
 /**
- * `builtInAgents` is read here as the in-process runner reads it
- * (`agent-framework/src/subagents/in-process-subagent-runner.ts`): were only `customAgentRegistry`
- * read, the composition root's choice would reach one runner and not the other, and selecting a
- * runner for isolation would silently also select a capability. An unmatched type fails here: this
- * package has no built-ins of its own.
- */
-function resolveAgentDefinition(
-  agentType: string,
-  customRegistry?: (name: string) => IAgentDefinition | undefined,
-  builtInAgents?: readonly IAgentDefinition[],
-  agentDefinitions?: readonly IAgentDefinition[],
-): IAgentDefinition {
-  const definition =
-    customRegistry?.(agentType) ??
-    builtInAgents?.find((agent) => agent.name === agentType) ??
-    agentDefinitions?.find((agent) => agent.name === agentType);
-  if (!definition) {
-    throw new BackgroundTaskError('validation', `Unknown agent type: ${agentType}`);
-  }
-  return definition;
-}
-
-function applyRequestOverrides(
-  definition: IAgentDefinition,
-  job: ISubagentJobStart,
-): IAgentDefinition {
-  return {
-    ...definition,
-    ...(job.request.model ? { model: job.request.model } : {}),
-    ...(job.request.effort !== undefined ? { effort: job.request.effort } : {}),
-    ...(job.request.allowedTools ? { tools: job.request.allowedTools } : {}),
-    ...(job.request.disallowedTools ? { disallowedTools: job.request.disallowedTools } : {}),
-  };
-}
-
-const ENV_REFERENCE_PREFIX = '$ENV:';
-
-/**
  * The credential the child resolves: the profile's own, or else its definition's default — sent as
  * the variable it names, so the child reads the same variable and the check compares it.
  */
@@ -431,9 +392,8 @@ function projectCredential(
   if (provider.apiKeyEnv !== undefined) return { apiKeyEnv: provider.apiKeyEnv };
   if (provider.apiKey !== undefined) return { apiKey: provider.apiKey };
   if (defaultApiKey === undefined) return {};
-  return defaultApiKey.startsWith(ENV_REFERENCE_PREFIX)
-    ? { apiKeyEnv: defaultApiKey.slice(ENV_REFERENCE_PREFIX.length) }
-    : { apiKey: defaultApiKey };
+  const apiKeyEnv = envReferenceName(defaultApiKey);
+  return apiKeyEnv === undefined ? { apiKey: defaultApiKey } : { apiKeyEnv };
 }
 
 /** What a connection carries apart from the model, which a job names for itself. */

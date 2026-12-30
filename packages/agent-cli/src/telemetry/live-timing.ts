@@ -1,29 +1,41 @@
-import type { ILivePromptDurationTotal, ILivePromptQueueSummary } from '@robota-sdk/agent-interface/analytics';
+import type { HrTime } from '@opentelemetry/api';
+import type { ILivePromptDurationTotal, ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
+import { projectLivePromptTrace } from '@robota-sdk/agent-telemetry-otel';
 
-interface IProjectedTimingTotals {
-  provider?: ILivePromptDurationTotal;
-  tool?: ILivePromptDurationTotal;
-  queue?: ILivePromptQueueSummary;
-}
-const record = (value: unknown): Record<string, unknown> | undefined =>
-  value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-function duration(value: unknown): ILivePromptDurationTotal | undefined {
-  const data = record(value);
-  if (!data || !count(data.durationMs) || !count(data.samples) || !count(data.invalid) ||
-    (data.samples === 0 && data.durationMs !== 0)) return undefined;
-  return { durationMs: data.durationMs, samples: data.samples, invalid: data.invalid };
+export function hrTime(time: string | number): HrTime {
+  const milliseconds = typeof time === 'string' ? Date.parse(time) : time;
+  if (!Number.isSafeInteger(milliseconds) || milliseconds < 0) {
+    throw new Error('Invalid live telemetry timestamp.');
+  }
+  return [Math.floor(milliseconds / 1000), (milliseconds % 1000) * 1_000_000];
 }
 
-/** Allowlisted numeric evidence only, even when an embedding host passes an untyped batch. */
-export function projectLiveTimingTotals(value: unknown): IProjectedTimingTotals | undefined {
-  const data = record(value);
-  if (!data) return undefined;
-  const provider = duration(data.provider), tool = duration(data.tool), queueDuration = duration(data.queue);
-  const queueData = record(data.queue);
-  const queue = queueDuration && queueData && count(queueData.admissionStarted) && count(queueData.notDispatched) &&
-    queueData.admissionStarted + queueData.notDispatched === queueDuration.samples
-    ? { ...queueDuration, admissionStarted: queueData.admissionStarted, notDispatched: queueData.notDispatched } : undefined;
+/** Only format totals the SDK has already validated and emitted on the root span. */
+export function consoleTimingTotals(batch: ILivePromptTraceBatch) {
+  if (batch.timingTotals === undefined) return undefined;
+  // Totals cover omitted children too. Do not project or inspect individual child payloads here.
+  const { schemaVersion, sessionId, turnId, root, timingTotals, omittedChildren } = batch;
+  const { attributes } = projectLivePromptTrace(
+    { schemaVersion, sessionId, turnId, root, timingTotals, omittedChildren, children: [] },
+    { mode: 'agent' },
+  ).root;
+  function total(kind: 'provider' | 'tool' | 'queue'): ILivePromptDurationTotal | undefined {
+    const durationMs = attributes[`agent.timing.${kind}.duration_ms`];
+    const samples = attributes[`agent.timing.${kind}.samples`];
+    const invalid = attributes[`agent.timing.${kind}.invalid`];
+    if (typeof durationMs === 'number' && typeof samples === 'number' && typeof invalid === 'number') {
+      return { durationMs, samples, invalid };
+    }
+    return undefined;
+  }
+  const provider = total('provider');
+  const tool = total('tool');
+  const queued = total('queue');
+  const admissionStarted = attributes['agent.timing.queue.admission_started'];
+  const notDispatched = attributes['agent.timing.queue.not_dispatched'];
+  const queue = queued && typeof admissionStarted === 'number' && typeof notDispatched === 'number'
+    ? { ...queued, admissionStarted, notDispatched }
+    : undefined;
   if (!provider && !tool && !queue) return undefined;
-  return { ...(provider ? { provider } : {}), ...(tool ? { tool } : {}), ...(queue ? { queue } : {}) };
+  return { ...(provider && { provider }), ...(tool && { tool }), ...(queue && { queue }) };
 }

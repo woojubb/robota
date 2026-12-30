@@ -17,10 +17,10 @@
 
 import { randomId } from '@robota-sdk/agent-core';
 
+import { DelegatingTool } from '../tools/delegating-tool.js';
+
 import type { IToolCallHandoffProvenance } from './tool-call-handoff-types.js';
 import type {
-  IEventService,
-  IParameterValidationResult,
   IToolExecutionContext,
   IToolResult,
   IToolSchema,
@@ -90,38 +90,16 @@ function mergeHandoffRefusalMessage(result: IToolResult, reason: string): IToolR
  * Delegation wrapper around one tool. See the module doc for the full contract; `execute` is the
  * only member that is not a straight pass-through.
  */
-export class ToolCallHandoffTool implements IToolWithEventService {
+export class ToolCallHandoffTool extends DelegatingTool {
   constructor(
-    private readonly inner: IToolWithEventService,
+    inner: IToolWithEventService,
     private readonly deps: IToolCallHandoffDeps,
-  ) {}
+  ) {
+    super(inner);
+  }
 
   get schema(): IToolSchema {
     return this.inner.schema;
-  }
-
-  get provenance() {
-    return this.inner.provenance;
-  }
-
-  getName(): string {
-    return this.inner.getName();
-  }
-
-  getDescription(): string {
-    return this.inner.getDescription();
-  }
-
-  validate(parameters: TToolParameters): boolean {
-    return this.inner.validate(parameters);
-  }
-
-  validateParameters(parameters: TToolParameters): IParameterValidationResult {
-    return this.inner.validateParameters(parameters);
-  }
-
-  setEventService(eventService: IEventService | undefined): void {
-    this.inner.setEventService(eventService);
   }
 
   /** `unwrapToolCallHandoff` reads this. Never called for the inner tool's own benefit. */

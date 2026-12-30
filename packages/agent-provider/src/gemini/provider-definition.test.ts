@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GeminiProvider } from './provider';
-import { resolveGeminiEffortOptions } from './model-effort';
+import { resolveClientEffortOptions } from '../client-provider';
 import { GEMINI_TABLES } from './models';
 import {
   DEFAULT_GEMINI_PROVIDER_API_KEY_REFERENCE,
@@ -67,7 +67,7 @@ describe('createGeminiProviderDefinition', () => {
       'gemini-3.1-pro-preview',
     ]);
     expect(
-      resolveGeminiEffortOptions(
+      resolveClientEffortOptions(
         { effort: 'medium' },
         'gemini-3.1-pro-preview',
         GEMINI_TABLES.effort,

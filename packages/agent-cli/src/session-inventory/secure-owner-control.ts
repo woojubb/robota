@@ -1,10 +1,7 @@
-import { createKeyringFileStore, openRegisteredOwnerLink, withinDeadline } from '@robota-sdk/agent-local-host';
-import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
-import { openSecureTerminal } from '../secure/secure-terminal.js';
+import { openSessionOwner, type TOpenSessionOwner } from './session-owner.js';
+import { openRegisteredOwnerLink, withinDeadline } from '@robota-sdk/agent-local-host';
 import { listSupervisedSessions, resolveSupervisedDirectory } from './supervised-session-control.js';
-import { writeErrorText } from '../terminal-output/for-person.js';
 
-import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 import type { TOwnerControlResult } from '@robota-sdk/agent-transport/link';
 import type { ICliRuntimeContext } from '../product/runtime-context.js';
 
@@ -16,7 +13,7 @@ export async function secureOwnerControl(options: {
   readonly generation?: string;
   readonly command: 'status' | 'rename' | 'link-pr' | 'unlink-pr';
   readonly fields: Readonly<Record<string, string>>;
-  readonly openOwner?: () => Promise<IOwnerHandover | undefined>;
+  readonly openOwner?: TOpenSessionOwner;
   /** Ends the waits for registration, the link handshake and the answer in place of their defaults. */
   readonly deadline?: AbortSignal;
 }): Promise<TOwnerControlResult> {
@@ -27,11 +24,7 @@ export async function secureOwnerControl(options: {
   if (row?.generation === undefined || (options.generation !== undefined && options.generation !== row.generation)) {
     throw new Error('The selected secure runtime is unavailable or changed.');
   }
-  const owner = await (options.openOwner ?? (() => openOwnerAtTerminal({
-    store: createKeyringFileStore({ path: runtime.layout.userPaths.keyring, root: runtime.layout.userRoot }),
-    terminal: openSecureTerminal(), purpose: `${options.command} on ${options.id}`,
-    report: (message) => writeErrorText(`${message}\n`),
-  })))();
+  const owner = await openSessionOwner(runtime, `${options.command} on ${options.id}`, options.openOwner);
   if (owner === undefined) {
     const cli = runtime.vocabulary.cliName;
     const command = options.command === 'status' ? `${cli} session view` :

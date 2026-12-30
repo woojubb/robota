@@ -1,3 +1,4 @@
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import type { IUniversalObjectValue, TUniversalMessagePart } from '@robota-sdk/agent-core';
 
 type TObservation = { part: TUniversalMessagePart } | { diagnostic: string };
@@ -13,11 +14,6 @@ function base64(value: unknown, allowEmpty = false): value is string {
 }
 function uri(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z][A-Za-z0-9+.-]*:[^\s]*$/u.test(value);
-}
-function object(value: unknown): value is IUniversalObjectValue {
-  return (
-    typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-  );
 }
 /** Preserve additional observations without resolving references or importing contributor code. */
 export function additionalObservation(content: IUniversalObjectValue): TObservation | undefined {
@@ -57,7 +53,7 @@ export function additionalObservation(content: IUniversalObjectValue): TObservat
   if (content.type === 'resource') {
     const resource = content.resource;
     if (
-      !object(resource) ||
+      !isUniversalObject(resource) ||
       !uri(resource.uri) ||
       (resource.mimeType !== undefined && typeof resource.mimeType !== 'string')
     )

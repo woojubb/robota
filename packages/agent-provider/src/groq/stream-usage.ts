@@ -1,3 +1,4 @@
+import { hasOnlyEmptyDeltaFields } from '../openai-compatible/terminal-delta';
 import { isTokenCount } from '@robota-sdk/agent-core';
 
 import { GROQ_LIST_PRICE_MODEL } from './model-prices';
@@ -68,13 +69,7 @@ function hasOnlyTerminalMetadata(chunk: OpenAI.Chat.ChatCompletionChunk): boolea
         typeof delta === 'object' &&
         delta !== null &&
         !Array.isArray(delta) &&
-        Object.entries(delta).every(
-          ([field, value]) =>
-            field === 'role' ||
-            value == null ||
-            value === '' ||
-            (Array.isArray(value) && value.length === 0),
-        )
+        hasOnlyEmptyDeltaFields(delta)
       );
     })
   );

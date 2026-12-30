@@ -7,17 +7,15 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 
-import {
-  isArtifactLockedError,
-  isCurrentSealedArtifactBytes,
-  isSealedArtifactBytes,
-} from '@robota-sdk/agent-core';
+import { isSealedArtifactBytes } from '@robota-sdk/agent-core';
 
 import {
   SESSION_RECORD_ENVELOPE_VERSION,
   decodeVersionedInteractiveSessionRecord,
 } from './session-record-codec/index.js';
+import { storedArtifactMigrationState } from './stored-artifact-migration.js';
 
+import type { TStoredArtifactMigrationState } from './stored-artifact-migration.js';
 import type { IArtifactContext, IArtifactSealer } from '@robota-sdk/agent-core';
 import type {
   IInteractiveSessionRecord,
@@ -84,15 +82,7 @@ export function encodeStoredSession(
 }
 
 /** What a record's stored bytes are to a migration that seals what is still plain. */
-export type TStoredSessionMigrationState =
-  /** Not sealed framing: whatever it holds — a valid, corrupt, unsupported or bare record. */
-  | 'plain'
-  /** Sealed in this build's framing, and it opens for this id. */
-  | 'sealed'
-  /** Sealed in this build's framing and it does not open for this id: damaged, or other keys. */
-  | 'does-not-open'
-  /** Sealed in a framing a newer build writes. */
-  | 'newer-format';
+export type TStoredSessionMigrationState = TStoredArtifactMigrationState;
 
 /**
  * Where the bytes of session `id` stand for a migration: decided by whether they open for this id,
@@ -104,17 +94,7 @@ export function storedSessionMigrationState(
   stored: Uint8Array,
   sealer: IArtifactSealer,
 ): TStoredSessionMigrationState {
-  if (!isSealedArtifactBytes(stored)) return 'plain';
-  if (!isCurrentSealedArtifactBytes(stored)) return 'newer-format';
-  let plain: Uint8Array;
-  try {
-    plain = sealer.openBytes(stored, recordContext(id));
-  } catch (error) {
-    if (isArtifactLockedError(error)) throw error;
-    return 'does-not-open';
-  }
-  plain.fill(0);
-  return 'sealed';
+  return storedArtifactMigrationState(stored, recordContext(id), sealer);
 }
 
 /**

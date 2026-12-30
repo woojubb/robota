@@ -10,6 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { readDarwinStartTime, readProcessStartTime } from '@robota-sdk/agent-core/node';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
@@ -17,8 +18,6 @@ import {
   listPeers,
   listReachablePeers,
   pruneDeadPeers,
-  readDarwinStartTime,
-  readProcessStartTime,
   withdrawPeer,
 } from '../local-peer-registry.js';
 
@@ -208,7 +207,7 @@ describe('telling a live session from a crashed one', () => {
   it('exercises the Darwin reader and platform selection on every CI host', () => {
     const birth = 'Wed Sep 23 13:40:17 2026';
     expect(readDarwinStartTime(123, (pid) => (pid === 123 ? `${birth}\n` : ''))).toBe(birth);
-    expect(readProcessStartTime(123, 'darwin', () => birth)).toBe(birth);
+    expect(readProcessStartTime(123, { platform: 'darwin', readDarwin: () => birth })).toBe(birth);
     expect(
       readDarwinStartTime(123, () => {
         throw new Error('ps unavailable');

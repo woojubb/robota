@@ -9,7 +9,7 @@ import type {
   TUniversalMessagePart,
 } from '@robota-sdk/agent-core';
 import type OpenAI from 'openai';
-import { nonVisualObservationText } from '@robota-sdk/agent-core';
+import { nonVisualObservationText, nonVisualObservationTexts } from '@robota-sdk/agent-core';
 
 export function convertToOpenAICompatibleMessages(
   messages: TUniversalMessage[],
@@ -85,10 +85,7 @@ function convertUserParts(msg: IUserMessage): string | OpenAIContentBlock[] {
     (p: TUniversalMessagePart) => p.type === 'image_inline' || p.type === 'image_uri',
   );
   if (!hasImage) {
-    const observations = msg.parts.flatMap((part) => {
-      const observation = nonVisualObservationText(part);
-      return observation === undefined ? [] : [observation];
-    });
+    const observations = nonVisualObservationTexts(msg.parts);
     return [msg.content || '', ...observations].filter(Boolean).join('\n');
   }
 
@@ -161,22 +158,30 @@ function convertAssistantMessage(
   message: IAssistantMessage,
 ): OpenAI.Chat.ChatCompletionAssistantMessageParam {
   if (message.toolCalls && message.toolCalls.length > 0) {
-    return {
-      role: 'assistant',
-      content: message.content === '' ? null : message.content || null,
-      tool_calls: message.toolCalls.map((toolCall: IToolCall) => ({
-        id: toolCall.id,
-        type: 'function',
-        function: {
-          name: toolCall.function.name,
-          arguments: toolCall.function.arguments,
-        },
-      })),
-    };
+    return assistantWithToolCalls(message.content, message.toolCalls);
   }
 
   return {
     role: 'assistant',
     content: message.content === null ? null : message.content || '',
+  };
+}
+
+/** Chat Completions uses null for empty assistant content accompanying function calls. */
+export function assistantWithToolCalls(
+  content: string | null,
+  calls: readonly IToolCall[],
+): OpenAI.Chat.ChatCompletionAssistantMessageParam {
+  return {
+    role: 'assistant',
+    content: content || null,
+    tool_calls: calls.map((toolCall) => ({
+      id: toolCall.id,
+      type: 'function',
+      function: {
+        name: toolCall.function.name,
+        arguments: toolCall.function.arguments,
+      },
+    })),
   };
 }

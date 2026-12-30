@@ -12,6 +12,7 @@
  * Lists a peer hands over during a handshake are saved only when they verify for this device and are
  * newer than the ones held, so a peer can bring a revocation but never roll one back.
  */
+import { randomBytes } from 'node:crypto';
 import { isIPv4 } from 'node:net';
 import { join } from 'node:path';
 
@@ -282,12 +283,6 @@ async function startInternet(
   }
 }
 
-function randomSessionId(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString('base64url');
-}
-
 /** Save lists adopted in a handshake: only newer ones, only from this device's signing key, only if they verify. */
 export async function saveAdoptedLists(
   cryptoContext: IIdentityContext,
@@ -395,7 +390,7 @@ export async function openDeviceMesh(
     signSessionDescriptor(options.cryptoContext, {
       signPrivateKey: keys.signPrivateKey,
       deviceId,
-      sessionId: randomSessionId(),
+      sessionId: randomBytes(16).toString('base64url'),
       startedAt: now(),
     });
   let descriptor = await describe();

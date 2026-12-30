@@ -165,19 +165,20 @@ export class WorkspaceTrustService {
     };
   }
 
-  async grant(cwd: string): Promise<TWorkspaceProjectAccess> {
-    const identity = this.#identityResolver.resolve(cwd);
-    const snapshot = await this.#store.inspect(identity);
-    const granted = await this.#store.grant(identity, snapshot.generation);
-    this.#recordGeneration(identity, granted.generation);
-    return this.inspect(cwd);
+  grant(cwd: string): Promise<TWorkspaceProjectAccess> {
+    return this.#changeTrust(cwd, 'grant');
   }
 
-  async revoke(cwd: string): Promise<TWorkspaceProjectAccess> {
+  revoke(cwd: string): Promise<TWorkspaceProjectAccess> {
+    return this.#changeTrust(cwd, 'revoke');
+  }
+
+  /** Compare the current generation on write and recheck the live identity before issuing access. */
+  async #changeTrust(cwd: string, operation: 'grant' | 'revoke'): Promise<TWorkspaceProjectAccess> {
     const identity = this.#identityResolver.resolve(cwd);
     const snapshot = await this.#store.inspect(identity);
-    const revoked = await this.#store.revoke(identity, snapshot.generation);
-    this.#recordGeneration(identity, revoked.generation);
+    const updated = await this.#store[operation](identity, snapshot.generation);
+    this.#recordGeneration(identity, updated.generation);
     return this.inspect(cwd);
   }
 }

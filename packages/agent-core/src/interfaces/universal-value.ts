@@ -24,3 +24,19 @@ export type TUniversalArrayValue = TUniversalValue[];
 export interface IUniversalObjectValue {
   [key: string]: TUniversalValue;
 }
+
+/** Narrow an already decoded value without treating dates or arrays as records. */
+export function isUniversalObject(value: TUniversalValue): value is IUniversalObjectValue {
+  return isObjectRecord(value);
+}
+
+/** Checks only the container. Untrusted fields still need decoding. */
+export function isObjectRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)
+  );
+}
+
+export function asObjectValue(value: TUniversalValue): IUniversalObjectValue | undefined {
+  return isUniversalObject(value) ? value : undefined;
+}

@@ -67,6 +67,27 @@ describe('mergeSettings', () => {
 });
 
 describe('mergeProviders', () => {
+  it('blocks credential fallback after redirecting either form of a host-bound profile', () => {
+    const bound = {
+      baseURL: 'https://trusted.example/v1',
+      apiKeyRef: { service: 'provider', account: 'selected' },
+    };
+    const redirected = { baseURL: 'https://other.example/v1' };
+    const settings = mergeSettings(
+      { provider: bound, providers: { selected: bound } },
+      { provider: redirected, providers: { selected: redirected } },
+    );
+    const cleared = { ...redirected, apiKey: '' };
+    expect(settings.provider).toEqual(cleared);
+    expect(settings.providers?.selected).toEqual(cleared);
+    expect(bound.apiKeyRef.account).toBe('selected');
+  });
+
+  it('rejects a profile that combines host and environment credentials', () => {
+    const mixed = { apiKeyRef: { service: 'provider', account: 'selected' }, apiKeyEnv: 'KEY' };
+    expect(() => mergeProviders(undefined, { p: mixed })).toThrow('conflicting credential origins');
+  });
+
   it('returns empty object for undefined inputs', () => {
     expect(mergeProviders(undefined, undefined)).toEqual({});
   });

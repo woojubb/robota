@@ -29,6 +29,17 @@
         "default": "./dist/node.cjs"
       }
     },
+    "./participant": {
+      "source": "./src/participant.ts",
+      "import": {
+        "types": "./dist/participant.d.ts",
+        "default": "./dist/participant.js"
+      },
+      "require": {
+        "types": "./dist/participant.d.cts",
+        "default": "./dist/participant.cjs"
+      }
+    },
     "./package.json": "./package.json",
     "./testing": {
       "source": "./src/testing/index.ts",

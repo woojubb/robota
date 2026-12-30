@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runDaemonCommand, type IDaemonCommandOptions } from '../daemon-command.js';
 import { overrideProductSecureMode } from '../../product/session-sealing.js';
 
-import { readProcessStartTime } from '../../remote-control/local-peer-registry.js';
+import { readRegisteredProcessStartTime } from '@robota-sdk/agent-local-host';
 import type { ISupervisedSessionRow } from '../supervised-session-control.js';
 
 const LIVE = '8bf9bc27-d773-4e88-b88f-f7a43e9eb1f4';
@@ -384,7 +384,7 @@ describe('test-product daemon', () => {
       const h = harness([]);
       const root = h.options.root as string;
       ensurePrivateDirectory(root);
-      writeFileSync(lockFile(root), `${process.pid} ${readProcessStartTime(process.pid)}`, { mode: 0o600 });
+      writeFileSync(lockFile(root), `${process.pid} ${readRegisteredProcessStartTime(process.pid)}`, { mode: 0o600 });
       expect(await runDaemonCommand(['clear-start-lock'], h.options)).toBe(1);
       expect(h.err()).toMatch(/still running.*its lock was kept/u);
       expect(existsSync(lockFile(root))).toBe(true);

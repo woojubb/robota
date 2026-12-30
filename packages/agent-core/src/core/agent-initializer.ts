@@ -1,4 +1,4 @@
-import { executeWithToolAdmission } from './tool-effect-admission';
+import { registerAdmittedTool } from './tool-effect-admission';
 /**
  * Async initialization logic for the ConversationAgent agent.
  */
@@ -9,7 +9,6 @@ import { ExecutionService } from '../services/execution-service';
 
 import type { TAgentExecutionConfig as IAgentConfig } from '../interfaces/agent';
 import type { IEventService } from '../interfaces/event-service';
-import type { IToolExecutionContext, IToolResult, TToolParameters } from '../interfaces/tool';
 import type { AgentFactory } from '../managers/agent-factory';
 import type { ConversationHistory } from '../managers/conversation-history-manager';
 import type { ModuleRegistry } from '../managers/module-registry';
@@ -117,16 +116,7 @@ async function performAsyncInitialization(ctx: IAgentInitContext): Promise<Execu
       if (tool instanceof AbstractTool && eventService) {
         tool.setEventService(eventService);
       }
-      const toolExecutor = async (
-        parameters: TToolParameters,
-        context?: IToolExecutionContext,
-      ): Promise<IToolResult> => {
-        if (!context) {
-          throw new Error('[AGENT] Missing ToolExecutionContext for tool execution');
-        }
-        return executeWithToolAdmission(tool, parameters, context);
-      };
-      tools.addResultTool(tool.schema, toolExecutor, tool.provenance);
+      registerAdmittedTool(tools, tool);
       logger.debug('Tool registered during initialization', { toolName: tool.schema.name });
     }
   }

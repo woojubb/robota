@@ -31,18 +31,9 @@ import type { IIdentityContext } from './identity/crypto-context.js';
  * private key, and every field it could tamper with is signed.
  */
 
-import { ab, toBase64Url } from './crypto-primitives.js';
+import { ab, encoder, webcrypto, decodeBase64Url, toBase64Url } from './crypto-primitives.js';
 
 const SIGN_PARAMS = { name: 'ECDSA', hash: 'SHA-256' } as const;
-
-const webcrypto = globalThis.crypto;
-const encoder = new TextEncoder();
-
-function fromBase64Url(value: string): Uint8Array {
-  const padded = value.replace(/-/g, '+').replace(/_/g, '/');
-  const binary = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='));
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
-}
 
 /** Everything the grant binds, before it is signed. */
 export interface IHandoffGrantClaims {
@@ -152,7 +143,7 @@ export async function verifyHandoffGrant(
   const signatureOk = await webcrypto.subtle.verify(
     SIGN_PARAMS,
     options.sourcePublicKey,
-    ab(fromBase64Url(signature)),
+    ab(decodeBase64Url(signature)),
     ab(grantBytes(cryptoContext, claims)),
   );
   if (!signatureOk) return { authorized: false, rejection: 'signature-invalid' };

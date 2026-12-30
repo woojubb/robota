@@ -10,6 +10,7 @@
 
 import {
   constantTimeEqual,
+  envReferenceName,
   findProviderDefinition,
   hmacSha256Hex,
   randomHex,
@@ -39,15 +40,9 @@ export const TRANSPORT_ENVIRONMENT: readonly string[] = [
 /** A process environment: any variable may be unset. */
 type TEnvironment = Readonly<Record<string, string | undefined>>;
 
-const ENV_REFERENCE_PREFIX = '$ENV:';
-
 /** The variable a profile's credential is read from, when it names one. */
 function credentialVariable(profile: ISerializableProviderProfile): string | undefined {
-  if (profile.apiKeyEnv !== undefined) return profile.apiKeyEnv;
-  if (profile.apiKey?.startsWith(ENV_REFERENCE_PREFIX) === true) {
-    return profile.apiKey.slice(ENV_REFERENCE_PREFIX.length);
-  }
-  return undefined;
+  return profile.apiKeyEnv ?? envReferenceName(profile.apiKey);
 }
 
 /**

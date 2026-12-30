@@ -875,6 +875,21 @@ describe('WireTuiChannel history, read in pages', () => {
 });
 
 describe('WireTuiChannel session state', () => {
+  it('keeps a replacement subscription when the callback is reused', async () => {
+    const { channel, link } = await attached();
+    const changed = vi.fn();
+    const stale = channel.subscribe(changed);
+    const current = channel.subscribe(changed);
+    stale();
+    link.push({ type: 'session_status', status: status() });
+    expect(changed).toHaveBeenCalled();
+    current();
+    changed.mockClear();
+    link.push({ type: 'session_status', status: status({ sessionName: 'changed' }) });
+    expect(changed).not.toHaveBeenCalled();
+    await channel.stop();
+  });
+
   it("shows the host's status, and labels the session by its name or else its id", async () => {
     const { channel, link } = await attached();
     // What the App shows after each change the channel announces.

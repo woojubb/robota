@@ -4,6 +4,7 @@ export type { IContextTokenEstimate, IContextTokenEstimateOptions } from './esti
 export type { IMessageTokenUsage } from './token-usage.js';
 export {
   CONTEXT_ESTIMATE_CHARS_PER_TOKEN,
+  estimateContextTokensFromLength,
   estimateContextTokensFromMessages,
   estimateSerializedContextTokens,
   estimateToolSchemaTokens,

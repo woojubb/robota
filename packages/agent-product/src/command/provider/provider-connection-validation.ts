@@ -1,5 +1,5 @@
 import {
-  ENV_REFERENCE_PREFIX,
+  envReferenceName,
   findProviderDefinition,
   getIncompatibleCredentialMessage,
   getProviderCredentialRequirement,
@@ -49,8 +49,8 @@ export async function validateProviderConnection(
       : findProviderDefinition(options.providerDefinitions, profile.type);
   if (options.missingEnvironmentCredentialHint !== undefined && profile.apiKeyRef === undefined) {
     const reference = profile.apiKey ?? definition?.defaults?.apiKey;
-    if (reference?.startsWith(ENV_REFERENCE_PREFIX) === true) {
-      const name = reference.slice(ENV_REFERENCE_PREFIX.length).trim();
+    const name = envReferenceName(reference)?.trim();
+    if (name !== undefined) {
       const mismatch = getIncompatibleCredentialMessage(
         getProviderCredentialRequirement(definition),
         undefined,

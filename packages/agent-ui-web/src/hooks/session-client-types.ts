@@ -1,4 +1,4 @@
-import type { TAppToolArguments, TAppToolOutcome, TAppView } from '../app-view/types.js';
+import type { IAppViewRequests } from '../app-view/types.js';
 import type { TConnectionStatus, TClientMessage } from '../client/ws-session-client.js';
 import type { TPendingPrompt } from './prompt-state.js';
 import type { TActionResponse } from '@robota-sdk/agent-interface/transport';
@@ -9,6 +9,7 @@ import type {
   ISettingsSnapshot,
   TDriverId,
   TPermissionResultValue,
+  TSessionErrorCode,
   TSettingsPatch,
 } from '@robota-sdk/agent-interface/session';
 import type {
@@ -171,7 +172,7 @@ export interface ISessionNotice {
    * tell what kind of failure this was. `SessionNotices` maps it to one plain sentence and keeps
    * `message` behind a "Details" disclosure; absent, it shows `message`.
    */
-  code?: 'auth' | 'rate_limit' | 'model_unavailable' | 'network' | 'provider';
+  code?: TSessionErrorCode;
   provider?: string;
   retryAfterSeconds?: number;
   /**
@@ -195,7 +196,23 @@ export type TMakeSessionClient<TStatus extends string = TConnectionStatus> = (ca
   onStatusChange: (status: TStatus) => void;
 }) => ISessionClientHandle;
 
-export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
+export interface IPersonalUsageState {
+  personalUsageStatus: 'idle' | 'loading' | 'ready' | 'error';
+  personalUsageReport: TPersonalUsageReport | null;
+  personalUsageError: string | null;
+  requestPersonalUsage: (period: '7d' | '30d') => void;
+  storedSessionUsageStatus: 'idle' | 'loading' | 'ready' | 'error';
+  storedSessionUsageReport: TStoredSessionUsageReport | null;
+  storedSessionUsageSessionId: string | null;
+  storedSessionUsageError: string | null;
+  requestStoredSessionUsage: (sessionId: string) => void;
+  currentSessionUsageStatus: 'idle' | 'loading' | 'ready' | 'error';
+  currentSessionUsageReport: TCurrentSessionUsageReport | null;
+  requestCurrentSessionUsage: () => void;
+}
+
+export interface IWsSessionState<TStatus extends string = TConnectionStatus>
+  extends IAppViewRequests, IPersonalUsageState {
   status: TStatus;
   /** Hosted surfaces wait for the authenticated socket to confirm the intended chat. */
   sessionReady?: boolean;
@@ -260,18 +277,6 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
   queuedPrompt: IQueuedPrompt | null;
   answerPermission: (id: string, result: TPermissionResultValue) => void;
   answerAsk: (id: string, response: TActionResponse) => void;
-  personalUsageStatus: 'idle' | 'loading' | 'ready' | 'error';
-  personalUsageReport: TPersonalUsageReport | null;
-  personalUsageError: string | null;
-  requestPersonalUsage: (period: '7d' | '30d') => void;
-  storedSessionUsageStatus: 'idle' | 'loading' | 'ready' | 'error';
-  storedSessionUsageReport: TStoredSessionUsageReport | null;
-  storedSessionUsageSessionId: string | null;
-  storedSessionUsageError: string | null;
-  requestStoredSessionUsage: (sessionId: string) => void;
-  currentSessionUsageStatus: 'idle' | 'loading' | 'ready' | 'error';
-  currentSessionUsageReport: TCurrentSessionUsageReport | null;
-  requestCurrentSessionUsage: () => void;
   sessionNotices: readonly ISessionNotice[];
   dismissSessionNotice: (id: string) => void;
   /** Whether the Settings modal is shown. `/settings` and the gear button both open it. */
@@ -355,12 +360,4 @@ export interface IWsSessionState<TStatus extends string = TConnectionStatus> {
    * session notice) — no separate error state here.
    */
   deleteSchedule: (taskId: string) => void;
-
-  readAppView: (viewKey: string, signal?: AbortSignal) => Promise<TAppView>;
-  callAppTool: (
-    viewKey: string,
-    name: string,
-    args: TAppToolArguments,
-    signal?: AbortSignal,
-  ) => Promise<TAppToolOutcome>;
 }

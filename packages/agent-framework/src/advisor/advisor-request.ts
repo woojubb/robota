@@ -8,7 +8,7 @@
  * message stays on its own line.
  */
 
-import { CONTEXT_ESTIMATE_CHARS_PER_TOKEN, randomHex } from '@robota-sdk/agent-core';
+import { estimateContextTokensFromLength, randomHex } from '@robota-sdk/agent-core';
 import { formatConversationEntries } from '@robota-sdk/agent-session';
 
 import type { TUniversalMessage } from '@robota-sdk/agent-core';
@@ -53,7 +53,7 @@ export interface IAdvisorRequest {
 }
 
 function tokensOf(text: string): number {
-  return Math.ceil(text.length / CONTEXT_ESTIMATE_CHARS_PER_TOKEN);
+  return estimateContextTokensFromLength(text.length);
 }
 
 function assemble(

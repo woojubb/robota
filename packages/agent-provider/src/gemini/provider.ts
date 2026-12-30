@@ -1,19 +1,13 @@
 import { GoogleGenAI } from '@google/genai';
-import {
-  AbstractAIProvider,
-  createModelEffortOutcome,
-  PERMISSIVE_TOOL_SCHEMA_PROFILE,
-  toProviderError,
-  traceHeadersFor,
-  randomId,
-} from '@robota-sdk/agent-core';
+import { PERMISSIVE_TOOL_SCHEMA_PROFILE, toProviderError, randomId } from '@robota-sdk/agent-core';
+import { AbstractClientProvider } from '../client-provider';
 
 import { GEMINI_CAPABILITY_TABLE } from './capability-table';
 import { executeDirect, executeDirectStream } from './execution-helpers';
 import { geminiProviderCapabilities } from './google-search';
 import { mapImageInputSourceToPart } from './image-operations';
 import { runImageRequest } from './image-request';
-import { resolveGeminiEffortOptions, withGeminiTextDeltaCallback } from './model-effort';
+import { withGeminiTextDeltaCallback } from './model-effort';
 import { GEMINI_TABLES } from './models.js';
 
 import type { IGeminiCallWire } from './execution-helpers';
@@ -80,7 +74,10 @@ function originOf(url: string): string | undefined {
  *
  * @public
  */
-export class GeminiProvider extends AbstractAIProvider implements IImageGenerationProvider {
+export class GeminiProvider
+  extends AbstractClientProvider<IGeminiProviderOptions>
+  implements IImageGenerationProvider
+{
   override readonly name: string = 'gemini';
   override readonly version = '1.0.0';
   public onTextDelta?: TTextDeltaCallback;
@@ -91,17 +88,11 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
    */
   readonly enableWebTools: boolean;
 
-  private readonly client?: GoogleGenAI;
-  private readonly options: IGeminiProviderOptions;
+  protected override readonly client?: GoogleGenAI;
 
   constructor(options: IGeminiProviderOptions) {
-    super(undefined, options.models);
-    this.options = options;
+    super(options);
     this.enableWebTools = options.enableWebTools === true;
-
-    if (options.executor) {
-      this.executor = options.executor;
-    }
 
     if (!this.executor) {
       this.client = new GoogleGenAI({ apiKey: options.apiKey });
@@ -115,17 +106,17 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
   ): Promise<TUniversalMessage> {
     this.validateMessages(messages);
     this.validateNativeWebTools(options?.nativeWebTools);
-    const resolvedOptions = resolveGeminiEffortOptions(
-      options,
-      this.options.defaultModel,
-      this.effortTable(),
-    );
+    const resolvedOptions = this.resolveEffortOptions(options);
 
     if (this.executor) {
       try {
         const result = await this.executeViaExecutorOrDirect(messages, resolvedOptions);
         if (result.modelEffortOutcome === undefined) {
-          this.publishModelEffortOutcome(resolvedOptions, 'opaque-executor');
+          this.publishModelEffortOutcome(
+            'thinkingConfig.thinkingLevel',
+            resolvedOptions,
+            'opaque-executor',
+          );
         }
         return result.message;
       } catch (error) {
@@ -151,7 +142,7 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
         this.traceRequestHeaders(resolvedOptions),
         (wire) => this.state(options, wire),
       );
-      this.publishModelEffortOutcome(resolvedOptions);
+      this.publishModelEffortOutcome('thinkingConfig.thinkingLevel', resolvedOptions);
       return response;
     } catch (error) {
       throw toProviderError(error, 'gemini', 'Google chat failed');
@@ -165,11 +156,7 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
   ): AsyncIterable<TUniversalMessage> {
     this.validateMessages(messages);
     this.validateNativeWebTools(options?.nativeWebTools);
-    const resolvedOptions = resolveGeminiEffortOptions(
-      options,
-      this.options.defaultModel,
-      this.effortTable(),
-    );
+    const resolvedOptions = this.resolveEffortOptions(options);
     if (this.executor) {
       try {
         let executorOutcomeSeen = false;
@@ -184,7 +171,11 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
           }
         }
         if (!executorOutcomeSeen) {
-          this.publishModelEffortOutcome(resolvedOptions, 'opaque-executor');
+          this.publishModelEffortOutcome(
+            'thinkingConfig.thinkingLevel',
+            resolvedOptions,
+            'opaque-executor',
+          );
         }
         return;
       } catch (error) {
@@ -210,7 +201,7 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
         this.traceRequestHeaders(resolvedOptions),
         (wire) => this.state(options, wire),
       );
-      this.publishModelEffortOutcome(resolvedOptions);
+      this.publishModelEffortOutcome('thinkingConfig.thinkingLevel', resolvedOptions);
     } catch (error) {
       throw toProviderError(error, 'gemini', 'Google stream failed');
     }
@@ -232,8 +223,8 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
    * of those answers false. Both overrides are read from the client the SDK built, not from the
    * environment, so the answer is what the client will actually do.
    */
-  canPropagateTraceContext(): boolean {
-    return this.usesVerifiedGeminiEndpoint();
+  protected override effectiveBaseUrl(): string | undefined {
+    return this.usesVerifiedGeminiEndpoint() ? GEMINI_API_ORIGIN : undefined;
   }
 
   private usesVerifiedGeminiEndpoint(): boolean {
@@ -243,11 +234,6 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
     const effective = readGeminiClientBaseUrl(this.client);
     if (effective === undefined || originOf(effective) !== GEMINI_API_ORIGIN) return false;
     return true;
-  }
-
-  private traceRequestHeaders(options: IChatOptions | undefined): Readonly<Record<string, string>> {
-    if (!this.canPropagateTraceContext()) return {};
-    return traceHeadersFor(GEMINI_API_ORIGIN, options?.outboundTraceContext);
   }
 
   /** Gemini's fixed `Schema` subset can't carry `additionalProperties` — strip + record it. */
@@ -260,14 +246,6 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
       // The API answers `items: missing field`, including for an `items` of `{}`.
       arraysDeclareItems: true,
     };
-  }
-
-  /** Project `options.tools` before `executeDirect`/`executeDirectStream` build the request (`execution-helpers.ts:134-135`). */
-  private projectChatOptions(options: IChatOptions | undefined): IChatOptions | undefined {
-    if (!options?.tools) return options;
-    const model = options.model ?? this.options.defaultModel ?? '';
-    const projected = this.projectTools(options.tools, model);
-    return { ...options, tools: projected && projected.length > 0 ? projected : undefined };
   }
 
   /** Generate an image from a text prompt using the Gemini API. */
@@ -435,42 +413,5 @@ export class GeminiProvider extends AbstractAIProvider implements IImageGenerati
       return this.executor.validateConfig();
     }
     return !!this.client && !!this.options && !!this.options.apiKey;
-  }
-
-  override async dispose(): Promise<void> {
-    // Google client does not need explicit cleanup
-  }
-
-  private publishModelEffortOutcome(
-    options: IChatOptions | undefined,
-    opaqueReason?: string,
-  ): void {
-    const resolution = options?.effortResolution;
-    const observer = options?.onModelEffortOutcome;
-    if (resolution === undefined || observer === undefined) return;
-
-    const nativeControl =
-      opaqueReason !== undefined
-        ? { state: 'omitted' as const, reason: opaqueReason }
-        : resolution.effective !== null && resolution.disposition !== 'model-default'
-          ? { state: 'sent' as const, id: 'thinkingConfig.thinkingLevel' }
-          : {
-              state: 'omitted' as const,
-              reason:
-                resolution.disposition === 'model-default'
-                  ? 'provider-default-selection'
-                  : 'model-effort-not-applied',
-            };
-    const providerDispatch =
-      opaqueReason !== undefined
-        ? { state: 'not-dispatched' as const, reason: opaqueReason }
-        : { state: 'sent' as const };
-    try {
-      observer(createModelEffortOutcome(resolution, { nativeControl, providerDispatch }));
-    } catch (error) {
-      this.logger.warn('Model-effort outcome observer failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
   }
 }

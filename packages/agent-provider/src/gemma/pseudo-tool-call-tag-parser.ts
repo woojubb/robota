@@ -1,34 +1,10 @@
+import type { IProjectionOptions } from './projection';
 import type {
   IGemmaConsumedPseudoBlock,
   IGemmaConsumedPseudoToolTag,
   IGemmaParsedPseudoTag,
-  IGemmaPseudoProjectionOptions,
   TGemmaJsonValue,
 } from './pseudo-tool-call-types';
-
-const XML_START_MARKER = '<';
-
-export function createGemmaPseudoStartMarkers(toolNames: readonly string[]): string[] {
-  void toolNames;
-  return [XML_START_MARKER];
-}
-
-export function findNextGemmaPseudoStartMarker(
-  text: string,
-  cursor: number,
-  markers: readonly string[],
-): number {
-  void markers;
-  return text.indexOf(XML_START_MARKER, cursor);
-}
-
-export function longestGemmaPseudoStartPrefixSuffixLength(
-  text: string,
-  markers: readonly string[],
-): number {
-  void markers;
-  return text.endsWith(XML_START_MARKER) ? XML_START_MARKER.length : 0;
-}
 
 export function parseGemmaPseudoTag(
   text: string,
@@ -59,7 +35,7 @@ export function parseGemmaPseudoTag(
 export function consumeGemmaPseudoControlBlock(
   text: string,
   tag: IGemmaParsedPseudoTag,
-  options: IGemmaPseudoProjectionOptions,
+  options: IProjectionOptions,
 ): IGemmaConsumedPseudoBlock {
   if (tag.selfClosing) {
     return {

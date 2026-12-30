@@ -1,6 +1,4 @@
-import { randomId } from '@robota-sdk/agent-core';
-
-import { streamWithAbort } from './abortable-stream';
+import { abortableStream, randomId } from '@robota-sdk/agent-core';
 
 import type {
   IOpenAICompatibleToolCallTextProjection,
@@ -39,7 +37,7 @@ export async function assembleOpenAICompatibleStream(
     finishReason: null,
   };
 
-  for await (const chunk of streamWithAbort(options.stream, options.signal)) {
+  for await (const chunk of abortableStream(options.stream, options.signal)) {
     applyChunk(state, chunk, options);
   }
   applyProjectedTextFlush(state, options);

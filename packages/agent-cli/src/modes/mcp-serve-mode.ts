@@ -10,7 +10,7 @@ import {
   createMcpTransport,
 } from '@robota-sdk/agent-transport/mcp';
 
-import { leaveSession, serveThenLeave } from './session-shutdown.js';
+import { leaveSession, serveStdio, serveThenLeave } from './session-shutdown.js';
 import { SECURE_SURFACES, startListener } from '@robota-sdk/agent-local-host';
 import { productSecureMode } from '../product/session-sealing.js';
 import { writeErrorText } from '../terminal-output/for-person.js';
@@ -56,29 +56,17 @@ async function serveHttpCarrier<T>(
   release: () => Promise<void>,
   shutdownTimer?: TSessionShutdownTimer,
 ): Promise<void> {
-  let onStop: (() => void) | undefined;
-  const stopped = new Promise<void>((resolve) => {
-    onStop = resolve;
-  });
-  const signal = (): void => onStop?.();
-  process.once('SIGINT', signal);
-  process.once('SIGTERM', signal);
   await serveThenLeave({
-    serve: async () => {
-      try {
-        const endpoint = await Promise.race([
-          startListener(SECURE_SURFACES['mcp-http'], productSecureMode(productRuntime), () =>
-            host.start(),
-          ),
-          stopped.then(() => undefined),
-        ]);
-        if (!endpoint) return;
-        await announce(endpoint);
-        await Promise.race([host.waitForClose(), stopped]);
-      } finally {
-        process.off('SIGINT', signal);
-        process.off('SIGTERM', signal);
-      }
+    serve: async (stopped) => {
+      const endpoint = await Promise.race([
+        startListener(SECURE_SURFACES['mcp-http'], productSecureMode(productRuntime), () =>
+          host.start(),
+        ),
+        stopped.then(() => undefined),
+      ]);
+      if (!endpoint) return;
+      await announce(endpoint);
+      await Promise.race([host.waitForClose(), stopped]);
     },
     steps: [
       { run: () => host.stop(), failed: 'the carrier did not stop' },
@@ -216,25 +204,8 @@ export async function runMcpServeMode(
     ...(askClient ? { askClient: true } : {}),
   });
   transport.attach(session);
-  let onStop: (() => void) | undefined;
-  const stopped = new Promise<void>((resolve) => {
-    onStop = resolve;
-  });
-  const signal = (): void => onStop?.();
-  process.once('SIGINT', signal);
-  process.once('SIGTERM', signal);
   await serveThenLeave({
-    serve: async () => {
-      try {
-        // A signal or peer close during async catalog validation must reach teardown immediately.
-        // The transport's stop() cancels the pending startup rather than waiting for it.
-        await Promise.race([transport.start(), transport.waitForClose(), stopped]);
-        await Promise.race([transport.waitForClose(), stopped]);
-      } finally {
-        process.off('SIGINT', signal);
-        process.off('SIGTERM', signal);
-      }
-    },
+    serve: (stopped) => serveStdio(transport, stopped),
     isClose: output.readerIsGone,
     steps: [{ run: () => transport.stop(), failed: 'the carrier did not stop' }],
     session: () => session,

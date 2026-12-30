@@ -1,3 +1,8 @@
+import {
+  createDeltaQueue,
+  renderSharedIncrement,
+  type TurnRenderer,
+} from '@robota-sdk/agent-roundtable/participant';
 import { randomUUID } from 'node:crypto';
 import { Session } from '@robota-sdk/agent-session';
 import type {
@@ -21,7 +26,6 @@ import type {
   ParticipantTurn,
   RuntimeReference,
 } from '@robota-sdk/agent-roundtable';
-import { createDeltaQueue } from './delta-queue';
 import {
   AGENT_SESSION_CHECKPOINT_VERSION,
   decodeSessionCheckpoint,
@@ -51,7 +55,6 @@ import { settleReconciledEffect, type EffectSettlement } from './effect-settleme
 import { toCompletionOutcome } from './outcome';
 import { RuntimeParticipantError } from './errors';
 import { claimLease } from './resource-guard';
-import { renderSharedIncrement, type TurnRenderer } from './render';
 import { assertCallersAreMetered } from './unmetered-callers';
 import type { OpenContext } from './open-context';
 

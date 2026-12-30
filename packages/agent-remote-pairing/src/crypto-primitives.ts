@@ -17,6 +17,12 @@ export function toBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+// Handoff and identity statements explicitly restore padding before decoding.
+// Other peer frames retain the platform decoder's stricter treatment of partial padding.
+export function decodeBase64Url(value: string): Uint8Array {
+  return fromBase64Url(value.padEnd(Math.ceil(value.length / 4) * 4, '='));
+}
+
 export function fromBase64Url(value: string): Uint8Array {
   const padded = value.replace(/-/g, '+').replace(/_/g, '/');
   const binary = atob(padded);

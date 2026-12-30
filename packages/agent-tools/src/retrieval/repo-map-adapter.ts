@@ -15,6 +15,8 @@
  * a directly-mentioned identifier. Entries are emitted most-relevant-first, truncated to the budget.
  */
 
+import { estimateContextTokensFromLength } from '@robota-sdk/agent-core';
+
 import { buildRepoMapIndex } from './repo-map-index.js';
 
 import type {
@@ -54,7 +56,7 @@ const MENTION_BOOST = 5;
  */
 function estimateTokens(symbol: IRetrievalSymbol): number {
   const line = `${symbol.file}:${symbol.line}  ${symbol.kind} ${symbol.name}`;
-  return Math.max(1, Math.ceil(line.length / 4));
+  return Math.max(1, estimateContextTokensFromLength(line.length));
 }
 
 const symbolKey = (s: IRetrievalSymbol): string => `${s.file}::${s.name}::${s.line}`;

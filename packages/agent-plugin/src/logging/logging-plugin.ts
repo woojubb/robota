@@ -10,10 +10,11 @@ import {
   type TEventName,
 } from '@robota-sdk/agent-core';
 
+import { extractModuleData } from '../module-event-data';
+
 import {
   validateLoggingOptions,
   createLoggingStorage,
-  extractLoggingModuleData,
   LOGGING_MODULE_EVENT_MAP,
   logExecutionStartHelper,
   logExecutionCompleteHelper,
@@ -116,9 +117,7 @@ export class LoggingPlugin extends AbstractPlugin<ILoggingPluginOptions, ILoggin
       const descriptor = LOGGING_MODULE_EVENT_MAP.get(eventName);
       if (!descriptor) return;
 
-      const { moduleName, moduleType, duration, success } = extractLoggingModuleData(
-        eventData.data,
-      );
+      const { moduleName, moduleType, duration, success } = extractModuleData(eventData.data);
       const context: ILoggingContextData = { moduleName, moduleType };
       if (duration !== undefined) context.duration = duration;
       if (success !== undefined) context.success = success;

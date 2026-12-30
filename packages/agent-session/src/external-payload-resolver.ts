@@ -1,4 +1,4 @@
-import { sha256Hex } from '@robota-sdk/agent-core';
+import { isPlainRecord, sha256Hex } from '@robota-sdk/agent-core';
 
 import { validateExternalPayloadReference } from './external-payload-file-reader.js';
 import { SessionLogPayloadResolutionError } from './external-payload-resolution-contracts.js';
@@ -216,9 +216,4 @@ function invalidJsonValue(message: string): SessionLogPayloadResolutionError {
 
 function isPotentialExternalPayloadReference(value: object): value is Record<string, unknown> {
   return !Array.isArray(value) && 'kind' in value && value.kind === 'external-payload';
-}
-
-function isPlainRecord(value: object): value is Record<string, unknown> {
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
 }

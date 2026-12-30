@@ -7,6 +7,10 @@
 import { utf8ByteLength } from '@robota-sdk/agent-core';
 
 import { stringifyBounded, utf8Prefix } from './interactive-session-live-content-bounded.js';
+import {
+  enqueuePromptTelemetry,
+  reportLivePromptTraceProjectionFailure,
+} from './interactive-session-live-prompt-trace.js';
 import { isOwnerPromptTurn } from './interactive-session-prompt-history.js';
 
 import type { TToolCallObservedPhase } from './interactive-session-execution.js';
@@ -210,14 +214,6 @@ export function createLivePromptContentAccumulator(
   return new LivePromptContentAccumulator(policy);
 }
 
-function reportFailure(port: ILivePromptTracePort, code: 'projection-failed' | 'enqueue-failed'): void {
-  try {
-    void Promise.resolve(port.onFailure?.(code)).catch(() => undefined);
-  } catch {
-    // A diagnostic adapter must never alter turn settlement.
-  }
-}
-
 /** The same isolation as the trace batch: a failing content port never reaches the turn. */
 export function enqueueLivePromptContent(
   port: ILivePromptTracePort,
@@ -229,14 +225,10 @@ export function enqueueLivePromptContent(
   try {
     batch = accumulator.finish(root, toolSpanIds);
   } catch {
-    reportFailure(port, 'projection-failed');
+    reportLivePromptTraceProjectionFailure(port);
     return;
   }
   const content = port.content;
   if (!batch || !content) return;
-  try {
-    void Promise.resolve(content.enqueue(batch)).catch(() => reportFailure(port, 'enqueue-failed'));
-  } catch {
-    reportFailure(port, 'enqueue-failed');
-  }
+  enqueuePromptTelemetry(port, () => content.enqueue(batch));
 }

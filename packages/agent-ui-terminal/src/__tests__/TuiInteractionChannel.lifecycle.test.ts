@@ -422,6 +422,22 @@ describe('handleInput() roundtrip', () => {
 // ── onChange propagation invariant ───────────────────────────────────────────
 
 describe('onChange propagation invariant', () => {
+  it('keeps a replacement subscription when the callback is reused', async () => {
+    const channel = makeChannel();
+    await channel.start();
+    const changed = vi.fn();
+    const stale = channel.subscribe(changed);
+    const current = channel.subscribe(changed);
+    stale();
+    emitSessionEvent(channel, 'tool_start', MOCK_TOOL);
+    expect(changed).toHaveBeenCalled();
+    current();
+    changed.mockClear();
+    emitSessionEvent(channel, 'tool_start', MOCK_TOOL);
+    expect(changed).not.toHaveBeenCalled();
+    await channel.stop();
+  });
+
   it('session event after start() causes channel.onChange to fire', async () => {
     const channel = makeChannel();
     const onChange = vi.fn();

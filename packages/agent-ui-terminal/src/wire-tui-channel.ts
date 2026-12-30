@@ -30,6 +30,7 @@ import { attributedUserEcho } from './attributed-user-echo.js';
 import { shortSessionId } from './short-session-id.js';
 import { parseSlashCommandInput } from './slash-command-input.js';
 import { TuiChannelLifecycleCoordinator } from './tui-channel-lifecycle-coordinator.js';
+import { TuiChannelChanges } from './tui-channel-changes.js';
 import { TuiPermissionQueue, TuiUserActionQueue } from './tui-interaction-queues.js';
 import { TuiStateManager } from './tui-state-manager.js';
 import { waitingLoopStopNotice } from './waiting-loop-stop-notice.js';
@@ -252,7 +253,7 @@ export class WireTuiChannel implements ITuiAppChannelPort {
   /** From here on nothing is sent: the terminal left, and the session is not this terminal's to end. */
   private detached = false;
   private ended = false;
-  private onChange: (() => void) | null = null;
+  private readonly changes = new TuiChannelChanges();
 
   constructor(private readonly options: TWireTuiChannelOptions) {
     this.sessionName = options.sessionName;
@@ -274,8 +275,8 @@ export class WireTuiChannel implements ITuiAppChannelPort {
       show: (entries, echoes) => this.manager.syncHostHistory(entries, echoes),
       revive: (entries) => toHistoryEntries(entries, this.own),
     });
-    this.userActions = new TuiUserActionQueue(() => this.notify());
-    this.permissions = new TuiPermissionQueue(() => this.notify());
+    this.userActions = new TuiUserActionQueue(this.changes.notify);
+    this.permissions = new TuiPermissionQueue(this.changes.notify);
     this.attention = options.attention
       ? new AttentionCoordinator({
           source: options.attention,
@@ -287,7 +288,7 @@ export class WireTuiChannel implements ITuiAppChannelPort {
       stop: async () => {
         this.detach();
         this.attention?.unwire();
-        this.onChange = null;
+        this.changes.current = null;
         this.manager.dispose();
       },
       beginShutdown: () => {
@@ -318,10 +319,7 @@ export class WireTuiChannel implements ITuiAppChannelPort {
   }
 
   subscribe(onChange: () => void): () => void {
-    this.onChange = onChange;
-    return () => {
-      if (this.onChange === onChange) this.onChange = null;
-    };
+    return this.changes.subscribe(onChange);
   }
 
   getSnapshot(): ITuiChannelSnapshot {
@@ -655,7 +653,7 @@ export class WireTuiChannel implements ITuiAppChannelPort {
         return;
       case 'commands':
         this.commandCatalog = toCommandCatalog(frame.commands, frame.skills);
-        this.notify();
+        this.changes.notify();
         return;
       case 'command_result':
         this.showCommandResult(frame);
@@ -664,7 +662,7 @@ export class WireTuiChannel implements ITuiAppChannelPort {
         if (frame.requestId !== this.sessionListRequestId) return;
         this.hostSessions = frame.listing.sessions;
         this.hostLockedSessionCount = frame.listing.lockedSessionCount ?? 0;
-        this.notify();
+        this.changes.notify();
         this.openPendingPicker();
         return;
       case 'sessions_error':
@@ -815,7 +813,7 @@ export class WireTuiChannel implements ITuiAppChannelPort {
 
   private rename(name: string): void {
     this.sessionName = name;
-    this.notify();
+    this.changes.notify();
   }
 
   /** The session is labelled by its name, or by its id until it has one: never by the host's label. */
@@ -971,15 +969,11 @@ export class WireTuiChannel implements ITuiAppChannelPort {
 
   private createManager(): TuiStateManager {
     const manager = new TuiStateManager();
-    manager.onChange = () => this.notify();
+    manager.onChange = this.changes.notify;
     return manager;
   }
 
   private notice(text: string): void {
     this.manager.addEntry(messageToHistoryEntry(createSystemMessage(text)));
-  }
-
-  private notify(): void {
-    this.onChange?.();
   }
 }

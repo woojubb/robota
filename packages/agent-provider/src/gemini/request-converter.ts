@@ -1,4 +1,4 @@
-import { nonVisualObservationText } from '@robota-sdk/agent-core';
+import { nonVisualObservationText, nonVisualObservationTexts } from '@robota-sdk/agent-core';
 
 import { decodeGeminiContinuation } from './reply-record';
 
@@ -172,10 +172,7 @@ function convertAssistantMessage(assistantMsg: IAssistantMessage): Content {
 }
 
 function convertToolMessage(toolMessage: IToolMessage): Content {
-  const observations = (toolMessage.parts ?? []).flatMap((part) => {
-    const observation = nonVisualObservationText(part);
-    return observation === undefined ? [] : [observation];
-  });
+  const observations = nonVisualObservationTexts(toolMessage.parts);
   const output = parseToolResponseContent(toolMessage.content);
   const functionResponse = {
     id: toolMessage.toolCallId,

@@ -1,16 +1,16 @@
 import { normalizeProviderConfig } from '@robota-sdk/agent-core';
 
 import { resolveProviderEnvironment } from './provider-environment.js';
+import { mergeProviderProfiles, mergeProviderValues } from '../../config/provider-values.js';
 import { SettingsParseError } from '../../config/settings-parse-error.js';
 import { readSettingsSourceText } from '../../config/settings-source.js';
 
 import type { TProviderEnvironment } from './provider-environment.js';
-import type { IProviderProfileSettings, TProviderSettingsDocument } from './provider-settings.js';
+import type { TProviderSettingsDocument } from './provider-settings.js';
 import type { TSettingsSource } from '../../config/settings-source.js';
 import type {
   IProviderDefinitionConfig,
   TProviderDefinition,
-  TProviderCredentialReference,
 } from '@robota-sdk/agent-core';
 
 export function readMergedProviderSettingsFromSources(
@@ -62,51 +62,7 @@ export function mergeProviders(
   base: TProviderSettingsDocument['providers'],
   override: TProviderSettingsDocument['providers'],
 ): TProviderSettingsDocument['providers'] {
-  const result: Record<string, IProviderProfileSettings> = { ...(base ?? {}) };
-  for (const [name, profile] of Object.entries(override ?? {})) {
-    result[name] = mergeProviderValues(result[name], profile)!;
-  }
-  return result;
-}
-
-function mergeProviderValues<
-  T extends {
-    apiKey?: string;
-    apiKeyEnv?: string;
-    apiKeyRef?: TProviderCredentialReference;
-    baseURL?: string;
-  },
->(base: T | undefined, override: T | undefined): T | undefined {
-  if (base === undefined && override === undefined) return undefined;
-  if (
-    override?.apiKeyRef !== undefined &&
-    (override.apiKey !== undefined || override.apiKeyEnv !== undefined)
-  ) {
-    throw new Error('Provider settings have conflicting credential origins');
-  }
-  const result = { ...base, ...override } as T;
-  if (override?.apiKeyRef !== undefined) {
-    delete result.apiKey;
-    delete result.apiKeyEnv;
-  } else if (override?.apiKey !== undefined || override?.apiKeyEnv !== undefined) {
-    delete result.apiKeyRef;
-  }
-  const endpointChanged = override?.baseURL !== undefined && override.baseURL !== base?.baseURL;
-  if (endpointChanged) {
-    if (override?.apiKeyRef !== undefined) {
-      delete result.apiKey;
-      delete result.apiKeyEnv;
-    } else if (override?.apiKey !== undefined) delete result.apiKeyEnv;
-    else if (override?.apiKeyEnv !== undefined) delete result.apiKey;
-    else {
-      delete result.apiKey;
-      delete result.apiKeyEnv;
-      delete result.apiKeyRef;
-      // Suppress default environment keys after removing an explicitly selected host account.
-      if (base?.apiKeyRef !== undefined) result.apiKey = '';
-    }
-  }
-  return result;
+  return mergeProviderProfiles(base, override);
 }
 
 export function resolveActiveProvider(

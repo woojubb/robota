@@ -1,5 +1,4 @@
 import { TraceFlags } from '@opentelemetry/api';
-import type { HrTime } from '@opentelemetry/api';
 import { SeverityNumber } from '@opentelemetry/api-logs';
 import { ProtobufLogsSerializer } from '@opentelemetry/otlp-transformer';
 import { resourceFromAttributes } from '@opentelemetry/resources';
@@ -8,17 +7,9 @@ import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytic
 import type { ILivePromptTracePort } from '@robota-sdk/agent-framework';
 import { createLiveTelemetryResource, safeLiveProviderRequestId, safeLiveToolCallId } from './live-resource.js';
 import type { ILiveTelemetryResource } from './live-resource.js';
-import { otlpProtobufRequestHeaders } from './live-otlp-headers.js';
-
-const MAX_PENDING_BATCHES = 8;
-
-function hrTime(iso: string): HrTime {
-  const milliseconds = Date.parse(iso);
-  if (!Number.isSafeInteger(milliseconds) || milliseconds < 0) {
-    throw new Error('Invalid live log timestamp.');
-  }
-  return [Math.floor(milliseconds / 1000), (milliseconds % 1000) * 1_000_000];
-}
+import { createLivePromptQueue, type TLivePromptFailure } from './live-delivery.js';
+import { postOtlp } from './live-otlp-http.js';
+import { hrTime } from './live-timing.js';
 
 /** Only canonical completion facts cross the log boundary; no message or tool body is serialized. */
 export function projectLivePromptLogs(
@@ -91,76 +82,16 @@ async function sendLogs(
   batch: ILivePromptTraceBatch, endpoint: string, resource: ILiveTelemetryResource, headers: Headers | undefined,
 ): Promise<void> {
   const body = ProtobufLogsSerializer.serializeRequest(projectLivePromptLogs(batch, new Date(), resource));
-  if (!body || body.byteLength > 1_048_576) throw new Error('Invalid OTLP log payload.');
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: otlpProtobufRequestHeaders(headers),
-    body: Buffer.from(body),
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-  });
-  if (response.status !== 200 ||
-    !response.headers.get('content-type')?.startsWith('application/x-protobuf')) {
-    throw new Error('OTLP collector rejected logs.');
-  }
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  if (response.body) {
-    for await (const chunk of response.body) {
-      length += chunk.byteLength;
-      if (length > 65_536) throw new Error('OTLP log response exceeded the size limit.');
-      chunks.push(chunk);
-    }
-  }
-  if (length > 0) {
-    const decoded = ProtobufLogsSerializer.deserializeResponse(Buffer.concat(chunks));
-    if ((decoded.partialSuccess?.rejectedLogRecords ?? 0) > 0) {
-      throw new Error('OTLP collector partially rejected logs.');
-    }
-  }
+  await postOtlp('logs', endpoint, headers, body);
 }
 
 /** One bounded host-owned queue; collector failures never change prompt settlement. */
 export function createNodeOtlpLiveLogPort(
   endpoint: string,
-  onFailure?: (code: 'projection-failed' | 'enqueue-failed' | 'delivery-failed') => void,
+  onFailure?: (code: TLivePromptFailure) => void,
   resource: ILiveTelemetryResource = createLiveTelemetryResource(),
   /** Static headers prebuilt at startup; the sender's own content type always overrides them. */
   headers?: Headers,
 ): ILivePromptTracePort & { shutdown(): Promise<void> } {
-  const pending: ILivePromptTraceBatch[] = [];
-  let worker: Promise<void> | undefined;
-  let closed = false;
-  const reportFailure = (): void => {
-    try { void Promise.resolve(onFailure?.('delivery-failed')).catch(() => undefined); }
-    catch { /* diagnostics are isolated */ }
-  };
-  const drain = async (): Promise<void> => {
-    while (pending.length > 0) {
-      try { await sendLogs(pending.shift()!, endpoint, resource, headers); }
-      catch {
-        pending.length = 0;
-        reportFailure();
-      }
-    }
-  };
-  const start = (): void => {
-    if (worker || pending.length === 0) return;
-    worker = drain().finally(() => {
-      worker = undefined;
-      start();
-    });
-  };
-  return {
-    ...(onFailure ? { onFailure } : {}),
-    enqueue(batch) {
-      if (closed || pending.length >= MAX_PENDING_BATCHES) throw new Error('Live log queue unavailable.');
-      pending.push(batch);
-      start();
-    },
-    async shutdown() {
-      closed = true;
-      while (worker) await worker;
-    },
-  };
+  return createLivePromptQueue('log', (batch) => sendLogs(batch, endpoint, resource, headers), onFailure);
 }

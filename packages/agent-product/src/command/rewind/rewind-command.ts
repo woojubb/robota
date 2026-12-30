@@ -134,37 +134,29 @@ function formatInspection(inspection: IEditCheckpointInspection): ICommandResult
   };
 }
 
-function formatRestoreResult(result: IEditCheckpointRestoreResult): ICommandResult {
-  return {
-    message: [
-      `Restored code to ${result.target.id}.`,
-      `Restored files: ${result.restoredFileCount}`,
-      `Rolled back checkpoints: ${result.restoredCheckpointCount}`,
-    ].join('\n'),
-    success: true,
-    data: {
-      target: result.target,
-      restoredCheckpointCount: result.restoredCheckpointCount,
-      restoredFileCount: result.restoredFileCount,
-      removedCheckpointCount: result.removedCheckpointCount,
-    },
-  };
-}
+type TRewindAction = 'restore' | 'rollback';
 
-function formatRollbackResult(result: IEditCheckpointRestoreResult): ICommandResult {
+function formatRewindResult(
+  action: TRewindAction,
+  {
+    target,
+    restoredCheckpointCount,
+    restoredFileCount,
+    removedCheckpointCount,
+  }: IEditCheckpointRestoreResult,
+): ICommandResult {
   return {
     message: [
-      `Rolled back code through ${result.target.id}.`,
-      `Restored files: ${result.restoredFileCount}`,
-      `Removed checkpoints: ${result.removedCheckpointCount}`,
+      action === 'restore'
+        ? `Restored code to ${target.id}.`
+        : `Rolled back code through ${target.id}.`,
+      `Restored files: ${restoredFileCount}`,
+      action === 'restore'
+        ? `Rolled back checkpoints: ${restoredCheckpointCount}`
+        : `Removed checkpoints: ${removedCheckpointCount}`,
     ].join('\n'),
     success: true,
-    data: {
-      target: result.target,
-      restoredCheckpointCount: result.restoredCheckpointCount,
-      restoredFileCount: result.restoredFileCount,
-      removedCheckpointCount: result.removedCheckpointCount,
-    },
+    data: { target, restoredCheckpointCount, restoredFileCount, removedCheckpointCount },
   };
 }
 
@@ -225,25 +217,18 @@ function inspect(context: TRewindCommandContext, checkpointId: string | undefine
   }
 }
 
-async function restore(
+async function rewind(
   context: TRewindCommandContext,
   checkpointId: string | undefined,
+  action: TRewindAction,
 ): Promise<ICommandResult> {
   if (!checkpointId) return usage();
   try {
-    return formatRestoreResult(await restoreCommandEditCheckpoint(context, checkpointId));
-  } catch (error) {
-    return formatError(error instanceof Error ? error : String(error), context);
-  }
-}
-
-async function rollback(
-  context: TRewindCommandContext,
-  checkpointId: string | undefined,
-): Promise<ICommandResult> {
-  if (!checkpointId) return usage();
-  try {
-    return formatRollbackResult(await rollbackCommandEditCheckpoint(context, checkpointId));
+    const result =
+      action === 'restore'
+        ? await restoreCommandEditCheckpoint(context, checkpointId)
+        : await rollbackCommandEditCheckpoint(context, checkpointId);
+    return formatRewindResult(action, result);
   } catch (error) {
     return formatError(error instanceof Error ? error : String(error), context);
   }
@@ -315,11 +300,11 @@ export async function executeRewindCommand(
   }
 
   if (subcommand === 'restore' || subcommand === 'code') {
-    return restore(context, args[CHECKPOINT_ID_INDEX]);
+    return rewind(context, args[CHECKPOINT_ID_INDEX], 'restore');
   }
 
   if (subcommand === 'rollback') {
-    return rollback(context, args[CHECKPOINT_ID_INDEX]);
+    return rewind(context, args[CHECKPOINT_ID_INDEX], 'rollback');
   }
 
   // Branching time-travel subcommands.

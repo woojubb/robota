@@ -1,5 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 
+import { nextRequestId } from './request-id.js';
+
 import type { IWsSessionState } from './session-client-types.js';
 import type { TClientMessage } from '../client/ws-session-client.js';
 import type { ISettingsSnapshot, TSettingsPatch } from '@robota-sdk/agent-interface/session';
@@ -16,12 +18,6 @@ type TSettingsState = Pick<
   | 'closeSettings'
   | 'updateSettings'
 >;
-
-let requestCounter = 0;
-function nextRequestId(prefix: string): string {
-  requestCounter += 1;
-  return `${prefix}_${requestCounter}_${Date.now()}`;
-}
 
 /**
  * The Settings screen's own correlated request/response state, independent from chat

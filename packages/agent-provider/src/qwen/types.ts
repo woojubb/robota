@@ -1,4 +1,8 @@
 import type {
+  IResponsesFunctionCallInput,
+  IResponsesFunctionCallOutputItem,
+} from '../openai-compatible/responses-function-calls';
+import type {
   IExecutor,
   ILogger,
   IToolSchema,
@@ -40,12 +44,7 @@ export interface IQwenResponsesMessageInput {
   content: string;
 }
 
-export interface IQwenResponsesFunctionCallInput {
-  type: 'function_call';
-  call_id: string;
-  name: string;
-  arguments: string;
-}
+export type IQwenResponsesFunctionCallInput = IResponsesFunctionCallInput;
 
 export interface IQwenResponsesFunctionCallOutputInput {
   type: 'function_call_output';
@@ -86,14 +85,7 @@ export interface IQwenResponsesMessageOutputItem {
   content: IQwenResponsesTextContent[];
 }
 
-export interface IQwenResponsesFunctionCallOutputItem {
-  type: 'function_call';
-  call_id: string;
-  name: string;
-  arguments: string;
-  id?: string;
-  status?: string;
-}
+export type IQwenResponsesFunctionCallOutputItem = IResponsesFunctionCallOutputItem;
 
 export interface IQwenResponsesWebSearchAction {
   query?: string;
