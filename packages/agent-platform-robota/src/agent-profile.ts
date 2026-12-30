@@ -7,6 +7,8 @@ import { z } from 'zod';
 
 import {
   AGENT_PROFILE_KIND,
+  MAX_WEB_PAGES,
+  MAX_WEB_SEARCHES,
   type IAgentRunRequest,
   type IAgentRunWeb,
 } from './contract/agent-run.js';
@@ -56,13 +58,29 @@ function parseProfile(config: unknown) {
   return result.data;
 }
 
-// The shared service bounds external work independently of the model's token allowance.
-export const PROJECT_SEARCHES = 1;
-export const PROJECT_PAGES = 2;
+/** Explicit host ceilings for a consenting member. A zero disables that tool. */
+export interface IProjectWebLimits {
+  readonly searches: number;
+  readonly pages: number;
+}
 
-interface IProjectBounds {
-  searches: number;
-  pages: number;
+export const webLimitsSchema = z
+  .object({
+    searches: z.number().int().min(0).max(MAX_WEB_SEARCHES),
+    pages: z.number().int().min(0).max(MAX_WEB_PAGES),
+  })
+  .strict();
+
+const projectLimits = webLimitsSchema
+  .refine(({ searches, pages }) => searches + pages > 0, 'Enable at least one project web tool')
+  .readonly()
+  .optional();
+
+export function checkedProjectWebLimits(value?: IProjectWebLimits): IProjectWebLimits | undefined {
+  return projectLimits.parse(value);
+}
+
+interface IProjectBounds extends IProjectWebLimits {
   browser?: boolean;
 }
 
@@ -71,16 +89,14 @@ export interface IProjectWeb extends IProjectBounds {
   withhold?: string[];
 }
 
-function grantOf(config: unknown): IProjectBounds | undefined {
+function grantOf(config: unknown, limits: IProjectWebLimits): IProjectBounds | undefined {
   const settings = profileSchema.safeParse(config);
   if (!settings.success || !settings.data.projectWebConsent) return;
   const { webSearch, readPage, webBrowser } = settings.data;
-  if (!webSearch && !readPage) return;
-  return {
-    searches: webSearch ? PROJECT_SEARCHES : 0,
-    pages: readPage ? PROJECT_PAGES : 0,
-    browser: !!webBrowser,
-  };
+  const searches = webSearch ? limits.searches : 0;
+  const pages = readPage ? limits.pages : 0;
+  if (!searches && !pages) return;
+  return { searches, pages, browser: !!webBrowser && pages > 0 };
 }
 
 function covers(grant: IProjectBounds, requested: IProjectBounds): boolean {
@@ -103,14 +119,15 @@ function covers(grant: IProjectBounds, requested: IProjectBounds): boolean {
 export function permitsProjectWeb(
   config: Record<string, unknown>,
   requested: IProjectBounds,
+  limits: IProjectWebLimits,
 ): boolean {
-  const grant = grantOf(config);
+  const grant = grantOf(config, limits);
   return !!grant && covers(grant, requested);
 }
 
-export function projectWebGrants(context: ICapabilityContext) {
+export function projectWebGrants(context: ICapabilityContext, limits: IProjectWebLimits) {
   return context.connections.flatMap(({ kind, name, config }) => {
-    const grant = kind === AGENT_PROFILE_KIND && grantOf(config);
+    const grant = kind === AGENT_PROFILE_KIND && grantOf(config, limits);
     return grant ? [{ profile: name, ...grant }] : [];
   });
 }
@@ -119,9 +136,10 @@ export function projectWebGrants(context: ICapabilityContext) {
 export function projectWebFor(
   context: ICapabilityContext,
   web: IAgentRunWeb,
+  limits: IProjectWebLimits,
   profile?: string,
 ): IProjectWeb | undefined {
-  const grants = projectWebGrants(context).sort((a, b) =>
+  const grants = projectWebGrants(context, limits).sort((a, b) =>
     a.profile < b.profile ? -1 : a.profile > b.profile ? 1 : 0,
   );
   for (const grant of grants) {
@@ -140,7 +158,7 @@ export function projectWebFor(
     if (!covers(grant, requested))
       throw new DomainError(
         'invalid_request',
-        'web: at most one search and two pages per run. A browser requires at least one page.',
+        `web: per-run limits are searches=${grant.searches}, pages=${grant.pages}. A browser requires at least one page.`,
       );
     return requested;
   }
@@ -150,12 +168,13 @@ export function projectWebFor(
 /** A named tool selection. The directory supplies project scoping and update/delete semantics. */
 export function createAgentProfileKind(
   options: {
-    projectWeb?: boolean;
+    projectWeb?: IProjectWebLimits;
     browserConfigured?: boolean;
     /** Public names only. The catalogue is visible before sign-in. */
     searchRecipients?: string;
   } = {},
 ): IConnectionKind {
+  const projectWeb = checkedProjectWebLimits(options.projectWeb);
   const recipients = options.searchRecipients?.trim();
   const disclosure = recipients ? ` Search queries may reach ${recipients}.` : '';
   return {
@@ -190,7 +209,7 @@ export function createAgentProfileKind(
           label: 'Web search',
           type: 'boolean',
           required: true,
-          operatorOnly: !options.projectWeb,
+          operatorOnly: !projectWeb?.searches,
           help: recipients
             ? `Searches may incur charges.${disclosure}`
             : 'Searches send the query to external services and may incur charges.',
@@ -200,10 +219,10 @@ export function createAgentProfileKind(
           label: 'Read pages',
           type: 'boolean',
           required: true,
-          operatorOnly: !options.projectWeb,
+          operatorOnly: !projectWeb?.pages,
           help: 'Read public HTTPS links in the current question or returned by search.',
         },
-        ...(options.projectWeb && options.browserConfigured
+        ...(projectWeb?.pages && options.browserConfigured
           ? [
               {
                 key: 'webBrowser',
@@ -211,15 +230,18 @@ export function createAgentProfileKind(
                 label: 'Read-only browser',
                 type: 'boolean' as const,
                 required: true,
-                help: 'Requires Read pages. Public browser views share the two-page limit. No visual control.',
+                help: `Requires Read pages. Public browser views share the ${projectWeb.pages}-page limit. No visual control.`,
               },
             ]
           : []),
-        ...(options.projectWeb
+        ...(projectWeb
           ? [
               {
                 key: 'projectWebConsent',
-                memberConsentFor: ['webSearch', 'readPage', 'webBrowser'],
+                memberConsentFor: [
+                  ...(projectWeb.searches ? ['webSearch'] : []),
+                  ...(projectWeb.pages ? ['readPage', 'webBrowser'] : []),
+                ],
                 label: 'Allow web access for this project',
                 type: 'boolean' as const,
                 required: true,
@@ -235,8 +257,8 @@ export function createAgentProfileKind(
         throw new DomainError('invalid_request', 'An agent profile cannot hold secrets');
       const settings = parseProfile(config);
       if (
-        (settings.projectWebConsent && !options.projectWeb) ||
-        (settings.webBrowser && !(options.projectWeb && options.browserConfigured))
+        (settings.projectWebConsent && !projectWeb) ||
+        (settings.webBrowser && !(projectWeb?.pages && options.browserConfigured))
       )
         throw new DomainError('forbidden', 'This host does not offer that web option', {
           reason: 'deployment_disabled',

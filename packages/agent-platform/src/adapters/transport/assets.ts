@@ -1,15 +1,15 @@
-export interface IConsoleFile {
+export interface IStaticFile {
   type: string;
   body: string;
 }
 
-/** Console files by request path. Embedded at build time, so any runtime can serve them without a file system. */
-export type TConsoleFiles = Record<string, IConsoleFile>;
+/** Static files by request path. Embedded at build time, so any runtime can serve them without a file system. */
+export type TStaticFiles = Record<string, IStaticFile>;
 
 export type TAssets = (path: string) => Promise<Response | undefined>;
 
 /** Serve a set of embedded files with headers that keep the page self-contained. */
-export function staticAssets(files: TConsoleFiles): TAssets {
+export function staticAssets(files: TStaticFiles): TAssets {
   return async (path) => {
     const file = files[path];
     if (!file) return undefined;

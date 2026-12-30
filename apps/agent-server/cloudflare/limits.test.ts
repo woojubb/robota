@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
 
-import { MEMBER_LIMITS, type IAdmissionInput } from '@robota-sdk/agent-platform';
+import type { IAdmissionInput } from '@robota-sdk/agent-platform';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { hostedDirectory } from '../src/hosted.js';
+import rates from '../src/supply-rates.json' with { type: 'json' };
 import { EXECUTORS } from './executor-pool.js';
 import {
   deploymentCapacity,
@@ -148,12 +150,13 @@ describe('hosted admission', () => {
     // agent run keeps them up to three times (its steps, its conversation, its answer), a turn once, and
     // each of the two has a day of its own.
     const bytesPerUnit = 4 * 3 + 4;
-    const kept = 30 * (memberDailyRuns * result + memberDailyUnits * bytesPerUnit);
+    const kept =
+      rates.limits.retentionDays * (memberDailyRuns * result + memberDailyUnits * bytesPerUnit);
     expect(kept).toBeLessThan(10e9 / 2);
   });
 
   it('lets one project use all that its account may', () => {
-    expect(MEMBER_LIMITS.dailyUnitLimit).toBe(hostedLimits({}).accountDailyUnits);
+    expect(hostedDirectory.memberLimits.dailyUnitLimit).toBe(hostedLimits({}).accountDailyUnits);
   });
 
   it('is configured with the same amounts in every environment', () => {

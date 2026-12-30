@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { Webhooks, WEBHOOK_SIGNATURE_HEADER } from '../adapters/http/webhooks.js';
 import { Directory } from '../application/directory.js';
-import { Webhooks, WEBHOOK_SIGNATURE_HEADER } from '../application/webhooks.js';
+import type { ISignedWebhook } from '../application/ports.js';
+import { WebhookService } from '../application/webhooks.js';
 import { PlatformApiError } from '../client/client.js';
 import { verifyWebhookSignature } from '../client/webhook.js';
 import type { IRunEvent } from '../contracts/index.js';
@@ -177,9 +179,46 @@ describe.each(STORAGES)('webhook delivery over %s storage', (_name, make) => {
       hook,
       log,
       storage,
+      clock,
       advance: (ms: number) => (now = new Date(now.getTime() + ms)),
     };
   }
+
+  it('hands only a signed batch to a delivery port and retries without disclosing its failure', async () => {
+    const { directory, log, storage, advance, clock } = setup();
+    const project = await directory.createProject('p');
+    const deliveries: ISignedWebhook[] = [];
+    const service = new WebhookService(
+      storage,
+      { secretBox: createSecretBox(TEST_KEYRING), clock },
+      async (delivery) => {
+        deliveries.push(delivery);
+        if (deliveries.length === 1) throw new Error('private transport detail');
+        return undefined;
+      },
+    );
+    const url = 'https://receiver.test/';
+    const { secret } = await service.putWebhook(project.id, { url });
+    await log(project.id, 'run.finished', 'r1');
+    expect(await service.deliverDue()).toBe(0);
+    expect((await service.getWebhook(project.id)).lastError).toBe(
+      'The receiver could not be reached',
+    );
+    expect(deliveries).toEqual([
+      {
+        url,
+        body: expect.stringContaining('r1'),
+        timestamp: clock().getTime() / 1000,
+        signature: expect.any(String),
+      },
+    ]);
+    expect(JSON.stringify(deliveries)).not.toContain(secret!);
+    advance(10_000);
+    expect(await service.deliverDue()).toBe(1);
+    expect(deliveries[1]?.body).toBe(deliveries[0]?.body);
+    expect(deliveries[1]?.signature).not.toBe(deliveries[0]?.signature);
+    expect(await service.deliverDue()).toBe(0);
+  });
 
   it('starts from when it was added, retries a failing receiver with growing pauses and loses nothing', async () => {
     const { webhooks, directory, hook, log, advance } = setup();

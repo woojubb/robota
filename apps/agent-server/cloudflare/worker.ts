@@ -7,22 +7,15 @@
 import { Container, getContainer } from '@cloudflare/containers';
 import {
   DomainError,
-  MEMBER_LIMITS,
-  MEMBER_PROJECTS,
   createGatewayHost,
   MANAGEMENT_ROUTES,
   httpDataLink,
   matchRoute,
 } from '@robota-sdk/agent-platform';
 import { createDurableObjectDataHost, fetchThrough } from '@robota-sdk/agent-platform/cloudflare';
-import {
-  agentRunOffer,
-  agentTurnOffer,
-  createMcpConnectionKind,
-  createAgentProfileKind,
-  mcpSignInOffer,
-  mcpToolsOffer,
-} from '@robota-sdk/agent-platform-robota/capability';
+import { hostedCapabilities, hostedConnections, hostedDirectory } from '../src/hosted.js';
+import { CONSOLE_TITLE, presentation, consoleLinks } from '../src/console/index.js';
+import rates from '../src/supply-rates.json' with { type: 'json' };
 import { sendMail } from '@robota-sdk/service-kit';
 import { DurableObject } from 'cloudflare:workers';
 
@@ -33,7 +26,6 @@ import {
   memberCeilings,
   deploymentCapacity,
   networkOf,
-  type IHostedLimits,
   type ILimitVariables,
 } from './limits.js';
 import { EXECUTORS, RESERVED, executorPool } from './executor-pool.js';
@@ -46,7 +38,6 @@ import {
   migrateMemberProjectDailyUnits,
   migrateMemberProjectDailyUnitsToMillion,
 } from './member-limit-migration.js';
-import { offerOf } from './offer.js';
 import { RECOVERY_PATH, answerRecovery, restoreStorage, type IRestorable } from './recovery.js';
 
 export { ContainerProxy } from '@cloudflare/containers';
@@ -117,34 +108,6 @@ function roleOf(request: Request, env: IEnv): TRole | undefined {
 
 const DATA_HOST = 'platform-data.internal';
 const DATA_URL = `http://${DATA_HOST}/`;
-const CONSOLE_TITLE = 'Robota Platform';
-/** The services people use show what can be built here; the visitor service publishes the platform's terms with its own. */
-const consoleLinks = (limits: IHostedLimits, keptDays: number) => ({
-  terms: 'https://frontdesk.robota.io/terms',
-  privacy: 'https://frontdesk.robota.io/privacy',
-  contact: 'contact@robota.io',
-  offer: offerOf({
-    projects: MEMBER_PROJECTS,
-    runs: MEMBER_LIMITS.maxConcurrentRuns,
-    projectUnits: MEMBER_LIMITS.dailyUnitLimit,
-    accountUnits: limits.accountDailyUnits,
-    accountRuns: limits.accountDailyRuns,
-    keptDays,
-  }),
-  showcases: [
-    {
-      title: 'Robota Front Desk',
-      text: 'People make an agent that answers for them from what they tell it, and share it by link. Every answer is a run on this platform, through the same API you get.',
-      url: 'https://frontdesk.robota.io',
-    },
-    {
-      title: 'Robota Assistant',
-      text: 'People keep plans, get reminders, and ask for help that remembers their conversations. Every answer runs on this platform through its public API.',
-      url: 'https://desk.robota.io',
-    },
-  ],
-});
-
 /** Without these the gateway refuses to serve, and the cron trigger does not sweep, rather than run half-configured. */
 const REQUIRED = [
   'OPERATOR_TOKENS',
@@ -177,7 +140,7 @@ const report = (error: unknown, context: string): void => {
 
 /** How long a finished run is kept, for the data host and for what the console says. */
 const retentionDays = (env: IEnv): number =>
-  count('RUN_RETENTION_DAYS', env.RUN_RETENTION_DAYS, 30);
+  count('RUN_RETENTION_DAYS', env.RUN_RETENTION_DAYS, rates.limits.retentionDays);
 
 /** One data host holds every record, so admission and limits stay serializable. */
 const dataObject = (env: IEnv): DurableObjectStub<PlatformData> =>
@@ -191,7 +154,7 @@ export class PlatformData extends DurableObject<IEnv> implements IRestorable {
     const limits = hostedLimits(env);
     const { assignment, sponsoredMonthlyUsdCents } = deploymentCapacity(env);
     this.host = createDurableObjectDataHost(ctx.storage, {
-      directory: { lockConnectionKinds: true },
+      directory: hostedDirectory,
       gatewayTokens: list(env.GATEWAY_TOKEN),
       executorTokens: list(env.EXECUTOR_TOKEN),
       connectionKeys: env.CONNECTION_KEYS,
@@ -470,36 +433,26 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
     dispatcher: executorPool(first(env.DISPATCH_TOKEN), (name, request) =>
       getContainer(env.EXECUTOR, name).fetch(request),
     ),
-    // The executor holds the credential; a run it cannot serve settles as `unavailable`.
-    capabilities: [
-      agentRunOffer(
-        {
-          models,
-          defaultModel: models[0] ?? '',
-          observation: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY,
-          forecast: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY || env.MET_NORWAY === '1',
-          ...web,
-        },
-        () => true,
-      ),
-      agentTurnOffer({ models, defaultModel: models[0] ?? '' }, () => true),
-      mcpToolsOffer(() => true),
-      mcpSignInOffer(() => true),
-    ],
-    // A Worker's fetch reaches only the public internet, so sign-in calls need no further guard here.
-    connectionKinds: [
-      createAgentProfileKind(web),
-      createMcpConnectionKind({
-        signIn: { fetch: (input, init) => fetch(input, init), clientName: CONSOLE_TITLE },
-      }),
-    ],
+    capabilities: hostedCapabilities({
+      models,
+      defaultModel: models[0] ?? '',
+      observation: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY,
+      forecast: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY || env.MET_NORWAY === '1',
+      ...web,
+    }),
+    // A Worker can only make public requests.
+    connectionKinds: hostedConnections(web, CONSOLE_TITLE, (input, init) => fetch(input, init)),
     operatorTokens: list(env.OPERATOR_TOKENS),
     sessionSecret: env.SESSION_SECRET,
-    consoleTitle: CONSOLE_TITLE,
-    consoleLinks: consoleLinks(hostedLimits(env), retentionDays(env)),
-    ...(env.API_HOST ? { consoleApiUrl: `https://${env.API_HOST}` } : {}),
-    // Machines get no console, no sign-in and so no account mail; people get no key-based run API.
-    ...(role === 'api' ? { sessions: null, assets: null } : accountMail(env)),
+    ...presentation(
+      role === 'api'
+        ? undefined
+        : {
+            links: consoleLinks(hostedLimits(env), retentionDays(env)),
+            ...(env.API_HOST ? { apiUrl: `https://${env.API_HOST}` } : {}),
+          },
+    ),
+    ...(role === 'api' ? { sessions: null } : accountMail(env)),
     ...(role === 'console' ? { routes: { runs: false } } : {}),
     // The cron trigger sweeps, so requests never pay for recovery.
     sweepOnTraffic: false,

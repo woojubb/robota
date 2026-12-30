@@ -17,6 +17,7 @@ function example() {
   const controller = new AbortController();
   const config = { projectWebConsent: true, webSearch: true, readPage: true, webBrowser: true };
   const steps: unknown[] = [];
+  const limits = { searches: 1, pages: 2 };
   const context: IExecutionContext = {
     run: { projectId: 'project-example', runId: 'run-example' },
     connection: async (name) =>
@@ -85,10 +86,11 @@ function example() {
       };
     });
     return runAgentSegment(request, context, model, controller.signal, undefined, access, {
+      projectWeb: limits,
       forecast: async () => ({ text: 'Sunny', source: { title: 'Forecast', url: page } }),
     });
   };
-  return { access, config, context, controller, model, request, run, steps };
+  return { access, config, context, controller, limits, model, request, run, steps };
 }
 
 it('checks the saved grant before the first model call and again before sending a query', async () => {
@@ -254,6 +256,36 @@ it('fails queued work when the deployment has stopped offering shared service', 
   const host = new RobotaAgentRun({ createProvider, web: access });
   await expect(host.execute(request, controller.signal, context)).rejects.toMatchObject({
     reason: 'agent.run/web-unsupported',
+  });
+  expect(createProvider).not.toHaveBeenCalled();
+});
+
+it('rejects a pending action when the host lowers the original grant before resumption', async () => {
+  const { request, context, run, access, limits, model } = example();
+  request.tools = [{ name: 'ask', description: 'Ask', parameters: { type: 'object' } }];
+  const pending = await run([{ name: 'ask', args: {} }]);
+  context.state = pending.state;
+  context.answer = { toolResults: [{ toolCallId: '0', output: 'yes' }] };
+  limits.pages = 1;
+  model.mockClear();
+  await expect(run([search('news')])).rejects.toMatchObject({ reason: 'agent.run/web-revoked' });
+  expect(model).not.toHaveBeenCalled();
+  expect(access.search).not.toHaveBeenCalled();
+});
+
+it('checks a narrower grant before connecting a queued run to MCP', async () => {
+  const { request, context, controller, access } = example();
+  request.connections = ['catalog'];
+  const createProvider = vi.fn((): never => {
+    throw new Error('Revocation must be checked before setup');
+  });
+  const host = new RobotaAgentRun({
+    createProvider,
+    web: access,
+    projectWeb: { searches: 1, pages: 1 },
+  });
+  await expect(host.execute(request, controller.signal, context)).rejects.toMatchObject({
+    reason: 'agent.run/web-revoked',
   });
   expect(createProvider).not.toHaveBeenCalled();
 });

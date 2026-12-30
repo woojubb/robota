@@ -1,8 +1,7 @@
-import type { IAccountState, IDayUsage, IMemberUsage } from '../../application/services.js';
+import type { IDayUsage, IMemberUsage } from '../../application/services.js';
 import type { ICapabilityOffer } from '../../application/ports.js';
 import type { ICapabilityContext } from '../../domain/capability.js';
 import type {
-  IAccountView,
   ICapabilityView,
   IConnectionView,
   IIssuedKey,
@@ -21,15 +20,6 @@ import type {
 } from '../../domain/records.js';
 
 export const projectView = (project: IProject): IProjectView => ({ ...project });
-
-/** Strips what only the gateway needs (the session version) from an account. */
-export const accountView = (account: IAccountState | IAccountView): IAccountView => ({
-  id: account.id,
-  email: account.email,
-  role: account.role,
-  status: account.status,
-  createdAt: account.createdAt,
-});
 
 export const keyView = (key: IApiKey): IKeyView => ({
   id: key.id,
@@ -78,13 +68,14 @@ export const usageView = (
 export function capabilityView(
   offer: ICapabilityOffer,
   context?: ICapabilityContext,
+  extra?: Record<string, unknown>,
 ): ICapabilityView {
   const { capability } = offer;
   const view: ICapabilityView = {
     id: capability.id,
     unit: capability.unit,
     available: offer.isAvailable(),
-    detail: capability.describe(),
+    detail: { ...extra, ...capability.describe() },
   };
   if (context && capability.describeAccess)
     view.access = capability.describeAccess(context, view.available);

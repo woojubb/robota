@@ -287,9 +287,36 @@ describe('admission under concurrency and recovery through the gateway', () => {
 });
 
 describe('deployment-specific access', () => {
+  it('exposes only public account fields from a deployment authenticator', async () => {
+    const { createStandaloneHost } = await import('../hosts/standalone.js');
+    const account = {
+      id: 'a',
+      email: 'member@example.com',
+      role: 'member',
+      status: 'active',
+      createdAt: '2026-12-07T00:00:00.000Z',
+    } as const;
+    const host = createStandaloneHost({
+      capabilities: [textEchoBinding()],
+      authenticator: {
+        authenticate: async () => ({
+          kind: 'account',
+          account: { ...account, sessionVersion: 2, internalId: 'private' },
+          admin: false,
+          subject: 'account:a',
+          claims: {},
+        }),
+      },
+    });
+    const get = async (path: string) =>
+      (await host.fetch(new Request(`https://platform.test/v1/${path}`))).json();
+    expect(((await get('session')) as { account: unknown }).account).toEqual(account);
+    expect(await get('account')).toEqual(account);
+  });
+
   it('lets an authorizer scope what an operator sees in listings', async () => {
     const { createStandaloneHost } = await import('../hosts/standalone.js');
-    const { createRouteAuthorizer } = await import('../application/authenticator.js');
+    const { createRouteAuthorizer } = await import('../application/authorization.js');
     let allowed: string[] = [];
     const host = createStandaloneHost({
       capabilities: [textEchoBinding()],
@@ -598,7 +625,7 @@ describe('accounts, sign-in and ownership', () => {
       storage,
     };
     const people = createStandaloneHost(shared);
-    const machines = createStandaloneHost({ ...shared, sessions: null, assets: null });
+    const machines = createStandaloneHost({ ...shared, sessions: null });
     const opened = await people.fetch(
       new Request('http://console.test/v1/accounts', {
         method: 'POST',
@@ -646,7 +673,7 @@ describe('accounts, sign-in and ownership', () => {
       const mail = capturingMailer();
       const h = await startHarness({
         accountMail: { mailer: mail.mailer, publicUrl: CONSOLE_URL },
-        consoleTitle: 'Acme <Agents>',
+        clientName: 'Acme <Agents>',
         clock: () => now,
         report: (error, context) => reported.push({ error, context }),
         defer: (work) => void pendingMail.push(work),

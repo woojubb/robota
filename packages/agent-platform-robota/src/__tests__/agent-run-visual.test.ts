@@ -33,7 +33,7 @@ describe('one visual input', () => {
   it('keeps visual input and browser controls outside project web consent', () => {
     const host = createAgentRunCapability({
       ...options,
-      projectWeb: true,
+      projectWeb: { searches: 1, pages: 2 },
       browserConfigured: true,
     });
     const member = {

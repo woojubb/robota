@@ -2,13 +2,15 @@ import type { IConnectionKind } from '../domain/capability.js';
 import type { TAssets } from '../adapters/transport/assets.js';
 import { createGateway } from '../adapters/transport/gateway.js';
 import { checkPublicUrl } from '../application/account-mail.js';
-import { KeyAuthenticator } from '../application/authenticator.js';
+import {
+  KeyAuthenticator,
+  type IAuthenticator,
+  type ISessions,
+} from '../adapters/transport/authenticator.js';
 import { CapabilityRegistry } from '../application/capabilities/registry.js';
 import type {
-  IAuthenticator,
   IAuthorizer,
   IMailer,
-  ISessions,
   ICapabilityOffer,
   IRunDispatcher,
   TDefer,
@@ -28,7 +30,6 @@ import type {
 } from '../application/services.js';
 import { createSweeper, type ISweeper } from '../application/sweeper.js';
 import { systemClock, type TClock } from '../kernel/clock.js';
-import { consoleAssets, type IConsoleLinks } from './console.js';
 
 /** What every gateway composition shares. */
 export interface IGatewayOptions {
@@ -49,19 +50,18 @@ export interface IGatewayOptions {
    */
   sessions?: ISessions | null;
   authorizer?: IAuthorizer;
-  /** The embedded console by default; `null` serves none. */
-  assets?: TAssets | null;
-  consoleTitle?: string;
+  /** Optional static surface. With no handler the gateway serves the protocol alone. */
+  assets?: TAssets;
+  /** Public name used in sign-in and account mail, independently of any browser surface. */
+  clientName?: string;
+  /** Additional public discovery fields by capability id. The capability owns its contract. */
+  capabilityDetails?: ReadonlyMap<string, Record<string, unknown>>;
   /**
    * Mail that confirms an address at sign-up and recovers a password. `publicUrl` is the console's
    * configured address (https, or http on loopback; no query or hash): every mailed link points there,
    * never at the host a request names. Needs accounts, sign-in and a `sessionSecret`, which signs the links.
    */
   accountMail?: { mailer: IMailer; publicUrl: string };
-  /** Where the console's guides tell machines to call, when the API answers on another host. */
-  consoleApiUrl?: string;
-  /** The deployment's terms, privacy and contact, its offer and something built on it, as the console shows them. */
-  consoleLinks?: IConsoleLinks;
   basePath?: string;
   routes?: { management?: boolean; runs?: boolean };
   maxBodyBytes?: number;
@@ -111,14 +111,6 @@ export function assembleGateway(
     ...(options.defer ? { defer: options.defer } : {}),
     ...(report ? { report } : {}),
   });
-  const assets =
-    options.assets === undefined
-      ? consoleAssets({
-          ...(options.consoleTitle ? { title: options.consoleTitle } : {}),
-          ...(options.consoleApiUrl ? { apiUrl: options.consoleApiUrl } : {}),
-          ...(options.consoleLinks ? { links: options.consoleLinks } : {}),
-        })
-      : (options.assets ?? undefined);
   // The default authenticator also signs accounts in; a deployment's own sign-in brings its own.
   const signIn = options.sessions !== null;
   const keys = options.authenticator
@@ -156,7 +148,7 @@ export function assembleGateway(
     capabilities,
     ...(options.connectionKinds ? { connectionKinds: options.connectionKinds } : {}),
     ...(signIn && options.sessionSecret ? { signInSecret: options.sessionSecret } : {}),
-    ...(options.consoleTitle ? { clientName: options.consoleTitle } : {}),
+    ...(options.clientName ? { clientName: options.clientName } : {}),
     ...(options.accountMail ? { accountMail: options.accountMail } : {}),
     ...(options.defer ? { defer: options.defer } : {}),
     now,
@@ -165,7 +157,8 @@ export function assembleGateway(
     ...(options.sweepOnTraffic === false ? {} : { sweeper }),
     // A read that touches the data host proves it answers.
     ready: async () => void (await services.events.readEvents(Number.MAX_SAFE_INTEGER, 1)),
-    ...(assets ? { assets } : {}),
+    ...(options.assets ? { assets: options.assets } : {}),
+    ...(options.capabilityDetails ? { capabilityDetails: options.capabilityDetails } : {}),
     ...(report ? { report } : {}),
     ...(options.basePath ? { basePath: options.basePath } : {}),
     ...(options.routes ? { routes: options.routes } : {}),

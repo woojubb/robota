@@ -44,7 +44,8 @@ export async function startHarness(
     heartbeatMs?: number;
     signUp?: boolean;
     accountMail?: { mailer: IMailer; publicUrl: string };
-    consoleTitle?: string;
+    clientName?: string;
+    assets?: import('../adapters/transport/assets.js').TAssets;
     defer?: TDefer;
     report?: TReportError;
     runRetentionDays?: number;
@@ -62,7 +63,8 @@ export async function startHarness(
     operatorTokens: [OPERATOR],
     sessionSecret: SESSION_SECRET,
     ...(options.accountMail ? { accountMail: options.accountMail } : {}),
-    ...(options.consoleTitle ? { consoleTitle: options.consoleTitle } : {}),
+    ...(options.assets ? { assets: options.assets } : {}),
+    ...(options.clientName ? { clientName: options.clientName } : {}),
     ...(options.defer ? { defer: options.defer } : {}),
     ...(options.report ? { report: options.report } : {}),
     ...(options.runRetentionDays ? { runRetentionDays: options.runRetentionDays } : {}),

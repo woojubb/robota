@@ -45,7 +45,8 @@ Composition roots
   apps/personal-agent       Personal agent: its chats and background goals served to its own web
                             UI and an HTTP API on loopback, composed from the SDK without the CLI
   apps/agent-runtime        Headless HTTPS-proxied session and run API assembled from a versioned recipe
-  apps/agent-server         Robota's hosted server: agent-platform composed with agent-platform-robota,
+  apps/agent-server         Robota's hosted server: agent-platform composed with agent-platform-robota
+                            and agent-platform-console, with its own guidance and supply policy,
                             configured from the environment as a standalone server or as the gateway, data
                             host or executor of a split deployment, and composed for Cloudflare as a Worker
                             gateway, a Durable Object data host and a container executor
@@ -76,7 +77,9 @@ SDK packages (@robota-sdk/*)
                         agent-platform-robota (private until released: Robota capabilities for the
                         hosting kit, starting with agent.turn@1 on a Robota session; its ./contract
                         entry is agent.run@1 for its callers, without the SDK)
-  Presentation          agent-ui (shared selection and message input, optional React binding)
+  Presentation          agent-platform-console (private: optional embedded console, its browser code
+                        consumes only the platform client and descriptions provided by the host) ·
+                        agent-ui (shared selection and message input, optional React binding)
                         agent-a2ui (A2UI messages and optional React surfaces, independent of transport)
                         agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
@@ -115,7 +118,7 @@ SDK packages (@robota-sdk/*)
                         agent-roundtable (no @robota-sdk dependency) ·
                         agent-platform (private until released: the hosting kit for a multi-tenant
                         service of capabilities: projects, keys, limits, an at-most-once run
-                        ledger, gateway, executor endpoint, client, durable caller and console; no @robota-sdk
+                        ledger, gateway, executor endpoint, client and durable caller; no @robota-sdk
                         dependency, Node host code behind ./node) ·
                         service-kit (private: what a small hosted service needs whatever it is about:
                         signing people in by a mailed code, a shared route contract, an HTTP and a mail frame, notifications,
@@ -242,7 +245,7 @@ configuration or network endpoint. In particular, a provider SDK may refuse clie
   `agent-telemetry-otel`, `agent-provider`, `agent-transport`,
   `product-config`,
   `agent-plugin`, `agent-executor`, `agent-session`, `agent-mcp`, `agent-a2a`,
-  `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-robota`,
+  `agent-tools`, `agent-framework`, `agent-product`, `agent-platform`, `agent-platform-console`, `agent-platform-robota`,
   `service-kit`, `knowledge-wiki`
 - **Browser (DOM)**: `agent-ui` and `agent-a2ui` (only their React bindings need a DOM), `agent-ui-web`, `agent-gui-web`, `product-design` — free of Node
   like the neutral packages, and they also need a DOM.

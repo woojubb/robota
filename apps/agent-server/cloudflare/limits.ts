@@ -136,13 +136,18 @@ export interface IHostedLimits {
  * for it. It is a bound for ordinary use; the hourly size in the log shows what is really kept.
  */
 export function hostedLimits(env: ILimitVariables): IHostedLimits {
+  const { sharedPool, account } = rates.limits.free;
   return {
     activeRuns: count('MAX_ACTIVE_RUNS', env.MAX_ACTIVE_RUNS, 16),
-    memberActiveRuns: count('MEMBER_ACTIVE_RUNS', env.MEMBER_ACTIVE_RUNS, 10),
-    memberDailyUnits: count('MEMBER_DAILY_UNITS', env.MEMBER_DAILY_UNITS, 2_000_000),
-    accountDailyUnits: count('ACCOUNT_DAILY_UNITS', env.ACCOUNT_DAILY_UNITS, 1_000_000),
-    memberDailyRuns: count('MEMBER_DAILY_RUNS', env.MEMBER_DAILY_RUNS, 500),
-    accountDailyRuns: count('ACCOUNT_DAILY_RUNS', env.ACCOUNT_DAILY_RUNS, 100),
+    memberActiveRuns: count(
+      'MEMBER_ACTIVE_RUNS',
+      env.MEMBER_ACTIVE_RUNS,
+      sharedPool.memberAdmissionBelow,
+    ),
+    memberDailyUnits: count('MEMBER_DAILY_UNITS', env.MEMBER_DAILY_UNITS, sharedPool.units),
+    accountDailyUnits: count('ACCOUNT_DAILY_UNITS', env.ACCOUNT_DAILY_UNITS, account.units),
+    memberDailyRuns: count('MEMBER_DAILY_RUNS', env.MEMBER_DAILY_RUNS, sharedPool.runs),
+    accountDailyRuns: count('ACCOUNT_DAILY_RUNS', env.ACCOUNT_DAILY_RUNS, account.runs),
   };
 }
 

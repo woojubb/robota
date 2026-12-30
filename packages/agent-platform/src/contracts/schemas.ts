@@ -1,11 +1,8 @@
 /** Validation of wire bodies. Kept apart from the types so a browser caller does not bundle the validator. */
 import { z } from 'zod';
 
-import { readJson } from '../kernel/body.js';
-import { RETIREMENT_ENVELOPE } from './internal.js';
 import { DomainError } from '../kernel/errors.js';
 import {
-  MAX_BODY_BYTES,
   MAX_RESOURCE_DAYS,
   type IResourceEvent,
   type IResourceQuery,
@@ -175,13 +172,6 @@ export const parseSubmitRun = (value: unknown): ISubmitRunBody =>
   parse(submitRun, value) as ISubmitRunBody;
 export const parseRetireRun = (value: unknown): IRetireRunBody =>
   parse(retireRun, value) as IRetireRunBody;
-/** Read a v1 ownership proof under the same byte budget as the original submission. */
-export async function readRetireRun(
-  req: Request,
-  maxBodyBytes = MAX_BODY_BYTES,
-): Promise<IRetireRunBody> {
-  return parseRetireRun(await readJson(req, maxBodyBytes, RETIREMENT_ENVELOPE));
-}
 export const parsePutConnection = (value: unknown): IPutConnectionBody =>
   parse(putConnection, value) as IPutConnectionBody;
 export const parsePutWebhook = (value: unknown): IPutWebhookBody =>

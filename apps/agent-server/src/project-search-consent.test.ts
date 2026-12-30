@@ -3,6 +3,7 @@ import type { IAIProvider } from '@robota-sdk/agent-core';
 import type { IExecutionContext } from '@robota-sdk/agent-platform';
 import { RobotaAgentRun, type TWebSearch } from '@robota-sdk/agent-platform-robota';
 import { expect, it, vi } from 'vitest';
+import { projectWebLimits } from './web-offer.js';
 import { preferredSearch } from './preferred-search.js';
 import { gatewayWebSearch } from './web-search.js';
 
@@ -49,7 +50,7 @@ function project() {
   const controller = new AbortController();
   const run = (search: TWebSearch) =>
     new RobotaAgentRun({
-      projectWeb: true,
+      projectWeb: projectWebLimits,
       createProvider: () => ({ name: 'fixture', version: '1', chat }) as unknown as IAIProvider,
       web: { search, readPage: vi.fn() },
     }).execute(request, controller.signal, context);

@@ -2,7 +2,15 @@
 
 The server Robota deploys: `@robota-sdk/agent-platform` composed with the Robota capabilities. What it promises is in [SPEC.md](SPEC.md). This file says how to run and deploy it.
 
+## Choose the entry point
+
+- A client application uses `@robota-sdk/agent-platform/client` or its durable `/caller` and the agent request `@robota-sdk/agent-platform-robota/contract`.
+- A headless deployment supplies capability offers to `@robota-sdk/agent-platform`. The default gateway has no UI. For member web tools the deployment supplies explicit per-run ceilings and must recheck the selected profile at execution.
+- This server supplies the [hosted policy](../src/hosted.ts), [web offer](../src/web-offer.ts) and [presentation](../src/console/index.ts). The optional `@robota-sdk/agent-platform-console` renders host descriptions. Only the browser role mounts it on the split public deployment.
+
 ## Run locally
+
+The [application tool example](application-tools.md) covers approval, recovery and replay against a local server with fixture responses.
 
 ```bash
 pnpm --filter robota-agent-server build

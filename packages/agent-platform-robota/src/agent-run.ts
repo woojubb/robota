@@ -7,8 +7,8 @@ import {
 import { z } from 'zod';
 import { requestSchema, runDefaults } from './agent-run-request.js';
 import {
-  PROJECT_PAGES,
-  PROJECT_SEARCHES,
+  checkedProjectWebLimits,
+  type IProjectWebLimits,
   projectWebFor,
   projectWebGrants,
   selectionOf,
@@ -23,7 +23,6 @@ import {
   DAILY_FORTUNE,
   WEATHER_FORECAST,
   WEATHER_OBSERVATION,
-  DEFAULT_MODEL_CALLS,
   DEFAULT_WEB_PAGES,
   DEFAULT_WEB_SEARCHES,
   MAX_DECLINE_REASON_CHARS,
@@ -48,7 +47,6 @@ import {
   type IAgentRunWeb,
   type IAgentTool,
 } from './contract/agent-run.js';
-import { AGENT_RUN_LANDING, agentRunGuide } from './guides.js';
 import {
   MCP_CONNECTION_KIND,
   checkApprovalLists,
@@ -59,6 +57,7 @@ import { refuse } from './refuse.js';
 import { offeredParameters } from './tool-parameters.js';
 
 export * from './contract/agent-run.js';
+export type { IProjectWebLimits } from './agent-profile.js';
 
 /** The request after normalization: the model and the bounds are always resolved. */
 export interface IAgentRunRunRequest extends IAgentRunRequest {
@@ -113,7 +112,7 @@ export interface IAgentRunOptions {
   /** The deployment hosts web tools and permits operator projects to send visual input. */
   web?: 'operator-projects';
   /** Extend hosted web tools to consenting member profiles. Visual access stays operator-only. */
-  projectWeb?: boolean;
+  projectWeb?: IProjectWebLimits;
   /** A remote executor may not report its browser. Only an explicit false rules it out. */
   browserConfigured?: boolean;
   /** The executor has a city forecast port. */
@@ -196,8 +195,8 @@ function webOf(
   const reason = webRestriction(options, context);
   if (reason) denyWeb(reason);
   if (context.ownerId !== undefined) {
-    if (web.browserVision || web.compareClick) denyWeb('project_restricted');
-    const projectWeb = projectWebFor(context, web, profile);
+    if (!options.projectWeb || web.browserVision || web.compareClick) denyWeb('project_restricted');
+    const projectWeb = projectWebFor(context, web, options.projectWeb, profile);
     if (!projectWeb) denyWeb('project_restricted');
     const disabled = browserRestriction(options);
     if (projectWeb.browser && disabled) denyWeb(disabled);
@@ -208,8 +207,9 @@ function webOf(
 }
 
 export function createAgentRunCapability(
-  options: IAgentRunOptions,
+  config: IAgentRunOptions,
 ): ICapability<IAgentRunRunRequest> {
+  const options = { ...config, projectWeb: checkedProjectWebLimits(config.projectWeb) };
   if (!options.models.includes(options.defaultModel)) {
     throw new Error('The default model must be one of the offered models');
   }
@@ -309,17 +309,19 @@ export function createAgentRunCapability(
     describeAccess(scope, available) {
       const reason = available ? webRestriction(options, scope) : 'capability_unavailable';
       const member = scope.ownerId !== undefined;
-      const grants = member && !reason ? projectWebGrants(scope) : [];
+      const grants =
+        member && !reason && options.projectWeb ? projectWebGrants(scope, options.projectWeb) : [];
       const restriction = (tool: 'searches' | 'pages' | 'browser') =>
         reason ??
         (member && !grants.some((grant) => grant[tool]) ? 'project_restricted' : undefined);
       const bounds = (tool: 'searches' | 'pages', defaultPerRun: number, maxPerRun: number) => {
         const refusal = restriction(tool);
         if (refusal) return { allowed: false, reason: refusal, defaultPerRun: 0, maxPerRun: 0 };
-        const limit = tool === 'searches' ? PROJECT_SEARCHES : PROJECT_PAGES;
-        return member
-          ? { allowed: true, defaultPerRun: limit, maxPerRun: limit }
-          : { allowed: true, defaultPerRun, maxPerRun };
+        if (member && options.projectWeb) {
+          const limit = options.projectWeb[tool];
+          return { allowed: true, defaultPerRun: limit, maxPerRun: limit };
+        }
+        return { allowed: true, defaultPerRun, maxPerRun };
       };
       const browserReason = restriction('browser') ?? browserRestriction(options);
       return {
@@ -345,11 +347,6 @@ export function createAgentRunCapability(
       maxOutputTokens: MAX_RUN_OUTPUT_TOKENS,
       continues: true,
       required: ['input'],
-      landing: AGENT_RUN_LANDING,
-      guide: agentRunGuide({
-        defaultModelCalls: DEFAULT_MODEL_CALLS,
-        maxModelCalls: MAX_MODEL_CALLS,
-      }),
       example: {
         input: 'What is the weather in Seoul, and should I take an umbrella?',
         instructions: 'You are a concise assistant. Use the tools when they help.',

@@ -98,7 +98,7 @@ describe('looking things up from the executor', () => {
     expect(webOffer(readConfig(opted))).toEqual({});
     expect(
       webOffer(readConfig({ ...opted, ROBOTA_SERVER_SEARXNG_URL: 'https://search.example.org' })),
-    ).toMatchObject({ web: 'operator-projects', projectWeb: true });
+    ).toMatchObject({ web: 'operator-projects', projectWeb: { searches: 1, pages: 2 } });
   });
 
   it.each(['staging', 'production'] as const)(
@@ -106,7 +106,7 @@ describe('looking things up from the executor', () => {
     (environment) => {
       expect(webOffer(hosted(environment))).toMatchObject({
         web: 'operator-projects',
-        projectWeb: true,
+        projectWeb: { searches: 1, pages: 2 },
       });
     },
   );

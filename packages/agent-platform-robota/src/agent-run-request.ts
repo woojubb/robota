@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { builtinSchema } from './agent-profile.js';
+import { builtinSchema, webLimitsSchema } from './agent-profile.js';
 import {
   DEFAULT_MODEL_CALLS,
   APPROVAL_MODES,
@@ -13,8 +13,6 @@ import {
   MAX_RUN_OUTPUT_TOKENS,
   MAX_TOOLS,
   MAX_TOOL_SCHEMA_CHARS,
-  MAX_WEB_PAGES,
-  MAX_WEB_SEARCHES,
   MAX_WITHHELD_WORDS,
   MAX_WITHHELD_WORD_CHARS,
   type IAgentRunRequest,
@@ -68,8 +66,7 @@ const webSchema = z
     browser: z.boolean().optional(),
     browserVision: z.boolean().optional(),
     compareClick: z.boolean().optional(),
-    searches: z.number().int().min(0).max(MAX_WEB_SEARCHES).optional(),
-    pages: z.number().int().min(0).max(MAX_WEB_PAGES).optional(),
+    ...webLimitsSchema.partial().shape,
     withhold: z
       .array(z.string().min(1).max(MAX_WITHHELD_WORD_CHARS))
       .max(MAX_WITHHELD_WORDS)
