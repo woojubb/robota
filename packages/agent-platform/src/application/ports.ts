@@ -14,7 +14,6 @@ import type {
 import type { TSettlementRecord } from '../domain/settlement.js';
 import type { ICapability } from '../domain/capability.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
-import type { IAccountState } from './services.js';
 import type {
   IAccount,
   IApiKey,
@@ -285,6 +284,17 @@ export interface IMailer {
   send(mail: IMail): Promise<void>;
 }
 
+/** Only the signed bytes leave the service. The delivery adapter never sees the signing key. */
+export interface ISignedWebhook {
+  url: string;
+  body: string;
+  timestamp: number;
+  signature: string;
+}
+
+/** Returns a public failure reason, or undefined when the receiver acknowledged the batch. */
+export type TWebhookDelivery = (delivery: ISignedWebhook) => Promise<string | undefined>;
+
 /** Keeps work alive after a response was sent, where the runtime needs to be told (an edge runtime). */
 export type TDefer = (work: Promise<unknown>) => void;
 
@@ -441,29 +451,6 @@ export type TPrincipal =
       subject: string;
       claims: Record<string, unknown>;
     };
-
-/**
- * Turns a request's credentials into a principal: anonymous without any, a refusal for invalid ones.
- * A deployment replaces it to bring its own sign-in (sessions, signed requests, mutual TLS).
- */
-export interface IAuthenticator {
-  authenticate(req: Request): Promise<TPrincipal>;
-}
-
-/** Exchanges a credential for a browser session; the gateway carries the value in a cookie. */
-export interface ISessions {
-  readonly cookieName: string;
-  readonly maxAgeSeconds: number;
-  /** Whether sign-in is offered at all. */
-  readonly offered: boolean;
-  /** A session for an email and password, or undefined when the pair signs no one in. */
-  open(
-    email: string,
-    password: string,
-  ): Promise<{ value: string; account: IAccountState } | undefined>;
-  /** A session for an account that just signed up or changed its password. */
-  issue(account: IAccountState): Promise<string>;
-}
 
 export interface IAccess {
   route: TRouteName;

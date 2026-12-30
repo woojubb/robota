@@ -21,6 +21,8 @@ import {
   type TLoopMessage,
   type TModelCall,
 } from './agent-loop.js';
+import { checkedProjectWebLimits, type IProjectWebLimits } from './agent-profile.js';
+import { checkProjectWeb } from './project-web-execution.js';
 import { resolveMcpConnections } from './mcp-connection.js';
 import { watchConsent } from './consent.js';
 import { egressFetch } from './egress-fetch.js';
@@ -42,7 +44,7 @@ export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig, IWeatherA
   /** How a run with `web` searches and reads pages. Without it, such a run fails before it begins. */
   web?: IWebAccess;
   /** Can be turned off independently of operator access while member runs are pending. */
-  projectWeb?: boolean;
+  projectWeb?: IProjectWebLimits;
 }
 
 /**
@@ -53,7 +55,11 @@ export interface IRobotaAgentRunConfig extends IRobotaAgentTurnConfig, IWeatherA
 export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, IAgentRunResult> {
   readonly capability = AGENT_RUN;
 
-  constructor(private readonly config: IRobotaAgentRunConfig) {}
+  private readonly projectWeb?: IProjectWebLimits;
+
+  constructor(private readonly config: IRobotaAgentRunConfig) {
+    this.projectWeb = checkedProjectWebLimits(config.projectWeb);
+  }
 
   isAvailable(): boolean {
     return this.config.createProvider !== undefined;
@@ -64,10 +70,15 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
     signal: AbortSignal,
     context: IExecutionContext,
   ): Promise<TExecutionOutcome<IAgentRunResult>> {
-    if (request.projectWeb && this.config.projectWeb !== true)
-      throw new ExecutionError('unavailable', 'Project web access is disabled', {
-        reason: 'agent.run/web-unsupported',
-      });
+    if (request.projectWeb) {
+      if (!this.projectWeb)
+        throw new ExecutionError('unavailable', 'Project web access is disabled', {
+          reason: 'agent.run/web-unsupported',
+        });
+      // MCP setup may use the network before the loop rechecks consent for the model.
+      if (request.mcpServers.length || request.connections?.length)
+        await checkProjectWeb(request.projectWeb, this.projectWeb, context, signal);
+    }
     const provider = this.config.createProvider?.(request.model);
     if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
     const { web, forecast, observation } = this.config;
@@ -78,19 +89,12 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
         reason: 'agent.run/web-unsupported',
       });
     const run = (hosted?: IHostedTools) =>
-      runAgentSegment(
-        request,
-        context,
-        modelCall(provider, request),
-        signal,
-        hosted,
-        web,
-        {
-          forecast,
-          observation,
-        },
-        this.config.supply,
-      );
+      runAgentSegment(request, context, modelCall(provider, request), signal, hosted, web, {
+        forecast,
+        observation,
+        projectWeb: this.projectWeb,
+        supply: this.config.supply,
+      });
     // A run admitted before connections existed has none; it resumes like any other.
     const connections = request.connections ?? [];
     if (request.mcpServers.length === 0 && connections.length === 0) return run();

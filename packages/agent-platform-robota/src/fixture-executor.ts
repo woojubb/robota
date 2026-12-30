@@ -7,6 +7,7 @@ import {
   type TExecutionOutcome,
 } from '@robota-sdk/agent-platform';
 
+import { checkedProjectWebLimits, type IProjectWebLimits } from './agent-profile.js';
 import { runAgentSegment, type TLoopMessage, type TModelCall } from './agent-loop.js';
 import {
   AGENT_RUN,
@@ -83,8 +84,14 @@ const SEARCHES = '[fixture:search]';
  */
 export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, IAgentRunResult> {
   readonly capability = AGENT_RUN;
+  private readonly projectWeb?: IProjectWebLimits;
 
-  constructor(private readonly delayMs = 0) {}
+  constructor(
+    private readonly delayMs = 0,
+    projectWeb?: IProjectWebLimits,
+  ) {
+    this.projectWeb = checkedProjectWebLimits(projectWeb);
+  }
 
   isAvailable(): boolean {
     return true;
@@ -127,6 +134,7 @@ export class FixtureAgentRun implements ICapabilityExecutor<IAgentRunRunRequest,
       return { content: reply, toolCalls: [], usage: usage(reply) };
     };
     return runAgentSegment(request, context, callModel, signal, undefined, fixtureWeb, {
+      projectWeb: this.projectWeb,
       forecast: async (city, day) => ({
         text: 'Fixture forecast for ' + city + ' ' + day + ', 17 C.',
         source: { title: 'Fixture weather', url: 'https://example.com/forecast' },

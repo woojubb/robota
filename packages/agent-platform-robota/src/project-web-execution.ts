@@ -1,5 +1,5 @@
 import { ExecutionError, type IExecutionContext } from '@robota-sdk/agent-platform';
-import { permitsProjectWeb } from './agent-profile.js';
+import { permitsProjectWeb, type IProjectWebLimits } from './agent-profile.js';
 import { AGENT_PROFILE_KIND, type IAgentRunRunRequest } from './agent-run.js';
 import { sensitiveTopic } from './browser-search.js';
 import { privateKindIn } from './contract/withheld-words.js';
@@ -9,6 +9,7 @@ type TGrant = NonNullable<IAgentRunRunRequest['projectWeb']>;
 /** A queued run keeps its ceilings, but the owner can still revoke the selected tools. */
 export async function checkProjectWeb(
   grant: TGrant,
+  limits: IProjectWebLimits,
   context: IExecutionContext,
   signal: AbortSignal,
 ): Promise<void> {
@@ -18,7 +19,7 @@ export async function checkProjectWeb(
   if (
     current?.kind !== AGENT_PROFILE_KIND ||
     current.name !== grant.profile ||
-    !permitsProjectWeb(current.config, grant)
+    !permitsProjectWeb(current.config, grant, limits)
   )
     throw new ExecutionError('failed', 'The selected web tools are no longer enabled', {
       reason: 'agent.run/web-revoked',

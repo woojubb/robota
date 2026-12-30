@@ -13,11 +13,11 @@ const ALLOWED: Record<string, string[]> = {
   domain: ['kernel', 'contracts'],
   application: ['kernel', 'contracts', 'domain'],
   adapters: ['kernel', 'contracts', 'domain', 'application'],
-  hosts: ['kernel', 'contracts', 'domain', 'application', 'adapters', 'console'],
+  hosts: ['kernel', 'contracts', 'domain', 'application', 'adapters'],
   node: ['kernel', 'contracts', 'domain', 'application', 'adapters', 'hosts'],
   cloudflare: ['kernel', 'contracts', 'domain', 'application', 'adapters', 'hosts'],
   client: ['contracts'],
-  console: ['client', 'contracts'],
+  caller: ['client', 'kernel', 'contracts'],
 };
 
 function files(dir: string): string[] {
@@ -36,6 +36,26 @@ const importsOf = (file: string): string[] =>
   );
 
 describe('layer direction', () => {
+  it('covers every runtime layer and keeps the root independent of the UI', () => {
+    const names = readdirSync(SRC, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && entry.name !== '__tests__')
+      .map((entry) => entry.name);
+    expect(names.sort()).toEqual(Object.keys(ALLOWED).sort());
+    expect(readFileSync(join(SRC, 'index.ts'), 'utf8')).not.toMatch(
+      /@robota-sdk\/agent-platform-console/,
+    );
+  });
+
+  it('keeps HTTP bindings outside service decisions and reusable contracts', () => {
+    for (const layer of ['application', 'contracts', 'domain', 'kernel']) {
+      for (const file of files(join(SRC, layer))) {
+        expect(readFileSync(file, 'utf8'), relative(SRC, file)).not.toMatch(
+          /(?:\btypeof\s+|\bnew\s+|:\s*|<\s*)(?:Request|Response|Headers|fetch)\b|\bfetch\s*\(/,
+        );
+      }
+    }
+  });
+
   for (const [layer, allowed] of Object.entries(ALLOWED)) {
     it(`${layer} imports only ${allowed.join(', ') || 'itself'}`, () => {
       for (const file of files(join(SRC, layer))) {
@@ -48,12 +68,14 @@ describe('layer direction', () => {
     });
   }
 
-  it('keeps each adapter family independent of the others', () => {
+  it('allows the two HTTP front ends to share body decoding without sharing routing', () => {
     for (const file of files(join(SRC, 'adapters'))) {
       const family = relative(join(SRC, 'adapters'), file).split(/[\\/]/)[0];
       for (const target of importsOf(file)) {
         const rel = relative(join(SRC, 'adapters'), target);
         if (rel.startsWith('..')) continue;
+        if ((family === 'transport' || family === 'rpc') && rel.split(/[\\/]/)[0] === 'http')
+          continue;
         expect(rel.split(/[\\/]/)[0], `${relative(SRC, file)} reaches another adapter family`).toBe(
           family,
         );

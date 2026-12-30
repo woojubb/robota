@@ -11,7 +11,8 @@ import type {
   IDirectoryRecords,
   ITransactional,
 } from './ports.js';
-import type { IAccounts, IAccountState } from './services.js';
+import type { RunService } from './run-service.js';
+import type { IAccounts, IAccountState, IDirectory } from './services.js';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_PASSWORD = 256;
@@ -32,14 +33,37 @@ export const isWellFormedEmail = (email: string): boolean => {
 /** What a ban keeps of an address: of its mailbox, so another tag on the address is not a way round. */
 const addressDigest = (email: string): Promise<string> => sha256Hex(mailboxOf(email));
 
-// What leaves this class is never the password hash and nothing of what the store keeps private.
-const state = ({
-  password: _password,
-  mailClaims: _claims,
-  stoppedProjects: _stopped,
-  ...account
-}: IAccount): IAccountState => account;
-const view = ({ sessionVersion: _version, ...account }: IAccountState): IAccountView => account;
+// Explicit fields keep private additions to stored or authenticated accounts out of every response.
+export const accountView = (account: IAccountView): IAccountView => ({
+  id: account.id,
+  email: account.email,
+  role: account.role,
+  status: account.status,
+  createdAt: account.createdAt,
+});
+
+const state = (account: IAccount): IAccountState => ({
+  ...accountView(account),
+  sessionVersion: account.sessionVersion,
+});
+
+/** Suspend admission before cancelling existing work so a project cannot start another run. */
+export async function setAccountDisabled(
+  account: string,
+  disabled: boolean,
+  services: {
+    accounts: Pick<IAccounts, 'setDisabled'>;
+    directory: Pick<IDirectory, 'listProjects'>;
+    runs: Pick<RunService, 'cancelWorking'>;
+  },
+): Promise<IAccountView | undefined> {
+  const found = await services.accounts.setDisabled(account, disabled);
+  if (disabled && found) {
+    const projects = await services.directory.listProjects(found.id);
+    for (const project of projects) await services.runs.cancelWorking(project.id);
+  }
+  return found;
+}
 
 /**
  * The one place that decides who may sign up and sign in. Hashing runs outside the storage transaction,
@@ -278,7 +302,7 @@ export class Accounts implements IAccounts {
         throw new DomainError('not_found', 'No account has this address and it is not disabled');
       if (disabled && found) await keepLastAdmin(tx, found, 'disabled');
       await tx.setBannedAddress(digest, disabled);
-      if (!found || (!disabled && found.status !== 'disabled')) return found && view(state(found));
+      if (!found || (!disabled && found.status !== 'disabled')) return found && accountView(found);
       // Suspending is what admission already refuses, in its own transaction, so no run slips past.
       const { stoppedProjects = [], ...rest } = found;
       const projects = await tx.listProjectsByOwner(found.id);
@@ -297,7 +321,7 @@ export class Accounts implements IAccounts {
           }
         : { ...rest, status: found.password ? 'active' : 'unconfirmed' };
       await tx.putAccount(next);
-      return view(state(next));
+      return accountView(next);
     });
   }
 
@@ -316,7 +340,7 @@ export class Accounts implements IAccounts {
 
   async list(): Promise<IAccountView[]> {
     const accounts = await this.storage.transaction((tx) => tx.listAccounts());
-    return accounts.map((account) => view(state(account)));
+    return accounts.map(accountView);
   }
 
   setRole(id: string, role: TAccountRole): Promise<IAccountView> {
@@ -325,7 +349,7 @@ export class Accounts implements IAccounts {
       if (!account) throw new DomainError('not_found', 'Account not found');
       const next = { ...account, role };
       await tx.putAccount(next);
-      return view(state(next));
+      return accountView(next);
     });
   }
 

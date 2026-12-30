@@ -1,3 +1,11 @@
+import type { IProjectWebLimits } from '@robota-sdk/agent-platform-robota/capability';
+import rates from './supply-rates.json' with { type: 'json' };
+
+export const projectWebLimits: IProjectWebLimits = {
+  searches: rates.limits.searchPerRun,
+  pages: rates.limits.pagesPerRun,
+};
+
 /** A configured search service alone never opts a deployment's member accounts into paid lookups. */
 export function webOffer(config: {
   webSearch?: string;
@@ -6,7 +14,7 @@ export function webOffer(config: {
   browserConfigured?: boolean;
 }): {
   web?: 'operator-projects';
-  projectWeb?: boolean;
+  projectWeb?: IProjectWebLimits;
   browserConfigured?: boolean;
   searchRecipients?: string;
 } {
@@ -20,6 +28,8 @@ export function webOffer(config: {
     ...(config.browserConfigured !== undefined
       ? { browserConfigured: config.browserConfigured }
       : {}),
-    ...(config.projectWeb ? { projectWeb: true, searchRecipients: recipients.join(' and ') } : {}),
+    ...(config.projectWeb
+      ? { projectWeb: projectWebLimits, searchRecipients: recipients.join(' and ') }
+      : {}),
   };
 }

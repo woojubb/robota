@@ -1,6 +1,10 @@
 import { AccountMail } from '../../application/account-mail.js';
-import { isWellFormedEmail } from '../../application/accounts.js';
-import { createRouteAuthorizer, isAdmin, readCookie } from '../../application/authenticator.js';
+import { accountView, isWellFormedEmail, setAccountDisabled } from '../../application/accounts.js';
+import {
+  accountPrincipal,
+  createRouteAuthorizer,
+  isAdmin,
+} from '../../application/authorization.js';
 import type { CapabilityRegistry } from '../../application/capabilities/registry.js';
 import type {
   ICapabilityContext,
@@ -11,10 +15,8 @@ import type { IProject, TConnectionSummary } from '../../domain/records.js';
 import { derivedSecretBox, type ISecretBox } from '../../kernel/secret-box.js';
 import type { IAccountState } from '../../application/services.js';
 import type {
-  IAuthenticator,
   IAuthorizer,
   IMailer,
-  ISessions,
   TDefer,
   TPrincipal,
   TReportError,
@@ -69,15 +71,15 @@ import {
   parseResourceEvent,
   parseResourceQuery,
   parseSupplyBudget,
-  readRetireRun,
 } from '../../contracts/schemas.js';
-import { readJson } from '../../kernel/body.js';
+import { readJson } from '../http/body.js';
+import { readRetireRun } from './retirement.js';
 import { DomainError } from '../../kernel/errors.js';
 import { sha256Hex } from '../../kernel/ids.js';
 import type { TAssets } from './assets.js';
+import { readCookie, type IAuthenticator, type ISessions } from './authenticator.js';
 import { failure, failureFrom, json } from './http.js';
 import {
-  accountView,
   capabilityView,
   issuedKeyView,
   connectionView,
@@ -94,6 +96,7 @@ export interface IGatewayDeps {
   events: IRunEvents;
   runs: RunService;
   capabilities: CapabilityRegistry;
+  capabilityDetails?: ReadonlyMap<string, Record<string, unknown>>;
   /** The kinds of connection projects may define here; none when absent. */
   connectionKinds?: readonly IConnectionKind[];
   /** What members share; without it a usage view tells only of the project. */
@@ -244,7 +247,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
 
   const catalogue = (scope?: ICapabilityContext): ICapabilitiesView => ({
     contract: CONTRACT_VERSION,
-    capabilities: deps.capabilities.list().map((offer) => capabilityView(offer, scope)),
+    capabilities: deps.capabilities
+      .list()
+      .map((offer) =>
+        capabilityView(offer, scope, deps.capabilityDetails?.get(offer.capability.id)),
+      ),
     connectionKinds: (deps.connectionKinds ?? []).map((kind) => ({
       kind: kind.kind,
       ...kind.describe(),
@@ -336,7 +343,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   const sessionView = async (principal: TPrincipal) => ({
     signedIn: principal.kind !== 'anonymous',
     principal: principal.kind,
-    ...(principal.kind === 'account' ? { account: principal.account } : {}),
+    ...(principal.kind === 'account' ? { account: accountView(principal.account) } : {}),
     signIn: signInOffered(),
     signUp: signInOffered() && (await deps.accounts?.signUpOpen()) === true,
     recovery: signInOffered() && mail !== undefined,
@@ -345,16 +352,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     const sessions = deps.sessions;
     if (!sessions) throw new DomainError('not_found', 'Sign-in is not offered here');
     return withCookie(
-      json(
-        status,
-        await sessionView({
-          kind: 'account',
-          account: accountView(account),
-          admin: account.role === 'admin',
-          subject: `account:${account.id}`,
-          claims: {},
-        }),
-      ),
+      json(status, await sessionView(accountPrincipal(account))),
       sessionCookie(ctx, await sessions.issue(account), sessions.maxAgeSeconds),
     );
   };
@@ -369,11 +367,11 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
   };
   const setDisabled = async (ctx: IContext, disabled: boolean): Promise<Response> => {
     const { account } = parseNameAccount(await body(ctx));
-    const found = await accounts().setDisabled(account, disabled);
-    // Nothing new is admitted any more; what its projects still run is stopped.
-    if (disabled && found)
-      for (const project of await deps.directory.listProjects(found.id))
-        await deps.runs.cancelWorking(project.id);
+    const found = await setAccountDisabled(account, disabled, {
+      accounts: accounts(),
+      directory: deps.directory,
+      runs: deps.runs,
+    });
     const standing: IAccountStanding = {
       disabled,
       ...(found ? { account: accountView(found) } : {}),
@@ -514,7 +512,7 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
       await deps.directory.removeProject(id(ctx, 'projectId'));
       return json(200, { removed: true });
     },
-    accountGet: (ctx) => json(200, signedInAccount(ctx)),
+    accountGet: (ctx) => json(200, accountView(signedInAccount(ctx))),
     accountPassword: async (ctx) => {
       const { current, next } = parseChangePassword(await body(ctx));
       const changed = await signInAccounts().changePassword(signedInAccount(ctx).id, current, next);

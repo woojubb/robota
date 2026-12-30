@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { DomainError } from '../kernel/errors.js';
-import { readJson } from '../kernel/body.js';
+import { readJson } from '../adapters/http/body.js';
 
 import {
   ExecutionError,

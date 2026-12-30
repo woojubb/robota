@@ -6,6 +6,7 @@ The server Robota deploys: `@robota-sdk/agent-platform` composed with the Robota
 
 ## Contract
 
+- The host adds runnable guides and landing copy to the public and project descriptions of the capabilities it offers. Examples must work against the advertised API. Applications retain control over approval decisions and their private recovery records.
 - The host publishes one versioned, tax-exclusive schedule for estimates. Confirmed primary inference and delivered tool results belong to that estimate. Internal retries and unsuccessful attempts remain provider costs. Uncertain counts or cache duration cannot authorize payment. Reserved execution is a host assignment and cannot change the billing status of an account.
 - Only operator-created application projects can attest to their own scheduled triggers and outbound message outcomes. Such observations carry no price, content or recipient. A project cannot attach them to another project or turn them into platform measurements.
 
