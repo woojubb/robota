@@ -251,6 +251,22 @@ describe('what the agent capabilities say about themselves', () => {
     expect(agentRun.normalizeAnswer!({ toolResults: [decision] }, asked)).toBeTruthy();
   });
 
+  it('accepts the saved batch in the application approval example unchanged', () => {
+    const body = JSON.parse(sample(codesOf(guide.steps), 'Saved answer for a mixed action')) as {
+      actionId: string;
+      answer: unknown;
+    };
+    const asked = {
+      toolCalls: [
+        { id: 'a', name: 'return_item', arguments: { item: 4 } },
+        { id: 'b', name: 'return_item', arguments: { item: 5 } },
+        { id: 'c', name: 'catalog__list', server: 'catalog', arguments: {} },
+      ],
+    };
+    expect(body.actionId).toBe('act_returns');
+    expect(agentRun.normalizeAnswer!(body.answer, asked)).toEqual(body.answer);
+  });
+
   it('names only failure reasons the code can give', () => {
     const sources = [
       'model-failure',

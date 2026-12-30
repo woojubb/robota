@@ -278,6 +278,32 @@ JSON`,
         ],
       },
       {
+        title: 'Decide and resume each call',
+        text: 'For writes, check the signed-in user, project, target and version. Your app can ask, refuse or use an explicit automatic choice within its permissions. Tool arguments grant no authority. Bind the decision to that run, action, call and exact operation. Check again before acting. Stop if the run was cancelled or the action changed or expired.\n\nHere the app completed return a and the customer declined b. Only c has a server, so Console executes it after approval. The app chooses the error labels. Keep private preferences and tickets in your app.\n\nSave an operation key before an external write. If its outcome is unknown, look it up by key and wait. Save each confirmed result and post one complete answer. If delivery remains uncertain, read the run again. Resend the saved batch only for that same pending action with any outstanding permission still valid. Run the local example from a checkout with dependencies installed.',
+        code: [
+          {
+            title: 'Saved answer for a mixed action',
+            language: 'json',
+            source: `{
+  "actionId": "act_returns",
+  "answer": {
+    "toolResults": [
+      { "toolCallId": "a", "output": { "returnId": "R4" } },
+      { "toolCallId": "b", "output": { "status": "declined" }, "isError": true },
+      { "toolCallId": "c", "approve": true }
+    ]
+  }
+}`,
+          },
+          {
+            title: 'Run the approval and recovery examples locally',
+            language: 'bash',
+            source:
+              'pnpm --filter ./packages/agent-platform-robota exec vitest run application-tools',
+          },
+        ],
+      },
+      {
         title: 'Limits, failures and safe retries',
         text: `Repeat a request that timed out exactly as it was, with the same id. The same id and body return the run that already exists, so the work is not done twice. Use a new id when you want it done again.
 
