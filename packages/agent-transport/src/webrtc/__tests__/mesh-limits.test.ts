@@ -133,3 +133,21 @@ describe('the candidate sources', () => {
     ).not.toThrow();
   });
 });
+
+it('releases the caller cancellation listener when a list lookup finishes first', async () => {
+  const dht = new MeshDht({ stores: [], addresses: () => [] });
+  const controller = new AbortController();
+  const add = vi.spyOn(controller.signal, 'addEventListener');
+  const remove = vi.spyOn(controller.signal, 'removeEventListener');
+  try {
+    await dht.latestLists(controller.signal);
+    expect(remove.mock.calls.map(([, listener]) => listener)).toEqual(
+      add.mock.calls.map(([, listener]) => listener),
+    );
+    controller.abort();
+    await dht.latestLists(controller.signal);
+    expect(remove).toHaveBeenCalledTimes(add.mock.calls.length);
+  } finally {
+    dht.close();
+  }
+});

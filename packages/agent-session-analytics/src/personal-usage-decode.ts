@@ -1,6 +1,7 @@
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import { decodeUsageObservation } from './usage-decode.js';
 
-import type { IHistoryEntry, IUniversalObjectValue, TUniversalValue } from '@robota-sdk/agent-core';
+import type { IHistoryEntry, TUniversalValue } from '@robota-sdk/agent-core';
 import type {
   IPersonalUsageActivity,
   IUsageObservation,
@@ -26,12 +27,6 @@ export interface INormalizedActivity {
   readonly label: string;
   readonly kind: IPersonalUsageActivity['kind'];
   readonly at: Date;
-}
-
-function isRecord(value: TUniversalValue): value is IUniversalObjectValue {
-  return (
-    typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-  );
 }
 
 function optionalString(value: TUniversalValue): string | undefined {
@@ -77,7 +72,7 @@ export function normalizeActivities(record: IInteractiveSessionRecord): INormali
   const activities: INormalizedActivity[] = [];
   for (const entry of record.history ?? []) {
     const data = entry.data as TUniversalValue;
-    if (entry.type !== 'tool-start' || !isRecord(data)) continue;
+    if (entry.type !== 'tool-start' || !isUniversalObject(data)) continue;
     const toolName = optionalString(data['toolName']);
     const at = entryDate(entry);
     if (!toolName || !at) continue;

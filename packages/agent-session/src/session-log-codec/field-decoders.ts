@@ -1,3 +1,5 @@
+import { isPlainRecord } from '@robota-sdk/agent-core';
+
 import { atIndex, atKey, describeValue } from '../session-record-codec/decode-outcome.js';
 import { decodeMessage } from '../session-record-codec/message-decoders.js';
 import {
@@ -41,11 +43,6 @@ export const nonNegativeInteger = (
   return decoded;
 };
 
-export function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
 
 export function record(value: unknown, path: string, issues: TDecodeIssues): unknown {
   if (!isPlainRecord(value)) {

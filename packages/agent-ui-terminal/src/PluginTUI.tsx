@@ -9,44 +9,19 @@ import ConfirmPrompt from './ConfirmPrompt.js';
 import { usePluginScreenData } from './hooks/usePluginScreenData.js';
 import MenuSelect from './MenuSelect.js';
 import {
+  type IConfirmState,
+  type IMenuState,
   handleMainSelect,
   handleMarketplaceListSelect,
   handleMarketplaceActionSelect,
   handleMarketplaceBrowseSelect,
   handleInstallScopeSelect,
-  handleInstalledListSelect,
-  handleInstalledActionSelect,
+  confirmPluginUninstall,
 } from './plugin-tui-handlers.js';
 import TextPrompt from './TextPrompt.js';
 
 import type { IMenuSelectItem } from './MenuSelect.js';
 import type { ICommandPluginAdapter } from '@robota-sdk/agent-interface/command';
-
-type TScreenId =
-  | 'main'
-  | 'marketplace-list'
-  | 'marketplace-action'
-  | 'marketplace-browse'
-  | 'marketplace-install-scope'
-  | 'marketplace-add'
-  | 'installed-list'
-  | 'installed-action';
-
-interface IMenuContext {
-  marketplace?: string;
-  pluginId?: string;
-}
-
-interface IMenuState {
-  screen: TScreenId;
-  context?: IMenuContext;
-}
-
-interface IConfirmState {
-  message: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}
 
 interface IProps {
   callbacks: ICommandPluginAdapter;
@@ -100,19 +75,6 @@ export default function PluginTUI({ callbacks, onClose, addMessage }: IProps): R
     setRefreshCounter((c) => c + 1);
   }, []);
 
-  const setConfirmNav = useCallback(
-    (state: IConfirmState | undefined) => setConfirm(state),
-    [setConfirm],
-  );
-  // nav.push accepts a loose { screen: string } shape to satisfy plugin-tui-handlers types;
-  // we cast screen to TScreenId which is safe because handlers only push valid screen names.
-  const pushNav = useCallback(
-    (state: { screen: string; context?: IMenuContext }) =>
-      push({ screen: state.screen as TScreenId, context: state.context }),
-    [push],
-  );
-  const nav = { push: pushNav, pop, popN, notify, setConfirm: setConfirmNav, refresh };
-
   const { items, loading, error } = usePluginScreenData(
     current.screen,
     current.context?.marketplace,
@@ -123,6 +85,7 @@ export default function PluginTUI({ callbacks, onClose, addMessage }: IProps): R
 
   const handleSelect = useCallback(
     (value: string) => {
+      const nav = { push, pop, popN, notify, setConfirm };
       const screen = current.screen;
       const ctx = current.context;
 
@@ -134,9 +97,9 @@ export default function PluginTUI({ callbacks, onClose, addMessage }: IProps): R
         handleMarketplaceBrowseSelect(value, ctx?.marketplace ?? '', items, nav);
       else if (screen === 'marketplace-install-scope')
         handleInstallScopeSelect(value, ctx?.pluginId ?? '', callbacks, nav);
-      else if (screen === 'installed-list') handleInstalledListSelect(value, callbacks, nav);
-      else if (screen === 'installed-action')
-        handleInstalledActionSelect(value, ctx?.pluginId ?? '', callbacks, nav);
+      else if (screen === 'installed-list') confirmPluginUninstall(value, callbacks, nav, refresh);
+      else if (screen === 'installed-action' && value === 'uninstall' && ctx?.pluginId)
+        confirmPluginUninstall(ctx.pluginId, callbacks, nav, () => popN(2));
     },
     [current, items, callbacks, push, pop, popN, notify, setConfirm, refresh],
   );

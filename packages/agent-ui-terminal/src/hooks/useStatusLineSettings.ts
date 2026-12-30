@@ -1,3 +1,4 @@
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import { DEFAULT_STATUS_LINE_COMMAND_SETTINGS } from '@robota-sdk/agent-framework';
 import { useCallback, useState } from 'react';
 
@@ -12,19 +13,13 @@ function readStatusLineSettings(
 ): IStatusLineCommandSettings {
   const defaults = { ...DEFAULT_STATUS_LINE_COMMAND_SETTINGS };
   const raw = settings.statusline;
-  if (!isRecord(raw)) {
+  if (!isUniversalObject(raw)) {
     return defaults;
   }
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : defaults.enabled,
     gitBranch: typeof raw.gitBranch === 'boolean' ? raw.gitBranch : defaults.gitBranch,
   };
-}
-
-function isRecord(value: TUniversalValue): value is Record<string, TUniversalValue> {
-  return (
-    value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)
-  );
 }
 
 function readFromAdapter(cliAdapter: ITuiCliAdapter): IStatusLineCommandSettings {

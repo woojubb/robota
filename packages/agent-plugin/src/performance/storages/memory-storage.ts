@@ -1,38 +1,23 @@
+import { MemoryMetricStorage } from '../../storage/memory-metric-storage';
 import type {
   IPerformanceStorage,
   IPerformanceMetrics,
   IAggregatedPerformanceStats,
 } from '../types';
 
-export class MemoryPerformanceStorage implements IPerformanceStorage {
-  private entries: IPerformanceMetrics[] = [];
-  private maxEntries: number;
-
+export class MemoryPerformanceStorage
+  extends MemoryMetricStorage<IPerformanceMetrics>
+  implements IPerformanceStorage
+{
   constructor(maxEntries: number = 5000) {
-    this.maxEntries = maxEntries;
-  }
-
-  async save(entry: IPerformanceMetrics): Promise<void> {
-    if (this.entries.length >= this.maxEntries) {
-      this.entries = this.entries.slice(-this.maxEntries + 1);
-    }
-    this.entries.push({ ...entry });
+    super(maxEntries, (entry) => entry.operation);
   }
 
   async getMetrics(
     operation?: string,
     timeRange?: { start: Date; end: Date },
   ): Promise<IPerformanceMetrics[]> {
-    let filtered = [...this.entries];
-    if (operation) {
-      filtered = filtered.filter((entry) => entry.operation === operation);
-    }
-    if (timeRange) {
-      filtered = filtered.filter(
-        (entry) => entry.timestamp >= timeRange.start && entry.timestamp <= timeRange.end,
-      );
-    }
-    return filtered;
+    return this.read(operation, timeRange);
   }
 
   async getAggregatedStats(timeRange?: {
@@ -76,17 +61,5 @@ export class MemoryPerformanceStorage implements IPerformanceStorage {
         period: 'memory',
       },
     };
-  }
-
-  async clear(): Promise<void> {
-    this.entries = [];
-  }
-
-  async flush(): Promise<void> {
-    // Memory storage doesn't need flushing
-  }
-
-  async close(): Promise<void> {
-    // Memory storage doesn't need closing
   }
 }

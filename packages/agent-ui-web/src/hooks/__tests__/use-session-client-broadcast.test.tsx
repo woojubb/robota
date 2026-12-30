@@ -36,6 +36,20 @@ function setup(): {
 }
 
 describe('GUI folds the broadcast session events', () => {
+  it('retains wire order and dismisses only one of two equal notices in a batch', () => {
+    const { result, deliver } = setup();
+    act(() => {
+      deliver({ type: 'protocol_error', message: 'same' });
+      deliver({ type: 'error', message: 'provider failed' });
+      deliver({ type: 'protocol_error', message: 'same' });
+    });
+    const notices = result.current.sessionNotices;
+    expect(notices.map(({ message }) => message)).toEqual(['same', 'provider failed', 'same']);
+    expect(new Set(notices.map(({ id }) => id)).size).toBe(3);
+    act(() => result.current.dismissSessionNotice(notices[0]!.id));
+    expect(result.current.sessionNotices).toEqual(notices.slice(1));
+  });
+
   it('session_renamed updates the exposed session name', () => {
     const { result, deliver } = setup();
     expect(result.current.sessionName).toBeNull();

@@ -12,7 +12,7 @@
  */
 
 import {
-  nonVisualObservationText,
+  nonVisualObservationTexts,
   peerDriverOf,
   printablePeerDriver,
 } from '@robota-sdk/agent-core';
@@ -24,10 +24,7 @@ function encode(content: unknown): string {
 }
 
 function encodeMessage(message: TUniversalMessage): string {
-  const observations = (message.parts ?? []).flatMap((part) => {
-    const observation = nonVisualObservationText(part);
-    return observation === undefined ? [] : [observation];
-  });
+  const observations = nonVisualObservationTexts(message.parts);
   return observations.length > 0
     ? JSON.stringify({ content: message.content, observations })
     : encode(message.content);

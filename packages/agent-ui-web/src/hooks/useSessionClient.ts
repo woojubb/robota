@@ -602,6 +602,12 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
   } = useAgentSwitcherState(send);
   const { handleSchedulesMessage, requestSchedules, ...schedulesState } = useSchedulesState(send);
 
+  const appendNotice = useCallback((notice: Omit<ISessionNotice, 'id'>): void => {
+    // Allocate once per frame, even when React replays the state updater.
+    const entry = { ...notice, id: nextId() };
+    setSessionNotices((previous) => [...previous, entry]);
+  }, []);
+
   const clearCompactionNotices = useCallback((): void => {
     setSessionNotices((previous) =>
       previous.filter((notice) => notice.kind !== 'context-compacted'),
@@ -810,16 +816,12 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
             });
           }
           if (!msg.success) {
-            setSessionNotices((previous) => [
-              ...previous,
-              {
-                id: nextId(),
-                kind: 'background-task-control-failed',
-                message:
-                  msg.message ??
-                  `Could not ${msg.action === 'send' ? 'send to' : 'stop'} ${msg.taskId}.`,
-              },
-            ]);
+            appendNotice({
+              kind: 'background-task-control-failed',
+              message:
+                msg.message ??
+                `Could not ${msg.action === 'send' ? 'send to' : 'stop'} ${msg.taskId}.`,
+            });
           }
           break;
         }
@@ -988,20 +990,16 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           finishTurn((tool) => (tool.status === 'running' ? 'error' : tool.status));
           finishHostedTranscript();
           readRewrittenTranscript();
-          setSessionNotices((previous) => [
-            ...previous,
-            {
-              id: nextId(),
-              kind: 'session-error',
-              message: msg.message,
-              ...(msg.code !== undefined && { code: msg.code }),
-              ...(msg.provider !== undefined && { provider: msg.provider }),
-              ...(model !== undefined && { model }),
-              ...(msg.retryAfterSeconds !== undefined && {
-                retryAfterSeconds: msg.retryAfterSeconds,
-              }),
-            },
-          ]);
+          appendNotice({
+            kind: 'session-error',
+            message: msg.message,
+            ...(msg.code !== undefined && { code: msg.code }),
+            ...(msg.provider !== undefined && { provider: msg.provider }),
+            ...(model !== undefined && { model }),
+            ...(msg.retryAfterSeconds !== undefined && {
+              retryAfterSeconds: msg.retryAfterSeconds,
+            }),
+          });
           break;
         }
         // A new or switch this surface asked for was refused; the reason is the toast, and
@@ -1021,10 +1019,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
             hostedSelectionRef.current = null;
             if (pending?.previousId !== undefined) recheckHostedBinding(pending.previousId);
           }
-          setSessionNotices((previous) => [
-            ...previous,
-            { id: nextId(), kind: 'session-change-refused', message: msg.message },
-          ]);
+          appendNotice({ kind: 'session-change-refused', message: msg.message });
           break;
         }
         // A row's rename landed — refresh the listing so its title (or the live one, if it
@@ -1034,10 +1029,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           break;
         }
         case 'session_rename_failed': {
-          setSessionNotices((previous) => [
-            ...previous,
-            { id: nextId(), kind: 'session-change-refused', message: msg.message },
-          ]);
+          appendNotice({ kind: 'session-change-refused', message: msg.message });
           break;
         }
         case 'session_deleted': {
@@ -1062,10 +1054,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
             // The host may have moved before a later delete step failed.
             recheckHostedBinding(deletion.destinationId ?? deletion.sessionId);
           }
-          setSessionNotices((previous) => [
-            ...previous,
-            { id: nextId(), kind: 'session-change-refused', message: msg.message },
-          ]);
+          appendNotice({ kind: 'session-change-refused', message: msg.message });
           break;
         }
         case 'protocol_error': {
@@ -1080,10 +1069,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
             // A host older than `session_change_failed` refuses a session change with this.
             settleSessionChange();
             refuseSelection(msg.message);
-            setSessionNotices((previous) => [
-              ...previous,
-              { id: nextId(), kind: 'protocol-error', message: msg.message },
-            ]);
+            appendNotice({ kind: 'protocol-error', message: msg.message });
             break;
           }
           // A command can end in a protocol error instead of a result; a screen it asked for still shows.
@@ -1099,10 +1085,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
               tone: 'info',
             });
           }
-          setSessionNotices((previous) => [
-            ...previous,
-            { id: nextId(), kind: 'protocol-error', message: msg.message },
-          ]);
+          appendNotice({ kind: 'protocol-error', message: msg.message });
           break;
         }
         case 'commands': {
@@ -1134,18 +1117,14 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           }
           const compact = msg.compact;
           if (compact?.trigger === 'auto') {
-            setSessionNotices((previous) => [
-              ...previous,
-              {
-                id: nextId(),
-                kind: 'context-compacted',
-                message:
-                  compact.beforeUsedPercentage !== undefined &&
-                  compact.afterUsedPercentage !== undefined
-                    ? `Auto compacted context: ${Math.round(compact.beforeUsedPercentage)}% → ${Math.round(compact.afterUsedPercentage)}%`
-                    : 'Auto compacted context',
-              },
-            ]);
+            appendNotice({
+              kind: 'context-compacted',
+              message:
+                compact.beforeUsedPercentage !== undefined &&
+                compact.afterUsedPercentage !== undefined
+                  ? `Auto compacted context: ${Math.round(compact.beforeUsedPercentage)}% → ${Math.round(compact.afterUsedPercentage)}%`
+                  : 'Auto compacted context',
+            });
           }
           break;
         }
@@ -1230,10 +1209,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
           // either way — this ONLY silences a change sent via `sendCommandSilently`.
           if (silent) {
             if (!msg.success) {
-              setSessionNotices((previous) => [
-                ...previous,
-                { id: nextId(), kind: 'command-failed', message: msg.message },
-              ]);
+              appendNotice({ kind: 'command-failed', message: msg.message });
             }
             break;
           }
@@ -1264,6 +1240,7 @@ export function useSessionClient<TStatus extends string = TConnectionStatus>(
     },
     [
       appendEntry,
+      appendNotice,
       canListSessions,
       clearSessionActivity,
       closeExecutionDetail,

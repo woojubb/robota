@@ -1,138 +1,122 @@
-graph TD
-  %% Package dependency graph of the Robota monorepo.
-  %% An arrow A --> B means "B depends on A" (A is used by B). Dotted arrows are runtime
-  %% relations, not package dependencies. Grouped boxes stand for several packages.
-  %% Optional peer dependencies are drawn as dependencies. An edge already implied by a longer path
-  %% (for example agent-core reaching agent-cli through agent-framework) is not repeated.
+flowchart TD
+  %% Each arrow goes from a dependency to its consumer.
+  %% Solid edges show the direct production package graph, including types and styles.
+  %% Dotted edges show artifact assembly, injection or deployment relationships.
+  %% Test fixtures, qualification programs and development tooling are omitted.
 
-  subgraph Leaves["Leaves"]
-    OS[agent-os<br/>file-authority · node-lock · process]
-    KR[agent-keyring<br/>key custody and sealing]
-    PAIR[agent-remote-pairing]
-    RT[agent-roundtable<br/>turn scheduling, no runtime]
-    ORG[agent-organization<br/>canonical JSON and budget contracts]
-    ORGH[agent-organization-host<br/>private · broker and durable authority]
-    PCFG[product-config<br/>product configuration contracts and host loading]
+  subgraph Engine
+    agent_core["agent-core"]
+    agent_interface["agent-interface"]
+    agent_os["agent-os"]
+    agent_keyring["agent-keyring"]
+    agent_remote_pairing["agent-remote-pairing"]
+    agent_organization["agent-organization"]
+    agent_roundtable["agent-roundtable"]
   end
 
-  subgraph Foundation["Foundation"]
-    CORE[agent-core<br/>Robota engine · tool/plugin/provider contracts · permissions]
+  subgraph Integrations
+    agent_provider["agent-provider"]
+    agent_plugin["agent-plugin"]
+    agent_tools["agent-tools"]
+    agent_mcp["agent-mcp"]
+    agent_a2a["agent-a2a"]
+    agent_session_analytics["agent-session-analytics"]
+    agent_telemetry_otel["agent-telemetry-otel"]
   end
 
-  subgraph Contracts["agent-interface (type contracts)"]
-    IF[agent-interface<br/>one subpath per family]
+  subgraph Runtime
+    agent_session["agent-session"]
+    agent_executor["agent-executor"]
+    agent_transport["agent-transport"]
+    agent_roundtable_acp["agent-roundtable-acp"]
+    agent_roundtable_robota["agent-roundtable-robota"]
+    agent_provider_replay["agent-provider-replay"]
+    agent_provider_native_runtime["agent-provider-native-runtime"]
   end
 
-  subgraph Blocks["Building blocks"]
-    TOOLS[agent-tools<br/>+ ./defaults default tool set]
-    PLUG[agent-plugin]
-    A2A[agent-a2a<br/>client · ./tool · ./express]
-    MCP[agent-mcp<br/>MCP client]
-    PROV[agent-provider<br/>one subpath per vendor + builtin]
-    SA[agent-session-analytics]
-    OTEL[agent-telemetry-otel<br/>OTel span and metric projection]
+  subgraph Assembly
+    agent_framework["agent-framework"]
+    agent_product["agent-product"]
+    agent_subagent_runner["agent-subagent-runner"]
+    agent_local_host["agent-local-host"]
+    agent_organization_host["agent-organization-host"]
+    product_config["product-config"]
   end
 
-  subgraph Runtime["Runtime"]
-    SESS[agent-session]
-    REPLAY[agent-provider-replay<br/>private · test replay]
-    EXEC[agent-executor]
-    RTR[agent-roundtable-robota<br/>Session/Robota roundtable participants]
-    RTA[agent-roundtable-acp<br/>ACP agent roundtable participant]
+  subgraph Presentation
+    agent_a2ui["agent-a2ui"]
+    agent_ui["agent-ui"]
+    agent_ui_terminal["agent-ui-terminal"]
+    agent_ui_web["agent-ui-web"]
+    product_design["product-design"]
+    agent_gui_web["agent-gui-web"]
   end
 
-  subgraph Assembly["Assembly"]
-    FW[agent-framework<br/>InteractiveSession · createQuery · createAgentRuntime · startRuntimeHost]
+  subgraph Hosted
+    service_kit["service-kit"]
+    knowledge_wiki["knowledge-wiki"]
+    agent_platform["agent-platform"]
+    agent_platform_robota["agent-platform-robota"]
+    agent_platform_console["agent-platform-console"]
   end
 
-  subgraph Transports["Transports"]
-    TCORE[agent-transport<br/>wire protocol · delivery]
-    TCAR[agent-transport/ws · /mcp · /acp]
-    THTTP[agent-transport/http]
-    TWEBRTC[agent-transport/webrtc]
-    TLINK[agent-transport/link<br/>owner link carrier]
+  subgraph Product
+    agent_cli["agent-cli"]
   end
+  agent_core --> agent_interface
+  agent_core --> agent_provider
+  agent_core --> agent_plugin
+  agent_core & agent_os --> agent_tools
+  agent_core & agent_os --> agent_mcp
+  agent_core --> agent_a2a
+  agent_core & agent_interface --> agent_session_analytics
+  agent_core & agent_interface --> agent_telemetry_otel
+  agent_core & agent_interface & agent_os --> agent_session
+  agent_core & agent_interface & agent_os --> agent_executor
+  agent_core & agent_interface & agent_keyring & agent_remote_pairing --> agent_transport
+  agent_os & agent_roundtable --> agent_roundtable_acp
+  agent_core & agent_roundtable & agent_session --> agent_roundtable_robota
+  agent_core & agent_session --> agent_provider_replay
+  agent_core & agent_os & agent_provider --> agent_provider_native_runtime
+  agent_core & agent_executor & agent_interface & agent_os & agent_roundtable & agent_session & agent_tools --> agent_framework
+  agent_core & agent_framework & agent_interface & agent_session & agent_session_analytics & agent_tools --> agent_product
+  agent_core & agent_executor & agent_framework & agent_interface & agent_os --> agent_subagent_runner
+  agent_core & agent_framework & agent_interface & agent_keyring & agent_os & agent_remote_pairing & agent_session & agent_transport --> agent_local_host
+  agent_organization --> agent_organization_host
+  agent_core & agent_framework & agent_interface & agent_transport & agent_ui --> agent_ui_terminal
+  agent_interface & agent_transport & agent_ui --> agent_ui_web
+  agent_ui_web & product_design --> agent_gui_web
+  service_kit --> knowledge_wiki
+  agent_core & agent_mcp & agent_platform & agent_product --> agent_platform_robota
+  agent_platform & product_design --> agent_platform_console
+  agent_core & agent_executor & agent_framework & agent_interface & agent_keyring & agent_local_host & agent_mcp & agent_organization_host & agent_os & agent_product & agent_provider & agent_provider_native_runtime & agent_remote_pairing & agent_session & agent_session_analytics & agent_subagent_runner & agent_telemetry_otel & agent_tools & agent_transport & agent_ui_terminal & product_config --> agent_cli
 
-  subgraph Presentation["Presentation"]
-    A2UI[agent-a2ui<br/>surface messages · optional React]
-    UI[agent-ui<br/>selection · message composition]
-    TTUI[agent-ui-terminal<br/>React + Ink]
-    UIW[agent-ui-web<br/>browser session surface]
-    GUI[agent-gui-web<br/>private · GUI web app]
+  agent_gui_web -. packaged assets .-> agent_cli
+  agent_provider -. injected .-> agent_framework
+  workflows["External workflows command"] --> agent_cli
+
+  subgraph Applications
+    desktop["apps/agent-app"]
+    viewer["apps/agent-web"]
+    personal["apps/personal-agent"]
+    runtime["apps/agent-runtime"]
+    server["apps/agent-server"]
+    desk["apps/assistant"]
+    front["apps/agent-desk"]
+    starter["apps/starter-nextjs"]
+    relay["apps/remote-signaling"]
+    action["apps/action"]
   end
-
-  subgraph Composition["Product composition"]
-    SUB[agent-subagent-runner]
-    PROD[agent-product<br/>assembleProduct + capability-pack · preset · command · coding subpaths]
-    LOCAL[agent-local-host<br/>private · owner-protected local state]
-  end
-
-  WF["External @robota-sdk/workflows/command"]
-
-  subgraph Surfaces["Composition roots"]
-    CLI[packages/agent-cli<br/>robota · self-contained bundle]
-    APP[apps/agent-app<br/>Electron desktop app]
-    WEB[apps/agent-web<br/>browser remote client]
-    CHATS[apps/assistant · apps/agent-desk<br/>hosted chat editors]
-    STARTER[apps/starter-nextjs]
-    SIG[apps/remote-signaling<br/>content-blind relay]
-    ACTION[apps/action]
-  end
-
-  %% Contracts
-  CORE --> IF
-
-  %% Building blocks
-  CORE --> A2A
-  CORE --> TOOLS & PLUG & MCP & PROV & SA
-  OS --> TOOLS
-  IF --> SA
-  IF & CORE --> OTEL
-
-  %% Runtime
-  CORE --> SESS & EXEC
-  CORE & SESS --> REPLAY
-  OS --> SESS
-  IF --> SESS
-  OS --> EXEC
-  IF --> EXEC
-  CORE & SESS & RT --> RTR
-  RT & OS --> RTA
-  ORG --> ORGH
-
-  %% Assembly (providers are injected by the composition root, never imported)
-  CORE & SESS & EXEC & TOOLS & OS & RT --> FW
-  IF --> FW
-  PROV -. injected .-> FW
-
-  %% Transports
-  CORE & IF --> TCORE
-  TCORE --> TCAR & THTTP & TWEBRTC
-  TCORE & KR --> TLINK
-  PAIR --> TWEBRTC
-
-  %% Presentation
-  UI --> TTUI & UIW & CHATS
-  FW & TCORE & IF --> TTUI
-  CORE & IF & TCORE --> UIW
-  UIW --> GUI
-
-  %% Product composition
-  FW --> SUB & PROD & LOCAL
-  KR & PAIR --> LOCAL
-  TOOLS & SA --> PROD
-  EXEC & OS --> SUB
-
-  CORE & IF & TOOLS & PROV & FW --> WF
-
-  %% Composition roots
-  FW & PROD & SUB & MCP & PROV & SA & OTEL --> CLI
-  TTUI & TCAR & THTTP & TWEBRTC & TLINK & GUI & WF --> CLI
-  KR & PAIR & LOCAL & ORGH & PCFG --> CLI
-  GUI & LOCAL & PCFG & TCORE --> APP
-  CLI --> APP
-  CLI -. daemon over loopback WebSocket .-> APP
-  CORE & UIW & PAIR & TCORE & PCFG --> WEB
-  FW & PROV & TOOLS --> STARTER
-  TWEBRTC -. signaling rendezvous .-> SIG
-  CLI -. runs .-> ACTION
+  %% Representative application inputs and delivery relationships.
+  agent_gui_web & agent_local_host & agent_transport & product_config --> desktop
+  agent_cli -. embedded runtime .-> desktop
+  agent_ui_web & agent_transport & agent_remote_pairing & product_design --> viewer
+  agent_framework & agent_product & agent_provider --> runtime & personal
+  knowledge_wiki & agent_ui_web & agent_local_host --> personal
+  agent_platform & agent_platform_console & agent_platform_robota & agent_provider --> server
+  agent_platform & agent_platform_robota & service_kit & product_design & agent_ui --> desk & front
+  knowledge_wiki --> desk
+  server -. public HTTP API .-> desk & front
+  agent_framework & agent_provider & agent_tools --> starter
+  agent_transport -. signaling .-> relay
+  agent_cli -. runs .-> action

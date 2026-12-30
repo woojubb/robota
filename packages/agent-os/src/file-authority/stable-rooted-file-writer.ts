@@ -13,10 +13,7 @@ import type { IFileAuthorityTestHooks } from './host-backend.js';
 class StableRootedFileWriter implements INamedStableRootedFileWriter {
   readonly #authority: StableRootedAuthority;
 
-  constructor(
-    rootDirectory: string,
-    hooks: IFileAuthorityTestHooks,
-  ) {
+  constructor(rootDirectory: string, hooks: IFileAuthorityTestHooks) {
     this.#authority = new StableRootedAuthority(rootDirectory, hooks);
   }
 

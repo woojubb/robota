@@ -1,3 +1,5 @@
+import { isPlainRecord } from '@robota-sdk/agent-core';
+
 /** A JSON value sent as part of an extra request-body field. */
 export type TOpenAICompatibleExtraBodyValue =
   | string
@@ -46,7 +48,7 @@ const PROVIDER_MANAGED_FIELDS: ReadonlySet<string> = new Set([
 
 export function parseExtraBody(value: unknown): TOpenAICompatibleExtraBody | undefined {
   if (value === undefined) return undefined;
-  if (!isPlainObject(value)) {
+  if (!isPlainRecord(value)) {
     throw new Error('extraBody must be a plain JSON object');
   }
   const extraBody = copyJsonObject(value, new Set());
@@ -74,19 +76,13 @@ export function extraBodyWire(
   return extraBody === undefined ? {} : copyJsonObject(extraBody, new Set());
 }
 
-function isPlainObject(value: unknown): value is object {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-}
-
 // Accepts exactly what JSON serialization keeps unchanged; anything it would drop, alter or throw
 // on is rejected instead.
 function copyJsonValue(value: unknown, ancestors: Set<object>): TOpenAICompatibleExtraBodyValue {
   if (value === null || typeof value === 'boolean' || typeof value === 'string') return value;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (Array.isArray(value)) return copyJsonArray(value, ancestors);
-  if (isPlainObject(value)) return copyJsonObject(value, ancestors);
+  if (isPlainRecord(value)) return copyJsonObject(value, ancestors);
   throw invalidJsonData();
 }
 

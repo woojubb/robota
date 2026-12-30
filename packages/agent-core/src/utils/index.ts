@@ -57,3 +57,5 @@ export {
   isSealedArtifactBytes,
   isSealedArtifactLine,
 } from './sealed-artifact-framing';
+export { isPlainRecord } from './plain-record';
+export { nonVisualObservationText, nonVisualObservationTexts } from './non-visual-observation-text';

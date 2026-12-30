@@ -15,6 +15,7 @@ import {
   TuiChannelLifecycleCoordinator,
   TuiChannelStartRollbackError,
 } from './tui-channel-lifecycle-coordinator.js';
+import { TuiChannelChanges } from './tui-channel-changes.js';
 import { TuiPermissionQueue, TuiUserActionQueue } from './tui-interaction-queues.js';
 import { TuiSessionEventProjector } from './tui-session-event-projector.js';
 import { buildTuiSessionOptions } from './tui-session-options.js';
@@ -82,15 +83,23 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
   get terminalHandoffController(): TerminalHandoffController | undefined {
     return this.opts.terminalHandoff;
   }
-  /** Set by React hook to trigger re-render on state change */
-  onChange: (() => void) | null = null;
+  private readonly changes = new TuiChannelChanges();
+
+  /** Direct consumers can set the view callback without using the React subscription. */
+  get onChange(): (() => void) | null {
+    return this.changes.current;
+  }
+
+  set onChange(listener: (() => void) | null) {
+    this.changes.current = listener;
+  }
 
   constructor(opts: ITuiInteractionChannelOptions) {
     this.opts = opts;
     this.stateManager = new TuiStateManager();
-    this.stateManager.onChange = () => this.onChange?.();
-    this.userActions = new TuiUserActionQueue(() => this.onChange?.());
-    this.permissions = new TuiPermissionQueue(() => this.onChange?.());
+    this.stateManager.onChange = this.changes.notify;
+    this.userActions = new TuiUserActionQueue(this.changes.notify);
+    this.permissions = new TuiPermissionQueue(this.changes.notify);
 
     this.interactiveSession = this.createSession();
     this.registry = this.createRegistry();
@@ -117,7 +126,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
         ),
       askUser: (request, id) => this.askUser(request, id),
       dismissPrompt: (id) => this.dismissPromptById(id),
-      onRenamed: () => this.onChange?.(),
+      onRenamed: this.changes.notify,
       ...(opts.onSessionEventDeliveryError
         ? { onDeliveryError: opts.onSessionEventDeliveryError }
         : {}),
@@ -129,7 +138,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
         this.cancelAllPermissions();
         this.cancelAllUserActions();
         this.followedInit = undefined;
-        this.onChange = null;
+        this.changes.current = null;
         this.stateManager.dispose();
         await this.stopTransports();
       },
@@ -139,7 +148,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
         this.cancelAllUserActions();
         this.cancelAllPermissions();
         this.stateManager.addEntry(messageToHistoryEntry(createSystemMessage('Shutting down...')));
-        this.onChange?.();
+        this.changes.notify();
       },
       session: this.interactiveSession,
     });
@@ -219,7 +228,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
 
   setAvailableCommands(commands: ICommandInfo[]): void {
     this.availableCommands = commands;
-    this.onChange?.();
+    this.changes.notify();
   }
 
   setBusy(busy: boolean): void {
@@ -261,10 +270,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
   }
 
   subscribe(onChange: () => void): () => void {
-    this.onChange = onChange;
-    return () => {
-      if (this.onChange === onChange) this.onChange = null;
-    };
+    return this.changes.subscribe(onChange);
   }
 
   getSnapshot(): ITuiChannelSnapshot {
@@ -364,7 +370,7 @@ export class TuiInteractionChannel implements ITuiAppChannelPort {
 
   setSessionName(name: string): void {
     this.interactiveSession.setName(name);
-    this.onChange?.();
+    this.changes.notify();
   }
 
   // ── Unified ask path ─────────────────────────────────

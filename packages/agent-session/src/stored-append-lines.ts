@@ -39,10 +39,12 @@ import {
 import { SessionLogPayloadResolutionError } from './external-payload-resolution-contracts.js';
 import { SessionLogDecodeError } from './session-log-codec/index.js';
 import { createSessionLogExternalPayloadReference } from './session-log-sinks.js';
+import { storedArtifactMigrationState } from './stored-artifact-migration.js';
 import { assertSessionSealing } from './stored-session-record.js';
 
 import type { IExternalPayloadReference } from './session-log-reference-types.js';
 import type { IExternalPayloadSink, ISessionLogSink } from './session-log-sinks.js';
+import type { TStoredArtifactMigrationState } from './stored-artifact-migration.js';
 import type {
   IArtifactContext,
   IArtifactSealer,
@@ -336,7 +338,7 @@ export class StoredPayloads {
 }
 
 /** What a stored sidecar is to a migration that seals what is still plain in place. */
-export type TStoredPayloadMigrationState = 'plain' | 'sealed' | 'does-not-open' | 'newer-format';
+export type TStoredPayloadMigrationState = TStoredArtifactMigrationState;
 
 function payloadContext(ownerId: string): IArtifactContext {
   return { kind: 'session-log-payload', id: ownerId };
@@ -351,17 +353,7 @@ export function storedPayloadMigrationState(
   ownerId: string,
   sealer: IArtifactSealer,
 ): TStoredPayloadMigrationState {
-  if (!isSealedArtifactBytes(stored)) return 'plain';
-  if (!isCurrentSealedArtifactBytes(stored)) return 'newer-format';
-  let plain: Uint8Array;
-  try {
-    plain = sealer.openBytes(stored, payloadContext(ownerId));
-  } catch (error) {
-    if (isArtifactLockedError(error)) throw error;
-    return 'does-not-open';
-  }
-  plain.fill(0);
-  return 'sealed';
+  return storedArtifactMigrationState(stored, payloadContext(ownerId), sealer);
 }
 
 /**

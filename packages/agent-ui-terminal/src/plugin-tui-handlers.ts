@@ -5,24 +5,63 @@
 import type { IMenuSelectItem } from './MenuSelect.js';
 import type { ICommandPluginAdapter } from '@robota-sdk/agent-interface/command';
 
-interface IConfirmState {
-  message: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}
+type TScreenId =
+  | 'main'
+  | 'marketplace-list'
+  | 'marketplace-action'
+  | 'marketplace-browse'
+  | 'marketplace-install-scope'
+  | 'marketplace-add'
+  | 'installed-list'
+  | 'installed-action';
 
 interface IMenuContext {
   marketplace?: string;
   pluginId?: string;
 }
 
+export interface IMenuState {
+  screen: TScreenId;
+  context?: IMenuContext;
+}
+
+export interface IConfirmState {
+  message: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
 interface INavActions {
-  push: (state: { screen: string; context?: IMenuContext }) => void;
+  push: (state: IMenuState) => void;
   pop: () => void;
   popN: (n: number) => void;
   notify: (content: string) => void;
   setConfirm: (state: IConfirmState | undefined) => void;
-  refresh: () => void;
+}
+
+function confirmRemoval(
+  nav: Pick<INavActions, 'setConfirm' | 'notify'>,
+  message: string,
+  remove: () => Promise<void>,
+  success: string,
+  afterRemoval: () => void,
+): void {
+  const dismiss = (): void => nav.setConfirm(undefined);
+  nav.setConfirm({
+    message,
+    onCancel: dismiss,
+    onConfirm: () => {
+      dismiss();
+      remove()
+        .then(() => {
+          nav.notify(success);
+          afterRemoval();
+        })
+        .catch((err: unknown) => {
+          nav.notify(`Error: ${err instanceof Error ? err.message : String(err)}`);
+        });
+    },
+  });
 }
 
 export function handleMainSelect(value: string, nav: Pick<INavActions, 'push'>): void {
@@ -60,22 +99,13 @@ export function handleMarketplaceActionSelect(
         nav.notify(`Error: ${err instanceof Error ? err.message : String(err)}`);
       });
   } else if (value === 'remove') {
-    nav.setConfirm({
-      message: `Remove marketplace "${marketplace}" and all its plugins?`,
-      onConfirm: () => {
-        nav.setConfirm(undefined);
-        callbacks
-          .marketplaceRemove(marketplace)
-          .then(() => {
-            nav.notify(`Removed marketplace "${marketplace}".`);
-            nav.popN(2);
-          })
-          .catch((err) => {
-            nav.notify(`Error: ${err instanceof Error ? err.message : String(err)}`);
-          });
-      },
-      onCancel: () => nav.setConfirm(undefined),
-    });
+    confirmRemoval(
+      nav,
+      `Remove marketplace "${marketplace}" and all its plugins?`,
+      () => callbacks.marketplaceRemove(marketplace),
+      `Removed marketplace "${marketplace}".`,
+      () => nav.popN(2),
+    );
   }
 }
 
@@ -112,51 +142,17 @@ export function handleInstallScopeSelect(
     });
 }
 
-export function handleInstalledListSelect(
-  value: string,
-  callbacks: ICommandPluginAdapter,
-  nav: Pick<INavActions, 'notify' | 'setConfirm' | 'refresh'>,
-): void {
-  nav.setConfirm({
-    message: `Uninstall plugin "${value}"?`,
-    onConfirm: () => {
-      nav.setConfirm(undefined);
-      callbacks
-        .uninstall(value)
-        .then(() => {
-          nav.notify(`Uninstalled plugin "${value}".`);
-          nav.refresh();
-        })
-        .catch((err) => {
-          nav.notify(`Error: ${err instanceof Error ? err.message : String(err)}`);
-        });
-    },
-    onCancel: () => nav.setConfirm(undefined),
-  });
-}
-
-export function handleInstalledActionSelect(
-  value: string,
+export function confirmPluginUninstall(
   pluginId: string,
   callbacks: ICommandPluginAdapter,
-  nav: Pick<INavActions, 'popN' | 'notify' | 'setConfirm'>,
+  nav: Pick<INavActions, 'notify' | 'setConfirm'>,
+  afterRemoval: () => void,
 ): void {
-  if (value === 'uninstall') {
-    nav.setConfirm({
-      message: `Uninstall plugin "${pluginId}"?`,
-      onConfirm: () => {
-        nav.setConfirm(undefined);
-        callbacks
-          .uninstall(pluginId)
-          .then(() => {
-            nav.notify(`Uninstalled plugin "${pluginId}".`);
-            nav.popN(2);
-          })
-          .catch((err) => {
-            nav.notify(`Error: ${err instanceof Error ? err.message : String(err)}`);
-          });
-      },
-      onCancel: () => nav.setConfirm(undefined),
-    });
-  }
+  confirmRemoval(
+    nav,
+    `Uninstall plugin "${pluginId}"?`,
+    () => callbacks.uninstall(pluginId),
+    `Uninstalled plugin "${pluginId}".`,
+    afterRemoval,
+  );
 }

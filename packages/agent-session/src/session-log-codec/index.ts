@@ -1,7 +1,8 @@
+import { isPlainRecord } from '@robota-sdk/agent-core';
+
 import { SESSION_LOG_EVENT, SESSION_LOG_SCHEMA_VERSION } from '../session-log-events.js';
 import {
   checkContainerIntegrity,
-  isPlainRecord,
   json,
   requireShareTogether,
 } from './field-decoders.js';

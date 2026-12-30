@@ -55,19 +55,22 @@ function createHangingIterable(onNext: () => void, onReturn: () => void): AsyncI
 describe('BaseAIProvider.streamWithAbort', () => {
   const provider = new TestProvider();
 
-  it.each(['throw', 'reject'] as const)('preserves the read failure when cleanup fails via %s', async (mode) => {
-    const primary = new Error('rate limited');
-    const cleanup = vi.fn((): Promise<IteratorResult<string>> => {
-      const secondary = new Error('cleanup failed');
-      if (mode === 'throw') throw secondary;
-      return Promise.reject(secondary);
-    });
-    const source: AsyncIterable<string> = {
-      [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(primary), return: cleanup }),
-    };
-    await expect(abortableStream(source).next()).rejects.toBe(primary);
-    expect(cleanup).toHaveBeenCalledOnce();
-  });
+  it.each(['throw', 'reject'] as const)(
+    'preserves the read failure when cleanup fails via %s',
+    async (mode) => {
+      const primary = new Error('rate limited');
+      const cleanup = vi.fn((): Promise<IteratorResult<string>> => {
+        const secondary = new Error('cleanup failed');
+        if (mode === 'throw') throw secondary;
+        return Promise.reject(secondary);
+      });
+      const source: AsyncIterable<string> = {
+        [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(primary), return: cleanup }),
+      };
+      await expect(abortableStream(source).next()).rejects.toBe(primary);
+      expect(cleanup).toHaveBeenCalledOnce();
+    },
+  );
 
   it('closes the source when the caller stops before the end', async () => {
     let closed = false;
