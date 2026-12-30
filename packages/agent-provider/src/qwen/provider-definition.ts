@@ -1,4 +1,4 @@
-import { readStatedModelsOption } from '@robota-sdk/agent-core';
+import { asObjectValue, readStatedModelsOption } from '@robota-sdk/agent-core';
 
 import {
   DEFAULT_QWEN_PROVIDER_API_KEY_REFERENCE,
@@ -7,7 +7,6 @@ import {
 } from './defaults';
 import { QWEN_TABLES } from './models';
 import { QwenProvider } from './provider';
-import { readOptionRecord } from '../provider-options';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index.js';
 
 import type { IQwenBuiltInWebToolsOptions } from './types';
@@ -104,7 +103,7 @@ function parseQwenProviderOptions(options: Record<string, TUniversalValue> | und
   responsesBaseURL?: string;
   builtInWebTools?: IQwenBuiltInWebToolsOptions;
 } {
-  const builtInWebTools = parseBuiltInWebTools(readOptionRecord(options?.['builtInWebTools']));
+  const builtInWebTools = parseBuiltInWebTools(asObjectValue(options?.['builtInWebTools']));
   const responsesBaseURL = asString(options?.['responsesBaseURL']);
   return {
     ...(responsesBaseURL !== undefined && { responsesBaseURL }),

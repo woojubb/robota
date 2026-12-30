@@ -1,5 +1,5 @@
 import type { IEventService } from '../interfaces/event-service';
-import type { IUniversalObjectValue, TUniversalValue } from '../interfaces/types';
+import type { TUniversalValue } from '../interfaces/types';
 
 /**
  * Configuration for execution proxy
@@ -39,18 +39,6 @@ export interface IMethodConfig {
   errorEvent?: string;
   extractMetadata?: TMetadataExtractor;
   extractResult?: (result: TUniversalValue) => Record<string, TUniversalValue>;
-}
-
-/**
- * Narrow TUniversalValue to IUniversalObjectValue (object, not array, not Date).
- */
-export function asObjectValue(
-  input: TUniversalValue | undefined,
-): IUniversalObjectValue | undefined {
-  if (!input || typeof input !== 'object' || Array.isArray(input) || input instanceof Date) {
-    return undefined;
-  }
-  return input as IUniversalObjectValue;
 }
 
 /**

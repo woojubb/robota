@@ -181,7 +181,7 @@ export { randomId } from './utils/random-id.js';
 export { utf8ByteLength } from './utils/utf8-byte-length.js';
 export { utf8Decode } from './utils/utf8-decode.js';
 export { base64UrlDecode } from './utils/base64-url.js';
-export { isObjectRecord, isUniversalObject } from './interfaces/universal-value.js';
+export { asObjectValue, isObjectRecord, isUniversalObject } from './interfaces/universal-value.js';
 export { isJsonEqual } from './utils/json-equal.js';
 export {
   isSnapshotableUniversalValue,

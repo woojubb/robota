@@ -1,4 +1,4 @@
-import { readStatedModelsOption } from '@robota-sdk/agent-core';
+import { asObjectValue, readStatedModelsOption } from '@robota-sdk/agent-core';
 
 import {
   DEFAULT_DEEPSEEK_PROVIDER_API_KEY_REFERENCE,
@@ -7,7 +7,6 @@ import {
 } from './defaults';
 import { DEEPSEEK_TABLES } from './models';
 import { DeepSeekProvider } from './provider';
-import { readOptionRecord } from '../provider-options';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index.js';
 
 import type { TDeepSeekReasoningEffort, TDeepSeekThinkingMode } from './types';
@@ -101,7 +100,7 @@ function parseThinkingMode(value: TUniversalValue | undefined): TDeepSeekThinkin
   if (value === true) return 'enabled';
   if (value === false) return 'disabled';
   if (value === 'enabled' || value === 'disabled') return value;
-  const record = readOptionRecord(value);
+  const record = asObjectValue(value);
   const type = record?.['type'];
   return type === 'enabled' || type === 'disabled' ? type : undefined;
 }

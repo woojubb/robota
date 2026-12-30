@@ -36,3 +36,7 @@ export function isObjectRecord(value: unknown): value is Record<string, unknown>
     value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)
   );
 }
+
+export function asObjectValue(value: TUniversalValue): IUniversalObjectValue | undefined {
+  return isUniversalObject(value) ? value : undefined;
+}
