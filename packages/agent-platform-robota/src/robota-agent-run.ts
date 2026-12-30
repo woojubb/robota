@@ -82,6 +82,7 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
     const provider = this.config.createProvider?.(request.model);
     if (!provider) throw new ExecutionError('unavailable', 'No provider credential is configured');
     const { forecast, observation } = this.config;
+    let selected = request;
     let web = this.config.web;
     if (request.web?.browserHost) {
       if (request.web.browserHost !== 'test' || !web?.testBrowser || request.projectWeb)
@@ -90,7 +91,7 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
         });
       // The stored request and shared provider stay immutable across concurrent runs.
       web = { ...web, browser: web.testBrowser };
-      request = { ...request, web: { ...request.web, browser: true } };
+      selected = { ...request, web: { ...request.web, browser: true } };
     }
     if (request.builtins?.weather && !forecast && !observation)
       throw new ExecutionError('unavailable', 'This executor cannot look up city weather');
@@ -99,7 +100,7 @@ export class RobotaAgentRun implements ICapabilityExecutor<IAgentRunRunRequest, 
         reason: 'agent.run/web-unsupported',
       });
     const run = (hosted?: IHostedTools) =>
-      runAgentSegment(request, context, modelCall(provider, request), signal, hosted, web, {
+      runAgentSegment(selected, context, modelCall(provider, selected), signal, hosted, web, {
         forecast,
         observation,
         projectWeb: this.projectWeb,

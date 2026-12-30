@@ -94,3 +94,13 @@
   gap: 1rem;
   margin-top: 0.75rem;
 }
+
+@media (max-width: 30rem) {
+  .setting:has(#browser-host-note) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setting:has(#browser-host-note) .select {
+    width: 100%;
+    max-width: none;
+  }
+}
