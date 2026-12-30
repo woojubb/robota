@@ -1,5 +1,6 @@
 import { RoundtableError } from './errors';
 import { canonicalJson } from './json';
+import { leaseExpiry } from './lease-expiry';
 import type {
   ConversationClaim,
   ConversationCommit,
@@ -50,7 +51,7 @@ export class MemoryConversationStore implements ConversationStore {
     leaseMs: number,
   ): Promise<ConversationClaim> {
     const entry = this.entry(conversationId);
-    const expiresAt = this.expiry(leaseMs);
+    const expiresAt = leaseExpiry(this.now(), leaseMs);
     if (!ownerId) throw new RoundtableError('invalid-config', 'Claim owner id is required');
     if (entry.claim && entry.claim.expiresAt > this.now()) {
       throw new RoundtableError('busy', 'Conversation has an unexpired owner');
@@ -62,7 +63,7 @@ export class MemoryConversationStore implements ConversationStore {
 
   async renew(claim: ConversationClaim, leaseMs: number): Promise<ConversationClaim> {
     const entry = this.owned(claim);
-    entry.claim = { ...claim, expiresAt: this.expiry(leaseMs) };
+    entry.claim = { ...claim, expiresAt: leaseExpiry(this.now(), leaseMs) };
     return { ...entry.claim };
   }
 
@@ -124,16 +125,5 @@ export class MemoryConversationStore implements ConversationStore {
       throw new RoundtableError('stale-claim', 'Conversation claim expired or changed owner');
     }
     return entry;
-  }
-
-  private expiry(leaseMs: number): number {
-    const now = this.now();
-    if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0 || !Number.isSafeInteger(now + leaseMs)) {
-      throw new RoundtableError(
-        'invalid-config',
-        'Lease duration and clock must produce a finite expiry',
-      );
-    }
-    return now + leaseMs;
   }
 }

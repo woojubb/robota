@@ -1,9 +1,11 @@
-import { randomId } from '@robota-sdk/agent-core';
-
-import { streamWithAbort } from './responses-stream-utils';
+import {
+  convertFunctionCall,
+  extractFunctionToolCalls,
+  isFunctionCallOutputItem,
+} from '../openai-compatible/responses-function-calls';
+import { abortableStream, randomId } from '@robota-sdk/agent-core';
 
 import type {
-  IQwenResponsesFunctionCallOutputItem,
   IQwenResponsesErrorEvent,
   IQwenResponsesResponse,
   IQwenResponsesUsage,
@@ -76,7 +78,7 @@ export async function assembleQwenResponsesStream(
     usage: createEmptyToolUsage(),
   };
 
-  for await (const event of streamWithAbort(options.stream, options.signal)) {
+  for await (const event of abortableStream(options.stream, options.signal, 'direct')) {
     applyStreamEvent(state, event, options.onTextDelta);
   }
 
@@ -288,29 +290,6 @@ function createEmptyToolUsage(): IQwenProviderToolUsage {
 
 function isProviderToolOutput(type: string): boolean {
   return type.endsWith('_call') && type !== 'function_call';
-}
-
-function extractFunctionToolCalls(output: readonly TQwenResponsesOutputItem[]): IToolCall[] {
-  return output.filter(isFunctionCallOutputItem).map((item) => convertFunctionCall(item));
-}
-
-function isFunctionCallOutputItem(
-  item: TQwenResponsesOutputItem,
-): item is IQwenResponsesFunctionCallOutputItem {
-  return (
-    item.type === 'function_call' && 'call_id' in item && 'name' in item && 'arguments' in item
-  );
-}
-
-function convertFunctionCall(item: IQwenResponsesFunctionCallOutputItem): IToolCall {
-  return {
-    id: item.call_id,
-    type: 'function',
-    function: {
-      name: item.name,
-      arguments: item.arguments,
-    },
-  };
 }
 
 function extractMessageText(output: readonly TQwenResponsesOutputItem[]): string {

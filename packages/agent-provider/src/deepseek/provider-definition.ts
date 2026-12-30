@@ -7,6 +7,7 @@ import {
 } from './defaults';
 import { DEEPSEEK_TABLES } from './models';
 import { DeepSeekProvider } from './provider';
+import { readOptionRecord } from '../provider-options';
 import { probeOpenAICompatibleProfile } from '../openai-compatible/index.js';
 
 import type { TDeepSeekReasoningEffort, TDeepSeekThinkingMode } from './types';
@@ -100,7 +101,7 @@ function parseThinkingMode(value: TUniversalValue | undefined): TDeepSeekThinkin
   if (value === true) return 'enabled';
   if (value === false) return 'disabled';
   if (value === 'enabled' || value === 'disabled') return value;
-  const record = asRecord(value);
+  const record = readOptionRecord(value);
   const type = record?.['type'];
   return type === 'enabled' || type === 'disabled' ? type : undefined;
 }
@@ -118,11 +119,4 @@ function parseReasoningEffort(
     return value;
   }
   return undefined;
-}
-
-function asRecord(value: TUniversalValue | undefined): Record<string, TUniversalValue> | undefined {
-  if (value === null || value === undefined || value instanceof Date || Array.isArray(value)) {
-    return undefined;
-  }
-  return typeof value === 'object' ? value : undefined;
 }

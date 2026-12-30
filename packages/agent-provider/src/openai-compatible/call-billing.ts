@@ -72,12 +72,6 @@ export function chatCompletionsUrl(endpoint: string): string {
   return `${withoutTrailingSlash(endpoint)}/chat/completions`;
 }
 
-/** The base URL a client sends to; undefined when it cannot be read (a test double). */
-export function readClientBaseUrl(client: object | undefined): string | undefined {
-  const baseURL: unknown = (client as { baseURL?: unknown } | undefined)?.baseURL;
-  return typeof baseURL === 'string' && baseURL.length > 0 ? baseURL : undefined;
-}
-
 function withoutTrailingSlash(url: string): string {
   return url.endsWith('/') ? url.slice(0, -1) : url;
 }

@@ -1,3 +1,5 @@
+import { appendUntilMarker, partialMarkerLength, type IProjectionOptions } from './projection';
+
 const START_MARKER = '<|channel>';
 const END_MARKER = '<channel|>';
 const THOUGHT_LABEL = 'thought';
@@ -7,10 +9,6 @@ export interface IGemmaReasoningProjection {
   rawText: string;
   visibleText: string;
   removedReasoning: boolean;
-}
-
-interface IProjectionOptions {
-  final: boolean;
 }
 
 interface IProjectionState {
@@ -91,13 +89,14 @@ function projectText(rawText: string, options: IProjectionOptions): IProjectionS
 
   let cursor = 0;
   while (cursor < rawText.length) {
-    const nextMarker = rawText.indexOf(START_MARKER, cursor);
-    if (nextMarker === -1) {
-      appendVisibleTail(state, rawText.slice(cursor), options);
-      break;
-    }
-
-    appendVisibleTail(state, rawText.slice(cursor, nextMarker), options);
+    const nextMarker = appendUntilMarker(
+      state.visibleParts,
+      rawText,
+      cursor,
+      START_MARKER,
+      options,
+    );
+    if (nextMarker === -1) break;
     const afterStart = nextMarker + START_MARKER.length;
     const markerEnd = rawText.indexOf(END_MARKER, afterStart);
 
@@ -105,7 +104,7 @@ function projectText(rawText: string, options: IProjectionOptions): IProjectionS
       // The channel is still open: what follows is reasoning, minus a tail that may be the start of
       // the end marker. Once the stream is over nothing more can complete either.
       const body = rawText.slice(afterStart);
-      const heldLength = options.final ? 0 : longestEndMarkerPrefixSuffixLength(body);
+      const heldLength = options.final ? 0 : partialMarkerLength(body, END_MARKER);
       state.reasoningParts.push(channelReasoning(body.slice(0, body.length - heldLength)));
       if (options.final) {
         state.removedReasoning = true;
@@ -119,24 +118,6 @@ function projectText(rawText: string, options: IProjectionOptions): IProjectionS
   }
 
   return state;
-}
-
-function appendVisibleTail(
-  state: IProjectionState,
-  tail: string,
-  options: IProjectionOptions,
-): void {
-  if (tail.length === 0) {
-    return;
-  }
-
-  if (options.final) {
-    state.visibleParts.push(tail);
-    return;
-  }
-
-  const heldLength = longestStartMarkerPrefixSuffixLength(tail);
-  state.visibleParts.push(tail.slice(0, tail.length - heldLength));
 }
 
 function consumeChannelBlock(rawText: string, afterStart: number, markerEnd: number): number {
@@ -179,24 +160,4 @@ function channelReasoning(body: string): string {
     return '';
   }
   return body.slice(lineBreak.index + lineBreak[0].length);
-}
-
-function longestEndMarkerPrefixSuffixLength(text: string): number {
-  const maxLength = Math.min(text.length, END_MARKER.length - 1);
-  for (let length = maxLength; length > 0; length -= 1) {
-    if (END_MARKER.startsWith(text.slice(text.length - length))) {
-      return length;
-    }
-  }
-  return 0;
-}
-
-function longestStartMarkerPrefixSuffixLength(text: string): number {
-  const maxLength = Math.min(text.length, START_MARKER.length - 1);
-  for (let length = maxLength; length > 0; length -= 1) {
-    if (START_MARKER.startsWith(text.slice(text.length - length))) {
-      return length;
-    }
-  }
-  return 0;
 }

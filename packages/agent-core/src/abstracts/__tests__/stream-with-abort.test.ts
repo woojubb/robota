@@ -2,9 +2,9 @@
  * Tests for BaseAIProvider.streamWithAbort() — the standard streaming wrapper.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { TUniversalMessage } from '../../interfaces/messages';
-import type { IChatOptions } from '../../interfaces/provider';
+import { abortableStream } from '../abortable-stream';
 import { AbstractAIProvider } from '../abstract-ai-provider';
 
 // Minimal concrete provider for testing
@@ -54,6 +54,48 @@ function createHangingIterable(onNext: () => void, onReturn: () => void): AsyncI
 
 describe('BaseAIProvider.streamWithAbort', () => {
   const provider = new TestProvider();
+
+  it('closes the source when the caller stops before the end', async () => {
+    let closed = false;
+    async function* source(): AsyncGenerator<string> {
+      try {
+        yield 'first';
+        yield 'second';
+      } finally {
+        closed = true;
+      }
+    }
+    const stream = provider.testStreamWithAbort(source());
+    await stream.next();
+    await stream.return(undefined);
+    expect(closed).toBe(true);
+  });
+
+  it('finishes cancellation even when close waits behind a blocked read', async () => {
+    const controller = new AbortController();
+    let unblock!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      unblock = resolve;
+    });
+    let closed = false;
+    async function* source(): AsyncGenerator<string> {
+      try {
+        await blocked;
+        yield 'late';
+      } finally {
+        closed = true;
+      }
+    }
+    const stream = abortableStream(source(), controller.signal, 'direct');
+    const read = stream.next();
+    controller.abort();
+    try {
+      expect((await read).done).toBe(true);
+    } finally {
+      unblock();
+    }
+    await vi.waitFor(() => expect(closed).toBe(true));
+  });
 
   it('yields all items when no abort', async () => {
     const items = ['a', 'b', 'c', 'd', 'e'];

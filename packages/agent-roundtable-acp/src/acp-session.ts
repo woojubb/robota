@@ -1,3 +1,8 @@
+import {
+  createDeltaQueue,
+  type DeltaQueue,
+  type TurnRenderer,
+} from '@robota-sdk/agent-roundtable/participant';
 import { client, ndJsonStream } from '@agentclientprotocol/sdk';
 import type {
   ParticipantExecutionOptions,
@@ -6,14 +11,11 @@ import type {
   ParticipantTurn,
 } from '@robota-sdk/agent-roundtable';
 
-import { createDeltaQueue } from './delta-queue';
-import type { DeltaQueue } from './delta-queue';
 import { AcpParticipantError } from './errors';
 import type { AcpLauncher } from './launcher';
 import { toTurnOutcome } from './outcome';
 import { cancelledPermission, createPermissionTracker, rejectPermission } from './permission';
 import type { AcpPermissionApprover, PermissionTracker } from './permission';
-import type { TurnRenderer } from './render';
 
 /** The ACP protocol version this adapter speaks; a different one is a different contract. */
 const ACP_PROTOCOL_VERSION = 1;

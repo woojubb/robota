@@ -2,18 +2,13 @@ import { vi } from 'vitest';
 import { loadRoundtable } from './load';
 import { createRoundtable } from './index';
 import { MemoryConversationStore } from './memory-store';
-import type {
-  ConversationClaim,
-  ConversationCommit,
-  ConversationEnvelope,
-  ConversationStore,
-} from './store-types';
+import { SimulatedStoreProcess } from './testing';
+export { runUntilKilled } from './testing';
 import type {
   AgentParticipant,
   AttemptRecovery,
   AttemptRecoveryInput,
   CallSettlement,
-  JsonValue,
   ParticipantCheckpoint,
   ParticipantResponse,
   ParticipantTurn,
@@ -52,8 +47,6 @@ export type JournalEntry =
   | { t: 'effect-result'; effectId: string; result: string }
   | { t: 'done'; content: string };
 
-const never = (): Promise<never> => new Promise(() => {});
-
 /** The disk and the outside world: everything that outlives a process. */
 export class World {
   skew = 0;
@@ -71,76 +64,18 @@ export class World {
   }
 }
 
-class GatedStore implements ConversationStore {
-  readonly durability = 'durable' as const;
-  constructor(
-    private readonly gen: Generation,
-    private readonly disk: ConversationStore,
-  ) {}
-
-  private async read<T>(op: () => Promise<T>): Promise<T> {
-    if (this.gen.killed) return never();
-    return op();
-  }
-
-  private async write<T>(op: () => Promise<T>): Promise<T> {
-    if (this.gen.killed) return never();
-    const n = this.gen.writes++;
-    if (n > 400) throw new Error('A generation is writing without end');
-    const result = await op();
-    const plan = this.gen.plan;
-    if (plan?.at === 'commit' && plan.n === n) {
-      this.gen.kill();
-      if (plan.replyLost) return never();
-    }
-    return result;
-  }
-
-  create(id: string, state: JsonValue): Promise<ConversationEnvelope> {
-    return this.write(() => this.disk.create(id, state));
-  }
-  load(id: string): Promise<ConversationEnvelope | undefined> {
-    return this.read(() => this.disk.load(id));
-  }
-  claim(id: string, ownerId: string, leaseMs: number): Promise<ConversationClaim> {
-    return this.read(() => this.disk.claim(id, ownerId, leaseMs));
-  }
-  renew(claim: ConversationClaim, leaseMs: number): Promise<ConversationClaim> {
-    return this.read(() => this.disk.renew(claim, leaseMs));
-  }
-  release(claim: ConversationClaim): Promise<void> {
-    return this.read(() => this.disk.release(claim));
-  }
-  commit(change: ConversationCommit): Promise<ConversationEnvelope> {
-    return this.write(() => this.disk.commit(change));
-  }
-  lookupOperation(id: string, operationId: string): Promise<ConversationEnvelope | undefined> {
-    return this.read(() => this.disk.lookupOperation(id, operationId));
-  }
-}
-
-export class Generation {
-  killed = false;
-  writes = 0;
+export class Generation extends SimulatedStoreProcess {
   appends = 0;
-  readonly store: ConversationStore;
-  private resolveKilled!: () => void;
-  readonly whenKilled = new Promise<void>((resolve) => (this.resolveKilled = resolve));
 
   constructor(
     readonly world: World,
     readonly plan?: KillPlan,
   ) {
-    this.store = new GatedStore(this, world.disk);
-  }
-
-  kill(): void {
-    this.killed = true;
-    this.resolveKilled();
+    super(world.disk, plan?.at === 'commit' ? plan : undefined);
   }
 
   async readJournal(scope: string): Promise<JournalEntry[]> {
-    if (this.killed) return never();
+    if (this.killed) return this.hang();
     return structuredClone(this.world.journal.get(scope) ?? []);
   }
 
@@ -148,7 +83,7 @@ export class Generation {
   onAppend?: (entry: JournalEntry) => void;
 
   async append(scope: string, entry: JournalEntry): Promise<void> {
-    if (this.killed) return never();
+    if (this.killed) return this.hang();
     const k = this.appends++;
     const write = () => {
       const entries = this.world.journal.get(scope) ?? [];
@@ -159,13 +94,13 @@ export class Generation {
     if (this.plan?.at === 'append' && this.plan.k === k) {
       if (this.plan.written) write();
       this.kill();
-      return never();
+      return this.hang();
     }
     write();
   }
 
   async runEffect(effectId: string): Promise<string> {
-    if (this.killed) return never();
+    if (this.killed) return this.hang();
     this.world.effects.set(effectId, (this.world.effects.get(effectId) ?? 0) + 1);
     return `paid:${effectId}`;
   }
@@ -427,18 +362,6 @@ export function loadIn(scenario: Scenario, gen: Generation): Promise<Roundtable>
       resolveSelector: (reference) => ({ reference, create: () => scenario.selector! }),
     },
   });
-}
-
-export type Outcome = { killed: true } | { killed: false; result: RunResult };
-
-/** Runs until it finishes or the generation is killed; a killed run never settles, so it is abandoned. */
-export async function runUntilKilled(gen: Generation, room: Roundtable): Promise<Outcome> {
-  const run = room.run();
-  run.catch(() => {});
-  return Promise.race([
-    run.then((result) => ({ killed: false as const, result })),
-    gen.whenKilled.then(() => ({ killed: true as const })),
-  ]);
 }
 
 /**

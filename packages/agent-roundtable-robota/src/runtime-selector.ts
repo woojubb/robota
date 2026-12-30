@@ -1,3 +1,4 @@
+import { quoteContent } from '@robota-sdk/agent-roundtable/participant';
 import { EmptyCompletionError, FunctionTool } from '@robota-sdk/agent-core';
 import type {
   IExecutionJournal,
@@ -18,7 +19,6 @@ import {
   type RuntimeEnforcement,
   type SelectorEnforcement,
 } from './enforcement';
-import { quoteContent } from './render';
 import { assertCallersAreMetered } from './unmetered-callers';
 import { RuntimeParticipantError, SelectorDecisionError } from './errors';
 

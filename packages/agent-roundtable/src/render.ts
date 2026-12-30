@@ -1,7 +1,7 @@
-import type { ParticipantTurn } from '@robota-sdk/agent-roundtable';
+import type { ParticipantTurn } from './types';
 
 /**
- * Turns one turn's shared increment into text a Session/ConversationAgent run() input can carry.
+ * Turns one turn's shared increment into text a participant can use as input.
  *
  * The result carries only `turn.context.messages` and the optional `turn.context.summary` — the
  * core's context policy already excludes the participant's own prior output and anything already

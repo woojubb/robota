@@ -15,5 +15,4 @@ export type {
   AcpPermissionRequest,
 } from './permission';
 
-export { renderSharedIncrement } from './render';
-export type { TurnRenderer } from './render';
+export { renderSharedIncrement, type TurnRenderer } from '@robota-sdk/agent-roundtable/participant';

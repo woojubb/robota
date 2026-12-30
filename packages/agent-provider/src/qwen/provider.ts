@@ -7,7 +7,7 @@ import { QWEN_TABLES } from './models';
 import { getQwenProviderCapabilities } from './provider-capabilities';
 import { chatStreamWithQwenResponsesApi, chatWithQwenResponsesApi } from './responses-chat';
 import { hasQwenBuiltInWebTools } from './responses-converter';
-import { readClientBaseUrl } from '../openai-compatible/call-billing.js';
+import { readClientBaseUrl } from '../client-provider';
 import { OpenAICompatibleProvider } from '../openai-compatible/index.js';
 
 import type { IQwenProviderOptions } from './types';

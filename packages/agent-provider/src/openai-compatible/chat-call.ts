@@ -1,7 +1,6 @@
-import { toProviderError } from '@robota-sdk/agent-core';
+import { abortableStream, toProviderError } from '@robota-sdk/agent-core';
 
-import { streamWithAbort } from './abortable-stream';
-import { readClientBaseUrl } from './call-billing';
+import { readClientBaseUrl } from '../client-provider';
 import { beginCallSettlement } from './call-settlement';
 import { observeProviderNativeRawPayloadStream } from './native-payload-observer';
 import { awaitWithProviderRequestId, readOpenAICompatibleRequestId } from './request-id';
@@ -144,7 +143,7 @@ export async function* streamOpenAICompatibleChat(
     const projector = beginProjection(call);
     const opened = await openStream(call);
     settlement = opened.settlement;
-    for await (const chunk of streamWithAbort(
+    for await (const chunk of abortableStream(
       observe(call, opened.stream, settlement),
       call.chatOptions?.signal,
     )) {

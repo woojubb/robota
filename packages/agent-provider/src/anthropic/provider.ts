@@ -1,15 +1,12 @@
 import Anthropic from '@anthropic-ai/sdk';
 import {
-  AbstractAIProvider,
   ConfigurationError,
-  createModelEffortOutcome,
   getIncompatibleCredentialMessage,
   PERMISSIVE_TOOL_SCHEMA_PROFILE,
   requireTimerLimit,
-  resolveModelEffort,
-  traceHeadersFor,
   ValidationError,
 } from '@robota-sdk/agent-core';
+import { AbstractClientProvider } from '../client-provider';
 
 import { ANTHROPIC_API_KEY_REQUIREMENT } from './api-key-requirement.js';
 import { cachedSystem, withTailBreakpoint } from './cache-breakpoints';
@@ -67,12 +64,11 @@ function assertCompatibleCredential(value: string): void {
  *
  * @public
  */
-export class AnthropicProvider extends AbstractAIProvider {
+export class AnthropicProvider extends AbstractClientProvider<IAnthropicProviderOptions> {
   override readonly name = 'anthropic';
   override readonly version = '1.0.0';
 
-  private readonly client?: Anthropic;
-  private readonly options: IAnthropicProviderOptions;
+  protected override readonly client?: Anthropic;
 
   /**
    * When true, Anthropic server tools (web_search) are included in every request.
@@ -93,15 +89,9 @@ export class AnthropicProvider extends AbstractAIProvider {
   onServerToolUse?: (toolName: string, input: Record<string, string>) => void;
 
   constructor(options: IAnthropicProviderOptions) {
-    super(undefined, options.models);
+    super(options);
     if (options.timeout !== undefined) requireTimerLimit('timeout', options.timeout);
-    this.options = options;
     this.enableWebTools = options.enableWebTools === true;
-
-    // Set executor if provided
-    if (options.executor) {
-      this.executor = options.executor;
-    }
 
     // Only create client if not using executor
     if (!this.executor) {
@@ -138,7 +128,7 @@ export class AnthropicProvider extends AbstractAIProvider {
     if (this.executor) {
       const result = await this.executeViaExecutorOrDirect(messages, resolvedOptions);
       if (result.modelEffortOutcome === undefined) {
-        this.publishModelEffortOutcome(resolvedOptions, 'opaque-executor');
+        this.publishModelEffortOutcome('output_config.effort', resolvedOptions, 'opaque-executor');
       }
       return result.message;
     }
@@ -206,7 +196,7 @@ export class AnthropicProvider extends AbstractAIProvider {
         this.traceRequestHeaders(resolvedOptions),
         resolvedOptions.onConnectionActivity,
       );
-      this.publishModelEffortOutcome(resolvedOptions);
+      this.publishModelEffortOutcome('output_config.effort', resolvedOptions);
       this.stateCall(resolvedOptions, evidence);
       return message;
     } catch (error) {
@@ -236,7 +226,7 @@ export class AnthropicProvider extends AbstractAIProvider {
         }
       }
       if (!executorOutcomeSeen) {
-        this.publishModelEffortOutcome(resolvedOptions, 'opaque-executor');
+        this.publishModelEffortOutcome('output_config.effort', resolvedOptions, 'opaque-executor');
       }
       return;
     }
@@ -325,7 +315,7 @@ export class AnthropicProvider extends AbstractAIProvider {
         yield universalChunk;
       }
     }
-    this.publishModelEffortOutcome(resolvedOptions);
+    this.publishModelEffortOutcome('output_config.effort', resolvedOptions);
     this.stateCall(resolvedOptions, {
       usage: tracker.stated(resolvedOptions.signal?.aborted === true),
       units: tracker.units(),
@@ -386,72 +376,11 @@ export class AnthropicProvider extends AbstractAIProvider {
     return maxOutput;
   }
 
-  /**
-   * The client's own base URL is the origin every request goes to (the SDK has already applied a
-   * constructor option or `ANTHROPIC_BASE_URL`). An executor sends elsewhere, and an injected client
-   * whose base URL cannot be read gives no origin to compare, so neither can propagate.
-   */
-  canPropagateTraceContext(): boolean {
-    return !this.executor && this.effectiveBaseUrl() !== undefined;
-  }
-
-  private effectiveBaseUrl(): string | undefined {
-    const baseURL: unknown = (this.client as { baseURL?: unknown } | undefined)?.baseURL;
-    return typeof baseURL === 'string' && baseURL.length > 0 ? baseURL : undefined;
-  }
-
-  private traceRequestHeaders(options: IChatOptions | undefined): Readonly<Record<string, string>> {
-    if (!this.canPropagateTraceContext()) return {};
-    return traceHeadersFor(this.effectiveBaseUrl(), options?.outboundTraceContext);
-  }
-
   /** The call's options with the configured default model filled in when the call names none. */
   private withDefaultModel(options: IChatOptions | undefined): IChatOptions | undefined {
     const defaultModel = this.options.defaultModel;
     if (options?.model !== undefined || defaultModel === undefined) return options;
     return { ...options, model: defaultModel };
-  }
-
-  private resolveEffortOptions(options: IChatOptions | undefined): IChatOptions | undefined {
-    if (options?.effort === undefined || options.effortResolution !== undefined) return options;
-    if (options.model === undefined) return options;
-    return {
-      ...options,
-      effortResolution: resolveModelEffort(this.effortTable(), options.model, options.effort),
-    };
-  }
-
-  private publishModelEffortOutcome(
-    options: IChatOptions | undefined,
-    opaqueReason?: string,
-  ): void {
-    const resolution = options?.effortResolution;
-    const observer = options?.onModelEffortOutcome;
-    if (resolution === undefined || observer === undefined) return;
-
-    const nativeControl =
-      opaqueReason !== undefined
-        ? { state: 'omitted' as const, reason: opaqueReason }
-        : resolution.effective !== null && resolution.disposition !== 'model-default'
-          ? { state: 'sent' as const, id: 'output_config.effort' }
-          : {
-              state: 'omitted' as const,
-              reason:
-                resolution.disposition === 'model-default'
-                  ? 'provider-default-selection'
-                  : 'model-effort-not-applied',
-            };
-    const providerDispatch =
-      opaqueReason !== undefined
-        ? { state: 'not-dispatched' as const, reason: opaqueReason }
-        : { state: 'sent' as const };
-    try {
-      observer(createModelEffortOutcome(resolution, { nativeControl, providerDispatch }));
-    } catch (error) {
-      this.logger.warn('Model-effort outcome observer failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
   }
 
   override supportsTools(): boolean {
@@ -483,10 +412,6 @@ export class AnthropicProvider extends AbstractAIProvider {
    */
   protected override projectionProfile(): IToolSchemaProjectionProfile | undefined {
     return { ...PERMISSIVE_TOOL_SCHEMA_PROFILE, providerName: 'anthropic' };
-  }
-
-  override async dispose(): Promise<void> {
-    // Anthropic client doesn't need explicit cleanup
   }
 
   /**
