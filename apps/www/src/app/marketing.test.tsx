@@ -62,8 +62,10 @@ import * as Roadmap from './[locale]/roadmap/page';
 import * as Compare from './[locale]/compare/page';
 import * as Showcase from './[locale]/showcase/page';
 import sitemap from './sitemap';
+import { Footer } from '../components/Footer';
 import { Header } from '../components/Header';
 import { MarketingDocument } from '../components/MarketingDocument';
+import { productPublicConfig } from '../lib/product-config.generated';
 
 type Route = {
   metadata?: Metadata;
@@ -119,6 +121,41 @@ it('links the English home and language alternative to their canonical destinati
   const enHeader = renderToStaticMarkup(<Header />);
   expect(enHeader).toMatch(/<a\b[^>]*href="\/"/);
   expect(enHeader).toMatch(/<a\b[^>]*href="\/ko"/);
+});
+
+describe('hosted products across the site', () => {
+  const { identity } = productPublicConfig;
+  const original = { ...identity };
+  afterEach(() => { Object.assign(identity, original); });
+
+  it.each(['en', 'ko'] as const)('leads both menus with Console and Desk and names them in the %s footer', (locale) => {
+    request.locale = locale;
+    request.pathname = path(locale, 'roadmap');
+    Object.assign(identity, { websiteUrl: 'https://robota.io', repositoryUrl: 'https://github.com/woojubb/robota' });
+    const menus = renderToStaticMarkup(<Header />).match(/<nav\b.*?<\/nav>/gu) ?? [];
+    expect(menus).toHaveLength(2);
+    const label = locale === 'ko' ? ko.common.nav.englishOnly.replace('{name}', 'Console') : 'Console';
+    for (const menu of menus) {
+      const [first, second] = menu.match(/<a\b.*?<\/a>/gu) ?? [];
+      expect(first).toContain('href="https://console.robota.io/"');
+      expect(first).toMatch(/hreflang="en"/iu);
+      expect(first).toContain(label);
+      expect(second).toContain(`href="https://desk.robota.io/${locale}"`);
+      expect(second.toLowerCase()).toContain(`hreflang="${locale}"`);
+      expect(second).toContain('Desk');
+    }
+    const footer = renderToStaticMarkup(<Footer />);
+    expect(footer).toContain(`Robota ${label}`);
+    expect(footer).toContain('Robota Desk');
+    expect(footer).toContain('href="https://console.robota.io/"');
+    expect(footer).toContain(`href="https://desk.robota.io/${locale}"`);
+  });
+
+  it('keeps hosted links out of other brands', () => {
+    const html = renderToStaticMarkup(<><Header /><Footer /></>);
+    expect(html).not.toContain('console.robota.io');
+    expect(html).not.toContain('desk.robota.io');
+  });
 });
 
 it('redirects only the English home aliases while preserving legacy documentation', () => {

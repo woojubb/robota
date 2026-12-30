@@ -1,12 +1,33 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-const identity = vi.hoisted(() => ({ displayName: 'Fixture', websiteUrl: 'https://example.test/' as string | undefined }));
+const identity = vi.hoisted(() => ({
+  displayName: 'Fixture',
+  websiteUrl: 'https://example.test/' as string | undefined,
+  repositoryUrl: undefined as string | undefined,
+}));
 vi.mock('./product-config.generated', () => ({ productPublicConfig: { identity } }));
 
 import { getMarketingHomeGraph, getMarketingPageGraph, getMarketingLocaleUrl, getMarketingMetadata, marketingPages } from './marketing';
 import { getLlmsIndex } from './llms';
 
-afterEach(() => { identity.websiteUrl = 'https://example.test/'; });
+afterEach(() => {
+  identity.websiteUrl = 'https://example.test/';
+  identity.repositoryUrl = undefined;
+});
+
+it.each(['en', 'ko'] as const)('features the hosted products only on the official %s homepage', (locale) => {
+  identity.websiteUrl = 'https://robota.io/';
+  expect(getMarketingMetadata(locale, 'home').description).not.toMatch(/Robota (Console|Desk)/);
+
+  identity.repositoryUrl = 'https://github.com/woojubb/robota';
+  const { title, description } = getMarketingMetadata(locale, 'home');
+  for (const name of ['Robota Console', 'Robota Desk', 'SDK', 'CLI']) {
+    expect(title).toEqual({ absolute: expect.stringContaining(name) });
+    expect(description).toContain(name);
+  }
+  expect(getMarketingHomeGraph(locale)!['@graph'][1]).toMatchObject({ description });
+  expect(getLlmsIndex()).toContain(description);
+});
 
 it.each([
   ['/', 'ko', '/ko'],

@@ -1,6 +1,7 @@
 {
   "common": {
     "nav": {
+      "englishOnly": "{name}(영문)",
       "whyProduct": "__PRODUCT_DISPLAY_NAME__ 소개",
       "showcase": "쇼케이스",
       "roadmap": "로드맵",
