@@ -4,9 +4,8 @@ import { ProductMark } from '@robota-sdk/product-design';
 import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { hostedProducts } from '@/lib/hostedProducts';
 import { productPublicConfig } from '@/lib/product-config.generated';
-import { getMarketingLocaleUrl, marketingPath, type MarketingLocale } from '@/lib/marketing';
+import { getMarketingLocaleUrl, hostedProducts, marketingPath, type MarketingLocale } from '@/lib/marketing';
 import enMessages from '@/messages/en.json';
 import koMessages from '@/messages/ko.json';
 

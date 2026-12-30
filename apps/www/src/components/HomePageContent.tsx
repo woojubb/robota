@@ -1,7 +1,6 @@
 import { MessagesSquare, MonitorDown, Server } from 'lucide-react';
-import { hostedProducts } from '@/lib/hostedProducts';
 import { productPublicConfig } from '@/lib/product-config.generated';
-import { marketingPath, type MarketingLocale } from '@/lib/marketing';
+import { hostedProducts, marketingPath, type MarketingLocale } from '@/lib/marketing';
 import { Assembly } from './Assembly';
 import { DeskFlight } from './DeskFlight';
 import { CodeBlock } from './CodeBlock';

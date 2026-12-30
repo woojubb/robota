@@ -2,9 +2,8 @@
 
 import { InternalLink } from './ui';
 import { useLocale, useTranslations } from 'next-intl';
-import { hostedProducts } from '@/lib/hostedProducts';
 import { productPublicConfig } from '@/lib/product-config.generated';
-import { marketingPath, type MarketingLocale } from '@/lib/marketing';
+import { hostedProducts, marketingPath, type MarketingLocale } from '@/lib/marketing';
 
 export function Footer() {
   const t = useTranslations('common');
