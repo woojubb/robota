@@ -33,6 +33,28 @@ For local writes, commit the effect and its receipt together. [The caller](src/c
 
 For `agent.run@1`, persist each caller tool result under its call ID before assembling the answer. An MCP call that asks for permission takes an approval decision from your application. The service executes an approved call. See the [capability examples](../agent-platform-robota/src/guides.ts). Store the terminal result before scheduling cleanup. Applications own approval, storage, retention and billing policies.
 
+### Decide and resume each application tool
+
+Run the [application example](../agent-platform-robota/src/__tests__/application-tools.ts) locally with Node 22.13 or later. The [return and booking cases](../agent-platform-robota/src/__tests__/application-tools.test.ts) reopen a private SQLite file. The [library case](../agent-platform-robota/src/__tests__/application-tools-client.test.ts) drops both HTTP responses after a real local gateway accepts a renewal answer. No external credentials are needed.
+
+```sh
+pnpm --filter ./packages/agent-platform-robota exec vitest run application-tools
+```
+
+1. Resolve the project, run and opaque `endUserId` from the authenticated session and the original app record. Authorize access on every request. Call `resume` for the observed action. The app validates each target and chooses review, explicit automatic permission or refusal within its policy. Include the resource, connection and policy revisions in `version`. Change it even when a setting is restored.
+2. For `waiting`, show the matching operation for each ticket. Accept one decision at a time from the authorized reviewer. The ticket identifies the question. It grants no permission. Keep settings, raw records and tickets private. The example waits for all decisions before starting work.
+3. Recheck permission and the expected version at the destination. Save a unique operation key before sending. If a call throws or returns `unknown`, resume without the old button reply. Look up that key until the service confirms the outcome. Never turn missing evidence into failure or retry the write. Concurrent updates require a fresh read.
+4. Send the saved batch only for the same live action. The SDK can repeat the same POST once after transport loss and check the run for progress. A later `resume` reads the run first. If it advanced, follow the new state. After cancellation, expiry or a stale decision, stop dispatch and reconcile outstanding operations separately. Cancellation cannot undo a committed write.
+
+| Local observation | Entry sent for that call |
+| --- | --- |
+| Function approved, execution pending or uncertain | Hold the batch. |
+| Function completed | `{ toolCallId, output }` with the confirmed result. |
+| Reviewer declined, review timed out, call cancelled, policy refused or execution failed definitively | `{ toolCallId, output: { status }, isError: true }` while the action is live. The example uses `declined`, `expired`, `cancelled`, `blocked` and `failed` respectively. A refusal ends the call. |
+| A call with `server` | `{ toolCallId, approve }`, with an optional safe reason for refusal. Console performs approved MCP calls. |
+
+These labels are application data. The wire format stays the same. For synchronous local writes, keep using the caller's `host.ready` check and transaction above. Put asynchronous work outside that transaction.
+
 ## Retire a run ID before cleanup
 
 Use `PlatformClient.retireRun(runId, originalSubmitBody)` even when the initial response never arrived. Retiring an absent ID starts no run and protects against a delayed PUT. A retired ID stays blocked after deletion. If submission or retirement fails with `run_conflict`, **leave that run untouched**. Keep unresolved cleanup pending.
