@@ -183,91 +183,101 @@
     }
   },
   "roadmap": {
-    "title": "Roadmap",
-    "description": "__PRODUCT_DISPLAY_NAME__ SDK and CLI are in",
-    "descriptionHighlight": "public beta",
-    "descriptionSuffix": ". Shipped examples, plans and explorations are separated below.",
-    "lastUpdated": "For current development, see",
-    "githubIssues": "GitHub Issues ↗",
+    "title": "Product roadmap",
+    "intro": "We want agents to improve __PRODUCT_DISPLAY_NAME__ itself. First, we need fixes that work across apps, web tasks you can interrupt and services that hold up under load.",
+    "reviewed": "Reviewed {date}",
+    "timing": "Priorities can change. No release dates are set.",
+    "filter": "Filter priorities by product area",
+    "areas": {
+      "all": "All areas",
+      "development": "SDK & CLI",
+      "apps": "Apps",
+      "platform": "Platform"
+    },
+    "suggest": "Suggest an idea",
     "now": {
-      "title": "Shipped in an earlier beta",
-      "subtitle": "Examples recorded for beta.67; this is a historical release snapshot, not a list of current work.",
-      "tableHeaders": [
-        "Feature",
-        "Status",
-        "Release"
-      ],
-      "statusDone": "Done",
-      "statusPlanned": "Planned",
-      "items": [
-        {
-          "feature": "Context warning banner (70% / 90%)",
-          "status": "done",
-          "release": "beta.67"
-        },
-        {
-          "feature": "/compact result summary",
-          "status": "done",
-          "release": "beta.67"
-        },
-        {
-          "feature": "3-level permission memory (session / project)",
-          "status": "done",
-          "release": "beta.67"
-        },
-        {
-          "feature": "__PRODUCT_CLI_NAME__ init project setup command",
-          "status": "done",
-          "release": "beta.67"
-        },
-        {
-          "feature": "Plugin development guide + directory",
-          "status": "done",
-          "release": "beta.67"
-        },
-        {
-          "feature": "Changelog page",
-          "status": "done",
-          "release": "beta.67"
-        },
-        {
-          "feature": "? key keyboard shortcut overlay",
-          "status": "done",
-          "release": "beta.67"
-        },
-        {
-          "feature": "--dry-run flag (plan-only preview)",
-          "status": "done",
-          "release": "beta.67"
-        }
-      ]
+      "title": "Now",
+      "caption": "What we’re testing",
+      "detail": "What we’re checking",
+      "development": {
+        "title": "Share fixes across the SDK and CLI",
+        "why": "A fix for a session bug should reach both your app and the terminal.",
+        "check": "We’re checking which packages handle the same work twice. Moving that code to one package must preserve public imports and session behavior in both places.",
+        "link": "Follow the SDK review"
+      },
+      "apps": {
+        "title": "Follow a web task across pages",
+        "why": "Desk can follow a link. A search page that updates in place is harder to read.",
+        "check": "Can Desk find the requested result after a page changes, stay on the chosen site and hand control back for sign-in? We’re comparing completed tasks, time and cost.",
+        "link": "See the browser trials"
+      },
+      "platform": {
+        "title": "Measure search at peak demand",
+        "why": "When many people ask at once, a single fast answer tells you little about the wait.",
+        "check": "One test project completed 44 of 44 live requests. We still need to check sustained throughput and provider limits before other projects can count on that capacity.",
+        "link": "See the load tests"
+      }
     },
     "next": {
       "title": "Next",
-      "subtitle": "Planned work; availability and timing may change.",
-      "items": [
-        "Release readiness — address critical bugs and verify core SDK and CLI journeys before considering a stable release",
-        "Official GitHub Action — run __PRODUCT_DISPLAY_NAME__ as a CI bot in any workflow",
-        "Official plugins starter pack — community plugin templates: logging, Slack alerts, cost tracking, Linear integration, Datadog metrics"
-      ]
+      "caption": "What needs to happen first",
+      "detail": "What has to happen first",
+      "development": {
+        "title": "Release readiness for the SDK and CLI",
+        "why": "Developers need to know that upgrading won’t strand a conversation or break a tool.",
+        "check": "Before a stable release, verify installation, tool permissions and session recovery on supported systems. Resolve critical failures found in those journeys.",
+        "link": "View release checks"
+      },
+      "apps": {
+        "title": "Use tools inside Desktop",
+        "why": "Adjust a value in a tool’s own view without copying it into another window.",
+        "check": "A preview passed a simple approval test. The stable desktop app still needs to isolate the tool view and keep a denied action from changing anything.",
+        "link": "Follow Desktop testing"
+      },
+      "platform": {
+        "title": "Reserve capacity for busy apps",
+        "why": "A service should know how many simultaneous runs it can accept before a busy day.",
+        "check": "Wider access depends on sustained load tests and verified provider capacity. A trial allocation changes no other project’s limits.",
+        "link": "Read the platform limits"
+      }
     },
-    "later": {
-      "title": "Later — Exploration",
-      "subtitle": "Exploratory ideas, with no commitment on availability or timing.",
-      "items": [
-        "Hosted experience — managed sessions and team sharing",
-        "Session share links (share a conversation URL)",
-        "Multi-agent visual canvas in the terminal",
-        "Native VS Code extension (beyond the current CLI)",
-        "Enterprise SSO and audit logs"
-      ]
+    "explore": {
+      "title": "Exploring",
+      "caption": "Ideas under consideration",
+      "detail": "The open question",
+      "development": {
+        "title": "Can an agent improve its next run?",
+        "why": "A patch can fix one example and still fail on the next project.",
+        "check": "Compare the original and patched agent on tasks neither has seen. Count finished work, check for regressions and keep human review before merging.",
+        "link": "Read the early results"
+      },
+      "apps": {
+        "title": "Share part of a conversation",
+        "why": "A teammate might need one decision without the rest of your session.",
+        "check": "Could you preview exactly what a link reveals, hide private tool results and revoke access later? Which parts would you share?",
+        "link": "Discuss session sharing"
+      },
+      "platform": {
+        "title": "Trace team approvals",
+        "why": "When an agent changes something, a team may need to know who authorized it.",
+        "check": "What is the smallest record that can explain an action without saving a private prompt or a tool’s full response?",
+        "link": "Discuss audit history"
+      }
     },
-    "vote": {
-      "title": "Vote and Suggest",
-      "description": "Use GitHub Discussions to suggest work and the issue tracker to follow current decisions.",
-      "githubDiscussions": "GitHub Discussions ↗",
-      "openIssues": "Open Issues ↗"
-    }
+    "available": "Available today",
+    "current": "Try these in the public beta. Check the release notes for version details.",
+    "guides": {
+      "development": "Require a check before a CLI goal can finish",
+      "apps": "See when Desk hands the browser back to you",
+      "platform": "Estimate usage across your projects"
+    },
+    "english": "English",
+    "releases": "Release notes",
+    "feedback": "What’s holding you back?",
+    "request": "Tell us what you tried, where you got stuck and what a good result would look like.",
+    "issues": "Browse issues",
+    "vision": "Read the vision",
+    "jump": "Jump to a horizon"
   },
   "showcase": {
     "title": "A first-party __PRODUCT_DISPLAY_NAME__ example",

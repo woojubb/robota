@@ -1,0 +1,342 @@
+.roadmap {
+  --gutter: clamp(1rem, 2vw, 1.6rem);
+  --inset: clamp(1rem, 1.7vw, 1.4rem);
+  width: min(100% - 3rem, 69rem);
+  margin-inline: auto;
+  padding-bottom: 5rem;
+  line-height: 1.5;
+}
+:lang(ko).roadmap {
+  word-break: keep-all;
+}
+.map-intro {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  align-items: center;
+  column-gap: 3rem;
+  padding-block: 1.5rem 2.3rem;
+}
+.map-intro h1 {
+  font-size: clamp(3rem, 5.3vw, 4.75rem);
+  font-weight: 650;
+  letter-spacing: -.055em;
+  line-height: 1.07;
+  text-wrap: balance;
+}
+.map-intro p {
+  max-width: 35rem;
+  margin-block: 1.1rem;
+  font-size: clamp(1.04rem, 1.4vw, 1.18rem);
+  color: var(--muted-foreground);
+  text-wrap: pretty;
+}
+.map-intro time {
+  font: 500 .77rem/1.5 var(--font-ibm-plex-mono), monospace;
+  color: var(--muted-foreground);
+}
+.routeMapArt {
+  width: 100%;
+  height: auto;
+}
+.map-toolbar,
+.map-toolbar fieldset,
+.map-toolbar label,
+.map-lane h2,
+.map-topic-area,
+.map-link,
+.map-available li {
+  display: flex;
+  align-items: center;
+}
+.map-toolbar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+  padding: .9rem 0;
+  border-block: 1px solid var(--border);
+}
+.map-toolbar fieldset {
+  flex-wrap: wrap;
+  gap: .25rem;
+  min-width: 0;
+}
+.map-toolbar label {
+  justify-content: center;
+  position: relative;
+  min-height: 2.75rem;
+  padding-inline: 1.1rem;
+  cursor: pointer;
+  font-size: .93rem;
+  font-weight: 600;
+  border-radius: 2rem;
+  color: var(--muted-foreground);
+}
+.map-toolbar label:hover {
+  background: var(--muted);
+}
+.map-toolbar label:has(:checked) {
+  color: var(--background);
+  background: var(--foreground);
+}
+.map-toolbar label:has(:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.map-toolbar p,
+.map-lane > p {
+  font-size: .91rem;
+  color: var(--muted-foreground);
+}
+
+/* Keep the entire plan readable in older browsers, even without scripting. */
+@supports not selector(:has(*)) {
+  .map-toolbar fieldset { display: none; }
+}
+.map-toolbar:has([value="development"]:checked) ~ .map-board details:not([data-area="development"]),
+.map-toolbar:has([value="apps"]:checked) ~ .map-board details:not([data-area="apps"]),
+.map-toolbar:has([value="platform"]:checked) ~ .map-board details:not([data-area="platform"]) {
+  display: none;
+}
+.map-jumps {
+  display: none;
+}
+.map-board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gutter);
+  margin-block: 2.2rem 3.5rem;
+}
+.roadmap h2 {
+  font-size: 1.55rem;
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -.035em;
+}
+.map-lane {
+  --station: var(--primary);
+  --path: solid;
+}
+.map-lane[data-horizon="next"] {
+  --station: light-dark(#975307, #f6c45f);
+  --path: dashed;
+}
+.map-lane[data-horizon="explore"] {
+  --station: light-dark(#7353ac, #c3adf9);
+  --path: dotted;
+}
+.map-lane h2 {
+  gap: .75rem;
+  scroll-margin-top: 6rem;
+}
+.map-lane h2::before {
+  content: '';
+  box-sizing: border-box;
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--station);
+  border-radius: 50%;
+}
+.map-lane[data-horizon="now"] h2::before {
+  background: var(--station);
+  box-shadow: 0 0 0 4px var(--muted);
+}
+.map-lane[data-horizon="next"] h2::before {
+  background: linear-gradient(90deg, var(--station) 50%, transparent 50%);
+}
+.map-lane[data-horizon="explore"] h2::before {
+  transform: rotate(45deg) scale(.85);
+  border-radius: .15rem;
+}
+.map-lane h2::after {
+  content: '';
+  flex: 1;
+  border-top: 2px var(--path) color-mix(in srgb, var(--station) 45%, var(--background));
+}
+.map-lane > p {
+  margin: .4rem 0 1.2rem;
+}
+.map-topic {
+  margin-top: .85rem;
+  border-radius: .9rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+}
+.map-topic[open],
+.map-topic:hover {
+  border-color: var(--station);
+}
+.map-topic summary {
+  display: block;
+  cursor: pointer;
+  padding: var(--inset);
+  list-style: none;
+  border-radius: inherit;
+}
+.map-topic summary::-webkit-details-marker {
+  display: none;
+}
+.map-topic-area {
+  gap: .45rem;
+  color: var(--station);
+  font-weight: 650;
+  font-size: .86rem;
+}
+.map-toggle {
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+.map-topic[open] .map-toggle {
+  transform: rotate(45deg);
+}
+.map-topic summary strong {
+  display: block;
+  font-size: clamp(1.16rem, 1.65vw, 1.33rem);
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.022em;
+  margin-block: 1rem .5rem;
+  text-wrap: pretty;
+}
+.map-why,
+.map-evidence p {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: .97rem;
+  text-wrap: pretty;
+}
+.map-evidence {
+  padding-block: 1rem .65rem;
+  border-top: 1px solid var(--border);
+  margin-inline: var(--inset);
+  font-size: .92rem;
+}
+.map-evidence p {
+  margin: .4rem 0;
+}
+.map-link {
+  gap: .35rem;
+  width: fit-content;
+  min-height: 44px;
+  color: var(--primary);
+  font-weight: 650;
+  font-size: .94rem;
+}
+.map-link:hover {
+  text-decoration: underline;
+  text-underline-offset: .22rem;
+}
+.map-available svg,
+.map-link svg,
+.map-language {
+  flex: none;
+}
+.map-language {
+  font-size: .77rem;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.map-available,
+.map-feedback {
+  display: grid;
+  gap: 1.5rem 3rem;
+  align-items: center;
+  grid-template-columns: 2fr 3fr;
+  padding: clamp(1.4rem, 3vw, 2.5rem);
+}
+.map-available {
+  background: var(--muted);
+  border-radius: 1.1rem;
+}
+.map-available li {
+  gap: .85rem;
+  color: var(--primary);
+  padding: .28rem 0;
+}
+.map-available li + li {
+  border-top: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
+}
+.map-available p,
+.map-feedback p {
+  color: var(--muted-foreground);
+  margin-top: .7rem;
+}
+.map-feedback {
+  padding-bottom: 0;
+}
+.map-feedback > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.35rem;
+  justify-content: flex-end;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .routeMapArt .routeMapPin {
+    transform-origin: 215px 136px;
+    animation: map-arrive .8s ease-out;
+  }
+  @keyframes map-arrive {
+    from { transform: translateY(-10px); }
+    65% { transform: translateY(2px); }
+  }
+  .map-toggle,
+  .map-topic,
+  .map-toolbar label {
+    transition: transform .2s ease, border-color .2s ease, background-color .2s ease;
+  }
+  .map-topic:hover { transform: translateY(-2px); }
+}
+/* Line up each product across horizons. An expanded entry needs space only in its own column. */
+@media (min-width: 46.01rem) {
+  @supports (grid-template-rows: subgrid) {
+    .map-board:not(:has(details[open])) .map-lane {
+      display: grid;
+      grid-row: span 5;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+    }
+    .map-topic:not([open]) summary { height: 100%; }
+    .map-lane > p { margin-bottom: .35rem; }
+  }
+}
+@media (max-width: 54rem) {
+  .map-intro { grid-template-columns: 3fr 2fr; gap: 1.2rem; }
+  .map-intro h1 { font-size: 6vw; }
+  .map-available, .map-feedback { grid-template-columns: 1fr 1fr; }
+  .map-feedback > div:last-child { justify-content: flex-start; }
+  .map-toolbar p { font-size: .84rem; }
+}
+@media (max-width: 46rem) {
+  .roadmap { width: calc(100% - 2.5rem); padding-bottom: 3rem; }
+  .map-intro, .map-board, .map-available, .map-feedback { grid-template-columns: minmax(0, 1fr); }
+  .map-intro {
+    padding-block: .8rem 1.3rem;
+    grid-template-columns: 1.2fr 1fr;
+    gap: .9rem .25rem;
+  }
+  .map-intro > div { display: contents; }
+  .map-intro h1 { font-size: clamp(2.1rem, 9.6vw, 3rem); }
+  .map-intro p, .map-intro time { grid-column: 1 / -1; margin: 0; }
+  .routeMapArt { grid-area: 1 / 2; width: min(100%, 13rem); justify-self: end; }
+  .map-toolbar { gap: .65rem; }
+  .map-toolbar fieldset { width: 100%; gap: .1rem; }
+  .map-toolbar label { flex: auto; padding-inline: .35rem; font-size: .88rem; min-height: 44px; }
+  .map-jumps {
+    display: flex;
+    justify-content: space-between;
+    padding: .45rem 0;
+  }
+  .map-jumps a {
+    display: flex;
+    align-items: center;
+    gap: .2rem;
+    min-height: 44px;
+    font-size: .89rem;
+    font-weight: 650;
+    color: var(--primary);
+  }
+  .map-board { gap: 2.2rem; margin-block: .8rem 2.5rem; }
+  .map-topic summary strong { margin-top: .7rem; }
+  .map-available, .map-feedback { gap: 1rem; }
+  .map-feedback { padding-inline: 0; }
+}
