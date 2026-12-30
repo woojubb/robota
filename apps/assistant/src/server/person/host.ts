@@ -91,7 +91,7 @@ export function createHost(
   const platform = new PlatformClient({
     baseUrl: env.PLATFORM_URL,
     token: env.PLATFORM_KEY,
-    fetch(input, init) {
+    async fetch(input, init) {
       // Only the server-composed submission can carry the grant. Never store it in the run.
       const access = env.TEST_BROWSER_ACCESS;
       if (access && init?.method === 'PUT' && typeof init.body === 'string') {
@@ -107,7 +107,13 @@ export function createHost(
           ) throw new Error('Test browser unavailable');
           const headers = new Headers(init.headers);
           headers.set('x-robota-browser-access', access);
-          return fetch(input, { ...init, redirect: 'error', headers });
+          // This Worker date accepts manual redirects. Never forward the grant or trust a redirect body.
+          const response = await fetch(input, { ...init, redirect: 'manual', headers });
+          if (response.status >= 300 && response.status < 400) {
+            await response.body?.cancel();
+            throw new Error('Test browser unavailable');
+          }
+          return response;
         }
       }
       return fetch(input, init);

@@ -306,6 +306,6 @@ describe('transport for an authorized test renderer', () => {
       expect(String(init?.body)).not.toContain(key);
       return new Headers(init?.headers).get('x-robota-browser-access');
     })).toEqual([null, key, null]);
-    expect(send.mock.calls[1]?.[1]?.redirect).toBe('error');
+    expect(send.mock.calls[1]?.[1]?.redirect).toBe('manual');
   });
 });

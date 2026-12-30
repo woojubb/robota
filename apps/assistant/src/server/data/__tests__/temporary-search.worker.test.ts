@@ -2,6 +2,6 @@ import { expect, it } from 'vitest';
 
 import { checkSearchRuntime } from '../../../../scripts/search-runtime.mjs';
 
-it('executes the real Desk search in Workers and never follows a redirect', () => {
+it('runs Desk search and authorized browser submissions in Workers without following redirects', () => {
   expect(checkSearchRuntime()).toContain('native fetch passed');
 });

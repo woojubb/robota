@@ -11,9 +11,17 @@ import { buildSync } from 'esbuild';
 // Node accepts fetch options that Workers may reject before making the first request.
 const desk = `
   import { createTemporarySearch } from '../src/server/data/temporary-search.ts';
+  import { createHost } from '../src/server/person/host.ts';
   export default {
     async test() {
       const search = createTemporarySearch('fixture');
+      const host = createHost({
+        PLATFORM_URL: 'https://platform.invalid',
+        PLATFORM_KEY: 'fixture',
+        TEST_BROWSER_ACCESS: 't'.repeat(43),
+        TEST_BROWSER_USERS: 'owner'
+      }, () => ({ person: 'fixture', endUser: 'owner' }), () => {});
+      if (!host.testBrowserAllowed('test@example.org')) throw new Error('Missing browser access');
       for (const status of [200, 302, 307]) {
         const results = await search(String(status)).catch(error => error.message);
         const calls = await (await fetch('https://fixture.invalid/count')).json();
@@ -21,6 +29,16 @@ const desk = `
         if (status === 200) {
           if (results.length !== 1 || results[0].title !== 'Found') throw new Error('Missing hit');
         } else if (results !== 'Lookup unavailable') throw new Error('Accepted redirect ' + status);
+
+        const run = await host.platform.putRun('browser-' + status, {
+          capability: 'agent.run@1', endUserId: 'owner',
+          request: { input: 'View', web: { browser: true, browserHost: 'test' } }
+        }).catch(error => error.code);
+        const sent = await (await fetch('https://fixture.invalid/count')).json();
+        // The client retries an unanswered PUT once at its original destination.
+        if (status === 200) {
+          if (run.id !== 'browser-200' || sent !== 1) throw new Error('Missing browser submission');
+        } else if (run !== 'network' || sent !== 2) throw new Error('Unsafe browser redirect ' + status);
       }
       console.log('desk-search-cases-completed');
     }
@@ -38,6 +56,16 @@ const provider = `
       }
       // Count even rejected second hops, including a 302 that changes POST to GET.
       calls++;
+      if (request.url.startsWith('https://platform.invalid/v1/runs/browser-')) {
+        if (request.method !== 'PUT' || request.headers.get('authorization') !== 'Bearer fixture' ||
+            request.headers.get('x-robota-browser-access') !== 't'.repeat(43))
+          return new Response(null, { status: 403 });
+        const status = Number(request.url.split('-').pop());
+        if (status === 200) return Response.json({ id: 'browser-200' });
+        // Untrusted redirect bodies must never become a platform error or a result.
+        return Response.json({ error: { code: 'forbidden' } },
+          { status, headers: { location: 'https://other.invalid/' } });
+      }
       if (request.url !== 'https://api.search.brave.com/res/v1/web/search' ||
           request.method !== 'POST' || request.headers.get('X-Subscription-Token') !== 'fixture')
         return new Response(null, { status: 403 });
@@ -91,8 +119,8 @@ export function checkSearchRuntime() {
     });
     if (run.error) throw run.error;
     if (run.status !== 0 || !(run.stdout + run.stderr).includes('desk-search-cases-completed'))
-      throw new Error('Native search preflight failed: ' + run.stderr);
-    return 'Desk temporary search: native fetch passed (synthetic 200, 302 and 307, one outbound request each)';
+      throw new Error('Native search and browser preflight failed: ' + run.stderr);
+    return 'Desk search and browser submission: native fetch passed (synthetic 200, 302 and 307, no redirects followed)';
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
