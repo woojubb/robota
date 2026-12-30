@@ -640,6 +640,7 @@ td .mono {
   color: var(--muted);
 }
 .code .copy {
+  flex-shrink: 0;
   margin-left: auto;
 }
 .copy,
