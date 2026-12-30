@@ -1,5 +1,19 @@
 # @robota-sdk/agent-session
 
+## 3.9.0
+### Minor Changes
+
+- Share session error codes across clients and hosts. Generate safe IDs with `createSessionId` from the session package and reuse its Node record handling.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-os@3.5.1
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-interface@3.9.0
+
 ## 3.8.1
 ### Patch Changes
 

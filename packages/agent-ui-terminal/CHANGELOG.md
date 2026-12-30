@@ -1,5 +1,22 @@
 # @robota-sdk/agent-ui-terminal
 
+## 3.6.0
+### Minor Changes
+
+- fac8a66: Hosts can import `sanitizeThemeProse` and `isUserReadRequest` from `@robota-sdk/agent-ui-terminal/noninteractive` without loading the terminal renderer. Both entries recognize the same user-initiated reads.
+
+### Patch Changes
+
+- Keep client subscriptions consistent across reconnects and screen changes. Web requests share request identity and session error codes.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-framework@3.11.0
+  - @robota-sdk/agent-interface@3.9.0
+  - @robota-sdk/agent-transport@4.4.3
+
 ## 3.5.3
 ### Patch Changes
 

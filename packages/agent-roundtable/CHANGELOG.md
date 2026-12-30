@@ -1,5 +1,10 @@
 # @robota-sdk/agent-roundtable
 
+## 3.5.0
+### Minor Changes
+
+- Use the participant entry for shared turn rendering, quoting and ordered deltas independently of the scheduler. Test stores with simulated process interruption through the testing entry.
+
 ## 3.4.1
 ### Patch Changes
 
