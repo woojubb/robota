@@ -16,6 +16,7 @@ const breakdown = {
   modelCall: 2,
   promptTokens: 10800,
   completionTokens: 1900,
+  webSearches: 1,
   webLookupSearches: 1,
   paidSearch: 1,
   webChargeMicroUsd: 5000,
@@ -33,6 +34,7 @@ function fixture({
   allowed = true,
   slots = 6,
   answer = result,
+  steps = [{ type: 'tool_call', id: 'call', name: 'web_search' }, answer] as object[],
   limit = 0,
   delay = 18000,
   cut = false,
@@ -89,7 +91,7 @@ function fixture({
       ...(!failed ? { usage } : {}),
       capability,
       result: { modelCalls: 2, output: 'private output', cut },
-      steps: [{ type: 'tool_call', id: 'call', name: 'web_search' }, answer],
+      steps,
     });
   });
   vi.useFakeTimers({ now: new Date('2026-12-29T10:00:00Z') });
@@ -148,6 +150,53 @@ it('allows a single measured calibration without treating it as sustained throug
     chargeMicroUsd: 7000,
   });
 });
+it('distinguishes a locally blocked duplicate from missing search evidence', async () => {
+  const call = {
+    type: 'tool_call',
+    name: 'web_search',
+    id: 'call',
+    arguments: { query: 'public question' },
+  };
+  const duplicate = { ...call, id: 'duplicate' };
+  const blocked = {
+    type: 'tool_result',
+    id: duplicate.id,
+    name: call.name,
+    isError: true,
+    output: 'No searches are left in this run. Say which facts you could not verify.',
+  };
+  const steps = [call, duplicate, result, blocked];
+  const report = await fixture({ steps }).measure('pilot');
+  expect(report).toMatchObject({
+    completed: 1,
+    paidSearches: 1,
+    blockedDuplicateSearches: 1,
+    chargeMicroUsd: 7000,
+    webChargeMicroUsd: 5000,
+  });
+  expect(JSON.stringify(report)).not.toContain('public question');
+  for (const options of [
+    { steps, detail: { webSearches: 2 } },
+    { steps, detail: { webLookupSearches: 2 } },
+    { steps, detail: { paidSearch: 2 } },
+    { steps: [call, duplicate, { ...result, sources: [] }, blocked] },
+    { steps: [call, duplicate, result, { ...blocked, output: 'other error' }] },
+    { steps: [call, duplicate, result, { ...blocked, isError: false }] },
+    { steps: [call, duplicate, result, { ...blocked, sources: result.sources }] },
+    { steps: [call, duplicate, result, { ...blocked, id: 'missing' }] },
+    { steps: [call, call, result, { ...blocked, id: call.id }] },
+    { steps: [call, { ...duplicate, arguments: { query: 'different' } }, result, blocked] },
+    { steps: [call, duplicate, result] },
+    { steps: [call, duplicate, result, { ...result, id: duplicate.id }] },
+    { steps: [call, duplicate, result, blocked, blocked] },
+  ]) {
+    const invalid = await fixture(options).measure('pilot');
+    expect(invalid.failure).toBeDefined();
+    expect(invalid.completed).toBe(0);
+    expect(invalid.budget).toMatchObject({ started: 1, chargeMicroUsd: 7000, pending: 0 });
+  }
+});
+
 it('stops arrivals at the first failure, drains all in flight and never retries', async () => {
   for (const config of [
     { detail: { webUnstatedCharges: 1 } },
