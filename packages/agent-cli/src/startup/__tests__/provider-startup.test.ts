@@ -313,6 +313,31 @@ describe('provider startup', () => {
     },
   );
 
+  it('refuses project-local setup when only the user store is authorized', async () => {
+    const home = join(TMP_BASE, 'user-only');
+    const productRuntime = createTestProductRuntime('test-product', { HOME: home });
+    const path = productRuntime.layout.userPaths.settings;
+    writeJson(path, { language: 'en' });
+    const before = readFileSync(path, 'utf8');
+    const setup = ['--configure-provider', 'new', '--type', 'openai', '--model', 'test'];
+
+    await expect(
+      runProjectSetupWithoutStores({
+        cwd: home,
+        args: parseCliArgs([
+          ...setup,
+          '--api-key-env',
+          'FIXTURE_KEY',
+          '--settings-scope',
+          'project-local',
+        ]),
+        startOptions: { productRuntime },
+        terminal: NOOP_TERMINAL,
+      }),
+    ).rejects.toThrow('No authorized project-local settings store is available.');
+    expect(readFileSync(path, 'utf8')).toBe(before);
+  });
+
   it('keeps settings untouched when the standalone provider setup receives a literal native credential', async () => {
     const home = join(TMP_BASE, 'native-flags');
     const productRuntime = createTestProductRuntime('test-product', {
