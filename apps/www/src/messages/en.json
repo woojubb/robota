@@ -184,8 +184,8 @@
   },
   "roadmap": {
     "title": "Product roadmap",
-    "intro": "We want agents to improve __PRODUCT_DISPLAY_NAME__ itself. First, we need fixes that work across apps, web tasks you can interrupt and services that hold up under load.",
-    "reviewed": "Reviewed {date}",
+    "intro": "We want agents to improve __PRODUCT_DISPLAY_NAME__ itself. That starts with recovering interrupted work, checking results against sources and learning from failures on new tasks.",
+    "reviewed": "Priorities reviewed {date}",
     "timing": "Priorities can change. No release dates are set.",
     "filter": "Filter priorities by product area",
     "areas": {
@@ -197,48 +197,48 @@
     "suggest": "Suggest an idea",
     "now": {
       "title": "Now",
-      "caption": "What we’re testing",
-      "detail": "What we’re checking",
+      "caption": "Problems to solve first",
+      "detail": "How we’ll check",
       "development": {
-        "title": "Share fixes across the SDK and CLI",
-        "why": "A fix for a session bug should reach both your app and the terminal.",
-        "check": "We’re checking which packages handle the same work twice. Moving that code to one package must preserve public imports and session behavior in both places.",
-        "link": "Follow the SDK review"
+        "title": "Resume interrupted work safely",
+        "why": "Reconnect to a session without sending a message or running a tool twice.",
+        "check": "Stop the agent before, during and after a tool call. The SDK and CLI must agree on what ran, ask when the outcome is unknown and never repeat an external write on their own.",
+        "link": "Read the session recovery rules"
       },
       "apps": {
-        "title": "Follow a web task across pages",
-        "why": "Desk can follow a link. A search page that updates in place is harder to read.",
-        "check": "Can Desk find the requested result after a page changes, stay on the chosen site and hand control back for sign-in? We’re comparing completed tasks, time and cost.",
+        "title": "Hand a web task back to Desk",
+        "why": "Sign in yourself, then let Desk find the right result even if the page changed.",
+        "check": "Try 20 tasks with changing pages and sign-in handoffs. Aim for at least 18 completions, no clicks on stale screens and no trips outside the allowed sites. Record time and cost.",
         "link": "See the browser trials"
       },
       "platform": {
-        "title": "Measure search at peak demand",
-        "why": "When many people ask at once, a single fast answer tells you little about the wait.",
-        "check": "One test project completed 44 of 44 live requests. We still need to check sustained throughput and provider limits before other projects can count on that capacity.",
+        "title": "Keep search reliable at peak load",
+        "why": "App teams need to know how long searches take and what they cost when requests arrive together.",
+        "check": "One trial completed 44 of 44 requests. Before offering sustained capacity, repeat the workload across projects, check provider limits and reconcile retries against usage records.",
         "link": "See the load tests"
       }
     },
     "next": {
       "title": "Next",
-      "caption": "What needs to happen first",
+      "caption": "Work that depends on those results",
       "detail": "What has to happen first",
       "development": {
-        "title": "Release readiness for the SDK and CLI",
-        "why": "Developers need to know that upgrading won’t strand a conversation or break a tool.",
-        "check": "Before a stable release, verify installation, tool permissions and session recovery on supported systems. Resolve critical failures found in those journeys.",
-        "link": "View release checks"
+        "title": "Release readiness on unfamiliar tasks",
+        "why": "Find regressions before an upgrade interrupts a conversation or breaks a tool.",
+        "check": "Once runs can be replayed safely, compare both versions on 20 held-out tasks, three times each. Check the tool path, final result and cost. A critical regression blocks a recommendation.",
+        "link": "Explore the evaluation suite"
       },
       "apps": {
-        "title": "Use tools inside Desktop",
-        "why": "Adjust a value in a tool’s own view without copying it into another window.",
-        "check": "A preview passed a simple approval test. The stable desktop app still needs to isolate the tool view and keep a denied action from changing anything.",
-        "link": "Follow Desktop testing"
+        "title": "Research you can steer and verify",
+        "why": "Choose the sources, adjust the plan mid-search and get a report with evidence for each claim.",
+        "check": "First preserve completed steps when someone changes the plan. Check each claim against its source, flag gaps and keep private material out of public searches.",
+        "link": "Read how web access works"
       },
       "platform": {
-        "title": "Reserve capacity for busy apps",
-        "why": "A service should know how many simultaneous runs it can accept before a busy day.",
-        "check": "Wider access depends on sustained load tests and verified provider capacity. A trial allocation changes no other project’s limits.",
-        "link": "Read the platform limits"
+        "title": "Carry decisions across tool views",
+        "why": "Approve a specific action once and see the same decision in the app and the service.",
+        "check": "After safe recovery, distinguish a question from an approval or an external result. A changed request, a different user or a revoked grant must never inherit an earlier approval.",
+        "link": "Read the tool approval contract"
       }
     },
     "explore": {
@@ -246,22 +246,22 @@
       "caption": "Ideas under consideration",
       "detail": "The open question",
       "development": {
-        "title": "Can an agent improve its next run?",
-        "why": "A patch can fix one example and still fail on the next project.",
-        "check": "Compare the original and patched agent on tasks neither has seen. Count finished work, check for regressions and keep human review before merging.",
+        "title": "Can an agent repair its own patch?",
+        "why": "A failed check should give an agent enough context to propose a better fix.",
+        "check": "Could an isolated retry reproduce the failure and attach new checks to the exact revision? Limit retries, discard stale results and leave the merge decision to a person.",
         "link": "Read the early results"
       },
       "apps": {
-        "title": "Share part of a conversation",
-        "why": "A teammate might need one decision without the rest of your session.",
-        "check": "Could you preview exactly what a link reveals, hide private tool results and revoke access later? Which parts would you share?",
-        "link": "Discuss session sharing"
+        "title": "Briefings you can pause and share",
+        "why": "Follow a changing topic, then share the finding without sharing the whole conversation.",
+        "check": "Could a paused schedule resume without duplicate messages? Preview the selected findings and sources, exclude private tool output and allow access to be revoked.",
+        "link": "Discuss recurring briefings"
       },
       "platform": {
-        "title": "Trace team approvals",
-        "why": "When an agent changes something, a team may need to know who authorized it.",
-        "check": "What is the smallest record that can explain an action without saving a private prompt or a tool’s full response?",
-        "link": "Discuss audit history"
+        "title": "Explain an action without its private data",
+        "why": "Teams need to trace who authorized an action and what it cost.",
+        "check": "Can a small record connect the approval, tool result, time and cost without storing prompts or private responses? Keep missing usage distinct from zero.",
+        "link": "See the telemetry boundaries"
       }
     },
     "available": "Available today",
@@ -277,7 +277,20 @@
     "request": "Tell us what you tried, where you got stuck and what a good result would look like.",
     "issues": "Browse issues",
     "vision": "Read the vision",
-    "jump": "Jump to a horizon"
+    "jump": "Jump to a horizon",
+    "progress": {
+      "heading": "Development activity",
+      "basis": "Last {total, plural, one {# change} other {# changes}} on main",
+      "date": "Through {date} UTC",
+      "method": "Each mark is a change to related code or tests, with the newest on the right. Open a card for the commits. A change alone doesn’t establish that a feature works or has shipped.",
+      "rules": "How we count",
+      "unavailable": "History is unavailable for this build. You can still inspect the work behind each priority.",
+      "count": "{count, plural, one {# change} other {# changes}}",
+      "quiet": "No matching changes",
+      "code": "Latest code change",
+      "tests": "Latest test change",
+      "both": "Latest code and test change"
+    }
   },
   "showcase": {
     "title": "A first-party __PRODUCT_DISPLAY_NAME__ example",

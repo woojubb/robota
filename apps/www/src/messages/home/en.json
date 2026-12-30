@@ -413,7 +413,7 @@
   "visionEyebrow": "Our long-term goal",
   "visionTitle": "Our agents develop and improve one another.",
   "visionBody": "This is the project's long-term goal, rather than a promised capability. Today, the SDK and coding CLI let you choose providers, tools, and host behavior explicitly. Reliable autonomous self-development still needs to be demonstrated through actual results as the system evolves.",
-  "roadmapNote": "See the work behind the public beta and the tests that guide our next decisions.",
+  "roadmapNote": "Explore our priorities and the latest code and test changes behind them.",
   "roadmapLink": "View the roadmap",
   "faqEyebrow": "Before you start",
   "faqTitle": "Common questions",

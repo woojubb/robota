@@ -59,3 +59,15 @@ The twelve canonical marketing pages are exported as complete HTML. Page metadat
 `pnpm build` runs the static search-output gate after Next.js exports the site. It checks the actual HTML, metadata, structured data, sitemap, robots, discovery index and local links/assets before publication. Public builds must use the product generator; the neutral development profile has no public canonical origin. Cloudflare's primary `pages.dev` alias receives a host-specific `noindex` header; the canonical domain remains indexable.
 
 After a deploy, verify canonical URLs, headers, language changes and navigation in the browser. Check the sitemap and URL Inspection in the owner's Google Search Console property. Indexing, rankings, AI citations and field Core Web Vitals require external observations; a successful build is not evidence of those outcomes. Google references: [AI features](https://developers.google.com/search/docs/appearance/ai-features), [sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap). Crawler reference: [OpenAI](https://developers.openai.com/api/docs/bots).
+
+## Roadmap evidence
+
+The roadmap answers two different questions. Product priorities explain why a change would matter and how to judge it. The activity strip shows which parts of that work have changed on the production branch. A change can be a fix, a removal or a revert. It does not prove that tests passed, an experiment succeeded or a capability is available.
+
+Each production Pages build selects its exact main revision. The site builder reads up to 60 first-parent changes ending there. Each position on a card represents one change, oldest on the left. A merge is compared to its first parent once, even when it contains many commits. The initial tree or a shallow history boundary is never treated as new work. The latest related code and test links point to the revisions that introduced their respective changes. Dates use the committer's UTC date.
+
+[The path rules](../scripts/roadmap-history.mjs) map implementation and test files to the product surfaces behind each question. A single change can touch several surfaces. Within a card it counts once. Documentation, the website, translations and unrelated files do not create activity. Test helpers in test directories count as test changes. The chart measures neither effort nor completion. No matching changes means the selected window was quiet for the tracked paths.
+
+If local history is too short, the build tries a bounded public fetch of the same revision into a disposable repository. It uses no credentials or visitor requests. A shorter usable history shows its actual length. When no comparison is possible, the site labels the history unavailable and retains the priorities and sources. Preview and neutral builds do not publish branch activity.
+
+Only change the priority text and review date when the strategy changes. When moving a tracked area, update its path rule and test alongside the move. Routine development needs no progress edits, commit tags or issue labels.

@@ -13,7 +13,7 @@
   },
   "roadmap": {
     "title": "Roadmap",
-    "description": "Explore the {name} product roadmap across the SDK, CLI, apps and hosted platform. See current priorities, what comes next and what you can try today."
+    "description": "See what {name} is working toward and follow related code and test changes on main across the SDK, CLI, apps and platform."
   },
   "compare": {
     "title": "Why {name}?",

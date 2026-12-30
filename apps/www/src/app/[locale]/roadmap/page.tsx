@@ -3,6 +3,8 @@ import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { MarketingPageSeo } from '@/components/MarketingPageSeo';
 import { getMarketingMetadata } from '@/lib/marketing';
+import roadmapHistory from '@/roadmap-history.json';
+import type { collectHistory } from '../../../../scripts/roadmap-history.mjs';
 import { RouteMap } from './RouteMap';
 import './roadmap.css';
 
@@ -14,7 +16,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 }
 
 // Date of the editorial review. Redeploying the site must not make old decisions look new.
-const reviewedOn = '2026-12-30';
+const reviewedOn = '2026-12-31';
 const repository = '__PROJECT_REPOSITORY_URL__';
 const discussions = `${repository}/discussions`;
 const guides = '__PROJECT_DOCS_URL__/en/guide';
@@ -29,11 +31,13 @@ function evidence(topic: string) {
   return `${repository}/issues?q=${encodeURIComponent('is:issue in:title "' + topic + '"')}`;
 }
 
+const source = (file: string) => `${repository}/blob/main/${file}`;
+
 const horizons = [
   {
     id: 'now',
     links: {
-      development: evidence('Audit all library packages'),
+      development: source('packages/agent-session/docs/SPEC.md'),
       apps: evidence('isolated per-task browser sessions'),
       platform: evidence('live model and search throughput'),
     },
@@ -41,9 +45,9 @@ const horizons = [
   {
     id: 'next',
     links: {
-      development: evidence('Deferred work across publishing'),
-      apps: evidence('personal agent and desktop'),
-      platform: `${guides}/hosted-platform/#what-your-service-decides`,
+      development: source('examples/capabilities/agent-eval/README.md'),
+      apps: source('apps/assistant/docs/SPEC.md'),
+      platform: source('packages/agent-platform-robota/docs/SPEC.md'),
     },
   },
   {
@@ -51,7 +55,7 @@ const horizons = [
     links: {
       development: evidence('through verified coding cycles'),
       apps: discussions,
-      platform: discussions,
+      platform: source('packages/agent-telemetry-otel/docs/SPEC.md'),
     },
   },
 ] as const;
@@ -63,6 +67,47 @@ export default async function RoadmapPage({ params }: PageProps) {
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'long', timeZone: 'UTC' }).format(
     new Date(reviewedOn),
   );
+
+  const snapshot = roadmapHistory.snapshot as ReturnType<typeof collectHistory>;
+  const display = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' });
+
+  function activity(id: string) {
+    const topic = snapshot?.topics[id];
+    if (!topic || !snapshot) return null;
+    const { positions } = topic;
+    return (
+      <span className="map-activity">
+        <svg aria-hidden="true" viewBox={`0 0 ${snapshot.total * 3} 16`} preserveAspectRatio="none">
+          <path className="map-baseline" d={`M0 8H${snapshot.total * 3}`} />
+          {positions.map((step) => <rect key={step} x={step * 3} width="2" height="16" rx="1" />)}
+        </svg>
+        {positions.length ? t('progress.count', { count: positions.length }) : t('progress.quiet')}
+      </span>
+    );
+  }
+
+  function changes(id: string) {
+    const topic = snapshot?.topics[id];
+    if (!topic?.positions.length) return null;
+    function changeLink(key: string, change: { date: string; sha: string } | undefined) {
+      if (!change) return null;
+      return (
+        <a className="map-commit" href={`${repository}/commit/${change.sha}`} hrefLang="en">
+          <span>{t(`progress.${key}`)}</span>
+          <time dateTime={change.date}>{display.format(new Date(change.date))}</time>
+          <ArrowUpRight aria-hidden="true" size={15} />
+        </a>
+      );
+    }
+    const { code, tests } = topic;
+    return (
+      <div className="map-changes">
+        {code && code.sha === tests?.sha ? changeLink('both', code) : (
+          <>{changeLink('code', code)}{changeLink('tests', tests)}</>
+        )}
+      </div>
+    );
+  }
 
   function reference(href: string, label: string) {
     return (
@@ -86,6 +131,25 @@ export default async function RoadmapPage({ params }: PageProps) {
           </div>
           <RouteMap />
         </header>
+
+        <aside className="map-record" aria-label={t('progress.heading')}>
+          <div>
+            <strong>{snapshot ? t('progress.basis', { total: snapshot.total }) : t('progress.heading')}</strong>
+            {snapshot && (
+              <a className="map-revision" href={`${repository}/commit/${snapshot.sha}`} hrefLang="en">
+                {t('progress.date', { date: display.format(new Date(snapshot.date)) })}
+                <code>{snapshot.sha.slice(0, 8)}</code>
+                <ArrowUpRight aria-hidden="true" size={15} />
+              </a>
+            )}
+          </div>
+          <p>
+            {snapshot ? t('progress.method') : t('progress.unavailable')}{' '}
+            <a href={source('apps/www/docs/README.md#roadmap-evidence')} hrefLang="en">
+              {t('progress.rules')}{locale === 'ko' && <span className="map-language"> {t('english')}</span>}
+            </a>
+          </p>
+        </aside>
 
         <div className="map-toolbar">
           <fieldset>
@@ -122,11 +186,13 @@ export default async function RoadmapPage({ params }: PageProps) {
                     </span>
                     <strong>{t(`${id}.${area}.title`)}</strong>
                     <span className="map-why">{t(`${id}.${area}.why`)}</span>
+                    {activity(`${id}.${area}`)}
                   </summary>
                   <div className="map-evidence">
                     <strong>{t(`${id}.detail`)}</strong>
                     <p>{t(`${id}.${area}.check`)}</p>
                     {reference(links[area], t(`${id}.${area}.link`))}
+                    {changes(`${id}.${area}`)}
                   </div>
                 </details>
               ))}
