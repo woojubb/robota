@@ -9,44 +9,86 @@ const revisionId = /^[0-9a-f]{40}$/u;
 // Only these implementation surfaces contribute. A related change is evidence of work,
 // never a claim that the proposed outcome was accepted or released.
 const scopes = {
-  'now.development': [
-    /^packages\/agent-session\/src\/.*(?:resume|recovery|recoverable|managed-|checkpoint|execution-journal|journal-store)/u,
+  'browser-host': [
+    /^apps\/agent-server\/cloudflare\/browser(?:-host)?\./u,
+    /^apps\/assistant\/src\/web\/settings\/(?:__tests__\/)?BrowserHost\./u,
+    /^docker\/agent-browser\/(?:relay|render|server|sessions)\./u,
   ],
-  'now.apps': [
+  'failure-replay': [
+    /^packages\/agent-provider-replay\/src\//u,
+    /^packages\/agent-core\/src\/testing\/(?:__tests__\/)?cassette-provider\./u,
+  ],
+  rehearsal: [
+    /^packages\/agent-platform-robota\/src\/(?:testing\/|__tests__\/testing\.)/u,
+    /^packages\/agent-platform-console\/src\/console\/views\/(?:__tests__\/)?rehearsal\./u,
+  ],
+  'browser-handoff': [
     /^apps\/assistant\/src\/server\/(?:__tests__\/)?remote-browser\./u,
     /^apps\/assistant\/src\/server\/turns\/(?:__tests__\/)?browser\./u,
-    /^apps\/assistant\/src\/shared\/(?:__tests__\/)?(?:remote-browser|browser-)/u,
+    /^apps\/assistant\/src\/shared\/(?:__tests__\/)?(?:remote-browser\.|browser-)/u,
     /^apps\/assistant\/src\/web\/(?:connections|thread|ui)\/.*[Bb]rowser/u,
     /^packages\/agent-platform-robota\/src\/.*(?:browser-|agent-run-visual)/u,
-    /^apps\/agent-server\/(?:cloudflare|src)\/browser/u,
+    /^apps\/agent-server\/src\/browser-reader\./u,
   ],
-  'now.platform': [
+  resume: [
+    /^packages\/agent-session\/src\/.*(?:resume|recovery|recoverable|managed-|checkpoint|execution-journal|journal-store)/u,
+  ],
+  'search-capacity': [
     /^packages\/agent-platform\/src\/.*(?:reserved-capacity|admission|settlement|resource-pricing)/u,
     /^apps\/agent-server\/(?:cloudflare\/limits|src\/supply-scenarios)/u,
   ],
-  'next.development': [
-    /^examples\/capabilities\/agent-eval\/src\//u,
-    /^packages\/agent-provider-replay\/src\//u,
-    /^packages\/agent-cli\/src\/__tests__\/(?:cli-wire-replay|dev-launcher)/u,
+  'project-memory': [
+    /^apps\/assistant\/src\/server\/memory\//u,
+    /^apps\/assistant\/src\/shared\/contract\/(?:__tests__\/)?memory\./u,
   ],
-  'next.apps': [
+  'compare-solutions': [/^packages\/agent-product\/src\/command\/fork\//u],
+  'compare-models': [
+    /^packages\/agent-framework\/src\/evals\//u,
+    /^packages\/agent-platform-console\/src\/console\/views\/(?:__tests__\/)?compare-models\./u,
+  ],
+  artifacts: [
+    /^apps\/assistant\/src\/(?:web|server)\/artifacts\//u,
+    /^apps\/assistant\/src\/shared\/contract\/(?:__tests__\/)?artifacts\./u,
+  ],
+  'restore-files': [/^packages\/agent-product\/src\/command\/rewind\//u],
+  'agent-versions': [
+    /^packages\/agent-platform-robota\/src\/(?:__tests__\/)?agent-profile\./u,
+    /^packages\/agent-platform-console\/src\/console\/views\/(?:__tests__\/)?agent-versions\./u,
+  ],
+  'guided-research': [
     /^packages\/agent-platform-robota\/src\/.*(?:web-access|web-tools|agent-run-web|project-web-execution)/u,
     /^apps\/agent-server\/src\/(?:preferred-search|web-(?:page|search))/u,
     /^apps\/assistant\/src\/.*(?:research|citations)/u,
   ],
-  'next.platform': [
+  'release-checks': [
+    /^examples\/capabilities\/agent-eval\/src\//u,
+    /^packages\/agent-provider-replay\/src\//u,
+    /^packages\/agent-cli\/src\/__tests__\/(?:cli-wire-replay|dev-launcher)/u,
+  ],
+  approvals: [
     /^packages\/agent-platform-robota\/src\/.*(?:consent|agent-run-mcp|tool-approval)/u,
     /^apps\/assistant\/src\/.*mcp-approval/u,
     /^packages\/agent-platform\/src\/.*(?:run-service|run-worker|tool-approval)/u,
   ],
-  'explore.development': [
+  workflows: [
+    /^packages\/agent-product\/src\/command\/skills\//u,
+    /^apps\/assistant\/src\/(?:server|web)\/workflows\//u,
+  ],
+  'screen-evidence': [
+    /^packages\/agent-cli\/src\/goal\/(?:__tests__\/)?goal-screen-evidence\./u,
+  ],
+  'portable-agents': [
+    /^apps\/personal-agent-host\/src\/(?:__tests__\/)?releases\./u,
+    /^docker\/agent-paas\/(?:export-images|verify-releases)\./u,
+  ],
+  briefings: [
+    /^apps\/assistant\/src\/(?:server|web|shared\/contract)\/(?:agenda|briefing|share)/u,
+  ],
+  repair: [
     /^packages\/agent-(?:framework|cli)\/src\/goal\/.*(?:verification|pull-request|repair)/u,
     /^packages\/agent-product\/src\/command\/(?:fork|rewind)\//u,
   ],
-  'explore.apps': [
-    /^apps\/assistant\/src\/(?:server|web|shared\/contract)\/(?:agenda|briefing|share)/u,
-  ],
-  'explore.platform': [
+  audit: [
     /^packages\/agent-(?:telemetry-otel|session-analytics)\/src\//u,
     /^packages\/agent-platform(?:-robota)?\/src\/.*(?:resource-usage|audit|model-usage)/u,
   ],
