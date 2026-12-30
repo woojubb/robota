@@ -18,17 +18,19 @@ function validateReadInput(relativeSegments: readonly string[], maxBytes: number
   validateReadBudget(maxBytes);
 }
 
-class StableRootedFileReader extends StableRootedAuthority implements IStableRootedFileReader {
+class StableRootedFileReader implements IStableRootedFileReader {
+  readonly #authority: StableRootedAuthority;
+
   constructor(rootDirectory: string, hooks: IFileAuthorityTestHooks) {
-    super(rootDirectory, hooks);
-    readerBackends.set(this, this.requireBackend('read'));
+    this.#authority = new StableRootedAuthority(rootDirectory, hooks);
+    readerBackends.set(this, this.#authority.requireBackend('read'));
   }
 
   readBytes(relativeSegments: readonly string[], maxBytes: number): Uint8Array | undefined {
-    const backend = this.requireBackend('read');
+    const backend = this.#authority.requireBackend('read');
     validateReadInput(relativeSegments, maxBytes);
     try {
-      return backend.readBytes(relativeSegments, maxBytes, this.hooks);
+      return backend.readBytes(relativeSegments, maxBytes, this.#authority.hooks);
     } catch (error) {
       if (error instanceof StableFileAuthorityError) throw error;
       throw authorityError('HOST_IO', 'read');
@@ -36,7 +38,7 @@ class StableRootedFileReader extends StableRootedAuthority implements IStableRoo
   }
 
   listDirectory(relativeSegments: readonly string[]): readonly IStableRootedDirectoryEntry[] {
-    const backend = this.requireBackend('list-directory');
+    const backend = this.#authority.requireBackend('list-directory');
     if (!Array.isArray(relativeSegments)) throw authorityError('INVALID_PATH', 'validate-segments');
     if (relativeSegments.length > 0) validateRelativeSegments(relativeSegments);
     return backend.listDirectory(relativeSegments);
@@ -45,13 +47,21 @@ class StableRootedFileReader extends StableRootedAuthority implements IStableRoo
   inspectKind(
     relativeSegments: readonly string[],
   ): IStableRootedDirectoryEntry['kind'] | undefined {
-    const backend = this.requireBackend('inspect-kind');
+    const backend = this.#authority.requireBackend('inspect-kind');
     if (!Array.isArray(relativeSegments)) throw authorityError('INVALID_PATH', 'validate-segments');
     if (relativeSegments.length === 0) return 'directory';
     validateRelativeSegments(relativeSegments);
     if (backend.inspectKind !== undefined) return backend.inspectKind(relativeSegments);
     const entries = this.listDirectory(relativeSegments.slice(0, -1));
     return entries.find((entry) => entry.name === relativeSegments.at(-1))?.kind;
+  }
+
+  close(): void {
+    this.#authority.close();
+  }
+
+  [Symbol.dispose](): void {
+    this.close();
   }
 }
 

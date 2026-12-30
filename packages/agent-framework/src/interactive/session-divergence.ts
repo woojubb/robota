@@ -10,7 +10,8 @@
  * why this is one copy and not a move of the running session.
  */
 
-import { createSessionId } from '../assembly/create-session.js';
+import { createSessionId } from '@robota-sdk/agent-session';
+
 import { uniqueSessionName } from './interactive-session-fork-record.js';
 import { saveSessionCopy } from './interactive-session-persistence.js';
 

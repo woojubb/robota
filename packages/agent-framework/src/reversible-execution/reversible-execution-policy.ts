@@ -1,6 +1,7 @@
+import { isCheckpointedFileTool } from '../checkpoints/edit-checkpoint-tools.js';
+import { DelegatingTool } from '../tools/delegating-tool.js';
+
 import type {
-  IEventService,
-  IParameterValidationResult,
   IToolExecutionContext,
   IToolResult,
   IToolSchema,
@@ -9,7 +10,6 @@ import type {
   TToolParameters,
 } from '@robota-sdk/agent-core';
 
-const FILE_MUTATION_TOOLS = new Set(['Write', 'Edit']);
 const HOST_SHELL_TOOLS = new Set(['Shell', 'Bash', 'BackgroundProcess']);
 const READ_ONLY_TOOLS = new Set(['Read', 'Glob', 'Grep', 'WebFetch']);
 
@@ -69,7 +69,7 @@ export function evaluateReversibleToolSafety(
     };
   }
 
-  if (FILE_MUTATION_TOOLS.has(toolName)) {
+  if (isCheckpointedFileTool(toolName)) {
     if (input.context.isolation === 'worktree' || input.context.isolation === 'provider-sandbox') {
       return evaluateIsolatedSideEffect(toolName, 'file-mutation', input.context);
     }
@@ -129,22 +129,15 @@ export function wrapReversibleExecutionTools(
   );
 }
 
-class ReversibleExecutionToolWrapper implements IToolWithEventService {
+class ReversibleExecutionToolWrapper extends DelegatingTool {
   readonly schema: IToolSchema;
 
   constructor(
-    private readonly delegate: IToolWithEventService,
+    delegate: IToolWithEventService,
     private readonly options: IReversibleExecutionToolWrapperOptions,
   ) {
+    super(delegate);
     this.schema = delegate.schema;
-  }
-
-  setEventService(eventService: IEventService | undefined): void {
-    this.delegate.setEventService(eventService);
-  }
-
-  get provenance() {
-    return this.delegate.provenance;
   }
 
   async execute(parameters: TToolParameters, context: IToolExecutionContext): Promise<IToolResult> {
@@ -156,23 +149,7 @@ class ReversibleExecutionToolWrapper implements IToolWithEventService {
     if (!report.reversible && this.options.enforceUntrackedSideEffects) {
       return createBlockedResult(report);
     }
-    return this.delegate.execute(parameters, context);
-  }
-
-  validate(parameters: TToolParameters): boolean {
-    return this.delegate.validate(parameters);
-  }
-
-  validateParameters(parameters: TToolParameters): IParameterValidationResult {
-    return this.delegate.validateParameters(parameters);
-  }
-
-  getDescription(): string {
-    return this.delegate.getDescription();
-  }
-
-  getName(): string {
-    return this.delegate.getName();
+    return this.inner.execute(parameters, context);
   }
 }
 

@@ -1,3 +1,5 @@
+import { WorkspaceAuthorityRequiredError } from '../../workspace-trust/workspace-authority-required-error.js';
+import type { TSettingsScope } from '../../config/settings-scope-types.js';
 import { readMergedProviderSettingsFromSources } from './provider-merge.js';
 import {
   buildProviderSetupPatch,
@@ -28,7 +30,15 @@ export interface IActiveModelChangeResult {
 
 export function resolveProviderSettingsWriteTarget(
   stores: readonly ISettingsDocumentStore[],
+  scope?: TSettingsScope,
 ): ISettingsDocumentStore {
+  if (scope !== undefined) {
+    const target = stores.findLast((store) => store.scope === scope && (scope === 'user' || scope === 'project-local'));
+    if (target === undefined) {
+      throw new WorkspaceAuthorityRequiredError(`No authorized ${scope} settings store is available.`);
+    }
+    return target;
+  }
   const target = findLastStoreWithCurrentProvider(stores) ?? stores[0];
   if (target === undefined) {
     throw new Error('No settings store available for provider update');

@@ -76,6 +76,9 @@ import {
   submitNewTurn,
 } from './interactive-session-turn-submission.js';
 import {
+  MAX_ACTIVE_LOOPS,
+  isActiveFixedLoop,
+  isActiveSelfPacedLoop,
   sessionLoopBlockReason,
   sessionLoopExpiry,
   sessionLoopFirstWakeEligibility,
@@ -1600,23 +1603,11 @@ export class InteractiveSession
       );
     }
     const blocked = sessionLoopBlockReason(task, Date.now(), this.sessionLoopsDisabled);
-    if (blocked) {
+    const firstWakeEligibility = blocked ? undefined : sessionLoopFirstWakeEligibility(task, Date.now());
+    if (blocked || firstWakeEligibility === 'invalid') {
       this.stoppedWakeTaskIds.add(sourceTaskId);
-      void this.cancelBackgroundTask(sourceTaskId, `Session loop ${blocked}`).catch((error) =>
-        this.reportBackgroundError(
-          error instanceof Error ? error : new Error(String(error)),
-          'session-loop',
-        ),
-      );
-      return false;
-    }
-    const firstWakeEligibility = sessionLoopFirstWakeEligibility(task, Date.now());
-    if (firstWakeEligibility === 'invalid') {
-      this.stoppedWakeTaskIds.add(sourceTaskId);
-      void this.cancelBackgroundTask(
-        sourceTaskId,
-        'Invalid session loop first-fire boundary',
-      ).catch((error) =>
+      const reason = blocked ? `Session loop ${blocked}` : 'Invalid session loop first-fire boundary';
+      void this.cancelBackgroundTask(sourceTaskId, reason).catch((error) =>
         this.reportBackgroundError(
           error instanceof Error ? error : new Error(String(error)),
           'session-loop',
@@ -1752,19 +1743,12 @@ export class InteractiveSession
     this.getSessionOrThrow().assertInputAllowed();
     if (this.sessionLoopsDisabled) throw new Error('Session loops are disabled by the host.');
     if (!this.sessionStore) throw new Error('A session store is required for a resumable loop.');
-    const fixedCount = this.listSchedules().filter(
-      (task) =>
-        task.metadata?.['sessionLoop'] === true &&
-        task.metadata?.['sessionLoopSelfPaced'] !== true &&
-        task.status !== 'cancelled' &&
-        task.status !== 'completed' &&
-        task.status !== 'failed',
-    ).length;
-    const dynamicCount = this.selfPacedLoops
-      .list()
-      .filter((state) => state.phase !== 'stopped' && state.phase !== 'expired').length;
-    if (fixedCount + dynamicCount >= 3) {
-      throw new Error('At most 3 active loops are allowed. Stop one before creating another.');
+    const fixedCount = this.listSchedules().filter(isActiveFixedLoop).length;
+    const dynamicCount = this.selfPacedLoops.list().filter(isActiveSelfPacedLoop).length;
+    if (fixedCount + dynamicCount >= MAX_ACTIVE_LOOPS) {
+      throw new Error(
+        `At most ${MAX_ACTIVE_LOOPS} active loops are allowed. Stop one before creating another.`,
+      );
     }
     const state = createSelfPacedLoopState(`loop_${randomId()}`, instruction, Date.now(), options);
     const leave = this.enterActivity();

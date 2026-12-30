@@ -94,13 +94,7 @@ export function listProjectDirectoryFromHandle(
     try {
       return readdirSync(descriptorPath(descriptor), { withFileTypes: true }).map((entry) => ({
         name: entry.name,
-        kind: entry.isSymbolicLink()
-          ? 'link'
-          : entry.isFile()
-            ? 'file'
-            : entry.isDirectory()
-              ? 'directory'
-              : 'other',
+        kind: workspaceContributionKind(entry),
       }));
     } finally {
       if (descriptor !== rootDescriptor) closeSync(descriptor);

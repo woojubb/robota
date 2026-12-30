@@ -6,7 +6,6 @@ import {
   resolveEnvDefaultProvider,
   applyProviderConfiguration,
   resolveProviderSettingsWriteTarget,
-  WorkspaceAuthorityRequiredError,
 } from '@robota-sdk/agent-framework';
 
 import { runOnboardingBranch } from './provider-onboarding.js';
@@ -73,7 +72,7 @@ export async function runProviderStartupSetup(
   const existingProfileNames = Object.keys(
     readMergedProviderSettings(access.sources).providers ?? {},
   );
-  const settingsStore = selectSettingsStore(access.stores, ctx.settingsScope);
+  const settingsStore = resolveProviderSettingsWriteTarget(access.stores, ctx.settingsScope);
 
   let type: string;
   if (onboarding.preselectedType !== undefined) {
@@ -194,19 +193,6 @@ function resolveSettingsAccess(ctx: IProviderStartupContext): {
     sources: ctx.settingsSources,
     stores: ctx.settingsStores,
   };
-}
-
-function selectSettingsStore(
-  stores: readonly ISettingsDocumentStore[],
-  scope: TSettingsScope | undefined,
-): ISettingsDocumentStore {
-  if (scope === undefined) return resolveProviderSettingsWriteTarget(stores);
-  const targetScope = scope === 'user' ? 'user' : 'project-local';
-  const store = stores.findLast((candidate) => candidate.scope === targetScope);
-  if (store !== undefined) return store;
-  throw new WorkspaceAuthorityRequiredError(
-    `No authorized ${targetScope} settings store is available.`,
-  );
 }
 
 function selectStartupContext(

@@ -140,6 +140,7 @@ export * from './permissions/index.js';
 export * from './plugin/index.js';
 export * from './preset/index.js';
 export * from './provider/index.js';
+export { formatExternalEventGrant } from './events/index.js';
 export * from './remote-control/index.js';
 export * from './reset/index.js';
 export * from './rewind/index.js';

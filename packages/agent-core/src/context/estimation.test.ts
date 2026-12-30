@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { TUniversalMessage } from '../interfaces/messages.js';
 import {
+  estimateContextTokensFromLength,
   estimateContextTokensFromMessages,
   estimateSerializedContextTokens,
 } from './estimation.js';
+
+it('rounds partial context tokens up while preserving an empty budget', () => {
+  expect([0, 1, 4, 5].map(estimateContextTokensFromLength)).toEqual([0, 1, 1, 2]);
+});
 
 const NOW = new Date('2026-05-05T00:00:00.000Z');
 

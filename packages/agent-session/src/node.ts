@@ -33,6 +33,7 @@ export type { INodeSessionStoreOptions } from './session-store.js';
 // gives it one adapter, `IStoredSessionFiles`, for reaching its files.
 export {
   StoredSessionRecords,
+  commitSessionRestore,
   assertSessionSealing,
   sessionSealingOf,
 } from './stored-session-record.js';
@@ -57,7 +58,7 @@ export { NodeExternalPayloadSource, NodeSessionLogSource } from './session-log-s
 export type { INodeExternalPayloadSourceOptions } from './session-log-sources.js';
 // Sealed append lines and log sidecars: the one module every append store writes and reads through,
 // so a prompt-history file, a log sink and a log source cannot disagree about what a line means.
-export { StoredLines, StoredPayloads, splitStoredLines } from './stored-append-lines.js';
+export { StoredLines, StoredPayloads, StoredSessionLogSink, splitStoredLines } from './stored-append-lines.js';
 export type { IStoredPayloadWrite, TAppendLineKind, TStoredLine } from './stored-append-lines.js';
 // Sealing in place what a store kept in plaintext before its host sealed, each converter
 // beside the format it converts. Optional additions: nothing else calls them.

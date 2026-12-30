@@ -10,55 +10,65 @@ import { validateRelativeSegments } from './input-validation.js';
 
 import type { IFileAuthorityTestHooks } from './host-backend.js';
 
-class StableRootedFileWriter extends StableRootedAuthority implements INamedStableRootedFileWriter {
+class StableRootedFileWriter implements INamedStableRootedFileWriter {
+  readonly #authority: StableRootedAuthority;
+
   constructor(
-    private readonly rootDirectory: string,
+    rootDirectory: string,
     hooks: IFileAuthorityTestHooks,
   ) {
-    super(rootDirectory, hooks);
+    this.#authority = new StableRootedAuthority(rootDirectory, hooks);
   }
 
   assertSameReader(approved: IStableRootedFileReader): void {
-    const backend = this.requireBackend('compare-roots');
+    const backend = this.#authority.requireBackend('compare-roots');
     assertStableReaderMatchesBackend(approved, backend);
   }
 
   assertNamedRoot(): void {
-    const backend = this.requireBackend('inspect-root');
+    const backend = this.#authority.requireBackend('inspect-root');
     if (backend.assertNamedRoot === undefined)
       throw authorityError('UNSUPPORTED_BACKEND', 'inspect-root');
-    backend.assertNamedRoot(this.rootDirectory);
+    backend.assertNamedRoot(this.#authority.rootDirectory);
   }
 
   writeUtf8WhileNamed(relativeSegments: readonly string[], content: string): void {
-    const backend = this.requireBackend('write');
+    const backend = this.#authority.requireBackend('write');
     validateRelativeSegments(relativeSegments);
     if (typeof content !== 'string') throw authorityError('INVALID_PATH', 'validate-content');
     this.assertNamedRoot();
     backend.writeUtf8(relativeSegments, content, {
-      ...this.hooks,
+      ...this.#authority.hooks,
       afterPreCommitValidated: () => {
         this.assertNamedRoot();
-        this.hooks.afterPreCommitValidated?.();
+        this.#authority.hooks.afterPreCommitValidated?.();
         this.assertNamedRoot();
       },
       afterCommit: () => {
-        this.hooks.afterCommit?.();
+        this.#authority.hooks.afterCommit?.();
         this.assertNamedRoot();
       },
     });
   }
 
   writeUtf8(relativeSegments: readonly string[], content: string): void {
-    const backend = this.requireBackend('write');
+    const backend = this.#authority.requireBackend('write');
     validateRelativeSegments(relativeSegments);
     if (typeof content !== 'string') throw authorityError('INVALID_PATH', 'validate-content');
     try {
-      backend.writeUtf8(relativeSegments, content, this.hooks);
+      backend.writeUtf8(relativeSegments, content, this.#authority.hooks);
     } catch (error) {
       if (error instanceof StableFileAuthorityError) throw error;
       throw authorityError('HOST_IO', 'write');
     }
+  }
+
+  close(): void {
+    this.#authority.close();
+  }
+
+  [Symbol.dispose](): void {
+    this.close();
   }
 }
 

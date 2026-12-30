@@ -8,8 +8,10 @@
  * override X" has somewhere to look.
  */
 
+import { mergeProviderProfiles, mergeProviderValues } from './provider-values.js';
+
 import type { TEnvResolvedSettings } from './config-types.js';
-import type { THooksConfig, TProviderCredentialReference } from '@robota-sdk/agent-core';
+import type { THooksConfig } from '@robota-sdk/agent-core';
 
 /**
  * How a later layer combines with an earlier one for a given top-level key.
@@ -172,7 +174,7 @@ function mergeOptionalProviders(
   override: TEnvResolvedSettings['providers'],
 ): TEnvResolvedSettings['providers'] {
   if (base === undefined && override === undefined) return undefined;
-  return mergeProviders(base, override);
+  return mergeProviderProfiles(base, override);
 }
 
 function mergeOptionalHooks(
@@ -258,17 +260,6 @@ function withoutDisabledGroups(
   return result;
 }
 
-function mergeProviders(
-  base: TEnvResolvedSettings['providers'],
-  override: TEnvResolvedSettings['providers'],
-): TEnvResolvedSettings['providers'] {
-  const result: NonNullable<TEnvResolvedSettings['providers']> = { ...(base ?? {}) };
-  for (const [name, profile] of Object.entries(override ?? {})) {
-    result[name] = mergeProviderValues(result[name], profile)!;
-  }
-  return result;
-}
-
 const TRUST_LEVEL_ORDER = { safe: 0, moderate: 1, full: 2 } as const;
 type TTrustLevel = keyof typeof TRUST_LEVEL_ORDER;
 
@@ -280,45 +271,4 @@ function mostRestrictiveTrustLevel(
   if (base === undefined) return override;
   if (override === undefined) return base;
   return TRUST_LEVEL_ORDER[base] <= TRUST_LEVEL_ORDER[override] ? base : override;
-}
-
-/** Endpoint ownership and credential ownership are coupled at every settings merge boundary. */
-function mergeProviderValues<
-  T extends {
-    apiKey?: string;
-    apiKeyEnv?: string;
-    apiKeyRef?: TProviderCredentialReference;
-    baseURL?: string;
-  },
->(base: T | undefined, override: T | undefined): T | undefined {
-  if (base === undefined && override === undefined) return undefined;
-  if (
-    override?.apiKeyRef !== undefined &&
-    (override.apiKey !== undefined || override.apiKeyEnv !== undefined)
-  ) {
-    throw new Error('Provider settings have conflicting credential origins');
-  }
-  const result = { ...base, ...override } as T;
-  if (override?.apiKeyRef !== undefined) {
-    delete result.apiKey;
-    delete result.apiKeyEnv;
-  } else if (override?.apiKey !== undefined || override?.apiKeyEnv !== undefined) {
-    delete result.apiKeyRef;
-  }
-  const endpointChanged = override?.baseURL !== undefined && override.baseURL !== base?.baseURL;
-  if (endpointChanged) {
-    if (override?.apiKeyRef !== undefined) {
-      delete result.apiKey;
-      delete result.apiKeyEnv;
-    } else if (override?.apiKey !== undefined) delete result.apiKeyEnv;
-    else if (override?.apiKeyEnv !== undefined) delete result.apiKey;
-    else {
-      delete result.apiKey;
-      delete result.apiKeyEnv;
-      delete result.apiKeyRef;
-      // A destination override cannot silently select a definition's other environment account.
-      if (base?.apiKeyRef !== undefined) result.apiKey = '';
-    }
-  }
-  return result;
 }

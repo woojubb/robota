@@ -5,6 +5,7 @@ import {
   PluginCategory,
   PluginPriority,
   foldCosts,
+  isMintedSpanId,
   isOpaqueTelemetryId,
   isTelemetryLabel,
   readProviderCallObservation,
@@ -60,8 +61,6 @@ export interface IOtelTracing {
   startRun(parent: SpanContext, propagation?: IOtelRunPropagation): IOtelRunTracing;
 }
 
-const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/u;
-
 type TOutcome = IProviderCallTraceEntry['outcome'];
 
 interface IRun {
@@ -90,7 +89,7 @@ function providerChild(data: Record<string, unknown>, parent: SpanContext): TSpa
   if (call === undefined || call.kind !== 'call' || call.source.kind === 'side') return undefined;
   const callId = opaqueId(call.callId);
   const spanId = callId === undefined ? undefined : spanIdFromMintedId(callId);
-  if (spanId === undefined || !SPAN_ID.test(spanId)) return undefined;
+  if (spanId === undefined || !isMintedSpanId(spanId)) return undefined;
   const invoked = call.disposition === 'invoked' ? call : undefined;
   const providerId = isTelemetryLabel(invoked?.providerId) ? invoked?.providerId : undefined;
   const modelId = isTelemetryLabel(invoked?.modelId) ? invoked?.modelId : undefined;
@@ -166,7 +165,7 @@ class OtelToolBodyPlugin extends AbstractPlugin {
     guarded(() => {
       const bodyId = opaqueId(context?.toolBodyId);
       const spanId = bodyId === undefined ? undefined : spanIdFromMintedId(bodyId);
-      if (spanId === undefined || !SPAN_ID.test(spanId)) return;
+      if (spanId === undefined || !isMintedSpanId(spanId)) return;
       this.pending.set(parameters, {
         startedAtMs: Date.now(), spanId, executionId: executionIdOf(context),
         toolCallId: opaqueId(context?.executionId), signal: context?.signal,

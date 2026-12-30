@@ -140,7 +140,7 @@ export class SimpleConversationHistory implements IConversationHistory {
     return this.getMessages().filter((m) => m.role === role);
   }
   getRecentMessages(count: number): TUniversalMessage[] {
-    return this.getMessages().slice(-count);
+    return count > 0 ? this.getMessages().slice(-count) : [];
   }
   getMessageCount(): number {
     return this.entries.filter(isChatEntry).length;

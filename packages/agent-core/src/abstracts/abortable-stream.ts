@@ -10,14 +10,11 @@ export async function* abortableStream<T>(
 ): AsyncGenerator<T> {
   const iterator = source[Symbol.asyncIterator]();
   let exhausted = false;
-  let pendingRead = false;
+  let failed = false;
   try {
     while (!signal?.aborted) {
       const item = await nextOrAbort(iterator, signal);
-      if (item === undefined) {
-        pendingRead = true;
-        break;
-      }
+      if (item === undefined) break;
       if (item.done) {
         exhausted = true;
         break;
@@ -28,14 +25,21 @@ export async function* abortableStream<T>(
       if (signal?.aborted) break;
       yield item.value;
     }
+  } catch (error) {
+    failed = true;
+    throw error;
   } finally {
     if (!exhausted) {
-      const closing = iterator.return?.();
-      // Async generators queue return() behind next(). Waiting here would undo the abort.
-      if (pendingRead) void closing?.catch(() => undefined);
-      else await closing;
+      // A queued return can wait for a blocked read. Neither that wait nor a second
+      // error from cleanup may replace the caller's cancellation or provider error.
+      if (failed || signal?.aborted) void closeIterator(iterator).catch(() => undefined);
+      else await closeIterator(iterator);
     }
   }
+}
+
+async function closeIterator<T>(iterator: AsyncIterator<T>): Promise<void> {
+  await iterator.return?.();
 }
 
 /** An undefined result means cancellation won the race. A frame's value may itself be undefined. */

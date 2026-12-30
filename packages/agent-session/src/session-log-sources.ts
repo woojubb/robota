@@ -33,16 +33,6 @@ function payloadPathSegments(relativePath: string): readonly string[] {
   return segments;
 }
 
-function validateMaxBytes(maxBytes: number): void {
-  if (!Number.isFinite(maxBytes) || !Number.isSafeInteger(maxBytes) || maxBytes < 0) {
-    throw new SessionLogPayloadResolutionError(
-      'INVALID_LIMIT',
-      'External-payload maxBytes must be a finite, non-negative safe integer.',
-      { actual: String(maxBytes) },
-    );
-  }
-}
-
 function outsideRootError(relativePath: string, cause?: Error): SessionLogPayloadResolutionError {
   return new SessionLogPayloadResolutionError(
     'OUTSIDE_ROOT',
@@ -121,9 +111,9 @@ export class NodeExternalPayloadSource implements IExternalPayloadSource {
   }
 
   readBytes(relativePath: string, maxBytes: number): Uint8Array | undefined {
-    validateMaxBytes(maxBytes);
+    const rawBudget = this.payloads.rawBudget(maxBytes);
     const segments = payloadPathSegments(relativePath);
-    const stored = this.readStored(relativePath, segments, maxBytes);
+    const stored = this.readStored(relativePath, segments, maxBytes, rawBudget);
     if (stored === undefined) return undefined;
     return this.payloads.open(
       stored,
@@ -138,11 +128,12 @@ export class NodeExternalPayloadSource implements IExternalPayloadSource {
     relativePath: string,
     segments: readonly string[],
     maxBytes: number,
+    rawBudget: number,
   ): Uint8Array | undefined {
     try {
       const reader = createStableRootedFileReader(this.baseDirectory);
       try {
-        return reader.readBytes(segments, this.payloads.rawBudget(maxBytes));
+        return reader.readBytes(segments, rawBudget);
       } finally {
         reader.close();
       }

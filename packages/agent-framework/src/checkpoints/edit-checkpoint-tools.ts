@@ -1,7 +1,7 @@
+import { DelegatingTool } from '../tools/delegating-tool.js';
+
 import type { IEditCheckpointRecorder } from './edit-checkpoint-types.js';
 import type {
-  IEventService,
-  IParameterValidationResult,
   IToolExecutionContext,
   IToolResult,
   IToolSchema,
@@ -11,33 +11,30 @@ import type {
 
 const CHECKPOINTED_TOOL_NAMES = new Set(['Write', 'Edit']);
 
+export function isCheckpointedFileTool(toolName: string): boolean {
+  return CHECKPOINTED_TOOL_NAMES.has(toolName);
+}
+
 export function wrapEditCheckpointTools(
   tools: readonly IToolWithEventService[],
   recorder: IEditCheckpointRecorder,
 ): IToolWithEventService[] {
   return tools.map((tool) =>
-    CHECKPOINTED_TOOL_NAMES.has(tool.getName())
+    isCheckpointedFileTool(tool.getName())
       ? new EditCheckpointToolWrapper(tool, recorder)
       : tool,
   );
 }
 
-class EditCheckpointToolWrapper implements IToolWithEventService {
+class EditCheckpointToolWrapper extends DelegatingTool {
   readonly schema: IToolSchema;
 
   constructor(
-    private readonly delegate: IToolWithEventService,
+    delegate: IToolWithEventService,
     private readonly recorder: IEditCheckpointRecorder,
   ) {
+    super(delegate);
     this.schema = delegate.schema;
-  }
-
-  setEventService(eventService: IEventService | undefined): void {
-    this.delegate.setEventService(eventService);
-  }
-
-  get provenance() {
-    return this.delegate.provenance;
   }
 
   async execute(parameters: TToolParameters, context: IToolExecutionContext): Promise<IToolResult> {
@@ -45,23 +42,7 @@ class EditCheckpointToolWrapper implements IToolWithEventService {
     if (filePath) {
       await this.recorder.captureFile(filePath);
     }
-    return this.delegate.execute(parameters, context);
-  }
-
-  validate(parameters: TToolParameters): boolean {
-    return this.delegate.validate(parameters);
-  }
-
-  validateParameters(parameters: TToolParameters): IParameterValidationResult {
-    return this.delegate.validateParameters(parameters);
-  }
-
-  getDescription(): string {
-    return this.delegate.getDescription();
-  }
-
-  getName(): string {
-    return this.delegate.getName();
+    return this.inner.execute(parameters, context);
   }
 }
 

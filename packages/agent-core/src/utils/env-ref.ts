@@ -6,6 +6,13 @@ export function isEnvReference(value: string): boolean {
   return value.startsWith(ENV_REFERENCE_PREFIX);
 }
 
+/** Return the raw variable name, preserving an empty or padded name for validation by the caller. */
+export function envReferenceName(value: string | undefined): string | undefined {
+  return value !== undefined && isEnvReference(value)
+    ? value.slice(ENV_REFERENCE_PREFIX.length)
+    : undefined;
+}
+
 export function formatEnvReference(name: string): string {
   return `${ENV_REFERENCE_PREFIX}${name}`;
 }
@@ -16,10 +23,8 @@ export function formatEnvReference(name: string): string {
  * resolver a composition root can pass (`processEnvResolver` from `@robota-sdk/agent-core/node`).
  */
 export function resolveEnvReference(value: string, resolve: TEnvResolver): string | undefined {
-  if (!isEnvReference(value)) {
-    return value;
-  }
-  const envName = value.slice(ENV_REFERENCE_PREFIX.length).trim();
+  const envName = envReferenceName(value)?.trim();
+  if (envName === undefined) return value;
   if (envName.length === 0) {
     return undefined;
   }

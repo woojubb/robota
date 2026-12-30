@@ -42,6 +42,7 @@ import { createSessionLogExternalPayloadReference } from './session-log-sinks.js
 import { assertSessionSealing } from './stored-session-record.js';
 
 import type { IExternalPayloadReference } from './session-log-reference-types.js';
+import type { IExternalPayloadSink, ISessionLogSink } from './session-log-sinks.js';
 import type {
   IArtifactContext,
   IArtifactSealer,
@@ -277,6 +278,13 @@ export class StoredPayloads {
 
   /** How many bytes to read for a payload whose plaintext budget is `maxBytes`. */
   rawBudget(maxBytes: number): number {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+      throw new SessionLogPayloadResolutionError(
+        'INVALID_LIMIT',
+        'External-payload maxBytes must be a finite, non-negative safe integer.',
+        { actual: String(maxBytes) },
+      );
+    }
     if (this.#sealer === undefined) return maxBytes;
     return Math.min(maxBytes + SEALED_ARTIFACT_MAX_OVERHEAD_BYTES, Number.MAX_SAFE_INTEGER);
   }
@@ -446,4 +454,26 @@ export function sealSessionLogText(
     sealedLines: sealing.sealedLines,
     carriedLines: sealing.carriedLines,
   };
+}
+
+/** Each sink seals its log and sidecars with the same key and owns the actual storage writes. */
+export abstract class StoredSessionLogSink implements ISessionLogSink, IExternalPayloadSink {
+  readonly externalPayloadSink: IExternalPayloadSink = this;
+  protected readonly lines: StoredLines;
+  private readonly payloads: StoredPayloads;
+
+  protected constructor(sealing: TArtifactSealing) {
+    this.lines = new StoredLines(sealing, 'session-log-line');
+    this.payloads = new StoredPayloads(sealing);
+  }
+
+  abstract append(sessionId: string, text: string): void;
+
+  protected abstract writePayload(sessionId: string, target: IStoredPayloadWrite): void;
+
+  writeJson(sessionId: string, sha256: string, serialized: string): IExternalPayloadReference {
+    return this.payloads.place(sessionId, sha256, serialized, (target) =>
+      this.writePayload(sessionId, target),
+    );
+  }
 }

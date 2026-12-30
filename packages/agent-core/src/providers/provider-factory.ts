@@ -5,7 +5,7 @@ import {
   getIncompatibleCredentialMessage,
   getProviderCredentialRequirement,
 } from '../interfaces/provider-definition.js';
-import { ENV_REFERENCE_PREFIX, isEnvReference, resolveEnvReference } from '../utils/env-ref.js';
+import { envReferenceName, resolveEnvReference } from '../utils/env-ref.js';
 import type { TEnvResolver } from '../utils/env-resolver.js';
 import { readProviderTimeout } from './provider-timeout.js';
 
@@ -61,10 +61,7 @@ export function normalizeProviderConfig(
   }
   const apiKeyReference =
     settings.apiKeyRef === undefined ? (settings.apiKey ?? defaults.apiKey) : undefined;
-  const apiKeyEnv =
-    apiKeyReference !== undefined && isEnvReference(apiKeyReference)
-      ? apiKeyReference.slice(ENV_REFERENCE_PREFIX.length).trim()
-      : undefined;
+  const apiKeyEnv = envReferenceName(apiKeyReference)?.trim();
   if (apiKeyEnv === '') {
     throw new Error(
       `Provider ${settings.name} has an invalid API key environment reference; use $ENV:VARIABLE_NAME`,

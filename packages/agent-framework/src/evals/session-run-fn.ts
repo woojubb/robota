@@ -16,6 +16,8 @@
  * Pass a stricter `permissionMode` (or `deniedTools`) in `options` to constrain an untrusted eval definition.
  */
 
+import { subscribeSessionTermination } from '../interactive/session-terminal-events.js';
+
 import type { TEvalRunFn } from './eval-types.js';
 import type { InteractiveSession } from '../interactive/interactive-session.js';
 import type { IExecutionResult } from '../interactive/types.js';
@@ -31,25 +33,16 @@ function awaitRun(session: InteractiveSession, input: string): Promise<IExecutio
       cleanup();
       resolve(result);
     };
-    // An interrupted (e.g. maxTurns-truncated) run still carries a full IExecutionResult and is scored like any
-    // other; a metric that must reject truncated output can inspect the result.
-    const onInterrupted = (result: IExecutionResult): void => {
-      cleanup();
-      resolve(result);
-    };
     const onError = (error: Error): void => {
       cleanup();
       reject(error);
     };
-    const cleanup = (): void => {
-      session.off('complete', onComplete);
-      session.off('interrupted', onInterrupted);
-      session.off('error', onError);
-    };
-
-    session.on('complete', onComplete);
-    session.on('interrupted', onInterrupted);
-    session.on('error', onError);
+    const cleanup = subscribeSessionTermination(session, {
+      onComplete,
+      // A truncated run still has a full result. Metrics decide how to score it.
+      onInterrupted: onComplete,
+      onError,
+    });
 
     session.submit(input).catch((err) => {
       cleanup();

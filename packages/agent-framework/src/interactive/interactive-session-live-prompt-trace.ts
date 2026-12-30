@@ -8,6 +8,8 @@ import type {
   ILivePromptQueueSummary,
 } from '@robota-sdk/agent-interface/analytics';
 import {
+  isMintedSpanId,
+  isMintedTraceId,
   isOpaqueTelemetryId,
   isTelemetryLabel,
   readCallUsage,
@@ -18,8 +20,6 @@ import { isSafeSessionId } from '@robota-sdk/agent-session';
 import type { TSubprocessTraceClass } from '@robota-sdk/agent-core';
 
 const MAX_CHILDREN = 256;
-const TRACE_ID = /^(?!0{32}$)[0-9a-f]{32}$/u;
-const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/u;
 
 export interface ILivePromptTracePort {
   /** Synchronously enqueue only. The framework never waits for transport or delivery. */
@@ -92,8 +92,8 @@ function safeLabel(value: unknown): string | undefined {
 }
 
 function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntry | undefined {
-  if (!TRACE_ID.test(trace.traceId) || !SPAN_ID.test(trace.parentSpanId) ||
-    !SPAN_ID.test(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
+  if (!isMintedTraceId(trace.traceId) || !isMintedSpanId(trace.parentSpanId) ||
+    !isMintedSpanId(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
     !Number.isSafeInteger(trace.round) || trace.round < 1 ||
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
   const providerId = safeLabel(trace.providerId);
@@ -129,8 +129,8 @@ function projectProvider(trace: IProviderCallTraceEntry): IProviderCallTraceEntr
 }
 
 function projectTool(trace: IToolBodyTraceEntry): IToolBodyTraceEntry | undefined {
-  if (!TRACE_ID.test(trace.traceId) || !SPAN_ID.test(trace.parentSpanId) ||
-    !SPAN_ID.test(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
+  if (!isMintedTraceId(trace.traceId) || !isMintedSpanId(trace.parentSpanId) ||
+    !isMintedSpanId(trace.spanId) || !validInterval(trace.startedAt, trace.endedAt) ||
     (trace.toolCallId !== undefined && !isOpaqueTelemetryId(trace.toolCallId)) ||
     (trace.outcome !== 'success' && trace.outcome !== 'failure' && trace.outcome !== 'interrupted')) return undefined;
   // An unsafe tool name is dropped like an unsafe provider or model label; it never drops the child.
@@ -148,7 +148,7 @@ function projectTool(trace: IToolBodyTraceEntry): IToolBodyTraceEntry | undefine
 }
 
 function projectPermission(value: IToolPermissionDecisionEntry): IToolPermissionDecisionEntry | undefined {
-  if (!TRACE_ID.test(value.traceId) || !SPAN_ID.test(value.parentSpanId) ||
+  if (!isMintedTraceId(value.traceId) || !isMintedSpanId(value.parentSpanId) ||
     !canonicalTime(value.decidedAt) ||
     (value.toolCallId !== undefined && !isOpaqueTelemetryId(value.toolCallId)) ||
     (value.decision !== 'allowed' && value.decision !== 'denied' && value.decision !== 'hook-blocked')) return undefined;
@@ -228,7 +228,7 @@ export class LivePromptTraceAccumulator {
     root: ILivePromptTraceBatch['root'];
   }): ILivePromptTraceBatch {
     if (!isSafeSessionId(input.sessionId) || !isOpaqueTelemetryId(input.turnId) ||
-      !TRACE_ID.test(input.root.traceId) || !SPAN_ID.test(input.root.spanId) ||
+      !isMintedTraceId(input.root.traceId) || !isMintedSpanId(input.root.spanId) ||
       !validInterval(input.root.startedAt, input.root.endedAt) ||
       (input.root.outcome !== 'success' && input.root.outcome !== 'failure' &&
         input.root.outcome !== 'interrupted')) throw new Error('Invalid live prompt trace root.');
@@ -257,13 +257,17 @@ function reportFailure(port: ILivePromptTracePort, code: 'projection-failed' | '
   }
 }
 
-export function enqueueLivePromptTrace(port: ILivePromptTracePort, batch: ILivePromptTraceBatch): void {
+export function enqueuePromptTelemetry(port: ILivePromptTracePort, enqueue: () => void): void {
   try {
     // Even a function typed `void` may return a rejecting thenable at runtime.
-    void Promise.resolve(port.enqueue(batch)).catch(() => reportFailure(port, 'enqueue-failed'));
+    void Promise.resolve(enqueue()).catch(() => reportFailure(port, 'enqueue-failed'));
   } catch {
     reportFailure(port, 'enqueue-failed');
   }
+}
+
+export function enqueueLivePromptTrace(port: ILivePromptTracePort, batch: ILivePromptTraceBatch): void {
+  enqueuePromptTelemetry(port, () => port.enqueue(batch));
 }
 
 export function reportLivePromptTraceProjectionFailure(port: ILivePromptTracePort): void {

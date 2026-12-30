@@ -125,7 +125,7 @@ export type {
 } from './session-log-replay.js';
 
 // Session persistence — the file-backed store is `NodeSessionStore` in `@robota-sdk/agent-session/node`.
-export { assertSafeSessionId, isSafeSessionId } from './session-id.js';
+export { assertSafeSessionId, createSessionId, isSafeSessionId } from './session-id.js';
 export { loadSessionForUpdate } from './load-session-for-update.js';
 export {
   SealedSessionUnreadableError,

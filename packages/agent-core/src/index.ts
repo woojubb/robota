@@ -170,6 +170,7 @@ export type {
 // Environment reference utilities
 export {
   ENV_REFERENCE_PREFIX,
+  envReferenceName,
   isEnvReference,
   formatEnvReference,
   resolveEnvReference,
@@ -390,6 +391,7 @@ export type {
 export type { IModelPrice, IModelRates } from './context/index.js';
 export {
   CONTEXT_ESTIMATE_CHARS_PER_TOKEN,
+  estimateContextTokensFromLength,
   estimateContextTokensFromMessages,
   estimateSerializedContextTokens,
   estimateToolSchemaTokens,

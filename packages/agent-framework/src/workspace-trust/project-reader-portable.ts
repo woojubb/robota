@@ -91,13 +91,7 @@ export function listPortableProjectDirectory(
     const entries = readdirSync(target, { withFileTypes: true }).map(
       (entry): IWorkspaceDirectoryEntry => ({
         name: entry.name,
-        kind: entry.isSymbolicLink()
-          ? 'link'
-          : entry.isFile()
-            ? 'file'
-            : entry.isDirectory()
-              ? 'directory'
-              : 'other',
+        kind: workspaceContributionKind(entry),
       }),
     );
     assertOpenedObject(target, opened, true);

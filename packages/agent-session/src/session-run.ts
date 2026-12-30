@@ -5,7 +5,7 @@
  */
 
 import {
-  CONTEXT_ESTIMATE_CHARS_PER_TOKEN,
+  estimateContextTokensFromLength,
   createLogger,
   createUserMessage,
   createSystemMessage,
@@ -126,7 +126,7 @@ export async function executeRun(
   ctx.log('pre_run', {
     historyLength: history.length,
     historyChars: historyJson.length,
-    historyEstTokens: Math.ceil(historyJson.length / CONTEXT_ESTIMATE_CHARS_PER_TOKEN),
+    historyEstTokens: estimateContextTokensFromLength(historyJson.length),
     input: enrichedMessage,
     history,
     model: ctx.model,

@@ -633,6 +633,7 @@ describe('history ownership', () => {
     store.setSystemPrompt('system');
     store.addUserMessage('after');
     expect(store.getMessages().map((message) => message.content)).toEqual(['system']);
+    expect(store.getRecentMessages(0)).toEqual([]);
   });
 
   it('keeps the event timeline and newest chat when replacing a persistent prompt', () => {

@@ -1,8 +1,9 @@
 /** Pure lifecycle decisions for a session-owned, self-paced repeat. Persistence is the caller's job. */
 
+import { LOOP_LIFETIME_MS } from './session-loop-lifecycle.js';
+
 import type { ISessionLoopState } from '@robota-sdk/agent-interface/session';
 
-const LIFETIME_MS = 7 * 24 * 60 * 60_000;
 export const SELF_PACED_FALLBACK_SECONDS = 20 * 60;
 const MAX_REASON_LENGTH = 280;
 
@@ -24,7 +25,7 @@ export function createSelfPacedLoopState(
     instruction: instruction.trim(),
     ...(options.useDefaultPrompt ? { useDefaultPrompt: true } : {}),
     createdAt: new Date(nowMs).toISOString(),
-    expiresAt: new Date(nowMs + LIFETIME_MS).toISOString(),
+    expiresAt: new Date(nowMs + LOOP_LIFETIME_MS).toISOString(),
     revision: 0,
     generation: 0,
     phase: 'pending',

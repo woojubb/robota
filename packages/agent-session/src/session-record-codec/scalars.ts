@@ -11,7 +11,6 @@ import { addIssue, atIndex, atKey, describeValue } from './decode-outcome.js';
 
 import type { TDecodeIssues } from './decode-outcome.js';
 import type { TUniversalValue } from '@robota-sdk/agent-core';
-import type { TBackgroundPrimitive } from '@robota-sdk/agent-interface/execution';
 
 /** Decode an optional member: absent stays absent, present is decoded, `null` is a defect. */
 export function decodeOptional<TValue>(
@@ -263,11 +262,11 @@ export function decodeUniversalValue(
   return undefined;
 }
 
-export function decodeBackgroundPrimitive(
+export function decodePrimitive(
   value: unknown,
   path: string,
   issues: TDecodeIssues,
-): TBackgroundPrimitive | undefined {
+): string | number | boolean | undefined {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
     return value;
   }

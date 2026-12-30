@@ -15,7 +15,7 @@
  * `fork-record.test.ts` measures that rather than trusting this sentence.
  */
 
-import { createSessionId } from '../assembly/create-session.js';
+import { createSessionId } from '@robota-sdk/agent-session';
 
 import type { IInteractiveSessionRecord, IInteractiveSessionStore } from './session-store-types.js';
 import type { IHistoryEntry } from '@robota-sdk/agent-core';

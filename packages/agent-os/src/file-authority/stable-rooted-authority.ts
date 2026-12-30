@@ -9,19 +9,19 @@ const finalizer = new FinalizationRegistry<IStableFileHostBackend>((backend) => 
 });
 
 /** One owner for a retained root handle, including explicit and fallback disposal. */
-export abstract class StableRootedAuthority {
+export class StableRootedAuthority {
   #backend: IStableFileHostBackend | undefined;
   readonly #finalizerToken = {};
 
   constructor(
-    rootDirectory: string,
-    protected readonly hooks: IFileAuthorityTestHooks,
+    readonly rootDirectory: string,
+    readonly hooks: IFileAuthorityTestHooks,
   ) {
     this.#backend = createHostBackend(validateRootDirectory(rootDirectory), hooks);
     finalizer.register(this, this.#backend, this.#finalizerToken);
   }
 
-  protected requireBackend(operation: string): IStableFileHostBackend {
+  requireBackend(operation: string): IStableFileHostBackend {
     if (this.#backend === undefined) throw authorityError('AUTHORITY_CLOSED', operation);
     return this.#backend;
   }
@@ -37,9 +37,5 @@ export abstract class StableRootedAuthority {
       if (error instanceof StableFileAuthorityError) throw error;
       throw authorityError('HOST_IO', 'close');
     }
-  }
-
-  [Symbol.dispose](): void {
-    this.close();
   }
 }

@@ -50,6 +50,7 @@ export {
   SubagentManager,
   WorktreeSubagentRunner,
   createWorktreeSubagentRunner,
+  firstSubagentToolArgument,
   // The single answer to "which directory does this subagent run in".
   subagentExecutionRoot,
 } from './subagents/index.js';

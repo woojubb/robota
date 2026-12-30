@@ -10,7 +10,7 @@
  * code 1.
  */
 
-import { decodeHookVerdict } from '@robota-sdk/agent-core';
+import { runModelHook } from './model-hook.js';
 
 import type {
   IAgentHookDefinition,
@@ -39,15 +39,6 @@ export interface IAgentExecutorOptions {
   sessionFactory: TSessionFactory;
 }
 
-/** Extract JSON from a string, handling markdown code blocks. */
-function extractJson(raw: string): string {
-  const codeBlockMatch = /```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/.exec(raw);
-  if (codeBlockMatch) {
-    return codeBlockMatch[1].trim();
-  }
-  return raw.trim();
-}
-
 export class AgentExecutor implements IHookTypeExecutor {
   readonly type = 'agent' as const;
 
@@ -57,25 +48,13 @@ export class AgentExecutor implements IHookTypeExecutor {
     this.sessionFactory = options.sessionFactory;
   }
 
-  async execute(definition: THookDefinition, input: IHookInput): Promise<THookOutcome> {
+  execute(definition: THookDefinition, input: IHookInput): Promise<THookOutcome> {
     const agentDef = definition as IAgentHookDefinition;
     const maxTurns = agentDef.maxTurns ?? DEFAULT_MAX_TURNS;
     const timeout = agentDef.timeout ?? DEFAULT_TIMEOUT_SECONDS;
 
-    try {
-      const session = this.sessionFactory({ maxTurns, timeout });
-      const prompt = `Hook input:\n${JSON.stringify(input)}\n\nRespond with JSON: { "ok": boolean, "reason"?: string }`;
-      const rawResponse = await session.run(prompt);
-      const jsonStr = extractJson(rawResponse);
-
-      return decodeHookVerdict(jsonStr, 'agent', input.hook_event_name);
-    } catch (err: unknown) {
-      return {
-        outcome: 'error',
-        source: 'agent',
-        kind: 'transport-failure',
-        reason: err instanceof Error ? err.message : String(err),
-      };
-    }
+    return runModelHook('agent', input, 'Hook input:', (prompt) =>
+      this.sessionFactory({ maxTurns, timeout }).run(prompt),
+    );
   }
 }

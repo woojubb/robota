@@ -324,6 +324,18 @@ describe('StoredPayloads', () => {
     expect(writes).toHaveLength(1);
   });
 
+  it.each([-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects an invalid plaintext limit of %s before a sidecar read',
+    (limit) => {
+      for (const payloads of [
+        new StoredPayloads('plain'),
+        new StoredPayloads({ sealer: createTestArtifactSealer() }),
+      ]) {
+        expect(thrown(() => payloads.rawBudget(limit))).toMatchObject({ code: 'INVALID_LIMIT' });
+      }
+    },
+  );
+
   it('reads a sealed payload with its overhead on top of the plaintext budget', () => {
     expect(new StoredPayloads('plain').rawBudget(100)).toBe(100);
     expect(new StoredPayloads({ sealer: createTestArtifactSealer() }).rawBudget(100)).toBe(
