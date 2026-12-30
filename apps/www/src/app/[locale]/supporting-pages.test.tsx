@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
@@ -101,6 +102,30 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
     for (const [value, name] of Object.entries(roadmap.areas)) {
       const option = options.find((radio) => radio.value === value);
       expect(option?.labels?.[0]?.textContent).toContain(name);
+    }
+  });
+
+  it('shows only the selected area in every horizon without client scripts', async () => {
+    const html = await markup(RoadmapPage, locale);
+    const css = readFileSync(new URL('./roadmap/roadmap.css', import.meta.url), 'utf8');
+    for (const area of Object.keys(roadmap.areas)) {
+      const { window } = new JSDOM(`<style>${css}</style>${html}`, {
+        url: 'https://example.org/',
+      });
+      try {
+        const document: Document = window.document;
+        document.querySelector<HTMLInputElement>(`input[value="${area}"]`)?.click();
+        const visible = [...document.querySelectorAll('details')].filter(
+          (topic) => window.getComputedStyle(topic).display !== 'none',
+        );
+        expect(visible.length).toBe(area === 'all' ? 9 : 3);
+        if (area !== 'all') {
+          for (const topic of visible) expect(topic.dataset.area).toBe(area);
+          expect(new Set(visible.map((topic) => topic.closest('section'))).size).toBe(3);
+        }
+      } finally {
+        window.close();
+      }
     }
   });
 

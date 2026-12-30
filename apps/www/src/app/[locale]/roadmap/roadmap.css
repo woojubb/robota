@@ -92,9 +92,9 @@
 @supports not selector(:has(*)) {
   .map-toolbar fieldset { display: none; }
 }
-.map-toolbar:has([value="development"]:checked) + .map-board details:not([data-area="development"]),
-.map-toolbar:has([value="apps"]:checked) + .map-board details:not([data-area="apps"]),
-.map-toolbar:has([value="platform"]:checked) + .map-board details:not([data-area="platform"]) {
+.map-toolbar:has([value="development"]:checked) ~ .map-board details:not([data-area="development"]),
+.map-toolbar:has([value="apps"]:checked) ~ .map-board details:not([data-area="apps"]),
+.map-toolbar:has([value="platform"]:checked) ~ .map-board details:not([data-area="platform"]) {
   display: none;
 }
 .map-jumps {
