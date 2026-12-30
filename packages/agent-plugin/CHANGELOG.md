@@ -1,5 +1,15 @@
 # @robota-sdk/agent-plugin
 
+## 3.5.0
+### Minor Changes
+
+- Performance and usage stores now retain exactly one record at capacity one. Supply a positive safe integer for `maxEntries`. Invalid capacities now raise a configuration error. Preserve false and zero in event data.
+
+### Patch Changes
+
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+
 ## 3.4.1
 ### Patch Changes
 

@@ -1,5 +1,16 @@
 # @robota-sdk/agent-transport
 
+## 4.4.3
+### Patch Changes
+
+- Release discovery listeners on cancellation and preserve subsequent subscriptions.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-remote-pairing@3.4.1
+  - @robota-sdk/agent-interface@3.9.0
+
 ## 4.4.2
 ### Patch Changes
 

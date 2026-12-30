@@ -1,5 +1,16 @@
 # @robota-sdk/agent-roundtable-robota
 
+## 3.5.3
+### Patch Changes
+
+- Use the shared participant renderer and delta queue. Recovery records use the same durable append behavior as session journals.
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-roundtable@3.5.0
+  - @robota-sdk/agent-session@3.9.0
+
 ## 3.5.2
 ### Patch Changes
 
