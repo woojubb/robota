@@ -9,6 +9,7 @@ import {
   publicProductConfig,
 } from '../../packages/product-config/src/index.ts';
 import { loadProductConfig } from '../../packages/product-config/src/node.ts';
+import { websiteHistory } from '../../apps/www/scripts/roadmap-history.mjs';
 import { generateWorkspaceFromConfig } from './generate-workspace.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -92,6 +93,11 @@ export async function buildSite({
       publicConfig: publicProductConfig(config),
       embeddedIdentity: embeddedProductIdentity(config),
     });
+    // The generated workspace deliberately excludes Git history.
+    if (app === 'www') {
+      const snapshot = websiteHistory(sourceRoot, config.identity.repositoryUrl, environment);
+      await writeFile(path.join(workspace, 'apps/www/src/roadmap-history.json'), JSON.stringify({ snapshot }));
+    }
     // The configuration is already embedded. Do not forward the inline host profile into app builds.
     const childEnvironment = { ...environment };
     delete childEnvironment.PRODUCT_BUILD_ENV;
