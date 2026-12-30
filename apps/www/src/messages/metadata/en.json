@@ -1,4 +1,8 @@
 {
+  "hostedHome": {
+    "title": "Robota Console and Robota Desk | AI agent SDK and CLI",
+    "description": "Test agents and track usage in Robota Console. Ask questions and set reminders in Robota Desk. Build with the TypeScript SDK or use the coding CLI."
+  },
   "home": {
     "title": "{name} | TypeScript AI agent SDK and coding CLI",
     "description": "Build AI agents with the {name} TypeScript SDK, or use the coding CLI built from the same public components. Available in public beta."

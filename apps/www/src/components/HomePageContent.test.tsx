@@ -42,7 +42,15 @@ describe('product choices in the hero', () => {
       const hero = html.split('</section>')[0];
       const choices = hero.split('aria-labelledby="products-title"')[1]?.split('</nav>')[0] ?? '';
       expect(choices).toContain('id="products-title"');
-      expect(choices).toContain(`href="https://desk.robota.io/${locale}"`);
+      const firstLinks = hero.match(/<a [^>]+>.*?<\/a>/gu)?.slice(0, 2);
+      expect(firstLinks?.[0]).toContain('href="https://console.robota.io/"');
+      expect(firstLinks?.[0]).toMatch(/hreflang="en"/iu);
+      expect(firstLinks?.[0]).toContain('Robota Console');
+      expect(firstLinks?.[1]).toContain(`href="https://desk.robota.io/${locale}"`);
+      expect(firstLinks?.[1]?.toLowerCase()).toContain(`hreflang="${locale}"`);
+      expect(firstLinks?.[1]).toContain('Robota Desk');
+      expect(hero.match(/<h1\b/gu)).toHaveLength(1);
+      expect(hero).toContain('href="https://docs.robota.io/en/guide/sdk/"');
       expect(choices).toContain(`href="https://frontdesk.robota.io/${locale}"`);
       expect(choices).toContain('href="https://docs.robota.io/en/guide/personal-agent/"');
       const downloads = 'href="https://github.com/woojubb/robota/releases"';
@@ -51,15 +59,24 @@ describe('product choices in the hero', () => {
       expect(choices).not.toContain('/releases/latest');
       expect(hero).toContain(`href="https://docs.robota.io/${locale}/getting-started/"`);
       expect(sectionById(html, 'features')).toContain('href="https://docs.robota.io/en/guide/gui/"');
-      expect(choices.match(/<a /gu)).toHaveLength(4);
-      expect(choices.match(/hreflang="en"/giu)).toHaveLength(locale === 'en' ? 4 : 2);
+      expect(choices.match(/<a /gu)).toHaveLength(3);
+      expect(choices.match(/hreflang="en"/giu)).toHaveLength(locale === 'en' ? 3 : 2);
     });
   }
+
+  it('keeps the hosted tools available when the documentation site is absent', () => {
+    Object.assign(identity, official, { docsUrl: undefined });
+    const hero = renderToStaticMarkup(<HomePageContent locale="en" />).split('</section>')[0];
+    expect(hero).toContain('href="https://console.robota.io/"');
+    expect(hero).toContain('href="https://desk.robota.io/en"');
+    expect(hero).not.toContain('href="undefined"');
+  });
 
   it.each(['websiteUrl', 'repositoryUrl'] as const)('does not route a different %s to hosted services', (key) => {
     Object.assign(identity, official, { [key]: original[key] });
     const html = renderToStaticMarkup(<HomePageContent locale="en" />);
     expect(html).not.toContain('desk.robota.io');
+    expect(html).not.toContain('console.robota.io');
     expect(html).not.toContain('products-title');
     expect(html).not.toContain('Download the desktop app');
   });

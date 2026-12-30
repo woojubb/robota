@@ -2,12 +2,14 @@
 
 import { InternalLink } from './ui';
 import { useLocale, useTranslations } from 'next-intl';
+import { hostedProducts } from '@/lib/hostedProducts';
 import { productPublicConfig } from '@/lib/product-config.generated';
 import { marketingPath, type MarketingLocale } from '@/lib/marketing';
 
 export function Footer() {
   const t = useTranslations('common');
   const locale: MarketingLocale = useLocale() === 'ko' ? 'ko' : 'en';
+  const products = hostedProducts(locale);
   const docsUrl = productPublicConfig.identity.docsUrl?.replace(/\/+$/u, '');
   const externalLinks = [
     docsUrl && {
@@ -44,6 +46,17 @@ export function Footer() {
               {t('footer.product')}
             </p>
             <ul className="mt-3 space-y-2">
+              {products && [products.console, products.desk].map(({ href, language, name }) => (
+                <li key={href}>
+                  <a
+                    href={href}
+                    hrefLang={language}
+                    className="inline-flex min-h-[44px] items-center text-sm font-semibold text-[var(--foreground)] hover:underline"
+                  >
+                    {language === locale ? name : t('nav.englishOnly', { name })}
+                  </a>
+                </li>
+              ))}
               <li>
                 <InternalLink
                   href={marketingPath(locale, 'compare')}

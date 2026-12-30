@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import enMetadata from '@/messages/metadata/en.json';
 import koMetadata from '@/messages/metadata/ko.json';
+import { hostedProducts } from './hostedProducts';
 import { productPublicConfig } from './product-config.generated';
 
 export type MarketingLocale = 'en' | 'ko';
@@ -23,14 +24,15 @@ export function getMarketingLocaleUrl(pathname: string, locale: MarketingLocale)
 }
 
 /** Page titles and descriptions per locale; `{name}` stands for the product's display name. */
-const metadataCopy: Record<MarketingLocale, Record<MarketingPage, { title: string; description: string }>> = {
+const metadataCopy: Record<MarketingLocale, Record<MarketingPage | 'hostedHome', { title: string; description: string }>> = {
   en: enMetadata,
   ko: koMetadata,
 };
 
 export function marketingCopy(locale: MarketingLocale, page: MarketingPage) {
   const name = productPublicConfig.identity.displayName;
-  const { title, description } = metadataCopy[locale][page];
+  const key = page === 'home' && hostedProducts(locale) ? 'hostedHome' : page;
+  const { title, description } = metadataCopy[locale][key];
   return { title: title.replaceAll('{name}', name), description: description.replaceAll('{name}', name) };
 }
 

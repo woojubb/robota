@@ -1,7 +1,9 @@
-import { Bell, MessagesSquare, MonitorDown, Server } from 'lucide-react';
+import { MessagesSquare, MonitorDown, Server } from 'lucide-react';
+import { hostedProducts } from '@/lib/hostedProducts';
 import { productPublicConfig } from '@/lib/product-config.generated';
 import { marketingPath, type MarketingLocale } from '@/lib/marketing';
 import { Assembly } from './Assembly';
+import { DeskFlight } from './DeskFlight';
 import { CodeBlock } from './CodeBlock';
 import { architectureLayers, featureCatalog, packageGroups, packageScope, permissionModes } from './homeCatalog';
 import { homeCopy } from './homeCopy';
@@ -79,36 +81,48 @@ export function HomePageContent({ locale }: { locale: MarketingLocale }) {
   const codeLabels = { copyLabel: t.copy, copiedLabel: t.copied, failureLabel: t.copyFailed };
   const cliFlows = cliFlowCommands(cli);
   const jumpTargets = ['features', 'cli', 'safety', 'architecture', 'install'] as const;
-  const website = identity.websiteUrl?.replace(/\/+$/u, '');
-  // A desktop-only update can follow the latest CLI release.
-  const desktopUrl = website === 'https://robota.io' && repoUrl === 'https://github.com/woojubb/robota'
-    ? `${repoUrl}/releases`
-    : undefined;
-  const choices = desktopUrl && docsUrl
-    ? [
-        { ...t.products.desk, icon: Bell, href: `https://desk.robota.io/${locale}`, language: locale },
-        { ...t.products.frontDesk, icon: MessagesSquare, href: `https://frontdesk.robota.io/${locale}`, language: locale },
-        { ...t.products.selfHosted, icon: Server, href: guideUrl('guide/personal-agent'), language: 'en' },
-        { ...t.products.desktop, icon: MonitorDown, href: desktopUrl, language: 'en' },
-      ]
-    : undefined;
+  const hosted = hostedProducts(locale);
+  const desktopUrl = hosted?.desktopUrl;
+  const choices = hosted && [
+    { ...t.products.frontDesk, icon: MessagesSquare, href: hosted.frontDeskUrl, language: locale },
+    ...(docsUrl ? [{ ...t.products.selfHosted, icon: Server, href: guideUrl('guide/personal-agent'), language: 'en' }] : []),
+    { ...t.products.desktop, icon: MonitorDown, href: hosted.desktopUrl, language: 'en' },
+  ];
 
   return (
     <div className="homepage">
       <section className="home-hero" aria-labelledby="home-title">
-        <div className="home-container home-hero-inner">
-          <div className="home-intro">
-            <div className="home-eyebrow"><span className="home-status-dot" />{t.beta}<span className="home-eyebrow-divider" />{t.eyebrow}</div>
-            <h1 id="home-title">{t.title}</h1>
-          </div>
-          <Assembly />
+        <div className={hosted ? 'home-container home-hosted' : 'home-container home-hero-inner'}>
+          {hosted ? (
+            <>
+              <h1 id="home-title">{t.hosted.title}</h1>
+              <div className="home-services">
+                {(['console', 'desk'] as const).map((key) => (
+                  <a key={key} className={`home-service home-${key}`} href={hosted[key].href} hrefLang={hosted[key].language}>
+                    <h2>{hosted[key].name}</h2>
+                    <p>{t.hosted[key].body}</p>
+                    <span className="home-service-action">{t.hosted[key].action}<Arrow /></span>
+                    {key === 'console' ? <Assembly /> : <DeskFlight />}
+                  </a>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="home-intro">
+                <div className="home-eyebrow"><span className="home-status-dot" />{t.beta}<span className="home-eyebrow-divider" />{t.eyebrow}</div>
+                <h1 id="home-title">{t.title}</h1>
+              </div>
+              <Assembly />
+            </>
+          )}
           <div className="home-detail">
-            <p className="home-hero-lead">{t.lead.replaceAll('{name}', identity.displayName)}</p>
+            {hosted ? <h2>{t.eyebrow}</h2> : <p className="home-hero-lead">{t.lead.replaceAll('{name}', identity.displayName)}</p>}
             <div className="home-actions">
               <a className="home-button home-button-primary" href={sdkGuideUrl}>{t.sdkAction}<Arrow /></a>
               <a className="home-button home-button-secondary" href={cliGuideUrl}>{t.cliAction}<Arrow /></a>
             </div>
-            <p className="home-hero-note">{t.heroNote}</p>
+            {!hosted && <p className="home-hero-note">{t.heroNote}</p>}
           </div>
           {choices && <nav className="home-products" aria-labelledby="products-title">
             <h2 id="products-title">{t.products.title}</h2>

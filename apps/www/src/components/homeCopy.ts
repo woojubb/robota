@@ -14,9 +14,13 @@ export type HomeCopy = {
   cliAction: string;
   heroNote: string;
   heroVision: string;
+  hosted: {
+    title: string;
+    console: { body: string; action: string };
+    desk: { body: string; action: string };
+  };
   products: {
     title: string;
-    desk: Titled;
     frontDesk: Titled;
     selfHosted: Titled;
     desktop: Titled;
