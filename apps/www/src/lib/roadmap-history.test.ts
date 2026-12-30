@@ -57,7 +57,14 @@ it('counts a merged branch once and retains separate code and test evidence at t
   git(['merge', '--no-ff', '-qm', 'Private integration', 'feature']);
   const merged = { sha: git(['rev-parse', 'HEAD']), date: '2025-01-04' };
   const tests = { sha: commit(5, browserTest), date: '2025-01-05' };
-  const sha = commit(6, 'apps/assistant/src/server/turns/browser.md', 'unrelated/private.ts');
+  const sha = commit(
+    6,
+    'apps/assistant/src/server/turns/browser.md',
+    'apps/assistant/src/web/push/browser.ts',
+    'apps/assistant/src/web/app/browser.ts',
+    'apps/assistant/src/web/messages/browser-handoff/index.ts',
+    'unrelated/private.ts',
+  );
 
   expect(collectHistory(directory, merged.sha)?.topics['now.apps']).toEqual({
     positions: [0],

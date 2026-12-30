@@ -13,7 +13,10 @@ const scopes = {
     /^packages\/agent-session\/src\/.*(?:resume|recovery|recoverable|managed-|checkpoint|execution-journal|journal-store)/u,
   ],
   'now.apps': [
-    /^apps\/assistant\/src\/.*(?:[Bb]rowser|[Hh]andoff)/u,
+    /^apps\/assistant\/src\/server\/(?:__tests__\/)?remote-browser\./u,
+    /^apps\/assistant\/src\/server\/turns\/(?:__tests__\/)?browser\./u,
+    /^apps\/assistant\/src\/shared\/(?:__tests__\/)?(?:remote-browser|browser-)/u,
+    /^apps\/assistant\/src\/web\/(?:connections|thread|ui)\/.*[Bb]rowser/u,
     /^packages\/agent-platform-robota\/src\/.*(?:browser-|agent-run-visual)/u,
     /^apps\/agent-server\/(?:cloudflare|src)\/browser/u,
   ],
@@ -70,7 +73,7 @@ function git(cwd, args) {
 function classify(file) {
   if (
     !/\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/u.test(file) ||
-    /(?:\.d\.ts$|\/__fixtures__\/)/u.test(file)
+    /(?:\.d\.ts$|\/(?:__fixtures__|messages|locales)\/)/u.test(file)
   ) {
     return null;
   }
