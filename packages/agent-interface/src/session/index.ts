@@ -224,3 +224,5 @@ export type {
   ISessionPendingExecution,
   ISessionConversationSnapshot,
 } from './session-recovery-contracts.js';
+
+export { SESSION_ERROR_CODES, type TSessionErrorCode } from './session-error-codes.js';

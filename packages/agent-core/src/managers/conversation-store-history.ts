@@ -112,6 +112,7 @@ export class SimpleConversationHistory implements IConversationHistory {
     );
     withoutSystem.unshift(entry);
     this.entries = withoutSystem;
+    this.applyMessageLimit();
   }
 
   addToolMessageWithId(
@@ -158,7 +159,7 @@ export class SimpleConversationHistory implements IConversationHistory {
     const systemMessages = chatMessages.filter(isSystemMessage);
     const nonSystem = chatMessages.filter((msg) => !isSystemMessage(msg));
     const available = Math.max(0, this.maxMessages - systemMessages.length);
-    const keepMessages = [...systemMessages, ...nonSystem.slice(-available)];
+    const keepMessages = [...systemMessages, ...(available > 0 ? nonSystem.slice(-available) : [])];
     const keepIds = new Set(keepMessages.map((m) => m.id));
 
     // Keep all event entries + kept chat entries
@@ -170,80 +171,31 @@ export class SimpleConversationHistory implements IConversationHistory {
  * Conversation history with persistent system prompt.
  * @public
  */
-export class PersistentSystemConversationHistory implements IConversationHistory {
-  private readonly history: SimpleConversationHistory;
-  private systemPrompt: string;
-
-  constructor(systemPrompt: string, options?: { maxMessages?: number }) {
-    this.systemPrompt = systemPrompt;
-    this.history = new SimpleConversationHistory(options);
-    this.history.addSystemMessage(this.systemPrompt);
+export class PersistentSystemConversationHistory extends SimpleConversationHistory {
+  constructor(
+    private systemPrompt: string,
+    options?: { maxMessages?: number },
+  ) {
+    super(options);
+    this.addSystemMessage(systemPrompt);
   }
 
-  addMessage(message: TUniversalMessage): void {
-    this.history.addMessage(message);
+  override clear(): void {
+    super.clear();
+    this.addSystemMessage(this.systemPrompt);
   }
-  addUserMessage(
+
+  override setSystemPrompt(
     content: string,
     metadata?: TUniversalMessageMetadata,
     parts?: TUniversalMessagePart[],
   ): void {
-    this.history.addUserMessage(content, metadata, parts);
-  }
-  addAssistantMessage(
-    content: string | null,
-    toolCalls?: IToolCall[],
-    metadata?: TUniversalMessageMetadata,
-    parts?: TUniversalMessagePart[],
-  ): void {
-    this.history.addAssistantMessage(content, toolCalls, metadata, parts);
-  }
-  addSystemMessage(
-    content: string,
-    metadata?: TUniversalMessageMetadata,
-    parts?: TUniversalMessagePart[],
-  ): void {
-    this.history.addSystemMessage(content, metadata, parts);
-  }
-  addToolMessageWithId(
-    content: string,
-    toolCallId: string,
-    toolName: string,
-    metadata?: TUniversalMessageMetadata,
-    parts?: TUniversalMessagePart[],
-  ): void {
-    this.history.addToolMessageWithId(content, toolCallId, toolName, metadata, parts);
-  }
-  addEntry(entry: IHistoryEntry): void {
-    this.history.addEntry(entry);
-  }
-  getHistory(): IHistoryEntry[] {
-    return this.history.getHistory();
-  }
-  getMessages(): TUniversalMessage[] {
-    return this.history.getMessages();
-  }
-  getMessagesByRole(role: TUniversalMessageRole): TUniversalMessage[] {
-    return this.history.getMessagesByRole(role);
-  }
-  getRecentMessages(count: number): TUniversalMessage[] {
-    return this.history.getRecentMessages(count);
-  }
-  getMessageCount(): number {
-    return this.history.getMessageCount();
-  }
-
-  clear(): void {
-    this.history.clear();
-    this.history.addSystemMessage(this.systemPrompt);
+    super.setSystemPrompt(content, metadata, parts);
+    this.systemPrompt = content;
   }
 
   updateSystemPrompt(systemPrompt: string): void {
-    this.systemPrompt = systemPrompt;
-    const nonSystem = this.history.getMessages().filter((msg) => !isSystemMessage(msg));
-    this.history.clear();
-    this.history.addSystemMessage(this.systemPrompt);
-    nonSystem.forEach((message) => this.history.addMessage(message));
+    this.setSystemPrompt(systemPrompt);
   }
 
   getSystemPrompt(): string {

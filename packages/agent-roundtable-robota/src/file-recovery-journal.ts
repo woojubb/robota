@@ -24,22 +24,15 @@
  * one scope interleave lines, and the second is refused only when it next reads a size it did not
  * write.
  */
-import {
-  closeSync,
-  existsSync,
-  fsyncSync,
-  openSync,
-  readFileSync,
-  statSync,
-  writeSync,
-} from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 
 import { decodeJournalValue, encodeJournalValue } from '@robota-sdk/agent-core';
 import {
-  OWNER_ONLY_FILE_MODE,
+  appendOwnerOnlyFile,
+  syncDirectoryOnDisk,
+  type IOwnerOnlyAppendIo,
   ensureOwnerOnlyDirectory,
-  tightenExistingFile,
 } from '@robota-sdk/agent-core/node';
 
 import type {
@@ -107,12 +100,7 @@ export class FileRecoveryJournalError extends Error {
  * The durable steps of an append, injected so their order can be asserted: a flush that is skipped,
  * or runs before the write, is a crash-time property no test can observe on a healthy disk.
  */
-export interface FileRecoveryJournalIo {
-  /** Returns how many bytes were written; a short write is continued. */
-  readonly writeSync?: (fileDescriptor: number, data: Uint8Array) => number;
-  readonly fsyncSync?: (fileDescriptor: number) => void;
-  readonly syncDirectory?: (directory: string) => void;
-}
+export type FileRecoveryJournalIo = IOwnerOnlyAppendIo;
 
 export interface FileRecoveryJournalOptions {
   readonly io?: FileRecoveryJournalIo;
@@ -128,20 +116,6 @@ function hex(id: string, what: string): string {
       `A ${what} must be at most ${MAX_ID_BYTES} bytes`,
     );
   return bytes.toString('hex');
-}
-
-function syncDirectoryOnDisk(directory: string): void {
-  if (process.platform === 'win32') return;
-  const descriptor = openSync(directory, 'r');
-  try {
-    fsyncSync(descriptor);
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    // allow-fallback: EINVAL/ENOTSUP mean the filesystem has no directory flush to offer.
-    if (code !== 'EINVAL' && code !== 'ENOTSUP') throw error;
-  } finally {
-    closeSync(descriptor);
-  }
 }
 
 function isMissing(error: unknown): boolean {
@@ -289,24 +263,9 @@ class FileJournal implements RecoveryJournal {
       withinRoot: this.#root.directory,
       ...(io.syncDirectory === undefined ? {} : { syncDirectory: io.syncDirectory }),
     });
-    const created = !existsSync(this.#path);
-    if (!created) tightenExistingFile(this.#path);
-    const descriptor = openSync(this.#path, 'a', OWNER_ONLY_FILE_MODE);
-    try {
-      // From here a failure may leave part of the line behind. The cached view is dropped so the next
-      // use reads the file and refuses it as a torn tail instead of appending after it.
-      this.#loaded = undefined;
-      const write = io.writeSync ?? ((fd: number, data: Uint8Array) => writeSync(fd, data));
-      let offset = 0;
-      while (offset < line.length) {
-        const written = write(descriptor, line.subarray(offset));
-        if (!(written > 0)) throw new Error('The recovery journal write made no progress');
-        offset += written;
-      }
-      (io.fsyncSync ?? fsyncSync)(descriptor);
-    } finally {
-      closeSync(descriptor);
-    }
+    // A failed append can leave a torn tail. Reload and validate it before the next write.
+    this.#loaded = undefined;
+    const created = appendOwnerOnlyFile(this.#path, line, io);
     this.#root.flushEntries(this.#directory, this.#path, created);
     loaded.entries.push(stored);
     loaded.size += line.length;

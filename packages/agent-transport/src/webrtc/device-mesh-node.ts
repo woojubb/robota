@@ -1,3 +1,4 @@
+import { randomNonce } from './random-nonce.js';
 import type { IIdentityContext } from '@robota-sdk/agent-remote-pairing';
 /**
  * This device's place in the user's device mesh: present at one relay inbox per peer device, and at
@@ -267,12 +268,6 @@ interface IPeerState {
   relayFailures: number;
 }
 
-function randomId(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString('base64url');
-}
-
 /** Whether `next` is a newer list issued by the same signing key as `current`. */
 function newer<T extends { readonly seq: number; readonly signingKeyId?: string }>(
   current: T,
@@ -372,7 +367,7 @@ function listsFrame(body: string): Record<string, unknown> | undefined {
 
 export class DeviceMeshNode {
   /** This run's instance id. */
-  public readonly instance = randomId();
+  public readonly instance = randomNonce();
   private identity: IDeviceHandshakeIdentity;
   private sessionDescriptor: ISessionDescriptor;
   private readonly peers = new Map<string, IPeerState>();
@@ -755,7 +750,7 @@ export class DeviceMeshNode {
     state.attempts.run(() => {
       if (this.stopped || this.peers.get(state.device.deviceId) !== state) return;
       if (this.serves(state, remoteInstance)) return;
-      void this.startAttempt(state, remoteInstance, randomId()).link.offer();
+      void this.startAttempt(state, remoteInstance, randomNonce()).link.offer();
     });
   }
 

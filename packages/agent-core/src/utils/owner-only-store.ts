@@ -52,6 +52,8 @@ import {
   statSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
+  existsSync,
 } from 'node:fs';
 import { dirname, isAbsolute, join, relative as relativePath, sep } from 'node:path';
 
@@ -273,8 +275,44 @@ export class OwnerOnlyWriteUnconfirmedError extends Error {
   }
 }
 
+export interface IOwnerOnlyAppendIo {
+  readonly writeSync?: (fileDescriptor: number, data: Uint8Array) => number;
+  readonly fsyncSync?: (fileDescriptor: number) => void;
+  readonly syncDirectory?: (directory: string) => void;
+}
+
+/**
+ * Append and flush all bytes in a single-writer directory the caller already owns.
+ * Returns true for a new file. The store must flush its directory entry before
+ * acknowledging creation, and invalidate cached contents even if the write throws.
+ */
+export function appendOwnerOnlyFile(
+  filePath: string,
+  bytes: Uint8Array,
+  io: IOwnerOnlyAppendIo = {},
+): boolean {
+  const created = !existsSync(filePath);
+  if (!created) tightenExistingFile(filePath);
+  const descriptor = openSync(filePath, 'a', OWNER_ONLY_FILE_MODE);
+  try {
+    const write = io.writeSync ?? ((fd: number, data: Uint8Array) => writeSync(fd, data));
+    let offset = 0;
+    while (offset < bytes.length) {
+      const written = write(descriptor, bytes.subarray(offset));
+      if (!Number.isInteger(written) || written <= 0 || written > bytes.length - offset) {
+        throw new Error('File append made no progress or returned an invalid byte count');
+      }
+      offset += written;
+    }
+    (io.fsyncSync ?? fsyncSync)(descriptor);
+  } finally {
+    closeSync(descriptor);
+  }
+  return created;
+}
+
 /** `fsync` on a directory is POSIX; Windows cannot open one, and a few filesystems refuse the call. */
-function syncDirectoryOnDisk(directory: string): void {
+export function syncDirectoryOnDisk(directory: string): void {
   if (process.platform === 'win32') return;
   const descriptor = openSync(directory, 'r');
   try {

@@ -16,6 +16,7 @@ export { ExecutionSuspendedError } from './execution-suspended-error';
 export { isExecutionControlError } from './execution-control-error';
 export {
   classifyProviderFailure,
+  wrappedErrorLayers,
   readProviderFailureDetails,
   scrubSecrets,
   toProviderError,

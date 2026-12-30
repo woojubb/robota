@@ -15,11 +15,10 @@ import {
   NetworkError,
   ProviderError,
   RateLimitError,
+  wrappedErrorLayers,
 } from '@robota-sdk/agent-core';
 
-/** Kept in sync with `wire-messages.ts`'s `error` variant — see that type for what each means. */
-export type TSessionErrorCode =
-  'auth' | 'rate_limit' | 'model_unavailable' | 'network' | 'provider';
+import type { TSessionErrorCode } from '@robota-sdk/agent-interface/session';
 
 export interface ISessionErrorClassification {
   code?: TSessionErrorCode;
@@ -27,29 +26,6 @@ export interface ISessionErrorClassification {
   retryAfterSeconds?: number;
   /** For `code: 'model_unavailable'`, the model the request tried, when the failure named one. */
   model?: string;
-}
-
-const MAX_WRAP_DEPTH = 8;
-
-/** The error and everything it wraps, outermost first, followed to a small depth and never twice. */
-function layersOf(error: unknown): unknown[] {
-  const layers: unknown[] = [];
-  const seen = new Set<unknown>();
-  let frontier: unknown[] = [error];
-  for (let depth = 0; depth <= MAX_WRAP_DEPTH && frontier.length > 0; depth++) {
-    const next: unknown[] = [];
-    for (const layer of frontier) {
-      if (layer === undefined || layer === null || seen.has(layer)) continue;
-      seen.add(layer);
-      layers.push(layer);
-      if (typeof layer === 'object') {
-        const record = layer as Record<string, unknown>;
-        next.push(record['originalError'], record['cause']);
-      }
-    }
-    frontier = next;
-  }
-  return layers;
 }
 
 /**
@@ -61,7 +37,7 @@ export function classifySessionErrorForWire(error: unknown): ISessionErrorClassi
   // above the real, more specific cause, so it is kept only as a fallback while deeper layers are
   // still searched for one of the specific types below.
   let fallback: ISessionErrorClassification | undefined;
-  for (const layer of layersOf(error)) {
+  for (const layer of wrappedErrorLayers(error)) {
     if (layer instanceof AuthenticationError) {
       return { code: 'auth', ...(layer.provider !== undefined && { provider: layer.provider }) };
     }

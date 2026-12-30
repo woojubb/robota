@@ -25,7 +25,14 @@ import type { IIdentityContext } from './crypto-context.js';
  *   existing device certifies no device, on the other side's word alone.
  */
 
-import { ab, encoder, randomBytes, toBase64Url, webcrypto } from '../crypto-primitives.js';
+import {
+  decodeBase64Url,
+  ab,
+  encoder,
+  randomBytes,
+  toBase64Url,
+  webcrypto,
+} from '../crypto-primitives.js';
 import {
   decodeDeviceCertificate,
   decodeSigningKeyCertificate,
@@ -36,7 +43,6 @@ import {
 import {
   canonicalBase64Url,
   canonicalBytes,
-  decodeBase64Url,
   importVerifyKey,
   isId,
   isSignature,

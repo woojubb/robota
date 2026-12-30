@@ -1,21 +1,4 @@
-const encoder = new TextEncoder();
-
-async function sign(secret: string, message: string): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(message)));
-}
-
-function base64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
+import { webhookSignature } from '../contracts/webhook-signature.js';
 
 /** Compares in time that does not depend on where the strings differ. */
 function sameText(a: string, b: string): boolean {
@@ -48,5 +31,5 @@ export async function verifyWebhookSignature(
   if (!Number.isInteger(t) || !given) return false;
   const now = Math.floor((options.now ?? (() => new Date()))().getTime() / 1000);
   if (Math.abs(now - t) > (options.toleranceSeconds ?? 300)) return false;
-  return sameText(given, base64Url(await sign(secret, `${t}.${body}`)));
+  return sameText(given, await webhookSignature(secret, t, body));
 }

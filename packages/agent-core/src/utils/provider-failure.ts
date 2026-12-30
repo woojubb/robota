@@ -325,7 +325,7 @@ function isNetworkFailure(error: unknown): boolean {
  * The error and everything it wraps, outermost first: `originalError` (the taxonomy's wrappers) and
  * `cause` (the platform's and the SDKs'), followed to a small depth and never twice.
  */
-function layersOf(error: unknown): unknown[] {
+export function wrappedErrorLayers(error: unknown): readonly unknown[] {
   const layers: unknown[] = [];
   const seen = new Set<unknown>();
   let frontier: unknown[] = [error];
@@ -442,7 +442,7 @@ export function classifyProviderFailure(
   error: unknown,
   signal?: AbortSignal,
 ): IProviderFailureClassification {
-  const layers = layersOf(error);
+  const layers = wrappedErrorLayers(error);
   if (signal?.aborted === true || layers.some((layer) => isAbort(layer))) {
     return { switchable: false, reason: 'aborted' };
   }

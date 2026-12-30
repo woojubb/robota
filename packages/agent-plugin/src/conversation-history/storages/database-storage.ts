@@ -1,3 +1,4 @@
+import { reviveHistoryEntry } from './revive-history-entry';
 import { createLogger, type ILogger, StorageError } from '@robota-sdk/agent-core';
 
 import type { IHistoryStorage, IConversationHistoryEntry, IDatabaseDriver } from '../types';
@@ -79,15 +80,5 @@ export class DatabaseHistoryStorage implements IHistoryStorage {
         error: error instanceof Error ? error.message : String(error),
       });
     }
-  }
-}
-
-/** Revive Date fields lost to JSON serialization. */
-function reviveHistoryEntry(entry: IConversationHistoryEntry): void {
-  entry.startTime = new Date(entry.startTime);
-  entry.lastUpdated = new Date(entry.lastUpdated);
-  for (const message of entry.messages) {
-    const dated = message as { timestamp?: string | Date };
-    if (dated.timestamp) dated.timestamp = new Date(dated.timestamp);
   }
 }

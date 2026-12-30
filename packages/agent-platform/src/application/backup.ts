@@ -1,3 +1,4 @@
+import { requireKeyring } from './require-keyring.js';
 import type { IBackupSizeView, IBackupView } from '../contracts/index.js';
 import { MAX_BACKUP_BYTES } from '../contracts/internal.js';
 import {
@@ -55,7 +56,7 @@ export class Backup implements IBackup {
   }
 
   private async seal(): Promise<IBackupView> {
-    const box = this.box();
+    const box = requireKeyring(this.secretBox);
     const document = await this.storage.transaction(async (tx): Promise<IDirectoryDocument> => {
       const projects = await tx.listProjects();
       const keys: IApiKey[] = [];
@@ -95,7 +96,7 @@ export class Backup implements IBackup {
   }
 
   async restore(backup: IBackupView): Promise<IBackupView['counts']> {
-    const box = this.box();
+    const box = requireKeyring(this.secretBox);
     if (backup.format !== FORMAT) throw new DomainError('invalid_request', `A backup is ${FORMAT}`);
     let document: IDirectoryDocument;
     try {
@@ -117,12 +118,6 @@ export class Backup implements IBackup {
       for (const digest of document.bannedAddresses ?? []) await tx.setBannedAddress(digest, true);
     });
     return countsOf(document);
-  }
-
-  private box(): ISecretBox {
-    if (!this.secretBox)
-      throw new DomainError('invalid_request', 'This deployment has no connection keyring');
-    return this.secretBox;
   }
 }
 

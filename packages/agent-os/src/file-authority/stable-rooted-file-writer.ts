@@ -4,46 +4,34 @@ import {
   type INamedStableRootedFileWriter,
   type IStableRootedFileReader,
 } from './contracts.js';
-import { createHostBackend } from './host-factory.js';
+import { StableRootedAuthority } from './stable-rooted-authority.js';
 import { assertStableReaderMatchesBackend } from './stable-rooted-file-reader.js';
-import { validateRelativeSegments, validateRootDirectory } from './input-validation.js';
+import { validateRelativeSegments } from './input-validation.js';
 
-import type { IFileAuthorityTestHooks, IStableFileHostBackend } from './host-backend.js';
+import type { IFileAuthorityTestHooks } from './host-backend.js';
 
-const finalizer = new FinalizationRegistry<IStableFileHostBackend>((backend) => {
-  backend.close();
-});
-
-class StableRootedFileWriter implements INamedStableRootedFileWriter {
-  private backend: IStableFileHostBackend | undefined;
-  private readonly finalizerToken = {};
-
+class StableRootedFileWriter extends StableRootedAuthority implements INamedStableRootedFileWriter {
   constructor(
     private readonly rootDirectory: string,
-    private readonly hooks: IFileAuthorityTestHooks,
+    hooks: IFileAuthorityTestHooks,
   ) {
-    const backend = createHostBackend(validateRootDirectory(rootDirectory), hooks);
-    this.backend = backend;
-    finalizer.register(this, backend, this.finalizerToken);
+    super(rootDirectory, hooks);
   }
 
   assertSameReader(approved: IStableRootedFileReader): void {
-    const backend = this.backend;
-    if (backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'compare-roots');
+    const backend = this.requireBackend('compare-roots');
     assertStableReaderMatchesBackend(approved, backend);
   }
 
   assertNamedRoot(): void {
-    const backend = this.backend;
-    if (backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'inspect-root');
+    const backend = this.requireBackend('inspect-root');
     if (backend.assertNamedRoot === undefined)
       throw authorityError('UNSUPPORTED_BACKEND', 'inspect-root');
     backend.assertNamedRoot(this.rootDirectory);
   }
 
   writeUtf8WhileNamed(relativeSegments: readonly string[], content: string): void {
-    const backend = this.backend;
-    if (backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'write');
+    const backend = this.requireBackend('write');
     validateRelativeSegments(relativeSegments);
     if (typeof content !== 'string') throw authorityError('INVALID_PATH', 'validate-content');
     this.assertNamedRoot();
@@ -62,8 +50,7 @@ class StableRootedFileWriter implements INamedStableRootedFileWriter {
   }
 
   writeUtf8(relativeSegments: readonly string[], content: string): void {
-    const backend = this.backend;
-    if (backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'write');
+    const backend = this.requireBackend('write');
     validateRelativeSegments(relativeSegments);
     if (typeof content !== 'string') throw authorityError('INVALID_PATH', 'validate-content');
     try {
@@ -72,23 +59,6 @@ class StableRootedFileWriter implements INamedStableRootedFileWriter {
       if (error instanceof StableFileAuthorityError) throw error;
       throw authorityError('HOST_IO', 'write');
     }
-  }
-
-  close(): void {
-    const backend = this.backend;
-    if (backend === undefined) return;
-    this.backend = undefined;
-    finalizer.unregister(this.finalizerToken);
-    try {
-      backend.close();
-    } catch (error) {
-      if (error instanceof StableFileAuthorityError) throw error;
-      throw authorityError('HOST_IO', 'close');
-    }
-  }
-
-  [Symbol.dispose](): void {
-    this.close();
   }
 }
 

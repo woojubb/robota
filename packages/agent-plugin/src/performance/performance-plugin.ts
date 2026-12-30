@@ -9,10 +9,11 @@ import {
   type TEventName,
 } from '@robota-sdk/agent-core';
 
+import { extractModuleData } from '../module-event-data';
+
 import {
   validatePerformanceOptions,
   createPerformanceStorage,
-  extractPerformanceModuleData,
   PERFORMANCE_MODULE_EVENT_MAP,
 } from './performance-helpers';
 
@@ -132,9 +133,7 @@ export class PerformancePlugin extends AbstractPlugin<
       const descriptor = PERFORMANCE_MODULE_EVENT_MAP.get(eventName);
       if (!descriptor) return;
 
-      const { moduleName, moduleType, duration, success } = extractPerformanceModuleData(
-        eventData.data,
-      );
+      const { moduleName, moduleType, duration, success } = extractModuleData(eventData.data);
       if (duration === undefined) return;
 
       await this.recordMetrics({

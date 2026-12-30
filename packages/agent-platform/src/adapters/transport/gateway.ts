@@ -1,3 +1,4 @@
+import { requireKeyring } from '../../application/require-keyring.js';
 import { AccountMail } from '../../application/account-mail.js';
 import { accountView, isWellFormedEmail, setAccountDisabled } from '../../application/accounts.js';
 import {
@@ -194,16 +195,8 @@ export function createGateway(deps: IGatewayDeps): (req: Request) => Promise<Res
     if (!ID_PATTERN.test(value)) throw new DomainError('not_found', 'Not found');
     return value;
   };
-  const keyring = (): IKeyring => {
-    if (!deps.keyring)
-      throw new DomainError('invalid_request', 'This deployment has no connection keyring');
-    return deps.keyring;
-  };
-  const backup = (): IBackup => {
-    if (!deps.backup)
-      throw new DomainError('invalid_request', 'This deployment has no connection keyring');
-    return deps.backup;
-  };
+  const keyring = (): IKeyring => requireKeyring(deps.keyring);
+  const backup = (): IBackup => requireKeyring(deps.backup);
   const webhooks = (): IWebhooks => {
     if (!deps.webhooks)
       throw new DomainError('invalid_request', 'This deployment does not deliver webhooks');
