@@ -1,14 +1,6 @@
-import {
-  AbstractAIProvider,
-  ConfigurationError,
-  randomId,
-  requireTimerLimit,
-} from '@robota-sdk/agent-core';
-import { createModelEffortOutcome } from '@robota-sdk/agent-core';
+import { ConfigurationError, randomId, requireTimerLimit } from '@robota-sdk/agent-core';
+import { AbstractClientProvider } from '../client-provider';
 import { STRICT_TOOL_SCHEMA_PROFILE } from '@robota-sdk/agent-core';
-import { resolveModelEffort } from '@robota-sdk/agent-core';
-import { SilentLogger } from '@robota-sdk/agent-core';
-import { traceHeadersFor } from '@robota-sdk/agent-core';
 import OpenAI from 'openai';
 
 import {
@@ -54,12 +46,11 @@ import type {
  *
  * @public
  */
-export class OpenAIProvider extends AbstractAIProvider {
+export class OpenAIProvider extends AbstractClientProvider<IOpenAIProviderOptions> {
   override readonly name = 'openai';
   override readonly version = '1.0.0';
 
-  private readonly client?: OpenAI;
-  private readonly options: IOpenAIProviderOptions;
+  protected override readonly client?: OpenAI;
   private readonly apiSurface: TOpenAIApiSurface;
   private readonly parallelToolCalls: boolean | undefined;
   private readonly extraBody: TOpenAICompatibleExtraBody | undefined;
@@ -78,9 +69,8 @@ export class OpenAIProvider extends AbstractAIProvider {
   onTextDelta?: TTextDeltaCallback;
 
   constructor(options: IOpenAIProviderOptions) {
-    super(options.logger || SilentLogger, options.models);
+    super(options, options.logger);
     if (options.timeout !== undefined) requireTimerLimit('timeout', options.timeout);
-    this.options = options;
     this.parallelToolCalls = parseOpenAIParallelToolCalls(
       options.parallelToolCalls,
       options.apiSurface,
@@ -90,10 +80,6 @@ export class OpenAIProvider extends AbstractAIProvider {
     assertExtraBodyExecutor(this.extraBody, options.executor !== undefined);
     this.apiSurface = resolveApiSurface(options);
     validateOpenAIProviderNativeWebTools(this.apiSurface, options);
-
-    if (options.executor) {
-      this.executor = options.executor;
-    }
 
     if (!this.executor) {
       if (options.client) {
@@ -127,7 +113,11 @@ export class OpenAIProvider extends AbstractAIProvider {
       try {
         const result = await this.executeViaExecutorOrDirect(messages, resolvedOptions);
         if (result.modelEffortOutcome === undefined) {
-          this.publishModelEffortOutcome(resolvedOptions, 'opaque-executor');
+          this.publishModelEffortOutcome(
+            'responses.reasoning.effort',
+            resolvedOptions,
+            'opaque-executor',
+          );
         }
         return result.message;
       } catch (error) {
@@ -153,7 +143,7 @@ export class OpenAIProvider extends AbstractAIProvider {
         onSettlement: resolvedOptions?.onSettlement,
         estimateCost: (model, usage, units) => this.estimatedCost(model, usage, units),
       });
-      this.publishModelEffortOutcome(resolvedOptions);
+      this.publishModelEffortOutcome('responses.reasoning.effort', resolvedOptions);
       return response;
     }
 
@@ -170,7 +160,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
       estimate: ({ model, usage }) => this.estimatedCost(model, usage),
     });
-    this.publishModelEffortOutcome(resolvedOptions);
+    this.publishModelEffortOutcome('responses.reasoning.effort', resolvedOptions);
     return response;
   }
 
@@ -197,7 +187,11 @@ export class OpenAIProvider extends AbstractAIProvider {
           }
         }
         if (!executorOutcomeSeen) {
-          this.publishModelEffortOutcome(resolvedOptions, 'opaque-executor');
+          this.publishModelEffortOutcome(
+            'responses.reasoning.effort',
+            resolvedOptions,
+            'opaque-executor',
+          );
         }
         return;
       } catch (error) {
@@ -230,7 +224,7 @@ export class OpenAIProvider extends AbstractAIProvider {
         onSettlement: resolvedOptions?.onSettlement,
         estimateCost: (model, usage, units) => this.estimatedCost(model, usage, units),
       });
-      this.publishModelEffortOutcome(resolvedOptions);
+      this.publishModelEffortOutcome('responses.reasoning.effort', resolvedOptions);
       return;
     }
 
@@ -247,7 +241,7 @@ export class OpenAIProvider extends AbstractAIProvider {
       requestHeaders: this.traceRequestHeaders(resolvedOptions),
       estimate: ({ model, usage }) => this.estimatedCost(model, usage),
     });
-    this.publishModelEffortOutcome(resolvedOptions);
+    this.publishModelEffortOutcome('responses.reasoning.effort', resolvedOptions);
   }
 
   /**
@@ -268,25 +262,11 @@ export class OpenAIProvider extends AbstractAIProvider {
     return servesOpenAIEndpoint(this.client, this.executor !== undefined);
   }
 
-  /**
-   * The client's own base URL is the origin every request goes to (the SDK has already applied a
-   * constructor option or `OPENAI_BASE_URL`). An executor sends elsewhere, and an injected client
-   * whose base URL cannot be read gives no origin to compare, so neither can propagate.
-   */
-  canPropagateTraceContext(): boolean {
-    return !this.executor && this.effectiveBaseUrl() !== undefined;
-  }
-
-  private effectiveBaseUrl(): string | undefined {
-    const baseURL: unknown = (this.client as { baseURL?: unknown } | undefined)?.baseURL;
-    return typeof baseURL === 'string' && baseURL.length > 0 ? baseURL : undefined;
-  }
-
-  private traceRequestHeaders(options: IChatOptions | undefined): Readonly<Record<string, string>> {
+  protected override traceRequestHeaders(
+    options: IChatOptions | undefined,
+  ): Readonly<Record<string, string>> {
     return {
-      ...(this.canPropagateTraceContext()
-        ? traceHeadersFor(this.effectiveBaseUrl(), options?.outboundTraceContext)
-        : {}),
+      ...super.traceRequestHeaders(options),
       ...(this.options.durableOperations === true ? { 'Idempotency-Key': randomId() } : {}),
     };
   }
@@ -324,16 +304,6 @@ export class OpenAIProvider extends AbstractAIProvider {
     return cache?.ttl != null && cache.ttl !== '30m';
   }
 
-  private resolveEffortOptions(options: IChatOptions | undefined): IChatOptions | undefined {
-    if (options?.effort === undefined || options.effortResolution !== undefined) return options;
-    const model = options.model ?? this.options.defaultModel;
-    if (model === undefined) return options;
-    return {
-      ...options,
-      effortResolution: resolveModelEffort(this.effortTable(), model, options.effort),
-    };
-  }
-
   /**
    * Strict mode's supported subset is documented; non-strict accepts standard JSON Schema
    * except that the API answers `array schema missing items` and `object schema missing properties`
@@ -344,58 +314,6 @@ export class OpenAIProvider extends AbstractAIProvider {
     return this.options.strictTools
       ? { ...STRICT_TOOL_SCHEMA_PROFILE, providerName: 'openai' }
       : { ...OPENAI_WIRE_TOOL_SCHEMA_PROFILE, providerName: 'openai' };
-  }
-
-  /**
-   * Project `chatOptions.tools` through `projectionProfile()` before either request-building module
-   * (`responses-chat.ts`, `chat-completions-chat.ts`) sees them — the module helpers receive the
-   * projected array as a parameter; `options.tools` itself is never mutated. An empty projected array
-   * (every tool quarantined) becomes `undefined` so the downstream `tools &&` truthiness checks treat
-   * it the same as "no tools", not as a zero-length `tools: []` request field.
-   */
-  private projectChatOptions(chatOptions: IChatOptions | undefined): IChatOptions | undefined {
-    if (!chatOptions?.tools) {
-      return chatOptions;
-    }
-    const model = chatOptions.model ?? this.options.defaultModel ?? '';
-    const projected = this.projectTools(chatOptions.tools, model);
-    return {
-      ...chatOptions,
-      tools: projected && projected.length > 0 ? projected : undefined,
-    };
-  }
-
-  private publishModelEffortOutcome(
-    options: IChatOptions | undefined,
-    opaqueReason?: string,
-  ): void {
-    const resolution = options?.effortResolution;
-    const observer = options?.onModelEffortOutcome;
-    if (resolution === undefined || observer === undefined) return;
-
-    const nativeControl =
-      opaqueReason !== undefined
-        ? { state: 'omitted' as const, reason: opaqueReason }
-        : resolution.effective !== null && resolution.disposition !== 'model-default'
-          ? { state: 'sent' as const, id: 'responses.reasoning.effort' }
-          : {
-              state: 'omitted' as const,
-              reason:
-                resolution.disposition === 'model-default'
-                  ? 'provider-default-selection'
-                  : 'model-effort-not-applied',
-            };
-    const providerDispatch =
-      opaqueReason !== undefined
-        ? { state: 'not-dispatched' as const, reason: opaqueReason }
-        : { state: 'sent' as const };
-    try {
-      observer(createModelEffortOutcome(resolution, { nativeControl, providerDispatch }));
-    } catch (error) {
-      this.logger.warn('Model-effort outcome observer failed', {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
   }
 
   override supportsTools(): boolean {
@@ -426,10 +344,6 @@ export class OpenAIProvider extends AbstractAIProvider {
 
   override validateConfig(): boolean {
     return !!this.client && !!this.options;
-  }
-
-  override async dispose(): Promise<void> {
-    // OpenAI client doesn't need explicit cleanup
   }
 
   protected override validateMessages(messages: TUniversalMessage[]): void {

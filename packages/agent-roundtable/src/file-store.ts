@@ -2,6 +2,7 @@ import { mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { RoundtableError } from './errors';
 import { canonicalJson } from './json';
+import { leaseExpiry } from './lease-expiry';
 import {
   EMPTY_CLAIM,
   FileStoreCorruptionError,
@@ -103,14 +104,14 @@ export class FileConversationStore implements ConversationStore {
     leaseMs: number,
   ): Promise<ConversationClaim> {
     await this.requireConversation(conversationId);
-    this.expiry(leaseMs);
+    leaseExpiry(this.now(), leaseMs);
     if (!ownerId) throw new RoundtableError('invalid-config', 'Claim owner id is required');
     return this.changeClaim(conversationId, (current) => {
       if (current.claim && current.claim.expiresAt > this.now()) {
         throw new RoundtableError('busy', 'Conversation has an unexpired owner');
       }
       const fence = current.fence + 1;
-      const expiresAt = this.expiry(leaseMs);
+      const expiresAt = leaseExpiry(this.now(), leaseMs);
       return {
         next: { fence, claim: { ownerId, expiresAt } },
         result: { conversationId, ownerId, fence, expiresAt },
@@ -123,7 +124,7 @@ export class FileConversationStore implements ConversationStore {
     await this.requireConversation(id);
     return this.changeClaim(id, (current) => {
       this.assertOwned(claim, current);
-      const expiresAt = this.expiry(leaseMs);
+      const expiresAt = leaseExpiry(this.now(), leaseMs);
       return {
         next: { fence: current.fence, claim: { ownerId: claim.ownerId, expiresAt } },
         result: { ...claim, expiresAt },
@@ -447,17 +448,6 @@ export class FileConversationStore implements ConversationStore {
     } finally {
       await unlink(temp).catch(() => undefined);
     }
-  }
-
-  private expiry(leaseMs: number): number {
-    const now = this.now();
-    if (!Number.isSafeInteger(leaseMs) || leaseMs <= 0 || !Number.isSafeInteger(now + leaseMs)) {
-      throw new RoundtableError(
-        'invalid-config',
-        'Lease duration and clock must produce a finite expiry',
-      );
-    }
-    return now + leaseMs;
   }
 }
 

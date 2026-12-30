@@ -36,6 +36,7 @@ const ALLOWED_SPECIFIERS = new Set([
   'node:string_decoder',
   '@robota-sdk/agent-os/process',
   '@robota-sdk/agent-roundtable',
+  '@robota-sdk/agent-roundtable/participant',
   '@agentclientprotocol/sdk',
 ]);
 

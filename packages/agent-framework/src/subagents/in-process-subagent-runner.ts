@@ -1,7 +1,7 @@
 import type { IToolAppView, TUniversalMessagePart } from '@robota-sdk/agent-core';
 import type { IPathProtectionPolicy } from '@robota-sdk/agent-core';
 import { sumHistoryUsage } from '@robota-sdk/agent-core';
-import { BackgroundTaskError, subagentExecutionRoot } from '@robota-sdk/agent-executor';
+import { BackgroundTaskError, firstSubagentToolArgument, subagentExecutionRoot } from '@robota-sdk/agent-executor';
 
 import { advisorToolLineLabel } from '../advisor/advisor-tool.js';
 import { getBuiltInAgent } from '../agents/built-in-agents.js';
@@ -13,6 +13,7 @@ import { assertClaimedOutcomeAccepted } from '../interactive/session-authorship-
 import { decorateSessionStore } from '../interactive/session-store-view.js';
 import { createChildSpendCollector } from './child-spend.js';
 import { InProcessJobLog } from './in-process-job-log.js';
+import { resolveSubagentDefinition, type ISubagentRoster } from './resolve-subagent-definition.js';
 import { runJobTurns } from './in-process-job-turns.js';
 
 import type { IAgentDefinition } from '../agents/agent-definition-types.js';
@@ -47,7 +48,7 @@ type TSubagentToolExecutionEvent = Parameters<
   NonNullable<IInProcessSubagentRunnerDeps['onToolExecution']>
 >[0];
 
-export interface IInProcessSubagentRunnerDeps {
+export interface IInProcessSubagentRunnerDeps extends ISubagentRoster {
   /** The platform the parent session runs on; every subagent it spawns runs on the same one. */
   host: IFrameworkHost;
   readonly pathProtection?: IPathProtectionPolicy;
@@ -93,29 +94,6 @@ export interface IInProcessSubagentRunnerDeps {
     /** The source's view of the result, for a surface that can host one; never model context. */
     view?: IToolAppView;
   }) => void;
-  customAgentRegistry?: (name: string) => IAgentDefinition | undefined;
-  /**
-   * Injectable built-in agent set, consulted after `customAgentRegistry` and before
-   * `agentDefinitions`. A type it does not name is looked up in `agentDefinitions` next, so it
-   * removes no built-in that roster holds. After that the child-process runner fails, and the
-   * in-process runner falls back to `BUILT_IN_AGENTS`.
-   */
-  builtInAgents?: readonly IAgentDefinition[];
-  /**
-   * The PARENT's resolved agent roster — discovered definitions merged over the built-in tier.
-   *
-   * The agent axis. A runner in another process does not resolve an unknown type by importing
-   * `getBuiltInAgent` from this package's barrel: that is the "compose from imported defaults
-   * instead of from the product" shape the provider and tool axes avoid too.
-   * The parent already knows the answer — `buildAgentRuntime` computes this list —
-   * so carrying it is what lets the child stop asking the framework.
-   *
-   * Consulted AFTER `customAgentRegistry` and `builtInAgents`, by both runners. Absent ⇒ the
-   * composition root offered no roster; `agent-subagent-runner` then fails closed rather than
-   * silently resolving against a set the product never chose, while the in-process runner — which
-   * lives in the package that OWNS the built-ins — falls back to them.
-   */
-  agentDefinitions?: readonly IAgentDefinition[];
   commandSemanticRoles?: ISystemCommandSemanticRoles;
   modelCommandToolPrefix?: string;
   /**
@@ -148,58 +126,6 @@ export interface IInProcessSubagentRunnerDeps {
 }
 
 export type TSubagentRunnerFactory = (deps: IInProcessSubagentRunnerDeps) => ISubagentRunner;
-
-/**
- * Both runners consult the same sources in the same ORDER: custom registry, injected set, then the
- * parent's roster. They differ only in the last resort, and only because of where each one lives.
- *
- * `agentDefinitions` is documented on the shared deps type, so both runners must honour it: wiring
- * it in the child-process runner alone would leave a caller that supplied it silently ignored here.
- * A field one implementer honours and the other drops is an asymmetry between the runners.
- *
- * This runner keeps `getBuiltInAgent` as the last resort, and that is not the axis violation: it is
- * the framework's own runner reading the framework's own built-ins, in the package that owns them.
- * The violation would be a NEUTRAL package importing them across a process boundary to compose a
- * surface the product has already decided — which is why `agent-subagent-runner` fails closed
- * instead.
- */
-function resolveAgentDefinition(
-  agentType: string,
-  deps: Pick<
-    IInProcessSubagentRunnerDeps,
-    'customAgentRegistry' | 'builtInAgents' | 'agentDefinitions'
-  >,
-): IAgentDefinition {
-  const definition =
-    deps.customAgentRegistry?.(agentType) ??
-    deps.builtInAgents?.find((agent) => agent.name === agentType) ??
-    deps.agentDefinitions?.find((agent) => agent.name === agentType) ??
-    getBuiltInAgent(agentType);
-  if (!definition) {
-    throw new Error(`Unknown agent type: ${agentType}`);
-  }
-  return definition;
-}
-
-function applyRequestOverrides(
-  definition: IAgentDefinition,
-  job: ISubagentJobStart,
-): IAgentDefinition {
-  return {
-    ...definition,
-    ...(job.request.model ? { model: job.request.model } : {}),
-    ...(job.request.effort !== undefined ? { effort: job.request.effort } : {}),
-    ...(job.request.allowedTools ? { tools: job.request.allowedTools } : {}),
-    ...(job.request.disallowedTools ? { disallowedTools: job.request.disallowedTools } : {}),
-  };
-}
-
-function extractFirstArg(toolArgs?: TToolArgs): string | undefined {
-  if (!toolArgs) return undefined;
-  const firstValue = Object.values(toolArgs)[0];
-  if (firstValue === undefined) return undefined;
-  return typeof firstValue === 'object' ? JSON.stringify(firstValue) : String(firstValue);
-}
 
 function assertSupportedIsolation(job: ISubagentJobStart): void {
   if (job.request.isolation === 'worktree') {
@@ -305,7 +231,7 @@ function emitToolExecutionEvent(
     job.emit?.({
       type: 'background_task_tool_start',
       toolName: event.toolName,
-      firstArg: label ?? extractFirstArg(event.toolArgs),
+      firstArg: label ?? firstSubagentToolArgument(event.toolArgs),
     });
     return;
   }
@@ -363,7 +289,8 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
   return {
     start(job: ISubagentJobStart): ISubagentJobHandle {
       assertSupportedIsolation(job);
-      const definition = resolveAgentDefinition(job.request.agentType, deps);
+      const definition = resolveSubagentDefinition(job.request, deps, getBuiltInAgent);
+      if (!definition) throw new Error(`Unknown agent type: ${job.request.agentType}`);
       const resumed = claimRequestedRecord(job, deps.resumeSessionStore);
       try {
         return startClaimed(job, definition, resumed);
@@ -385,7 +312,7 @@ export function createInProcessSubagentRunner(deps: IInProcessSubagentRunnerDeps
     const session = createSubagentSession({
       host: deps.host,
       pathProtection: deps.pathProtection,
-      agentDefinition: applyRequestOverrides(definition, job),
+      agentDefinition: definition,
       parentConfig: parentConfigWithEffectiveRules(deps),
       ...(deps.modelAliases !== undefined ? { modelAliases: deps.modelAliases } : {}),
       parentContext: deps.context,

@@ -1,4 +1,4 @@
-import { executeWithToolAdmission } from './tool-effect-admission';
+import { registerAdmittedTool } from './tool-effect-admission';
 /**
  * Configuration and tool management delegate for the ConversationAgent agent.
  */
@@ -10,7 +10,6 @@ import type { AbstractTool } from '../abstracts/abstract-tool';
 import type { TAgentExecutionConfig as IAgentConfig } from '../interfaces/agent';
 import type { IEventService } from '../interfaces/event-service';
 import type { TModelEffortSelection } from '../interfaces/provider';
-import type { IToolExecutionContext, IToolResult, TToolParameters } from '../interfaces/tool';
 import type { AIProviders } from '../managers/ai-provider-manager';
 import type { Tools } from '../managers/tool-manager';
 import type { ILogger } from '../utils/logger';
@@ -119,16 +118,7 @@ export class AgentConfigManager {
       if (eventService) {
         tool.setEventService(eventService);
       }
-      const toolExecutor = async (
-        parameters: TToolParameters,
-        context?: IToolExecutionContext,
-      ): Promise<IToolResult> => {
-        if (!context) {
-          throw new Error('[AGENT] Missing ToolExecutionContext for tool execution');
-        }
-        return executeWithToolAdmission(tool, parameters, context);
-      };
-      this.getTools().addResultTool(tool.schema, toolExecutor, tool.provenance);
+      registerAdmittedTool(this.getTools(), tool);
       const nm = tool.schema.name;
       if (typeof nm === 'string' && nm.length > 0) toolNames.push(nm);
     }
@@ -306,16 +296,7 @@ export class AgentConfigManager {
       );
     }
 
-    const toolExecutor = async (
-      parameters: TToolParameters,
-      context?: IToolExecutionContext,
-    ): Promise<IToolResult> => {
-      if (!context) {
-        throw new Error('[AGENT] Missing ToolExecutionContext for tool execution');
-      }
-      return executeWithToolAdmission(tool, parameters, context);
-    };
-    tools.addResultTool(tool.schema, toolExecutor, tool.provenance);
+    registerAdmittedTool(tools, tool);
     this.logger.debug('Tool registered', { toolName: tool.schema.name });
   }
 }

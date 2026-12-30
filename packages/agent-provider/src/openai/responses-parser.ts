@@ -1,8 +1,12 @@
-import { randomId } from '@robota-sdk/agent-core';
+import {
+  convertFunctionCall,
+  extractFunctionToolCalls,
+  isFunctionCallOutputItem,
+} from '../openai-compatible/responses-function-calls';
+import { abortableStream, randomId } from '@robota-sdk/agent-core';
 
 import { PROVIDER_CONTINUATION_METADATA_KEY } from '@robota-sdk/agent-core';
 
-import { streamWithAbort } from './responses-stream-utils';
 import {
   addWebSearchUsage,
   collectWebSearchUsage,
@@ -14,7 +18,6 @@ import {
 
 import type {
   IOpenAIResponsesErrorEvent,
-  IOpenAIResponsesFunctionCallOutputItem,
   IOpenAIResponsesMessageOutputItem,
   IOpenAIResponsesReasoningOutputItem,
   IOpenAIResponsesResponse,
@@ -114,7 +117,7 @@ export async function assembleOpenAIResponsesStream(
     webSearch: createEmptyWebSearchUsage(),
   };
 
-  for await (const event of streamWithAbort(options.stream, options.signal)) {
+  for await (const event of abortableStream(options.stream, options.signal, 'direct')) {
     applyStreamEvent(state, event, options);
   }
 
@@ -388,29 +391,6 @@ export function readResponsesWireUsage(
     ...(usage.total_tokens !== undefined && { totalTokens: usage.total_tokens }),
     ...(typeof cachedTokens === 'number' && { cacheReadTokens: cachedTokens }),
     ...(typeof cacheWriteTokens === 'number' && { cacheWriteTokens }),
-  };
-}
-
-function extractFunctionToolCalls(output: readonly TOpenAIResponsesOutputItem[]): IToolCall[] {
-  return output.filter(isFunctionCallOutputItem).map((item) => convertFunctionCall(item));
-}
-
-function isFunctionCallOutputItem(
-  item: TOpenAIResponsesOutputItem,
-): item is IOpenAIResponsesFunctionCallOutputItem {
-  return (
-    item.type === 'function_call' && 'call_id' in item && 'name' in item && 'arguments' in item
-  );
-}
-
-function convertFunctionCall(item: IOpenAIResponsesFunctionCallOutputItem): IToolCall {
-  return {
-    id: item.call_id,
-    type: 'function',
-    function: {
-      name: item.name,
-      arguments: item.arguments,
-    },
   };
 }
 

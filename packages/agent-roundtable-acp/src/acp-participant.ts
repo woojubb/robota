@@ -1,3 +1,4 @@
+import { renderSharedIncrement, type TurnRenderer } from '@robota-sdk/agent-roundtable/participant';
 import { isAbsolute } from 'node:path';
 
 import type { AgentParticipant, RuntimeReference } from '@robota-sdk/agent-roundtable';
@@ -7,8 +8,6 @@ import { boundedOption } from './bounded-option';
 import { AcpParticipantError } from './errors';
 import type { AcpLauncher } from './launcher';
 import type { AcpPermissionApprover } from './permission';
-import { renderSharedIncrement } from './render';
-import type { TurnRenderer } from './render';
 
 const DEFAULT_STARTUP_TIMEOUT_MS = 30_000;
 const DEFAULT_CANCEL_GRACE_MS = 5_000;

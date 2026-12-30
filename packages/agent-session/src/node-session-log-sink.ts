@@ -9,22 +9,17 @@ import {
 } from '@robota-sdk/agent-core/node';
 
 import { assertSafeSessionId } from './session-id.js';
-import { StoredLines, StoredPayloads } from './stored-append-lines.js';
+import { StoredSessionLogSink } from './stored-append-lines.js';
 import { sessionSealingOf } from './stored-session-record.js';
 
-import type { IExternalPayloadReference } from './session-log-reference-types.js';
-import type { IExternalPayloadSink, ISessionLogSink } from './session-log-sinks.js';
 import type { IStoredPayloadWrite } from './stored-append-lines.js';
 import type { ISessionStoreOptions } from './stored-session-record.js';
 
 const logger = createLogger('NodeSessionLogSink');
 
 /** Explicit host-filesystem sink for JSONL logs and their content-addressed sidecars. */
-export class NodeSessionLogSink implements ISessionLogSink, IExternalPayloadSink {
-  readonly externalPayloadSink: IExternalPayloadSink = this;
+export class NodeSessionLogSink extends StoredSessionLogSink {
   private readonly enabled: boolean;
-  private readonly lines: StoredLines;
-  private readonly payloads: StoredPayloads;
 
   /**
    * @param options `sealing` (required): `{ sealer }` seals every append (one sealed line per call)
@@ -34,9 +29,7 @@ export class NodeSessionLogSink implements ISessionLogSink, IExternalPayloadSink
     private readonly logDirectory: string,
     options: ISessionStoreOptions,
   ) {
-    const sealing = sessionSealingOf(options);
-    this.lines = new StoredLines(sealing, 'session-log-line');
-    this.payloads = new StoredPayloads(sealing);
+    super(sessionSealingOf(options));
     try {
       // `mkdirSync(dir, { recursive: true, mode })` does NOT set the mode of a directory
       // that already exists — it returns successfully and adopts whatever is there. Measured: a log
@@ -70,13 +63,7 @@ export class NodeSessionLogSink implements ISessionLogSink, IExternalPayloadSink
     appendFileSync(path, stored, { mode: OWNER_ONLY_FILE_MODE });
   }
 
-  writeJson(sessionId: string, sha256: string, serialized: string): IExternalPayloadReference {
-    return this.payloads.place(sessionId, sha256, serialized, (target) =>
-      this.writePayload(sessionId, target),
-    );
-  }
-
-  private writePayload(sessionId: string, target: IStoredPayloadWrite): void {
+  protected writePayload(sessionId: string, target: IStoredPayloadWrite): void {
     if (!this.enabled) return;
     ensureOwnerOnlyDirectory(join(this.logDirectory, `${sessionId}.payloads`));
     const payloadPath = join(this.logDirectory, target.relativePath);

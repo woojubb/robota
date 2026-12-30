@@ -11,7 +11,7 @@
  * crypto runs, and a failure names the field, never the value.
  */
 
-import { ab, encoder, toBase64Url, webcrypto } from '../crypto-primitives.js';
+import { ab, decodeBase64Url, encoder, toBase64Url, webcrypto } from '../crypto-primitives.js';
 
 /** A product-scoped protocol purpose, supplied by the verifying host. */
 export type TIdentityPurpose = string;
@@ -118,13 +118,6 @@ export async function exportSpki(publicKey: CryptoKey): Promise<string> {
 // ── Pre-auth decoding ────────────────────────────────────────────────────────────────────────────
 
 const BASE64URL = /^[A-Za-z0-9_-]*$/;
-
-/** Decode base64url that is already known to match the alphabet. */
-export function decodeBase64Url(value: string): Uint8Array {
-  const standard = value.replace(/-/g, '+').replace(/_/g, '/');
-  const binary = atob(standard.padEnd(Math.ceil(standard.length / 4) * 4, '='));
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
-}
 
 /**
  * The bytes of a canonical base64url string of exactly `byteLength` bytes, or undefined.

@@ -368,3 +368,16 @@ describe('provider configuration writes', () => {
     expect(() => applyActiveModelChange(cwd, 'gpt-4.1')).toThrow('no active provider profile');
   });
 });
+
+describe('explicit provider settings scope', () => {
+  it('selects the last authorized store in the requested scope and refuses a missing one', () => {
+    const first = createNodeHostSettingsStore('user', join(TMP_BASE, 'first.json'));
+    const last = createNodeHostSettingsStore('user', join(TMP_BASE, 'last.json'));
+    const managed = createNodeHostSettingsStore('managed', join(TMP_BASE, 'managed.json'));
+    const stores = [first, last, managed];
+    expect(resolveProviderSettingsWriteTarget(stores, 'user')).toBe(last);
+    expect(() => resolveProviderSettingsWriteTarget(stores, 'project-local')).toThrow(
+      'No authorized project-local settings store is available.',
+    );
+  });
+});

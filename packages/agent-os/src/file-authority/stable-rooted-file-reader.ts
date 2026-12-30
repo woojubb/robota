@@ -4,20 +4,13 @@ import {
   type IStableRootedFileReader,
   type IStableRootedDirectoryEntry,
 } from './contracts.js';
-import { createHostBackend } from './host-factory.js';
-import {
-  validateReadBudget,
-  validateRelativeSegments,
-  validateRootDirectory,
-} from './input-validation.js';
+import { StableRootedAuthority } from './stable-rooted-authority.js';
+import { validateReadBudget, validateRelativeSegments } from './input-validation.js';
 
 import type { IFileAuthorityTestHooks, IStableFileHostBackend } from './host-backend.js';
 
 export type { IFileAuthorityTestHooks } from './host-backend.js';
 
-const finalizer = new FinalizationRegistry<IStableFileHostBackend>((backend) => {
-  backend.close();
-});
 const readerBackends = new WeakMap<IStableRootedFileReader, IStableFileHostBackend>();
 
 function validateReadInput(relativeSegments: readonly string[], maxBytes: number): void {
@@ -26,25 +19,18 @@ function validateReadInput(relativeSegments: readonly string[], maxBytes: number
 }
 
 class StableRootedFileReader implements IStableRootedFileReader {
-  private backend: IStableFileHostBackend | undefined;
-  private readonly finalizerToken = {};
+  readonly #authority: StableRootedAuthority;
 
-  constructor(
-    rootDirectory: string,
-    private readonly hooks: IFileAuthorityTestHooks,
-  ) {
-    const backend = createHostBackend(validateRootDirectory(rootDirectory), hooks);
-    this.backend = backend;
-    readerBackends.set(this, backend);
-    finalizer.register(this, backend, this.finalizerToken);
+  constructor(rootDirectory: string, hooks: IFileAuthorityTestHooks) {
+    this.#authority = new StableRootedAuthority(rootDirectory, hooks);
+    readerBackends.set(this, this.#authority.requireBackend('read'));
   }
 
   readBytes(relativeSegments: readonly string[], maxBytes: number): Uint8Array | undefined {
-    const backend = this.backend;
-    if (backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'read');
+    const backend = this.#authority.requireBackend('read');
     validateReadInput(relativeSegments, maxBytes);
     try {
-      return backend.readBytes(relativeSegments, maxBytes, this.hooks);
+      return backend.readBytes(relativeSegments, maxBytes, this.#authority.hooks);
     } catch (error) {
       if (error instanceof StableFileAuthorityError) throw error;
       throw authorityError('HOST_IO', 'read');
@@ -52,8 +38,7 @@ class StableRootedFileReader implements IStableRootedFileReader {
   }
 
   listDirectory(relativeSegments: readonly string[]): readonly IStableRootedDirectoryEntry[] {
-    const backend = this.backend;
-    if (backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'list-directory');
+    const backend = this.#authority.requireBackend('list-directory');
     if (!Array.isArray(relativeSegments)) throw authorityError('INVALID_PATH', 'validate-segments');
     if (relativeSegments.length > 0) validateRelativeSegments(relativeSegments);
     return backend.listDirectory(relativeSegments);
@@ -62,26 +47,17 @@ class StableRootedFileReader implements IStableRootedFileReader {
   inspectKind(
     relativeSegments: readonly string[],
   ): IStableRootedDirectoryEntry['kind'] | undefined {
-    if (this.backend === undefined) throw authorityError('AUTHORITY_CLOSED', 'inspect-kind');
+    const backend = this.#authority.requireBackend('inspect-kind');
     if (!Array.isArray(relativeSegments)) throw authorityError('INVALID_PATH', 'validate-segments');
     if (relativeSegments.length === 0) return 'directory';
     validateRelativeSegments(relativeSegments);
-    if (this.backend.inspectKind !== undefined) return this.backend.inspectKind(relativeSegments);
+    if (backend.inspectKind !== undefined) return backend.inspectKind(relativeSegments);
     const entries = this.listDirectory(relativeSegments.slice(0, -1));
     return entries.find((entry) => entry.name === relativeSegments.at(-1))?.kind;
   }
 
   close(): void {
-    const backend = this.backend;
-    if (backend === undefined) return;
-    this.backend = undefined;
-    finalizer.unregister(this.finalizerToken);
-    try {
-      backend.close();
-    } catch (error) {
-      if (error instanceof StableFileAuthorityError) throw error;
-      throw authorityError('HOST_IO', 'close');
-    }
+    this.#authority.close();
   }
 
   [Symbol.dispose](): void {

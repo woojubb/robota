@@ -1,10 +1,9 @@
 import {
-  ENV_REFERENCE_PREFIX,
+  envReferenceName,
   credentialMustBeReference,
   findProviderDefinition,
   getIncompatibleCredentialMessage,
   getProviderCredentialRequirement,
-  isEnvReference,
   selectAction,
   textAction,
 } from '@robota-sdk/agent-core';
@@ -117,8 +116,8 @@ export async function runProviderConnectionSetup(
       );
       if (keyAnswer.type !== 'answer') return cancelled();
       const value = keyAnswer.text?.trim();
-      if (value && isEnvReference(value))
-        apiKeyEnv = value.slice(ENV_REFERENCE_PREFIX.length).trim();
+      const name = envReferenceName(value)?.trim();
+      if (name !== undefined) apiKeyEnv = name;
       else apiKey = value;
       const mismatch = getIncompatibleCredentialMessage(
         getProviderCredentialRequirement(definition),

@@ -56,6 +56,24 @@ describe('PluginTUI', () => {
     expect(lastFrame()!).toContain('my-plugin');
   });
 
+  it('refreshes installed plugins only after a confirmed uninstall succeeds', async () => {
+    const cbs = mockCallbacks();
+    cbs.listInstalled = vi.fn().mockResolvedValue([{ name: 'my-plugin', enabled: true }]);
+    const { stdin, lastFrame } = await mount(<PluginTUI callbacks={cbs} onClose={() => {}} />);
+    await press(stdin, '\x1B[B');
+    await press(stdin, '\r');
+    await press(stdin, '\r');
+    expect(lastFrame()!).toContain('Uninstall plugin "my-plugin"?');
+    await press(stdin, '\x1B[C');
+    await press(stdin, '\r');
+    expect(cbs.uninstall).not.toHaveBeenCalled();
+    expect(cbs.listInstalled).toHaveBeenCalledOnce();
+    await press(stdin, '\r');
+    await press(stdin, '\r');
+    expect(cbs.uninstall).toHaveBeenCalledExactlyOnceWith('my-plugin');
+    expect(cbs.listInstalled).toHaveBeenCalledTimes(2);
+  });
+
   it('navigates to marketplace list on Enter', async () => {
     const cbs = mockCallbacks();
     cbs.marketplaceList = vi.fn().mockResolvedValue([{ name: 'test-mp', type: 'github' }]);

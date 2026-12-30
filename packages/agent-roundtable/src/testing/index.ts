@@ -9,3 +9,4 @@ export type {
   DurableConversationStoreConformanceCase,
   DurableConversationStoreConformanceFixture,
 } from './conversation-store-conformance';
+export { SimulatedStoreProcess, runUntilKilled } from './simulated-store-process';

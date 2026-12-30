@@ -1,5 +1,6 @@
 import type {
   IPluginExecutionResult,
+  TConversationToolCallData,
   IPluginOptions,
   IPluginStats,
   TExecutionEventName,
@@ -45,12 +46,7 @@ export interface IWebhookConversationData {
 /**
  * Tool call data for webhooks
  */
-export interface IWebhookToolCallData {
-  id: string;
-  name: string;
-  arguments: string;
-  result: string;
-}
+export type IWebhookToolCallData = TConversationToolCallData;
 
 /**
  * Tool execution data for webhooks

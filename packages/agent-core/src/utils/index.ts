@@ -16,6 +16,7 @@ export { ExecutionSuspendedError } from './execution-suspended-error';
 export { isExecutionControlError } from './execution-control-error';
 export {
   classifyProviderFailure,
+  wrappedErrorLayers,
   readProviderFailureDetails,
   scrubSecrets,
   toProviderError,
@@ -26,6 +27,7 @@ export * from './periodic-task';
 export {
   buildTraceparent,
   isMintedSpanId,
+  isMintedTraceId,
   isOpaqueTelemetryId,
   isTelemetryLabel,
   outboundTraceContextFor,
@@ -55,3 +57,5 @@ export {
   isSealedArtifactBytes,
   isSealedArtifactLine,
 } from './sealed-artifact-framing';
+export { isPlainRecord } from './plain-record';
+export { nonVisualObservationText, nonVisualObservationTexts } from './non-visual-observation-text';

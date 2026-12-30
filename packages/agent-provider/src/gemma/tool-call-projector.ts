@@ -1,3 +1,9 @@
+import {
+  appendUntilMarker,
+  createProjectionState,
+  type IProjectionOptions,
+  type IToolProjectionState,
+} from './projection';
 import { projectGemmaPseudoToolCallText } from './pseudo-tool-call-projector';
 import { GemmaArgumentParser } from './tool-call-argument-parser';
 
@@ -19,17 +25,6 @@ export interface IGemmaToolCallProjectorOptions {
 
 export interface IGemmaToolCallProjection extends IOpenAICompatibleToolCallTextProjection {
   rawText: string;
-}
-
-interface IProjectionOptions {
-  final: boolean;
-}
-
-interface IProjectionState {
-  visibleParts: string[];
-  toolCalls: IToolCall[];
-  rawToolCallTextParts: string[];
-  removedToolCallText: boolean;
 }
 
 export function createGemmaToolCallProjector(
@@ -102,7 +97,7 @@ function projectText(
   rawText: string,
   options: IGemmaToolCallProjectorOptions,
   projectionOptions: IProjectionOptions,
-): IProjectionState {
+): IToolProjectionState {
   const nativeProjection = projectNativeToolCallText(rawText, options, projectionOptions);
   const pseudoProjection = projectGemmaPseudoToolCallText(
     nativeProjection.visibleParts.join(''),
@@ -130,20 +125,21 @@ function projectNativeToolCallText(
   rawText: string,
   options: IGemmaToolCallProjectorOptions,
   projectionOptions: IProjectionOptions,
-): IProjectionState {
+): IToolProjectionState {
   const state = createProjectionState();
   const toolNames = new Set(options.toolNames);
   let cursor = 0;
   let projectedCallIndex = 0;
 
   while (cursor < rawText.length) {
-    const nextMarker = rawText.indexOf(TOOL_CALL_START, cursor);
-    if (nextMarker === -1) {
-      appendVisibleTail(state, rawText.slice(cursor), projectionOptions);
-      break;
-    }
-
-    appendVisibleTail(state, rawText.slice(cursor, nextMarker), projectionOptions);
+    const nextMarker = appendUntilMarker(
+      state.visibleParts,
+      rawText,
+      cursor,
+      TOOL_CALL_START,
+      projectionOptions,
+    );
+    if (nextMarker === -1) break;
     const afterStart = nextMarker + TOOL_CALL_START.length;
     const markerEnd = rawText.indexOf(TOOL_CALL_END, afterStart);
     if (markerEnd === -1) {
@@ -207,44 +203,10 @@ function parseToolCallBlock(
   };
 }
 
-function createProjectionState(): IProjectionState {
-  return {
-    visibleParts: [],
-    toolCalls: [],
-    rawToolCallTextParts: [],
-    removedToolCallText: false,
-  };
-}
-
-function appendVisibleTail(
-  state: IProjectionState,
-  tail: string,
-  options: IProjectionOptions,
-): void {
-  if (tail.length === 0) {
-    return;
-  }
-
-  if (options.final) {
-    state.visibleParts.push(tail);
-    return;
-  }
-
-  const heldLength = longestStartMarkerPrefixSuffixLength(tail);
-  state.visibleParts.push(tail.slice(0, tail.length - heldLength));
-}
-
-function longestStartMarkerPrefixSuffixLength(text: string): number {
-  const maxLength = Math.min(text.length, TOOL_CALL_START.length - 1);
-  for (let length = maxLength; length > 0; length -= 1) {
-    if (TOOL_CALL_START.startsWith(text.slice(text.length - length))) {
-      return length;
-    }
-  }
-  return 0;
-}
-
-function toPublicProjection(rawText: string, state: IProjectionState): IGemmaToolCallProjection {
+function toPublicProjection(
+  rawText: string,
+  state: IToolProjectionState,
+): IGemmaToolCallProjection {
   return {
     rawText,
     visibleText: state.visibleParts.join(''),

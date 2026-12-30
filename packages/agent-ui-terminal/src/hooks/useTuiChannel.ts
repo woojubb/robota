@@ -4,76 +4,30 @@
 
 import { useState, useEffect, useCallback } from 'react';
 
-import type {
-  ITuiAppChannelPort,
-  ITuiCommandQueryPort,
-  ITuiRuntimeStatusSnapshot,
-  ITuiSessionUiEventPort,
-} from '../tui-app-channel-port.js';
-import type { ITuiSessionEventNotice } from '../tui-session-events.js';
-import type { TContextState } from '../tui-state-manager.js';
-import type { IPendingPermissionRequest } from '../types.js';
-import type {
-  IActionRequest,
-  IHistoryEntry,
-  TActionResponse,
-  TPermissionMode,
-  TSessionEndReason,
-} from '@robota-sdk/agent-core';
-import type {
-  IExecutionDetailPage,
-  IExecutionDetailCursor,
-  IExecutionWorkspaceSnapshot,
-} from '@robota-sdk/agent-interface/execution';
-import type { ISessionListingEntry, IToolState } from '@robota-sdk/agent-interface/session';
+import type { ITuiAppChannelPort, ITuiChannelSnapshot } from '../tui-app-channel-port.js';
+import type { IHistoryEntry, TSessionEndReason } from '@robota-sdk/agent-core';
+import type { IExecutionDetailCursor } from '@robota-sdk/agent-interface/execution';
 
-export interface ITuiChannelState {
-  uiEventPort: ITuiSessionUiEventPort;
-  commandQueryPort: ITuiCommandQueryPort;
-  history: readonly IHistoryEntry[];
-  addEntry: (entry: IHistoryEntry) => void;
-  streamingText: string;
-  activeTools: readonly IToolState[];
-  isThinking: boolean;
-  isAborting: boolean;
-  /** Humanized message of the last failed turn (null once the next turn starts). */
-  lastErrorMessage: string | null;
-  /** No provider activity for a while during a turn — connection may be stalled. */
-  isStalled: boolean;
-  sessionEventNotices: readonly ITuiSessionEventNotice[];
-  isShuttingDown: boolean;
-  pendingPrompt: string | null;
-  /** Total queued turns across all drivers (owner + co-drivers); >1 means a co-driver is queued. */
-  pendingCount: number;
-  executionWorkspaceSnapshot: IExecutionWorkspaceSnapshot | null;
-  selectedExecutionEntryId?: string;
-  permissionRequest: IPendingPermissionRequest | null;
-  /** The unified action awaiting a user answer, or null. */
-  pendingUserAction: IActionRequest | null;
-  contextState: TContextState;
-  /** The host's sessions for the picker, when the channel's host keeps them. */
-  hostSessions: readonly ISessionListingEntry[] | undefined;
-  /** How many sealed sessions the host left out of `hostSessions`. */
+/** The hook normalizes optional host state and binds commands to this channel. */
+export interface ITuiChannelState extends ITuiChannelSnapshot {
+  uiEventPort: ReturnType<ITuiAppChannelPort['getSessionUiEventPort']>;
+  commandQueryPort: ReturnType<ITuiAppChannelPort['getCommandQueryPort']>;
+  hostSessions: ITuiChannelSnapshot['hostSessions'];
   hostLockedSessionCount: number;
-  /** Changes when the transcript starts over for another session under this channel. */
   transcriptGeneration: number;
-  /** This terminal only observes the session. */
   readOnly: boolean;
-  /** This terminal is attached to a session a host runs; leaving only detaches it. */
   attached: boolean;
-  handleSubmit: (input: string) => Promise<void>;
-  handleAbort: () => void;
-  handleCancelQueue: () => void;
-  handleStopWaitingLoop: () => Promise<void>;
+  addEntry: ITuiAppChannelPort['addEntry'];
+  handleSubmit: ITuiAppChannelPort['handleInput'];
+  handleAbort: ITuiAppChannelPort['abort'];
+  handleCancelQueue: ITuiAppChannelPort['cancelQueue'];
+  handleStopWaitingLoop: ITuiAppChannelPort['stopWaitingSelfPacedLoop'];
   handleShutdown: (reason?: TSessionEndReason) => Promise<void>;
-  sendAgentJob: (taskId: string, input: string) => Promise<void>;
-  resolveUserAction: (request: IActionRequest, response: TActionResponse) => void;
-  getRuntimeStatusSnapshot: (fallback: TPermissionMode) => ITuiRuntimeStatusSnapshot;
-  selectExecutionWorkspaceEntry: (entryId: string) => void;
-  readExecutionWorkspaceDetail: (
-    entryId: string,
-    cursor?: IExecutionDetailCursor,
-  ) => Promise<IExecutionDetailPage>;
+  sendAgentJob: ITuiAppChannelPort['sendAgentJob'];
+  resolveUserAction: ITuiAppChannelPort['resolveUserAction'];
+  getRuntimeStatusSnapshot: ITuiAppChannelPort['getRuntimeStatusSnapshot'];
+  selectExecutionWorkspaceEntry: ITuiAppChannelPort['selectExecutionWorkspaceEntry'];
+  readExecutionWorkspaceDetail: ITuiAppChannelPort['readExecutionWorkspaceDetail'];
 }
 
 interface IHistoryReadableSession {
@@ -112,25 +66,10 @@ export function useTuiChannel(channel: ITuiAppChannelPort): ITuiChannelState {
   );
 
   return {
+    ...snapshot,
     uiEventPort: channel.getSessionUiEventPort(),
     commandQueryPort: channel.getCommandQueryPort(),
-    history: snapshot.history,
     addEntry: (entry) => channel.addEntry(entry),
-    streamingText: snapshot.streamingText,
-    activeTools: snapshot.activeTools,
-    isThinking: snapshot.isThinking,
-    isAborting: snapshot.isAborting,
-    lastErrorMessage: snapshot.lastErrorMessage,
-    isStalled: snapshot.isStalled,
-    sessionEventNotices: snapshot.sessionEventNotices,
-    isShuttingDown: snapshot.isShuttingDown,
-    pendingPrompt: snapshot.pendingPrompt,
-    pendingCount: snapshot.pendingCount,
-    executionWorkspaceSnapshot: snapshot.executionWorkspaceSnapshot,
-    selectedExecutionEntryId: snapshot.selectedExecutionEntryId,
-    permissionRequest: snapshot.permissionRequest,
-    pendingUserAction: snapshot.pendingUserAction,
-    contextState: snapshot.contextState,
     hostSessions: snapshot.hostSessions,
     hostLockedSessionCount: snapshot.hostLockedSessionCount ?? 0,
     transcriptGeneration: snapshot.transcriptGeneration ?? 0,

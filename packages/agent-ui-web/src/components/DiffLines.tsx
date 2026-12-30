@@ -39,31 +39,23 @@ function DiffLine({ line }: { line: IDiffLine }): React.ReactElement {
 
 export function DiffLines({ diffLines }: { diffLines: readonly IDiffLine[] }): React.ReactElement {
   const [open, setOpen] = useState(false);
-  if (diffLines.length <= DIFF_FOLD_LINES) {
-    return (
-      <pre className="overflow-x-auto rounded-lg bg-sidebar px-3 py-2 font-mono text-[12.5px] leading-relaxed">
-        {diffLines.map((line, index) => (
-          // A diff's line order IS its identity — index is a stable, correct key here.
-          <DiffLine key={index} line={line} />
-        ))}
-      </pre>
-    );
-  }
+  const limit = open ? DIFF_EXPANDED_CAP_LINES : DIFF_FOLD_LINES;
+  const shown = diffLines.length <= limit ? diffLines : diffLines.slice(0, limit);
+  const lines = (
+    <pre className="overflow-x-auto rounded-lg bg-sidebar px-3 py-2 font-mono text-[12.5px] leading-relaxed">
+      {shown.map((line, index) => (
+        // A diff's line order defines its identity.
+        <DiffLine key={index} line={line} />
+      ))}
+    </pre>
+  );
+  if (diffLines.length <= DIFF_FOLD_LINES) return lines;
 
-  const capped = diffLines.slice(0, DIFF_EXPANDED_CAP_LINES);
-  const shown = open ? capped : diffLines.slice(0, DIFF_FOLD_LINES);
-  // Expanding reveals up to DIFF_EXPANDED_CAP_LINES, not the whole diff — the label must promise
-  // only what "Show more" actually shows, or a capped Edit (each side capped at 500 on the server)
-  // can claim more lines than clicking through ever produces.
+  // The label counts only the additional lines that fit under the expansion cap.
   const revealedByExpanding = Math.min(diffLines.length, DIFF_EXPANDED_CAP_LINES) - DIFF_FOLD_LINES;
   return (
     <div className="flex flex-col gap-1">
-      <pre className="overflow-x-auto rounded-lg bg-sidebar px-3 py-2 font-mono text-[12.5px] leading-relaxed">
-        {shown.map((line, index) => (
-          // A diff's line order IS its identity — index is a stable, correct key here.
-          <DiffLine key={index} line={line} />
-        ))}
-      </pre>
+      {lines}
       {open && diffLines.length > DIFF_EXPANDED_CAP_LINES && (
         <p className="text-[12px] text-subtle">
           {diffLines.length - DIFF_EXPANDED_CAP_LINES} more lines not shown

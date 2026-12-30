@@ -8,6 +8,7 @@ import {
 } from './headless-output.js';
 import { continueHeadlessGoal, runHeadlessGoal } from './headless-goal.js';
 import { executeSlashCommandIfPresent, subscribeStreamJsonEvents } from './headless-stream-json.js';
+import { subscribeSessionTermination } from '../../interactive/session-terminal-events.js';
 import { humanizeApiError } from '../../utils/error-humanizer.js';
 export { getSessionId, resolveErrorCode, writeJsonResult } from './headless-output.js';
 export { GOAL_NOT_SATISFIED_EXIT_CODE } from './headless-goal.js';
@@ -109,11 +110,6 @@ async function runTextFormat(
   providerErrorGuidance?: IProviderErrorGuidance,
 ): Promise<number> {
   const latch = createExitCodeLatch();
-  const cleanup = (): void => {
-    session.off('complete', onComplete);
-    session.off('interrupted', onInterrupted);
-    session.off('error', onError);
-  };
   const onComplete = (result: IExecutionResult): void =>
     latch.finalize(0, () => {
       cleanup();
@@ -134,9 +130,7 @@ async function runTextFormat(
       output.stderr.write(humanizeApiError(error, providerErrorGuidance) + '\n');
     });
 
-  session.on('complete', onComplete);
-  session.on('interrupted', onInterrupted);
-  session.on('error', onError);
+  const cleanup = subscribeSessionTermination(session, { onComplete, onInterrupted, onError });
 
   try {
     const cmd = await executeSlashCommandIfPresent(session, prompt);
@@ -156,6 +150,33 @@ async function runTextFormat(
   return latch.value();
 }
 
+/** JSON and streaming JSON share the same terminal command envelope and submission lifetime. */
+async function submitJsonInput(
+  output: IHeadlessOutput,
+  session: IHeadlessSession,
+  prompt: string,
+  cleanup: () => void,
+  finalize: (code: number, terminalAction: () => void) => void,
+): Promise<void> {
+  const cmd = await executeSlashCommandIfPresent(session, prompt);
+  if (cmd.kind === 'command-result') {
+    finalize(cmd.result.success ? 0 : 1, () => {
+      cleanup();
+      writeJsonResult(
+        output,
+        session,
+        cmd.result.message,
+        cmd.result.success ? 'success' : 'error',
+        undefined,
+        cmd.result.data,
+      );
+    });
+  } else if (cmd.kind !== 'session-execution') {
+    // AWAIT submit so trailing turn work drains before run() resolves (see createExitCodeLatch).
+    await session.submit(prompt);
+  }
+}
+
 async function runJsonFormat(
   output: IHeadlessOutput,
   session: IHeadlessSession,
@@ -163,38 +184,13 @@ async function runJsonFormat(
   readEffort?: TEffortReader,
 ): Promise<number> {
   const latch = createExitCodeLatch();
-  const cleanup = (): void => {
-    session.off('complete', onComplete);
-    session.off('interrupted', onInterrupted);
-    session.off('error', onError);
-  };
-  const handlers = createJsonFormatHandlers(output, session, readEffort, cleanup, latch.finalize);
-  const { onComplete, onInterrupted, onError } = handlers;
-
-  session.on('complete', onComplete);
-  session.on('interrupted', onInterrupted);
-  session.on('error', onError);
+  const handlers = createJsonFormatHandlers(output, session, readEffort, () => cleanup(), latch.finalize);
+  const cleanup = subscribeSessionTermination(session, handlers);
 
   try {
-    const cmd = await executeSlashCommandIfPresent(session, prompt);
-    if (cmd.kind === 'command-result') {
-      latch.finalize(cmd.result.success ? 0 : 1, () => {
-        cleanup();
-        writeJsonResult(
-          output,
-          session,
-          cmd.result.message,
-          cmd.result.success ? 'success' : 'error',
-          undefined,
-          cmd.result.data,
-        );
-      });
-    } else if (cmd.kind !== 'session-execution') {
-      // AWAIT submit so trailing turn work drains before run() resolves (see createExitCodeLatch).
-      await session.submit(prompt);
-    }
+    await submitJsonInput(output, session, prompt, cleanup, latch.finalize);
   } catch (error) {
-    onError(toError(error));
+    handlers.onError(toError(error));
   }
   return latch.value();
 }
@@ -219,23 +215,7 @@ async function runStreamJsonFormat(
   );
 
   try {
-    const cmd = await executeSlashCommandIfPresent(session, prompt);
-    if (cmd.kind === 'command-result') {
-      latch.finalize(cmd.result.success ? 0 : 1, () => {
-        cleanup();
-        writeJsonResult(
-          output,
-          session,
-          cmd.result.message,
-          cmd.result.success ? 'success' : 'error',
-          undefined,
-          cmd.result.data,
-        );
-      });
-    } else if (cmd.kind !== 'session-execution') {
-      // AWAIT submit so trailing turn work drains before run() resolves (see createExitCodeLatch).
-      await session.submit(prompt);
-    }
+    await submitJsonInput(output, session, prompt, cleanup, latch.finalize);
   } catch (error) {
     // Route a thrown slash-command / failed submit to a non-zero exit instead of hanging.
     latch.finalize(1, () => {

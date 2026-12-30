@@ -358,6 +358,7 @@ describe('executeRewindCommand', () => {
     expect(result?.success).toBe(true);
     expect(restoreEditCheckpoint).toHaveBeenCalledWith('turn-0001');
     expect(result?.message).toContain('Restored code to turn-0001.');
+    expect(result?.message).toContain('Rolled back checkpoints: 2');
     expect(result?.data?.restoredFileCount).toBe(3);
   });
 
@@ -378,7 +379,7 @@ describe('executeRewindCommand', () => {
     const rollbackEditCheckpoint = vi
       .spyOn(session, 'rollbackEditCheckpoint')
       .mockResolvedValue(
-        createRestoreResult({ restoredCheckpointCount: 1, removedCheckpointCount: 1 }),
+        createRestoreResult({ restoredCheckpointCount: 1, removedCheckpointCount: 2 }),
       );
 
     const result = await session.executeCommand('rewind', 'rollback turn-0001');
@@ -386,6 +387,8 @@ describe('executeRewindCommand', () => {
     expect(result?.success).toBe(true);
     expect(rollbackEditCheckpoint).toHaveBeenCalledWith('turn-0001');
     expect(result?.message).toContain('Rolled back code through turn-0001.');
+    expect(result?.message).toContain('Removed checkpoints: 2');
+    expect(result?.data).toMatchObject({ restoredCheckpointCount: 1, removedCheckpointCount: 2 });
   });
 
   // Branching subcommands route through the host context.

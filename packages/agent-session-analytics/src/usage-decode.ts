@@ -4,7 +4,7 @@
  * and the caller counts it as invalid. Nothing reads an older shape.
  */
 
-import { readCallUsage, readCostTotal } from '@robota-sdk/agent-core';
+import { isObjectRecord, readCallUsage, readCostTotal } from '@robota-sdk/agent-core';
 
 import type {
   IProviderCallTraceEntry,
@@ -15,16 +15,8 @@ import type {
   TUsageCost,
 } from '@robota-sdk/agent-interface/analytics';
 
-type TRecord = Record<string, unknown>;
-
 const SPAN_ID = /^[0-9a-f]{16}$/u;
 const TRACE_ID = /^[0-9a-f]{32}$/u;
-
-function isRecord(value: unknown): value is TRecord {
-  return (
-    typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-  );
-}
 
 function isMetric(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -57,7 +49,7 @@ const SOURCE_SCOPES: readonly IUsageSource['scope'][] = [
 ];
 
 function decodeSource(value: unknown): IUsageSource | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isObjectRecord(value)) return undefined;
   const scope = SOURCE_SCOPES.find((candidate) => candidate === value['scope']);
   if (scope === undefined) return undefined;
   const id = nonEmptyString(value['id']);
@@ -67,7 +59,7 @@ function decodeSource(value: unknown): IUsageSource | undefined {
 
 /** Whether stored observation data names a side call, which is never a turn and has no prompt root. */
 export function isSideCallData(data: unknown): boolean {
-  return isRecord(data) && decodeSource(data['source'])?.scope === 'side';
+  return isObjectRecord(data) && decodeSource(data['source'])?.scope === 'side';
 }
 
 /** Whether an observation is a turn's; a call made beside the turns is not. */
@@ -76,7 +68,7 @@ export function isTurnObservation(observation: IUsageObservation): boolean {
 }
 
 function decodeSnapshot(value: unknown): IUsageSnapshot | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isObjectRecord(value)) return undefined;
   if (value['kind'] !== 'exact' && value['kind'] !== 'estimated') return undefined;
   if (value['scope'] !== 'turn') return undefined;
   const { totalTokens, contextUsedTokens, promptTokens, completionTokens } = value;
@@ -105,7 +97,7 @@ function decodeSnapshot(value: unknown): IUsageSnapshot | undefined {
 }
 
 function decodeModelShare(value: unknown): IUsageModelShare | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isObjectRecord(value)) return undefined;
   const providerId = nonEmptyString(value['providerId']);
   const modelId = nonEmptyString(value['modelId']);
   const { promptTokens, completionTokens, totalTokens } = value;
@@ -152,7 +144,7 @@ const SURFACES: readonly NonNullable<IUsageObservation['surface']>[] = [
  * is an unknown one.
  */
 export function decodeUsageObservation(value: unknown): IUsageObservation | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isObjectRecord(value)) return undefined;
   const usageObservationId = nonEmptyString(value['usageObservationId']);
   const outcome = value['outcome'];
   if (
@@ -192,7 +184,7 @@ export function decodeUsageObservation(value: unknown): IUsageObservation | unde
  * An entry that names no disposition carries no usage.
  */
 export function decodeProviderCallTrace(value: unknown): IProviderCallTraceEntry | undefined {
-  if (!isRecord(value)) return undefined;
+  if (!isObjectRecord(value)) return undefined;
   const { traceId, parentSpanId, spanId, startedAt, endedAt, round } = value;
   const outcome = value['outcome'];
   if (outcome !== 'success' && outcome !== 'failure' && outcome !== 'interrupted') return undefined;

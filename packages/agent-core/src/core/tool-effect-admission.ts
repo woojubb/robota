@@ -1,3 +1,4 @@
+import type { Tools } from '../managers/tool-manager';
 import type { IToolWithEventService } from '../abstracts/abstract-tool-types';
 import type { IToolExecutionContext, IToolResult, TToolParameters } from '../interfaces/tool';
 import { ExecutionRecoveryError } from '../utils/execution-recovery-error';
@@ -5,6 +6,17 @@ import {
   isSnapshotableUniversalValue,
   isUniversalValueEqual,
 } from '../utils/universal-value-equal';
+
+export function registerAdmittedTool(tools: Tools, tool: IToolWithEventService): void {
+  tools.addResultTool(
+    tool.schema,
+    async (parameters, context) => {
+      if (!context) throw new Error('[AGENT] Missing ToolExecutionContext for tool execution');
+      return executeWithToolAdmission(tool, parameters, context);
+    },
+    tool.provenance,
+  );
+}
 
 /** The registration boundary covers standard and custom tools, including replacement tools. */
 export async function executeWithToolAdmission(

@@ -10,3 +10,13 @@ export type TAppToolOutcome = Omit<
 export type TAppToolArguments = Extract<TClientMessage, { type: 'call-app-tool' }>['arguments'];
 
 export type TAppToolPart = NonNullable<TAppToolOutcome['parts']>[number];
+
+export interface IAppViewRequests {
+  readAppView: (viewKey: string, signal?: AbortSignal) => Promise<TAppView>;
+  callAppTool: (
+    viewKey: string,
+    name: string,
+    args: TAppToolArguments,
+    signal?: AbortSignal,
+  ) => Promise<TAppToolOutcome>;
+}

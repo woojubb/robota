@@ -1,6 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
   ENV_REFERENCE_PREFIX,
+  envReferenceName,
   isEnvReference,
   formatEnvReference,
   resolveEnvReference,
@@ -10,6 +11,13 @@ import { createRecordEnvResolver } from './env-resolver.js';
 import { processEnvResolver } from './process-env-resolver.js';
 
 describe('env-ref utilities', () => {
+  it('distinguishes literal credentials, absent values and raw reference names', () => {
+    expect(envReferenceName(undefined)).toBeUndefined();
+    expect(envReferenceName('literal')).toBeUndefined();
+    expect(envReferenceName('$ENV:')).toBe('');
+    expect(envReferenceName('$ENV: KEY ')).toBe(' KEY ');
+  });
+
   describe('ENV_REFERENCE_PREFIX', () => {
     it('is $ENV:', () => {
       expect(ENV_REFERENCE_PREFIX).toBe('$ENV:');

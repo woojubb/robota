@@ -188,14 +188,17 @@ export function computeTimingIntervals(history: readonly IHistoryEntry[]): ITimi
   return intervals;
 }
 
-function computeStats(intervals: ITimingInterval[]): ITimingStats {
-  const llm = intervals.filter(
-    (iv) =>
-      iv.kind === 'user_to_first_tool' ||
-      iv.kind === 'user_to_assistant' ||
-      iv.kind === 'llm_between_tools' ||
-      iv.kind === 'llm_final_response',
+function isModelInterval(iv: ITimingInterval): boolean {
+  return (
+    iv.kind === 'user_to_first_tool' ||
+    iv.kind === 'user_to_assistant' ||
+    iv.kind === 'llm_between_tools' ||
+    iv.kind === 'llm_final_response'
   );
+}
+
+function computeStats(intervals: ITimingInterval[]): ITimingStats {
+  const llm = intervals.filter(isModelInterval);
   const tool = intervals.filter((iv) => iv.kind === 'tool_exec');
   const direct = intervals.filter((iv) => iv.kind === 'user_to_assistant');
 
@@ -243,15 +246,7 @@ export function analyzeSession(record: TSessionAnalysisInput): ISessionTimingRep
 
 /** Aggregate multiple single-session reports into a fleet-level summary. */
 export function aggregateReports(reports: readonly ISessionTimingReport[]): IAggregateReport {
-  const llmIntervals = reports.flatMap((r) =>
-    r.intervals.filter(
-      (iv) =>
-        iv.kind === 'user_to_first_tool' ||
-        iv.kind === 'user_to_assistant' ||
-        iv.kind === 'llm_between_tools' ||
-        iv.kind === 'llm_final_response',
-    ),
-  );
+  const llmIntervals = reports.flatMap((r) => r.intervals.filter(isModelInterval));
   const toolIntervals = reports.flatMap((r) => r.intervals.filter((iv) => iv.kind === 'tool_exec'));
 
   const avgLlmResponseMs = llmIntervals.length

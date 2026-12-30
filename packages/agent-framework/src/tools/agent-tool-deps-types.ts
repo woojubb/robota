@@ -16,8 +16,6 @@ export interface IAgentToolDeps extends IInProcessSubagentRunnerDeps {
   subagentDepth?: number;
   subagentManager?: ISubagentManager;
   backgroundTaskManager?: IBackgroundTaskManager;
-  /** Optional custom agent registry for resolving non-built-in agent types. */
-  customAgentRegistry?: (name: string) => IAgentDefinition | undefined;
   /** Model-visible and command-visible agent definitions available to this session. */
   agentDefinitions?: IAgentDefinition[];
   /** The parent Session's concrete effort, if it overrides provider-default selection. */

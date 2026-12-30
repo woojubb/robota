@@ -1,7 +1,13 @@
 /** Fixed or self-paced session-local repetition. */
 
 import { randomId, selectAction } from '@robota-sdk/agent-core';
-import { isLoopStopVerb } from '@robota-sdk/agent-framework';
+import {
+  LOOP_LIFETIME_MS,
+  MAX_ACTIVE_LOOPS,
+  isActiveFixedLoop,
+  isActiveSelfPacedLoop,
+  isLoopStopVerb,
+} from '@robota-sdk/agent-framework';
 
 import { jitterFixedLoop } from './loop-jitter.js';
 
@@ -14,8 +20,6 @@ const LOOP_LABEL = 'Loop: ';
 const SECONDS_PER_MINUTE = 60;
 const HOURS_PER_DAY = 24;
 const MAX_LABEL_LENGTH = 48;
-const MAX_ACTIVE_LOOPS = 3;
-const LOOP_LIFETIME_MS = 7 * 24 * 60 * 60_000;
 const LOOP_LIFETIME_DAYS = LOOP_LIFETIME_MS / (HOURS_PER_DAY * 60 * SECONDS_PER_MINUTE * 1_000);
 const MAX_DEFAULT_PROMPT_LENGTH = 4_096;
 const pendingCreates = new WeakMap<object, number>();
@@ -159,22 +163,11 @@ function chooseCadence(requestedMs: number): ILoopCadence {
 }
 
 function activeLoops(host: Pick<IAgentJobHostContext, 'listSchedules'>): IBackgroundTaskState[] {
-  return host
-    .listSchedules()
-    .filter(
-      (task) =>
-        task.metadata?.['sessionLoop'] === true &&
-        task.metadata?.['sessionLoopSelfPaced'] !== true &&
-        task.status !== 'cancelled' &&
-        task.status !== 'completed' &&
-        task.status !== 'failed',
-    );
+  return host.listSchedules().filter(isActiveFixedLoop);
 }
 
 function activeSelfPacedLoops(host: Pick<IAgentJobHostContext, 'listSelfPacedLoops'>) {
-  return (host.listSelfPacedLoops?.() ?? []).filter(
-    (loop) => loop.phase !== 'stopped' && loop.phase !== 'expired',
-  );
+  return (host.listSelfPacedLoops?.() ?? []).filter(isActiveSelfPacedLoop);
 }
 
 function loopIdOf(task: IBackgroundTaskState): string {

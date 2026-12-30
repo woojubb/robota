@@ -39,9 +39,12 @@ import {
 import { SessionLogPayloadResolutionError } from './external-payload-resolution-contracts.js';
 import { SessionLogDecodeError } from './session-log-codec/index.js';
 import { createSessionLogExternalPayloadReference } from './session-log-sinks.js';
+import { storedArtifactMigrationState } from './stored-artifact-migration.js';
 import { assertSessionSealing } from './stored-session-record.js';
 
 import type { IExternalPayloadReference } from './session-log-reference-types.js';
+import type { IExternalPayloadSink, ISessionLogSink } from './session-log-sinks.js';
+import type { TStoredArtifactMigrationState } from './stored-artifact-migration.js';
 import type {
   IArtifactContext,
   IArtifactSealer,
@@ -277,6 +280,13 @@ export class StoredPayloads {
 
   /** How many bytes to read for a payload whose plaintext budget is `maxBytes`. */
   rawBudget(maxBytes: number): number {
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) {
+      throw new SessionLogPayloadResolutionError(
+        'INVALID_LIMIT',
+        'External-payload maxBytes must be a finite, non-negative safe integer.',
+        { actual: String(maxBytes) },
+      );
+    }
     if (this.#sealer === undefined) return maxBytes;
     return Math.min(maxBytes + SEALED_ARTIFACT_MAX_OVERHEAD_BYTES, Number.MAX_SAFE_INTEGER);
   }
@@ -328,7 +338,7 @@ export class StoredPayloads {
 }
 
 /** What a stored sidecar is to a migration that seals what is still plain in place. */
-export type TStoredPayloadMigrationState = 'plain' | 'sealed' | 'does-not-open' | 'newer-format';
+export type TStoredPayloadMigrationState = TStoredArtifactMigrationState;
 
 function payloadContext(ownerId: string): IArtifactContext {
   return { kind: 'session-log-payload', id: ownerId };
@@ -343,17 +353,7 @@ export function storedPayloadMigrationState(
   ownerId: string,
   sealer: IArtifactSealer,
 ): TStoredPayloadMigrationState {
-  if (!isSealedArtifactBytes(stored)) return 'plain';
-  if (!isCurrentSealedArtifactBytes(stored)) return 'newer-format';
-  let plain: Uint8Array;
-  try {
-    plain = sealer.openBytes(stored, payloadContext(ownerId));
-  } catch (error) {
-    if (isArtifactLockedError(error)) throw error;
-    return 'does-not-open';
-  }
-  plain.fill(0);
-  return 'sealed';
+  return storedArtifactMigrationState(stored, payloadContext(ownerId), sealer);
 }
 
 /**
@@ -446,4 +446,26 @@ export function sealSessionLogText(
     sealedLines: sealing.sealedLines,
     carriedLines: sealing.carriedLines,
   };
+}
+
+/** Each sink seals its log and sidecars with the same key and owns the actual storage writes. */
+export abstract class StoredSessionLogSink implements ISessionLogSink, IExternalPayloadSink {
+  readonly externalPayloadSink: IExternalPayloadSink = this;
+  protected readonly lines: StoredLines;
+  private readonly payloads: StoredPayloads;
+
+  protected constructor(sealing: TArtifactSealing) {
+    this.lines = new StoredLines(sealing, 'session-log-line');
+    this.payloads = new StoredPayloads(sealing);
+  }
+
+  abstract append(sessionId: string, text: string): void;
+
+  protected abstract writePayload(sessionId: string, target: IStoredPayloadWrite): void;
+
+  writeJson(sessionId: string, sha256: string, serialized: string): IExternalPayloadReference {
+    return this.payloads.place(sessionId, sha256, serialized, (target) =>
+      this.writePayload(sessionId, target),
+    );
+  }
 }

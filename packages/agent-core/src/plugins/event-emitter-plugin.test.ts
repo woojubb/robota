@@ -105,3 +105,21 @@ describe('EventEmitterPlugin options', () => {
     },
   );
 });
+
+it('preserves zero and false tool results in conversation events', async () => {
+  const plugin = new EventEmitterPlugin({ events: [EVENT_EMITTER_EVENTS.CONVERSATION_COMPLETE] });
+  const receive = vi.fn();
+  plugin.on(EVENT_EMITTER_EVENTS.CONVERSATION_COMPLETE, receive);
+  await plugin.afterConversation({}, { toolCalls: [{ result: false }, { result: 0 }] });
+  expect(receive).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        toolCalls: [
+          expect.objectContaining({ result: 'false' }),
+          expect.objectContaining({ result: '0' }),
+        ],
+      }),
+    }),
+  );
+  await plugin.dispose();
+});

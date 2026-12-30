@@ -33,9 +33,9 @@ import {
 import { createProcessMarkers } from '@robota-sdk/agent-os/node-lock';
 
 import { removeSessionJournals } from './node-execution-journal-store.js';
-import { assertSafeSessionId, isSafeSessionId } from './session-id.js';
+import { assertSafeSessionId } from './session-id.js';
 import { classifyStoredSessionBytes } from './stored-session-codec.js';
-import { StoredSessionRecords, sessionSealingOf } from './stored-session-record.js';
+import { StoredSessionRecords, commitSessionRestore, sessionSealingOf } from './stored-session-record.js';
 
 import type { TStoredSessionFile } from './stored-session-codec.js';
 import type {
@@ -106,30 +106,6 @@ const MISSING: TSessionLoadOutcome = Object.freeze({ status: 'missing' });
  * is not a `.json` file, so a listing never reads it as a session.
  */
 export const SESSION_CLAIMS_DIRECTORY = 'claims';
-
-/**
- * Most recent first, and an unreadable entry sorts last rather than being dropped.
- *
- * An entry with no record has no `updatedAt` to sort by; giving it the epoch keeps it present and
- * out of the way, which is the whole point of listing it at all.
- */
-/** How many of `entries` are `locked`, by why: the keys are locked, or this store holds none. */
-function countLeftOut(entries: readonly ISessionListEntry[]): Omit<ISessionStoreScan, 'entries'> {
-  let locked = 0;
-  let noKeys = 0;
-  for (const { outcome } of entries) {
-    if (outcome.status !== 'locked') continue;
-    if (outcome.reason === 'no-keys') noKeys += 1;
-    else locked += 1;
-  }
-  return noKeys === 0 ? { locked } : { locked, noKeys };
-}
-
-function compareListEntriesByRecency(left: ISessionListEntry, right: ISessionListEntry): number {
-  const at = (entry: ISessionListEntry): number =>
-    entry.outcome.status === 'valid' ? new Date(entry.outcome.record.updatedAt).getTime() : 0;
-  return at(right) - at(left);
-}
 
 /** How a {@link NodeSessionStore} is built. */
 export interface INodeSessionStoreOptions
@@ -306,14 +282,7 @@ export class NodeSessionStore implements IInteractiveSessionStore {
     session: IInteractiveSessionRecord,
     options?: ISessionSaveOptions,
   ): TSessionRestoreCommitOutcome {
-    if (!options?.claim)
-      throw new TypeError('A live session claim is required for restore commit.');
-    try {
-      this.save(session, options);
-      return { status: 'committed' };
-    } catch (error) {
-      return { status: 'unknown', error };
-    }
+    return commitSessionRestore(this, session, options);
   }
 
   /**
@@ -448,44 +417,10 @@ export class NodeSessionStore implements IInteractiveSessionStore {
    * cannot be read has nothing to show, so the counts are what keep those sessions from looking gone.
    */
   scan(): ISessionStoreScan {
-    const all = this.readAll();
-    return {
-      entries: all
-        .filter((entry) => entry.outcome.status !== 'locked')
-        .sort(compareListEntriesByRecency),
-      ...countLeftOut(all),
-    };
-  }
-
-  private readAll(): ISessionListEntry[] {
-    if (!existsSync(this.baseDir)) {
-      return [];
-    }
-    return readdirSync(this.baseDir)
-      .filter((file) => file.endsWith('.json'))
-      .map((file) => file.slice(0, -'.json'.length))
-      .map((id) => ({ id, outcome: this.outcomeForListedId(id) }));
-  }
-
-  /**
-   * The outcome for one directory entry, without letting a bad NAME throw out of `list`.
-   *
-   * `load` validates the id, because an id reaching it is a caller's value and a malformed one is a
-   * bug or an attack. A name read out of the directory is neither: the store did not
-   * choose it, and one file it cannot use as an id must not take the whole listing down with it.
-   * Routing `list` through `load` would do exactly that — a single `my session.json` in the
-   * sessions directory would throw, and the resume picker would go with it.
-   *
-   * Reporting it is the same answer `list` gives for every other file it cannot read.
-   */
-  private outcomeForListedId(id: string): TSessionLoadOutcome {
-    if (!isSafeSessionId(id)) {
-      return {
-        status: 'corrupt',
-        issues: [{ path: '', message: 'the file name is not a usable session id' }],
-      };
-    }
-    return this.records.listed(id);
+    const files = existsSync(this.baseDir) ? readdirSync(this.baseDir) : [];
+    return this.records.scan(
+      files.filter((file) => file.endsWith('.json')).map((file) => file.slice(0, -'.json'.length)),
+    );
   }
 
   /**

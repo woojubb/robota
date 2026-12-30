@@ -3,6 +3,7 @@
  * Converts base plugin types to webhook-specific types safely
  */
 
+import { conversationToolCallData } from '@robota-sdk/agent-core';
 import type {
   IWebhookExecutionContext,
   IWebhookExecutionResult,
@@ -83,13 +84,7 @@ export class WebhookTransformer {
     context: IWebhookExecutionContext,
     result: IWebhookExecutionResult,
   ): IWebhookEventData {
-    const toolCalls: IWebhookToolCallData[] =
-      result.toolCalls?.map((call) => ({
-        id: call.id || '',
-        name: call.name || '',
-        arguments: JSON.stringify(call.arguments || {}),
-        result: String(call.result || ''),
-      })) || [];
+    const toolCalls: IWebhookToolCallData[] = result.toolCalls?.map(conversationToolCallData) || [];
 
     const conversationData: IWebhookConversationData = {
       response: result.content || result.response || undefined,

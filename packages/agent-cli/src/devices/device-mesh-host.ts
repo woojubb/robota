@@ -492,6 +492,13 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
     state = 'on';
   };
 
+  const devices = (): readonly ILinkedDeviceSummary[] =>
+    [...links.values()].map(({ link, name }) => ({
+      deviceId: link.admission.deviceId,
+      ...(name !== undefined ? { name } : {}),
+      locality: link.admission.locality,
+    }));
+
   return {
     start,
     identityChanged: async () => {
@@ -514,18 +521,9 @@ export function createDeviceMeshHost(options: IDeviceMeshHostOptions): IDeviceMe
       state,
       ...(reason !== undefined ? { reason } : {}),
       sources: state === 'on' || state === 'starting' ? sources : [],
-      linked: [...links.values()].map(({ link, name }) => ({
-        deviceId: link.admission.deviceId,
-        ...(name !== undefined ? { name } : {}),
-        locality: link.admission.locality,
-      })),
+      linked: devices(),
     }),
-    devices: () =>
-      [...links.values()].map(({ link, name }) => ({
-        deviceId: link.admission.deviceId,
-        ...(name !== undefined ? { name } : {}),
-        locality: link.admission.locality,
-      })),
+    devices,
     isLinked: (deviceId) => links.has(deviceId),
     ownDeviceId: () => own,
     send: async (deviceId, text, sendOptions) => {

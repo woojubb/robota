@@ -53,7 +53,8 @@ import type { ITransportRegistryView } from '@robota-sdk/agent-interface/transpo
 export type ITuiInteractionChannelOptions = ITuiInteractionChannelOptionsBase &
   TSessionProviderOptions;
 
-export interface ITuiInteractionChannelOptionsBase {
+/** Session settings the renderer forwards to each channel. Provider options stay a union. */
+export interface ITuiSessionOptions {
   /** The platform the TUI's sessions run on; `{}` is a host with nothing to lend. */
   host: IFrameworkHost;
   livePromptTrace?: ILivePromptTracePort;
@@ -78,7 +79,7 @@ export interface ITuiInteractionChannelOptionsBase {
   /** Run no hook the settings layers declare (`--safe-mode`). */
   skipConfiguredHooks?: boolean;
   /** Resolved organization policy forwarded to the interactive session. */
-  orgPolicy?: IOrgPolicy;
+  orgPolicy?: IOrgPolicy | undefined;
   projectAccess?: TWorkspaceProjectAccess;
   projectSettingsPaths?: readonly IProjectSettingsPath[];
   baselinePermissionAllow?: readonly string[];
@@ -89,21 +90,10 @@ export interface ITuiInteractionChannelOptionsBase {
   userSettingsSources?: readonly IHostSettingsSource[];
   environment?: Readonly<Record<string, string | undefined>>;
   resolveProviderCredential?: import('@robota-sdk/agent-core').TProviderCredentialResolver;
-  /**
-   * Explicit authority- and permission-backed edit checkpoint capability for this channel's one
-   * session. Never shared with another channel's session: a store holds one turn in progress.
-   */
-  editCheckpointStore?: IEditCheckpointStore;
   /** The host's way to build each external-event grant's verifier; absent, no grant opens. */
   externalEventVerifierFactory?: TInteractiveSessionOptions['externalEventVerifierFactory'];
   /** The run's grant history, shared by every session this TUI binds. */
   externalEventGrantHistory?: TInteractiveSessionOptions['externalEventGrantHistory'];
-  /**
-   * The resolved model id (the same value the status line displays). Forwarded to the session so an
-   * explicit `--model` override reaches the provider chat call instead of being silently replaced by the
-   * session's default model.
-   */
-  model?: string;
   /** Resolves a short model name in an agent definition or fork skill to a full model id. */
   modelAliases?: TModelAliases;
   /** Resolved provider-neutral response style. */
@@ -125,7 +115,7 @@ export interface ITuiInteractionChannelOptionsBase {
   resumeSessionId?: string;
   /**
    * The SHA-256 of the stored record bytes the person accepted as theirs for `resumeSessionId`.
-   * Projected into the session only when set; a channel without one accepts nothing unverified.
+   * A later session switch uses the digest of its own selection.
    */
   acceptedDigest?: string;
   forkSession?: boolean;
@@ -165,7 +155,6 @@ export interface ITuiInteractionChannelOptionsBase {
   activePresetId?: string;
   /** Preset persona block composed as a `source: 'persona'` system-prompt section (priority 5). */
   persona?: string;
-  systemPrompt?: string;
   appendSystemPrompt?: string;
   allowedTools?: readonly string[];
   deniedTools?: readonly string[];
@@ -173,10 +162,6 @@ export interface ITuiInteractionChannelOptionsBase {
   enableParallelSubagents?: boolean;
   /** Preset execution capability: run a post-task self-verification step. */
   selfVerification?: boolean;
-  /** Process-shared terminal-handoff controller (the TUI implementation of ITerminalHandoff). */
-  terminalHandoff?: TerminalHandoffController;
-  /** The terminal's attention level; absent ⇒ no interval recap. */
-  attention?: IAttentionSource;
   /**
    * Optional durable-memory store injected by the surface (agent-cli). Forwarded into
    * `buildRuntimeSession`; absent ⇒ memory OFF. Enablement/policy is surface-owned.
@@ -186,15 +171,35 @@ export interface ITuiInteractionChannelOptionsBase {
   automaticMemory?: IAutomaticMemoryConfig;
   /** Optional per-turn recall policy (absent ⇒ recall OFF, startup-only injection). */
   recallMemory?: IPerTurnRecallConfig;
-  /** Observe TUI-owned session-event rendering failures without failing the committed operation. */
-  onSessionEventDeliveryError?: (error: Error, event: TInteractiveEventName) => void;
   /**
    * The resolved screen-reader mode. A PRESENTATION field — it changes nothing about the
    * session and is deliberately NOT projected into `buildTuiSessionOptions`; it is carried here so
    * the render-options → channel-options projection is complete and the drop hazard is
    * asserted rather than assumed. Absent ⇒ OFF.
    */
-  screenReader?: boolean;
+  screenReader?: boolean | undefined;
   /** The session-side prompt-history writer and project key; absent ⇒ nothing recorded. */
   promptHistory?: IPromptHistoryOptions | undefined;
+}
+
+/** Capabilities supplied per channel, including its own checkpoint store and terminal handoff. */
+export interface ITuiInteractionChannelOptionsBase extends ITuiSessionOptions {
+  /**
+   * Explicit authority- and permission-backed edit checkpoint capability for this channel's one
+   * session. Never shared with another channel's session: a store holds one turn in progress.
+   */
+  editCheckpointStore?: IEditCheckpointStore;
+  /**
+   * The resolved model id (the same value the status line displays). Forwarded to the session so an
+   * explicit `--model` override reaches the provider chat call instead of being silently replaced by the
+   * session's default model.
+   */
+  model?: string;
+  systemPrompt?: string;
+  /** Process-shared terminal-handoff controller (the TUI implementation of ITerminalHandoff). */
+  terminalHandoff?: TerminalHandoffController;
+  /** The terminal's attention level; absent ⇒ no interval recap. */
+  attention?: IAttentionSource;
+  /** Observe TUI-owned session-event rendering failures without failing the committed operation. */
+  onSessionEventDeliveryError?: (error: Error, event: TInteractiveEventName) => void;
 }

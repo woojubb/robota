@@ -464,10 +464,7 @@ export class SqliteStorage implements IRecordStorage {
       readEvents: async (after, limit) =>
         sql
           .all('SELECT seq, body FROM run_events WHERE seq > ? ORDER BY seq LIMIT ?', after, limit)
-          .map((row) => ({
-            ...(JSON.parse(String(row.body)) as Omit<IRunEvent, 'seq'>),
-            seq: Number(row.seq),
-          })),
+          .map(runEventFromRow),
       getWebhook: async (projectId) =>
         one<IWebhook>(sql.all('SELECT body FROM webhooks WHERE project_id = ?', projectId)),
       putWebhook: async (webhook) =>
@@ -489,14 +486,15 @@ export class SqliteStorage implements IRecordStorage {
             projectId,
             limit,
           )
-          .map((row) => ({
-            ...(JSON.parse(String(row.body)) as Omit<IRunEvent, 'seq'>),
-            seq: Number(row.seq),
-          })),
+          .map(runEventFromRow),
       lastEventSeq: async () =>
         Number(sql.all('SELECT MAX(seq) AS seq FROM run_events')[0]?.seq ?? 0),
     };
   }
+}
+
+function runEventFromRow(row: TRow): IRunEvent {
+  return { ...(JSON.parse(String(row.body)) as Omit<IRunEvent, 'seq'>), seq: Number(row.seq) };
 }
 
 function one<T>(rows: TRow[]): T | undefined {

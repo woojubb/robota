@@ -20,6 +20,7 @@ export {
   resolveTrustedExecutionRoot,
 } from './utils/path-containment.js';
 export type {
+  IOwnerOnlyAppendIo,
   IOwnerOnlyDurability,
   IOwnerOnlyIo,
   IStagedOwnerOnlyFile,
@@ -34,6 +35,8 @@ export {
   ensureOwnerOnlyDirectory,
   ownerOnlyGuarantee,
   stageOwnerOnlyFile,
+  appendOwnerOnlyFile,
+  syncDirectoryOnDisk,
   tightenExistingFile,
   writeOwnerOnlyFile,
 } from './utils/owner-only-store.js';

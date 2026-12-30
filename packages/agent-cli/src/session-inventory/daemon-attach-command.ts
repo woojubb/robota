@@ -8,12 +8,9 @@ import type { ICliRuntimeContext } from '../product/runtime-context.js';
  * the daemon running.
  */
 
-import type { IOwnerHandover } from '@robota-sdk/agent-keyring';
 
 import { productSecureMode } from '../product/session-sealing.js';
-import { canonicalDirectory, createKeyringFileStore, proveWorkspaceDaemon } from '@robota-sdk/agent-local-host';
-import { openOwnerAtTerminal } from '../secure/owner-at-terminal.js';
-import { openSecureTerminal } from '../secure/secure-terminal.js';
+import { canonicalDirectory, proveWorkspaceDaemon } from '@robota-sdk/agent-local-host';
 import {
   writeErrorLine,
   writeErrorText,
@@ -22,9 +19,8 @@ import {
 } from '../terminal-output/for-person.js';
 import { confirmAttachOnTerminal, type IAttachConfirmation } from './attach-confirmation.js';
 import { findWorkspaceDaemon } from './daemon-command.js';
-import { runConfirmedAttach, type TAttachedAppRender } from './session-attach-command.js';
-import { openSecureAttach } from './secure-attach-client.js';
-import { ensureWorkspaceRootBroker } from '../startup/workspace-root-broker-composition.js';
+import { runConfirmedAttach, runSecureAttach, type TAttachedAppRender } from './session-attach-command.js';
+import type { TOpenSessionOwner } from './session-owner.js';
 import { listSupervisedSessions, resolveSupervisedDirectory } from './supervised-session-control.js';
 
 import type { openSupervisedAttach } from './supervised-attach-client.js';
@@ -60,7 +56,7 @@ export interface IDaemonAttachCommandOptions {
   readonly render?: TAttachedAppRender;
   readonly confirm?: (question: IAttachConfirmation) => Promise<boolean>;
   readonly open?: typeof openSupervisedAttach;
-  readonly openSecureOwner?: () => Promise<IOwnerHandover | undefined>;
+  readonly openSecureOwner?: TOpenSessionOwner;
   /** Ends each wait for a runtime, including the link handshake, in place of its default. */
   readonly deadline?: AbortSignal;
 }
@@ -146,41 +142,20 @@ export async function runDaemonAttachCommand(
     return 1;
   }
   if (productSecureMode(options.productRuntime)) {
-    const product = options.productRuntime;
-    let owner: IOwnerHandover | undefined;
-    try {
-      owner = await (options.openSecureOwner ?? (() => openOwnerAtTerminal({
-        store: createKeyringFileStore({ path: product.layout.userPaths.keyring, root: product.layout.userRoot }),
-        terminal: openSecureTerminal(), purpose: 'attach to the secure daemon',
-        report: (message) => writeErrorText(`${message}\n`),
-      })))();
-      if (owner === undefined) {
-        writeErrorText('Attach cancelled: secure mode needs an unlock.\n');
-        return 1;
-      }
-      const handover = owner;
+    return runSecureAttach(options, 'attach to the secure daemon', async (handover) => {
       const rows = await (options.list ?? listSupervisedSessions)(root, undefined, {
         includeGeneration: true, deadline,
       });
       const selected = await proveWorkspaceDaemon({ root, workspace, candidates: rows, handover, deadline });
       if (selected === undefined) throw new Error('No reported daemon could be proved by this owner.');
       const { id, generation } = selected;
-      return await runConfirmedAttach({
-        id, mode: 'drive', generation, root,
-        open: async (selectedId, mode, selectedRoot, selectedGeneration) => {
-          if (selectedGeneration === undefined) throw new Error('Secure attach needs a runtime generation.');
-          return openSecureAttach({ id: selectedId, mode, root: selectedRoot, generation: selectedGeneration, handover, deadline,
-            workspace, brokerEndpoint: await ensureWorkspaceRootBroker(product), brokerTimeoutMs: product.brokerTimeoutMs,
-            onMismatch: () => writeErrorText('Warning: the runtime keyring sealing key differs from the unlocked key. Run secure verify to investigate.\n') });
-        },
+      return {
+        id, mode: 'drive', generation, root, workspace,
         render: (open) => render({ ...open, mode: 'drive', sessionLabel: id, screenReaderFlag: parsed.screenReader }),
         messages: { detached: `Detached from daemon ${id}. It keeps running; stop it with ${cliName} daemon stop.`,
           closed: 'The daemon closed the connection (it stopped, or cut this terminal off).' },
-      });
-    } catch (error) {
-      writeTerminalError(error, 'Unable to attach.');
-      return 1;
-    } finally { owner?.dispose(); }
+      };
+    });
   }
   if (daemon === undefined) throw new Error('No daemon is available.');
   const { id, name, generation } = daemon;

@@ -95,6 +95,12 @@ export {
   createExternalEventGrantHistory,
   isLoopStopVerb,
 } from './interactive/index.js';
+export {
+  LOOP_LIFETIME_MS,
+  MAX_ACTIVE_LOOPS,
+  isActiveFixedLoop,
+  isActiveSelfPacedLoop,
+} from './interactive/session-loop-lifecycle.js';
 export { withUniqueSessionName } from './interactive/interactive-session-fork-record.js';
 // A client attached to a runtime in another process hands its own terminal to the
 // client-run commands (`/shell`, `/editor`) through the same gate the session uses.
@@ -736,6 +742,7 @@ export type {
 } from './background-tasks/index.js';
 
 // ── Subagent process manager contracts ─────────────────────
+export { resolveSubagentDefinition } from './subagents/resolve-subagent-definition.js';
 export { createInProcessSubagentRunner, createChildSpendCollector } from './subagents/index.js';
 // Import the subagent SPI from `@robota-sdk/agent-executor` and the data contracts from
 // `@robota-sdk/agent-interface/execution`; this package republishes neither.

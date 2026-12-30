@@ -1,3 +1,5 @@
+import { WorkspaceAuthorityRequiredError } from '../../workspace-trust/workspace-authority-required-error.js';
+import type { TSettingsScope } from '../../config/settings-scope-types.js';
 import { readMergedProviderSettingsFromSources } from './provider-merge.js';
 import {
   buildProviderSetupPatch,
@@ -28,8 +30,23 @@ export interface IActiveModelChangeResult {
 
 export function resolveProviderSettingsWriteTarget(
   stores: readonly ISettingsDocumentStore[],
+  scope?: TSettingsScope,
 ): ISettingsDocumentStore {
-  const target = findLastStoreWithCurrentProvider(stores) ?? stores[0];
+  if (scope !== undefined) {
+    const target =
+      scope === 'user' || scope === 'project-local'
+        ? lastStore(stores, (store) => store.scope === scope)
+        : undefined;
+    if (target === undefined) {
+      throw new WorkspaceAuthorityRequiredError(
+        `No authorized ${scope} settings store is available.`,
+      );
+    }
+    return target;
+  }
+  const target =
+    lastStore(stores, (store) => readProviderDocument(store).currentProvider !== undefined) ??
+    stores[0];
   if (target === undefined) {
     throw new Error('No settings store available for provider update');
   }
@@ -91,7 +108,11 @@ function updateActiveProviderProfileModel(
   profileName: string,
   modelId: string,
 ): IActiveModelChangeResult {
-  const store = findLastStoreWithProviderProfile(stores, profileName) ?? stores[0];
+  const store =
+    lastStore(
+      stores,
+      (candidate) => readProviderDocument(candidate).providers?.[profileName] !== undefined,
+    ) ?? stores[0];
   if (store === undefined) {
     throw new Error('No settings store available for model update');
   }
@@ -113,27 +134,13 @@ function updateActiveProviderProfileModel(
   return { settingsPath: store.displayName, settings: next, profileName };
 }
 
-function findLastStoreWithProviderProfile(
+function lastStore(
   stores: readonly ISettingsDocumentStore[],
-  profileName: string,
+  matches: (store: ISettingsDocumentStore) => boolean,
 ): ISettingsDocumentStore | undefined {
   for (let index = stores.length - 1; index >= 0; index -= 1) {
     const store = stores[index];
-    if (store === undefined) continue;
-    const settings = readProviderDocument(store);
-    if (settings.providers?.[profileName] !== undefined) return store;
-  }
-  return undefined;
-}
-
-function findLastStoreWithCurrentProvider(
-  stores: readonly ISettingsDocumentStore[],
-): ISettingsDocumentStore | undefined {
-  for (let index = stores.length - 1; index >= 0; index -= 1) {
-    const store = stores[index];
-    if (store === undefined) continue;
-    const settings = readProviderDocument(store);
-    if (settings.currentProvider !== undefined) return store;
+    if (store !== undefined && matches(store)) return store;
   }
   return undefined;
 }

@@ -4,7 +4,7 @@ import {
   formatSupportedProviderTypes,
   getProviderCredentialRequirement,
   getIncompatibleCredentialMessage,
-  ENV_REFERENCE_PREFIX,
+  envReferenceName,
   formatEnvReference,
   isEnvReference,
   resolveEnvReference,
@@ -288,8 +288,8 @@ export function resolveCheckedApiKey(
   resolve: TEnvResolver,
 ): TCredentialIssue | { apiKey: string } {
   if (typeof value !== 'string' || !value) return 'missing';
-  if (isEnvReference(value)) {
-    const name = value.slice(ENV_REFERENCE_PREFIX.length).trim();
+  const name = envReferenceName(value)?.trim();
+  if (name !== undefined) {
     const message = getIncompatibleCredentialMessage(requirement, undefined, name);
     if (message !== undefined) return { message };
   }

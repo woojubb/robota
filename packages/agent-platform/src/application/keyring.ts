@@ -1,6 +1,6 @@
+import { requireKeyring } from './require-keyring.js';
 import type { IKeyringView } from '../contracts/index.js';
 import { connectionBinding, webhookBinding } from '../domain/records.js';
-import { DomainError } from '../kernel/errors.js';
 import { sealedKeyId, type ISecretBox } from '../kernel/secret-box.js';
 import type { IDirectoryRecords, ITransactional, IWebhookRecords } from './ports.js';
 import type { IKeyring } from './services.js';
@@ -31,12 +31,12 @@ export class Keyring implements IKeyring {
   ) {}
 
   async state(): Promise<IKeyringView> {
-    const box = this.box();
+    const box = requireKeyring(this.secretBox);
     return { sealingKey: box.sealingKey, byKey: countByKey(await this.sealedValues()) };
   }
 
   async reseal(): Promise<IKeyringView> {
-    const box = this.box();
+    const box = requireKeyring(this.secretBox);
     const stale = (await this.sealedValues()).filter(
       (value) => sealedKeyId(value.sealed) !== box.sealingKey,
     );
@@ -73,12 +73,6 @@ export class Keyring implements IKeyring {
       if (wrote) resealed += 1;
     }
     return { ...(await this.state()), resealed };
-  }
-
-  private box(): ISecretBox {
-    if (!this.secretBox)
-      throw new DomainError('invalid_request', 'This deployment has no connection keyring');
-    return this.secretBox;
   }
 
   private sealedValues(): Promise<TSealed[]> {

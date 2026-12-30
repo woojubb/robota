@@ -10,6 +10,7 @@
  * so the relay's signals are decoded as hostile input, a remote description must advertise exactly one
  * fingerprint, and a listener serves one attempt at a time.
  */
+import { randomNonce } from './random-nonce.js';
 import {
   extractDtlsFingerprint,
   extractDtlsFingerprintAttribute,
@@ -113,12 +114,6 @@ function decodeSignal(value: unknown): TSignal | undefined {
     return { kind: 'ice', cid, candidate: { candidate: cr['candidate'], mid: cr['mid'] } };
   }
   return undefined;
-}
-
-function randomId(): string {
-  const bytes = new Uint8Array(16);
-  globalThis.crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString('base64url');
 }
 
 /** One connection attempt, in either role, until its channel is bound and open. */
@@ -379,7 +374,7 @@ export function dialEnrollment(options: IEnrollmentRendezvous): Promise<IEnrollm
     };
     const attempt = new EnrollmentAttempt(
       'offerer',
-      randomId(),
+      randomNonce(),
       options,
       (channel) => {
         finish();

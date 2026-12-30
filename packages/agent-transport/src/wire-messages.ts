@@ -48,6 +48,7 @@ import type {
   ISessionSwitchedEvent,
   TSessionChangeRefusalCode,
   TSessionDeleteRefusalCode,
+  TSessionErrorCode,
   TSettingsPatch,
   IUiIntentEvent,
   TPermissionResultValue,
@@ -240,7 +241,7 @@ export type TServerMessage =
        * what to do next in plain words instead of showing `message` verbatim. Absent for a session
        * error this classification does not recognize; `message` is then all there is.
        */
-      code?: 'auth' | 'rate_limit' | 'model_unavailable' | 'network' | 'provider';
+      code?: TSessionErrorCode;
       /** The provider/profile name the failure came from, when `code` names one. */
       provider?: string;
       /** For `code: 'rate_limit'`, how long until a retry may succeed, when the provider said so. */

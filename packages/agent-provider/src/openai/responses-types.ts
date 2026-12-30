@@ -1,4 +1,8 @@
 import type {
+  IResponsesFunctionCallInput,
+  IResponsesFunctionCallOutputItem,
+} from '../openai-compatible/responses-function-calls';
+import type {
   IOpenAIJsonSchemaDefinition,
   IOpenAIResponsesReasoningOptions,
   TOpenAIProviderOptionValue,
@@ -27,12 +31,7 @@ export interface IOpenAIResponsesMessageInput {
   content: string | TOpenAIResponsesInputContent[];
 }
 
-export interface IOpenAIResponsesFunctionCallInput {
-  type: 'function_call';
-  call_id: string;
-  name: string;
-  arguments: string;
-}
+export type IOpenAIResponsesFunctionCallInput = IResponsesFunctionCallInput;
 
 export interface IOpenAIResponsesFunctionCallOutputInput {
   type: 'function_call_output';
@@ -127,14 +126,7 @@ export interface IOpenAIResponsesMessageOutputItem {
   content: TOpenAIResponsesOutputContent[];
 }
 
-export interface IOpenAIResponsesFunctionCallOutputItem {
-  type: 'function_call';
-  call_id: string;
-  name: string;
-  arguments: string;
-  id?: string;
-  status?: string;
-}
+export type IOpenAIResponsesFunctionCallOutputItem = IResponsesFunctionCallOutputItem;
 
 export interface IOpenAIResponsesReasoningOutputItem {
   type: 'reasoning';

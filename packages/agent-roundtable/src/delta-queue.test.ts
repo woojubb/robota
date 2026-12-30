@@ -21,6 +21,20 @@ describe('createDeltaQueue', () => {
     expect(Math.max(...active)).toBe(1);
   });
 
+  it('stop drops pending and future deltas but lets the active delivery finish', async () => {
+    const delivered: string[] = [];
+    const queue = createDeltaQueue(async (text) => {
+      queue.stop();
+      delivered.push(text);
+    });
+    queue.push('active');
+    queue.push('pending');
+    await queue.flush();
+    queue.push('late');
+    await queue.flush();
+    expect(delivered).toEqual(['active']);
+  });
+
   it('flush resolves only once every pushed delta has been delivered', async () => {
     const delivered: string[] = [];
     const queue = createDeltaQueue(async (text) => {

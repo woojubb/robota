@@ -13,3 +13,13 @@ export function nonVisualObservationText(part: TUniversalMessagePart): string | 
     return `Audio observation (${part.mimeType}); this adapter does not transmit audio payloads.`;
   return undefined;
 }
+
+/** Preserve the order of nonvisual observations alongside the message's separately rendered text. */
+export function nonVisualObservationTexts(
+  parts: readonly TUniversalMessagePart[] | undefined,
+): string[] {
+  return (parts ?? []).flatMap((part) => {
+    const observation = nonVisualObservationText(part);
+    return observation === undefined ? [] : [observation];
+  });
+}

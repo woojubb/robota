@@ -1,3 +1,4 @@
+import { decodeBase64Url } from '../crypto-primitives.js';
 import type { IIdentityContext } from './crypto-context.js';
 /**
  * Verification of the identity chain: master → signing key → device, against the optional roster
@@ -11,7 +12,6 @@ import type { IIdentityContext } from './crypto-context.js';
 
 import {
   IDENTITY_CLOCK_SKEW_MS,
-  decodeBase64Url,
   importVerifyKey,
   isSpki,
   keyIdOfSpki,

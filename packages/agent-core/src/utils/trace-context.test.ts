@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { randomId } from './random-id';
 import {
   buildTraceparent,
+  isMintedTraceId,
   isOpaqueTelemetryId,
   isTelemetryLabel,
   outboundTraceContextFor,
@@ -14,6 +15,13 @@ import {
 
 const TRACE_ID = '4bf92f3577b34da6a3ce929d0e0e4736';
 const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/;
+
+it('accepts exactly 32 lowercase hex digits with at least one nonzero digit for a minted trace', () => {
+  expect(isMintedTraceId(TRACE_ID)).toBe(true);
+  expect(isMintedTraceId(TRACE_ID.toUpperCase())).toBe(false);
+  expect(isMintedTraceId('0'.repeat(32))).toBe(false);
+  expect(isMintedTraceId(TRACE_ID.slice(1))).toBe(false);
+});
 
 describe('providerCallSpanId', () => {
   it('is the span ID the exported provider-call child has always carried', () => {

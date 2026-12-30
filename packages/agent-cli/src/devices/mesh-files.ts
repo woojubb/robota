@@ -22,13 +22,13 @@ import {
   type IPushHandoffOptions,
   type IPushHandoffResult,
 } from '../handoff/handoff-push.js';
+import { replayingFirst } from '../peer-files/replaying-first.js';
 import { describeFileRefusal, fileReceiving } from '../peer-files/receiving.js';
 import { describeSendFailure } from './link-end.js';
 
 import type { IHandoffArrival } from '../handoff/handoff-receiving.js';
 import type { TReceiveHandoffOutcome } from '../handoff/handoff-receive.js';
 import type { IOutgoingFile } from '../peer-files/outgoing-file.js';
-import type { IFileFrameChannel } from '@robota-sdk/agent-interface/session-mobility';
 import type { IDeviceMeshLink } from '@robota-sdk/agent-transport/webrtc';
 
 export interface IDeviceFileReceiving {
@@ -127,23 +127,6 @@ function firstFrameKind(frame: string): 'file' | 'handoff' | undefined {
   if (t === 'file-offer') return 'file';
   if (typeof t === 'string' && t.startsWith('handoff-')) return 'handoff';
   return undefined;
-}
-
-/** `channel`, with `first` delivered again to whoever subscribes first. */
-function replayingFirst(channel: IFileFrameChannel, first: string): IFileFrameChannel {
-  let pending: string | undefined = first;
-  return {
-    send: (frame) => channel.send(frame),
-    onFrame: (handler) => {
-      const stop = channel.onFrame(handler);
-      const replay = pending;
-      pending = undefined;
-      if (replay !== undefined) queueMicrotask(() => handler(replay));
-      return stop;
-    },
-    onClose: (handler) => channel.onClose(handler),
-    close: () => channel.close(),
-  };
 }
 
 /** Push this device's session to the device on `link`. Its operator there is asked first. */

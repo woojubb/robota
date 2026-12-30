@@ -1,3 +1,4 @@
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -7,7 +8,6 @@ import { NoCurrentProviderProfileError } from './no-current-provider-profile-err
 import { SettingsParseError } from './settings-parse-error.js';
 
 import type { TSettingsData } from './settings-store-types.js';
-import type { TUniversalValue } from '@robota-sdk/agent-core';
 
 /**
  * Missing file → empty defaults (non-error); an EXISTING file that
@@ -49,22 +49,16 @@ export function updateModelInSettings(settingsPath: string, modelId: string): vo
   const settings = readSettings(settingsPath);
   const currentProvider = settings.currentProvider;
   const providers = settings.providers;
-  if (typeof currentProvider !== 'string' || !isSettingsData(providers)) {
+  if (typeof currentProvider !== 'string' || !isUniversalObject(providers)) {
     throw new NoCurrentProviderProfileError(settingsPath);
   }
   const providerMap = providers as Record<string, TSettingsData | undefined>;
   providerMap[currentProvider] = {
-    ...(isSettingsData(providerMap[currentProvider]) ? providerMap[currentProvider] : {}),
+    ...(isUniversalObject(providerMap[currentProvider]) ? providerMap[currentProvider] : {}),
     model: modelId,
   };
   settings.providers = providerMap;
   writeSettings(settingsPath, settings);
-}
-
-function isSettingsData(value: TUniversalValue): value is TSettingsData {
-  return (
-    value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date)
-  );
 }
 
 export function deleteSettings(path: string): boolean {

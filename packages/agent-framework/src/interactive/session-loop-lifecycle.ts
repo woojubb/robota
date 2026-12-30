@@ -1,6 +1,23 @@
 import type { IBackgroundTaskState } from '@robota-sdk/agent-interface/execution';
+import type { ISessionLoopState } from '@robota-sdk/agent-interface/session';
 
-const LOOP_LIFETIME_MS = 7 * 24 * 60 * 60_000;
+export const LOOP_LIFETIME_MS = 7 * 24 * 60 * 60_000;
+export const MAX_ACTIVE_LOOPS = 3;
+
+/** Self-paced schedules are counted once through their loop state, never as fixed schedules. */
+export function isActiveFixedLoop(task: Pick<IBackgroundTaskState, 'metadata' | 'status'>): boolean {
+  return (
+    task.metadata?.['sessionLoop'] === true &&
+    task.metadata?.['sessionLoopSelfPaced'] !== true &&
+    task.status !== 'cancelled' &&
+    task.status !== 'completed' &&
+    task.status !== 'failed'
+  );
+}
+
+export function isActiveSelfPacedLoop(loop: Pick<ISessionLoopState, 'phase'>): boolean {
+  return loop.phase !== 'stopped' && loop.phase !== 'expired';
+}
 
 /** A legacy loop uses its original start time; re-arm never extends its lifetime. */
 export function sessionLoopExpiry(

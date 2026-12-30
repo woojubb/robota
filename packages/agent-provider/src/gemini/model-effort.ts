@@ -1,28 +1,11 @@
 import {
-  resolveModelEffort,
   type IChatOptions,
   type IModelEffortResolution,
-  type IProviderModelEffortTable,
   type TModelEffort,
   type TTextDeltaCallback,
 } from '@robota-sdk/agent-core';
 
 import type { IGeminiThinkingConfig } from './types';
-
-/** Resolves an effort request against the table the caller's endpoint supports, or against none. */
-export function resolveGeminiEffortOptions(
-  options: IChatOptions | undefined,
-  defaultModel: string | undefined,
-  table: IProviderModelEffortTable | undefined,
-): IChatOptions | undefined {
-  if (options?.effort === undefined || options.effortResolution !== undefined) return options;
-  const model = options.model ?? defaultModel;
-  if (model === undefined) return options;
-  return {
-    ...options,
-    effortResolution: resolveModelEffort(table, model, options.effort),
-  };
-}
 
 export function withGeminiTextDeltaCallback(
   options: IChatOptions | undefined,

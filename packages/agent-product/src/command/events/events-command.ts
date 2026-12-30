@@ -14,7 +14,7 @@ function counts(values: Readonly<Partial<Record<string, number>>>): string {
 }
 
 /** Label, principal kind, state and counts. The principal itself is never shown. */
-function describe(grant: ICommandExternalEventGrant): string {
+export function formatExternalEventGrant(grant: ICommandExternalEventGrant): string {
   const { counters } = grant;
   return (
     `  ${grant.grantId}  ${grant.principal}  ${grant.state}  accepted ${counters.accepted}; ` +
@@ -48,7 +48,7 @@ export async function executeEventsCommand(
       message:
         grants.length === 0
           ? 'This session holds no external event grant.'
-          : `External event grants:\n${grants.map(describe).join('\n')}\n\nWithdraw one: /events revoke <grant-id>`,
+          : `External event grants:\n${grants.map(formatExternalEventGrant).join('\n')}\n\nWithdraw one: /events revoke <grant-id>`,
       success: true,
     };
   }

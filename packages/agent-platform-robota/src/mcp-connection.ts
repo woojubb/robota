@@ -358,32 +358,32 @@ export async function resolveMcpConnections(
  */
 export const MCP_TOOLS = 'mcp.tools@1';
 
-export interface IMcpToolsRequest {
+interface IMcpConnectionRequest {
   connection: string;
 }
+
+export type IMcpToolsRequest = IMcpConnectionRequest;
 
 export interface IMcpToolsResult {
   server: string;
   tools: { name: string; description: string; parameters: Record<string, unknown> }[];
 }
 
+function normalizeMcpConnection(raw: unknown, context: ICapabilityContext): IMcpConnectionRequest {
+  const body = raw as Partial<IMcpConnectionRequest> | null;
+  const keys = body && typeof body === 'object' ? Object.keys(body) : [];
+  if (!body || typeof body.connection !== 'string' || keys.some((key) => key !== 'connection')) {
+    throw new DomainError('invalid_request', 'connection: the name of an MCP connection');
+  }
+  checkMcpConnections([body.connection], context, 'connection');
+  return { connection: body.connection };
+}
+
 export function createMcpToolsCapability(): ICapability<IMcpToolsRequest> {
   return {
     id: MCP_TOOLS,
     unit: 'listing',
-    normalize(raw, context) {
-      const body = raw as Partial<IMcpToolsRequest> | null;
-      const keys = body && typeof body === 'object' ? Object.keys(body) : [];
-      if (
-        !body ||
-        typeof body.connection !== 'string' ||
-        keys.some((key) => key !== 'connection')
-      ) {
-        throw new DomainError('invalid_request', 'connection: the name of an MCP connection');
-      }
-      checkMcpConnections([body.connection], context, 'connection');
-      return { connection: body.connection };
-    },
+    normalize: normalizeMcpConnection,
     describe: () => ({
       connectionKinds: [MCP_CONNECTION_KIND],
       example: { connection: 'catalog' },
@@ -404,27 +404,13 @@ export function mcpToolsOffer(isAvailable: () => boolean): ICapabilityOffer {
  * gateway that received the code may not read the stored secret, so it submits this run, whose executor
  * exchanges the code for tokens. A unit is one exchange.
  */
-export interface IMcpSignInRequest {
-  connection: string;
-}
+export type IMcpSignInRequest = IMcpConnectionRequest;
 
 export function createMcpSignInCapability(): ICapability<IMcpSignInRequest> {
   return {
     id: MCP_SIGN_IN,
     unit: 'exchange',
-    normalize(raw, context) {
-      const body = raw as Partial<IMcpSignInRequest> | null;
-      const keys = body && typeof body === 'object' ? Object.keys(body) : [];
-      if (
-        !body ||
-        typeof body.connection !== 'string' ||
-        keys.some((key) => key !== 'connection')
-      ) {
-        throw new DomainError('invalid_request', 'connection: the name of an MCP connection');
-      }
-      checkMcpConnections([body.connection], context, 'connection');
-      return { connection: body.connection };
-    },
+    normalize: normalizeMcpConnection,
     // No `connectionKinds`: it is submitted by a sign-in's return, not offered as a connection's test.
     describe: () => ({ example: { connection: 'catalog' } }),
   };

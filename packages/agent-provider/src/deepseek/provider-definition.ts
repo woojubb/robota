@@ -1,4 +1,4 @@
-import { readStatedModelsOption } from '@robota-sdk/agent-core';
+import { asObjectValue, readStatedModelsOption } from '@robota-sdk/agent-core';
 
 import {
   DEFAULT_DEEPSEEK_PROVIDER_API_KEY_REFERENCE,
@@ -100,7 +100,7 @@ function parseThinkingMode(value: TUniversalValue | undefined): TDeepSeekThinkin
   if (value === true) return 'enabled';
   if (value === false) return 'disabled';
   if (value === 'enabled' || value === 'disabled') return value;
-  const record = asRecord(value);
+  const record = asObjectValue(value);
   const type = record?.['type'];
   return type === 'enabled' || type === 'disabled' ? type : undefined;
 }
@@ -118,11 +118,4 @@ function parseReasoningEffort(
     return value;
   }
   return undefined;
-}
-
-function asRecord(value: TUniversalValue | undefined): Record<string, TUniversalValue> | undefined {
-  if (value === null || value === undefined || value instanceof Date || Array.isArray(value)) {
-    return undefined;
-  }
-  return typeof value === 'object' ? value : undefined;
 }

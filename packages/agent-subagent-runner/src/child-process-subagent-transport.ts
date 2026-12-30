@@ -1,6 +1,7 @@
 import { createBoundedOutput } from '@robota-sdk/agent-core';
 import {
   BackgroundTaskError,
+  firstSubagentToolArgument,
   type ISubagentJobStart,
   type TBackgroundTaskRunnerEvent,
 } from '@robota-sdk/agent-executor';
@@ -35,7 +36,7 @@ import type {
   TSubagentWorkerChildMessage,
   TSubagentWorkerParentMessage,
 } from './child-process-subagent-ipc.js';
-import type { IBoundedOutput, TToolArgs } from '@robota-sdk/agent-core';
+import type { IBoundedOutput } from '@robota-sdk/agent-core';
 import type { ChildProcess } from 'node:child_process';
 
 export interface IChildProcessRuntime {
@@ -109,7 +110,7 @@ export function handleWorkerMessage(
       emit?.({
         type: 'background_task_tool_start',
         toolName: message.toolName,
-        firstArg: extractFirstArg(message.toolArgs),
+        firstArg: firstSubagentToolArgument(message.toolArgs),
       });
       break;
     case 'tool_end':
@@ -132,13 +133,6 @@ export function handleWorkerMessage(
     default:
       rejectOnce(new BackgroundTaskError('runner', 'Unhandled subagent worker message'));
   }
-}
-
-function extractFirstArg(toolArgs?: TToolArgs): string | undefined {
-  if (!toolArgs) return undefined;
-  const firstValue = Object.values(toolArgs)[0];
-  if (firstValue === undefined) return undefined;
-  return typeof firstValue === 'object' ? JSON.stringify(firstValue) : String(firstValue);
 }
 
 export function sendWorkerMessage(

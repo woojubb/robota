@@ -17,6 +17,7 @@ import {
   rmSync,
   statSync,
   writeFileSync,
+  writeSync,
   realpathSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,6 +30,7 @@ import {
   OWNER_ONLY_FILE_MODE,
   OwnerOnlyModeError,
   OwnerOnlyWriteUnconfirmedError,
+  appendOwnerOnlyFile,
   ensureOwnerOnlyDirectory,
   ownerOnlyGuarantee,
   stageOwnerOnlyFile,
@@ -560,5 +562,43 @@ describe('stageOwnerOnlyFile', () => {
 
     expect(readFileSync(target, 'utf8')).toBe('old');
     expect(readdirSync(root)).toEqual(['record.json']);
+  });
+});
+
+describe('appendOwnerOnlyFile', () => {
+  it('finishes short writes before flushing and reports only the first creation', () => {
+    const path = join(root, 'entries');
+    const bytes = new Uint8Array([1, 2, 3]);
+    const order: number[] = [];
+    expect(
+      appendOwnerOnlyFile(path, bytes, {
+        writeSync(fd, data) {
+          order.push(data.length);
+          return writeSync(fd, data.subarray(0, 1));
+        },
+        fsyncSync(fd) {
+          order.push(fstatSync(fd).size);
+        },
+      }),
+    ).toBe(true);
+    expect(order).toEqual([3, 2, 1, 3]);
+    if (process.platform !== 'win32') chmodSync(path, 0o644);
+    expect(appendOwnerOnlyFile(path, bytes)).toBe(false);
+    expect([...readFileSync(path)]).toEqual([1, 2, 3, 1, 2, 3]);
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600);
+  });
+  it('refuses a stalled write or an unconfirmed flush', () => {
+    const path = join(root, 'entries');
+    const data = new Uint8Array([5]);
+    expect(() => appendOwnerOnlyFile(path, data, { writeSync: () => 0 })).toThrow('no progress');
+    const failure = new Error('device failure');
+    expect(() =>
+      appendOwnerOnlyFile(path, data, {
+        fsyncSync: () => {
+          throw failure;
+        },
+      }),
+    ).toThrow(failure);
+    expect([...readFileSync(path)]).toEqual([5]);
   });
 });

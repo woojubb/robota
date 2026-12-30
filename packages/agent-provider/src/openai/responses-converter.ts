@@ -1,3 +1,4 @@
+import { assistantInput } from '../openai-compatible/responses-function-calls';
 import { nonVisualObservationText } from '@robota-sdk/agent-core';
 import { decodeResponsesContinuation } from './responses-parser';
 import type {
@@ -96,22 +97,7 @@ function convertAssistantMessage(
   if (continuation !== undefined) {
     return continuation;
   }
-  const items: TOpenAIResponsesInputItem[] = [];
-  if (message.content && message.content.length > 0) {
-    items.push(createMessageInput('assistant', message.content));
-  }
-  for (const toolCall of message.toolCalls ?? []) {
-    items.push({
-      type: 'function_call',
-      call_id: toolCall.id,
-      name: toolCall.function.name,
-      arguments: toolCall.function.arguments,
-    });
-  }
-  if (items.length === 0) {
-    items.push(createMessageInput('assistant', ''));
-  }
-  return items;
+  return assistantInput(message);
 }
 
 function getUserContent(

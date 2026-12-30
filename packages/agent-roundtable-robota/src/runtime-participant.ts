@@ -1,3 +1,8 @@
+import {
+  createDeltaQueue,
+  renderSharedIncrement,
+  type TurnRenderer,
+} from '@robota-sdk/agent-roundtable/participant';
 import { ExecutionSuspendedError } from '@robota-sdk/agent-core';
 import type { IExecutionJournal, IRunOptions, ConversationAgent } from '@robota-sdk/agent-core';
 import type {
@@ -12,7 +17,6 @@ import {
   decodeAgentCheckpoint,
   encodeAgentCheckpoint,
 } from './checkpoint-codec';
-import { createDeltaQueue } from './delta-queue';
 import { meterJournal } from './metering-journal';
 import {
   assertCallsAreBounded,
@@ -22,7 +26,6 @@ import {
 import { toCompletionOutcome } from './outcome';
 import { RuntimeParticipantError } from './errors';
 import { claimLease } from './resource-guard';
-import { renderSharedIncrement, type TurnRenderer } from './render';
 import { assertCallersAreMetered } from './unmetered-callers';
 import type { OpenContext } from './open-context';
 

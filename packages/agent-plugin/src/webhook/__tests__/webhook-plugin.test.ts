@@ -23,6 +23,7 @@ vi.mock('@robota-sdk/agent-core', async (importOriginal) => {
   };
 });
 
+import { WebhookTransformer } from '../transformer';
 import { WebhookHttpClient } from '../http-client';
 import { WebhookPlugin } from '../webhook-plugin';
 import type { IWebhookEndpoint, IWebhookEventData, TWebhookEventName } from '../types';
@@ -612,4 +613,14 @@ describe('WebhookPlugin', () => {
       expect(data.executionId).toBe('transformed');
     });
   });
+});
+
+it('preserves zero and false tool results in conversation webhooks', () => {
+  const result = WebhookTransformer.createConversationData(
+    {},
+    {
+      toolCalls: [{ result: false }, { result: 0 }],
+    },
+  );
+  expect(result.conversation?.toolCalls?.map((call) => call.result)).toEqual(['false', '0']);
 });

@@ -1,4 +1,5 @@
 import {
+  base64Url,
   ExecutionError,
   type IConnectionSecret,
   type IConnectionSignIn,
@@ -65,12 +66,6 @@ export interface IMcpSignInOptions {
 }
 
 const isOAuth = (config: Record<string, unknown>) => config.auth === 'oauth';
-
-function base64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
 
 async function pkce(): Promise<{ verifier: string; challenge: string }> {
   const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));

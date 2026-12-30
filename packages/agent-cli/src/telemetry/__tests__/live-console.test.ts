@@ -1,5 +1,6 @@
 import type { ILivePromptTraceBatch } from '@robota-sdk/agent-interface/analytics';
 import { describe, expect, it, vi } from 'vitest';
+import { consoleTimingTotals } from '../live-timing.js';
 import { createConfiguredNodeOtlpLiveTelemetryPort } from '../live-trace-otlp.js';
 
 const batch = {
@@ -37,6 +38,18 @@ describe('live console telemetry', () => {
     });
     expect(lines[0]).not.toContain('private summary');
   });
+  it('formats valid totals without accessing unrelated children or private fields', () => {
+    const timingTotals = {
+      provider: { durationMs: 0, samples: 0, invalid: 1 },
+      tool: { durationMs: 3, samples: 1, invalid: 0 },
+    };
+    const input = Object.defineProperties({ ...batch, timingTotals }, {
+      children: { get: () => { throw new Error('unavailable details'); } },
+      privateData: { enumerable: true, get: () => { throw new Error('private data'); } },
+    });
+    expect(consoleTimingTotals(input)).toEqual(timingTotals);
+  });
+
   it('drops malformed aggregate evidence while retaining valid tool timing', async () => {
     for (const invalid of [
       { durationMs: -1, samples: 1, invalid: 0 },

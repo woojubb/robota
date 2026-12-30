@@ -1,3 +1,4 @@
+import { conversationToolCallData } from './event-emitter/conversation-tool-call';
 import {
   AbstractPlugin,
   type IPluginExecutionContext,
@@ -163,12 +164,7 @@ export class EventEmitterPlugin extends AbstractPlugin<
       data: {
         response: result.content || result.response,
         tokensUsed: result.usage?.totalTokens || result.tokensUsed,
-        toolCalls: result.toolCalls?.map((call) => ({
-          id: call.id || '',
-          name: call.name || '',
-          arguments: JSON.stringify(call.arguments || {}),
-          result: String(call.result || ''),
-        })),
+        toolCalls: result.toolCalls?.map(conversationToolCallData),
       },
     });
   }

@@ -1,6 +1,8 @@
 import { useProductIdentity } from '../product-identity.js';
 import { useCallback, useRef, useState } from 'react';
 
+import { nextRequestId } from './request-id.js';
+
 import type { IWsSessionState, TSessionListing, TSessionsError } from './session-client-types.js';
 import type { TClientMessage } from '../client/ws-session-client.js';
 import type { TServerMessage } from '@robota-sdk/agent-transport';
@@ -18,7 +20,6 @@ type TSessionDirectoryState = Pick<
   | 'setSessionSidebarOpen'
 >;
 
-let requestCounter = 0;
 const SESSION_SELECTION_TIMEOUT_MS = 15_000;
 
 interface IPendingSessionSelection {
@@ -37,12 +38,6 @@ export interface ISessionBindingAccess {
   selectSession(sessionId?: string): Promise<string>;
   /** Synchronous guard for controls that act on a specific session. */
   isBoundToSession(sessionId: string): boolean;
-}
-function nextRequestId(
-  kind: 'sessions' | 'session_change' | 'session_rename' | 'session_delete',
-): string {
-  requestCounter += 1;
-  return `${kind}_${requestCounter}_${Date.now()}`;
 }
 
 /** A host that keeps several sessions live says which rows are; an older host says nothing. */

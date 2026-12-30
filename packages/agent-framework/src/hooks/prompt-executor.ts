@@ -10,7 +10,7 @@
  * into one exit code 1.
  */
 
-import { decodeHookVerdict } from '@robota-sdk/agent-core';
+import { runModelHook } from './model-hook.js';
 
 import type {
   IPromptHookDefinition,
@@ -34,15 +34,6 @@ export interface IPromptExecutorOptions {
   defaultModel?: string;
 }
 
-/** Extract JSON from a string, handling markdown code blocks. */
-function extractJson(raw: string): string {
-  const codeBlockMatch = /```(?:json)?\s*\n?([\s\S]*?)\n?\s*```/.exec(raw);
-  if (codeBlockMatch) {
-    return codeBlockMatch[1].trim();
-  }
-  return raw.trim();
-}
-
 export class PromptExecutor implements IHookTypeExecutor {
   readonly type = 'prompt' as const;
 
@@ -54,24 +45,12 @@ export class PromptExecutor implements IHookTypeExecutor {
     this.defaultModel = options.defaultModel;
   }
 
-  async execute(definition: THookDefinition, input: IHookInput): Promise<THookOutcome> {
+  execute(definition: THookDefinition, input: IHookInput): Promise<THookOutcome> {
     const promptDef = definition as IPromptHookDefinition;
     const model = promptDef.model ?? this.defaultModel;
 
-    try {
-      const provider = this.providerFactory(model);
-      const prompt = `${promptDef.prompt}\n\nContext:\n${JSON.stringify(input)}\n\nRespond with JSON: { "ok": boolean, "reason"?: string }`;
-      const rawResponse = await provider.complete(prompt);
-      const jsonStr = extractJson(rawResponse);
-
-      return decodeHookVerdict(jsonStr, 'prompt', input.hook_event_name);
-    } catch (err: unknown) {
-      return {
-        outcome: 'error',
-        source: 'prompt',
-        kind: 'transport-failure',
-        reason: err instanceof Error ? err.message : String(err),
-      };
-    }
+    return runModelHook('prompt', input, `${promptDef.prompt}\n\nContext:`, (prompt) =>
+      this.providerFactory(model).complete(prompt),
+    );
   }
 }

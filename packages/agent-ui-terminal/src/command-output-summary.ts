@@ -1,3 +1,4 @@
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import { sanitizeTerminalText } from './sanitize-terminal-text.js';
 
 import type { TUniversalValue } from '@robota-sdk/agent-core';
@@ -102,12 +103,6 @@ function prefixLines(value: string, prefix: string): string {
   return splitOutputLines(value)
     .map((line) => `${prefix}${line}`)
     .join('\n');
-}
-
-function isUniversalObject(value: TUniversalValue): value is Record<string, TUniversalValue> {
-  return (
-    typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-  );
 }
 
 function getStringValue(source: TUniversalValue, key: string): string | undefined {

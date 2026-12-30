@@ -6,7 +6,7 @@
  * thresholds and references.
  */
 
-import { CONTEXT_ESTIMATE_CHARS_PER_TOKEN, estimateToolSchemaTokens } from '@robota-sdk/agent-core';
+import { estimateContextTokensFromLength, estimateToolSchemaTokens } from '@robota-sdk/agent-core';
 import {
   listCommandContextReferences,
   readAutoCompactThreshold,
@@ -34,15 +34,11 @@ type TContextReadHost = ICommandHostContextReferences &
 
 const TOOL_ARG_MAX_LEN = 60;
 
-function estimateTokens(charLength: number): number {
-  return Math.ceil(charLength / CONTEXT_ESTIMATE_CHARS_PER_TOKEN);
-}
-
 export function formatContextReferenceLine(reference: IContextReferenceItem): string {
   return [
     reference.relativePath,
     `[${reference.loadType}, ${reference.status}]`,
-    `~${formatTokens(estimateTokens(reference.byteLength))} tokens`,
+    `~${formatTokens(estimateContextTokensFromLength(reference.byteLength))} tokens`,
   ].join(' ');
 }
 
@@ -98,7 +94,7 @@ function computeMessageTokensByRole(rawMessages: TUniversalMessage[]): IMessageT
   let toolCallCount = 0;
 
   for (const msg of rawMessages) {
-    const t = Math.ceil(JSON.stringify(msg).length / CONTEXT_ESTIMATE_CHARS_PER_TOKEN);
+    const t = estimateContextTokensFromLength(JSON.stringify(msg).length);
     if (msg.role === 'system') {
       systemTokens += t;
     } else if (msg.role === 'user') {
@@ -216,9 +212,9 @@ export function formatFullContextBreakdown(context: TContextReadHost): ICommandR
   const manualRefs = references.filter((r) => r.loadType === 'manual');
   const promptRefs = references.filter((r) => r.loadType === 'prompt-reference');
 
-  const systemRefTokens = systemRefs.reduce((s, r) => s + estimateTokens(r.byteLength), 0);
-  const manualTokens = manualRefs.reduce((s, r) => s + estimateTokens(r.byteLength), 0);
-  const promptRefTokens = promptRefs.reduce((s, r) => s + estimateTokens(r.byteLength), 0);
+  const systemRefTokens = systemRefs.reduce((s, r) => s + estimateContextTokensFromLength(r.byteLength), 0);
+  const manualTokens = manualRefs.reduce((s, r) => s + estimateContextTokensFromLength(r.byteLength), 0);
+  const promptRefTokens = promptRefs.reduce((s, r) => s + estimateContextTokensFromLength(r.byteLength), 0);
 
   const convTurnLabel =
     display.turnCount === 0

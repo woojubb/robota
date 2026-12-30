@@ -1,3 +1,4 @@
+import { hasOnlyEmptyDeltaFields } from '../openai-compatible/terminal-delta';
 import type {
   IOpenAICompatibleCharge,
   IOpenAICompatibleChargeObserver,
@@ -95,14 +96,7 @@ export const VERCEL_AI_GATEWAY_GENERATION_CHARGE: IOpenAICompatibleCharge = {
 function hasOnlyTerminalMetadata(choices: OpenAI.Chat.ChatCompletionChunk['choices']): boolean {
   return choices.every(
     (choice) =>
-      typeof choice.finish_reason === 'string' &&
-      Object.entries(choice.delta ?? {}).every(
-        ([field, value]) =>
-          field === 'role' ||
-          value == null ||
-          value === '' ||
-          (Array.isArray(value) && value.length === 0),
-      ),
+      typeof choice.finish_reason === 'string' && hasOnlyEmptyDeltaFields(choice.delta ?? {}),
   );
 }
 

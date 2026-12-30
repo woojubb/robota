@@ -1,3 +1,4 @@
+import { webhookSignature } from '../contracts/webhook-signature.js';
 import type { IRunEvent } from '../contracts/index.js';
 import {
   DEFAULT_WEBHOOK_EVENTS,
@@ -7,7 +8,7 @@ import {
 } from '../domain/records.js';
 import { addMs, systemClock, type TClock } from '../kernel/clock.js';
 import { DomainError } from '../kernel/errors.js';
-import { hmacSign, newApiKeySecret } from '../kernel/ids.js';
+import { newApiKeySecret } from '../kernel/ids.js';
 import type { ISecretBox } from '../kernel/secret-box.js';
 import type {
   IRecordStorage,
@@ -194,7 +195,7 @@ export class WebhookService implements IWebhooks {
         const opened = await secretBox.open(webhook.sealedSecret, webhookBinding(projectId));
         const body = JSON.stringify({ projectId, events: wanted });
         const timestamp = Math.floor(now.getTime() / 1000);
-        const signature = await hmacSign(opened.secret!, `${timestamp}.${body}`);
+        const signature = await webhookSignature(opened.secret!, timestamp, body);
         signed = { url: webhook.url, body, timestamp, signature };
       } catch {
         // A secret that no longer opens (its key retired) pauses like a failing receiver.

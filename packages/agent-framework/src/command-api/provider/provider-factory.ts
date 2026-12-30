@@ -1,8 +1,7 @@
 import {
-  ENV_REFERENCE_PREFIX,
+  envReferenceName,
   createProviderFromConfig,
   getProviderCredentialRequirement,
-  isEnvReference,
 } from '@robota-sdk/agent-core';
 
 import { resolveProviderEnvironment } from './provider-environment.js';
@@ -62,9 +61,8 @@ export function resolveEnvDefaultProvider(
   for (const definition of providerDefinitions) {
     const defaults = definition.defaults;
     if (defaults?.apiKey === undefined || defaults.model === undefined) continue;
-    if (!isEnvReference(defaults.apiKey)) continue;
-    const envName = defaults.apiKey.slice(ENV_REFERENCE_PREFIX.length).trim();
-    if (envName.length === 0) continue;
+    const envName = envReferenceName(defaults.apiKey)?.trim();
+    if (!envName) continue;
     const result = resolveCheckedApiKey(
       defaults.apiKey,
       getProviderCredentialRequirement(definition),

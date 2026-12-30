@@ -7,11 +7,10 @@ import {
   applyPresetToolLists,
   isManagedRunProvider,
   modelStepProvider,
-  randomId,
   requireCapability,
   BackgroundHooks,
 } from '@robota-sdk/agent-core';
-import { Session } from '@robota-sdk/agent-session';
+import { createSessionId, Session } from '@robota-sdk/agent-session';
 import type {
   IExecutionJournalStore,
   ISessionJournalPort,
@@ -402,13 +401,4 @@ export async function createSession(
   wireSessionDeps(session, agentToolDeps, backgroundProcessToolDeps, backgroundTaskManager);
 
   return { session, rebuildSystemMessage };
-}
-
-/**
- * The id every session this package assembles gets. Exported for the one other producer of a
- * session record — the in-session fork (`interactive-session-fork-record.ts`) — so the
- * `session_<uuid>` form is written here once rather than a second time beside it.
- */
-export function createSessionId(): string {
-  return `session_${randomId()}`;
 }

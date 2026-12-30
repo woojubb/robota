@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   ConversationStore,
+  PersistentSystemConversationHistory,
   ConversationHistory,
   isToolMessage,
   isAssistantMessage,
@@ -622,5 +623,29 @@ describe('ConversationHistory', () => {
       // This should NOT cause infinite loops because the tool call ID is preserved
       expect(isToolMessage(messages[2]) && messages[2].toolCallId).toBe('call_calc_explain_001');
     });
+  });
+});
+
+describe('history ownership', () => {
+  it('reserves a bounded slot for the system message even if it leaves no room for chat', () => {
+    const store = new ConversationStore(1);
+    store.addUserMessage('before');
+    store.setSystemPrompt('system');
+    store.addUserMessage('after');
+    expect(store.getMessages().map((message) => message.content)).toEqual(['system']);
+    expect(store.getRecentMessages(0)).toEqual([]);
+  });
+
+  it('keeps the event timeline and newest chat when replacing a persistent prompt', () => {
+    const store = new PersistentSystemConversationHistory('old', { maxMessages: 2 });
+    const event = { id: 'event', timestamp: new Date(0), category: 'event', type: 'started' };
+    store.addEntry(event);
+    store.addUserMessage('first');
+    store.addUserMessage('second');
+    store.updateSystemPrompt('new');
+    expect(store.getHistory()[1]).toEqual(event);
+    expect(store.getMessages().map((message) => message.content)).toEqual(['new', 'second']);
+    store.clear();
+    expect(store.getMessages().map((message) => message.content)).toEqual(['new']);
   });
 });

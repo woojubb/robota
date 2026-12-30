@@ -4,6 +4,7 @@
  * the loader hands over what it already parsed, so a pre-session doctor and the session itself
  * describe the same document.
  */
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import { joinPath } from '@robota-sdk/agent-core';
 
 import { HooksSchema } from '../config/config-types.js';
@@ -17,7 +18,7 @@ import type {
   IBundlePluginSkip,
   ILoadedBundlePlugin,
 } from './bundle-plugin-types.js';
-import type { IUniversalObjectValue, TUniversalValue } from '@robota-sdk/agent-core';
+import type { TUniversalValue } from '@robota-sdk/agent-core';
 
 export const SKIP_MESSAGES: Record<IBundlePluginSkip['reason'], string> = {
   'manifest-unreadable': 'plugin manifest could not be read — skipping this plugin',
@@ -60,12 +61,6 @@ export interface IInspectionSink {
   readonly mcpFaults: IBundlePluginMcpFault[];
 }
 
-function isObjectValue(value: TUniversalValue | undefined): value is IUniversalObjectValue {
-  return (
-    typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-  );
-}
-
 /** One `.mcp.json` server entry, typed with env KEY names only. */
 function toMcpServer(
   pluginId: string,
@@ -73,7 +68,7 @@ function toMcpServer(
   name: string,
   value: TUniversalValue | undefined,
 ): IBundlePluginMcpServer {
-  const entry = isObjectValue(value) ? value : {};
+  const entry = isUniversalObject(value) ? value : {};
   const command = typeof entry.command === 'string' ? entry.command : undefined;
   const url = typeof entry.url === 'string' ? entry.url : undefined;
   return {
@@ -83,7 +78,7 @@ function toMcpServer(
     transport: command !== undefined ? 'stdio' : url !== undefined ? 'http' : 'unknown',
     ...(command === undefined ? {} : { command }),
     ...(url === undefined ? {} : { url }),
-    envKeys: isObjectValue(entry.env) ? Object.keys(entry.env) : [],
+    envKeys: isUniversalObject(entry.env) ? Object.keys(entry.env) : [],
   };
 }
 
@@ -121,12 +116,12 @@ export function inspectMcpConfig(
 ): void {
   if (mcpConfig === undefined) return;
   const mcpPath = joinPath(pluginDir, '.mcp.json');
-  if (!isObjectValue(mcpConfig)) {
+  if (!isUniversalObject(mcpConfig)) {
     sink.mcpFaults.push({ pluginId, mcpPath, reason: 'not-an-object' });
     return;
   }
   const declared = mcpConfig.mcpServers;
-  if (!isObjectValue(declared)) {
+  if (!isUniversalObject(declared)) {
     sink.mcpFaults.push({ pluginId, mcpPath, reason: 'no-servers' });
     return;
   }

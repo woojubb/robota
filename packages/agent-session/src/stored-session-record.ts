@@ -26,7 +26,7 @@ import { isCurrentSealedArtifactBytes, isSealedArtifactBytes } from '@robota-sdk
 import { SealedSessionUnreadableError } from './sealed-session-refusal.js';
 import { SealedSessionMemory } from './sealed-session-memory.js';
 import { SessionClaims, isSessionClaimedError, writerHolderOf } from './session-claims.js';
-import { assertSafeSessionId } from './session-id.js';
+import { assertSafeSessionId, isSafeSessionId } from './session-id.js';
 import {
   MISSING_OUTCOME,
   NO_KEYS_OUTCOME,
@@ -51,13 +51,17 @@ import type {
 } from '@robota-sdk/agent-core';
 import type {
   IInteractiveSessionRecord,
+  IInteractiveSessionStore,
   ISessionAuthorship,
   ISessionClaim,
   ISessionClaimOptions,
   ISessionExportOptions,
   ISessionLease,
+  ISessionListEntry,
   ISessionLoadOptions,
   ISessionSaveOptions,
+  ISessionStoreScan,
+  TSessionRestoreCommitOutcome,
   TSessionAdoptResult,
   TSessionLoadOutcome,
 } from '@robota-sdk/agent-interface/session';
@@ -219,6 +223,33 @@ export class StoredSessionRecords {
    */
   load(id: string, options: ISessionLoadOptions = {}): TSessionLoadOutcome {
     return this.#read(id, options.hold === true ? 'hold' : 'probe');
+  }
+
+  /** Report unusable names, count unreadable sealed sessions by cause and sort visible entries. */
+  scan(ids: Iterable<string>): ISessionStoreScan {
+    const entries: ISessionListEntry[] = [];
+    let locked = 0;
+    let noKeys = 0;
+    for (const id of ids) {
+      if (!isSafeSessionId(id)) {
+        entries.push({
+          id,
+          outcome: {
+            status: 'corrupt',
+            issues: [{ path: '', message: 'the file name is not a usable session id' }],
+          },
+        });
+        continue;
+      }
+      const outcome = this.listed(id);
+      if (outcome.status !== 'locked') entries.push({ id, outcome });
+      else if (outcome.reason === 'no-keys') noKeys += 1;
+      else locked += 1;
+    }
+    const recency = ({ outcome }: ISessionListEntry): number =>
+      outcome.status === 'valid' ? new Date(outcome.record.updatedAt).getTime() : 0;
+    entries.sort((left, right) => recency(right) - recency(left));
+    return { entries, locked, ...(noKeys === 0 ? {} : { noKeys }) };
   }
 
   /** {@link load} for one entry of a listing, which no writer merges. */
@@ -519,5 +550,20 @@ export class StoredSessionRecords {
       // allow-fallback: an unreadable path proves nothing was written, so nothing is remembered.
       return { kind: 'unreadable' };
     }
+  }
+}
+
+/** Preserve each store's write checks. A failed write may already have replaced the snapshot. */
+export function commitSessionRestore(
+  store: Pick<IInteractiveSessionStore, 'save'>,
+  session: IInteractiveSessionRecord,
+  options?: ISessionSaveOptions,
+): TSessionRestoreCommitOutcome {
+  if (!options?.claim) throw new TypeError('A live session claim is required for restore commit.');
+  try {
+    store.save(session, options);
+    return { status: 'committed' };
+  } catch (error) {
+    return { status: 'unknown', error };
   }
 }

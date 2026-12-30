@@ -196,13 +196,7 @@ export class MeshDht implements IMeshCandidateSource {
       if (fresh) continue;
       running.push(this.lookUpRelay(route, epoch));
     }
-    if (running.length > 0) {
-      const ended = new Promise<void>((resolve) => {
-        if (signal.aborted) resolve();
-        signal.addEventListener('abort', () => resolve(), { once: true });
-      });
-      await Promise.race([Promise.all(running), ended]);
-    }
+    if (running.length > 0) await waitForLookup(Promise.all(running), signal);
     const current = new Set(peers.map((route) => route.deviceId));
     for (const deviceId of [...this.relaysFound.keys()]) {
       if (!current.has(deviceId)) this.relaysFound.delete(deviceId);
@@ -394,11 +388,7 @@ export class MeshDht implements IMeshCandidateSource {
    * Everything read so far counts, also when `signal` ends this lookup first. `undefined`: none.
    */
   public async latestLists(signal: AbortSignal): Promise<IFetchedLists | undefined> {
-    const ended = new Promise<void>((resolve) => {
-      if (signal.aborted) resolve();
-      signal.addEventListener('abort', () => resolve(), { once: true });
-    });
-    await Promise.race([this.readLists(signal), ended]);
+    await waitForLookup(this.readLists(signal), signal);
     const read = this.routes
       .slice(0, MAX_LIST_PEERS)
       .flatMap((route) => this.listsRead.get(route.deviceId) ?? []);
@@ -424,6 +414,21 @@ export class MeshDht implements IMeshCandidateSource {
     for (const { timer } of this.scheduled.values()) clearTimeout(timer);
     this.scheduled.clear();
     for (const store of this.options.stores) store.close();
+  }
+}
+
+/** The caller stops waiting independently of any shared, still-running lookup. */
+async function waitForLookup(lookup: Promise<unknown>, signal: AbortSignal): Promise<void> {
+  let finish!: () => void;
+  const ended = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  signal.addEventListener('abort', finish, { once: true });
+  if (signal.aborted) finish();
+  try {
+    await Promise.race([lookup, ended]);
+  } finally {
+    signal.removeEventListener('abort', finish);
   }
 }
 

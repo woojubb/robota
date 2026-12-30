@@ -83,7 +83,8 @@ SDK packages (@robota-sdk/*)
                         agent-a2ui (A2UI messages and optional React surfaces, independent of transport)
                         agent-ui-terminal (React + Ink)
                         agent-ui-web (browser session surface) ·
-                        agent-gui-web (private desktop and CLI browser renderers)
+                        agent-gui-web (private desktop and CLI browser renderers) ·
+                        product-design (private style resources for application surfaces)
   Assembly              agent-framework: InteractiveSession, createQuery, createAgentRuntime,
                         runtime host (buildRuntimeSession / startRuntimeHost behind robota --serve)
   Transports            agent-transport (wire protocol, delivery) and the carriers built on it, one
@@ -115,7 +116,7 @@ SDK packages (@robota-sdk/*)
                         agent-organization (public canonical JSON and budget contracts) ·
                         agent-organization-host (private Node broker and durable authority) ·
                         product-config (explicit product configuration contracts and host loading) ·
-                        agent-roundtable (no @robota-sdk dependency) ·
+                        agent-roundtable (scheduler and optional participant helpers without SDK dependencies) ·
                         agent-platform (private until released: the hosting kit for a multi-tenant
                         service of capabilities: projects, keys, limits, an at-most-once run
                         ledger, gateway, executor endpoint, client and durable caller; no @robota-sdk
@@ -131,7 +132,9 @@ External workflow library
   agent-provider, agent-tools), never the reverse.)
 ```
 
-The main package-level edges are drawn in [`diagrams/robota-architecture.mmd`](diagrams/robota-architecture.mmd).
+The [package ownership table](diagrams/package-ownership.md) identifies each responsibility,
+its direct inputs and the boundary between shared behavior and product decisions.
+The [dependency graph](diagrams/robota-architecture.mmd) follows those inputs from provider to consumer.
 
 The published SDK packages, every public package except the command line, each keep their own version and
 name every sibling they need as a regular dependency at exactly the version they were built and tested

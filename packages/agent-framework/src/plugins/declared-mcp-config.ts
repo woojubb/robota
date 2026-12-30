@@ -1,4 +1,4 @@
-import { joinPath } from '@robota-sdk/agent-core';
+import { isUniversalObject, joinPath } from '@robota-sdk/agent-core';
 import { assertContainedPath } from './plugin-paths.js';
 import type {
   IFileSystem,
@@ -15,16 +15,9 @@ export class McpContributionError extends Error {
 }
 
 function serverMap(value: TUniversalValue, fileDocument = true): IUniversalObjectValue {
-  if (typeof value !== 'object' || value === null || Array.isArray(value) || value instanceof Date)
-    throw new McpContributionError('invalid-object');
+  if (!isUniversalObject(value)) throw new McpContributionError('invalid-object');
   const servers = fileDocument && Object.hasOwn(value, 'mcpServers') ? value.mcpServers : value;
-  if (
-    typeof servers !== 'object' ||
-    servers === null ||
-    Array.isArray(servers) ||
-    servers instanceof Date
-  )
-    throw new McpContributionError('invalid-object');
+  if (!isUniversalObject(servers)) throw new McpContributionError('invalid-object');
   return servers;
 }
 

@@ -27,11 +27,12 @@ import {
   currentWindowsSid,
   isPrivateWindowsSddl,
   createWindowsPrivateDirectory,
+  readRegisteredProcessStartTime,
   readWindowsProcessIdentity,
   readWindowsProcessStartTime,
 } from '@robota-sdk/agent-local-host';
 import { endChild } from '../../__tests__/helpers/real-runtime.js';
-import { readProcessStartTime } from '../../remote-control/local-peer-registry.js';
+import { readProcessStartTime } from '@robota-sdk/agent-core/node';
 
 const SID = 'S-1-5-21-1-2-3-1001';
 
@@ -77,17 +78,16 @@ describe('Windows daemon security', () => {
 
   it('selects the Windows creation-time reader instead of /proc', () => {
     expect(
-      readProcessStartTime(
-        123,
-        'win32',
-        () => undefined,
-        () => '133700000000000001',
-      ),
+      readProcessStartTime(123, {
+        platform: 'win32',
+        readWindows: () => '133700000000000001',
+      }),
     ).toBe('133700000000000001');
   });
 
   it.runIf(process.platform === 'win32')('reads this actual Windows process identity', () => {
     expect(readWindowsProcessStartTime(process.pid)).toMatch(/^[0-9]+$/);
+    expect(readRegisteredProcessStartTime(process.pid)).toBe(readWindowsProcessStartTime(process.pid));
     expect(readWindowsProcessIdentity(process.pid)).toEqual({
       sid: currentWindowsSid(),
       startedAt: readWindowsProcessStartTime(process.pid),
