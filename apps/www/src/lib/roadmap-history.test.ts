@@ -132,16 +132,32 @@ it('counts only the last sixty first-parent steps, including the oldest visible 
 it('keeps the public renderer choice separate from live handoff and unrelated Docker changes', () => {
   const { directory, commit } = repository();
   commit(1, 'README.md');
-  const code = commit(2, 'apps/agent-server/cloudflare/browser-host.ts', 'docker/agent-browser/relay.mjs');
-  const tests = commit(3, 'apps/assistant/src/web/settings/__tests__/BrowserHost.test.tsx');
-  const sha = commit(4, browser, 'docker/other/server.mjs', 'apps/assistant/src/web/settings/Place.tsx');
+  commit(2, 'docker/agent-browser-relay/relay.mjs');
+  commit(3, 'docker/agent-browser/server.mjs');
+  commit(4, 'apps/agent-server/cloudflare/browser-host.ts');
+  const code = commit(5, 'apps/assistant/src/web/settings/BrowserHost.tsx');
+  const tests = commit(6, 'apps/assistant/src/web/settings/__tests__/BrowserHost.test.tsx');
+  const sha = commit(7, browser, 'docker/other/server.mjs', 'apps/assistant/src/web/settings/Place.tsx');
   const snapshot = collectHistory(directory, sha);
   expect(snapshot?.topics['browser-host']).toEqual({
+    positions: [4, 3, 2, 1, 0],
+    code: { sha: code, date: '2025-01-05' },
+    tests: { sha: tests, date: '2025-01-06' },
+  });
+  expect(snapshot?.topics['browser-handoff'].positions).toEqual([5]);
+});
+
+it('distinguishes the image exporter from its executable release checks', () => {
+  const { directory, commit } = repository();
+  commit(1, 'README.md');
+  const code = commit(2, 'docker/agent-paas/export-images.sh');
+  const tests = commit(3, 'docker/agent-paas/verify-releases.mjs');
+  const sha = commit(4, 'docker/agent-paas/export-images.mjs', 'docker/agent-paas/verify-releases.sh');
+  expect(collectHistory(directory, sha)?.topics['portable-agents']).toEqual({
     positions: [1, 0],
     code: { sha: code, date: '2025-01-02' },
     tests: { sha: tests, date: '2025-01-03' },
   });
-  expect(snapshot?.topics['browser-handoff'].positions).toEqual([2]);
 });
 
 it('tracks each independent product direction even when several share the same area', () => {
@@ -158,7 +174,7 @@ it('tracks each independent product direction even when several share the same a
     'agent-versions': 'packages/agent-platform-robota/src/agent-profile.ts',
     workflows: 'packages/agent-product/src/command/skills/skills-command.ts',
     'screen-evidence': 'packages/agent-cli/src/goal/goal-screen-evidence.ts',
-    'portable-agents': 'docker/agent-paas/verify-releases.mjs',
+    'portable-agents': 'apps/personal-agent-host/src/releases.ts',
   };
   const files = Object.values(sources);
   commit(2, ...files.filter((_, i) => i % 2 === 0));

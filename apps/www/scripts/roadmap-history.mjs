@@ -5,6 +5,8 @@ import path from 'node:path';
 
 const windowSize = 60;
 const revisionId = /^[0-9a-f]{40}$/u;
+const imageExporter = /^docker\/agent-paas\/export-images\.sh$/u;
+const releaseChecks = /^docker\/agent-paas\/verify-releases\.mjs$/u;
 
 // Only these implementation surfaces contribute. A related change is evidence of work,
 // never a claim that the proposed outcome was accepted or released.
@@ -12,7 +14,8 @@ const scopes = {
   'browser-host': [
     /^apps\/agent-server\/cloudflare\/browser(?:-host)?\./u,
     /^apps\/assistant\/src\/web\/settings\/(?:__tests__\/)?BrowserHost\./u,
-    /^docker\/agent-browser\/(?:relay|render|server|sessions)\./u,
+    /^docker\/agent-browser\/(?:render|server|sessions)\./u,
+    /^docker\/agent-browser-relay\/relay\./u,
   ],
   'failure-replay': [
     /^packages\/agent-provider-replay\/src\//u,
@@ -79,7 +82,8 @@ const scopes = {
   ],
   'portable-agents': [
     /^apps\/personal-agent-host\/src\/(?:__tests__\/)?releases\./u,
-    /^docker\/agent-paas\/(?:export-images|verify-releases)\./u,
+    imageExporter,
+    releaseChecks,
   ],
   briefings: [
     /^apps\/assistant\/src\/(?:server|web|shared\/contract)\/(?:agenda|briefing|share)/u,
@@ -113,6 +117,9 @@ function git(cwd, args) {
 }
 
 function classify(file) {
+  // The shell script builds the release. Its standalone verifier runs disposable tests.
+  if (imageExporter.test(file)) return 'code';
+  if (releaseChecks.test(file)) return 'tests';
   if (
     !/\.(?:[cm]?ts|tsx|[cm]?js|jsx)$/u.test(file) ||
     /(?:\.d\.ts$|\/(?:__fixtures__|messages|locales)\/)/u.test(file)
