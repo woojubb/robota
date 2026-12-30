@@ -8,6 +8,7 @@
  * `pending`; no slash command and no model-invocable path reaches this.
  */
 
+import { isUniversalObject } from '@robota-sdk/agent-core';
 import { createNodeHostSettingsStore } from '@robota-sdk/agent-framework/node';
 import { MCPActivationAdmissionService, MCPDefinitionRegistry } from '@robota-sdk/agent-mcp';
 
@@ -114,14 +115,8 @@ export type TAddUserMcpServerResult =
     }
   | { readonly outcome: 'refused'; readonly reason: string };
 
-function isSettingsObject(value: TSettingsData[string]): value is TSettingsData {
-  return (
-    typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof Date)
-  );
-}
-
 function isSameHttpEntry(entry: TSettingsData[string], request: IMcpAddRequest): boolean {
-  if (!isSettingsObject(entry)) return false;
+  if (!isUniversalObject(entry)) return false;
   const keys = Object.keys(entry);
   return keys.length === 2 && entry['type'] === 'http' && entry['url'] === request.url;
 }
@@ -143,11 +138,11 @@ export function addUserMcpServer(
   const settingsPath = productUserSettingsPath(deps.productRuntime);
   const store = createNodeHostSettingsStore('user', settingsPath);
   const document = store.read();
-  if (!isSettingsObject(document)) {
+  if (!isUniversalObject(document)) {
     return { outcome: 'refused', reason: `${settingsPath} does not hold a JSON object` };
   }
   const servers = document['mcpServers'];
-  if (servers !== undefined && !isSettingsObject(servers)) {
+  if (servers !== undefined && !isUniversalObject(servers)) {
     return { outcome: 'refused', reason: `\`mcpServers\` in ${settingsPath} is not an object` };
   }
 

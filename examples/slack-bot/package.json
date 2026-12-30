@@ -11,9 +11,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.114.0",
-    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.10.0",
-    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.7.0",
-    "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.5.1",
+    "@robota-sdk/agent-framework": "npm:@robota-sdk/agent-framework@3.11.0",
+    "@robota-sdk/agent-provider": "npm:@robota-sdk/agent-provider@3.8.0",
+    "@robota-sdk/agent-tools": "npm:@robota-sdk/agent-tools@3.5.2",
     "@slack/bolt": "^3.21.1",
     "dotenv": "^16.4.5"
   },

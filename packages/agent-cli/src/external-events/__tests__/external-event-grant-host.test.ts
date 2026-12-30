@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { formatExternalEventGrantRows } from '../external-event-grant-format.js';
 import { openExternalEventGrants } from '../external-event-grant-host.js';
 
 import type {
@@ -82,6 +83,25 @@ describe('external event grant host', () => {
       { grantId: 'ci', principal: 'client', state: 'open' },
       { grantId: 'chat', principal: 'subject', state: 'open' },
     ]);
+  });
+
+  it('prints only the grant label, principal kind, state and counts on each line', async () => {
+    const host = await openExternalEventGrants(fakeSession(), [
+      grant('ci'),
+      grant('chat', 'subject'),
+    ]);
+    host.countRefusal('chat', 'expired');
+    host.revoke('ci');
+
+    expect(formatExternalEventGrantRows(host.list())).toBe(
+      '  ci  client  revoked  accepted 0; refused: none; settled: none\n' +
+        '  chat  subject  open  accepted 0; refused: expired 1; settled: none\n',
+    );
+    host.close();
+  });
+
+  it('prints one line when the session has no grants', () => {
+    expect(formatExternalEventGrantRows([])).toBe('No external event grants.\n');
   });
 
   it('fails the whole start when the session refuses one grant, closing the ones it opened', async () => {
