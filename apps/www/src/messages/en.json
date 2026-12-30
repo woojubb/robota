@@ -1,6 +1,7 @@
 {
   "common": {
     "nav": {
+      "englishOnly": "{name}",
       "whyProduct": "Why __PRODUCT_DISPLAY_NAME__",
       "showcase": "Showcase",
       "roadmap": "Roadmap",

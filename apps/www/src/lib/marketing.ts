@@ -10,6 +10,22 @@ export const marketingPages: readonly MarketingPage[] = [
   'home', 'beta', 'enterprise', 'roadmap', 'compare', 'showcase',
 ];
 
+/** Only the official site may send visitors to Robota's hosted services. */
+export function hostedProducts(locale: MarketingLocale) {
+  const identity = productPublicConfig.identity;
+  const website = identity.websiteUrl?.replace(/\/+$/u, '');
+  const repo = identity.repositoryUrl?.replace(/\/+$/u, '');
+  if (website !== 'https://robota.io' || repo !== 'https://github.com/woojubb/robota') return undefined;
+
+  return {
+    console: { name: 'Robota Console', href: 'https://console.robota.io/', language: 'en' },
+    desk: { name: 'Robota Desk', href: `https://desk.robota.io/${locale}`, language: locale },
+    frontDeskUrl: `https://frontdesk.robota.io/${locale}`,
+    // A desktop-only update can follow the latest CLI release.
+    desktopUrl: `${repo}/releases`,
+  } as const;
+}
+
 export function marketingPath(locale: MarketingLocale, page: MarketingPage = 'home'): string {
   return page === 'home' ? (locale === 'en' ? '/' : '/ko') : `/${locale}/${page}`;
 }
@@ -23,14 +39,15 @@ export function getMarketingLocaleUrl(pathname: string, locale: MarketingLocale)
 }
 
 /** Page titles and descriptions per locale; `{name}` stands for the product's display name. */
-const metadataCopy: Record<MarketingLocale, Record<MarketingPage, { title: string; description: string }>> = {
+const metadataCopy: Record<MarketingLocale, Record<MarketingPage | 'hostedHome', { title: string; description: string }>> = {
   en: enMetadata,
   ko: koMetadata,
 };
 
 export function marketingCopy(locale: MarketingLocale, page: MarketingPage) {
   const name = productPublicConfig.identity.displayName;
-  const { title, description } = metadataCopy[locale][page];
+  const key = page === 'home' && hostedProducts(locale) ? 'hostedHome' : page;
+  const { title, description } = metadataCopy[locale][key];
   return { title: title.replaceAll('{name}', name), description: description.replaceAll('{name}', name) };
 }
 

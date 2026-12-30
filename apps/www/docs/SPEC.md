@@ -2,8 +2,9 @@
 
 ## Purpose
 
-`apps/www` owns the public English/Korean marketing website for the Robota project, explaining the
-current SDK and CLI, their relationship, licensing, product direction, and paths to try the public beta.
+`apps/www` owns the public English/Korean marketing website for the Robota project. It guides visitors
+to Robota Console and Robota Desk on the official site and explains the SDK, CLI, licensing, product
+direction and paths to try the public beta.
 
 ## Contract
 

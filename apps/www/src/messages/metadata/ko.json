@@ -1,4 +1,8 @@
 {
+  "hostedHome": {
+    "title": "Robota Console과 Robota Desk | AI 에이전트 SDK와 CLI",
+    "description": "Robota Console에서 에이전트를 테스트하고 프로젝트별 사용량을 확인하세요. Robota Desk에 궁금한 점을 묻고 알림을 설정하세요. TypeScript SDK와 코딩 CLI로도 시작할 수 있습니다."
+  },
   "home": {
     "title": "{name} | TypeScript AI 에이전트 SDK와 코딩 CLI",
     "description": "{name}의 TypeScript SDK로 AI 에이전트를 만들거나, 같은 공개 구성 요소로 만든 코딩 CLI를 사용하세요. 현재 공개 베타입니다."

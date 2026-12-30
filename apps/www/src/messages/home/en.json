@@ -7,12 +7,19 @@
   "cliAction": "Try the CLI",
   "heroNote": "Public packages · Node.js examples · Model endpoint required",
   "heroVision": "We aim to build agents that can reliably improve the systems they are built on.",
-  "products": {
-    "title": "What would you like to do?",
-    "desk": {
-      "title": "Get reminders for my plans",
-      "body": "Desk · Sign in by email, no installation"
+  "hosted": {
+    "title": "AI agents for your apps and your day.",
+    "console": {
+      "body": "Create API keys, test your agent and track usage across projects.",
+      "action": "Open Console"
     },
+    "desk": {
+      "body": "Ask your personal assistant a question or set a reminder for later.",
+      "action": "Open Desk"
+    }
+  },
+  "products": {
+    "title": "More ways to use Robota",
     "frontDesk": {
       "title": "Answer visitors’ questions",
       "body": "Front Desk · Share a link or embed chat"

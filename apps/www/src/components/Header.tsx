@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { productPublicConfig } from '@/lib/product-config.generated';
-import { getMarketingLocaleUrl, marketingPath, type MarketingLocale } from '@/lib/marketing';
+import { getMarketingLocaleUrl, hostedProducts, marketingPath, type MarketingLocale } from '@/lib/marketing';
 import enMessages from '@/messages/en.json';
 import koMessages from '@/messages/ko.json';
 
@@ -41,7 +41,12 @@ export function Header() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [menuOpen]);
 
-  const links = [
+  const products = hostedProducts(locale);
+  const links: { href: string; label: string; language?: MarketingLocale; className?: string }[] = [
+    ...(products ? [
+      { ...products.console, label: t('nav.englishOnly', { name: 'Console' }), className: 'site-product-link' },
+      { ...products.desk, label: 'Desk', className: 'site-product-link' },
+    ] : []),
     ...(docsUrl ? [
       { href: `${docsUrl}/en/guide/sdk/`, label: t('nav.sdk') },
       { href: `${docsUrl}/${locale}/getting-started/`, label: t('nav.cli') },
@@ -50,6 +55,11 @@ export function Header() {
     { href: marketingPath(locale, 'showcase'), label: t('nav.showcase') },
     { href: marketingPath(locale, 'roadmap'), label: t('nav.roadmap') },
   ];
+  const navigation = links.map(({ href, label, language, className }) => (
+    <a key={href} href={href} hrefLang={language} className={className} onClick={() => setMenuOpen(false)}>
+      {label}<span aria-hidden="true">↗</span>
+    </a>
+  ));
 
   return (
     <header className="site-header">
@@ -61,7 +71,7 @@ export function Header() {
         </a>
 
         <nav className="site-desktop-nav" aria-label={t('a11y.mainNavigation')}>
-          {links.map((link) => <a href={link.href} key={link.href}>{link.label}</a>)}
+          {navigation}
         </nav>
 
         <div className="site-header-actions">
@@ -85,7 +95,7 @@ export function Header() {
         aria-label={t('a11y.mobileNavigation')}
         hidden={!menuOpen}
       >
-        {links.map((link) => <a href={link.href} key={link.href} onClick={() => setMenuOpen(false)}>{link.label}<span aria-hidden="true">↗</span></a>)}
+        {navigation}
         {repoUrl && <a href={repoUrl} onClick={() => setMenuOpen(false)}>{t('nav.github')}<span aria-hidden="true">↗</span></a>}
       </nav>
     </header>
