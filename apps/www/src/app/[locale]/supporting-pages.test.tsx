@@ -104,26 +104,27 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
     request.snapshot = {
       ...tests, total: 3,
       topics: {
-        'now.development': { positions: [2, 0], code, tests },
-        'now.apps': { positions: [0], code, tests: code },
-        'now.platform': { positions: [] },
-        'explore.apps': { positions: [2], tests },
+        'resume': { positions: [2, 0], code, tests },
+        'browser-host': { positions: [] },
+        'browser-handoff': { positions: [0], code, tests: code },
+        'search-capacity': { positions: [] },
+        'briefings': { positions: [2], tests },
       },
     };
     try {
       const page = await renderRoadmap();
       expect(page.querySelector('.map-record a')?.getAttribute('href')).toMatch(`/commit/${tests.sha}`);
       expect(page.querySelector<HTMLTimeElement>('.map-intro time')?.dateTime).toEqual(unavailable.querySelector('time')?.dateTime);
-      const topic = (horizon: string, area: string) =>
-        page.querySelector(`[data-horizon="${horizon}"] [data-area="${area}"]`)!;
-      const session = topic('now', 'development');
+      const topic = (id: string) => page.getElementById(id)!;
+      const session = topic('resume');
       expect(session.querySelectorAll('.map-activity rect').length).toBe(2);
       expect(session.querySelector(`a[href$="/commit/${code.sha}"]`)?.textContent).toContain(roadmap.progress.code);
       expect(session.querySelector(`a[href$="/commit/${tests.sha}"]`)?.textContent).toContain(roadmap.progress.tests);
-      expect(topic('now', 'apps').querySelector('.map-commit')?.textContent).toContain(roadmap.progress.both);
-      expect(topic('now', 'platform').textContent).toContain(roadmap.progress.quiet);
-      expect(topic('explore', 'apps').querySelectorAll('.map-commit').length).toBe(1);
-      expect(topic('explore', 'apps').querySelector('.map-commit')?.textContent).toContain(roadmap.progress.tests);
+      expect(topic('browser-handoff').querySelector('.map-commit')?.textContent).toContain(roadmap.progress.both);
+      expect(topic('browser-host').textContent).toContain(roadmap.progress.quiet);
+      expect(topic('search-capacity').textContent).toContain(roadmap.progress.quiet);
+      expect(topic('briefings').querySelectorAll('.map-commit').length).toBe(1);
+      expect(topic('briefings').querySelector('.map-commit')?.textContent).toContain(roadmap.progress.tests);
     } finally {
       request.snapshot = null;
     }
@@ -137,6 +138,7 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
     for (const [value, name] of Object.entries(roadmap.areas)) {
       const option = options.find((radio) => radio.value === value);
       expect(option?.labels?.[0]?.textContent).toContain(name);
+      expect(option?.labels?.[0]?.querySelector('span')?.textContent).toBe(value === 'all' ? '21' : '7');
     }
   });
 
@@ -153,7 +155,7 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
         const visible = [...document.querySelectorAll('details')].filter(
           (topic) => window.getComputedStyle(topic).display !== 'none',
         );
-        expect(visible.length).toBe(area === 'all' ? 9 : 3);
+        expect(visible.length).toBe(area === 'all' ? 21 : 7);
         if (area !== 'all') {
           for (const topic of visible) expect(topic.dataset.area).toBe(area);
           expect(new Set(visible.map((topic) => topic.closest('section'))).size).toBe(3);
@@ -166,19 +168,27 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
 
   it('pairs each outcome with its reason, decision criterion and source before hydration', async () => {
     const page = await renderRoadmap();
-    for (const horizon of [roadmap.now, roadmap.next, roadmap.explore]) {
+    const all = [...page.querySelectorAll('details')].map((card) => card.id);
+    expect(new Set(all).size).toBe(21);
+    expect(all.sort()).toEqual(Object.keys(roadmap.topics).sort());
+    for (const link of page.querySelectorAll('a[href^="#"]')) {
+      expect(page.getElementById(link.getAttribute('href')!.slice(1))).not.toBeNull();
+    }
+    for (const [horizon, count] of [[roadmap.now, 6], [roadmap.next, 9], [roadmap.explore, 6]] as const) {
       const section = sectionByTitle(page, horizon.title);
       expect(section.textContent).toContain(horizon.caption);
       const cards = [...section.querySelectorAll('details')];
-      for (const area of ['development', 'apps', 'platform'] as const) {
-        const item = horizon[area];
-        const card = cards.find((entry) => entry.querySelector('summary')?.textContent?.includes(item.title));
-        const summary = card?.querySelector('summary')?.textContent;
+      expect(cards.length).toBe(count);
+      for (const card of cards) {
+        const area = card.dataset.area as keyof typeof roadmap.areas;
+        const item = roadmap.topics[card.id as keyof typeof roadmap.topics];
+        const summary = card.querySelector('summary')?.textContent;
         expect(summary).toContain(roadmap.areas[area]);
+        expect(summary).toContain(item.title);
         expect(summary).toContain(item.why);
-        expect(card?.textContent).toContain(horizon.detail);
-        expect(card?.textContent).toContain(item.check);
-        const source = card?.querySelector('a[href]');
+        expect(card.textContent).toContain(horizon.detail);
+        expect(card.textContent).toContain(item.check);
+        const source = card.querySelector('a[href]');
         expect(source?.textContent).toContain(item.link);
         if (locale === 'ko') expect(source?.textContent).toContain(roadmap.english);
         expect(source?.getAttribute('href')).toMatch(/^(?:https:\/\/|__PROJECT_\w+_URL__\/)\S+/u);

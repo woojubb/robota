@@ -70,4 +70,6 @@ Each production Pages build selects its exact main revision. The site builder re
 
 If local history is too short, the build tries a bounded public fetch of the same revision into a disposable repository. It uses no credentials or visitor requests. A shorter usable history shows its actual length. When no comparison is possible, the site labels the history unavailable and retains the priorities and sources. Preview and neutral builds do not publish branch activity.
 
+Each direction has a stable link shared by both languages. The same identifier connects the topic to its history rules. Keep it when moving a topic between horizons. Source links show the existing foundation each proposal would build on.
+
 Only change the priority text and review date when the strategy changes. When moving a tracked area, update its path rule and test alongside the move. Routine development needs no progress edits, commit tags or issue labels.
