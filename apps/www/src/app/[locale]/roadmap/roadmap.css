@@ -166,7 +166,8 @@
   border-color: var(--station);
 }
 .map-topic summary {
-  display: block;
+  display: flex;
+  flex-direction: column;
   cursor: pointer;
   padding: var(--inset);
   list-style: none;
@@ -339,4 +340,78 @@
   .map-topic summary strong { margin-top: .7rem; }
   .map-available, .map-feedback { gap: 1rem; }
   .map-feedback { padding-inline: 0; }
+}
+
+.map-record {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2rem;
+  padding: 1rem var(--inset);
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: .9rem;
+  margin-bottom: 1.4rem;
+  font-size: .92rem;
+}
+.map-record p,
+.map-revision,
+.map-activity,
+.map-commit time {
+  color: var(--muted-foreground);
+  font-size: .86rem;
+}
+.map-record p a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: .18rem;
+  white-space: nowrap;
+}
+.map-revision,
+.map-activity,
+.map-commit {
+  display: flex;
+  gap: .45rem;
+  align-items: center;
+}
+.map-revision {
+  margin-top: .16rem;
+  min-height: 1.75rem;
+  flex-wrap: wrap;
+}
+.map-revision code { font-size: .8rem; }
+.map-revision:hover,
+.map-commit:hover { text-decoration: underline; }
+.map-activity {
+  margin-top: auto;
+  justify-content: space-between;
+  gap: .8rem;
+  padding-top: 1.2rem;
+  font-variant-numeric: tabular-nums;
+  font-size: .8rem;
+}
+.map-activity svg {
+  min-width: 2rem;
+  height: .85rem;
+  flex: 1;
+  fill: var(--station);
+}
+.map-baseline {
+  stroke: var(--border);
+  stroke-width: 6;
+  stroke-dasharray: 2 1;
+}
+.map-changes { margin-top: .5rem; }
+.map-commit {
+  color: var(--primary);
+  font-size: .85rem;
+  min-height: 44px;
+  padding-block: .35rem;
+  border-top: 1px solid var(--border);
+}
+.map-commit time { margin-left: auto; white-space: nowrap; }
+.map-commit svg { flex: none; }
+@media (max-width: 48rem) {
+  .map-record { grid-template-columns: 1fr; gap: .4rem; }
+  .map-revision { min-height: 2.35rem; }
 }

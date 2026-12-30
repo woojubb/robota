@@ -6,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import en from '../../messages/en.json';
 import ko from '../../messages/ko.json';
 
-const request = vi.hoisted(() => ({ locale: 'en' }));
+const request = vi.hoisted(() => ({ locale: 'en', snapshot: null as object | null }));
+vi.mock('@/roadmap-history.json', () => ({ default: request }));
 vi.mock('next-intl/server', async () => {
   const { createTranslator } = await import('next-intl');
   return {
@@ -92,6 +93,40 @@ describe.each(['en', 'ko'] as const)('%s supporting content', (locale) => {
     const feedback = sectionByTitle(page, roadmap.feedback);
     expect(feedback.querySelector('a[href$="/discussions"]')?.textContent).toContain(roadmap.suggest);
     expect(feedback.querySelector('a[href$="/issues"]')?.textContent).toContain(roadmap.issues);
+  });
+
+  it('distinguishes missing history from quiet, code and test activity without changing priorities', async () => {
+    const unavailable = await renderRoadmap();
+    expect(unavailable.textContent).toContain(roadmap.progress.unavailable);
+    expect(unavailable.querySelector('.map-activity')).toBeNull();
+    const code = { sha: 'a'.repeat(40), date: '2025-04-01' };
+    const tests = { sha: 'b'.repeat(40), date: '2025-04-02' };
+    request.snapshot = {
+      ...tests, total: 3,
+      topics: {
+        'now.development': { positions: [2, 0], code, tests },
+        'now.apps': { positions: [0], code, tests: code },
+        'now.platform': { positions: [] },
+        'explore.apps': { positions: [2], tests },
+      },
+    };
+    try {
+      const page = await renderRoadmap();
+      expect(page.querySelector('.map-record a')?.getAttribute('href')).toMatch(`/commit/${tests.sha}`);
+      expect(page.querySelector<HTMLTimeElement>('.map-intro time')?.dateTime).toEqual(unavailable.querySelector('time')?.dateTime);
+      const topic = (horizon: string, area: string) =>
+        page.querySelector(`[data-horizon="${horizon}"] [data-area="${area}"]`)!;
+      const session = topic('now', 'development');
+      expect(session.querySelectorAll('.map-activity rect').length).toBe(2);
+      expect(session.querySelector(`a[href$="/commit/${code.sha}"]`)?.textContent).toContain(roadmap.progress.code);
+      expect(session.querySelector(`a[href$="/commit/${tests.sha}"]`)?.textContent).toContain(roadmap.progress.tests);
+      expect(topic('now', 'apps').querySelector('.map-commit')?.textContent).toContain(roadmap.progress.both);
+      expect(topic('now', 'platform').textContent).toContain(roadmap.progress.quiet);
+      expect(topic('explore', 'apps').querySelectorAll('.map-commit').length).toBe(1);
+      expect(topic('explore', 'apps').querySelector('.map-commit')?.textContent).toContain(roadmap.progress.tests);
+    } finally {
+      request.snapshot = null;
+    }
   });
 
   it('offers every area by default with a labeled choice for narrowing the roadmap', async () => {

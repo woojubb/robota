@@ -13,6 +13,7 @@ function repository() {
   const directory = mkdtempSync(join(tmpdir(), 'roadmap-'));
   onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
   const env = {
+    NODE_ENV: 'test' as const,
     PATH: process.env.PATH,
     SystemRoot: process.env.SystemRoot,
     HOME: directory,
