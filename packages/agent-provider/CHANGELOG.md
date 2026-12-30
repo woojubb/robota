@@ -1,5 +1,15 @@
 # @robota-sdk/agent-provider
 
+## 3.8.0
+### Minor Changes
+
+- Share client configuration and request projection hooks across providers. Close interrupted streams without replacing the original failure, and preserve text around partial tool calls.
+
+### Patch Changes
+
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+
 ## 3.7.0
 ### Minor Changes
 

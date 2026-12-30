@@ -1,5 +1,10 @@
 # @robota-sdk/agent-core
 
+## 3.9.0
+### Minor Changes
+
+- Reuse object and environment reference guards, context estimates and abortable streams. Bounded conversations now retain events on prompt changes and honor an empty history request. Node stores can share the owner-only append primitive.
+
 ## 3.8.0
 ### Minor Changes
 
