@@ -99,6 +99,14 @@ export function createHost(
     },
     person: () => owner()?.person ?? '',
     endUser: () => owner()?.endUser ?? '',
+    testBrowserAllowed(email) {
+      const user = owner()?.endUser;
+      if (!user?.trim() || !/^[A-Za-z0-9_-]{43}$/u.test(env.TEST_BROWSER_ACCESS ?? '')) return false;
+      return env.TEST_BROWSER_USERS?.split(',').some((entry) => {
+        const id = entry.trim();
+        return id === 'delivery-check' ? email === CHECK_ADDRESS : id === user;
+      }) ?? false;
+    },
     platform,
     resources: {
       newId: () => crypto.randomUUID(),

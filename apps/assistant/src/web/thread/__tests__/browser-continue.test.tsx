@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { capture } from '../../../shared/__tests__/browser-capture';
 import { LOCALES, type IBrowserFrame } from '../../../shared/contract';
 import { standInBrowser } from '../../app/__tests__/browser';
-import { item } from '../../app/__tests__/person';
+import { item, profile } from '../../app/__tests__/person';
 import { Shell } from '../../app/Shell';
 import { dialogGaps, renderOnDesk } from '../../dev/render';
 import { words } from '../../messages/browser-handoff';
@@ -29,6 +29,21 @@ const view = (frame: Partial<IBrowserFrame> = {}) => ({
       ...frame,
     },
   ],
+});
+
+it('identifies the chosen public browser before send and explains a revoked grant', () => {
+  const allowed = { ...profile, testBrowserAllowed: true };
+  const { update } = renderOnDesk(<Shell />, { profile: allowed });
+  const labels = thread.en.browser;
+  expect(screen.getByText(labels.managed)).toBeTruthy();
+  update({ profile: { ...allowed, browserHost: 'test' } });
+  expect(screen.getByText(labels.test)).toBeTruthy();
+  const box = screen.getByRole('textbox', { name: thread.en.box.label });
+  fireEvent.change(box, { target: { value: 'Click the blue button on https://shop.example.org' } });
+  expect(screen.getByText(labels.vision)).toBeTruthy();
+  update({ profile: { ...profile, browserHost: 'test' } });
+  expect(screen.getByText(labels.paused)).toBeTruthy();
+  expect(screen.queryByText(labels.vision)).toBeNull();
 });
 
 beforeEach(() => {

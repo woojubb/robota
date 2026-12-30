@@ -17,11 +17,14 @@ export interface IProfile {
   quiet: { on: boolean; from: string; to: string };
   /** A reminder goes out by mail when no notification was seen. */
   mailReminders: boolean;
+  /** Only the public-page renderer for new runs. */
+  browserHost: 'managed' | 'test';
+  testBrowserAllowed: boolean;
   devices: number;
 }
 
 export type TProfileChange = Partial<
-  Pick<IProfile, 'locale' | 'zone' | 'callMe' | 'speech' | 'briefing' | 'quiet' | 'mailReminders'>
+  Pick<IProfile, 'locale' | 'zone' | 'callMe' | 'speech' | 'briefing' | 'quiet' | 'mailReminders' | 'browserHost'>
 >;
 
 /** A browser that takes notifications, as the Push API describes it. */
