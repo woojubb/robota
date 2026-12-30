@@ -1,5 +1,14 @@
 # @robota-sdk/agent-session-analytics
 
+## 3.3.4
+### Patch Changes
+
+- Use common field and trace identity checks when reading session usage and projecting telemetry.
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-interface@3.9.0
+
 ## 3.3.3
 ### Patch Changes
 

@@ -1,5 +1,24 @@
 # @robota-sdk/agent-product
 
+## 4.4.0
+### Minor Changes
+
+- Format a single grant with `formatExternalEventGrant` from the command entry. Counters and the principal kind are shown without the principal value. Provider setup honors the selected settings scope.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-session-analytics@3.3.4
+  - @robota-sdk/agent-tools@3.5.2
+  - @robota-sdk/agent-framework@3.11.0
+  - @robota-sdk/agent-session@3.9.0
+  - @robota-sdk/agent-interface@3.9.0
+
 ## 4.3.0
 ### Minor Changes
 

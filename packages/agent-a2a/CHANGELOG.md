@@ -1,5 +1,11 @@
 # @robota-sdk/agent-a2a
 
+## 0.1.2
+### Patch Changes
+
+- Updated dependencies
+  - @robota-sdk/agent-core@3.9.0
+
 ## 0.1.1
 ### Patch Changes
 

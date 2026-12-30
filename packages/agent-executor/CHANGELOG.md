@@ -1,5 +1,19 @@
 # @robota-sdk/agent-executor
 
+## 3.4.0
+### Minor Changes
+
+- Use a common subagent definition and tool argument resolver. Hosts can pass the requested settings scope to `resolveProviderSettingsWriteTarget`. A missing authorized store for that scope stops the write.
+
+### Patch Changes
+
+- Updated dependencies
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-os@3.5.1
+  - @robota-sdk/agent-core@3.9.0
+  - @robota-sdk/agent-interface@3.9.0
+
 ## 3.3.2
 ### Patch Changes
 

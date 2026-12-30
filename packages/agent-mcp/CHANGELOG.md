@@ -1,5 +1,14 @@
 # @robota-sdk/agent-mcp
 
+## 3.5.1
+### Patch Changes
+
+- Reuse the shared nonvisual text projection when catalog or repository tools return observations.
+- Updated dependencies
+- Updated dependencies
+  - @robota-sdk/agent-os@3.5.1
+  - @robota-sdk/agent-core@3.9.0
+
 ## 3.5.0
 ### Minor Changes
 

@@ -1,5 +1,10 @@
 # @robota-sdk/agent-remote-pairing
 
+## 3.4.1
+### Patch Changes
+
+- Use the same byte decoder for enrollment, device handshakes and handoff authorization.
+
 ## 3.4.0
 ### Minor Changes
 
