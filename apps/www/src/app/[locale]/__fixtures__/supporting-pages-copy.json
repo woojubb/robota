@@ -34,9 +34,9 @@
       "en": "Release readiness",
       "ko": "릴리스 준비"
     },
-    "earlierBeta": {
-      "en": "earlier beta",
-      "ko": "이전 베타"
+    "uncommittedTiming": {
+      "en": "No release dates are set",
+      "ko": "출시일은 정해지지 않았습니다"
     }
   }
 }
