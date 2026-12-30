@@ -24,13 +24,14 @@ function setup(
   site: Record<string, () => Response>,
   answer: () => Response = () => Response.json(page),
   address = '93.184.216.34',
+  host: 'managed' | 'test' = 'managed',
 ) {
   const carrier = vi.fn(async (input: unknown, init: RequestInit) => {
     expect(new Headers(init.headers).has('authorization')).toBe(false);
     return site[String(input)]?.() ?? new Response(null, { status: 404 });
   });
   const render = vi.fn(async (input: unknown, init?: RequestInit) => {
-    expect(String(input)).toBe('http://browser-render.internal/render');
+    expect(String(input)).toBe('http://browser-render.internal' + (host === 'test' ? '/test/render' : '/render'));
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer executor');
     expect(init?.redirect).toBe('error');
     return answer();
@@ -39,6 +40,7 @@ function setup(
     'executor',
     { lookup: async () => [address], fetch: carrier as unknown as typeof fetch },
     render as unknown as typeof fetch,
+    host,
   );
   return { read, carrier, render };
 }
@@ -207,6 +209,35 @@ describe('short-lived interactive views', () => {
   const location = url + 'visit';
   const site = { [url.href]: () => doc('Museum'), [location]: () => doc('Visit') };
   const wire = (call: [unknown, RequestInit?]) => JSON.parse(String(call[1]?.body));
+
+  it('pins opening, navigation, control release and failure to the selected test service', async () => {
+    const replies = [
+      {
+        ...visible,
+        links: [{ url: location, name: 'Visit' }],
+        interaction: { handle, targets: [{ ...button, kind: 'link' }] },
+      },
+      { follow: location },
+      { ...visible, url: location },
+      {},
+    ];
+    const { read, render } = setup(
+      site,
+      () => replies.length ? Response.json(replies.shift()) : new Response(null, { status: 503 }),
+      undefined,
+      'test',
+    );
+    const start = await read(url, opts);
+    if ('refused' in start || !start.interaction) throw Error('Missing controls');
+    const next = await start.interaction.click(0, 0, signal);
+    if ('refused' in next || !next.interaction) throw Error('Missing next page');
+    await next.interaction.release();
+    expect(await read(url, opts)).toEqual({ refused: 'render-unavailable' });
+    expect(render.mock.calls.map(([input]) => input)).toEqual(
+      Array(5).fill('http://browser-render.internal/test/render'),
+    );
+    expect(wire(render.mock.calls[3]!)).toEqual({ release: handle });
+  });
 
   it('runs inline click handlers only for interactive documents under the source policy', async () => {
     const { read, render } = setup({

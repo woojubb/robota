@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import type { IProfile, TProfileChange } from '../../shared/contract';
-import { failureOf } from '../app/client';
+import { CallError, failureOf } from '../app/client';
 import { useDesk } from '../app/desk';
 import { fill, useWords } from '../app/words';
 import { useProblemWords, type TProblem } from '../actions/attempt';
@@ -43,12 +43,15 @@ export function useSetting(): ISetting {
 
   async function save(change: TProfileChange, number: number): Promise<void> {
     try {
-      await desk.call('PATCH /profile', { body: change });
+      const { profile } = await desk.call('PATCH /profile', { body: change });
+      if (change.browserHost && profile.browserHost !== change.browserHost)
+        throw new CallError('unavailable');
       if (number === latest.current) setSaved(true);
       desk.refresh();
     } catch (error) {
       const code = failureOf(error);
       if (code === 'signed_out') desk.signedOut();
+      else if (change.browserHost) desk.refresh();
       if (number !== latest.current) return;
       setMine(undefined);
       setRefused(code);

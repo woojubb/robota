@@ -18,7 +18,7 @@ const CANDIDATES = 32;
 const ASSET_BYTES = 384_000;
 const JS = ['text/javascript', 'application/javascript'];
 const IMAGES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/avif'];
-const RENDER = 'http://browser-render.internal/render';
+const RENDER = 'http://browser-render.internal';
 
 interface IResource {
   url: URL;
@@ -115,12 +115,18 @@ function checked(value: unknown, url: string): IBrowserPage {
   };
 }
 
-export function browserReader(token: string, deps: IEgressDeps = {}, send = fetch): TBrowserReader {
+export function browserReader(
+  token: string,
+  deps: IEgressDeps = {},
+  send = fetch,
+  host: 'managed' | 'test' = 'managed',
+): TBrowserReader {
+  const render = RENDER + (host === 'test' ? '/test/render' : '/render');
   const read = publicPages(deps);
   async function dispatch(body: string, bounded: AbortSignal): Promise<unknown> {
     bounded.throwIfAborted();
     try {
-      const answer = await send(RENDER, {
+      const answer = await send(render, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
         redirect: 'error',

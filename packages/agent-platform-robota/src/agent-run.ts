@@ -115,6 +115,8 @@ export interface IAgentRunOptions {
   projectWeb?: IProjectWebLimits;
   /** A remote executor may not report its browser. Only an explicit false rules it out. */
   browserConfigured?: boolean;
+  /** Trusted caller permission at admission. Never derived from a model or profile. */
+  allowTestBrowser?: boolean;
   /** The executor has a city forecast port. */
   forecast?: boolean;
   /** The executor has a current observation port. */
@@ -171,6 +173,11 @@ function webOf(
   profile?: string,
 ): Pick<IAgentRunRunRequest, 'web' | 'projectWeb'> {
   if (!web) return {};
+  if (web.browserHost) {
+    if (context.ownerId !== undefined || profile) denyWeb('project_restricted');
+    if (!web.browser || web.pages === 0)
+      throw new DomainError('invalid_request', 'web.browserHost requires a browser and pages');
+  }
   if (web.browserVision && (!web.browser || web.pages === 0))
     throw new DomainError(
       'invalid_request',
@@ -203,7 +210,8 @@ function webOf(
     return { projectWeb };
   }
   const { searches = DEFAULT_WEB_SEARCHES, pages = DEFAULT_WEB_PAGES } = web;
-  return { web: { ...web, searches, pages } };
+  // Never set the managed browser bit for a test run. Older executors only understand that bit.
+  return { web: { ...web, searches, pages, ...(web.browserHost ? { browser: false } : {}) } };
 }
 
 export function createAgentRunCapability(
@@ -263,7 +271,9 @@ export function createAgentRunCapability(
         maxModelCalls,
       };
     },
-    check({ tools, web }) {
+    check({ tools, web }, context) {
+      if (web?.browserHost && (!options.allowTestBrowser || context.ownerId !== undefined))
+        denyWeb('project_restricted');
       // A renderer can be removed after a run was accepted. Its original proof must still normalize.
       if (web?.browser && browserRestriction(options) === 'deployment_disabled')
         throw new DomainError('forbidden', 'web.browser: this deployment has no browser', {

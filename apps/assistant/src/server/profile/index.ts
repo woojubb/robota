@@ -20,6 +20,10 @@ const TABLES = [
       quiet_on INTEGER NOT NULL DEFAULT 1, quiet_from TEXT NOT NULL DEFAULT '23:00', quiet_to TEXT NOT NULL DEFAULT '08:00',
       mail_on INTEGER NOT NULL DEFAULT 1, visited_at INTEGER NOT NULL, opened_at INTEGER NOT NULL)`,
   ],
+  [
+    `ALTER TABLE profile ADD COLUMN browser_host TEXT NOT NULL DEFAULT 'managed'
+      CHECK (browser_host IN ('managed', 'test'))`,
+  ],
 ] as const;
 
 const speeches = ['polite', 'casual'] as const;
@@ -44,7 +48,7 @@ const given = (value: unknown): unknown =>
       )
     : value;
 
-export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
+export function createProfile(core: ICore, ports: IPorts, host: IHost) {
   const row = () => core.sql.all('SELECT * FROM profile')[0] ?? refuse('unavailable');
   const set = (column: string, value: string | number | null) =>
     core.sql.run(`UPDATE profile SET ${column} = ?`, value);
@@ -65,6 +69,8 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
           to: String(kept['quiet_to']),
         },
         mailReminders: kept['mail_on'] === 1,
+        browserHost: kept['browser_host'] as IProfile['browserHost'],
+        testBrowserAllowed: host.testBrowserAllowed?.(String(kept['email'])) ?? false,
         devices: ports.delivery.devices(),
       };
     },
@@ -90,6 +96,13 @@ export function createProfile(core: ICore, ports: IPorts, _host: IHost) {
         set('speech', speeches.find((one) => one === change['speech']) ?? refuse('invalid'));
       if ('callMe' in change) set('call_me', nameOf(change['callMe']) || null);
       if ('mailReminders' in change) set('mail_on', flag(change['mailReminders']) ? 1 : 0);
+      if ('testBrowserAllowed' in change) refuse('invalid');
+      if ('browserHost' in change) {
+        const choice = change['browserHost'];
+        if (choice !== 'managed' && choice !== 'test') return refuse('invalid');
+        if (choice === 'test' && !port.get().testBrowserAllowed) refuse('forbidden');
+        set('browser_host', choice);
+      }
       if ('quiet' in change) {
         const quiet = fields(change['quiet']);
         if ('on' in quiet) set('quiet_on', flag(quiet['on']) ? 1 : 0);

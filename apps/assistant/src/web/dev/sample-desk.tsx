@@ -146,6 +146,8 @@ export function sampleDesk(
       briefing: { on: true, at: '08:00' },
       quiet: { on: true, from: '23:00', to: '08:00' },
       mailReminders: true,
+      browserHost: 'managed',
+      testBrowserAllowed: false,
       devices: 1,
     },
     items: [],

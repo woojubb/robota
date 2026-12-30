@@ -64,6 +64,7 @@ const messageSchema = z
 const webSchema = z
   .object({
     browser: z.boolean().optional(),
+    browserHost: z.literal('test').optional(),
     browserVision: z.boolean().optional(),
     compareClick: z.boolean().optional(),
     ...webLimitsSchema.partial().shape,

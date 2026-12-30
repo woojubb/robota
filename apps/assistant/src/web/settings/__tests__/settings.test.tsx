@@ -7,6 +7,7 @@ import { CallError } from '../../app/client';
 import type { IDesk, IDeskActions } from '../../app/desk';
 import { dialogGaps, renderOnDesk } from '../../dev/render';
 import { NOW, sampleDesk } from '../../dev/sample-desk';
+import { words } from '../../messages/settings';
 import { SettingsScreen } from '..';
 
 const { profile } = sampleDesk('en').desk;
@@ -37,6 +38,44 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('the browser server', () => {
+  const t = words.en.browser;
+
+  it('keeps test rendering unavailable to an ordinary account', () => {
+    open();
+    expect(screen.getByText(t.restricted)).toBeTruthy();
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: t.server }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLOptionElement>('option', { name: t.test }).disabled).toBe(true);
+  });
+
+  it.each(['en', 'ko'] as const)('names the recipient in %s and saves only the explicit choice', async (locale) => {
+    const allowed = { ...profile, locale, testBrowserAllowed: true };
+    const selected = { ...allowed, browserHost: 'test' as const };
+    const { calls, update } = open({ profile: allowed }, () => ({ profile: selected }));
+    const labels = words[locale].browser;
+    expect(screen.getByText(labels.notice)).toBeTruthy();
+    const selector = screen.getByRole<HTMLSelectElement>('combobox', { name: labels.server });
+    expect(selector.value).toBe('managed');
+    choose(labels.server, 'test');
+    expect(await screen.findByText(words[locale].saved)).toBeTruthy();
+    expect(calls).toEqual([{ route: 'PATCH /profile', body: { browserHost: 'test' } }]);
+    update({ profile: selected });
+    expect(selector.value).toBe('test');
+  });
+
+  it('lets a person leave a revoked test host and detects an old server ignoring a change', async () => {
+    const selected = { ...profile, browserHost: 'test' as const };
+    const { calls } = open({ profile: selected }, () => ({ profile: selected }));
+    expect(screen.getByText(t.paused)).toBeTruthy();
+    const selector = screen.getByRole<HTMLSelectElement>('combobox', { name: t.server });
+    expect(selector.disabled).toBe(false);
+    choose(t.server, 'managed');
+    await waitFor(() => expect(selector.value).toBe('test'));
+    expect(calls).toEqual([{ route: 'PATCH /profile', body: { browserHost: 'managed' } }]);
+    expect(screen.queryByText('Saved')).toBeNull();
+  });
 });
 
 describe('a setting', () => {

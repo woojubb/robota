@@ -33,6 +33,7 @@ import { webOffer } from '../src/web-offer.js';
 import { hostedResources } from '../src/resource-policy.js';
 import { supply } from '../src/supply.js';
 import { BROWSER_HOST, toBrowser } from './browser.js';
+import { testBrowserGrant, testRenderer, type ITestBrowser } from './browser-host.js';
 import { migrateDeliverySmokeDailyUnits } from './delivery-smoke-limit-migration.js';
 import {
   migrateMemberProjectDailyUnits,
@@ -42,7 +43,7 @@ import { RECOVERY_PATH, answerRecovery, restoreStorage, type IRestorable } from 
 
 export { ContainerProxy } from '@cloudflare/containers';
 
-export interface IEnv extends ILimitVariables {
+export interface IEnv extends ILimitVariables, ITestBrowser {
   CF_VERSION_METADATA: { id: string };
   DATA: DurableObjectNamespace<PlatformData>;
   EXECUTOR: DurableObjectNamespace<Executor>;
@@ -353,6 +354,7 @@ Executor.outboundByHost = {
       request,
       list(env.EXECUTOR_TOKEN),
       binding ? (checked) => getContainer(binding, 'renderer-0').fetch(checked) : undefined,
+      testRenderer(env),
     );
   },
   [DATA_HOST]: (request: Request, env: IEnv) => dataObject(env).fetch(request),
@@ -420,7 +422,7 @@ async function tooManyAttempts(request: Request, env: IEnv): Promise<boolean> {
   );
 }
 
-function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
+function gateway(env: IEnv, ctx: ExecutionContext, role: TRole, allowTestBrowser = false) {
   const models = list(env.MODELS);
   const web = webOffer({
     webSearch: env.WEB_SEARCH,
@@ -434,6 +436,7 @@ function gateway(env: IEnv, ctx: ExecutionContext, role: TRole) {
       getContainer(env.EXECUTOR, name).fetch(request),
     ),
     capabilities: hostedCapabilities({
+      allowTestBrowser,
       models,
       defaultModel: models[0] ?? '',
       observation: env.EXECUTOR_MODE === 'fixture' || !!env.KMA_KEY,
@@ -522,6 +525,12 @@ async function answer(request: Request, env: IEnv, ctx: ExecutionContext): Promi
     return checkCapacity(request, env, ctx);
   if (role !== 'console' && new URL(request.url).pathname === RECOVERY_PATH)
     return recovery(request, env, ctx);
+  if (request.headers.has('x-robota-browser-access')) {
+    const allowed = role === 'api' && env.EXECUTOR_MODE !== 'fixture' && await testBrowserGrant(request, env);
+    const clean = new Request(request);
+    clean.headers.delete('x-robota-browser-access');
+    return gateway(env, ctx, role, allowed).fetch(clean);
+  }
   return gateway(env, ctx, role).fetch(request);
 }
 

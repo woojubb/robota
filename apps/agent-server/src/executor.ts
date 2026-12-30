@@ -54,7 +54,12 @@ function webAccess({
       search,
       freeSearchOnly: !gateway,
       readPage: webPageReader(),
-      ...(browser && dataToken ? { browser: browserReader(dataToken) } : {}),
+      ...(browser && dataToken
+        ? {
+            browser: browserReader(dataToken),
+            testBrowser: browserReader(dataToken, {}, fetch, 'test'),
+          }
+        : {}),
     },
   };
 }

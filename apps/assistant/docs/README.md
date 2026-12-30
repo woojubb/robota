@@ -91,6 +91,23 @@ back by itself.
 
 ## Browser views in a conversation
 
+Choose **Settings → Public web browsing → Browser server** before starting a task. The managed
+service is the default. An approved account can choose **Linux · Test**. This sends the public
+page URL, document, checked assets and browser interactions to the operator's test server. The
+choice follows the account on other devices. It does not move the conversation, model execution,
+search service or private sign-in tabs. Check the server shown by the composer before sending.
+An outage never moves browser work to another server. If test access ends, select the managed
+service explicitly to resume public browsing.
+
+Operators should verify the isolated renderer and the platform's test route before enabling this
+choice. Configure the matching server-only grant in `TEST_BROWSER_ACCESS` and an exact comma-separated
+list of opaque platform end user IDs in `TEST_BROWSER_USERS`. The special entry `delivery-check`
+permits only the reserved live-check account. A missing grant, an empty list or a wildcard grants
+no access. Keep the identifiers and grant out of public configuration. To withdraw access, remove
+the matching entry. Allow previously accepted runs to finish or stop them separately. Restore
+the managed preference on the check account after verification. Leave the newer profile schema
+in place when disabling the feature.
+
 Ask to see a public HTTPS page or to follow a link on it. Desk can also search for the page first.
 Two page views per answer are shared with ordinary page reading. For a visual request like
 `Look at https://www.iana.org/ and click Domain Names`, Desk shows a notice as you type.

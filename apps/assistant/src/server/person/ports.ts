@@ -368,6 +368,8 @@ export interface IHost {
   person(): string;
   /** The random id the platform knows this person by (`endUserId` of every run); it says nothing here. */
   endUser(): string;
+  /** Use the directory address saved at account creation, never an address from a request. */
+  testBrowserAllowed?(profileEmail: string): boolean;
   platform: Pick<
     PlatformClient,
     | 'putRun'

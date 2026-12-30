@@ -167,4 +167,6 @@ export interface IWebAccess {
   freeSearchOnly?: boolean;
   readPage: TWebPageReader;
   browser?: TBrowserReader;
+  /** An independent renderer. Missing support must never dispatch to the default. */
+  testBrowser?: TBrowserReader;
 }

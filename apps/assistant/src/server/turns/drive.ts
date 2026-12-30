@@ -133,7 +133,10 @@ export function createDrive(lane: TLane, parts: IDriveParts) {
   function currentConnections(turn: ITurn): boolean {
     try {
       const body = JSON.parse(turn.request) as ISubmitRunBody;
-      const request = body.request as { mcpServers?: IAgentRunRequest['mcpServers'] };
+      const request = body.request as Pick<IAgentRunRequest, 'mcpServers' | 'web'>;
+      // Keep a submitted destination pinned. If access was withdrawn, resolve an ambiguous
+      // submission through the caller's retirement protocol before composing anything else.
+      if (request.web?.browserHost === 'test' && !ports.profile.get().testBrowserAllowed) return false;
       return ports.mcpApprovals.current(turn.run, request.mcpServers ?? []) &&
         ports.companions.current(turn.run);
     } catch {

@@ -97,6 +97,9 @@
     "more": "{count} of your messages go together."
   },
   "browser": {
+    "managed": "Public web · Cloudflare production",
+    "test": "Public web · Linux test server",
+    "paused": "Public browsing paused. Choose Cloudflare in Settings to resume.",
     "title": "Browser preview",
     "open": "Page opened",
     "click": "After click",

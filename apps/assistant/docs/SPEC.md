@@ -31,6 +31,10 @@ anything that is hard to undo. It runs on the hosted platform as any customer wo
 - Desk looks up changing public facts in conversation, including follow-ups. It prefers primary sources
   and identifies what it could not verify. Leave ordinary conversation and private tasks local to the
   conversation, and respect requests to skip web access.
+- The person alone chooses where public pages render for new runs. The managed service is the default.
+  A test renderer requires explicit account eligibility. Keep each run on its chosen host, including
+  retries. Loss of access disables new browser actions without redirecting them to another host.
+  This choice grants no access to a sign-in tab, model credentials or the conversation.
 - During a direct chat with web access, the agent can open a public page, follow a visible same-site
   link or scroll. Only successful native browser steps can supply screenshots. Show the running and
   latest answered turn to the signed-in owner for at most five minutes from composition. For a

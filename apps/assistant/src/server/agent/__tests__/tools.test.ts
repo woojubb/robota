@@ -36,7 +36,7 @@ it('every tool says the type of every part, without which a model is never offer
 });
 
 it('a preference is changed only by what the tool offers and the model gave a value', () => {
-  const s = stage();
+  const s = stage({ host: { testBrowserAllowed: () => true } });
   const tool = s.person.features
     .flatMap((part) => part.tools ?? [])
     .find(({ name }) => name === 'set_preference');
@@ -61,6 +61,7 @@ it('a preference is changed only by what the tool offers and the model gave a va
       briefing: null,
       locale: 'en',
       mailReminders: false,
+      browserHost: 'test',
     },
     quiet: { on: null, from: '22:00', to: null },
   });

@@ -3,6 +3,10 @@ export interface IEnv {
   ASSETS: Fetcher;
   /** Human-only short-lived sessions, separate from the agent renderer. */
   PRIVATE_BROWSER?: BrowserRun;
+  /** Comma-separated opaque end user IDs. The reserved delivery-check entry names the check account. */
+  TEST_BROWSER_USERS?: string;
+  /** Server-only grant to the operator's approved test renderer. */
+  TEST_BROWSER_ACCESS?: string;
   /** What the objects behind these can be asked, and how, stands in objects.ts. */
   DIRECTORY: DurableObjectNamespace;
   PERSON: DurableObjectNamespace;
